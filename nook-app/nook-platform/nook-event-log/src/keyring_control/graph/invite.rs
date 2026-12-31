@@ -213,7 +213,7 @@ mod tests {
                     invite_key: &outsider_key,
                     expires_at: &expires_at,
                 }
-                .operation(),
+                .into(),
             ],
         )?;
         assert!(matches!(

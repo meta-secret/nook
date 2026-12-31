@@ -353,7 +353,7 @@ mod tests {
             EncryptedSecretPayload {
                 id: SecretId::from_vault_record(id),
                 secret_type: SecretType::Passkey,
-                ciphertext: OpaqueCiphertext::from_trusted(format!("cipher-{id}")),
+                ciphertext: OpaqueCiphertext::from(format!("cipher-{id}")),
                 identity_fingerprint: SecretFingerprint::from_trusted(format!("identity-{id}")),
                 fingerprint: SecretFingerprint::from_trusted(format!("version-{id}")),
             }
@@ -393,9 +393,9 @@ mod tests {
             self.secrets.insert(
                 payload.id.clone(),
                 ProjectedSecret {
-                    record: payload.to_stored(),
-                    identity_fingerprint: payload.identity_fingerprint.clone(),
-                    fingerprint: payload.fingerprint.clone(),
+                    record: (&payload).into(),
+                    identity_fingerprint: payload.identity_fingerprint,
+                    fingerprint: payload.fingerprint,
                     created_by,
                     lifecycle: ProjectedSecretLifecycle::Live,
                     origin,
@@ -638,7 +638,7 @@ mod tests {
                     device_id: identity.app_id().clone(),
                     encryption_public_key: identity.public_key(),
                     signing_public_key: HistoryFixture::public_key(signer),
-                    label: MemberLabel::from_trusted("join label".to_owned()),
+                    label: MemberLabel::from("join label".to_owned()),
                     secrets_key_ciphertext: AgeArmoredCiphertext::from_trusted_armored(
                         "armored".to_owned(),
                     ),

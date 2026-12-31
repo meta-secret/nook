@@ -243,7 +243,7 @@ fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<D
             match graph.versions.get(&dependency) {
                 Some(child) if dependency != *path => {
                     let id = graph.family(&child.family)?.id;
-                    definitions.insert(archived.to_owned(), json!({"versioned":id.wire_id()}));
+                    definitions.insert(archived.to_owned(), json!({"versioned":<&str>::from(id)}));
                     continue;
                 }
                 Some(_) | None => {}

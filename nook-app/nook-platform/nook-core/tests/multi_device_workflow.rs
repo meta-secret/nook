@@ -65,7 +65,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         )
         .issue()?,
     );
-    let join_two = VaultRecordView::new(&records)
+    let join_two = VaultRecordView::from(records.as_slice())
         .list_join_requests()?
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
@@ -93,7 +93,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         )
         .issue()?,
     );
-    let join_three = VaultRecordView::new(&records)
+    let join_three = VaultRecordView::from(records.as_slice())
         .list_join_requests()?
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
@@ -126,8 +126,8 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
     let loaded = VaultFormatDocument::from(yaml_str).deserialize(VaultFormat::Yaml)?;
 
     for device in [&genesis, &device_two, &device_three] {
-        let resolved_secrets = VaultRecordView::new(&loaded).secrets_key(device)?;
-        let resolved_members = VaultRecordView::new(&loaded).members_key(device)?;
+        let resolved_secrets = VaultRecordView::from(loaded.as_slice()).secrets_key(device)?;
+        let resolved_members = VaultRecordView::from(loaded.as_slice()).members_key(device)?;
         assert_eq!(resolved_secrets, keys.secrets_key);
         assert_eq!(resolved_members, keys.members_key);
         let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
@@ -135,7 +135,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
             members_key: &keys.members_key,
         })?;
         assert_eq!(roster.len(), 3);
-        let user_records = VaultRecordView::new(&loaded).user_records()?;
+        let user_records = VaultRecordView::from(loaded.as_slice()).user_records()?;
         let unlocked = Database::from_stored_records_with_crypto(&user_records, &crypto)?;
         assert_eq!(unlocked.list().len(), 1);
         assert_eq!(
@@ -158,7 +158,11 @@ fn vault_without_auth_envelope_fails_to_resolve_secrets_key() -> anyhow::Result<
     let records = encrypt_user_secrets(&db, &crypto)?;
 
     let device = AppKey::generate()?;
-    assert!(VaultRecordView::new(&records).secrets_key(&device).is_err());
+    assert!(
+        VaultRecordView::from(records.as_slice())
+            .secrets_key(&device)
+            .is_err()
+    );
     Ok(())
 }
 
@@ -171,11 +175,11 @@ fn yaml_roundtrip_preserves_secrets_and_members_key_resolution() -> anyhow::Resu
     let loaded = VaultFormatDocument::from(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
 
     assert_eq!(
-        VaultRecordView::new(&loaded).secrets_key(&genesis)?,
+        VaultRecordView::from(loaded.as_slice()).secrets_key(&genesis)?,
         keys.secrets_key
     );
     assert_eq!(
-        VaultRecordView::new(&loaded).members_key(&genesis)?,
+        VaultRecordView::from(loaded.as_slice()).members_key(&genesis)?,
         keys.members_key
     );
     Ok(())
@@ -184,7 +188,11 @@ fn yaml_roundtrip_preserves_secrets_and_members_key_resolution() -> anyhow::Resu
 #[test]
 fn resolve_members_key_fails_without_auth_envelope() -> anyhow::Result<()> {
     let device = AppKey::generate()?;
-    assert!(VaultRecordView::new(&[]).members_key(&device).is_err());
+    assert!(
+        VaultRecordView::from([].as_slice())
+            .members_key(&device)
+            .is_err()
+    );
     Ok(())
 }
 
@@ -219,7 +227,7 @@ fn approve_join_writes_distinct_secrets_and_members_envelopes() -> anyhow::Resul
         )
         .issue()?,
     );
-    let join = VaultRecordView::new(&records)
+    let join = VaultRecordView::from(records.as_slice())
         .list_join_requests()?
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
@@ -288,7 +296,7 @@ fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<(
         )
         .issue()?,
     );
-    let join = VaultRecordView::new(&records)
+    let join = VaultRecordView::from(records.as_slice())
         .list_join_requests()?
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
@@ -316,9 +324,13 @@ fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<(
     let yaml = VaultRecordSet::serialize(&revoked, VaultFormat::Yaml)?;
     let loaded = VaultFormatDocument::from(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
 
-    assert!(VaultRecordView::new(&loaded).secrets_key(&joiner).is_err());
+    assert!(
+        VaultRecordView::from(loaded.as_slice())
+            .secrets_key(&joiner)
+            .is_err()
+    );
     assert_eq!(
-        VaultRecordView::new(&loaded).secrets_key(&genesis)?,
+        VaultRecordView::from(loaded.as_slice()).secrets_key(&genesis)?,
         keys.secrets_key
     );
     let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {

@@ -94,10 +94,7 @@ mod wasm_tests {
         let ciphertext = crypto.encrypt_value(yaml.as_str())?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
-            (
-                secret_type,
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (secret_type, StoredRecordPayload::from(ciphertext)),
         );
         Ok(())
     }

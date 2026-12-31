@@ -97,7 +97,7 @@ impl VaultContent<'_> {
         }
         let format = VaultFormatDocument::from(self.content).detect()?;
         let records = VaultFormatDocument::from(self.content).deserialize(format)?;
-        Ok(!VaultRecordView::new(&records).has_multi_device_records()?)
+        Ok(!VaultRecordView::from(records.as_slice()).has_multi_device_records()?)
     }
 
     /// Pre-flight connect status tag for the web layer.
@@ -107,7 +107,7 @@ impl VaultContent<'_> {
         }
         let format = VaultFormatDocument::from(self.content).detect()?;
         let records = VaultFormatDocument::from(self.content).deserialize(format)?;
-        if !VaultRecordView::new(&records).has_multi_device_records()? {
+        if !VaultRecordView::from(records.as_slice()).has_multi_device_records()? {
             return Ok(VaultAccessStatus::NewVault);
         }
         Ok(
@@ -156,11 +156,11 @@ impl VaultContent<'_> {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
         let stored_records = VaultFormatDocument::from(self.content).deserialize(format)?;
-        let record_view = VaultRecordView::new(&stored_records);
+        let record_view = VaultRecordView::from(stored_records.as_slice());
         let secrets_key = record_view.secrets_key(identity)?;
         let members_key = record_view.members_key(identity)?;
         Ok(UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
+            meta: VaultMetaState::try_from(stored_records.as_slice())?,
             secrets_key,
             members_key,
         })
@@ -182,7 +182,7 @@ impl VaultContent<'_> {
         let keys = crate::SentinelKeyReconstruction::from_identities(&stored_records, identities)
             .reconstruct()?;
         UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
+            meta: VaultMetaState::try_from(stored_records.as_slice())?,
             secrets_key: keys.secrets_key,
             members_key: keys.members_key,
         }
@@ -198,7 +198,7 @@ impl VaultContent<'_> {
         let keys =
             crate::SentinelKeyReconstruction::from_opened(&stored_records, opened).reconstruct()?;
         UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
+            meta: VaultMetaState::try_from(stored_records.as_slice())?,
             secrets_key: keys.secrets_key,
             members_key: keys.members_key,
         }
@@ -232,7 +232,7 @@ impl UnlockedVault {
     pub fn hydrate(self) -> VaultResult<LoadedVault> {
         let crypto = VaultCrypto::new(&self.secrets_key)?;
         let stored_records = self.meta.to_stored_records();
-        let user_records = VaultRecordView::new(&stored_records).user_records()?;
+        let user_records = VaultRecordView::from(stored_records.as_slice()).user_records()?;
         let db = Database::from_stored_records_with_crypto(&user_records, &crypto)?;
         Ok(LoadedVault {
             database: db,
@@ -280,13 +280,13 @@ mod tests {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_missingtype"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 "-----BEGIN AGE ENCRYPTED FILE-----\ninvalid".to_owned(),
             ),
         };
 
         assert!(matches!(
-            record.classify(),
+            crate::VaultMetaRecord::try_from(&record),
             Err(MultiDeviceError::MissingSecretType { .. })
         ));
         assert!(VaultRecordSet::serialize_yaml(&[record]).is_err());

@@ -450,7 +450,7 @@ mod tests {
         )
     )]
     async fn cloud_floor_rejects_corrupt_or_partial_keyring_receipts() -> anyhow::Result<()> {
-        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?);
         let target = format!("drive:{}", StoreId::generate()?.as_str());
         let floor = CloudFloor::new(&target, &placed);
         let observed = BTreeSet::from([EventId::from_sha256_hex(&"ca".repeat(32))?]);

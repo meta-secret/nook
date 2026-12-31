@@ -360,7 +360,7 @@ impl NookVaultManager {
                 invite_key: &invite_key,
                 expires_at: &expires_at,
             }
-            .operation(),
+            .into(),
         ])
         .await?;
         Ok(EnrollmentInvite {

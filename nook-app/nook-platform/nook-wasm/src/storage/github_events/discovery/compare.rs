@@ -178,7 +178,7 @@ mod tests {
         )
     )]
     fn only_complete_forward_comparisons_can_extend_an_inventory() -> anyhow::Result<()> {
-        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?);
         let token = WasmFixture::secret("pat")?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let prior = ObservedListing {
@@ -241,7 +241,7 @@ mod tests {
         use super::super::{BranchCommit, GitCommit, GitHubDiscovery, GitHubDiscoveryRequest};
         use crate::storage::ResumeEvidence;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?);
         let token = WasmFixture::secret("pat")?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let original = EventId::from_sha256_hex(&"ca".repeat(32))?;

@@ -166,7 +166,7 @@ mod tests {
                 .stored_records_snapshot()
                 .iter()
                 .any(|record| matches!(
-                    (record).classify(),
+                    nook_core::VaultMetaRecord::try_from(record),
                     Ok(nook_core::VaultMetaRecord::Auth(..))
                 ))
         );
@@ -193,7 +193,7 @@ mod tests {
                 .stored_records_snapshot()
                 .iter()
                 .any(|record| matches!(
-                    (record).classify(),
+                    nook_core::VaultMetaRecord::try_from(record),
                     Ok(nook_core::VaultMetaRecord::Auth(..))
                 ))
         );

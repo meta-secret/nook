@@ -11,7 +11,6 @@ use crate::SentinelDbSaveSentinelGenesisShareDelivery;
 use crate::TypedInput;
 use crate::storage::indexed_db::{SentinelFinalizationJournal, StoredSentinelShareDelivery};
 use nook_core::AppId;
-use nook_core::CheckedSentinelGenesisDelivery;
 use nook_core::CheckedSentinelGenesisResponse;
 use nook_core::SentinelGenesisPublicKeyAnnouncement;
 use nook_core::VaultFormatDocument;
@@ -324,7 +323,7 @@ impl NookVaultManager {
                     expected_request: &stored.request,
                     identity: &identity,
                 })
-                .and_then(CheckedSentinelGenesisDelivery::into_record)
+                .and_then(nook_core::StoredSecretRecord::try_from)
                 .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)?;
             if stored.request.initiator_device_id != request.requester_device_id
                 || stored.delivery.store_id != request.store_id
@@ -396,7 +395,7 @@ impl NookVaultManager {
                 expected_request: &request,
                 identity: &identity,
             })
-            .and_then(CheckedSentinelGenesisDelivery::into_record)?;
+            .and_then(nook_core::StoredSecretRecord::try_from)?;
         let stored = StoredSentinelGenesisDelivery {
             request,
             delivery: delivery.clone(),
@@ -438,7 +437,7 @@ impl NookVaultManager {
             // resolving auth envelopes.
             let format = VaultFormatDocument::from(content).detect()?;
             let stored_records = VaultFormatDocument::from(content).deserialize(format)?;
-            let meta = VaultMetaState::from_stored_records(&stored_records)?;
+            let meta = VaultMetaState::try_from(stored_records.as_slice())?;
             return Ok(LoadedVault {
                 meta,
                 secrets_key: keys.secrets_key.clone(),
@@ -456,7 +455,7 @@ impl NookVaultManager {
     ) -> Result<(), NookError> {
         let format = VaultFormatDocument::from(content).detect()?;
         let stored_records = VaultFormatDocument::from(content).deserialize(format)?;
-        let meta = VaultMetaState::from_stored_records(&stored_records)?;
+        let meta = VaultMetaState::try_from(stored_records.as_slice())?;
         let metadata = VaultContentMetadata::try_from(VaultContent::from(content))?;
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;

@@ -348,7 +348,7 @@ impl From<&KeyringMemberKeys> for ProviderKeyringDevice {
     fn from(member: &KeyringMemberKeys) -> Self {
         Self {
             app_id: member.app_id.clone(),
-            label: MemberLabel::from_trusted(member.label.as_str().trim().to_owned()),
+            label: MemberLabel::from(member.label.as_str().trim().to_owned()),
         }
     }
 }

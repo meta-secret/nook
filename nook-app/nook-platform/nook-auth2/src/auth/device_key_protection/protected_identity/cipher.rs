@@ -222,13 +222,14 @@ mod tests {
             let user_handle = WebAuthnUserHandle::try_from(vec![8; 32])?;
             let prf_input = WebAuthnPrfInput::deterministic();
             let output = WebAuthnPrfOutput::try_from(vec![10; 32])?;
-            let wrapped =
-                DeviceIdentityProtection::new(&identity).with_passkey(&PasskeyProtectionInput {
+            let wrapped = DeviceIdentityProtection::from(&identity).with_passkey(
+                &PasskeyProtectionInput {
                     credential_id: &credential_id,
                     user_handle: &user_handle,
                     prf_input: &prf_input,
                     prf_output: &output,
-                })?;
+                },
+            )?;
             let WrappedDeviceIdentity::PasskeyWrappedLocal(record) = wrapped else {
                 anyhow::bail!("expected passkey-wrapped record");
             };

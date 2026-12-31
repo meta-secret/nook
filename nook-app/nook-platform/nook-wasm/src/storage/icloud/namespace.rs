@@ -99,7 +99,7 @@ impl ICloudEventStore<'_> {
         Self::namespaces_tagged(TaggedNamespaces {
             web_auth_token,
             target,
-            prefix: PlacedNamespace::cloudkit_kind_prefix(kind),
+            prefix: kind.into(),
         })
         .await
     }

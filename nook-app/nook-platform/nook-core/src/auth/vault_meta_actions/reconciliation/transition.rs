@@ -48,9 +48,9 @@ impl VerifiedVaultReconciliation<'_> {
         let directory = directory
             .clone()
             .select(&keyring_id)
-            .map_err(KeyringDirectoryRejection::into_cause)?
+            .map_err(MultiDeviceError::from)?
             .replace_selected(record)
-            .map_err(KeyringDirectoryRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         Ok(KeyringDirectoryResolution {
             directory,
             keyring_id,

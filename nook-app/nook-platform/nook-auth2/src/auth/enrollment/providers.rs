@@ -19,15 +19,16 @@ pub struct EnrollmentProviders {
     rest: Vec<EnrollmentProvider>,
 }
 
+impl From<EnrollmentProvider> for EnrollmentProviders {
+    fn from(first: EnrollmentProvider) -> Self {
+        Self::new(first, Vec::new())
+    }
+}
+
 impl EnrollmentProviders {
     #[must_use]
     pub const fn new(first: EnrollmentProvider, rest: Vec<EnrollmentProvider>) -> Self {
         Self { first, rest }
-    }
-
-    #[must_use]
-    pub const fn single(first: EnrollmentProvider) -> Self {
-        Self::new(first, Vec::new())
     }
 
     #[must_use]
@@ -98,7 +99,7 @@ mod tests {
         }
 
         fn provider(self) -> EnrollmentProvider {
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                 location: S3EnrollmentLocation::fixture(),
                 key: self,
             }))
@@ -113,7 +114,7 @@ mod tests {
         }
 
         fn provider(self) -> EnrollmentProvider {
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
+            EnrollmentProvider::from(PersonalEnrollmentProvider::github(
                 self,
                 "team-vault".to_owned(),
             ))
@@ -126,7 +127,7 @@ mod tests {
             S3EnrollmentKey::JoinerProvides.provider(),
             GithubEnrollmentToken::included_fixture()?.provider(),
             GithubEnrollmentToken::JoinerProvides.provider(),
-            EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+            EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
                 "joiner@example.com".to_owned(),
                 "folder-1".to_owned(),
             )),
@@ -168,7 +169,7 @@ mod tests {
 
     #[test]
     fn each_provider_in_the_list_is_validated() {
-        let blank_repo = EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
+        let blank_repo = EnrollmentProvider::from(PersonalEnrollmentProvider::github(
             GithubEnrollmentToken::JoinerProvides,
             String::new(),
         ));
@@ -253,7 +254,7 @@ mod tests {
                 key: S3EnrollmentKey::included_fixture()?,
             };
             blank(&mut connection);
-            let provider = EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(connection));
+            let provider = EnrollmentProvider::from(PersonalEnrollmentProvider::from(connection));
             assert!(matches!(
                 provider.validate(),
                 Err(EnrollmentError::MalformedS3Provider)

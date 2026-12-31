@@ -603,7 +603,7 @@ mod private_folders {
                 .collect::<anyhow::Result<Vec<_>>>()?;
             self.open_folder(handle_id)
                 .await?
-                .write_events(&PlacedNamespace::keyring_log(keyring_id.clone()), &records)
+                .write_events(&PlacedNamespace::from(keyring_id.clone()), &records)
                 .await?;
             Ok(())
         }

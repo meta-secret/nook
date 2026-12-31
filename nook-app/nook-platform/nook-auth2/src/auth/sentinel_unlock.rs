@@ -218,9 +218,7 @@ impl SentinelUnlockSession {
             policy,
             requester_device_id: requester_identity.app_id().clone(),
             requester_encryption_public_key: requester_identity.public_key(),
-            requester_signing_public_key: DeviceSigningPublicKey::from_signing_key(
-                requester_signing_key,
-            ),
+            requester_signing_public_key: DeviceSigningPublicKey::from(requester_signing_key),
             signature: String::new(),
         };
         request.signature = hex::encode(
@@ -579,9 +577,7 @@ mod tests {
         let request = session.request();
         let session = Fixture::collect(session, fixture.response(&request, 0)?)?;
         let response = request
-            .check(&DeviceSigningPublicKey::from_signing_key(
-                &fixture.requester_signing,
-            ))?
+            .check(&DeviceSigningPublicKey::from(&fixture.requester_signing))?
             .respond(
                 &fixture.records,
                 fixture.participants.get(1).ok_or_else(|| {
@@ -607,9 +603,7 @@ mod tests {
         let mut tampered_request = first_request.clone();
         tampered_request.policy.threshold = 3.into();
         assert!(matches!(
-            tampered_request.check(&DeviceSigningPublicKey::from_signing_key(
-                &fixture.requester_signing
-            )),
+            tampered_request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing)),
             Err(MultiDeviceError::InvalidSentinelUnlockSignature)
         ));
 
@@ -650,9 +644,7 @@ mod tests {
         let request = session.request();
 
         assert!(matches!(
-            request.check(&DeviceSigningPublicKey::from_signing_key(
-                &fixture.requester_signing
-            )),
+            request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing)),
             Err(MultiDeviceError::InvalidSentinelUnlockPayload)
         ));
         Ok(())
@@ -662,7 +654,7 @@ mod tests {
     {
         let fixture = Fixture::new()?;
         let request = fixture.session()?.request();
-        let wrong_key = DeviceSigningPublicKey::from_signing_key(&Fixture::signing_key(92));
+        let wrong_key = DeviceSigningPublicKey::from(&Fixture::signing_key(92));
         let mut invalid_policy = request.clone();
         invalid_policy.policy.threshold = 1.into();
         assert!(matches!(
@@ -686,9 +678,7 @@ mod tests {
     fn checked_response_still_requires_the_participants_local_share() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let request = fixture.session()?.request();
-        let checked = request.check(&DeviceSigningPublicKey::from_signing_key(
-            &fixture.requester_signing,
-        ))?;
+        let checked = request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing))?;
         let stranger = AppKey::generate()?;
         assert!(
             matches!(checked.respond(&fixture.records, &stranger, &Fixture::signing_key(93)),
@@ -713,9 +703,7 @@ mod tests {
         )?;
         let checked = session
             .request()
-            .check(&DeviceSigningPublicKey::from_signing_key(
-                &fixture.requester_signing,
-            ))?;
+            .check(&DeviceSigningPublicKey::from(&fixture.requester_signing))?;
         assert!(matches!(
             checked.respond(
                 &fixture.records,
@@ -882,9 +870,7 @@ mod tests {
         ) -> anyhow::Result<SentinelUnlockResponse> {
             Ok(request
                 .clone()
-                .check(&DeviceSigningPublicKey::from_signing_key(
-                    &self.requester_signing,
-                ))?
+                .check(&DeviceSigningPublicKey::from(&self.requester_signing))?
                 .respond(
                     &self.records,
                     self.participants.get(index).ok_or_else(|| {

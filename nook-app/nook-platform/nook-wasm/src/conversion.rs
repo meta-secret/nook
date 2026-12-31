@@ -83,7 +83,7 @@ impl NookJoinRequest {
     pub(crate) fn pending_join_records(
         records: &[nook_core::StoredSecretRecord],
     ) -> Result<Vec<nook_core::JoinRequest>, NookError> {
-        Ok(nook_core::VaultRecordView::new(records).list_join_requests()?)
+        Ok(nook_core::VaultRecordView::from(records).list_join_requests()?)
     }
 }
 

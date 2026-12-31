@@ -141,7 +141,7 @@ impl NookVaultManager {
                         stored_device_id: identity.app_id.as_str(),
                         pin: &pin,
                     })?;
-            AppKey::from_secret_str(&secret)?
+            AppKey::try_from(&secret)?
         };
         drop(pin);
         self.adopt_unlocked_local_keyring(app_key, &identity.wrapped_identity)

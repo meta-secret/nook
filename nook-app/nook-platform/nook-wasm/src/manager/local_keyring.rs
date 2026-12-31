@@ -108,7 +108,7 @@ impl NookVaultManager {
         &mut self,
         material: &nook_core::PasskeyDeviceIdentityMaterial,
     ) -> Result<(), NookError> {
-        let app_key = nook_core::AppKey::from_secret_str(material.identity_secret())?;
+        let app_key = nook_core::AppKey::try_from(material.identity_secret())?;
         self.save_and_adopt_member(KeyringDbSaveProtectedMember {
             app_key: &app_key,
             record: material.record(),

@@ -123,11 +123,10 @@ impl ProjectionRecord {
     fn into_stored(self, section: ProjectionSection) -> VaultFormatResult<StoredSecretRecord> {
         let row = StoredSecretRecord {
             key: self.key,
-            secret_type: self.secret_type.curr().into_stored(),
+            secret_type: self.secret_type.curr().into(),
             value: self.value,
         };
-        let kind = row
-            .classify()
+        let kind = VaultMetaRecord::try_from(&row)
             .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
         match (section, kind) {
             (ProjectionSection::Secret, VaultMetaRecord::Secret(..))
@@ -273,7 +272,7 @@ impl TryFrom<AuthYamlRecord> for StoredSecretRecord {
         Ok(Self {
             key: SecretId::from_vault_record(pk_id.as_str()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 serde_json::to_string(&AuthEnvelopes {
                     secrets_key: AgeArmoredCiphertext::try_from(row.secrets_key)?,
                     members_key: AgeArmoredCiphertext::try_from(row.members_key)?,
@@ -292,9 +291,7 @@ impl TryFrom<MembersYamlRecord> for StoredSecretRecord {
         Ok(Self {
             key: SecretId::from_vault_record(&pk_id.member_record_key()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_age_armored(AgeArmoredCiphertext::try_from(
-                row.ciphertext,
-            )?),
+            value: StoredRecordPayload::from(AgeArmoredCiphertext::try_from(row.ciphertext)?),
         })
     }
 }
@@ -323,8 +320,7 @@ impl TryFrom<&[StoredSecretRecord]> for StoredVaultYamlV2 {
                     "browser-local device wrapper in vault projection".to_owned(),
                 ));
             }
-            match (record)
-                .classify()
+            match VaultMetaRecord::try_from(record)
                 .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?
             {
                 VaultMetaRecord::Join(..) => vault.joins.push(record.clone().into()),
@@ -502,7 +498,7 @@ secrets:
             let record = StoredSecretRecord {
                 key: VaultYamlTestData::sid("secret_second00000"),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-                value: StoredRecordPayload::from_trusted(opaque.to_owned()),
+                value: StoredRecordPayload::from(opaque.to_owned()),
             };
             assert!(matches!(
                 StoredVaultYamlV2::try_from([record].as_slice()),
@@ -567,7 +563,7 @@ secrets:
         let record = StoredSecretRecord {
             key: VaultYamlTestData::sid("secret_example0000"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-            value: StoredRecordPayload::from_trusted("encrypted".to_owned()),
+            value: StoredRecordPayload::from("encrypted".to_owned()),
         };
         let architecture = VaultArchitecture::simple_personal(DeviceMode::AntiHacker);
         let stored = VaultRecordSet::serialize_yaml_with_name_architecture(
@@ -611,7 +607,7 @@ secrets:
             StoredSecretRecord {
                 key: VaultYamlTestData::sid("secret_aaaaaaaaaaa"),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-                value: StoredRecordPayload::from_trusted("encrypted-user-secret".to_owned()),
+                value: StoredRecordPayload::from("encrypted-user-secret".to_owned()),
             },
             StoredSecretRecord::try_from(AuthYamlRecord {
                 pk_id: auth_id,
@@ -625,7 +621,7 @@ secrets:
             StoredSecretRecord {
                 key: VaultYamlTestData::sid(join_id),
                 secret_type: RecordTypeDeclarationV1::Undeclared,
-                value: StoredRecordPayload::from_trusted(serde_json::to_string(&join_request)?),
+                value: StoredRecordPayload::from(serde_json::to_string(&join_request)?),
             },
         ];
 
@@ -655,7 +651,7 @@ secrets:
         let records = vec![StoredSecretRecord {
             key: VaultYamlTestData::sid(&format!("member:{auth_id}")),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 "-----BEGIN AGE ENCRYPTED FILE-----\nline\n-----END AGE ENCRYPTED FILE-----"
                     .to_owned(),
             ),
@@ -682,7 +678,7 @@ secrets:
         let invalid = StoredSecretRecord {
             key: VaultYamlTestData::sid("sentinel_share:0123456789abcdef"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(r#"{"version":3}"#.to_owned()),
+            value: StoredRecordPayload::from(r#"{"version":3}"#.to_owned()),
         };
         assert!(matches!(
             StoredVaultYamlV2::try_from([invalid].as_slice()),
@@ -697,7 +693,7 @@ secrets:
         let user_handle = crate::WebAuthnUserHandle::try_from(vec![8u8; 32])?;
         let prf_input = WebAuthnPrfInput::deterministic();
         let prf_output = crate::WebAuthnPrfOutput::try_from(vec![10u8; 32])?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,
@@ -718,7 +714,7 @@ secrets:
         let invalid_typed = StoredSecretRecord {
             key: VaultYamlTestData::sid("secret_wrapper0000"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 r#"{"version":4,"protection":"passkey-wrapped-local","credentialId":7,"userHandle":"local","prfInput":"local","kdf":"HKDF-SHA256"}"#.to_owned(),
             ),
         };
@@ -750,7 +746,7 @@ secrets:
         .map(|(index, value)| StoredSecretRecord {
             key: VaultYamlTestData::sid(&format!("device_identity_wrapped_{index}")),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(value),
+            value: StoredRecordPayload::from(value),
         })
         .collect::<Vec<_>>();
         for record in records {
@@ -794,7 +790,7 @@ secrets:
         assert_eq!(parsed, shares);
         for record in &parsed {
             assert!(matches!(
-                (record).classify()?,
+                VaultMetaRecord::try_from(record)?,
                 VaultMetaRecord::SentinelShare(..)
             ));
         }

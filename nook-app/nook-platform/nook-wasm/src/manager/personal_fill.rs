@@ -105,7 +105,7 @@ mod tests {
                 SecretId::parse(id)?,
                 (
                     SecretType::from(&value),
-                    StoredRecordPayload::from_age_armored(ciphertext),
+                    StoredRecordPayload::from(ciphertext),
                 ),
             );
         }

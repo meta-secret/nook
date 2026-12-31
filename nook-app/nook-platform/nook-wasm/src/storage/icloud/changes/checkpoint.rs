@@ -290,7 +290,7 @@ mod tests {
     -> anyhow::Result<()> {
         let f = Fixture::new()?;
         assert!(ICloudDiscovery::restore(f.checkpoint()?, &f.placed, &BTreeSet::new()).is_err());
-        let other = PlacedNamespace::keyring_log(f.placed.keyring().clone());
+        let other = PlacedNamespace::from(f.placed.keyring().clone());
         assert!(ICloudDiscovery::restore(f.checkpoint()?, &other, &f.ids).is_err());
         let mut scope = f.checkpoint()?;
         scope.target.root_record_name = "new-root".into();

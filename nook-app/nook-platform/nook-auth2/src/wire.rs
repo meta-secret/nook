@@ -240,11 +240,6 @@ impl MemberLabel {
     pub fn into_inner(mut self) -> String {
         mem::take(&mut self.0)
     }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
-    }
 }
 
 impl fmt::Display for MemberLabel {
@@ -275,11 +270,6 @@ impl OpaqueCiphertext {
     #[must_use]
     pub fn into_inner(mut self) -> String {
         mem::take(&mut self.0)
-    }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
     }
 }
 
@@ -536,9 +526,30 @@ impl TryFrom<String> for SigningSeedHex {
     }
 }
 
+impl From<&MemberLabel> for crate::MemberLabelState {
+    fn from(MemberLabel(label): &MemberLabel) -> Self {
+        match label.as_str() {
+            "" => Self::Unnamed,
+            _ => Self::Named(label.clone()),
+        }
+    }
+}
+
 impl From<String> for MemberLabel {
     fn from(value: String) -> Self {
         Self(value)
+    }
+}
+
+impl From<AgeArmoredCiphertext> for crate::StoredRecordPayload {
+    fn from(AgeArmoredCiphertext(ciphertext): AgeArmoredCiphertext) -> Self {
+        Self::from(ciphertext)
+    }
+}
+
+impl From<&OpaqueCiphertext> for crate::StoredRecordPayload {
+    fn from(OpaqueCiphertext(ciphertext): &OpaqueCiphertext) -> Self {
+        Self::from(ciphertext.clone())
     }
 }
 
@@ -698,7 +709,7 @@ mod tests {
         let trusted_seed = SigningSeedHex::try_from(seed_hex.clone())?;
         assert_eq!(trusted_seed, seed);
 
-        let label = MemberLabel::from_trusted("Laptop".to_owned());
+        let label = MemberLabel::from("Laptop".to_owned());
         assert_eq!(label.as_str(), "Laptop");
         assert_eq!(label.as_ref(), "Laptop");
         assert_eq!(label.to_string(), "Laptop");
@@ -706,7 +717,7 @@ mod tests {
         let decoded_label: MemberLabel = serde_json::from_str("\"Laptop\"")?;
         assert_eq!(decoded_label, label);
 
-        let opaque = OpaqueCiphertext::from_trusted("sealed".to_owned());
+        let opaque = OpaqueCiphertext::from("sealed".to_owned());
         assert_eq!(opaque.as_str(), "sealed");
         assert_eq!(opaque.as_ref(), "sealed");
         assert_eq!(opaque.to_string(), "sealed");

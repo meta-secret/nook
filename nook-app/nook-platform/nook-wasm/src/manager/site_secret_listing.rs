@@ -64,7 +64,7 @@ mod tests {
             SecretId::parse("secret_SMypl8K0w9a")?,
             (
                 SecretType::from(&value),
-                StoredRecordPayload::from_age_armored(ciphertext),
+                StoredRecordPayload::from(ciphertext),
             ),
         );
         let mut catalog = SecretSearchCatalog::default();

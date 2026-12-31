@@ -108,7 +108,7 @@ impl NookVaultManager {
         &mut self,
         material: &nook_core::PasskeyDeviceIdentityMaterial,
     ) -> Result<String, NookError> {
-        let identity = AppKey::from_secret_str(material.identity_secret())?;
+        let identity = AppKey::try_from(material.identity_secret())?;
         let signer = match material.signer() {
             PasskeyMemberSigner::Derived(seed) => MemberSigner::Passkey(seed),
             PasskeyMemberSigner::Installation => MemberSigner::Installation,

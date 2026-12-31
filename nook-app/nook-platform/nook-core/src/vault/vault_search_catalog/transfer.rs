@@ -158,7 +158,7 @@ impl SignedSearchCatalogHint {
         let body = SearchCatalogHintBody {
             format: SearchCatalogHintFormat::V1,
             store_id: context.store_id.clone(),
-            heads: ObservedHeads::from_event_ids(&context.graph.heads()).as_parents(),
+            heads: ObservedHeads::from(context.graph.heads()).into(),
             epoch: context.graph.current_epoch_checkpoint()?.into(),
             issuer: issuer.clone(),
             buckets,
@@ -190,7 +190,7 @@ impl SignedSearchCatalogHint {
         let graph = request.context.graph;
         Self::decode(request.encoded)?.verify(SearchCatalogHintVerification {
             context: request.context,
-            heads: ObservedHeads::from_event_ids(&graph.heads()),
+            heads: ObservedHeads::from(graph.heads()),
             epoch: graph.current_epoch_checkpoint()?,
         })
     }
@@ -266,7 +266,7 @@ impl SignedSearchCatalogHint {
         let heads = heads.into_iter().collect::<Vec<_>>();
         signed.verify(SearchCatalogHintVerification {
             context: request.hint.context,
-            heads: ObservedHeads::from_event_ids(&heads),
+            heads: ObservedHeads::from(heads),
             epoch,
         })
     }
@@ -319,8 +319,8 @@ impl SignedSearchCatalogHint {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, AuthEnvelopes, EventGraphInsert, EventGraphRejection, IsoTimestamp, MemberLabel,
-        Sha256Hex, VaultCrypto, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
+        AppKey, AuthEnvelopes, EventError, EventGraphInsert, IsoTimestamp, MemberLabel, Sha256Hex,
+        VaultCrypto, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
         VaultOperation,
     };
 
@@ -369,7 +369,7 @@ mod tests {
                     event,
                     expected_store_id: self.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph)
         }
 
@@ -389,7 +389,7 @@ mod tests {
                         device_id: self.identity.app_id().clone(),
                         encryption_public_key: self.identity.public_key(),
                         signing_public_key: self.signing.public_key(),
-                        label: MemberLabel::from_trusted("Owner".to_owned()),
+                        label: MemberLabel::from("Owner".to_owned()),
                         secrets_key_ciphertext: envelopes.secrets_key,
                         members_key_ciphertext: envelopes.members_key,
                     },
@@ -413,7 +413,7 @@ mod tests {
                 device_id: recipient.identity.app_id().clone(),
                 encryption_public_key: recipient.identity.public_key(),
                 signing_public_key: recipient.signing.public_key(),
-                label: MemberLabel::from_trusted("Paired extension".to_owned()),
+                label: MemberLabel::from("Paired extension".to_owned()),
                 secrets_key_ciphertext: envelopes.secrets_key,
                 members_key_ciphertext: envelopes.members_key,
             })
@@ -658,7 +658,7 @@ mod tests {
                 device_id: device_id.clone(),
                 encryption_public_key: member.identity.public_key(),
                 signing_public_key: member.signing.public_key(),
-                label: MemberLabel::from_trusted("Second publisher".to_owned()),
+                label: MemberLabel::from("Second publisher".to_owned()),
                 secrets_key_ciphertext: envelopes.secrets_key,
                 members_key_ciphertext: envelopes.members_key,
             }],
@@ -691,7 +691,7 @@ mod tests {
             }
         )?);
         let mut signed: SignedSearchCatalogHint = serde_json::from_str(&encoded.0)?;
-        signed.body.heads = ObservedHeads::from_event_ids(&revoked.heads()).as_parents();
+        signed.body.heads = ObservedHeads::from(revoked.heads()).into();
         signed.body.epoch = revoked.current_epoch_checkpoint()?.into();
         let bytes = signed.body.canonical_bytes()?;
         signed.signature = Ed25519Signature::parse(&member.signing.sign_bytes(&bytes))?;

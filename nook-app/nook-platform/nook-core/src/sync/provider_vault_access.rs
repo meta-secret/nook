@@ -372,7 +372,7 @@ mod tests {
                 app_key.app_id().as_str().as_bytes().to_vec(),
             )?;
             let output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
-            let wrapped = crate::DeviceIdentityProtection::new(&app_key.secret_string())
+            let wrapped = crate::DeviceIdentityProtection::from(&app_key.secret_string())
                 .with_passkey(&crate::PasskeyProtectionInput {
                     credential_id: &credential_id,
                     user_handle: setup.user_handle(),
@@ -400,7 +400,7 @@ mod tests {
             let directory = directory
                 .select(&personal)
                 .map_err(|rejected| anyhow::anyhow!("{:?}", rejected.cause))?;
-            let key_store = LocalKeyStore::from_entries(vec![
+            let key_store = LocalKeyStore::try_from(vec![
                 Self::entry(personal, &personal_key, &"11".repeat(32))?,
                 Self::entry(travel.clone(), &travel_key, &"22".repeat(32))?,
             ])?;
@@ -444,14 +444,14 @@ mod tests {
             }]
         );
         // A keyring whose app key is not on this browser opens nothing here.
-        let only_personal = LocalKeyStore::from_entries(
+        let only_personal = LocalKeyStore::try_from(
             browser
                 .key_store
                 .entries()
                 .iter()
                 .filter(|entry| entry.keyring_id() != &browser.travel_keyring)
                 .cloned()
-                .collect(),
+                .collect::<Vec<_>>(),
         )?;
         assert!(
             BrowserVaultKeys {
@@ -519,7 +519,7 @@ mod tests {
                 device_id: joiner_app.app_id().clone(),
                 encryption_public_key: joiner_app.public_key().clone(),
                 signing_public_key: joiner.public_key(),
-                label: crate::MemberLabel::from_trusted(String::new()),
+                label: crate::MemberLabel::from(String::new()),
             },
         )?;
         let sealed = crate::VaultCrypto::new(&crate::VaultKeys::generate()?.secrets_key)?;
@@ -530,7 +530,7 @@ mod tests {
                 device_id: joiner_app.app_id().clone(),
                 encryption_public_key: joiner_app.public_key().clone(),
                 signing_public_key: joiner.public_key(),
-                label: crate::MemberLabel::from_trusted(String::new()),
+                label: crate::MemberLabel::from(String::new()),
                 secrets_key_ciphertext: sealed.encrypt_value("secrets")?,
                 members_key_ciphertext: sealed.encrypt_value("members")?,
             },

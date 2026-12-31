@@ -43,10 +43,9 @@ pub struct LocalEventStoreRejection {
     #[source]
     pub cause: EventError,
 }
-impl LocalEventStoreRejection {
-    #[must_use]
-    pub fn into_cause(self) -> EventError {
-        self.cause
+impl From<LocalEventStoreRejection> for EventError {
+    fn from(rejected: LocalEventStoreRejection) -> Self {
+        rejected.cause
     }
 }
 
@@ -62,7 +61,7 @@ mod tests {
         };
 
         assert!(matches!(
-            rejection.into_cause(),
+            EventError::from(rejection),
             EventError::MissingEventParents
         ));
     }

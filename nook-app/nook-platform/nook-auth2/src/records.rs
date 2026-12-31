@@ -91,43 +91,51 @@ impl SecretTypeV1 {
             value: value.to_owned(),
         })
     }
+}
 
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Login => "login",
-            Self::ApiKey => "api-key",
-            Self::SeedPhrase => "seed-phrase",
-            Self::SecureNote => "secure-note",
-            Self::Passkey => "passkey",
-            Self::Authenticator => "authenticator",
-            Self::CreditCard => "credit-card",
-            Self::FileAttachment => "file-attachment",
-            Self::Person => "person",
-            Self::Address => "address",
-            Self::IdentityDocument => "identity-document",
-            Self::InternationalAccount => "international-account",
-            Self::DomesticAccount => "domestic-account",
+impl From<SecretTypeV1> for &'static str {
+    fn from(value: SecretTypeV1) -> Self {
+        match value {
+            SecretTypeV1::Login => "login",
+            SecretTypeV1::ApiKey => "api-key",
+            SecretTypeV1::SeedPhrase => "seed-phrase",
+            SecretTypeV1::SecureNote => "secure-note",
+            SecretTypeV1::Passkey => "passkey",
+            SecretTypeV1::Authenticator => "authenticator",
+            SecretTypeV1::CreditCard => "credit-card",
+            SecretTypeV1::FileAttachment => "file-attachment",
+            SecretTypeV1::Person => "person",
+            SecretTypeV1::Address => "address",
+            SecretTypeV1::IdentityDocument => "identity-document",
+            SecretTypeV1::InternationalAccount => "international-account",
+            SecretTypeV1::DomesticAccount => "domestic-account",
         }
     }
+}
 
+impl fmt::Display for SecretTypeV1 {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str((*self).into())
+    }
+}
+
+impl From<SecretTypeV1> for SecretCategory {
     /// Vault section that lists and creates this secret type.
-    #[must_use]
-    pub const fn category(self) -> SecretCategory {
-        match self {
-            Self::Login
-            | Self::ApiKey
-            | Self::SeedPhrase
-            | Self::SecureNote
-            | Self::Passkey
-            | Self::Authenticator
-            | Self::FileAttachment => SecretCategory::Secrets,
-            Self::Person
-            | Self::Address
-            | Self::IdentityDocument
-            | Self::InternationalAccount
-            | Self::DomesticAccount
-            | Self::CreditCard => SecretCategory::PersonalData,
+    fn from(kind: SecretTypeV1) -> Self {
+        match kind {
+            SecretTypeV1::Login
+            | SecretTypeV1::ApiKey
+            | SecretTypeV1::SeedPhrase
+            | SecretTypeV1::SecureNote
+            | SecretTypeV1::Passkey
+            | SecretTypeV1::Authenticator
+            | SecretTypeV1::FileAttachment => Self::Secrets,
+            SecretTypeV1::Person
+            | SecretTypeV1::Address
+            | SecretTypeV1::IdentityDocument
+            | SecretTypeV1::InternationalAccount
+            | SecretTypeV1::DomesticAccount
+            | SecretTypeV1::CreditCard => Self::PersonalData,
         }
     }
 }
@@ -148,15 +156,11 @@ impl StoredRecordPayload {
     pub fn into_inner(self) -> String {
         self.0
     }
+}
 
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
+impl From<String> for StoredRecordPayload {
+    fn from(value: String) -> Self {
         Self(value)
-    }
-
-    #[must_use]
-    pub fn from_age_armored(value: crate::AgeArmoredCiphertext) -> Self {
-        Self(value.into_inner())
     }
 }
 
@@ -204,13 +208,12 @@ impl Versioned for RecordTypeDeclarationV2 {
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl RecordTypeDeclarationV2 {
+impl From<RecordTypeDeclarationV2> for RecordTypeDeclarationV1 {
     /// Reconstitute the scalar declaration expected by the signed event row.
-    #[must_use]
-    pub fn into_stored(self) -> RecordTypeDeclarationV1 {
-        match self {
-            Self::Secret(kind) => RecordTypeDeclarationV1::Secret(kind.curr()),
-            Self::Undeclared => RecordTypeDeclarationV1::Undeclared,
+    fn from(declaration: RecordTypeDeclarationV2) -> Self {
+        match declaration {
+            RecordTypeDeclarationV2::Secret(kind) => Self::Secret(kind.curr()),
+            RecordTypeDeclarationV2::Undeclared => Self::Undeclared,
         }
     }
 }
@@ -286,7 +289,7 @@ impl StoredSecretRecord {
     pub fn curr(mut self) -> Self {
         self.secret_type = RecordTypeDeclarationVersions::from(self.secret_type)
             .curr()
-            .into_stored();
+            .into();
         self
     }
 }
@@ -330,7 +333,7 @@ mod tests {
         let nested = SecretTypeVersions::V1(SecretTypeV1::ApiKey);
         assert_eq!(current, RecordTypeDeclarationV2::Secret(nested));
         let resolved = RecordTypeDeclarationVersions::V2(current).curr();
-        assert_eq!(resolved.into_stored(), original);
+        assert_eq!(RecordTypeDeclarationV1::from(resolved), original);
     }
 
     #[test]
@@ -349,7 +352,7 @@ mod tests {
             r#"{"version":"V2","data":{"kind":"secret","secret":{"version":"V1","data":"api-key"}}}"#
         );
         let decoded: RecordTypeDeclarationVersions = serde_json::from_str(&encoded)?;
-        assert_eq!(decoded.curr().into_stored(), original);
+        assert_eq!(RecordTypeDeclarationV1::from(decoded.curr()), original);
         Ok(())
     }
 
@@ -372,7 +375,7 @@ mod tests {
         ];
         for (tag, expected) in cases {
             assert_eq!(SecretType::parse(tag)?, expected);
-            assert_eq!(expected.as_str(), tag);
+            assert_eq!(<&str>::from(expected), tag);
             let encoded = serde_json::to_string(&expected)?;
             assert_eq!(serde_json::from_str::<SecretType>(&encoded)?, expected);
         }
@@ -402,10 +405,13 @@ mod tests {
             SecretType::FileAttachment,
         ];
         for secret_type in personal {
-            assert_eq!(secret_type.category(), SecretCategory::PersonalData);
+            assert_eq!(
+                SecretCategory::from(secret_type),
+                SecretCategory::PersonalData
+            );
         }
         for secret_type in secrets {
-            assert_eq!(secret_type.category(), SecretCategory::Secrets);
+            assert_eq!(SecretCategory::from(secret_type), SecretCategory::Secrets);
         }
         assert_eq!(
             serde_json::to_string(&SecretCategory::PersonalData)?,
@@ -420,7 +426,7 @@ mod tests {
 
     #[test]
     fn stored_record_payload_wraps_trusted_and_armored_values() -> anyhow::Result<()> {
-        let trusted = StoredRecordPayload::from_trusted("opaque-json".to_owned());
+        let trusted = StoredRecordPayload::from("opaque-json".to_owned());
         assert_eq!(trusted.as_str(), "opaque-json");
         assert_eq!(trusted.as_ref(), "opaque-json");
         assert_eq!(trusted.to_string(), "opaque-json");
@@ -428,7 +434,7 @@ mod tests {
 
         let armor = "-----BEGIN AGE ENCRYPTED FILE-----\nabc\n-----END AGE ENCRYPTED FILE-----";
         let armored = AgeArmoredCiphertext::parse(armor)?;
-        let payload = StoredRecordPayload::from_age_armored(armored);
+        let payload = StoredRecordPayload::from(armored);
         assert_eq!(payload.as_str(), armor);
         Ok(())
     }
@@ -438,7 +444,7 @@ mod tests {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_abcdefghijk"),
             secret_type: RecordTypeDeclaration::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from_trusted("ciphertext".to_owned()),
+            value: StoredRecordPayload::from("ciphertext".to_owned()),
         };
 
         let encoded = serde_json::to_value(&record)?;
@@ -449,12 +455,15 @@ mod tests {
         let decoded: StoredSecretRecord = serde_json::from_value(encoded)?;
         let current = decoded.curr();
         assert_eq!(current, record);
-        assert_eq!(current.classify()?.to_stored()?, record);
+        assert_eq!(
+            StoredSecretRecord::try_from(crate::VaultMetaRecord::try_from(&current)?)?,
+            record
+        );
 
         let auth_row = StoredSecretRecord {
             key: SecretId::from_vault_record("0123456789abcdef"),
             secret_type: RecordTypeDeclaration::Undeclared,
-            value: StoredRecordPayload::from_trusted("{}".to_owned()),
+            value: StoredRecordPayload::from("{}".to_owned()),
         };
         let encoded_auth_row = serde_json::to_value(&auth_row)?;
         assert!(encoded_auth_row.get("type").is_none());

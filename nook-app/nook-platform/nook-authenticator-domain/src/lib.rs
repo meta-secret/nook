@@ -29,12 +29,11 @@ pub enum PasskeyDeviceProtectionMode {
     AntiHacker,
 }
 
-impl PasskeyDeviceProtectionMode {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Standard => "standard",
-            Self::AntiHacker => "anti-hacker",
+impl From<PasskeyDeviceProtectionMode> for &'static str {
+    fn from(value: PasskeyDeviceProtectionMode) -> Self {
+        match value {
+            PasskeyDeviceProtectionMode::Standard => "standard",
+            PasskeyDeviceProtectionMode::AntiHacker => "anti-hacker",
         }
     }
 }
@@ -56,12 +55,13 @@ impl BackupCodeAttachMode {
             _ => Err(AuthenticatorDomainError::BackupCodeAttachModeInvalid),
         }
     }
+}
 
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Replace => "replace",
-            Self::Merge => "merge",
+impl From<BackupCodeAttachMode> for &'static str {
+    fn from(value: BackupCodeAttachMode) -> Self {
+        match value {
+            BackupCodeAttachMode::Replace => "replace",
+            BackupCodeAttachMode::Merge => "merge",
         }
     }
 }
@@ -86,13 +86,14 @@ impl TotpAlgorithm {
             _ => Err(AuthenticatorDomainError::AlgorithmInvalid),
         }
     }
+}
 
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sha1 => "SHA1",
-            Self::Sha256 => "SHA256",
-            Self::Sha512 => "SHA512",
+impl From<TotpAlgorithm> for &'static str {
+    fn from(value: TotpAlgorithm) -> Self {
+        match value {
+            TotpAlgorithm::Sha1 => "SHA1",
+            TotpAlgorithm::Sha256 => "SHA256",
+            TotpAlgorithm::Sha512 => "SHA512",
         }
     }
 }
@@ -191,17 +192,18 @@ impl TotpPeriod {
     pub fn autofill_delay(self, since_epoch: Duration) -> Duration {
         // Reserve the final second for transport and page revalidation.
         let elapsed = Duration::new(since_epoch.as_secs() % self.0, since_epoch.subsec_nanos());
-        let remaining = self.duration().saturating_sub(elapsed);
+        let remaining = Duration::from(self).saturating_sub(elapsed);
         if remaining <= Duration::from_secs(1) {
             remaining
         } else {
             Duration::ZERO
         }
     }
+}
 
-    #[must_use]
-    pub const fn duration(self) -> Duration {
-        Duration::from_secs(self.0)
+impl From<TotpPeriod> for Duration {
+    fn from(TotpPeriod(seconds): TotpPeriod) -> Self {
+        Self::from_secs(seconds)
     }
 }
 
@@ -257,12 +259,12 @@ mod tests {
     #[test]
     fn renders_closed_authenticator_values_for_wire_boundaries() -> serde_json::Result<()> {
         assert_eq!(
-            PasskeyDeviceProtectionMode::AntiHacker.as_str(),
+            <&str>::from(PasskeyDeviceProtectionMode::AntiHacker),
             "anti-hacker"
         );
-        assert_eq!(BackupCodeAttachMode::Replace.as_str(), "replace");
-        assert_eq!(BackupCodeAttachMode::Merge.as_str(), "merge");
-        assert_eq!(TotpAlgorithm::Sha512.as_str(), "SHA512");
+        assert_eq!(<&str>::from(BackupCodeAttachMode::Replace), "replace");
+        assert_eq!(<&str>::from(BackupCodeAttachMode::Merge), "merge");
+        assert_eq!(<&str>::from(TotpAlgorithm::Sha512), "SHA512");
         for digits in [TotpDigits::Six, TotpDigits::Seven, TotpDigits::Eight] {
             let encoded = serde_json::to_string(&digits)?;
             assert_eq!(encoded, digits.to_string());
@@ -283,7 +285,7 @@ mod tests {
         }
         for period in [15, 30, 300] {
             assert_eq!(
-                TotpPeriod::try_from(period).map(TotpPeriod::duration),
+                TotpPeriod::try_from(period).map(Duration::from),
                 Ok(Duration::from_secs(period))
             );
         }
@@ -308,7 +310,7 @@ mod tests {
         ));
         assert!(matches!(
             serde_json::from_str::<TotpPeriod>("300"),
-            Ok(value) if value.duration() == Duration::from_mins(5)
+            Ok(value) if Duration::from(value) == Duration::from_mins(5)
         ));
         assert!(serde_json::from_str::<TotpDigits>("9").is_err());
         assert!(serde_json::from_str::<TotpPeriod>("301").is_err());

@@ -263,7 +263,7 @@ pub(super) use cipher::DeviceIdentitySecretEncoding;
 /// ```
 /// use nook_auth2::{DeviceIdentityProtection, DeviceIdentitySecret, PasskeyProtectionInput};
 /// let wrap = |identity: &DeviceIdentitySecret, input: &PasskeyProtectionInput<'_>| {
-///     DeviceIdentityProtection::new(identity).with_passkey(input)
+///     DeviceIdentityProtection::from(identity).with_passkey(input)
 /// };
 /// ```
 ///
@@ -300,11 +300,13 @@ pub struct PasskeyProtectionInput<'a> {
     pub prf_input: &'a WebAuthnPrfInput,
     pub prf_output: &'a WebAuthnPrfOutput,
 }
-impl<'a> DeviceIdentityProtection<'a> {
-    #[must_use]
-    pub fn new(identity: &'a DeviceIdentitySecret) -> Self {
+impl<'a> From<&'a DeviceIdentitySecret> for DeviceIdentityProtection<'a> {
+    fn from(identity: &'a DeviceIdentitySecret) -> Self {
         Self { identity }
     }
+}
+
+impl<'a> DeviceIdentityProtection<'a> {
     pub fn with_passkey(
         self,
         input: &PasskeyProtectionInput<'_>,
@@ -357,23 +359,21 @@ impl<'a> DeviceIdentityProtection<'a> {
         Ok(WrappedDeviceIdentity::PasskeyWrappedLocal(record))
     }
 }
-impl WrappedDeviceIdentityV3 {
-    pub fn passkey_derived(input: &PasskeyRecordMetadata<'_>) -> DeviceKeyProtectionResult<Self> {
+impl From<PasskeyRecordMetadata<'_>> for WrappedDeviceIdentityV3 {
+    fn from(input: PasskeyRecordMetadata<'_>) -> Self {
         let PasskeyRecordMetadata {
             credential_id,
             user_handle,
             prf_input,
-        } = *input;
+        } = input;
 
-        Ok(WrappedDeviceIdentity::PasskeyDerived(
-            PasskeyDerivedDeviceIdentity {
-                version: PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION,
-                credential_id: Engine::encode(&URL_SAFE_NO_PAD, credential_id.as_ref()),
-                user_handle: Engine::encode(&URL_SAFE_NO_PAD, user_handle.as_ref()),
-                prf_input: Engine::encode(&URL_SAFE_NO_PAD, prf_input.as_ref()),
-                kdf: PasskeyKdf::HkdfSha256,
-            },
-        ))
+        Self::PasskeyDerived(PasskeyDerivedDeviceIdentity {
+            version: PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION,
+            credential_id: Engine::encode(&URL_SAFE_NO_PAD, credential_id.as_ref()),
+            user_handle: Engine::encode(&URL_SAFE_NO_PAD, user_handle.as_ref()),
+            prf_input: Engine::encode(&URL_SAFE_NO_PAD, prf_input.as_ref()),
+            kdf: PasskeyKdf::HkdfSha256,
+        })
     }
 }
 impl PasskeyKeyInput<'_> {
@@ -463,11 +463,11 @@ mod tests {
         let credential_id = WebAuthnCredentialId::try_from(vec![7u8; 48])?;
         let user_handle = WebAuthnUserHandle::try_from(vec![8u8; 32])?;
         let prf_input = WebAuthnPrfInput::deterministic();
-        let record = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let record = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,
-        })?;
+        });
         let json = serde_json::to_string(&WrappedDeviceIdentityVersions::from(record))?;
         let parsed = serde_json::from_str::<WrappedDeviceIdentityVersions>(&json)?.curr();
         parsed.validate_for_storage()?;
@@ -498,7 +498,7 @@ mod tests {
         let user_handle = WebAuthnUserHandle::try_from(vec![8u8; 32])?;
         let prf_input = WebAuthnPrfInput::deterministic();
         let prf_output = WebAuthnPrfOutput::try_from(vec![10u8; 32])?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,
@@ -543,7 +543,7 @@ mod tests {
         let user_handle = WebAuthnUserHandle::try_from(vec![8u8; 32])?;
         let prf_input = WebAuthnPrfInput::deterministic();
         let prf_output = WebAuthnPrfOutput::try_from(vec![10u8; 32])?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,

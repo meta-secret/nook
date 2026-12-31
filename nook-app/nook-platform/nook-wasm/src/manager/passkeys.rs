@@ -131,12 +131,15 @@ mod tests {
             .map_err(|error| anyhow::anyhow!("generate failed: {error:?}"))?;
         let id = SecretId::generate()?;
         let encrypted = manager.encrypt_passkey_secret(&id, &registration.credential)?;
-        manager.vault.meta.apply_record(&encrypted.to_stored())?;
+        manager
+            .vault
+            .meta
+            .apply_record(&nook_core::StoredSecretRecord::from(&encrypted))?;
         manager.vault.meta.secrets.insert(
             SecretId::generate()?,
             (
                 SecretType::SecureNote,
-                StoredRecordPayload::from_trusted("not decrypted".to_owned()),
+                StoredRecordPayload::from("not decrypted".to_owned()),
             ),
         );
 

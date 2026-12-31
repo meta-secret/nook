@@ -10,8 +10,8 @@ use crate::LocalEventBytes;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    EventGraphRejection, EventId, EventResult, EventStorageBytes, LocalEventStore, VaultEvent,
-    VaultEventV2, VaultOperation,
+    EventError, EventId, EventResult, EventStorageBytes, LocalEventStore, VaultEvent, VaultEventV2,
+    VaultOperation,
 };
 
 impl VaultEventV2 {
@@ -195,7 +195,7 @@ impl LocalGraphProjection<'_> {
                     event,
                     expected_store_id: self.store_id,
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph;
         }
         Ok(graph)
@@ -314,7 +314,7 @@ impl VaultEventV2 {
 /// use nook_event_log::{EventId, EventResult, RemoteEventWrites};
 /// # fn main() -> EventResult<()> {
 /// let mut records: Vec<(EventId, nook_event_log::EventStorageBytes)> = Vec::new();
-/// RemoteEventWrites::new(&mut records).order()?;
+/// RemoteEventWrites::from(records.as_mut_slice()).order()?;
 /// records.clear();
 /// # Ok(())
 /// # }
@@ -324,7 +324,7 @@ impl VaultEventV2 {
 /// ```compile_fail,E0382
 /// use nook_event_log::{EventId, RemoteEventWrites};
 /// let mut records: Vec<(EventId, nook_event_log::EventStorageBytes)> = Vec::new();
-/// let writes = RemoteEventWrites::new(&mut records);
+/// let writes = RemoteEventWrites::from(records.as_mut_slice());
 /// let _ = writes.order();
 /// let _ = writes.order();
 /// ```
@@ -333,18 +333,20 @@ impl VaultEventV2 {
 /// ```compile_fail,E0499
 /// use nook_event_log::{EventId, RemoteEventWrites};
 /// let mut records: Vec<(EventId, nook_event_log::EventStorageBytes)> = Vec::new();
-/// let writes = RemoteEventWrites::new(&mut records);
+/// let writes = RemoteEventWrites::from(records.as_mut_slice());
 /// records.clear();
 /// let _ = writes.order();
 /// ```
 pub struct RemoteEventWrites<'a> {
     events: &'a mut [(EventId, EventStorageBytes)],
 }
-impl<'a> RemoteEventWrites<'a> {
-    #[must_use]
-    pub fn new(events: &'a mut [(EventId, EventStorageBytes)]) -> Self {
+impl<'a> From<&'a mut [(EventId, EventStorageBytes)]> for RemoteEventWrites<'a> {
+    fn from(events: &'a mut [(EventId, EventStorageBytes)]) -> Self {
         Self { events }
     }
+}
+
+impl RemoteEventWrites<'_> {
     pub fn order(self) -> EventResult<()> {
         let events = self.events;
         let mut priorities = BTreeMap::new();
@@ -562,7 +564,7 @@ mod tests {
         second.1 = b"invalid event".to_vec().into();
         let original = writes.clone();
         assert!(matches!(
-            RemoteEventWrites::new(&mut writes).order(),
+            RemoteEventWrites::from(writes.as_mut_slice()).order(),
             Err(EventError::ParseStoredEvent(_))
         ));
         assert_eq!(writes, original);
@@ -614,7 +616,7 @@ mod tests {
         let checkpoint_id = checkpoint.0.clone();
         let mut events = vec![trigger, checkpoint];
 
-        RemoteEventWrites::new(&mut events).order()?;
+        RemoteEventWrites::from(events.as_mut_slice()).order()?;
 
         let first = events
             .first()

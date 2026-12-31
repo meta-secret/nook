@@ -50,7 +50,7 @@ impl ProviderVaultAccessRequest<'_> {
                 device_id: self.app_key.app_id().clone(),
                 encryption_public_key: self.app_key.public_key().clone(),
                 signing_public_key: self.signing.public_key(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
             }],
         }
         .build()?)

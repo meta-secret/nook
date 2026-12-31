@@ -59,10 +59,11 @@ impl ManifestPlacement {
     }
 }
 
-impl Partition {
-    fn for_publisher(publisher: &ManifestPublisher) -> EventResult<Self> {
-        publisher
-            .0
+impl TryFrom<&ManifestPublisher> for Partition {
+    type Error = EventError;
+
+    fn try_from(ManifestPublisher(digest): &ManifestPublisher) -> EventResult<Self> {
+        digest
             .as_str()
             .as_bytes()
             .first_chunk()
@@ -176,7 +177,7 @@ impl Observed {
             // An event's actor is independent of local arrival order and feed
             // batching. ManifestChange binds it to the exact placement.
             let publisher = ManifestPublisher::for_event(event);
-            let key = Partition::for_publisher(&publisher)?;
+            let key = Partition::try_from(&publisher)?;
             let group = groups.entry(key).or_default();
             let prior = self.partitions.get(&key).map_or(0, |doc| doc.count);
             let pending =
@@ -226,7 +227,7 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
                 scope: Sha256Hex::from_bytes(b"native target"),
-                placed: PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?),
+                placed: PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?),
             })
         }
 

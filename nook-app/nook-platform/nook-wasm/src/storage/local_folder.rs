@@ -413,7 +413,7 @@ impl OpenedLocalFolder {
     ) -> Result<nook_core::VaultPlacement, NookError> {
         match location {
             nook_core::EventLogLocation::Keyring(keyring) => Ok(nook_core::VaultPlacement::Filed(
-                nook_core::PlacedNamespace::keyring_log(keyring.clone()),
+                nook_core::PlacedNamespace::from(keyring.clone()),
             )),
             nook_core::EventLogLocation::Vault(store_id) => Ok(nook_core::VaultPlacement::of(
                 store_id,
@@ -451,7 +451,7 @@ impl OpenedLocalFolder {
             };
             for folder in FolderObject::new(&keyring_dir).directory_names().await? {
                 if let Some(namespace) = nook_core::PlacedNamespace::from_folders(&keyring, &folder)
-                    && namespace.location().kind() == kind
+                    && nook_core::EventLogNamespaceKind::from(namespace.location()) == kind
                 {
                     placed.push(namespace);
                 }

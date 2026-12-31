@@ -347,7 +347,7 @@ mod tests {
             let record = StoredSecretRecord {
                 key: nook_core::SecretId::generate()?,
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::from(&value)),
-                value: StoredRecordPayload::from_age_armored(encrypted),
+                value: StoredRecordPayload::from(encrypted),
             };
             value.zeroize_plaintext();
             Ok(Self {

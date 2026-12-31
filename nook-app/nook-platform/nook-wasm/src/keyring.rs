@@ -677,7 +677,7 @@ pub async fn select_keyring(keyring_id: String) -> Result<(), crate::NookRejecti
         directory
             .select(&keyring_id)
             .map(KeyringDirectoryWrite::from)
-            .map_err(|rejected| NookError::from(rejected.into_cause()))
+            .map_err(|rejected| NookError::from(nook_core::MultiDeviceError::from(rejected)))
     })
     .await
     .map_err(Into::into)

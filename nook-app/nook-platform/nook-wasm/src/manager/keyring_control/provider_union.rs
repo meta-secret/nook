@@ -217,11 +217,11 @@ mod tests {
                     app_id: app.app_id().clone(),
                     encryption_public_key: app.public_key(),
                     signing_public_key: signer.public_key(),
-                    label: MemberLabel::from_trusted("Laptop".to_owned()),
+                    label: MemberLabel::from("Laptop".to_owned()),
                 },
                 signing: signing(),
             })?;
-            let log = KeyringControlLog::new(id.clone())
+            let log = KeyringControlLog::from(id.clone())
                 .insert(genesis)
                 .map_err(|rejection| rejection.cause)?
                 .log;
@@ -254,7 +254,7 @@ mod tests {
         }
 
         fn tree(&self) -> anyhow::Result<FetchRoute> {
-            let placed = PlacedNamespace::keyring_log(self.id.clone());
+            let placed = PlacedNamespace::from(self.id.clone());
             let tree = self
                 .events
                 .iter()

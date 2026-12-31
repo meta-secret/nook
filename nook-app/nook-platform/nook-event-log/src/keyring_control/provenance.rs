@@ -417,7 +417,7 @@ mod tests {
                 app_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
                 signing_public_key: signer.public_key(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
             };
             Ok(Self { signer, member })
         }
@@ -469,7 +469,7 @@ mod tests {
             EventCopyComparison::KeepExisting
         );
         for (first, next) in [(&unrecorded, &annotated), (&annotated, &unrecorded)] {
-            let log = KeyringControlLog::new(id.clone())
+            let log = KeyringControlLog::from(id.clone())
                 .insert(first.clone())?
                 .log;
             let merged = log.insert(next.clone())?;
@@ -587,7 +587,7 @@ mod tests {
             different.serialize_storage_yaml()?,
         ];
         let Err(rejection) =
-            KeyringControlLog::new(bare.body.keyring_id.clone()).union_storage_bytes(&batch)
+            KeyringControlLog::from(bare.body.keyring_id.clone()).union_storage_bytes(&batch)
         else {
             anyhow::bail!("conflicting signed copies cannot be merged");
         };

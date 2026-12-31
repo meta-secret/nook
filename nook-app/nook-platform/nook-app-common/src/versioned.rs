@@ -51,48 +51,47 @@ pub enum ObjectId {
     WrappedDeviceIdentity,
 }
 
-impl ObjectId {
+impl From<ObjectId> for &'static str {
     /// Stable keys in history filenames and references to nested versioned objects.
-    #[must_use]
-    pub const fn wire_id(self) -> &'static str {
-        match self {
-            Self::BrowserGenerationState => "browser-generation-state",
-            Self::CreationRpId => "creation-rp-id",
-            Self::DeviceAccessProfile => "device-access-profile",
-            Self::DeviceMode => "device-mode",
-            Self::DeviceSigningPublicKey => "device-signing-public-key",
-            Self::EpochMetadataState => "epoch-metadata-state",
-            Self::EpochVaultName => "epoch-vault-name",
-            Self::GitHubCheckpoint => "github-checkpoint",
-            Self::KeyringControlOperation => "identity-control-operation",
-            Self::KeyringDirectory => "identity-directory",
-            Self::KeyringEvent => "identity-event",
-            Self::KeyringMountTarget => "identity-mount-target",
-            Self::KeyringProvenance => "identity-provenance",
-            Self::LocalKeyStore => "local-identity-keyring",
-            Self::LocalKeyringRecovery => "local-identity-recovery",
-            Self::MemberDevice => "member-device",
-            Self::PasskeySecret => "passkey-secret",
-            Self::PendingKeyringReconciliation => "pending-identity-reconciliation",
-            Self::PendingSimpleGenesis => "pending-simple-genesis",
-            Self::RecordTypeDeclaration => "record-type-declaration",
-            Self::RecoveryStrength => "recovery-strength",
-            Self::ReplicationType => "replication-type",
-            Self::S3KeyPrefix => "s3-key-prefix",
-            Self::SecretSearchCatalogBucket => "secret-search-catalog-bucket",
-            Self::SecretType => "secret-type",
-            Self::SentinelConfiguration => "sentinel-configuration",
-            Self::StoredVaultYaml => "stored-vault-yaml",
-            Self::VaultEvent => "vault-event",
-            Self::VaultGenerationFormat => "vault-generation-format",
-            Self::VaultGenerationStore => "vault-generation-store",
-            Self::VaultGenerationValue => "vault-generation-value",
-            Self::VaultMetaRecord => "vault-meta-record",
-            Self::VaultName => "vault-name",
-            Self::VaultOperation => "vault-operation",
-            Self::VaultStoreIdentity => "vault-store-identity",
-            Self::VaultType => "vault-type",
-            Self::WrappedDeviceIdentity => "wrapped-device-identity",
+    fn from(id: ObjectId) -> Self {
+        match id {
+            ObjectId::BrowserGenerationState => "browser-generation-state",
+            ObjectId::CreationRpId => "creation-rp-id",
+            ObjectId::DeviceAccessProfile => "device-access-profile",
+            ObjectId::DeviceMode => "device-mode",
+            ObjectId::DeviceSigningPublicKey => "device-signing-public-key",
+            ObjectId::EpochMetadataState => "epoch-metadata-state",
+            ObjectId::EpochVaultName => "epoch-vault-name",
+            ObjectId::GitHubCheckpoint => "github-checkpoint",
+            ObjectId::KeyringControlOperation => "identity-control-operation",
+            ObjectId::KeyringDirectory => "identity-directory",
+            ObjectId::KeyringEvent => "identity-event",
+            ObjectId::KeyringMountTarget => "identity-mount-target",
+            ObjectId::KeyringProvenance => "identity-provenance",
+            ObjectId::LocalKeyStore => "local-identity-keyring",
+            ObjectId::LocalKeyringRecovery => "local-identity-recovery",
+            ObjectId::MemberDevice => "member-device",
+            ObjectId::PasskeySecret => "passkey-secret",
+            ObjectId::PendingKeyringReconciliation => "pending-identity-reconciliation",
+            ObjectId::PendingSimpleGenesis => "pending-simple-genesis",
+            ObjectId::RecordTypeDeclaration => "record-type-declaration",
+            ObjectId::RecoveryStrength => "recovery-strength",
+            ObjectId::ReplicationType => "replication-type",
+            ObjectId::S3KeyPrefix => "s3-key-prefix",
+            ObjectId::SecretSearchCatalogBucket => "secret-search-catalog-bucket",
+            ObjectId::SecretType => "secret-type",
+            ObjectId::SentinelConfiguration => "sentinel-configuration",
+            ObjectId::StoredVaultYaml => "stored-vault-yaml",
+            ObjectId::VaultEvent => "vault-event",
+            ObjectId::VaultGenerationFormat => "vault-generation-format",
+            ObjectId::VaultGenerationStore => "vault-generation-store",
+            ObjectId::VaultGenerationValue => "vault-generation-value",
+            ObjectId::VaultMetaRecord => "vault-meta-record",
+            ObjectId::VaultName => "vault-name",
+            ObjectId::VaultOperation => "vault-operation",
+            ObjectId::VaultStoreIdentity => "vault-store-identity",
+            ObjectId::VaultType => "vault-type",
+            ObjectId::WrappedDeviceIdentity => "wrapped-device-identity",
         }
     }
 }
@@ -388,7 +387,7 @@ mod tests {
                 "pending-identity-reconciliation",
             ),
         ] {
-            assert_eq!(id.wire_id(), expected);
+            assert_eq!(<&str>::from(id), expected);
         }
     }
 
@@ -397,7 +396,7 @@ mod tests {
         let mut keys = BTreeSet::new();
         for id in ObjectId::iter() {
             assert!(
-                keys.insert(id.wire_id()),
+                keys.insert(<&str>::from(id)),
                 "duplicate history key for {id:?}"
             );
         }
@@ -407,7 +406,7 @@ mod tests {
     fn descriptor_carries_the_persisted_identity_and_concrete_rust_type() {
         let descriptor = ProfileV1::descriptor();
         assert_eq!(descriptor.id(), ObjectId::StoredVaultYaml);
-        assert_eq!(descriptor.id().wire_id(), "stored-vault-yaml");
+        assert_eq!(<&str>::from(descriptor.id()), "stored-vault-yaml");
         assert_eq!(descriptor.version(), ProfileV1::VERSION);
         assert_eq!(descriptor.rust_type().id(), TypeId::of::<ProfileV1>());
         assert_eq!(descriptor.rust_type().name(), type_name::<ProfileV1>());

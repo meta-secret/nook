@@ -58,7 +58,7 @@ impl VaultSessionProjection {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, CanonicalEventBodyBytes, EventGraphInsert, EventGraphRejection, EventInsertStatus,
+        AppKey, CanonicalEventBodyBytes, EventError, EventGraphInsert, EventInsertStatus,
         IsoTimestamp, Sha256Hex, SigningIdentity, VaultEvent, VaultEventBody,
         VaultEventSchemaVersion, VaultOperation,
     };
@@ -129,7 +129,7 @@ mod tests {
                     event,
                     expected_store_id: self.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph)
         }
 
@@ -183,7 +183,7 @@ mod tests {
                 event: fixture.event(vec![root_id])?,
                 expected_store_id: fixture.store_id.as_str(),
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
         assert!(matches!(
             fixture.observe(ProjectionFixtureObservation {
@@ -249,7 +249,7 @@ mod tests {
                 event: fixture.event(vec![missing])?,
                 expected_store_id: fixture.store_id.as_str(),
             })
-            .map_err(EventGraphRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert!(matches!(pending.status, EventInsertStatus::Pending(_)));
         assert!(matches!(
             fixture.observe(ProjectionFixtureObservation {

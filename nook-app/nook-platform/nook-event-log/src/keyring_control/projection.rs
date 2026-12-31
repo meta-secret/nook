@@ -732,7 +732,7 @@ mod tests {
             .collect::<Vec<EventStorageBytes>>();
         stored.reverse();
         let reversed =
-            KeyringControlLog::new(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
+            KeyringControlLog::from(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
         assert_eq!(KeyringControlState::project(&reversed)?, expected);
 
         // A child that arrives before its parent stays pending, then applies.
@@ -744,7 +744,7 @@ mod tests {
         )?;
         let grandchild_parent = child.id()?;
         let without_parent =
-            KeyringControlLog::new(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
+            KeyringControlLog::from(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
         let mut detached = without_parent.clone();
         let orphan = {
             let mut log_with_child = fixture.log.clone().insert(child.clone())?.log;
@@ -857,7 +857,7 @@ mod tests {
             .collect::<Vec<EventStorageBytes>>();
         stored.reverse();
         let reversed =
-            KeyringControlLog::new(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
+            KeyringControlLog::from(fixture.keyring_id.clone()).union_storage_bytes(&stored)?;
         assert_eq!(KeyringControlState::project(&reversed)?, state);
         Ok(())
     }

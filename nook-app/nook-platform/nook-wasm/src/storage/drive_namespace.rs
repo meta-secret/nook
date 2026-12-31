@@ -272,7 +272,7 @@ impl DriveNamespace<'_> {
                     continue;
                 };
                 let folder_id = folder.id.trim();
-                if placed.location().kind() == kind {
+                if nook_core::EventLogNamespaceKind::from(placed.location()) == kind {
                     if folder_id.is_empty() || !namespace_names.insert(placed.clone()) {
                         return Err(DriveRequest::NamespaceLookup
                             .protocol(ProtocolViolation::AmbiguousNamespace));
@@ -593,7 +593,7 @@ mod fetch_tests {
         let stub = FetchStub::install(routes())?;
         assert_eq!(
             DriveNamespace::list_placed(&token, &root, EventLogNamespaceKind::Keyring).await?,
-            [PlacedNamespace::keyring_log(first)]
+            [PlacedNamespace::from(first)]
         );
         drop(stub);
 

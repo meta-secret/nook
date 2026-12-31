@@ -39,7 +39,7 @@ impl CatalogPairingFixture {
             device_id: device.app_id().clone(),
             encryption_public_key: device.public_key(),
             signing_public_key: signing_key.clone(),
-            label: MemberLabel::from_trusted("Synthetic extension".to_owned()),
+            label: MemberLabel::from("Synthetic extension".to_owned()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         };
@@ -242,7 +242,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
             device_id: device_id.clone(),
             encryption_public_key: pairing.device.public_key(),
             signing_public_key: pairing.signing_key.clone(),
-            label: MemberLabel::from_trusted("Receiver".to_owned()),
+            label: MemberLabel::from("Receiver".to_owned()),
         }])
         .await?;
     owner.apply_event_projection_to_session().await?;

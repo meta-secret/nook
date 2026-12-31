@@ -101,7 +101,7 @@ impl Inventory {
     fn empty(location: &EventLogLocation) -> Self {
         let placement = match location {
             EventLogLocation::Keyring(id) => {
-                VaultPlacement::Filed(PlacedNamespace::keyring_log(id.clone()))
+                VaultPlacement::Filed(PlacedNamespace::from(id.clone()))
             }
             EventLogLocation::Vault(_) => VaultPlacement::Unfiled,
         };
@@ -650,7 +650,7 @@ mod tests {
                 .await?;
             assert_eq!(
                 listing.placement,
-                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring))
+                VaultPlacement::Filed(PlacedNamespace::from(keyring))
             );
             assert!(listing.ids.is_empty());
             assert_eq!(stub.calls().len(), 6);

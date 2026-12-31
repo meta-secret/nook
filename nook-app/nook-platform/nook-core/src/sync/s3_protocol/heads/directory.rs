@@ -114,7 +114,7 @@ mod tests {
     fn full_directory_allows_updates_but_cannot_create_an_unreadable_extra_publisher()
     -> anyhow::Result<()> {
         let connection = S3Connection::fixture()?;
-        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?);
         let scope = S3HeadNamespace {
             connection: &connection,
             placed: &placed,
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn cycling_manifest_pages_never_return_partial_inventory() -> anyhow::Result<()> {
         let connection = S3Connection::fixture()?;
-        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?);
         let scope = S3HeadNamespace {
             connection: &connection,
             placed: &placed,

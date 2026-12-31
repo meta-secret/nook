@@ -47,7 +47,7 @@ impl AuthenticatorSecret {
             account = utf8_percent_encode(&self.account, OTPAUTH_COMPONENT),
             secret = utf8_percent_encode(self.secret.as_str(), OTPAUTH_COMPONENT),
             issuer = utf8_percent_encode(&self.issuer, OTPAUTH_COMPONENT),
-            algorithm = self.algorithm.as_str(),
+            algorithm = <&str>::from(self.algorithm),
             digits = self.digits,
             period = self.period,
         )?;

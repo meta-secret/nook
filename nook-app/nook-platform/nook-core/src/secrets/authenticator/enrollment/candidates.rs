@@ -395,7 +395,7 @@ mod tests {
         assert_eq!(item.algorithm, TotpAlgorithm::Sha1);
         assert_eq!(item.digits, TotpDigits::Six);
         assert_eq!(item.period, TotpPeriod::default());
-        assert_eq!(item.period.duration().as_secs(), 30);
+        assert_eq!(u64::from(item.period), 30);
         Ok(())
     }
 

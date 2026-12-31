@@ -95,7 +95,7 @@ mod tests {
             vault_name: EpochVaultName,
         }
         let named = Checkpoint {
-            vault_name: EpochVaultName::Named(OpaqueCiphertext::from_trusted("cipher".to_owned())),
+            vault_name: EpochVaultName::Named(OpaqueCiphertext::from("cipher".to_owned())),
         };
         assert_eq!(
             serde_json::to_value(&named)?,

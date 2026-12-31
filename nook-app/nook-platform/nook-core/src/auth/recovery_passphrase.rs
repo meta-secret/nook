@@ -77,7 +77,7 @@ impl PendingRecoveryPassphrase {
     pub fn begin(start: &RecoveryPassphraseStart<'_>) -> VaultResult<Self> {
         let label = match start.label.trim() {
             "" => return Err(RecoveryPassphraseError::LabelRequired.into()),
-            label => MemberLabel::from_trusted(label.to_owned()),
+            label => MemberLabel::from(label.to_owned()),
         };
         Ok(Self {
             label,
@@ -385,7 +385,7 @@ mod tests {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(label.to_owned()),
+                label: MemberLabel::from(label.to_owned()),
             }
         }
     }
@@ -403,7 +403,7 @@ mod tests {
             let laptop = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-11-05T00:00:00Z".to_owned());
             let keyring_id = KeyringId::generate()?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: laptop.keys("Laptop"),
@@ -482,7 +482,7 @@ mod tests {
                     .map(|(_, bytes)| bytes)
                     .collect(),
             };
-            Ok(KeyringControlLog::new(events.keyring_id)
+            Ok(KeyringControlLog::from(events.keyring_id)
                 .union_storage_bytes(&events.events)
                 .map_err(|rejection| rejection.cause)?)
         }
@@ -627,7 +627,7 @@ mod tests {
             member.approved_by,
             KeyringMemberApprover::RecoveryPassphrase {
                 app_id: recovery.clone(),
-                label: MemberLabel::from_trusted("Paper in the safe".to_owned()),
+                label: MemberLabel::from("Paper in the safe".to_owned()),
             }
         );
         // Two devices now: the lost laptop and the phone. The passphrase is none.

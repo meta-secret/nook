@@ -20,15 +20,13 @@ impl NookEnrollmentProvider {
     #[wasm_bindgen]
     #[must_use]
     pub fn local() -> Self {
-        Self(EnrollmentProvider::personal(
-            PersonalEnrollmentProvider::local(),
-        ))
+        Self(EnrollmentProvider::from(PersonalEnrollmentProvider::local()))
     }
 
     /// A blank token is refused with its validation key.
     #[wasm_bindgen]
     pub fn github(repo: String, pat: String) -> Result<Self, crate::NookRejection> {
-        Ok(Self(EnrollmentProvider::personal(
+        Ok(Self(EnrollmentProvider::from(
             PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::Included {
                     pat: ProviderSecretText::try_from(pat)?,
@@ -41,7 +39,7 @@ impl NookEnrollmentProvider {
     #[wasm_bindgen]
     #[must_use]
     pub fn shared_provider_grant(joiner_identity: String, storage_target_id: String) -> Self {
-        Self(EnrollmentProvider::shared(
+        Self(EnrollmentProvider::from(
             SharedEnrollmentProvider::google_drive(joiner_identity, storage_target_id),
         ))
     }
@@ -49,9 +47,10 @@ impl NookEnrollmentProvider {
     #[wasm_bindgen]
     #[must_use]
     pub fn icloud_shared(joiner_identity: String, storage_target_id: String) -> Self {
-        Self(EnrollmentProvider::shared(
-            SharedEnrollmentProvider::icloud(joiner_identity, storage_target_id),
-        ))
+        Self(EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
+            joiner_identity,
+            storage_target_id,
+        )))
     }
 
     pub(crate) fn from_core(provider: nook_core::EnrollmentProvider) -> Self {
@@ -61,7 +60,8 @@ impl NookEnrollmentProvider {
     #[wasm_bindgen(getter, js_name = "type")]
 
     pub fn provider_type(&self) -> Result<tsify::Ts<ProviderKind>, crate::NookRejection> {
-        let result = match self.0.data() {
+        let Self(provider) = self;
+        let result = match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::Local) => {
                 ProviderKind::Local
             }
@@ -101,7 +101,8 @@ impl NookEnrollmentProvider {
 
     #[wasm_bindgen(getter, js_name = githubPat)]
     pub fn github_pat(&self) -> Result<String, crate::NookRejection> {
-        match self.0.data() {
+        let Self(provider) = self;
+        match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::Github {
                 token: GithubEnrollmentToken::Included { pat },
                 ..
@@ -112,7 +113,8 @@ impl NookEnrollmentProvider {
 
     #[wasm_bindgen(getter, js_name = githubRepo)]
     pub fn github_repo(&self) -> Result<String, crate::NookRejection> {
-        match self.0.data() {
+        let Self(provider) = self;
+        match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::Github {
                 repo,
                 ..
@@ -151,7 +153,8 @@ impl NookEnrollmentProvider {
 
     #[wasm_bindgen(getter, js_name = oauthPreset)]
     pub fn oauth_preset(&self) -> Result<String, crate::NookRejection> {
-        match self.0.data() {
+        let Self(provider) = self;
+        match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::OauthFile(
                 OAuthFileEnrollment::GoogleDrive { .. },
             ))
@@ -174,7 +177,8 @@ impl NookEnrollmentProvider {
 
     #[wasm_bindgen(getter, js_name = oauthAccessToken)]
     pub fn oauth_access_token(&self) -> Result<String, crate::NookRejection> {
-        match self.0.data() {
+        let Self(provider) = self;
+        match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::OauthFile(
                 OAuthFileEnrollment::GoogleDrive { access_token, .. },
             )) => Ok(access_token.expose().to_owned()),
@@ -195,11 +199,12 @@ impl NookEnrollmentProvider {
 
     #[wasm_bindgen(getter, js_name = sharedJoinerIdentityKind)]
     pub fn shared_joiner_identity_kind(&self) -> Result<String, crate::NookRejection> {
-        match self.0.data() {
+        let Self(provider) = self;
+        match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 joiner_identity_kind,
                 ..
-            }) => Ok(<&str>::from(joiner_identity_kind).to_owned()),
+            }) => Ok(<&str>::from(*joiner_identity_kind).to_owned()),
             _ => Err(NookError::invariant(
                 "enrollment provider does not require a shared joiner identity",
             )
@@ -209,7 +214,8 @@ impl NookEnrollmentProvider {
 
     #[wasm_bindgen(getter, js_name = sharedJoinerIdentity)]
     pub fn shared_joiner_identity(&self) -> Result<String, crate::NookRejection> {
-        match self.0.data() {
+        let Self(provider) = self;
+        match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Shared(
                 SharedEnrollmentProviderData::GoogleDrive {
                     joiner_identity, ..
@@ -227,7 +233,8 @@ impl NookEnrollmentProvider {
 
     #[wasm_bindgen(getter, js_name = sharedStorageTargetId)]
     pub fn shared_storage_target_id(&self) -> Result<String, crate::NookRejection> {
-        match self.0.data() {
+        let Self(provider) = self;
+        match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Shared(
                 SharedEnrollmentProviderData::GoogleDrive {
                     storage_target_id, ..
@@ -501,7 +508,7 @@ mod tests {
             github.credential_readiness()?.to_rust()?,
             nook_core::ProviderCredentialReadiness::Ready
         );
-        let requires_token = NookEnrollmentProvider::from_core(EnrollmentProvider::personal(
+        let requires_token = NookEnrollmentProvider::from_core(EnrollmentProvider::from(
             PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::JoinerProvides,
                 "owner-repo".into(),
@@ -516,8 +523,8 @@ mod tests {
         assert!(NookEnrollmentProvider::github("repo".into(), " ".into()).is_err());
 
         // A companion code carries the shared Drive folder it connects through.
-        let oauth = NookEnrollmentProvider::from_core(EnrollmentProvider::personal(
-            PersonalEnrollmentProvider::oauth_file(OAuthFileEnrollment::GoogleDrive {
+        let oauth = NookEnrollmentProvider::from_core(EnrollmentProvider::from(
+            PersonalEnrollmentProvider::from(OAuthFileEnrollment::GoogleDrive {
                 access_token: ProviderSecretText::try_from("access-token".to_owned())?,
                 expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
                 account: OAuthAccountIdentity::Email("owner@example.com".into()),
@@ -599,7 +606,7 @@ mod tests {
 
         let payload =
             NookDecryptedEnrollmentPayload::from_core(nook_core::DecryptedEnrollmentPayload {
-                providers: EnrollmentProviders::single(NookEnrollmentProvider::local().0),
+                providers: EnrollmentProviders::from(NookEnrollmentProvider::local().0),
                 keyring: nook_core::EnrollmentKeyringTarget {
                     keyring_id: keyring_id.clone(),
                     label: "Family".into(),

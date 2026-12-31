@@ -666,7 +666,7 @@ mod tests {
                 SecretId::from_vault_record(&format!("secret_record{index:05}")),
                 (
                     SecretType::from(value),
-                    StoredRecordPayload::from_age_armored(ciphertext),
+                    StoredRecordPayload::from(ciphertext),
                 ),
             );
         }

@@ -95,7 +95,7 @@ mod tests {
         }
         .normalize_provider_copy(&location)?;
         assert_eq!(local.bytes, event.serialize_storage_yaml()?);
-        let admitted = KeyringControlLog::new(fixture.keyring_id.clone())
+        let admitted = KeyringControlLog::from(fixture.keyring_id.clone())
             .union_storage_bytes(slice::from_ref(&local.bytes))
             .map_err(|rejection| rejection.cause)?;
         assert_eq!(admitted.event(id), Some(event));

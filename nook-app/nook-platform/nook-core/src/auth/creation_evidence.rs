@@ -163,7 +163,7 @@ mod tests {
                 app_id: self.key.app_id().clone(),
                 encryption_public_key: self.key.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
             }
         }
 
@@ -253,7 +253,7 @@ mod tests {
         let second = App::new()?;
         let genesis = founder.genesis()?;
         let epoch = genesis.id()?;
-        let mut log = KeyringControlLog::new(genesis.body.keyring_id.clone())
+        let mut log = KeyringControlLog::from(genesis.body.keyring_id.clone())
             .insert(genesis)?
             .log;
         let add =
@@ -274,7 +274,7 @@ mod tests {
                     app_id: recovery.app_key().app_id().clone(),
                     encryption_public_key: recovery.app_key().public_key(),
                     signing_public_key: recovery_signer.public_key(),
-                    label: MemberLabel::from_trusted(String::new()),
+                    label: MemberLabel::from(String::new()),
                 },
                 sealed_secret: &recovery.seal(&RecoveryPhrase::generate(strength)?)?,
                 strength,

@@ -409,7 +409,7 @@ mod tests {
                     StoredSecretRecord {
                         key: Self::sid("secret_aaaaaaaaaaa"),
                         secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-                        value: StoredRecordPayload::from_trusted(
+                        value: StoredRecordPayload::from(
                             "-----BEGIN AGE ENCRYPTED FILE-----\nline1\nline2\n-----END AGE ENCRYPTED FILE-----"
                                 .to_owned(),
                         ),
@@ -417,7 +417,7 @@ mod tests {
                     StoredSecretRecord {
                         key: Self::sid("secret_ccccccccccc"),
                         secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-                        value: StoredRecordPayload::from_trusted(
+                        value: StoredRecordPayload::from(
                             "-----BEGIN AGE ENCRYPTED FILE-----\nsecret\n-----END AGE ENCRYPTED FILE-----"
                                 .to_owned(),
                         ),
@@ -585,7 +585,7 @@ mod tests {
             let records = [StoredSecretRecord {
                 key: VaultFormatTestData::sid("secret_aaaaaaaaaaa"),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-                value: StoredRecordPayload::from_trusted(payload.to_owned()),
+                value: StoredRecordPayload::from(payload.to_owned()),
             }];
             let stored = VaultRecordSet::serialize_yaml(&records)?;
             let projection = VaultFormatDocument::from(stored.as_str());

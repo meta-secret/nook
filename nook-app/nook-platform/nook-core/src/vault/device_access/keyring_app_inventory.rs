@@ -201,9 +201,8 @@ impl VaultAppRoster {
 pub mod tests {
     use super::*;
     use crate::{
-        AppKey, AuthEnvelopes, EventGraphInsert, EventGraphRejection, EventId, IsoTimestamp,
-        KeyringRejection, Sha256Hex, SigningIdentity, VaultEvent, VaultEventBody,
-        VaultEventSchemaVersion, VaultKeys,
+        AppKey, AuthEnvelopes, EventGraphInsert, EventId, IsoTimestamp, Sha256Hex, SigningIdentity,
+        VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
     };
 
     struct InventoryFixture {
@@ -223,7 +222,7 @@ pub mod tests {
             let keyring =
                 Keyring::create_with_app_key("Personal", &browser, MemberLabelState::Unnamed)?
                     .generate_vault_dek(store_id.clone())
-                    .map_err(KeyringRejection::into_cause)?;
+                    .map_err(MultiDeviceError::from)?;
             let (signing, signing_seed) = SigningIdentity::generate()?;
             drop(signing_seed);
             let fixture = Self {
@@ -252,7 +251,7 @@ pub mod tests {
                 device_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
                 signing_public_key: self.signing.public_key(),
-                label: MemberLabel::from_trusted("Nook browser extension".to_owned()),
+                label: MemberLabel::from("Nook browser extension".to_owned()),
                 secrets_key_ciphertext: envelopes.secrets_key,
                 members_key_ciphertext: envelopes.members_key,
             })
@@ -281,7 +280,7 @@ pub mod tests {
                     event,
                     expected_store_id: self.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph;
             Ok(self)
         }
@@ -333,7 +332,7 @@ pub mod tests {
         let approval = fixture.approval(&fixture.extension)?;
         let rename = VaultOperation::MemberRenamed {
             device_id: fixture.extension.app_id().clone(),
-            label: MemberLabel::from_trusted("Work extension".to_owned()),
+            label: MemberLabel::from("Work extension".to_owned()),
         };
         let fixture = fixture.append(vec![approval, rename])?;
         let inventory = Vec::from(fixture.inventory()?);
@@ -359,7 +358,7 @@ pub mod tests {
             device_id: fixture.extension.app_id().clone(),
             encryption_public_key: fixture.extension.public_key(),
             signing_public_key: fixture.signing.public_key(),
-            label: MemberLabel::from_trusted("Pending extension".to_owned()),
+            label: MemberLabel::from("Pending extension".to_owned()),
         };
         let fixture = fixture.append(vec![request])?;
         assert_eq!(Vec::from(fixture.inventory()?), fixture.keyring.members);
@@ -372,7 +371,7 @@ pub mod tests {
         let unrelated =
             Keyring::create_with_app_key("Work", &fixture.extension, MemberLabelState::Unnamed)?
                 .generate_vault_dek(fixture.store_id.clone())
-                .map_err(KeyringRejection::into_cause)?;
+                .map_err(MultiDeviceError::from)?;
         let inventory = Vec::from(KeyringAppInventory::from(&unrelated.keyring).include_vault(
             &KeyringVaultAppInventoryRequest {
                 store_id: &fixture.store_id,
@@ -421,7 +420,7 @@ pub mod tests {
                 event: pending,
                 expected_store_id: fixture.store_id.as_str(),
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
         assert!(matches!(
             fixture.inventory(),
@@ -438,7 +437,7 @@ pub mod tests {
             .keyring
             .clone()
             .generate_vault_dek(other_store.clone())
-            .map_err(KeyringRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         assert!(matches!(
             KeyringAppInventory::from(&keyring.keyring).include_vault(
                 &KeyringVaultAppInventoryRequest {

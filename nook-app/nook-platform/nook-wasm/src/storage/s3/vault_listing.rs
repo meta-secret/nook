@@ -54,7 +54,8 @@ impl S3EventStore<'_> {
         inventory: &Inventory,
     ) -> Result<Vec<LocalEventWrite>, NookError> {
         if inventory.ids.is_empty()
-            && self.placed.location().kind() == EventLogNamespaceKind::Keyring
+            && nook_core::EventLogNamespaceKind::from(self.placed.location())
+                == EventLogNamespaceKind::Keyring
         {
             return Ok(Vec::new());
         }
@@ -168,7 +169,7 @@ impl ProviderLocation for S3VaultListing<'_> {
         keyring_id: &KeyringId,
     ) -> impl Future<Output = Result<S3Namespace, NookError>> {
         future::ready(Ok(S3Namespace {
-            placed: PlacedNamespace::keyring_log(keyring_id.clone()),
+            placed: PlacedNamespace::from(keyring_id.clone()),
             inventory: None,
         }))
     }
@@ -401,7 +402,7 @@ mod browser_tests {
                     app_id: founder.app_id().clone(),
                     encryption_public_key: founder.public_key(),
                     signing_public_key: signer.public_key(),
-                    label: MemberLabel::from_trusted("Founder".to_owned()),
+                    label: MemberLabel::from("Founder".to_owned()),
                 },
                 signing: KeyringEventSigning {
                     signing_key: signer.signing_key(),
@@ -417,7 +418,7 @@ mod browser_tests {
         ) -> anyhow::Result<Vec<FetchRoute>> {
             let founder = AppKey::generate()?;
             let event = Self::s3_keyring_genesis(keyring_id, &founder)?;
-            let placed = PlacedNamespace::keyring_log(keyring_id.clone());
+            let placed = PlacedNamespace::from(keyring_id.clone());
             let store = S3EventStore {
                 storage: S3Storage { connection },
                 placed: &placed,

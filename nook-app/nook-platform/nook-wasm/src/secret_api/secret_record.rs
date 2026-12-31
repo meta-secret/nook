@@ -283,7 +283,7 @@ impl NookSecretRecord {
     #[wasm_bindgen(getter)]
     pub fn algorithm(&self) -> String {
         match &self.record.data {
-            SecretValue::Authenticator(value) => value.algorithm.as_str().to_owned(),
+            SecretValue::Authenticator(value) => <&str>::from(value.algorithm).to_owned(),
             _ => String::new(),
         }
     }

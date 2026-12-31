@@ -85,7 +85,7 @@ impl CompiledTypes {
         }
         let mut types = Vec::new();
         for object in declared {
-            let id = object.id.wire_id();
+            let id = <&str>::from(object.id);
             let version = TypeRecord::archive_version(object.version);
             let Some(path) = records.remove(id) else {
                 return Err(RegistryError::Invalid(format!(
@@ -156,7 +156,7 @@ impl CompiledTypes {
                 Some(_) | None => {
                     return Err(RegistryError::Invalid(format!(
                         "duplicate registration {} ({path})",
-                        descriptor.id().wire_id()
+                        <&str>::from(descriptor.id())
                     )));
                 }
             }

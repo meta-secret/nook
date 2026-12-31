@@ -319,7 +319,7 @@ mod tests {
                     event: imported,
                     expected_store_id: self.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(crate::EventError::from)?
                 .graph;
             Ok(())
         }
@@ -449,8 +449,7 @@ mod tests {
             .get_mut(&fixture.original_id)
             .ok_or_else(|| anyhow::anyhow!("missing original"))?
             .record
-            .value =
-            StoredRecordPayload::from_trusted("obsolete ciphertext must not be read".to_owned());
+            .value = StoredRecordPayload::from("obsolete ciphertext must not be read".to_owned());
         let details = super::PasskeyDetailRead {
             projection: &projection,
             graph: &fixture.graph,

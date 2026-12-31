@@ -432,7 +432,7 @@ pub fn request_join(
         device_id: join.device_id.clone(),
         encryption_public_key: join.public_key.clone(),
         signing_public_key,
-        label: MemberLabel::from_trusted(label.to_owned()),
+        label: MemberLabel::from(label.to_owned()),
     }])?;
     Ok(DeviceJoinRequested {
         device: appended.device,
@@ -450,7 +450,7 @@ pub fn approve_join(
             device_id: join.device_id.clone(),
             encryption_public_key: join.public_key.clone(),
             signing_public_key: join.signing_public_key.clone(),
-            label: MemberLabel::from_trusted(label.to_owned()),
+            label: MemberLabel::from(label.to_owned()),
             secrets_key_ciphertext: device.secrets_key.seal_for(&join.public_key)?,
             members_key_ciphertext: device.members_key.seal_for(&join.public_key)?,
         })

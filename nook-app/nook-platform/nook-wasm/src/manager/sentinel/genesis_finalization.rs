@@ -234,7 +234,7 @@ impl NookVaultManager {
         let format = VaultFormatDocument::from(pending.yaml.as_str()).detect()?;
         let records = VaultFormatDocument::from(pending.yaml.as_str()).deserialize(format)?;
         pending.architecture.validate_records(&records)?;
-        let meta = VaultMetaState::from_stored_records(&records)?;
+        let meta = VaultMetaState::try_from(records.as_slice())?;
 
         NookDatabase::save_to_indexed_db(&pending.yaml).await?;
         self.vault.reset();
@@ -262,7 +262,7 @@ impl NookVaultManager {
                 expected_request: &pending.request,
                 identity: &identity,
             })
-            .and_then(nook_core::CheckedSentinelGenesisDelivery::into_record)?;
+            .and_then(nook_core::StoredSecretRecord::try_from)?;
         let stored_json = serde_json::to_string(&StoredSentinelGenesisDelivery {
             request: pending.request.clone(),
             delivery: own_delivery.clone(),

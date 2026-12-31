@@ -372,7 +372,7 @@ impl ZoneIndex {
     fn listing(&self) -> Result<ICloudListing, NookError> {
         let placement = match &self.location {
             EventLogLocation::Keyring(keyring) => {
-                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring.clone()))
+                VaultPlacement::Filed(PlacedNamespace::from(keyring.clone()))
             }
             EventLogLocation::Vault(store) => {
                 VaultPlacement::of(store, self.records.keys().cloned().collect())?
@@ -434,7 +434,7 @@ impl ICloudLocation<'_> {
     async fn query_listing(&self, location: &EventLogLocation) -> Result<ICloudListing, NookError> {
         let placement = match location {
             EventLogLocation::Keyring(keyring) => {
-                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring.clone()))
+                VaultPlacement::Filed(PlacedNamespace::from(keyring.clone()))
             }
             EventLogLocation::Vault(store) => VaultPlacement::of(
                 store,
@@ -651,7 +651,7 @@ mod tests {
                 .contains(r#""zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"}}"#)
         );
         assert!(!initial.contains("syncToken"));
-        let keyring = PlacedNamespace::keyring_log(f.vault.keyring().clone());
+        let keyring = PlacedNamespace::from(f.vault.keyring().clone());
         let index = index.apply(Fixture::decode(
             &f.page("next", vec![f.event(&keyring), f.event(&f.vault)]),
         )?)?;
@@ -915,7 +915,7 @@ mod tests {
             token: &token,
             share: Cow::Borrowed(&target),
         };
-        let keyring = PlacedNamespace::keyring_log(f.vault.keyring().clone());
+        let keyring = PlacedNamespace::from(f.vault.keyring().clone());
         let stub = FetchStub::install(vec![
             FetchRoute::ok(
                 "POST",

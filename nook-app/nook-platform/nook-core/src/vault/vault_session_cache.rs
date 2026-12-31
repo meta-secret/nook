@@ -66,7 +66,7 @@ impl VaultProjectionCache<'_> {
         }
         let format = VaultFormatDocument::from(self.yaml).detect()?;
         let records = VaultFormatDocument::from(self.yaml).deserialize(format)?;
-        let record_view = VaultRecordView::new(&records);
+        let record_view = VaultRecordView::from(records.as_slice());
         let secrets_key = record_view.secrets_key(identity)?;
         let members_key = record_view.members_key(identity)?;
         Ok((secrets_key, members_key))

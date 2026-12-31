@@ -39,7 +39,7 @@ fn projected_epoch_keys_use_the_current_auth_envelopes() -> anyhow::Result<()> {
     let identity = AppKey::generate()?;
     let keys = nook_core::VaultKeys::generate()?;
     let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-    let meta = VaultMetaState::from_stored_records(&[auth])?;
+    let meta = VaultMetaState::try_from([auth].as_slice())?;
 
     let resolved = NookVaultManager::projected_epoch_keys(&meta, &identity)?;
 
@@ -86,7 +86,7 @@ fn remote_union_rejects_another_signed_store_and_mismatched_id() -> anyhow::Resu
     let (id, bytes, _) = event_fixture()?;
     let active = RemoteStoreIdentity::Identified("store_local12345");
     let signed = [(id, bytes.clone())];
-    let classification = RemoteEventBatch::new(&signed).classify(active)?;
+    let classification = RemoteEventBatch::from(signed.as_slice()).classify(active)?;
     assert!(matches!(
         NookVaultManager::guard_remote_event_log_classification(&classification),
         Err(NookError::Refusal(
@@ -95,7 +95,7 @@ fn remote_union_rejects_another_signed_store_and_mismatched_id() -> anyhow::Resu
     ));
     let forged = [(EventId::from_sha256_hex(&"00".repeat(32))?, bytes)];
     assert!(matches!(
-        RemoteEventBatch::new(&forged).classify(active),
+        RemoteEventBatch::from(forged.as_slice()).classify(active),
         Err(EventError::RemoteEventIdMismatch { .. })
     ));
     Ok(())

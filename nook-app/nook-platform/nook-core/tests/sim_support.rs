@@ -229,7 +229,7 @@ impl JoinApproval<Pending> {
                 device_id: joiner.app_id().clone(),
                 encryption_public_key: joiner.public_key(),
                 signing_public_key: join.signing_public_key.clone(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
             }],
         )?;
         Ok(JoinTransition {
@@ -277,7 +277,7 @@ impl JoinApproval<Pending> {
                 device_id: self.join.device_id.clone(),
                 encryption_public_key: self.join.public_key.clone(),
                 signing_public_key: self.join.signing_public_key.clone(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
                 secrets_key_ciphertext,
                 members_key_ciphertext,
             }],

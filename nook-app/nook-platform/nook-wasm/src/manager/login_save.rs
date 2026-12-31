@@ -276,10 +276,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&login)?.as_str())?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
             manager.vault.crypto = VaultCryptoState::unlock(keys)?;
             let plan = manager.plan_matching_login_save(&LoginSavePlanRequest {
@@ -328,10 +325,7 @@ mod browser_tests {
         let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
-            (
-                SecretType::Login,
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (SecretType::Login, StoredRecordPayload::from(ciphertext)),
         );
         Ok(())
     }

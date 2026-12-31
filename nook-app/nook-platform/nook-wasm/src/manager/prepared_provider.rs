@@ -348,7 +348,7 @@ impl PreparedRemote {
     ) -> Result<VaultPlacement, NookError> {
         let store_id = match location {
             EventLogLocation::Keyring(keyring) => {
-                return Ok(VaultPlacement::Filed(PlacedNamespace::keyring_log(
+                return Ok(VaultPlacement::Filed(PlacedNamespace::from(
                     keyring.clone(),
                 )));
             }
@@ -373,7 +373,7 @@ impl PreparedRemote {
     ) -> VaultPlacement {
         match location {
             EventLogLocation::Keyring(id) => {
-                VaultPlacement::Filed(PlacedNamespace::keyring_log(id.clone()))
+                VaultPlacement::Filed(PlacedNamespace::from(id.clone()))
             }
             EventLogLocation::Vault(id) => self
                 .placements

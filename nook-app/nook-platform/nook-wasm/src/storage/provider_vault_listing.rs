@@ -29,7 +29,7 @@ use nook_core::{
     ProviderVaultObservation, ProviderVaultStanding, ProviderVaultTime, StoreId,
 };
 use nook_core::{DriveRequest, EnginePrecondition, ProtocolViolation};
-use nook_core::{KeyringDirectoryRejection, ProviderSecretText};
+use nook_core::{MultiDeviceError, ProviderSecretText};
 
 use futures_util::future::{LocalBoxFuture, try_join};
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -635,7 +635,7 @@ impl BrowserHeldVaults {
                 Some(entry) => projection
                     .directory
                     .select(entry.keyring_id())
-                    .map_err(KeyringDirectoryRejection::into_cause)?,
+                    .map_err(MultiDeviceError::from)?,
                 None => projection.directory.clear_selection(),
             }
         };
@@ -845,7 +845,7 @@ mod tests {
         }
 
         async fn keyring_log(&self, keyring_id: &KeyringId) -> Result<PlacedNamespace, NookError> {
-            Ok(PlacedNamespace::keyring_log(keyring_id.clone()))
+            Ok(PlacedNamespace::from(keyring_id.clone()))
         }
 
         async fn put_event(
@@ -882,7 +882,7 @@ mod tests {
                 app_id: founder.app_id().clone(),
                 encryption_public_key: founder.public_key(),
                 signing_public_key: signer.public_key(),
-                label: MemberLabel::from_trusted("Founder".to_owned()),
+                label: MemberLabel::from("Founder".to_owned()),
             },
             signing: KeyringEventSigning {
                 signing_key: signer.signing_key(),

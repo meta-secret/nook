@@ -42,14 +42,13 @@ pub struct ConcurrentEpochRotations {
     pub right: EpochRotationReason,
 }
 
-impl EpochRotationReason {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Genesis => "genesis",
-            Self::DeviceRevoked => "device-revoked",
-            Self::AccessGrant => "access-grant",
-            Self::ConcurrentVaultMutation => "concurrent-vault-mutation",
+impl From<EpochRotationReason> for &'static str {
+    fn from(value: EpochRotationReason) -> Self {
+        match value {
+            EpochRotationReason::Genesis => "genesis",
+            EpochRotationReason::DeviceRevoked => "device-revoked",
+            EpochRotationReason::AccessGrant => "access-grant",
+            EpochRotationReason::ConcurrentVaultMutation => "concurrent-vault-mutation",
         }
     }
 }
@@ -63,9 +62,8 @@ pub struct EpochRecord {
 }
 
 /// Detect whether an operation starts a new key epoch.
-impl VaultOperationV2 {
-    #[must_use]
-    pub fn operation_starts_epoch(operation: &VaultOperation) -> EpochTransition {
+impl From<&VaultOperationV2> for EpochTransition {
+    fn from(operation: &VaultOperationV2) -> Self {
         match operation {
             VaultOperation::VaultImported { .. } => {
                 EpochTransition::Rotated(EpochRotationReason::Genesis)
@@ -125,7 +123,7 @@ mod tests {
             EpochRotationReason::ConcurrentVaultMutation,
         ] {
             let value = serde_json::to_value(reason)?;
-            assert_eq!(value, reason.as_str());
+            assert_eq!(value, <&str>::from(reason));
             assert_eq!(
                 serde_json::from_value::<EpochRotationReason>(value)?,
                 reason
@@ -183,24 +181,24 @@ mod tests {
     #[test]
     fn operation_starts_epoch_maps_security_ops() -> anyhow::Result<()> {
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::VaultImported {
+            EpochTransition::from(&VaultOperation::VaultImported {
                 source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
                 secrets: Vec::new(),
             }),
             EpochTransition::Rotated(EpochRotationReason::Genesis)
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::DeviceRevoked {
+            EpochTransition::from(&VaultOperation::DeviceRevoked {
                 device_id: crate::AppId::parse("0123456789abcdef")?,
             }),
             EpochTransition::Rotated(EpochRotationReason::DeviceRevoked)
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::SecretCreated {
+            EpochTransition::from(&VaultOperation::SecretCreated {
                 secret: event::EncryptedSecretPayload {
                     id: crate::SecretId::from_vault_record("secret_epoch000001"),
                     secret_type: crate::SecretType::ApiKey,
-                    ciphertext: crate::OpaqueCiphertext::from_trusted("c".to_owned()),
+                    ciphertext: crate::OpaqueCiphertext::from("c".to_owned()),
                     identity_fingerprint: crate::SecretFingerprint::from_trusted(
                         "test-identity".to_owned(),
                     ),
@@ -210,15 +208,11 @@ mod tests {
             EpochTransition::Unchanged
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(
-                &Installation::new()?.keys("Phone").sentinel_enrolment()
-            ),
+            EpochTransition::from(&Installation::new()?.keys("Phone").sentinel_enrolment()),
             EpochTransition::Unchanged
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::SentinelSharesIssued {
-                shares: Vec::new()
-            }),
+            EpochTransition::from(&VaultOperation::SentinelSharesIssued { shares: Vec::new() }),
             EpochTransition::Unchanged
         );
         Ok(())

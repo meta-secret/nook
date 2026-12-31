@@ -260,7 +260,7 @@ impl CanonicalSecretBytes {
             }
             SecretValue::Authenticator(authenticator) => {
                 bytes.append(authenticator.secret.as_str());
-                bytes.append(authenticator.algorithm.as_str());
+                bytes.append(<&str>::from(authenticator.algorithm));
                 bytes.append(authenticator.digits.to_string().as_str());
                 bytes.append(authenticator.period.to_string().as_str());
                 let mut backup_codes = authenticator

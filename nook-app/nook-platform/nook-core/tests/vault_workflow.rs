@@ -215,7 +215,7 @@ fn incremental_replace_secret_swaps_id_and_updates_armored_cache() -> anyhow::Re
         old_secret_id.clone(),
         (
             SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(crypto.encrypt_value(&old_yaml)?.as_str().to_owned()),
+            StoredRecordPayload::from(crypto.encrypt_value(&old_yaml)?.as_str().to_owned()),
         ),
     );
 
@@ -299,7 +299,7 @@ fn incremental_replace_secret_rejects_duplicate_new_id() -> anyhow::Result<()> {
         sid("keep"),
         (
             SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(
+            StoredRecordPayload::from(
                 crypto
                     .encrypt_value(api_key_yaml("a")?)?
                     .as_str()
@@ -311,7 +311,7 @@ fn incremental_replace_secret_rejects_duplicate_new_id() -> anyhow::Result<()> {
         sid("replace-me"),
         (
             SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(
+            StoredRecordPayload::from(
                 crypto
                     .encrypt_value(api_key_yaml("b")?)?
                     .as_str()

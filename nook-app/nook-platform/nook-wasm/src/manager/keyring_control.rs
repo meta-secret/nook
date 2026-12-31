@@ -95,7 +95,7 @@ impl NookVaultManager {
             app_id: app_key.app_id().clone(),
             encryption_public_key: app_key.public_key(),
             signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted(label),
+            label: MemberLabel::from(label),
         })
     }
 
@@ -271,7 +271,7 @@ mod browser_tests {
                     app_id: self.app.app_id().clone(),
                     encryption_public_key: self.app.public_key(),
                     signing_public_key: self.signer.public_key(),
-                    label: MemberLabel::from_trusted(String::new()),
+                    label: MemberLabel::from(String::new()),
                 },
             }
             .operation()
@@ -397,7 +397,7 @@ mod browser_tests {
                 invite_key: &invite.signing_seed.signing_key()?,
                 expires_at: &IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
             }
-            .operation();
+            .into();
             self.manager
                 .append_keyring_operations(vec![expired])
                 .await?;

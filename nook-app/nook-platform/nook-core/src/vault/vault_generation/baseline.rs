@@ -213,7 +213,7 @@ mod tests {
             .map_err(|rejected| rejected.cause)?;
         let setup = crate::DeviceKeyProtectionSetup::generate()?;
         let output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
-        let wrapped = crate::DeviceIdentityProtection::new(&app.secret_string()).with_passkey(
+        let wrapped = crate::DeviceIdentityProtection::from(&app.secret_string()).with_passkey(
             &crate::PasskeyProtectionInput {
                 credential_id: &crate::WebAuthnCredentialId::try_from(vec![7; 32])?,
                 user_handle: setup.user_handle(),
@@ -261,7 +261,7 @@ mod tests {
                 stored_device_id: entry.app_id().as_str(),
                 prf_output: &output,
             })?;
-        let unlocked = crate::AppKey::from_secret_str(&material)?;
+        let unlocked = crate::AppKey::try_from(&material)?;
         assert_eq!(unlocked.app_id(), app.app_id());
         let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed;
         assert!(seed_matches);

@@ -370,7 +370,7 @@ mod tests {
             period: "\t",
         })?;
         assert_eq!(form.digits, TotpDigits::Six);
-        assert_eq!(form.period.duration().as_secs(), 30);
+        assert_eq!(u64::from(form.period), 30);
         let form = ProtocolParameters::try_from(&FormProtocolInput {
             algorithm: "SHA256",
             digits: " 8 ",
@@ -378,7 +378,7 @@ mod tests {
         })?;
         assert_eq!(form.algorithm, TotpAlgorithm::Sha256);
         assert_eq!(form.digits, TotpDigits::Eight);
-        assert_eq!(form.period.duration().as_secs(), 45);
+        assert_eq!(u64::from(form.period), 45);
         for query in [
             "secret=JBSWY3DPEHPK3PXP&digits=",
             "secret=JBSWY3DPEHPK3PXP&digits=%206%20",
@@ -414,7 +414,7 @@ mod tests {
         let mut item = finish(checked)?;
         assert_eq!(item.algorithm, TotpAlgorithm::Sha512);
         assert_eq!(item.digits, TotpDigits::Eight);
-        assert_eq!(item.period.duration().as_secs(), 45);
+        assert_eq!(u64::from(item.period), 45);
         assert_eq!(item.secret.as_str(), "JBSWY3DPEHPK3PXP");
         item.zeroize();
         assert!(item.secret.as_str().is_empty());

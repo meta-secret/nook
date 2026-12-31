@@ -137,6 +137,12 @@ impl TryFrom<String> for EventId {
 #[serde(try_from = "String")]
 pub struct Ed25519Signature(String);
 
+impl From<Signature> for Ed25519Signature {
+    fn from(signature: Signature) -> Self {
+        Self(format!("ed25519:{}", hex::encode(signature.to_bytes())))
+    }
+}
+
 impl Ed25519Signature {
     pub fn parse(raw: &str) -> EventResult<Self> {
         let hex =
@@ -153,13 +159,8 @@ impl Ed25519Signature {
     }
 
     #[must_use]
-    pub fn from_signature(signature: &Signature) -> Self {
-        Self(format!("ed25519:{}", hex::encode(signature.to_bytes())))
-    }
-
-    #[must_use]
     pub fn sign(body_bytes: &CanonicalEventBodyBytes, signing_key: &SigningKey) -> Self {
-        Self::from_signature(&signing_key.sign(body_bytes.as_ref()))
+        signing_key.sign(body_bytes.as_ref()).into()
     }
 
     pub fn verify(
