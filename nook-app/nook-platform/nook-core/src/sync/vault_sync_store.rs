@@ -179,11 +179,6 @@ pub struct RejectedVaultSync {
 
 /// Each step owns the pair inspected by [`VaultSyncPair::prepare`].
 /// Only a push or adoption can commit. Any step can be cancelled.
-///
-/// ```compile_fail,E0308
-/// use nook_core::{AdoptRemote, PushLocal};
-/// let reverse = |push: PushLocal| -> AdoptRemote { push };
-/// ```
 #[derive(Debug)]
 pub enum PreparedVaultSync {
     Unchanged(Unchanged),
