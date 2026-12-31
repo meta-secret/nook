@@ -1,13 +1,13 @@
 //! Unknown extension messages enter typed passkey schemas at this JS boundary.
 use crate::NookError;
 use crate::{TypedInput, TypedOutput};
+use nook_auth2::DevicePassphraseDisplay;
 use nook_companion_core::{
     ExtensionSessionDeviceResponse, ExtensionSessionOperationError, ExtensionSessionStatus,
     PasskeyByteMaterial, PasskeySetupAvailability, PasskeySetupMaterial,
     PasskeySetupMaterialResponse, PasskeyUnlockAvailability, PasskeyUnlockMaterial,
     PasskeyUnlockMaterialResponse,
 };
-use secrecy::ExposeSecret;
 use serde::Deserialize;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -167,16 +167,12 @@ pub struct DevicePassphraseSetupAdmission(nook_companion_core::DevicePassphraseS
 )]
 pub fn decode_device_passphrase_setup_response(
     value: &tsify::Ts<DevicePassphraseSetupAdmission>,
-) -> Result<String, crate::NookRejection> {
+) -> Result<tsify::Ts<DevicePassphraseDisplay>, crate::NookRejection> {
     let DevicePassphraseSetupAdmission(response) = value.decode()?;
     let words = response.into_words().ok_or_else(|| {
         NookError::invariant("Extension session rejected device passphrase setup.")
     })?;
-    Ok(
-        nook_core::GeneratedDevicePassphrase::validate_display(words.expose_secret())?
-            .expose_secret()
-            .to_owned(),
-    )
+    Ok(DevicePassphraseDisplay::try_from(words)?.encode()?)
 }
 
 #[cfg(test)]

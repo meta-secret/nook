@@ -1,73 +1,63 @@
 //! PRF evaluation admission for browser credential ceremonies.
 use super::{
-    BrowserBooleanProperty, BrowserBufferProperty, BrowserObjectProperty,
+    AssertionCredential, BrowserBooleanProperty, BrowserBufferProperty, BrowserObjectProperty,
     BrowserPasskeyBytesFromBuffer, BrowserPasskeyClient, BrowserPasskeyGetOptionalBool,
-    BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject,
+    BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject, RegistrationCredential,
 };
 use crate::NookError;
-use nook_core::WebAuthnPrfOutput;
+use nook_core::{PasskeyRefusal, PasskeyRegistrationPrfOutput, Refusal, WebAuthnPrfOutput};
 use web_sys::PublicKeyCredential;
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum PasskeyPrfEvaluation {
+enum PasskeyPrfEvaluation {
     NotEvaluated,
     Evaluated(WebAuthnPrfOutput),
 }
-/// Named values required by `BrowserPasskeyClient::prf_output`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PasskeyPrfRequirement {
-    Enabled,
-    OutputOnly,
-}
 
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyPrfOutput<'a> {
-    pub(crate) credential: &'a PublicKeyCredential,
-    pub(crate) requirement: PasskeyPrfRequirement,
-}
-
-/// Only an admitted extension can supply secret output bytes.
 enum PrfAdmission {
     Unreported,
     Readable(js_sys::Object),
 }
 
-impl TryFrom<BrowserPasskeyPrfOutput<'_>> for PrfAdmission {
-    type Error = NookError;
-
-    fn try_from(request: BrowserPasskeyPrfOutput<'_>) -> Result<Self, Self::Error> {
-        let BrowserPasskeyPrfOutput {
-            credential,
-            requirement,
-        } = request;
+impl PrfAdmission {
+    fn extension(credential: &PublicKeyCredential) -> Result<BrowserObjectProperty, NookError> {
         let extension_results: js_sys::Object = credential.get_client_extension_results().into();
-        let property =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &extension_results,
-                field: "prf",
-            })?;
-        let BrowserObjectProperty::Reported(prf) = property else {
-            return match requirement {
-                PasskeyPrfRequirement::OutputOnly => Ok(Self::Unreported),
-                PasskeyPrfRequirement::Enabled => Err(NookError::Refusal(
-                    nook_core::Refusal::Passkey(nook_core::PasskeyRefusal::PrfUnavailable),
-                )),
-            };
+        BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
+            target: &extension_results,
+            field: "prf",
+        })
+    }
+}
+
+impl TryFrom<RegistrationCredential> for PrfAdmission {
+    type Error = NookError;
+    fn try_from(
+        RegistrationCredential(credential): RegistrationCredential,
+    ) -> Result<Self, Self::Error> {
+        let BrowserObjectProperty::Reported(prf) = Self::extension(&credential)? else {
+            return Err(NookError::Refusal(Refusal::Passkey(
+                PasskeyRefusal::PrfUnavailable,
+            )));
         };
-        match requirement {
-            PasskeyPrfRequirement::OutputOnly => Ok(Self::Readable(prf)),
-            PasskeyPrfRequirement::Enabled => {
-                match BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
-                    target: &prf,
-                    field: "enabled",
-                })? {
-                    BrowserBooleanProperty::Enabled => Ok(Self::Readable(prf)),
-                    BrowserBooleanProperty::Unreported | BrowserBooleanProperty::Disabled => {
-                        Err(NookError::Refusal(nook_core::Refusal::Passkey(
-                            nook_core::PasskeyRefusal::PrfUnavailable,
-                        )))
-                    }
-                }
-            }
+        match BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
+            target: &prf,
+            field: "enabled",
+        })? {
+            BrowserBooleanProperty::Enabled => Ok(Self::Readable(prf)),
+            BrowserBooleanProperty::Unreported | BrowserBooleanProperty::Disabled => Err(
+                NookError::Refusal(Refusal::Passkey(PasskeyRefusal::PrfUnavailable)),
+            ),
+        }
+    }
+}
+
+impl TryFrom<&AssertionCredential> for PrfAdmission {
+    type Error = NookError;
+    fn try_from(
+        AssertionCredential(credential): &AssertionCredential,
+    ) -> Result<Self, Self::Error> {
+        match Self::extension(credential)? {
+            BrowserObjectProperty::Reported(prf) => Ok(Self::Readable(prf)),
+            BrowserObjectProperty::Null | BrowserObjectProperty::Undefined => Ok(Self::Unreported),
         }
     }
 }
@@ -105,24 +95,25 @@ impl TryFrom<PrfAdmission> for PasskeyPrfEvaluation {
     }
 }
 
-impl BrowserPasskeyClient {
-    pub(crate) fn prf_output(
-        request: BrowserPasskeyPrfOutput<'_>,
-    ) -> Result<PasskeyPrfEvaluation, NookError> {
-        PrfAdmission::try_from(request)?.try_into()
+impl TryFrom<RegistrationCredential> for PasskeyRegistrationPrfOutput {
+    type Error = NookError;
+    fn try_from(credential: RegistrationCredential) -> Result<Self, Self::Error> {
+        match PasskeyPrfEvaluation::try_from(PrfAdmission::try_from(credential)?)? {
+            PasskeyPrfEvaluation::NotEvaluated => Ok(Self::Unavailable),
+            PasskeyPrfEvaluation::Evaluated(output) => Ok(Self::Available(output)),
+        }
     }
+}
 
+impl BrowserPasskeyClient {
     pub(crate) fn require_prf_output(
-        credential: &PublicKeyCredential,
+        credential: &AssertionCredential,
     ) -> Result<WebAuthnPrfOutput, NookError> {
-        match BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-            credential,
-            requirement: PasskeyPrfRequirement::OutputOnly,
-        })? {
+        match PasskeyPrfEvaluation::try_from(PrfAdmission::try_from(credential)?)? {
             PasskeyPrfEvaluation::Evaluated(output) => Ok(output),
-            PasskeyPrfEvaluation::NotEvaluated => Err(NookError::Refusal(
-                nook_core::Refusal::Passkey(nook_core::PasskeyRefusal::PrfUnavailable),
-            )),
+            PasskeyPrfEvaluation::NotEvaluated => Err(NookError::Refusal(Refusal::Passkey(
+                PasskeyRefusal::PrfUnavailable,
+            ))),
         }
     }
 }
@@ -150,30 +141,20 @@ mod tests {
         )
         .map_err(|_| NookError::invariant("failed to set extension result callback"))?;
         let credential: PublicKeyCredential = credential_object.unchecked_into();
+        let registration = || RegistrationCredential(credential.clone());
+        let assertion = AssertionCredential(credential.clone());
 
         assert_eq!(
-            BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-                credential: &credential,
-                requirement: crate::PasskeyPrfRequirement::OutputOnly
-            })?,
+            PasskeyPrfEvaluation::try_from(PrfAdmission::try_from(&assertion)?)?,
             PasskeyPrfEvaluation::NotEvaluated
         );
-        assert!(
-            BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-                credential: &credential,
-                requirement: crate::PasskeyPrfRequirement::Enabled
-            })
-            .is_err()
-        );
+        assert!(PasskeyRegistrationPrfOutput::try_from(registration()).is_err());
 
         let prf = Object::new();
         Reflect::set(&extension_results, &JsString::from("prf"), &prf)
             .map_err(|_| NookError::invariant("failed to set PRF object"))?;
         assert_eq!(
-            BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-                credential: &credential,
-                requirement: crate::PasskeyPrfRequirement::OutputOnly
-            })?,
+            PasskeyPrfEvaluation::try_from(PrfAdmission::try_from(&assertion)?)?,
             PasskeyPrfEvaluation::NotEvaluated
         );
         Reflect::set(
@@ -182,13 +163,7 @@ mod tests {
             &js_sys::Boolean::from(false),
         )
         .map_err(|_| NookError::invariant("failed to set disabled PRF"))?;
-        assert!(
-            BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-                credential: &credential,
-                requirement: crate::PasskeyPrfRequirement::Enabled
-            })
-            .is_err()
-        );
+        assert!(PasskeyRegistrationPrfOutput::try_from(registration()).is_err());
 
         let results = Object::new();
         Reflect::set(
@@ -200,18 +175,15 @@ mod tests {
         Reflect::set(&prf, &JsString::from("results"), &results)
             .map_err(|_| NookError::invariant("failed to set PRF results"))?;
         assert_eq!(
-            BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-                credential: &credential,
-                requirement: crate::PasskeyPrfRequirement::Enabled
-            })?,
-            PasskeyPrfEvaluation::NotEvaluated
+            PasskeyRegistrationPrfOutput::try_from(registration())?,
+            PasskeyRegistrationPrfOutput::Unavailable
         );
 
         let malformed = ArrayBuffer::new(2);
         Reflect::set(&results, &JsString::from("first"), &malformed)
             .map_err(|_| NookError::invariant("failed to set malformed PRF output"))?;
         assert!(matches!(
-            BrowserPasskeyClient::require_prf_output(&credential),
+            BrowserPasskeyClient::require_prf_output(&assertion),
             Err(NookError::DeviceKeyProtection(
                 DeviceKeyProtectionError::PrfOutputInvalid
             ))
@@ -221,17 +193,26 @@ mod tests {
         Uint8Array::new(&buffer).copy_from(&[37; 32]);
         Reflect::set(&results, &JsString::from("first"), &buffer)
             .map_err(|_| NookError::invariant("failed to set PRF output"))?;
-        let evaluated = BrowserPasskeyClient::prf_output(BrowserPasskeyPrfOutput {
-            credential: &credential,
-            requirement: crate::PasskeyPrfRequirement::Enabled,
-        })?;
+        let evaluated = PasskeyRegistrationPrfOutput::try_from(registration())?;
         assert!(!format!("{evaluated:?}").contains("37"));
         assert_eq!(
             evaluated,
-            PasskeyPrfEvaluation::Evaluated(WebAuthnPrfOutput::try_from(vec![37; 32])?)
+            PasskeyRegistrationPrfOutput::Available(WebAuthnPrfOutput::try_from(vec![37; 32])?)
         );
+        Reflect::set(
+            &prf,
+            &JsString::from("enabled"),
+            &js_sys::Boolean::from(false),
+        )
+        .map_err(|_| NookError::invariant("failed to disable PRF on returned output"))?;
+        assert!(matches!(
+            PasskeyRegistrationPrfOutput::try_from(registration()),
+            Err(NookError::Refusal(Refusal::Passkey(
+                PasskeyRefusal::PrfUnavailable
+            )))
+        ));
         assert_eq!(
-            BrowserPasskeyClient::require_prf_output(&credential)?,
+            BrowserPasskeyClient::require_prf_output(&assertion)?,
             WebAuthnPrfOutput::try_from(vec![37; 32])?
         );
         drop(callback);

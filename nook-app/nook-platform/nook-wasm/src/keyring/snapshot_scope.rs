@@ -126,15 +126,17 @@ impl From<ProjectedKeyring<'_>> for DirectoryRow {
     }
 }
 
-impl From<&DirectoryRow> for NookKeyringSnapshot {
-    fn from(DirectoryRow(row): &DirectoryRow) -> Self {
+impl<'a> From<&'a DirectoryRow> for &'a NookKeyringSnapshot {
+    fn from(DirectoryRow(row): &'a DirectoryRow) -> Self {
         match row {
-            RowAccess::Granted(snapshot) | RowAccess::Visible(snapshot) => snapshot.clone(),
+            RowAccess::Granted(snapshot) | RowAccess::Visible(snapshot) => snapshot,
         }
     }
 }
 
-pub(super) enum SelectedVaultContext<'a> {
+pub(super) struct SelectedVaultContext<'a>(VaultContext<'a>);
+
+enum VaultContext<'a> {
     Empty,
     LinkedWithoutCurrent,
     LinkedWithCurrent(&'a NookKeyringSnapshot),
@@ -143,38 +145,38 @@ pub(super) enum SelectedVaultContext<'a> {
 impl<'a> From<&'a [DirectoryRow]> for SelectedVaultContext<'a> {
     fn from(rows: &'a [DirectoryRow]) -> Self {
         let [_, ..] = rows else {
-            return Self::Empty;
+            return Self(VaultContext::Empty);
         };
         for DirectoryRow(row) in rows {
             if let RowAccess::Granted(snapshot) = row {
-                return Self::LinkedWithCurrent(snapshot);
+                return Self(VaultContext::LinkedWithCurrent(snapshot));
             }
         }
-        Self::LinkedWithoutCurrent
+        Self(VaultContext::LinkedWithoutCurrent)
     }
 }
 
 impl From<SelectedVaultContext<'_>> for NookSelectedVaultKeyringContextKind {
-    fn from(context: SelectedVaultContext<'_>) -> Self {
+    fn from(SelectedVaultContext(context): SelectedVaultContext<'_>) -> Self {
         match context {
-            SelectedVaultContext::Empty => Self::Empty,
-            SelectedVaultContext::LinkedWithoutCurrent => Self::LinkedWithoutCurrent,
-            SelectedVaultContext::LinkedWithCurrent(_) => Self::LinkedWithCurrent,
+            VaultContext::Empty => Self::Empty,
+            VaultContext::LinkedWithoutCurrent => Self::LinkedWithoutCurrent,
+            VaultContext::LinkedWithCurrent(_) => Self::LinkedWithCurrent,
         }
     }
 }
 
-impl TryFrom<SelectedVaultContext<'_>> for NookKeyringSnapshot {
+impl<'a> TryFrom<SelectedVaultContext<'a>> for &'a NookKeyringSnapshot {
     type Error = NookError;
 
-    fn try_from(context: SelectedVaultContext<'_>) -> Result<Self, Self::Error> {
+    fn try_from(
+        SelectedVaultContext(context): SelectedVaultContext<'a>,
+    ) -> Result<Self, Self::Error> {
         match context {
-            SelectedVaultContext::LinkedWithCurrent(snapshot) => Ok(snapshot.clone()),
-            SelectedVaultContext::Empty | SelectedVaultContext::LinkedWithoutCurrent => {
-                Err(NookError::invariant(
-                    "No linked keyring grants this browser access to the selected vault",
-                ))
-            }
+            VaultContext::LinkedWithCurrent(snapshot) => Ok(snapshot),
+            VaultContext::Empty | VaultContext::LinkedWithoutCurrent => Err(NookError::invariant(
+                "No linked keyring grants this browser access to the selected vault",
+            )),
         }
     }
 }
@@ -214,7 +216,10 @@ mod tests {
             NookSelectedVaultKeyringContextKind::LinkedWithCurrent
         );
         let context = SelectedVaultContext::from(granted.as_slice());
-        assert_eq!(NookKeyringSnapshot::try_from(context)?.label(), "Personal");
+        assert_eq!(
+            <&NookKeyringSnapshot>::try_from(context)?.label(),
+            "Personal"
+        );
 
         let vault = personal
             .vault_deks
@@ -230,7 +235,7 @@ mod tests {
         let revoked = [project(&personal)];
         let [row] = &revoked;
         assert_eq!(
-            NookKeyringSnapshot::from(row).local_access(),
+            <&NookKeyringSnapshot>::from(row).local_access(),
             NookKeyringLocalAccessKind::CurrentBrowser
         );
         let context = SelectedVaultContext::from(revoked.as_slice());
@@ -239,7 +244,8 @@ mod tests {
             NookSelectedVaultKeyringContextKind::LinkedWithoutCurrent
         );
         assert!(
-            NookKeyringSnapshot::try_from(SelectedVaultContext::from(revoked.as_slice())).is_err()
+            <&NookKeyringSnapshot>::try_from(SelectedVaultContext::from(revoked.as_slice()))
+                .is_err()
         );
         Ok(())
     }
@@ -267,11 +273,11 @@ mod tests {
         });
         let [work, travel] = &rows;
         assert_eq!(
-            NookKeyringSnapshot::from(work).local_access(),
+            <&NookKeyringSnapshot>::from(work).local_access(),
             NookKeyringLocalAccessKind::ThisBrowser
         );
         assert_eq!(
-            NookKeyringSnapshot::from(travel).local_access(),
+            <&NookKeyringSnapshot>::from(travel).local_access(),
             NookKeyringLocalAccessKind::OtherInstallation
         );
         assert_eq!(
@@ -279,7 +285,7 @@ mod tests {
             NookSelectedVaultKeyringContextKind::LinkedWithoutCurrent
         );
         assert!(
-            NookKeyringSnapshot::try_from(SelectedVaultContext::from(rows.as_slice())).is_err()
+            <&NookKeyringSnapshot>::try_from(SelectedVaultContext::from(rows.as_slice())).is_err()
         );
         Ok(())
     }

@@ -53,8 +53,9 @@ mod wire;
 pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath, S3KeyPrefixV1, S3KeyPrefixVersions};
 
 pub use auth::device_key_protection::{
-    AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, CredentialFingerprint, DeviceCipher,
-    DeviceIdentityProtection, DeviceKeyProtectionSetup, DeviceKeyProtectionVersion,
+    AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, CredentialFingerprint, CredentialHint,
+    CredentialLabel, CredentialLabelPresence, DeviceCipher, DeviceIdentityProtection,
+    DeviceKeyProtectionSetup, DeviceKeyProtectionVersion, DevicePassphraseDisplay,
     DevicePassphraseEntry, DevicePassphraseUnlock, GeneratedDevicePassphrase,
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyIdentityUnlock, PasskeyKdf,
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,

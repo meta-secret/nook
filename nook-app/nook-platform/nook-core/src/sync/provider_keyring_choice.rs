@@ -47,7 +47,8 @@ pub enum KeyringStanding {
     /// A passkey checked on this page belongs to it.
     OpenedByPasskey {
         /// The short form of the passkey's fingerprint.
-        passkey: String,
+        #[tsify(type = "string")]
+        passkey: nook_auth2::CredentialHint,
     },
     /// This browser asked to join; a device of the keyring approves it.
     JoinRequested,
@@ -347,14 +348,9 @@ struct OpeningPasskey<'a> {
 
 impl From<OpeningPasskey<'_>> for KeyringStanding {
     fn from(opening: OpeningPasskey<'_>) -> Self {
-        let fingerprint = &opening.credential.fingerprint;
-        let passkey = fingerprint
-            .strip_prefix("passkey_")
-            .unwrap_or(fingerprint)
-            .chars()
-            .take(8)
-            .collect();
-        Self::OpenedByPasskey { passkey }
+        Self::OpenedByPasskey {
+            passkey: nook_auth2::CredentialHint::from(&opening.credential.fingerprint),
+        }
     }
 }
 
@@ -452,7 +448,7 @@ mod tests {
         ) -> anyhow::Result<CredentialCheckReport> {
             Ok(CredentialCheckReport {
                 credential: CheckedCredential {
-                    fingerprint: "passkey_a1b2c3d4e5f60708".to_owned(),
+                    fingerprint: "passkey_a1b2c3d4e5f60708".into(),
                 },
                 keyrings: vec![KeyringCheck {
                     keyring_id: keyring.keyring_id.clone(),
@@ -551,7 +547,7 @@ mod tests {
         assert_eq!(
             choice.standing,
             KeyringStanding::OpenedByPasskey {
-                passkey: "a1b2c3d4".to_owned()
+                passkey: serde_json::from_str(r#""a1b2c3d4""#)?
             }
         );
         assert_eq!(choice.decisions, vec![KeyringDecision::AddToBrowser]);

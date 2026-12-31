@@ -15,14 +15,15 @@ use crate::TypedOutput;
 use crate::storage::device_access::DeviceAccessProfileKey;
 use crate::storage::indexed_db::VaultUnlockHistory;
 use crate::storage::keyring::ProtectedKeyringLookup;
-use session::{CredentialEvidence, DeviceEvidence, SessionAccess};
+pub use session::NookDeviceAccessSnapshot;
+use session::SessionAccess;
 
 pub use display_text::{NookDeviceAccessText, NookDeviceAccessTextKind};
 #[cfg(test)]
 use nook_core::MemberLabelState;
 use nook_core::{
-    AppId, AuthenticatorGuidEvidence, DeviceAccessCredentialKind, DeviceAccessProtectionKind,
-    IsoTimestamp, PasskeyAuthenticatorAttachment, PasskeyBackupState, StoreId,
+    AppId, DeviceAccessCredentialKind, DeviceAccessProtectionKind, IsoTimestamp,
+    PasskeyAuthenticatorAttachment, PasskeyBackupState, StoreId,
 };
 pub use passkey_metadata::{NookPasskeyAttachmentState, NookPasskeyBackupState};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -228,14 +229,6 @@ impl NookDeviceAccessSnapshotRequest {
     }
 }
 
-#[wasm_bindgen]
-#[derive(Clone)]
-pub struct NookDeviceAccessSnapshot {
-    evidence: DeviceEvidence,
-    keyring_state: nook_core::DeviceAccessKeyringState,
-    vaults: Vec<NookDeviceVaultAccess>,
-}
-
 /// Named values required by `NookDeviceAccessSnapshot::device_access_snapshot_for_session`.
 pub(crate) struct BrowserDeviceAccessSnapshotForSession<'a> {
     pub(crate) session_device_id: &'a str,
@@ -247,153 +240,6 @@ pub(crate) struct BrowserDeviceAccessSnapshotForSessionWithProtected<'a> {
     pub(crate) session_device_id: &'a str,
     pub(crate) session_unlocked: nook_core::DeviceSessionLockState,
     pub(crate) protected: ProtectedKeyringLookup,
-}
-
-#[wasm_bindgen]
-impl NookDeviceAccessSnapshot {
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn protection(&self) -> nook_core::DeviceAccessProtectionKind {
-        match &self.evidence {
-            DeviceEvidence::Missing => DeviceAccessProtectionKind::Missing,
-            DeviceEvidence::Companion(_) => DeviceAccessProtectionKind::CompanionSession,
-            DeviceEvidence::Local { protection, .. } => *protection,
-        }
-    }
-
-    #[wasm_bindgen(getter, js_name = keyringState)]
-    #[must_use]
-    pub fn keyring_state(&self) -> nook_core::DeviceAccessKeyringState {
-        self.keyring_state
-    }
-
-    #[wasm_bindgen(getter, js_name = deviceId)]
-    pub fn device_id(&self) -> NookDeviceAccessText {
-        match &self.evidence {
-            DeviceEvidence::Missing => NookDeviceAccessText::UNKNOWN,
-            DeviceEvidence::Companion(label) => label.clone(),
-            DeviceEvidence::Local { app_id, .. } => app_id.clone().into(),
-        }
-    }
-
-    #[wasm_bindgen(getter, js_name = credentialId)]
-    pub fn credential_id(&self) -> NookDeviceAccessText {
-        self.evidence.credential().into()
-    }
-
-    #[wasm_bindgen(getter, js_name = userHandleId)]
-    pub fn user_handle_id(&self) -> NookDeviceAccessText {
-        match &self.evidence {
-            DeviceEvidence::Missing | DeviceEvidence::Companion(_) => NookDeviceAccessText::UNKNOWN,
-            DeviceEvidence::Local { user_handle, .. } => user_handle.clone(),
-        }
-    }
-
-    #[wasm_bindgen(getter, js_name = passkeyName)]
-    pub fn passkey_name(&self) -> NookDeviceAccessText {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return NookDeviceAccessText::UNKNOWN;
-        };
-        profile.nook_name.clone().into()
-    }
-
-    #[wasm_bindgen(getter, js_name = providerLabel)]
-    pub fn provider_label(&self) -> NookDeviceAccessText {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return NookDeviceAccessText::UNKNOWN;
-        };
-        profile.provider_label.clone().into()
-    }
-
-    #[wasm_bindgen(getter, js_name = createdAt)]
-    pub fn created_at(&self) -> NookPasskeyTimestampEvidence {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return PasskeyCreatedAtEvidence::Unavailable.into();
-        };
-        profile.created_at.clone().into()
-    }
-
-    #[wasm_bindgen(getter, js_name = lastUsedAt)]
-    pub fn last_used_at(&self) -> NookPasskeyTimestampEvidence {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return PasskeyLastUsedAtEvidence::Unavailable.into();
-        };
-        profile.last_used_at.clone().into()
-    }
-
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn attachment(&self) -> NookPasskeyAttachmentState {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return NookPasskeyAttachmentState::Unknown;
-        };
-        profile.observation.attachment.into()
-    }
-
-    #[wasm_bindgen]
-    pub fn transports(&self) -> Vec<NookPasskeyTransport> {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return Vec::new();
-        };
-        profile
-            .observation
-            .transports
-            .iter()
-            .map(|&kind| NookPasskeyTransport { kind })
-            .collect()
-    }
-
-    #[wasm_bindgen(getter, js_name = backupState)]
-    #[must_use]
-    pub fn backup_state(&self) -> NookPasskeyBackupState {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return NookPasskeyBackupState::Unknown;
-        };
-        profile.observation.backup_state.into()
-    }
-
-    #[wasm_bindgen(getter)]
-    pub fn aaguid(&self) -> NookDeviceAccessText {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return NookDeviceAccessText::UNKNOWN;
-        };
-        match &profile.observation.aaguid {
-            AuthenticatorGuidEvidence::Reported(guid) => guid.clone().into(),
-            AuthenticatorGuidEvidence::NotReported => NookDeviceAccessText::UNKNOWN,
-        }
-    }
-
-    #[wasm_bindgen(getter)]
-    #[must_use]
-    pub fn keeper(&self) -> nook_core::PasskeyKeeperKind {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return nook_core::PasskeyKeeperKind::Unknown;
-        };
-        nook_core::PasskeyKeeperKind::classify(&profile.observation.aaguid)
-    }
-
-    #[wasm_bindgen(getter, js_name = observedBrowser)]
-    #[must_use]
-    pub fn observed_browser(&self) -> nook_core::PasskeyObservedBrowser {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return nook_core::PasskeyObservedBrowser::Unknown;
-        };
-        profile.observation.browser
-    }
-
-    #[wasm_bindgen(getter, js_name = observedPlatform)]
-    #[must_use]
-    pub fn observed_platform(&self) -> nook_core::PasskeyObservedPlatform {
-        let CredentialEvidence::Matching { profile, .. } = self.evidence.credential() else {
-            return nook_core::PasskeyObservedPlatform::Unknown;
-        };
-        profile.observation.platform
-    }
-
-    #[wasm_bindgen]
-    pub fn vaults(&self) -> Vec<NookDeviceVaultAccess> {
-        self.vaults.clone()
-    }
 }
 
 impl NookDeviceAccessSnapshot {
@@ -532,7 +378,7 @@ pub async fn set_device_access_passkey_provider_label(
     label: String,
 ) -> Result<(), crate::NookRejection> {
     device_access::PasskeyProviderLabelUpdate {
-        credential_fingerprint: &credential_fingerprint,
+        credential_fingerprint: &nook_auth2::CredentialLabel::from(credential_fingerprint.as_str()),
         label: &label,
     }
     .apply()

@@ -4,6 +4,7 @@
 //! are read, the checked key is tried against them in memory, and
 //! the result says which vaults it opens by name. Nothing is stored, imported, or
 //! written, and the checked app keys are dropped afterwards.
+use crate::passkey_browser::{ReportedCredentialId, ReportedUserHandle};
 use crate::storage::github_events::GitHubRepository;
 use crate::storage::icloud::ICloudLocation;
 use crate::storage::local_folder::{LocalFolderHandles, LocalFolderLocation};
@@ -196,7 +197,7 @@ pub(crate) struct CheckedPasskey<'a> {
 }
 
 struct AccessAssertion {
-    fingerprint: String,
+    fingerprint: nook_auth2::CredentialLabel,
     credential_id: WebAuthnCredentialId,
     user_handle: WebAuthnUserHandle,
     prf_output: WebAuthnPrfOutput,
@@ -216,7 +217,7 @@ impl AccessAssertion {
 /// protects the app key with that passkey, and the fingerprint that names it.
 pub(crate) struct DerivedPasskey {
     pub(crate) ceremony_rp: nook_core::CreationRpId,
-    pub(crate) fingerprint: String,
+    pub(crate) fingerprint: nook_auth2::CredentialLabel,
     pub(crate) app_key: AppKey,
     pub(crate) signer: SigningSeedHex,
     pub(crate) record: WrappedDeviceIdentity,
@@ -226,12 +227,10 @@ impl CheckedPasskey<'_> {
     async fn assertion(&self) -> Result<AccessAssertion, NookError> {
         let request_options = BrowserPasskeyClient::recovery_options(self.rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
-        let raw_credential_id = BrowserPasskeyClient::credential_id(&credential)?;
+        let raw_credential_id = ReportedCredentialId::try_from(&credential)?;
         let credential_id = WebAuthnCredentialId::try_from(raw_credential_id)?;
-        let fingerprint = nook_auth2::CredentialFingerprint::from(&credential_id).profile_label();
-        let user_handle = WebAuthnUserHandle::try_from(
-            BrowserPasskeyClient::assertion_user_handle(&credential)?,
-        )?;
+        let fingerprint = nook_auth2::CredentialFingerprint::from(&credential_id).into();
+        let user_handle = WebAuthnUserHandle::try_from(ReportedUserHandle::try_from(&credential)?)?;
         Ok(AccessAssertion {
             fingerprint,
             credential_id,

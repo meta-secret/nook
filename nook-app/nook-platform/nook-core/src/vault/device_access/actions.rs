@@ -14,6 +14,7 @@ use crate::{
     AppId, Keyring, KeyringDirectory, KeyringVaultBinding, StoreId, WrappedDeviceIdentity,
 };
 use nook_app_common::VersionFamily;
+use nook_auth2::CredentialLabelPresence;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyringVaultAppGrantKind {
@@ -97,7 +98,8 @@ impl DeviceAccessProfileV1 {
         let profile = DeviceAccessProfileVersions::V1(stored).curr();
         match &profile.credential {
             DeviceCredentialProfile::Passkey(passkey)
-                if passkey.credential_fingerprint.trim().is_empty() =>
+                if CredentialLabelPresence::from(&passkey.credential_fingerprint)
+                    == CredentialLabelPresence::Blank =>
             {
                 DeviceAccessProfileDecodeResult::Invalid
             }

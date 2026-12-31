@@ -14,7 +14,8 @@ use web_sys::{
 
 use crate::storage::device_access::PasskeyBrowserObservation;
 
-#[derive(derive_more::From)]
+use super::{AssertionCredential, RegistrationCredential};
+
 pub(crate) struct BrowserPasskeyObservation<'a> {
     credential: &'a PublicKeyCredential,
 }
@@ -120,20 +121,19 @@ enum RegistrationTransportMethod {
     Callable(Function),
 }
 
-impl BrowserPasskeyObservation<'_> {
-    pub(crate) fn observe_registration(self) -> PasskeyBrowserObservation {
-        let credential = self.credential;
+impl From<&RegistrationCredential> for PasskeyBrowserObservation {
+    fn from(RegistrationCredential(credential): &RegistrationCredential) -> Self {
         let response: AuthenticatorAttestationResponse = credential.response().unchecked_into();
         let authenticator_data = match response.get_authenticator_data() {
             Ok(buffer) => AuthenticatorDataObservation::from(&buffer),
             Err(_) => AuthenticatorDataObservation::Unavailable,
         };
         PasskeyBrowserObservation {
-            attachment: self.attachment(),
+            attachment: BrowserPasskeyObservation { credential }.attachment(),
             transports: BrowserPasskeyObservation::registration_transports(&response),
             backup_state: PasskeyBackupState::from(&authenticator_data),
             aaguid: authenticator_data.into(),
-            ..Self::client_environment()
+            ..BrowserPasskeyObservation::client_environment()
         }
     }
 }
@@ -160,17 +160,16 @@ impl BrowserPasskeyObservation<'_> {
     }
 }
 
-impl BrowserPasskeyObservation<'_> {
-    pub(crate) fn observe_assertion(self) -> PasskeyBrowserObservation {
-        let credential = self.credential;
+impl From<&AssertionCredential> for PasskeyBrowserObservation {
+    fn from(AssertionCredential(credential): &AssertionCredential) -> Self {
         let response: AuthenticatorAssertionResponse = credential.response().unchecked_into();
         let authenticator_data = AuthenticatorDataObservation::from(&response.authenticator_data());
         PasskeyBrowserObservation {
-            attachment: self.attachment(),
+            attachment: BrowserPasskeyObservation { credential }.attachment(),
             transports: Vec::new(),
             backup_state: PasskeyBackupState::from(&authenticator_data),
             aaguid: AuthenticatorGuidEvidence::NotReported,
-            ..Self::client_environment()
+            ..BrowserPasskeyObservation::client_environment()
         }
     }
 }
