@@ -32,7 +32,8 @@ pub struct ProviderKeyringJoinRequest<'a> {
 }
 
 /// The signed request to put into the keyring's log at the provider.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct KeyringJoinRequestWrite {
     /// Verified provider inventory before this write, for detecting concurrent changes.
     pub approved: BTreeSet<EventId>,
@@ -42,7 +43,7 @@ pub struct KeyringJoinRequestWrite {
 }
 
 /// What asking to join writes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum KeyringJoinRequestPlan {
     /// Put this self-signed request into the keyring's log.
     Write(KeyringJoinRequestWrite),
@@ -53,6 +54,15 @@ pub enum KeyringJoinRequestPlan {
     },
 }
 
+/// A pending request has an event to reuse. Only a previously unlisted
+/// applicant obtains the log and signer needed for a new write.
+struct EligibleApplicant<'a> {
+    log: KeyringControlLog,
+    member: &'a KeyringMemberKeys,
+    signing: &'a SigningIdentity,
+    created_at: &'a IsoTimestamp,
+}
+
 impl ProviderKeyringJoinRequest<'_> {
     fn refused(reason: &str) -> EventError {
         EventError::KeyringControlInvalid(reason.to_owned())
@@ -60,7 +70,7 @@ impl ProviderKeyringJoinRequest<'_> {
 
     /// Verify the provider's log and sign the request on its heads. A member,
     /// a removed app key, or a log the provider does not hold is refused.
-    pub fn plan(&self) -> VaultResult<KeyringJoinRequestPlan> {
+    pub fn plan(self) -> VaultResult<KeyringJoinRequestPlan> {
         if self.events.is_empty() {
             return Err(Self::refused("the provider holds no control log for this keyring").into());
         }
@@ -71,25 +81,35 @@ impl ProviderKeyringJoinRequest<'_> {
         let app_id = &self.member.app_id;
         match ReplicatedKeyringStanding::of(&state, app_id) {
             ReplicatedKeyringStanding::ActiveMember => {
-                return Err(
-                    Self::refused("this app key is already a member of the keyring").into(),
-                );
+                Err(Self::refused("this app key is already a member of the keyring").into())
             }
             ReplicatedKeyringStanding::Revoked => {
-                return Err(Self::refused("this app key was removed from the keyring").into());
+                Err(Self::refused("this app key was removed from the keyring").into())
             }
             ReplicatedKeyringStanding::PendingJoin => {
                 let request = state
                     .pending_join(app_id)
                     .ok_or_else(|| Self::refused("the pending join request disappeared"))?;
-                return Ok(KeyringJoinRequestPlan::AlreadyPending {
+                Ok(KeyringJoinRequestPlan::AlreadyPending {
                     requested_at: request.requested_at.clone(),
                     event_id: request.request_event.clone(),
-                });
+                })
             }
-            ReplicatedKeyringStanding::NotListed => {}
+            ReplicatedKeyringStanding::NotListed => EligibleApplicant {
+                log,
+                member: self.member,
+                signing: self.signing,
+                created_at: self.created_at,
+            }
+            .sign()
+            .map(KeyringJoinRequestPlan::Write),
         }
-        let event = log.build_append(
+    }
+}
+
+impl EligibleApplicant<'_> {
+    fn sign(self) -> VaultResult<KeyringJoinRequestWrite> {
+        let event = self.log.build_append(
             vec![KeyringControlOperation::MemberJoinRequested {
                 member: self.member.clone(),
             }],
@@ -100,17 +120,25 @@ impl ProviderKeyringJoinRequest<'_> {
         )?;
         let event_id = event.id()?;
         let bytes = event.serialize_storage_yaml()?;
-        let approved = log.event_ids().into_iter().collect();
-        let inserted = log.insert(event).map_err(|rejection| rejection.cause)?;
-        if inserted.status != KeyringEventInsertStatus::Applied {
-            return Err(Self::refused("the join request does not apply to the keyring log").into());
+        let approved = self.log.event_ids().into_iter().collect();
+        let inserted = self
+            .log
+            .insert(event)
+            .map_err(|rejection| rejection.cause)?;
+        match inserted.status {
+            KeyringEventInsertStatus::Applied => Ok(KeyringJoinRequestWrite {
+                approved,
+                event_id,
+                bytes,
+                requested_at: self.created_at.clone(),
+            }),
+            KeyringEventInsertStatus::Pending { .. }
+            | KeyringEventInsertStatus::Quarantined { .. }
+            | KeyringEventInsertStatus::Duplicate => Err(ProviderKeyringJoinRequest::refused(
+                "the join request does not apply to the keyring log",
+            )
+            .into()),
         }
-        Ok(KeyringJoinRequestPlan::Write(KeyringJoinRequestWrite {
-            approved,
-            event_id,
-            bytes,
-            requested_at: self.created_at.clone(),
-        }))
     }
 }
 

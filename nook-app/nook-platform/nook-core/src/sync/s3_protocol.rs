@@ -32,6 +32,7 @@ pub use heads::{
     S3HeadBody, S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3HeadScope, S3ManifestPage,
     S3ManifestPages, S3Placement, S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval,
     S3PreviousSegment, S3PublisherHeads, S3Segment, S3SegmentEntry, S3SegmentSize, S3SegmentWrite,
+    S3VerifiedPlacementDelete,
 };
 pub use object_keys::{
     S3EventAddress, S3KeyringFolder, S3ListedEvent, S3ListedKey, S3ListedNamespace,

@@ -231,6 +231,14 @@ impl DevicePublicKey {
 pub struct MemberLabel(String);
 
 impl MemberLabel {
+    /// The provider's device list omits surrounding whitespace without
+    /// changing the signed member label.
+    #[must_use]
+    pub fn trimmed(&self) -> Self {
+        let Self(label) = self;
+        Self(label.trim().to_owned())
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -519,6 +527,15 @@ impl SigningSeedHex {
             HEX_32_BYTE_LEN if seed.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(()),
             _ => Err(ValidationError::SigningSeedInvalid),
         }
+    }
+}
+
+impl TryFrom<&SigningSeedHex> for DeviceSigningPublicKeyV1 {
+    type Error = ValidationError;
+
+    fn try_from(seed: &SigningSeedHex) -> ValidationResult<Self> {
+        let signer = seed.signing_key()?;
+        Self::try_from(hex::encode(signer.verifying_key().as_bytes()))
     }
 }
 

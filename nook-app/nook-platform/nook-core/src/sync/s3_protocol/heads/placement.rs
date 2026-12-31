@@ -50,6 +50,13 @@ pub struct S3PlacementDelete {
     validator: Validator,
 }
 
+/// A matching, canonical owner claim has been read. The signer still has
+/// to target the same provider and DELETE must carry the exact listed tag.
+pub struct S3VerifiedPlacementDelete {
+    claim: S3PlacementClaim,
+    validator: Validator,
+}
+
 #[derive(Deserialize)]
 struct Listing {
     #[serde(rename = "IsTruncated")]
@@ -192,14 +199,19 @@ impl S3PlacementDelete {
         )
     }
 
-    pub fn delete(
-        self,
-        signer: S3RequestSigner<'_>,
-        response: S3Response,
-    ) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn verify(self, response: S3Response) -> Result<S3VerifiedPlacementDelete, S3SigningError> {
         self.claim
             .verify(response)
             .map_err(|_| S3SigningError::Unsignable)?;
+        Ok(S3VerifiedPlacementDelete {
+            claim: self.claim,
+            validator: self.validator,
+        })
+    }
+}
+
+impl S3VerifiedPlacementDelete {
+    pub fn delete(self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
         signer.sign(
             Request::delete(self.claim.url(signer)?)
                 .header(IF_MATCH, self.validator.0)
@@ -332,8 +344,9 @@ mod tests {
     -> anyhow::Result<()> {
         let owner = Fixture::new("idn_abcdefghijk")?;
         let other = Fixture::new("idn_lmnopqrstuv")?;
-        let read = owner.removal()?.read(owner.signer())?;
-        let delete = owner.removal()?.delete(owner.signer(), owner.stored()?)?;
+        let removal = owner.removal()?;
+        let read = removal.read(owner.signer())?;
+        let delete = removal.verify(owner.stored()?)?.delete(owner.signer())?;
         assert_eq!(read.uri(), delete.uri());
         for request in [read, delete] {
             assert_eq!(
@@ -341,12 +354,18 @@ mod tests {
                 Some(&HeaderValue::from_static("\"v1\""))
             );
         }
-        assert!(
-            owner
-                .removal()?
-                .delete(owner.signer(), other.stored()?)
-                .is_err()
-        );
+        assert!(owner.removal()?.verify(other.stored()?).is_err());
+        let mut draft = crate::S3ConnectionDraft::fixture();
+        draft.bucket = "another-bucket".to_owned();
+        let foreign = S3Connection::try_from(draft)?;
+        let verified = owner.removal()?.verify(owner.stored()?)?;
+        assert!(matches!(
+            verified.delete(S3RequestSigner {
+                connection: &foreign,
+                ..owner.signer()
+            }),
+            Err(S3SigningError::Unsignable)
+        ));
         assert!(
             owner
                 .claim()?

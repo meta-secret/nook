@@ -342,12 +342,9 @@ impl CheckedProviderEnrollment<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::ptr;
-
     use super::{
-        CheckedProviderEnrollment, EnrollmentAudience, EnrollmentCredentialChoice,
-        ProviderEnrollmentRequest, SharedEnrollmentAudience, SharedGrantProviderOutcome,
-        SharedGrantProviderSelection,
+        EnrollmentAudience, EnrollmentCredentialChoice, ProviderEnrollmentRequest,
+        SharedEnrollmentAudience, SharedGrantProviderOutcome, SharedGrantProviderSelection,
     };
     use crate::errors::ValidationError;
     use crate::{
@@ -424,17 +421,18 @@ mod tests {
             drive.onboarding_type(&VaultArchitecture::default()),
             Ok(OnboardingType::SharedProviderGrant)
         );
+        let grant = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+            "joiner@example.com".to_owned(),
+            "folder-1".to_owned(),
+        ));
+        let audience = || shared_audience(" joiner@example.com ");
         assert_eq!(
-            build(
-                &drive,
-                &VaultArchitecture::default(),
-                shared_audience(" joiner@example.com ")
-            )?,
-            EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
-                "joiner@example.com".to_owned(),
-                "folder-1".to_owned(),
-            ))
+            build(&drive, &VaultArchitecture::default(), audience())?,
+            grant
         );
+        let shared = build(&drive, &shared_architecture(), audience())?;
+        assert_eq!(shared, grant);
+        assert!(!serde_json::to_string(&shared)?.contains("access_token"));
         let icloud = row(StoredProvider::icloud_fixture()?);
         let StoredProvider::OauthFile(crate::OAuthFileProvider::ICloud(share)) = &icloud.provider
         else {
@@ -725,28 +723,6 @@ mod tests {
             build(&provider, &VaultArchitecture::default(), inviter()),
             Err(ValidationError::GithubRepoChars)
         );
-        Ok(())
-    }
-
-    #[test]
-    fn admitted_selection_retains_original_request_until_consuming_construction()
-    -> anyhow::Result<()> {
-        let provider = row(StoredProvider::google_drive_fixture()?);
-        let architecture = shared_architecture();
-        let checked: CheckedProviderEnrollment<'_> = ProviderEnrollmentRequest {
-            provider: &provider,
-            architecture: &architecture,
-            audience: shared_audience(" joiner@example.com "),
-        }
-        .admit()?;
-        assert!(ptr::eq(checked.request.provider, &raw const provider));
-        assert!(ptr::eq(
-            checked.request.architecture,
-            &raw const architecture
-        ));
-        assert_eq!(checked.onboarding, OnboardingType::SharedProviderGrant);
-        let encoded = serde_json::to_string(&checked.build()?)?;
-        assert!(!encoded.contains("access_token"));
         Ok(())
     }
 

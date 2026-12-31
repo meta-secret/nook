@@ -14,29 +14,26 @@
 use crate::errors::{ValidationError, ValidationResult};
 use nook_auth2::EnrollmentEmail;
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use tsify::Tsify;
 
 /// A plausible account email, compared case-insensitively. Values crossing the
 /// web boundary are validated again when they are deserialized.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 pub struct AuthorizedAccountEmail(String);
 
 impl TryFrom<String> for AuthorizedAccountEmail {
     type Error = ValidationError;
     fn try_from(value: String) -> ValidationResult<Self> {
-        Self::parse(&value)
+        Self::try_from(value.as_str())
     }
 }
 
-impl From<AuthorizedAccountEmail> for String {
-    fn from(email: AuthorizedAccountEmail) -> Self {
-        email.0
-    }
-}
+impl TryFrom<&str> for AuthorizedAccountEmail {
+    type Error = ValidationError;
 
-impl AuthorizedAccountEmail {
-    pub fn parse(value: &str) -> ValidationResult<Self> {
+    fn try_from(value: &str) -> ValidationResult<Self> {
         let value = value.trim();
         if value.is_empty() {
             return Err(ValidationError::SharedJoinerIdentityRequired);
@@ -46,10 +43,25 @@ impl AuthorizedAccountEmail {
             .map_err(|_| ValidationError::SharedJoinerIdentityInvalid)?;
         Ok(Self(value.to_owned()))
     }
+}
 
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+impl AuthorizedAccountEmail {
+    /// A discovery hint only. Given the timestamp, a guessed email can be tested.
+    pub(crate) fn drive_entry_id(&self, issued_at: &str) -> crate::Sha256Hex {
+        let Self(address) = self;
+        let email = address.to_ascii_lowercase();
+        crate::Sha256Hex::from_bytes(format!("{issued_at}\n{email}").as_bytes())
+    }
+
+    pub(crate) fn same_account(&self, other: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&other.0)
+    }
+
+    fn display_order(&self, other: &Self) -> Ordering {
+        self.0
+            .bytes()
+            .map(|byte| byte.to_ascii_lowercase())
+            .cmp(other.0.bytes().map(|byte| byte.to_ascii_lowercase()))
     }
 
     #[must_use]
@@ -67,11 +79,20 @@ pub enum AuthorizedAccountRole {
     Reader,
 }
 
-impl AuthorizedAccountRole {
-    /// A device syncs by writing events, so only writers can join with it.
+/// Only the permission list can authorize adding a new address. The
+/// provider receives a scalar email, never a deserializable admission.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct AuthorizedAccountAddition(AuthorizedAccountEmail);
+
+/// A provider handle may be revoked only after excluding its owner.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AuthorizedAccountRemoval<'a>(&'a AuthorizedAccount);
+
+impl AuthorizedAccountRemoval<'_> {
     #[must_use]
-    pub const fn can_write(self) -> bool {
-        matches!(self, Self::Owner | Self::Writer)
+    pub fn account(&self) -> &AuthorizedAccount {
+        self.0
     }
 }
 
@@ -106,55 +127,52 @@ pub struct AuthorizedAccountList {
 impl AuthorizedAccountList {
     fn ordered(mut accounts: Vec<AuthorizedAccount>) -> Self {
         accounts.sort_by(|left, right| {
-            left.role.cmp(&right.role).then_with(|| {
-                left.email
-                    .as_str()
-                    .to_ascii_lowercase()
-                    .cmp(&right.email.as_str().to_ascii_lowercase())
-            })
+            left.role
+                .cmp(&right.role)
+                .then_with(|| left.email.display_order(&right.email))
         });
-        accounts.dedup_by(|later, earlier| earlier.email.matches(later.email.as_str()));
+        accounts.dedup_by(|later, earlier| earlier.email.same_account(&later.email));
         Self { accounts }
     }
 
-    fn find(&self, email: &str) -> Option<&AuthorizedAccount> {
+    fn listed(&self, email: &str) -> ValidationResult<&AuthorizedAccount> {
         self.accounts
             .iter()
             .find(|account| account.email.matches(email))
+            .ok_or(ValidationError::AuthorizedAccountMissing)
     }
 
-    /// The account a device invite names. It must already be on the list with
-    /// write access, so the new device can sync as soon as it signs in.
-    pub fn invite_account(&self, email: &str) -> ValidationResult<&AuthorizedAccount> {
-        let account = self
-            .find(email)
-            .ok_or(ValidationError::AuthorizedAccountMissing)?;
-        if !account.role.can_write() {
-            return Err(ValidationError::AuthorizedAccountReadOnly);
+    /// An invite names the canonical email of a listed owner or writer.
+    pub fn invite_account(&self, email: &str) -> ValidationResult<&AuthorizedAccountEmail> {
+        let account = self.listed(email)?;
+        match account.role {
+            AuthorizedAccountRole::Owner | AuthorizedAccountRole::Writer => Ok(&account.email),
+            AuthorizedAccountRole::Reader => Err(ValidationError::AuthorizedAccountReadOnly),
         }
-        Ok(account)
     }
 
-    /// The account to add. Adding one that already has access is rejected so
-    /// the provider is not asked to share twice.
-    pub fn addition(&self, email: &str) -> ValidationResult<AuthorizedAccountEmail> {
-        let email = AuthorizedAccountEmail::parse(email)?;
-        if self.find(email.as_str()).is_some() {
-            return Err(ValidationError::AuthorizedAccountExists);
+    /// An existing permission cannot be added again.
+    pub fn addition(&self, email: &str) -> ValidationResult<AuthorizedAccountAddition> {
+        let requested = AuthorizedAccountEmail::try_from(email)?;
+        match self
+            .accounts
+            .iter()
+            .find(|account| account.email.same_account(&requested))
+        {
+            Some(_) => Err(ValidationError::AuthorizedAccountExists),
+            None => Ok(AuthorizedAccountAddition(requested)),
         }
-        Ok(email)
     }
 
-    /// The access to revoke. The owner's access belongs to the target itself
-    /// and cannot be removed from Nook.
-    pub fn removal(&self, email: &str) -> ValidationResult<&AuthorizedAccount> {
-        let account = self
-            .find(email)
-            .ok_or(ValidationError::AuthorizedAccountMissing)?;
-        if account.role == AuthorizedAccountRole::Owner {
-            return Err(ValidationError::AuthorizedAccountOwner);
+    /// The owner belongs to the target itself and cannot be removed.
+    pub fn removal(&self, email: &str) -> ValidationResult<AuthorizedAccountRemoval<'_>> {
+        let account = self.listed(email)?;
+        match account.role {
+            AuthorizedAccountRole::Reader | AuthorizedAccountRole::Writer => {
+                Ok(AuthorizedAccountRemoval(account))
+            }
+            AuthorizedAccountRole::Owner => Err(ValidationError::AuthorizedAccountOwner),
         }
-        Ok(account)
     }
 }
 
@@ -233,7 +251,7 @@ impl DrivePermissionObservation {
             DrivePermissionRole::Unknown => return None,
         };
         Some(AuthorizedAccount {
-            email: AuthorizedAccountEmail::parse(&self.email_address).ok()?,
+            email: AuthorizedAccountEmail::try_from(self.email_address.as_str()).ok()?,
             role,
             status: AuthorizedAccountStatus::Active,
             access_id: self.id.trim().to_owned(),
@@ -352,7 +370,7 @@ impl ICloudParticipantObservation {
             },
         };
         Some(AuthorizedAccount {
-            email: AuthorizedAccountEmail::parse(&self.email_address).ok()?,
+            email: AuthorizedAccountEmail::try_from(self.email_address.as_str()).ok()?,
             role,
             status,
             access_id: self.participant_id.trim().to_owned(),
@@ -390,7 +408,7 @@ pub struct JoinerAccountCheck<'a> {
 
 impl JoinerAccountCheck<'_> {
     pub fn verify(self) -> ValidationResult<()> {
-        let invited = AuthorizedAccountEmail::parse(self.invited)?;
+        let invited = AuthorizedAccountEmail::try_from(self.invited)?;
         if invited.matches(self.signed_in) {
             Ok(())
         } else {
@@ -438,11 +456,8 @@ mod tests {
         }
     }
 
-    fn emails(list: &AuthorizedAccountList) -> Vec<&str> {
-        list.accounts
-            .iter()
-            .map(|account| account.email.as_str())
-            .collect()
+    fn emails(list: &AuthorizedAccountList) -> Vec<&AuthorizedAccountEmail> {
+        list.accounts.iter().map(|account| &account.email).collect()
     }
 
     #[test]
@@ -502,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn drive_access_lists_only_individual_accounts_owner_first() {
+    fn drive_access_lists_only_individual_accounts_owner_first() -> anyhow::Result<()> {
         let mut deleted = drive("gone", User, Writer, "gone@example.com");
         deleted.deleted = true;
         let list = AuthorizedAccountList::from_drive_permissions(&[
@@ -519,10 +534,10 @@ mod tests {
         assert_eq!(
             emails(&list),
             vec![
-                "owner@example.com",
-                "amy@example.com",
-                "zoe@example.com",
-                "Reader@Example.com",
+                &AuthorizedAccountEmail::try_from("owner@example.com")?,
+                &AuthorizedAccountEmail::try_from("amy@example.com")?,
+                &AuthorizedAccountEmail::try_from("zoe@example.com")?,
+                &AuthorizedAccountEmail::try_from("Reader@Example.com")?,
             ]
         );
         assert!(
@@ -536,10 +551,11 @@ mod tests {
                 .map(|account| account.access_id.as_str()),
             Some("w1")
         );
+        Ok(())
     }
 
     #[test]
-    fn icloud_access_lists_named_participants_and_pending_invites() {
+    fn icloud_access_lists_named_participants_and_pending_invites() -> anyhow::Result<()> {
         let list = AuthorizedAccountList::from_icloud_participants(&[
             participant(
                 ICloudParticipantType::Owner,
@@ -554,7 +570,11 @@ mod tests {
         ]);
         assert_eq!(
             emails(&list),
-            vec!["owner@icloud.com", "new@icloud.com", "viewer@icloud.com"]
+            vec![
+                &AuthorizedAccountEmail::try_from("owner@icloud.com")?,
+                &AuthorizedAccountEmail::try_from("new@icloud.com")?,
+                &AuthorizedAccountEmail::try_from("viewer@icloud.com")?
+            ]
         );
         assert_eq!(
             list.accounts.get(1).map(|account| account.status),
@@ -564,6 +584,7 @@ mod tests {
             list.accounts.get(2).map(|account| account.role),
             Some(AuthorizedAccountRole::Reader)
         );
+        Ok(())
     }
 
     #[test]
@@ -573,8 +594,14 @@ mod tests {
             drive("w", User, Writer, "member@example.com"),
             drive("r", User, Reader, "viewer@example.com"),
         ]);
-        assert_eq!(list.invite_account(" MEMBER@example.com ")?.access_id, "w");
-        assert_eq!(list.invite_account("owner@example.com")?.access_id, "o");
+        assert_eq!(
+            list.invite_account(" MEMBER@example.com ")?,
+            &AuthorizedAccountEmail::try_from("member@example.com")?
+        );
+        assert_eq!(
+            list.invite_account("owner@example.com")?,
+            &AuthorizedAccountEmail::try_from("owner@example.com")?
+        );
         assert_eq!(
             list.invite_account("viewer@example.com"),
             Err(ValidationError::AuthorizedAccountReadOnly)
@@ -593,8 +620,8 @@ mod tests {
             drive("w", User, Writer, "member@example.com"),
         ]);
         assert_eq!(
-            list.addition(" new@example.com ")?.as_str(),
-            "new@example.com"
+            serde_json::to_value(list.addition(" new@example.com ")?)?,
+            serde_json::json!("new@example.com")
         );
         assert_eq!(
             list.addition("Member@example.com"),
@@ -608,7 +635,7 @@ mod tests {
             list.addition("nope"),
             Err(ValidationError::SharedJoinerIdentityInvalid)
         );
-        assert_eq!(list.removal("member@example.com")?.access_id, "w");
+        assert_eq!(list.removal("member@example.com")?.account().access_id, "w");
         assert_eq!(
             list.removal("owner@example.com"),
             Err(ValidationError::AuthorizedAccountOwner)
@@ -631,7 +658,10 @@ mod tests {
             }]
         });
         let list: AuthorizedAccountList = serde_json::from_value(valid)?;
-        assert_eq!(emails(&list), vec!["member@example.com"]);
+        assert_eq!(
+            emails(&list),
+            vec![&AuthorizedAccountEmail::try_from("member@example.com")?]
+        );
         let forged = serde_json::json!({
             "accounts": [{
                 "email": "not-an-email",

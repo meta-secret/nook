@@ -260,21 +260,6 @@ pub enum ProviderVaultAccess {
     Locked,
 }
 
-impl ProviderVaultAccess {
-    /// The order the listing shows vaults in: the ones that sync, then the
-    /// ones this device can bring in, then the ones it cannot open.
-    pub(crate) fn listing_rank(&self) -> u8 {
-        match self {
-            Self::Syncs => 0,
-            Self::Granted => 1,
-            Self::OtherKeyringHere { .. } => 2,
-            Self::Unchecked => 3,
-            Self::Requested => 4,
-            Self::Locked => 5,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,8 +10,7 @@
 use crate::{
     AuthorizedAccountEmail, CheckedEnrollmentEnvelope, DecryptedEnrollmentPayload,
     EnrollmentEntryLabel, EnrollmentError, EnrollmentIssuance, EnrollmentIssueInput,
-    EnrollmentProviderDataRef, EnrollmentProviders, IsoTimestamp, Sha256Hex,
-    SharedEnrollmentProviderData,
+    EnrollmentProviderDataRef, EnrollmentProviders, IsoTimestamp, SharedEnrollmentProviderData,
 };
 use nook_auth2::{EnrollmentResult, RecoveryWord};
 use serde::{Deserialize, Serialize};
@@ -86,12 +85,12 @@ impl DriveInvite {
     #[must_use]
     pub fn classify_recipient(signed_in: &str, candidate: &str) -> DriveInviteRecipient {
         let (Ok(account), Ok(recipient)) = (
-            AuthorizedAccountEmail::parse(signed_in),
-            AuthorizedAccountEmail::parse(candidate),
+            AuthorizedAccountEmail::try_from(signed_in),
+            AuthorizedAccountEmail::try_from(candidate),
         ) else {
             return DriveInviteRecipient::Unavailable;
         };
-        if account.matches(recipient.as_str()) {
+        if account.same_account(&recipient) {
             DriveInviteRecipient::Same
         } else {
             DriveInviteRecipient::Other
@@ -104,7 +103,7 @@ impl DriveInvite {
         providers: &EnrollmentProviders,
         account: &AuthorizedAccountEmail,
     ) -> EnrollmentResult<()> {
-        if !account.matches(Self::recipient(providers)?.as_str()) {
+        if !account.same_account(&Self::recipient(providers)?) {
             return Err(EnrollmentError::MalformedSharedProviderGrant);
         }
         Ok(())
@@ -122,7 +121,7 @@ impl DriveInvite {
                 storage_target_id,
                 ..
             }) if providers.iter().nth(1).is_none() && !storage_target_id.trim().is_empty() => {
-                AuthorizedAccountEmail::parse(joiner_identity)
+                AuthorizedAccountEmail::try_from(joiner_identity.as_str())
                     .map_err(|_| EnrollmentError::MalformedSharedProviderGrant)
             }
             EnrollmentProviderDataRef::Personal(_) | EnrollmentProviderDataRef::Shared(_) => {
@@ -141,7 +140,7 @@ impl DriveInvite {
         Self::check_recipient(&input.providers, account)?;
         Self::instant(now.as_str())?;
         now.as_str().clone_into(&mut input.issued_at);
-        input.entry_id = Self::entry_id(account, now.as_str()).into_inner();
+        input.entry_id = account.drive_entry_id(now.as_str()).into_inner();
         let password = DriveInvitePassphrase::generate()?;
         let code = EnrollmentIssuance {
             input: &input,
@@ -164,7 +163,7 @@ impl DriveInvite {
         let age = Self::instant(now.as_str())? - Self::instant(&envelope.issued_at)?;
         if age.is_negative()
             || envelope.entry_label != EnrollmentEntryLabel::Unlabeled
-            || envelope.entry_id != Self::entry_id(account, &envelope.issued_at).as_str()
+            || envelope.entry_id != account.drive_entry_id(&envelope.issued_at).as_str()
         {
             return Err(EnrollmentError::InvalidCode);
         }
@@ -173,12 +172,6 @@ impl DriveInvite {
 
     fn instant(value: &str) -> EnrollmentResult<OffsetDateTime> {
         OffsetDateTime::parse(value, &Rfc3339).map_err(|_| EnrollmentError::InvalidCode)
-    }
-
-    // A discovery hint only. Given the timestamp, a guessed email can be tested.
-    fn entry_id(account: &AuthorizedAccountEmail, issued_at: &str) -> Sha256Hex {
-        let email = account.as_str().to_ascii_lowercase();
-        Sha256Hex::from_bytes(format!("{issued_at}\n{email}").as_bytes())
     }
 }
 
@@ -241,8 +234,8 @@ mod tests {
 
     #[test]
     fn only_the_signed_in_account_and_one_drive_grant_can_issue() -> anyhow::Result<()> {
-        let owner = AuthorizedAccountEmail::parse(OWNER)?;
-        let other = AuthorizedAccountEmail::parse("different@example.com")?;
+        let owner = AuthorizedAccountEmail::try_from(OWNER)?;
+        let other = AuthorizedAccountEmail::try_from("different@example.com")?;
         let drive = DriveInvite::grant();
         let local = EnrollmentProvider::personal(PersonalEnrollmentProvider::local());
         let cloud = EnrollmentProvider::shared(SharedEnrollmentProvider::icloud(
@@ -274,9 +267,9 @@ mod tests {
 
     #[test]
     fn discovery_keeps_the_passphrase_separate_and_expires_at_one_day() -> anyhow::Result<()> {
-        let owner = AuthorizedAccountEmail::parse(OWNER)?;
-        let same = AuthorizedAccountEmail::parse(" Owner@EXAMPLE.com ")?;
-        let other = AuthorizedAccountEmail::parse("different@example.com")?;
+        let owner = AuthorizedAccountEmail::try_from(OWNER)?;
+        let same = AuthorizedAccountEmail::try_from(" Owner@EXAMPLE.com ")?;
+        let other = AuthorizedAccountEmail::try_from("different@example.com")?;
         let now = IsoTimestamp::parse(ISSUED)?;
         let (file, password) = DriveInvite::issue(DriveInvite::input()?, &same, &now)?;
         assert_eq!(password.as_str().split('-').count(), 5);
@@ -320,8 +313,8 @@ mod tests {
     fn earlier_ten_word_drive_codes_still_use_one_hyphenated_key() -> anyhow::Result<()> {
         let mut input = DriveInvite::input()?;
         ISSUED.clone_into(&mut input.issued_at);
-        let account = AuthorizedAccountEmail::parse(OWNER)?;
-        input.entry_id = DriveInvite::entry_id(&account, ISSUED).into_inner();
+        let account = AuthorizedAccountEmail::try_from(OWNER)?;
+        input.entry_id = account.drive_entry_id(ISSUED).into_inner();
         let original = "one-two-three-four-five-six-seven-eight-nine-ten";
         let file = EnrollmentIssuance {
             input: &input,

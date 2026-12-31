@@ -106,7 +106,8 @@ impl S3EventStore<'_> {
         }
         Ok(PlacementRemoval::Vault(Box::new(
             removal
-                .delete(self.storage.signer(), proof)
+                .verify(proof)
+                .and_then(|verified| verified.delete(self.storage.signer()))
                 .signed_for(S3Request::ObjectDelete)?,
         )))
     }

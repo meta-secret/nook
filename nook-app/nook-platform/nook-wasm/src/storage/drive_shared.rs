@@ -29,7 +29,7 @@ struct DriveFolderPermissionRequest<'a> {
     #[serde(rename = "type")]
     permission_type: nook_core::DrivePermissionType,
     role: nook_core::DrivePermissionRole,
-    email_address: &'a str,
+    email_address: &'a nook_core::AuthorizedAccountAddition,
 }
 
 #[derive(Deserialize)]
@@ -50,7 +50,7 @@ pub(crate) struct DriveVaultFolderConnection {
 
 pub(crate) struct DriveStorageClientShareFolderWithEmail<'a> {
     pub(crate) folder_id: &'a str,
-    pub(crate) email: &'a str,
+    pub(crate) email: &'a nook_core::AuthorizedAccountAddition,
 }
 
 impl DriveStorageClient<'_> {
@@ -176,12 +176,8 @@ impl DriveStorageClient<'_> {
         let DriveStorageClientShareFolderWithEmail { folder_id, email } = request;
         let token = self.as_str();
         let folder_id = folder_id.trim();
-        let email = email.trim();
         if folder_id.is_empty() {
             return Err(DriveRequest::PermissionCreate.protocol(ProtocolViolation::InvalidTarget));
-        }
-        if email.is_empty() {
-            return Err(DriveRequest::PermissionCreate.protocol(ProtocolViolation::InvalidAccount));
         }
         let client = &self.client;
         let url = format!(
@@ -262,11 +258,11 @@ impl DriveStorageClient<'_> {
     pub(crate) async fn delete_folder_permission(
         &self,
         folder_id: &str,
-        permission_id: &str,
+        removal: nook_core::AuthorizedAccountRemoval<'_>,
     ) -> Result<(), NookError> {
         let token = self.as_str();
         let folder_id = nook_core::GoogleDriveFolderId::parse(folder_id)?;
-        let permission_id = permission_id.trim();
+        let permission_id = removal.account().access_id.trim();
         if permission_id.is_empty() {
             return Err(
                 DriveRequest::PermissionDelete.protocol(ProtocolViolation::InvalidPermission)
@@ -352,20 +348,13 @@ mod browser_tests {
             DriveStorageClient::new(&token)
                 .share_folder_with_email(DriveStorageClientShareFolderWithEmail {
                     folder_id: "",
-                    email: "joiner@example.test"
+                    email: &nook_core::AuthorizedAccountList::default()
+                        .addition("joiner@example.test")?
                 })
                 .await
                 .is_err()
         );
-        assert!(
-            DriveStorageClient::new(&token)
-                .share_folder_with_email(DriveStorageClientShareFolderWithEmail {
-                    folder_id: "folder-1",
-                    email: ""
-                })
-                .await
-                .is_err()
-        );
+
         Ok(())
     }
 }

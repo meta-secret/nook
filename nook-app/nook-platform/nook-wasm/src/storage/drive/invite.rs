@@ -135,7 +135,7 @@ impl DriveStorageClient<'_> {
                     .bearer_auth(self.as_str()),
             ))
             .await?;
-        AuthorizedAccountEmail::parse(&about.user.email_address)
+        AuthorizedAccountEmail::try_from(about.user.email_address)
             .map_err(|_| DriveRequest::About.protocol(ProtocolViolation::InvalidAccount))
     }
 

@@ -413,10 +413,11 @@ pub use password::{
 };
 
 pub use authorized_accounts::{
-    AuthorizedAccount, AuthorizedAccountEmail, AuthorizedAccountList, AuthorizedAccountRole,
-    AuthorizedAccountStatus, DrivePermissionObservation, DrivePermissionRole, DrivePermissionType,
-    ICloudAcceptanceStatus, ICloudParticipantObservation, ICloudParticipantPermission,
-    ICloudParticipantType, ICloudShareObservation, JoinerAccountCheck,
+    AuthorizedAccount, AuthorizedAccountAddition, AuthorizedAccountEmail, AuthorizedAccountList,
+    AuthorizedAccountRemoval, AuthorizedAccountRole, AuthorizedAccountStatus,
+    DrivePermissionObservation, DrivePermissionRole, DrivePermissionType, ICloudAcceptanceStatus,
+    ICloudParticipantObservation, ICloudParticipantPermission, ICloudParticipantType,
+    ICloudShareObservation, JoinerAccountCheck,
 };
 pub use drive_vault_folder::{
     DRIVE_FOLDER_MIME_TYPE, DriveMimeType, DriveVaultFolderLookup, DriveVaultFolderObservation,
@@ -464,7 +465,7 @@ pub use s3_protocol::{
     S3ObjectDeletion, S3ObjectListing, S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3Placement,
     S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval, S3PreviousSegment, S3PublisherHeads,
     S3RequestFailure, S3RequestSigner, S3Response, S3Segment, S3SegmentEntry, S3SegmentSize,
-    S3SegmentWrite, S3SigningError,
+    S3SegmentWrite, S3SigningError, S3VerifiedPlacementDelete,
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{

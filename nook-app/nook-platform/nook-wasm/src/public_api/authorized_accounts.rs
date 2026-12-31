@@ -8,7 +8,7 @@ use crate::DriveStorageClientShareFolderWithEmail;
 use crate::NookError;
 use crate::NookGoogleDriveFolder;
 use crate::{TypedInput, TypedOutput};
-use nook_core::{AuthorizedAccountList, JoinerAccountCheck};
+use nook_core::{AuthorizedAccountEmail, AuthorizedAccountList, JoinerAccountCheck};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 impl DriveStorageClient<'_> {
@@ -74,7 +74,7 @@ impl AccountListOutput<'_> {
     client
         .share_folder_with_email(DriveStorageClientShareFolderWithEmail {
             folder_id,
-            email: email.as_str(),
+            email: &email,
         })
         .await?;
     AccountListOutput(&client.authorized_accounts(folder_id).await?).encode().map_err(Into::into)
@@ -93,7 +93,7 @@ impl AccountListOutput<'_> {
     let accounts = client.authorized_accounts(folder_id).await?;
     let account = accounts.removal(email)?;
     client
-        .delete_folder_permission(folder_id, &account.access_id)
+        .delete_folder_permission(folder_id, account)
         .await?;
     AccountListOutput(&client.authorized_accounts(folder_id).await?).encode().map_err(Into::into)
 }
@@ -126,9 +126,9 @@ pub fn icloud_authorized_accounts(
 pub fn authorized_invite_account(
     accounts: &tsify::Ts<AuthorizedAccountList>,
     email: &str,
-) -> Result<String, crate::NookRejection> {
+) -> Result<tsify::Ts<AuthorizedAccountEmail>, crate::NookRejection> {
     let accounts = accounts.decode()?;
-    Ok(accounts.invite_account(email)?.email.as_str().to_owned())
+    Ok(accounts.invite_account(email)?.encode()?)
 }
 
 /// The joining device must be signed in with the account its invite names.
@@ -163,8 +163,9 @@ mod tests {
             authorized_invite_account(
                 &AccountListOutput(&accounts).encode()?,
                 " MEMBER@example.com "
-            )?,
-            "member@example.com"
+            )?
+            .decode()?,
+            AuthorizedAccountEmail::try_from("member@example.com")?
         );
         assert!(
             authorized_invite_account(&AccountListOutput(&accounts).encode()?, "x@example.com")

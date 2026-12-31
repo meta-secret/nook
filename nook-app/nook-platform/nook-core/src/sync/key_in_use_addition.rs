@@ -50,7 +50,8 @@ pub struct KeyInUseAddition<'a> {
 
 /// The addition to put into the keyring's log at the provider. The new key
 /// is a member once it is there.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct KeyringJoinAdditionWrite {
     /// Verified provider inventory before this write, for detecting concurrent changes.
     pub approved: BTreeSet<EventId>,
@@ -61,7 +62,7 @@ pub struct KeyringJoinAdditionWrite {
 impl<'a> ProviderKeyringKeyInUse<'a> {
     /// Verify the provider's log and require the key in use among its
     /// members. A log the provider does not hold is refused too.
-    pub fn verify(&self) -> VaultResult<KeyInUseMembership<'a>> {
+    pub fn verify(self) -> VaultResult<KeyInUseMembership<'a>> {
         if self.events.is_empty() {
             return Err(KeyInUseMembership::refused(
                 "the provider holds no control log for this keyring",
@@ -117,17 +118,18 @@ impl KeyInUseMembership<'_> {
             .log
             .insert(event)
             .map_err(|rejection| rejection.cause)?;
-        if inserted.status != KeyringEventInsertStatus::Applied {
-            return Err(KeyInUseMembership::refused(
-                "the addition does not apply to the keyring log",
-            )
-            .into());
+        match inserted.status {
+            KeyringEventInsertStatus::Applied => Ok(KeyringJoinAdditionWrite {
+                approved,
+                event_id,
+                bytes,
+            }),
+            KeyringEventInsertStatus::Pending { .. }
+            | KeyringEventInsertStatus::Quarantined { .. }
+            | KeyringEventInsertStatus::Duplicate => {
+                Err(Self::refused("the addition does not apply to the keyring log").into())
+            }
         }
-        Ok(KeyringJoinAdditionWrite {
-            approved,
-            event_id,
-            bytes,
-        })
     }
 }
 
