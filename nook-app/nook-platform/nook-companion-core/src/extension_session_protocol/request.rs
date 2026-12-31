@@ -91,6 +91,14 @@ impl Debug for SessionSecretText {
 }
 
 impl SessionSecretText {
+    /// Validate the admitted device words and keep the display text protected until handoff.
+    pub fn validate_device_passphrase_display(
+        &self,
+    ) -> nook_auth2::DeviceKeyProtectionResult<secrecy::SecretString> {
+        let Self(words) = self;
+        nook_auth2::GeneratedDevicePassphrase::validate_display(words)
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         let Self(value) = self;
@@ -196,7 +204,8 @@ impl TryFrom<DevicePassphraseSetupResponse> for SessionSecretText {
     type Error = crate::ExtensionSessionOperationError;
 
     fn try_from(response: DevicePassphraseSetupResponse) -> Result<Self, Self::Error> {
-        (response.ok && !response.words.as_str().trim().is_empty())
+        let SessionSecretText(words) = &response.words;
+        (response.ok && !words.trim().is_empty())
             .then_some(response.words)
             .ok_or(Self::Error::Rejected)
     }

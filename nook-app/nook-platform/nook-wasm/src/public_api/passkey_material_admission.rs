@@ -149,11 +149,10 @@ pub fn decode_device_passphrase_setup_response(
     let DevicePassphraseSetupAdmission(response) = value.decode()?;
     let words = nook_companion_core::SessionSecretText::try_from(response)
         .map_err(|_| NookError::invariant("Extension session rejected device passphrase setup."))?;
-    Ok(
-        nook_core::GeneratedDevicePassphrase::validate_display(words.as_str())?
-            .expose_secret()
-            .to_owned(),
-    )
+    Ok(words
+        .validate_device_passphrase_display()?
+        .expose_secret()
+        .to_owned())
 }
 
 #[cfg(test)]

@@ -2,14 +2,15 @@
 use super::outcome::{LoginControlLabel, LoginObservationError};
 use crate::AuthenticationDetailedAdvanceControlObservation;
 use crate::AuthenticationUsernameEvidence;
+use crate::PageInputType;
 use crate::credential_fill::field::{
     Classification, Credential, CredentialRole, Editability, Index, Observation, Password,
 };
 use crate::credential_fill::{Assignment, CredentialKind, Plan};
 use crate::page_field_classification::{
-    SubmittedCredentialIntent, SubmittedLoginControlAdmission, SubmittedLoginControlRequest,
+    AuthenticationInput, SubmittedCredentialIntent, SubmittedLoginControlAdmission,
+    SubmittedLoginControlRequest,
 };
-use crate::{OneTimeCodeEntryEvidence, PageControlActionability, PageInputType, PageLoginContext};
 
 use crate::{
     AuthenticationControlText, AuthenticationFieldObservationFacts, AuthenticationPageObservation,
@@ -55,40 +56,33 @@ pub enum LoginPasswordFieldHistory {
 
 #[derive(Debug, Clone)]
 pub struct LoginSubmissionField {
-    input_type: PageInputType,
-    actionability: PageControlActionability,
-    editability: Editability,
-    autocomplete_tokens: Vec<String>,
-    identity_text: String,
-    login_context: PageLoginContext,
-    one_time_code_entry: OneTimeCodeEntryEvidence,
+    observation: PageInputFieldObservation,
     password_history: LoginPasswordFieldHistory,
 }
 impl From<PageInputFieldObservation> for LoginSubmissionField {
-    #[expect(
-        clippy::match_bool,
-        reason = "Convert external DOM flags immediately into owned actionability and editability states"
-    )]
-    fn from(field: PageInputFieldObservation) -> Self {
+    fn from(observation: PageInputFieldObservation) -> Self {
         Self {
-            input_type: field.input_type,
-            actionability: match field.disabled {
-                true => PageControlActionability::Inert,
-                false => PageControlActionability::Actionable,
-            },
-            editability: match field.read_only {
-                true => Editability::Readonly,
-                false => Editability::Writable,
-            },
-            autocomplete_tokens: field.autocomplete_tokens,
-            identity_text: field.identity_text,
-            login_context: field.login_context,
-            one_time_code_entry: field.one_time_code_entry,
+            observation,
             password_history: LoginPasswordFieldHistory::Unobserved,
         }
     }
 }
 impl LoginSubmissionField {
+    pub(super) fn validate_metadata(
+        identity_text: &str,
+        autocomplete_tokens: &[String],
+    ) -> Result<(), LoginObservationError> {
+        let false = (identity_text.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
+            || autocomplete_tokens.len() > MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
+            || autocomplete_tokens
+                .iter()
+                .any(|token| token.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES))
+        else {
+            return Err(LoginObservationError::FieldMetadataTooLong);
+        };
+        Ok(())
+    }
+
     #[must_use]
     pub fn with_password_history(mut self, history: LoginPasswordFieldHistory) -> Self {
         self.password_history = history;
@@ -96,35 +90,15 @@ impl LoginSubmissionField {
     }
 }
 
-impl From<&LoginSubmissionField> for PageInputFieldObservation {
-    fn from(field: &LoginSubmissionField) -> Self {
-        Self {
-            input_type: field.input_type,
-            disabled: matches!(field.actionability, PageControlActionability::Inert),
-            read_only: matches!(field.editability, Editability::Readonly),
-            autocomplete_tokens: field.autocomplete_tokens.clone(),
-            identity_text: field.identity_text.clone(),
-            login_context: field.login_context,
-            one_time_code_entry: field.one_time_code_entry,
+impl<'a> From<&'a LoginSubmissionField> for AuthenticationInput<'a> {
+    fn from(field: &'a LoginSubmissionField) -> Self {
+        let mut input = Self::from(&field.observation);
+        if let (LoginPasswordFieldHistory::PreviouslyPassword, PageInputType::Text) =
+            (field.password_history, input.input_type)
+        {
+            input.input_type = PageInputType::Password;
         }
-    }
-}
-
-impl LoginSubmissionField {
-    fn classification(&self, index: Index) -> Classification {
-        let mut observed = PageInputFieldObservation::from(self);
-        match self.password_history {
-            LoginPasswordFieldHistory::Unobserved => {}
-            LoginPasswordFieldHistory::PreviouslyPassword => match observed.input_type {
-                PageInputType::Text => observed.input_type = PageInputType::Password,
-                PageInputType::Email
-                | PageInputType::Tel
-                | PageInputType::Number
-                | PageInputType::Password
-                | PageInputType::Other => {}
-            },
-        }
-        Classification::from_page_input(index, &observed)
+        input
     }
 }
 
@@ -217,15 +191,10 @@ impl LoginSubmissionObservation {
         let false = self.fields.len() >= MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize else {
             return Err(LoginObservationError::TooManyFields);
         };
-        let false = (field.identity_text.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
-            || field.autocomplete_tokens.len() > MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
-            || field
-                .autocomplete_tokens
-                .iter()
-                .any(|token| token.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES))
-        else {
-            return Err(LoginObservationError::FieldMetadataTooLong);
-        };
+        LoginSubmissionField::validate_metadata(
+            &field.observation.identity_text,
+            &field.observation.autocomplete_tokens,
+        )?;
         self.fields.push(field);
         Ok(self)
     }
@@ -256,7 +225,9 @@ impl LoginSubmissionObservation {
             let Ok(index) = u32::try_from(index) else {
                 return LoginSubmissionDecision::Ignored;
             };
-            if let Classification::Observed(observed) = input.classification(index.into()) {
+            if let Classification::Observed(observed) =
+                Classification::classify_input(index.into(), input.into())
+            {
                 fields.push(observed.observation);
             }
         }
@@ -362,7 +333,7 @@ impl LoginSubmissionObservation {
         let usernames: Vec<_> = self
             .fields
             .iter()
-            .map(|input| PageInputFieldObservation::from(input).authentication_username_evidence())
+            .map(|input| input.observation.authentication_username_evidence())
             .collect();
         control.classify_submitted_login_candidate(SubmittedLoginControlRequest {
             fields,
@@ -565,6 +536,7 @@ mod tests {
     use super::*;
     use crate::AuthenticationDetailedAdvanceControlObservation;
     use crate::AuthenticationUsernameEvidence;
+    use crate::OneTimeCodeEntryEvidence;
     use crate::PageControlActionability;
     use crate::PageControlOwnership;
     use crate::PageControlSemantics;
@@ -752,7 +724,7 @@ mod tests {
             let Some(password) = observation.fields.get_mut(1) else {
                 anyhow::bail!("missing password fixture")
             };
-            password.autocomplete_tokens = vec!["one-time-code".to_owned()];
+            password.observation.autocomplete_tokens = vec!["one-time-code".to_owned()];
             assert_eq!(
                 observation.classify(&Fixture::unmatched()),
                 LoginSubmissionDecision::Ignored
@@ -778,6 +750,7 @@ mod tests {
             .fields
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("missing password fixture"))?
+            .observation
             .autocomplete_tokens = vec!["new-password".to_owned()];
         assert_eq!(
             signup.classify(&Fixture::unmatched()),
@@ -822,8 +795,8 @@ mod tests {
             .fields
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("missing password fixture"))?;
-        password.input_type = PageInputType::Text;
-        password.autocomplete_tokens.clear();
+        password.observation.input_type = PageInputType::Text;
+        password.observation.autocomplete_tokens.clear();
         assert_eq!(
             observation.classify(&Fixture::unmatched()),
             LoginSubmissionDecision::Ignored
@@ -841,6 +814,7 @@ mod tests {
             .fields
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("missing password fixture"))?
+            .observation
             .autocomplete_tokens = vec!["one-time-code".to_owned()];
         assert_eq!(
             observation.classify(&Fixture::unmatched()),
@@ -856,7 +830,7 @@ mod tests {
         let Some(password) = observation.fields.get_mut(1) else {
             anyhow::bail!("missing password fixture")
         };
-        password.input_type = PageInputType::Text;
+        password.observation.input_type = PageInputType::Text;
         assert!(matches!(
             observation.classify(&Fixture::unmatched()),
             LoginSubmissionDecision::Captured { .. }
@@ -864,7 +838,7 @@ mod tests {
         let Some(password) = observation.fields.get_mut(1) else {
             anyhow::bail!("missing password fixture")
         };
-        password.actionability = PageControlActionability::Inert;
+        password.observation.disabled = true;
         assert_eq!(
             observation.classify(&Fixture::unmatched()),
             LoginSubmissionDecision::Ignored
@@ -921,7 +895,8 @@ mod tests {
             .fields
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("password fixture"))?
-            .editability = Editability::Readonly;
+            .observation
+            .read_only = true;
         assert_eq!(
             observation.classify(&Fixture::unmatched()),
             LoginSubmissionDecision::Ignored

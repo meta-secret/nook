@@ -558,11 +558,11 @@ mod tests {
         field_index: field::Index,
         role: &'a CredentialFillFieldRole,
     }
-    impl CredentialObservationFixture<'_> {
-        fn observation(self) -> CredentialFillObservation {
-            CredentialFillObservation::credential(
-                &CredentialFillFieldIndex::from(self.field_index),
-                self.role,
+    impl From<CredentialObservationFixture<'_>> for CredentialFillObservation {
+        fn from(fixture: CredentialObservationFixture<'_>) -> Self {
+            Self::credential(
+                &CredentialFillFieldIndex::from(fixture.field_index),
+                fixture.role,
                 &CredentialFillEditability::writable(),
             )
         }
@@ -655,20 +655,18 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn wasm_owned_objects_delegate_to_core_policy() -> Result<(), wasm_bindgen::JsError> {
         let mut fields = CredentialFillObservations::new();
-        fields = fields.add(
-            &(CredentialObservationFixture {
+        fields = fields.add(&CredentialFillObservation::from(
+            CredentialObservationFixture {
                 field_index: field::Index::ZERO,
                 role: &CredentialFillFieldRole::username(),
-            })
-            .observation(),
-        );
-        fields = fields.add(
-            &(CredentialObservationFixture {
+            },
+        ));
+        fields = fields.add(&CredentialFillObservation::from(
+            CredentialObservationFixture {
                 field_index: field::Index::ONE,
                 role: &CredentialFillFieldRole::current_password(),
-            })
-            .observation(),
-        );
+            },
+        ));
 
         let result = plan_companion_credential_fill(&fields);
         assert_eq!(
@@ -731,11 +729,10 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn observation_overflow_is_typed_terminal_and_keeps_the_input_borrowed()
     -> Result<(), wasm_bindgen::JsError> {
-        let observation = (CredentialObservationFixture {
+        let observation = CredentialFillObservation::from(CredentialObservationFixture {
             field_index: field::Index::ZERO,
             role: &CredentialFillFieldRole::username(),
-        })
-        .observation();
+        });
         let expected_observation = field::Observation::from(&observation);
         let mut fields = CredentialFillObservations::new();
         for _ in 0..u32::from(CredentialFillObservations::maximum_count()) {

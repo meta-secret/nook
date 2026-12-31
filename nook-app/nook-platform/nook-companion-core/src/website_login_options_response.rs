@@ -73,6 +73,19 @@ pub struct WebsiteLoginAccountOption {
     pub website_host: String,
 }
 
+impl From<WebsiteLoginAccountWire> for WebsiteLoginAccountOption {
+    fn from(account: WebsiteLoginAccountWire) -> Self {
+        Self {
+            vault_store_id: account.vault_store_id,
+            vault_name: account.vault_name,
+            secret_id: account.secret_id,
+            username: account.username,
+            website_url: account.website_url,
+            website_host: account.website_host,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(untagged, rename_all_fields = "camelCase")]
 pub enum WebsiteLoginOptions {
@@ -157,14 +170,7 @@ impl TryFrom<WebsiteLoginOptionsWireValue> for WebsiteLoginOptions {
                     authorization_generation,
                     accounts: accounts
                         .into_iter()
-                        .map(|account| WebsiteLoginAccountOption {
-                            vault_store_id: account.vault_store_id,
-                            vault_name: account.vault_name,
-                            secret_id: account.secret_id,
-                            username: account.username,
-                            website_url: account.website_url,
-                            website_host: account.website_host,
-                        })
+                        .map(WebsiteLoginAccountOption::from)
                         .collect(),
                 })
             }

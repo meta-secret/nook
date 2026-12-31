@@ -308,33 +308,37 @@ mod tests {
         value: &'static str,
     }
 
-    impl ItemFixture {
-        fn item(&self) -> SiteSecretItem {
-            SiteSecretItem {
-                kind: self.kind,
-                secret_id: SecretId::from_vault_record(self.id),
-                title: SiteSecretTitle::from(self.title.to_owned()),
+    impl From<&ItemFixture> for SiteSecretItem {
+        fn from(item: &ItemFixture) -> Self {
+            Self {
+                kind: item.kind,
+                secret_id: SecretId::from_vault_record(item.id),
+                title: SiteSecretTitle::from(item.title.to_owned()),
                 account: SiteSecretAccount::from("bynull".to_owned()),
                 saved_host: SiteSecretSavedHost::from("namecheap.com".to_owned()),
             }
         }
     }
 
-    impl VaultFixture {
-        fn vault(&self) -> anyhow::Result<SiteSecretVault> {
-            Ok(SiteSecretVault {
-                vault_store_id: StoreId::parse(self.store)?,
-                vault_name: SiteSecretVaultName::from(self.vault_name.to_owned()),
+    impl TryFrom<&VaultFixture> for SiteSecretVault {
+        type Error = nook_auth2::ValidationError;
+
+        fn try_from(vault: &VaultFixture) -> Result<Self, Self::Error> {
+            Ok(Self {
+                vault_store_id: StoreId::parse(vault.store)?,
+                vault_name: SiteSecretVaultName::from(vault.vault_name.to_owned()),
                 keyring: SiteSecretKeyring {
-                    device_id: SiteSecretKeyringDevice::from(self.device.to_owned()),
-                    name: SiteSecretKeyringName::from(self.keyring.to_owned()),
+                    device_id: SiteSecretKeyringDevice::from(vault.device.to_owned()),
+                    name: SiteSecretKeyringName::from(vault.keyring.to_owned()),
                 },
                 matches: SiteSecretMatches {
-                    items: self.items.iter().map(ItemFixture::item).collect(),
+                    items: vault.items.iter().map(SiteSecretItem::from).collect(),
                 },
             })
         }
+    }
 
+    impl VaultFixture {
         /// The personal vault with only a Namecheap login.
         fn personal_login() -> Self {
             Self {
@@ -406,8 +410,8 @@ mod tests {
             let vaults = self
                 .vaults
                 .iter()
-                .map(VaultFixture::vault)
-                .collect::<anyhow::Result<_>>()?;
+                .map(SiteSecretVault::try_from)
+                .collect::<Result<_, _>>()?;
             Ok(SiteSecretListingRequest {
                 page_need: self.page_need,
                 vaults: SiteSecretVaults { vaults },

@@ -112,17 +112,18 @@ mod tests {
         identity_text: &'a str,
     }
 
-    impl ObservationFixture<'_> {
-        fn observation(&self) -> NookPageInputFieldObservation {
-            NookPageInputFieldObservation::new(
-                self.input_type,
+    impl From<ObservationFixture<'_>> for NookPageInputFieldObservation {
+        fn from(fixture: ObservationFixture<'_>) -> Self {
+            Self::new(
+                fixture.input_type,
                 false,
                 false,
-                self.tokens
+                fixture
+                    .tokens
                     .iter()
                     .map(|token| (*token).to_owned())
                     .collect(),
-                self.identity_text.to_owned(),
+                fixture.identity_text.to_owned(),
                 false,
                 PageSecondFactorRoute::Unrelated,
                 String::new(),
@@ -133,24 +134,21 @@ mod tests {
     }
 
     fn address_scope() -> PersonalFillScopeObservations {
-        let line1 = ObservationFixture {
+        let line1 = NookPageInputFieldObservation::from(ObservationFixture {
             input_type: PageInputType::Text,
             tokens: &["shipping", "address-line1"],
             identity_text: "Address",
-        }
-        .observation();
-        let city = ObservationFixture {
+        });
+        let city = NookPageInputFieldObservation::from(ObservationFixture {
             input_type: PageInputType::Text,
             tokens: &[],
             identity_text: "City",
-        }
-        .observation();
-        let password = ObservationFixture {
+        });
+        let password = NookPageInputFieldObservation::from(ObservationFixture {
             input_type: PageInputType::Password,
             tokens: &["new-password"],
             identity_text: "Password",
-        }
-        .observation();
+        });
         PersonalFillScopeObservations::new()
             .add_focused_field(&line1)
             .add_field(&password)
@@ -187,12 +185,11 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn exports_return_typed_structural_results() -> Result<(), wasm_bindgen::JsError> {
-        let email = ObservationFixture {
+        let email = NookPageInputFieldObservation::from(ObservationFixture {
             input_type: PageInputType::Email,
             tokens: &["email"],
             identity_text: "Email",
-        }
-        .observation();
+        });
         assert_eq!(
             classify_companion_personal_field(&email)?.to_rust()?,
             PersonalFieldClassification::from(

@@ -10,9 +10,9 @@ use crate::credential_fill::field::{
 use crate::page_field_classification::{SubmittedCredentialIntent, SubmittedLoginControlAdmission};
 use crate::{
     AuthenticationControlText, AuthenticationDetailedAdvanceControlObservation,
-    AuthenticationFieldObservationFacts, AuthenticationPageObservation, AuthenticationWorkflowKind,
-    AuthenticationWorkflowMatch, AuthenticationWorkflowStage, AutocompleteTokenQuery,
-    PageInputFieldObservation,
+    AuthenticationFieldCount, AuthenticationFieldObservationFacts, AuthenticationPageObservation,
+    AuthenticationWorkflowKind, AuthenticationWorkflowMatch, AuthenticationWorkflowStage,
+    AutocompleteTokenQuery, PageInputFieldObservation,
 };
 use zeroize::Zeroizing;
 
@@ -231,7 +231,7 @@ impl SignupScope<'_> {
             .and_then(|position| self.fields.get(position))
             .is_some_and(|field| {
                 PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
-                    tokens: &field.autocomplete_tokens,
+                    tokens: &field.observation.autocomplete_tokens,
                     expected: AutocompleteDetail::Username,
                 })
             })
@@ -248,11 +248,13 @@ impl SignupSelection {
             || target == LoginCapturedFieldIndex::from(self.username)
             || target == LoginCapturedFieldIndex::from(self.password)
     }
+}
 
-    fn new_password_field_count(self) -> u32 {
-        match self.confirmation {
-            SignupConfirmation::Present(_) => 2,
-            SignupConfirmation::Absent => 1,
+impl From<SignupSelection> for AuthenticationFieldCount {
+    fn from(selection: SignupSelection) -> Self {
+        match selection.confirmation {
+            SignupConfirmation::Present(_) => 2.into(),
+            SignupConfirmation::Absent => 1.into(),
         }
     }
 }
@@ -310,7 +312,7 @@ impl LoginSubmissionObservation {
 impl LoginSubmissionIntent {
     fn classify_signup_workflow(&self, selection: SignupSelection) -> AuthenticationWorkflowMatch {
         let mut facts = self.context.clone();
-        let new_passwords = selection.new_password_field_count().into();
+        let new_passwords = AuthenticationFieldCount::from(selection);
         facts.fields = AuthenticationFieldObservationFacts {
             username_field_count: 1.into(),
             new_password_field_count: new_passwords,
