@@ -142,10 +142,10 @@ impl RemoteVaultStore {
         {
             return Ok(WriteAdmission::AlreadyPresent);
         }
-        match self.store.revision == proposal.expected_revision {
-            true => Ok(WriteAdmission::RevisionMatches),
-            false => Err(VaultSyncError::RemoteChangedDuringWrite),
+        if self.store.revision != proposal.expected_revision {
+            return Err(VaultSyncError::RemoteChangedDuringWrite);
         }
+        Ok(WriteAdmission::RevisionMatches)
     }
 
     /// Check content first so a stale, idempotent retry preserves the original bytes.

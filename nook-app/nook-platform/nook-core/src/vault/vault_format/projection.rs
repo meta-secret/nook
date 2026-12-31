@@ -14,15 +14,15 @@ impl VaultFormatDocument<'_> {
     }
 
     fn validate_envelopes(records: &[StoredSecretRecord]) -> VaultFormatResult<()> {
-        match records
+        if records
             .iter()
-            .all(StoredSecretRecord::is_protected_for_storage)
+            .any(|record| !record.is_protected_for_storage())
         {
-            true => Ok(()),
-            false => Err(VaultFormatError::InvalidAuthRecord(
+            return Err(VaultFormatError::InvalidAuthRecord(
                 "missing encrypted storage envelope".to_owned(),
-            )),
+            ));
         }
+        Ok(())
     }
 }
 
@@ -30,8 +30,16 @@ impl TryFrom<VaultFormatDocument<'_>> for VaultRevision {
     type Error = VaultSyncError;
 
     fn try_from(document: VaultFormatDocument<'_>) -> Result<Self, Self::Error> {
-        // Decode the original input once. Parser diagnostics can include user data.
-        let projection = document.read_projection(|_| VaultFormatError::YamlMissingSections)?;
+        // Neither parser diagnostics nor record classification details (which
+        // can include a record key) may cross the sync boundary.
+        let projection = document
+            .read_projection(|_| VaultFormatError::YamlMissingSections)
+            .map_err(|error| match error {
+                VaultFormatError::InvalidAuthRecord(_) => {
+                    VaultFormatError::InvalidAuthRecord("invalid vault record".to_owned())
+                }
+                other => other,
+            })?;
         let VaultStoreIdentity::Assigned(store_id) = projection.store_id else {
             return Err(VaultSyncError::MissingStoreId);
         };

@@ -46,14 +46,19 @@ mod tests {
     use nook_core::{StoredCheckpointText, VaultSyncAction};
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    const PROJECTION: &str = include_str!("../../nook-core/fixtures/nook-projection.example.yaml");
+    struct SyncFixture;
+
+    impl SyncFixture {
+        const PROJECTION: &'static str =
+            include_str!("../../nook-core/fixtures/nook-projection.example.yaml");
+    }
 
     #[wasm_bindgen_test]
     fn published_hash_is_the_stored_checkpoint_for_an_assigned_vault()
     -> Result<(), crate::NookRejection> {
-        let published = vault_content_hash(PROJECTION.to_owned())?;
+        let published = vault_content_hash(SyncFixture::PROJECTION.to_owned())?;
         let checkpoint: StoredCheckpointText = serde_wasm_bindgen::from_value(published.into())?;
-        let admitted = VaultSyncSnapshot::try_from(PROJECTION.to_owned())?;
+        let admitted = VaultSyncSnapshot::try_from(SyncFixture::PROJECTION.to_owned())?;
         assert_eq!(
             checkpoint,
             StoredCheckpointText::from(admitted.content_hash())
@@ -67,9 +72,12 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn published_actions_keep_their_provider_labels() -> Result<(), crate::NookRejection> {
-        let unchanged = compare_vault_sync(PROJECTION.to_owned(), PROJECTION.to_owned())?;
-        let push = compare_vault_sync(PROJECTION.to_owned(), String::new())?;
-        let adopt = compare_vault_sync(String::new(), PROJECTION.to_owned())?;
+        let unchanged = compare_vault_sync(
+            SyncFixture::PROJECTION.to_owned(),
+            SyncFixture::PROJECTION.to_owned(),
+        )?;
+        let push = compare_vault_sync(SyncFixture::PROJECTION.to_owned(), String::new())?;
+        let adopt = compare_vault_sync(String::new(), SyncFixture::PROJECTION.to_owned())?;
         let conflict = VaultSyncAction::Conflict.encode()?;
         for (published, label) in [
             (unchanged, "unchanged"),

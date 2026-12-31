@@ -99,7 +99,7 @@ impl VaultSyncSnapshot {
     #[must_use]
     pub fn content_hash(&self) -> VaultContentHash {
         match self {
-            Self::Empty => VaultContentHash::compute(""),
+            Self::Empty => VaultContentHash::finish(Sha256::new()),
             Self::Stored(blob) => blob.content_hash(),
         }
     }
@@ -120,19 +120,27 @@ impl VaultSyncBlob {
     #[must_use]
     pub fn content_hash(&self) -> VaultContentHash {
         let Self(projection) = self;
-        projection.original.content_hash()
+        let mut state = Sha256::new();
+        projection.original.hash_trimmed(&mut state);
+        VaultContentHash::finish(state)
     }
 
     pub(crate) fn compare(&self, remote: &Self) -> Result<ProjectionMatch, VaultSyncError> {
         let Self(local) = self;
         let Self(other) = remote;
-        match &local.revision.store_id {
-            id if id != &other.revision.store_id => Err(VaultSyncError::StoreIdMismatch {
-                local_store: id.clone(),
-                remote_store: other.revision.store_id.clone(),
-            }),
-            _ => Ok(local.original.compare_trimmed(&other.original)),
+        remote.require_store(&local.revision.store_id)?;
+        Ok(local.original.compare_trimmed(&other.original))
+    }
+
+    pub(crate) fn require_store(&self, expected: &StoreId) -> Result<(), VaultSyncError> {
+        let Self(projection) = self;
+        if expected != &projection.revision.store_id {
+            return Err(VaultSyncError::StoreIdMismatch {
+                local_store: expected.clone(),
+                remote_store: projection.revision.store_id.clone(),
+            });
         }
+        Ok(())
     }
 }
 
@@ -149,10 +157,8 @@ impl VaultSyncBlob {
 pub struct VaultContentHash(StoredCheckpointText);
 
 impl VaultContentHash {
-    pub(crate) fn compute(trimmed: &str) -> Self {
-        Self(StoredCheckpointText(hex::encode(Sha256::digest(
-            trimmed.as_bytes(),
-        ))))
+    fn finish(state: Sha256) -> Self {
+        Self(StoredCheckpointText(hex::encode(state.finalize())))
     }
 }
 
@@ -353,6 +359,21 @@ mod tests {
                 ))
             ));
         }
+    }
+
+    #[test]
+    fn classification_errors_cannot_disclose_the_undeclared_record_key() {
+        // Corrupt a declaration in the generated, encrypted wire fixture.
+        let malformed = include_str!("../../fixtures/nook-projection.example.yaml").replacen(
+            "kind: secret, secret: {version: V1, data: api-key}",
+            "kind: undeclared",
+            1,
+        );
+        assert!(matches!(
+            VaultSyncBlob::try_from(malformed),
+            Err(VaultSyncError::VaultFormat(VaultFormatError::InvalidAuthRecord(detail)))
+                if detail == "invalid vault record"
+        ));
     }
 
     #[test]

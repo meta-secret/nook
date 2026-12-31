@@ -1,14 +1,13 @@
 //! Typed wire strings for vault storage and auth/key-access exports.
 
 use crate::vault_sync::ProjectionMatch;
-use crate::{
-    SecretValue, VaultContentHash, VaultFormat, VaultFormatDocument, VaultSyncBlob, VaultSyncError,
-};
+use crate::{SecretValue, VaultFormat, VaultFormatDocument, VaultSyncBlob, VaultSyncError};
 
 use std::{fmt, mem};
 
 use crate::errors;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -46,15 +45,15 @@ impl StoredVaultYaml {
     pub(crate) fn compare_trimmed(&self, other: &Self) -> ProjectionMatch {
         let Self(stored) = self;
         let Self(proposed) = other;
-        match stored.trim() == proposed.trim() {
-            true => ProjectionMatch::Identical,
-            false => ProjectionMatch::Changed,
+        if stored.trim() == proposed.trim() {
+            return ProjectionMatch::Identical;
         }
+        ProjectionMatch::Changed
     }
 
-    pub(crate) fn content_hash(&self) -> VaultContentHash {
+    pub(crate) fn hash_trimmed(&self, state: &mut Sha256) {
         let Self(stored) = self;
-        VaultContentHash::compute(stored.trim())
+        state.update(stored.trim().as_bytes());
     }
 
     #[must_use]

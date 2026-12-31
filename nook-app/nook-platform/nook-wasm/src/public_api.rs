@@ -321,7 +321,7 @@ pub fn update_provider_sync_metadata(
         manager_store_id: manager_store_scope.as_core(),
         synced_at: synced_at.into(),
     };
-    Ok(snapshot.update_sync_metadata(update).encode()?)
+    Ok(snapshot.update_sync_metadata(&update)?.encode()?)
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -430,6 +430,31 @@ mod browser_tests {
                 })),
             ))
         }
+    }
+
+    #[wasm_bindgen_test]
+    fn provider_checkpoint_rejects_another_managers_vault() -> Result<(), crate::NookRejection> {
+        use nook_core::{NookFailure, VaultFailure, VaultSyncErrorKind};
+
+        let snapshot = AuthProvidersSnapshot {
+            providers: vec![ProviderFixture::github_provider()?],
+            ..AuthProvidersSnapshot::default()
+        };
+        let Err(rejection) = super::update_provider_sync_metadata(
+            &ProviderFixture::wire(&snapshot)?,
+            "provider-1",
+            include_str!("../../nook-core/fixtures/nook-projection.example.yaml").to_owned(),
+            &NookProviderSyncRevision::untracked(),
+            &NookManagerStoreScope::scoped("store_AAAAAAAAAAA".to_owned()),
+            "2026-01-01T00:00:00Z",
+        ) else {
+            return Err(NookError::invariant("mismatched provider checkpoint accepted").into());
+        };
+        assert_eq!(
+            rejection.failure(),
+            NookFailure::Vault(VaultFailure::VaultSync(VaultSyncErrorKind::StoreIdMismatch))
+        );
+        Ok(())
     }
 
     #[wasm_bindgen_test]

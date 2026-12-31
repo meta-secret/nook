@@ -7,7 +7,7 @@
 use crate::{
     AuthProvidersSnapshot, ManagerStoreScopeRef, ProviderId, ProviderSyncCheckpoint,
     ProviderSyncRevision, ProviderSyncRevisionRef, ProviderSyncedVaultVersion, ProviderVaultScope,
-    StorageProvider, VaultSyncSnapshot, VaultVersion,
+    StorageProvider, StoreId, VaultFormatError, VaultSyncError, VaultSyncSnapshot, VaultVersion,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -34,17 +34,27 @@ pub struct ProviderSyncMetadata<'a> {
 
 impl AuthProvidersSnapshot {
     /// Advance only the matching provider after projection admission.
-    #[must_use]
-    pub fn update_sync_metadata(mut self, update: ProviderSyncMetadata<'_>) -> Self {
+    pub fn update_sync_metadata(
+        mut self,
+        update: &ProviderSyncMetadata<'_>,
+    ) -> Result<Self, VaultSyncError> {
+        if let (VaultSyncSnapshot::Stored(blob), ManagerStoreScopeRef::Store(manager)) =
+            (&update.vault, update.manager_store_id)
+            && !manager.trim().is_empty()
+        {
+            let store =
+                StoreId::try_from(manager.trim().to_owned()).map_err(VaultFormatError::from)?;
+            blob.require_store(&store)?;
+        }
         self.providers = self
             .providers
             .into_iter()
             .map(|provider| match ProviderId::from(provider.id.clone()) {
-                id if id == update.provider_id => provider.record_sync(&update),
+                id if id == update.provider_id => provider.record_sync(update),
                 _ => provider,
             })
             .collect();
-        self
+        Ok(self)
     }
 }
 
@@ -113,6 +123,51 @@ mod tests {
     }
 
     #[test]
+    fn manager_must_match_an_assigned_projection_before_rebinding() -> anyhow::Result<()> {
+        let snapshot = AuthProvidersSnapshot {
+            providers: vec![StorageProvider::fixture(
+                "github",
+                StoredProvider::github_fixture()?,
+            )],
+            ..AuthProvidersSnapshot::default()
+        };
+        let mut update =
+            ProviderSyncMetadata::completed(SampleVault::OtherStore.snapshot(7.into())?);
+        assert!(matches!(
+            snapshot.clone().update_sync_metadata(&update),
+            Err(VaultSyncError::StoreIdMismatch { local_store, remote_store })
+                if local_store == StoreId::parse("store_AAAAAAAAAAA")?
+                    && remote_store == StoreId::parse("store_BBBBBBBBBBB")?
+        ));
+        update.manager_store_id = ManagerStoreScopeRef::Store("invalid");
+        assert!(matches!(
+            snapshot.clone().update_sync_metadata(&update),
+            Err(VaultSyncError::VaultFormat(VaultFormatError::Validation(_)))
+        ));
+        for scope in [
+            ManagerStoreScopeRef::Unscoped,
+            ManagerStoreScopeRef::Store("   "),
+        ] {
+            update.manager_store_id = scope;
+            let updated = snapshot.clone().update_sync_metadata(&update)?;
+            let [provider] = updated.providers.as_slice() else {
+                anyhow::bail!("expected one provider row");
+            };
+            assert_eq!(provider.store_id, ProviderVaultScope::Unscoped);
+        }
+        update.manager_store_id = ManagerStoreScopeRef::Store(" store_BBBBBBBBBBB ");
+        let updated = snapshot.update_sync_metadata(&update)?;
+        let [provider] = updated.providers.as_slice() else {
+            anyhow::bail!("expected one provider row");
+        };
+        assert_eq!(
+            provider.store_id,
+            ProviderVaultScope::StoreId("store_BBBBBBBBBBB".to_owned())
+        );
+        Ok(())
+    }
+
+    #[test]
     fn absence_preserves_the_reported_version_and_revision() -> anyhow::Result<()> {
         let mut provider = StorageProvider::fixture("github", StoredProvider::github_fixture()?);
         provider.sync_checkpoint = ProviderSyncCheckpoint::Synced {
@@ -127,7 +182,7 @@ mod tests {
             ..AuthProvidersSnapshot::default()
         };
         let update = ProviderSyncMetadata::completed(VaultSyncSnapshot::Empty);
-        let updated = snapshot.update_sync_metadata(update);
+        let updated = snapshot.update_sync_metadata(&update)?;
         let [provider, other] = updated.providers.as_slice() else {
             anyhow::bail!("expected both provider rows")
         };
