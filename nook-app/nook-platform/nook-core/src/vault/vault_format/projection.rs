@@ -14,15 +14,15 @@ impl VaultFormatDocument<'_> {
     }
 
     fn validate_envelopes(records: &[StoredSecretRecord]) -> VaultFormatResult<()> {
-        if records
+        match records
             .iter()
-            .any(|record| !record.is_protected_for_storage())
+            .find(|record| !record.is_protected_for_storage())
         {
-            return Err(VaultFormatError::InvalidAuthRecord(
+            Some(_) => Err(VaultFormatError::InvalidAuthRecord(
                 "missing encrypted storage envelope".to_owned(),
-            ));
+            )),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 

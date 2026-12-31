@@ -134,13 +134,13 @@ impl VaultSyncBlob {
 
     pub(crate) fn require_store(&self, expected: &StoreId) -> Result<(), VaultSyncError> {
         let Self(projection) = self;
-        if expected != &projection.revision.store_id {
-            return Err(VaultSyncError::StoreIdMismatch {
+        match &projection.revision.store_id {
+            actual if actual == expected => Ok(()),
+            actual => Err(VaultSyncError::StoreIdMismatch {
                 local_store: expected.clone(),
-                remote_store: projection.revision.store_id.clone(),
-            });
+                remote_store: actual.clone(),
+            }),
         }
-        Ok(())
     }
 }
 

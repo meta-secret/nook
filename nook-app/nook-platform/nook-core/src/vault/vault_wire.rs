@@ -45,10 +45,10 @@ impl StoredVaultYaml {
     pub(crate) fn compare_trimmed(&self, other: &Self) -> ProjectionMatch {
         let Self(stored) = self;
         let Self(proposed) = other;
-        if stored.trim() == proposed.trim() {
-            return ProjectionMatch::Identical;
+        match stored.trim() {
+            current if current == proposed.trim() => ProjectionMatch::Identical,
+            _ => ProjectionMatch::Changed,
         }
-        ProjectionMatch::Changed
     }
 
     pub(crate) fn hash_trimmed(&self, state: &mut Sha256) {
