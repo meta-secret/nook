@@ -185,13 +185,12 @@ pub mod field {
         }
     }
 
-    impl Observation {
-        #[must_use]
-        pub const fn field_index(self) -> Index {
-            match self {
-                Self::Credential(field) => field.field_index,
-                Self::NewPassword(field) => field.field_index,
-                Self::OneTimeCode(field) => field.field_index,
+    impl From<Observation> for Index {
+        fn from(observation: Observation) -> Self {
+            match observation {
+                Observation::Credential(field) => field.field_index,
+                Observation::NewPassword(field) => field.field_index,
+                Observation::OneTimeCode(field) => field.field_index,
             }
         }
     }
@@ -214,7 +213,7 @@ pub mod field {
                 Observation::from(NewPassword::from(Index::ONE)),
                 Observation::from(OneTimeCode::from(Index::ONE)),
             ] {
-                assert_eq!(observation.field_index(), Index::ONE);
+                assert_eq!(Index::from(observation), Index::ONE);
             }
         }
 
@@ -315,7 +314,7 @@ impl Plan {
         }
         let mut observed_field_indices = HashSet::with_capacity(fields.len());
         for field in fields {
-            if !observed_field_indices.insert(field.field_index()) {
+            if !observed_field_indices.insert(field::Index::from(*field)) {
                 return Err(CredentialFillRejection::DuplicateFieldIndex);
             }
         }

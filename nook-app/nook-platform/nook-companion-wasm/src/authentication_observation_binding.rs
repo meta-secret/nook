@@ -20,9 +20,8 @@ pub fn bind_authentication_page_observation_facts(
         .to_rust()
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
-    let result =
-        AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(&facts)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+    let result = AuthenticationObservationBindingToken::try_from(&facts)
+        .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 

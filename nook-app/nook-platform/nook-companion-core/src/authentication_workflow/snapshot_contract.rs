@@ -94,11 +94,11 @@ impl AuthenticationWorkflowSnapshot {
 impl AuthenticationWorkflowSnapshot {
     /// Whether this snapshot is one of the complete tuples emitted by the classifier.
     #[must_use]
-    pub const fn matches_classifier_contract(self) -> bool {
+    pub fn matches_classifier_contract(self) -> bool {
         if !self.approval_requirement_matches_action()
             || !self.saved_login_capability_matches_contract()
             || !self.observation_index.is_within_classifier_batch()
-            || super::AuthenticationWorkflowProgress::admit(self).is_err()
+            || super::AuthenticationWorkflowProgress::try_from(self).is_err()
         {
             return false;
         }
@@ -272,10 +272,10 @@ mod tests {
                     "matched observation index must be present",
                 ));
             };
-            let mut source = observation
-                .classify_authentication_workflow()
-                .snapshot()
-                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let mut source = AuthenticationWorkflowSnapshot::try_from(
+                AuthenticationWorkflowMatch::from(*observation),
+            )
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
             source.observation_index = snapshot.observation_index;
             prop_assert_eq!(snapshot, source);
             let current = u8::from(snapshot.current_step);

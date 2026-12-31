@@ -31,13 +31,12 @@ pub struct WebsitePasskeyEvidence {
     pub matching_passkey_account_count: AuthenticationPasskeyAccountCount,
 }
 
-impl WebsitePasskeyProposal {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::UsePasskey { .. } => "use-passkey",
-            Self::CreatePasskey => "create-passkey",
+impl From<WebsitePasskeyProposal> for &'static str {
+    fn from(proposal: WebsitePasskeyProposal) -> Self {
+        match proposal {
+            WebsitePasskeyProposal::None => "none",
+            WebsitePasskeyProposal::UsePasskey { .. } => "use-passkey",
+            WebsitePasskeyProposal::CreatePasskey => "create-passkey",
         }
     }
 }

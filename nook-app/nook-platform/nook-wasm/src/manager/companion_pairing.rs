@@ -125,7 +125,7 @@ impl NookCompanionPairingApprovalAuthority {
         let digest = providers
             .companion_pairing_manifest_digest()
             .map_err(|_| CompanionPairingFailure::ProviderManifestMismatch)?;
-        if digest.as_str() != approval.provider_manifest_digest.as_str() {
+        if digest.as_str() != <&str>::from(&approval.provider_manifest_digest) {
             return Err(CompanionPairingFailure::ProviderManifestMismatch);
         }
         providers
@@ -240,7 +240,7 @@ mod tests {
                 vault_store_id: StoreId::before_genesis_placeholder(),
                 vault_name: "Personal".to_owned(),
                 approved_at: serde_json::from_str("100")?,
-                provider_manifest_digest: CompanionPairingProviderManifestDigest::parse(
+                provider_manifest_digest: CompanionPairingProviderManifestDigest::try_from(
                     providers.companion_pairing_manifest_digest()?.as_str(),
                 )?,
             };
@@ -275,9 +275,10 @@ mod tests {
         }
 
         fn refresh_manifest(&mut self) -> anyhow::Result<()> {
-            self.approval.provider_manifest_digest = CompanionPairingProviderManifestDigest::parse(
-                self.providers.companion_pairing_manifest_digest()?.as_str(),
-            )?;
+            self.approval.provider_manifest_digest =
+                CompanionPairingProviderManifestDigest::try_from(
+                    self.providers.companion_pairing_manifest_digest()?.as_str(),
+                )?;
             Ok(())
         }
     }

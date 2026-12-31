@@ -73,11 +73,10 @@ impl From<bool> for AuthenticationNavigationPathObservation {
 pub struct AuthenticationNavigationPathProjection {
     observation: AuthenticationNavigationPathObservation,
 }
-impl AuthenticationNavigationPathRequest {
-    #[must_use]
-    pub fn project(self) -> AuthenticationNavigationPathProjection {
-        let pathname: String = self.pathname.into();
-        AuthenticationNavigationPathProjection {
+impl From<AuthenticationNavigationPathRequest> for AuthenticationNavigationPathProjection {
+    fn from(request: AuthenticationNavigationPathRequest) -> Self {
+        let pathname: String = request.pathname.into();
+        Self {
             observation: AuthenticationNavigationPath::from(pathname.as_str())
                 .has_authentication_segment()
                 .into(),
@@ -105,7 +104,10 @@ mod tests {
             };
             let decoded: AuthenticationNavigationPathRequest =
                 serde_json::from_str(&serde_json::to_string(&request)?)?;
-            assert_eq!(decoded.project().observation, expected);
+            assert_eq!(
+                AuthenticationNavigationPathProjection::from(decoded).observation,
+                expected
+            );
         }
         Ok(())
     }

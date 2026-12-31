@@ -16,6 +16,6 @@ pub fn project_authentication_login_checklist(
     let request = request
         .to_rust()
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
-    Tsify::into_ts(&request.project())
+    Tsify::into_ts(&AuthenticationLoginChecklistPresentation::from(request))
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }

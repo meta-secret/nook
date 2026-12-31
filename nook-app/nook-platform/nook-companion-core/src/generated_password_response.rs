@@ -103,10 +103,10 @@ pub enum GeneratedPasswordResponse {
 #[error("generated password response is malformed")]
 pub struct GeneratedPasswordResponseDecodeError;
 
-impl GeneratedPasswordResponse {
-    pub fn from_wire(
-        wire: GeneratedPasswordResponseWire,
-    ) -> Result<Self, GeneratedPasswordResponseDecodeError> {
+impl TryFrom<GeneratedPasswordResponseWire> for GeneratedPasswordResponse {
+    type Error = GeneratedPasswordResponseDecodeError;
+
+    fn try_from(wire: GeneratedPasswordResponseWire) -> Result<Self, Self::Error> {
         match wire {
             GeneratedPasswordResponseWire::Generated(GeneratedPasswordWire {
                 ok: true,
@@ -154,14 +154,14 @@ mod tests {
             r#"{"ok":true,"password":"correct horse battery staple"}"#,
         )?;
         assert!(matches!(
-            GeneratedPasswordResponse::from_wire(generated)?,
+            GeneratedPasswordResponse::try_from(generated)?,
             GeneratedPasswordResponse::Generated { .. }
         ));
         let rejected = serde_json::from_str::<GeneratedPasswordResponseWire>(
             r#"{"ok":false,"reason":"authenticator-locked"}"#,
         )?;
         assert!(matches!(
-            GeneratedPasswordResponse::from_wire(rejected)?,
+            GeneratedPasswordResponse::try_from(rejected)?,
             GeneratedPasswordResponse::Rejected { .. }
         ));
         Ok(())
@@ -176,7 +176,7 @@ mod tests {
             r#"{"ok":false,"reason":" "}"#,
         ] {
             let wire = serde_json::from_str::<GeneratedPasswordResponseWire>(serialized)?;
-            assert!(GeneratedPasswordResponse::from_wire(wire).is_err());
+            assert!(GeneratedPasswordResponse::try_from(wire).is_err());
         }
         assert!(
             serde_json::from_str::<GeneratedPasswordResponseWire>(
@@ -193,7 +193,7 @@ mod tests {
             let wire = serde_json::from_value::<GeneratedPasswordResponseWire>(
                 serde_json::json!({"ok": true, "password": password}),
             )?;
-            let response = GeneratedPasswordResponse::from_wire(wire)?;
+            let response = GeneratedPasswordResponse::try_from(wire)?;
             let GeneratedPasswordResponse::Generated {
                 password: decoded, ..
             } = response
@@ -218,7 +218,9 @@ mod tests {
                 serde_json::json!({"kind": 1, "reason": "  locked\n"}),
             ),
         ] {
-            let response = GeneratedPasswordResponse::from_wire(serde_json::from_value(wire)?)?;
+            let response = GeneratedPasswordResponse::try_from(serde_json::from_value::<
+                GeneratedPasswordResponseWire,
+            >(wire)?)?;
             assert_eq!(serde_json::to_value(response)?, expected);
         }
         assert_eq!(

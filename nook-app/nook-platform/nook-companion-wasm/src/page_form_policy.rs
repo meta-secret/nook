@@ -30,7 +30,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn expand_identity_text(value: &str) -> String {
-    AuthenticationControlText::new(value).expand_identity_text()
+    AuthenticationControlText::from(value).expand_identity_text()
 }
 
 #[wasm_bindgen]
@@ -75,7 +75,7 @@ impl NookLoginContextObservation {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn looks_like_one_time_code_auto_submit_signal(signal: &str) -> bool {
-    AuthenticationControlText::new(signal).looks_like_one_time_code_auto_submit_signal()
+    AuthenticationControlText::from(signal).looks_like_one_time_code_auto_submit_signal()
 }
 
 #[wasm_bindgen]
@@ -94,7 +94,7 @@ impl NookLoginContextObservation {
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen label predicate export"))] pub fn looks_like_authentication_container_identity(identity: &str) -> bool {
     matches!(
-        AuthenticationControlText::new(identity).authentication_container_identity(),
+        AuthenticationControlText::from(identity).authentication_container_identity(),
         AuthenticationContainerIdentity::Authentication
     )
 }
@@ -191,15 +191,15 @@ mod tests {
         );
         assert!(looks_like_one_time_code_field(&otp));
         assert!(
-            AuthenticationControlText::new("oninput=this.form.requestSubmit()")
+            AuthenticationControlText::from("oninput=this.form.requestSubmit()")
                 .looks_like_one_time_code_auto_submit_signal()
         );
         assert!(
-            AuthenticationControlText::new("oninput=this.form.submit()")
+            AuthenticationControlText::from("oninput=this.form.submit()")
                 .looks_like_one_time_code_auto_submit_signal()
         );
         assert!(
-            !AuthenticationControlText::new("oninput=validate_requestSubmit()")
+            !AuthenticationControlText::from("oninput=validate_requestSubmit()")
                 .looks_like_one_time_code_auto_submit_signal()
         );
     }
@@ -248,13 +248,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            u8::from((login).authentication_form_observation_priority()),
+            u8::from(nook_companion_core::AuthenticationFormObservationPriority::from(login)),
             4
         );
         assert_eq!(
             u8::from(
-                (AuthenticationPageObservationFacts::default())
-                    .authentication_page_observation_facts_priority()
+                nook_companion_core::AuthenticationFormObservationPriority::from(
+                    AuthenticationPageObservationFacts::default()
+                )
             ),
             1
         );
@@ -265,13 +266,13 @@ mod tests {
                 actionable_password_field_count: 1.into(),
                 ..Default::default()
             },
-            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                 login_advance_observation("https://login.example.test/auth/login", "Sign in"),
             ),
             ..Default::default()
         };
         assert_eq!(
-            u8::from((login_facts).authentication_page_observation_facts_priority()),
+            u8::from(nook_companion_core::AuthenticationFormObservationPriority::from(login_facts)),
             4
         );
     }
@@ -481,7 +482,7 @@ mod tests {
                 username_field_count: 1.into(),
                 ..Default::default()
             },
-            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                 initial,
             ),
             ..Default::default()
@@ -654,13 +655,17 @@ mod tests {
                 actionable_password_field_count: 1.into(),
                 ..Default::default()
             },
-            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                 netflix.clone(),
             ),
             ..Default::default()
         };
         assert_eq!(
-            u8::from((generic_password_facts).authentication_page_observation_facts_priority()),
+            u8::from(
+                nook_companion_core::AuthenticationFormObservationPriority::from(
+                    generic_password_facts
+                )
+            ),
             3
         );
 

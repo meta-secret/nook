@@ -16,10 +16,10 @@ pub struct AuthenticationObservationBindingToken(Zeroizing<String>);
 pub struct AuthenticationObservationBindingError;
 
 /// Canonically bind the exact ordered facts Rust will classify.
-impl AuthenticationObservationBindingToken {
-    pub fn bind_authentication_page_observation_facts(
-        facts: &AuthenticationPageObservationFactsBatch,
-    ) -> Result<AuthenticationObservationBindingToken, AuthenticationObservationBindingError> {
+impl TryFrom<&AuthenticationPageObservationFactsBatch> for AuthenticationObservationBindingToken {
+    type Error = AuthenticationObservationBindingError;
+
+    fn try_from(facts: &AuthenticationPageObservationFactsBatch) -> Result<Self, Self::Error> {
         if !facts.is_valid_binding() {
             return Err(AuthenticationObservationBindingError);
         }
@@ -42,7 +42,7 @@ impl AuthenticationObservationBindingToken {
         binding: &AuthenticationObservationBindingToken,
         facts: &AuthenticationPageObservationFactsBatch,
     ) -> bool {
-        AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(facts)
+        AuthenticationObservationBindingToken::try_from(facts)
             .is_ok_and(|current| current == *binding)
     }
 }
@@ -81,10 +81,7 @@ mod tests {
     #[test]
     fn binds_only_the_exact_ordered_submission_and_field_facts() -> anyhow::Result<()> {
         let approved = bound_password_observation();
-        let binding =
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &approved,
-            )?;
+        let binding = AuthenticationObservationBindingToken::try_from(&approved)?;
         assert!(AuthenticationObservationBindingToken::authentication_page_observation_facts_match_binding(
             &binding, &approved
         ));
@@ -140,10 +137,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("missing observation"))?;
         observation.authenticator.backup_codes_copy = "CANARY-8675309".to_owned().into();
         assert!(!format!("{facts:?}").contains("CANARY-8675309"));
-        let binding =
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &facts,
-            )?;
+        let binding = AuthenticationObservationBindingToken::try_from(&facts)?;
         assert!(!format!("{binding:?}").contains("CANARY-8675309"));
         let encoded = serde_json::to_string(&binding)?;
         let round_trip: AuthenticationObservationBindingToken = serde_json::from_str(&encoded)?;
@@ -154,7 +148,7 @@ mod tests {
     #[test]
     fn rejects_empty_unbounded_and_incomplete_password_bindings() {
         assert!(
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
+            AuthenticationObservationBindingToken::try_from(
                 &AuthenticationPageObservationFactsBatch {
                     observations: Vec::new(),
                 }
@@ -169,11 +163,6 @@ mod tests {
         incomplete_observation
             .fields
             .actionable_password_field_count = 0.into();
-        assert!(
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &incomplete
-            )
-            .is_err()
-        );
+        assert!(AuthenticationObservationBindingToken::try_from(&incomplete).is_err());
     }
 }

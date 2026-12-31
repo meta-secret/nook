@@ -32,26 +32,28 @@ pub struct LoginSubmissionFieldMetadata {
     pub password_history: LoginPasswordFieldHistory,
 }
 
-impl LoginSubmissionFieldMetadata {
-    fn into_field(self) -> Result<LoginSubmissionField, LoginObservationError> {
-        match self.input_type.len() {
+impl TryFrom<LoginSubmissionFieldMetadata> for LoginSubmissionField {
+    type Error = LoginObservationError;
+
+    fn try_from(metadata: LoginSubmissionFieldMetadata) -> Result<Self, Self::Error> {
+        match metadata.input_type.len() {
             length if length > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES => {
                 return Err(LoginObservationError::FieldMetadataTooLong);
             }
             _ => {}
         }
-        Ok(LoginSubmissionField::from(PageInputFieldObservation {
-            input_type: PageInputType::parse(&self.input_type),
-            disabled: self.disabled,
-            read_only: self.read_only,
-            autocomplete_tokens: self.autocomplete_tokens,
-            identity_text: self.identity_text,
-            login_context: self.login_context.into(),
+        Ok(Self::from(PageInputFieldObservation {
+            input_type: PageInputType::parse(&metadata.input_type),
+            disabled: metadata.disabled,
+            read_only: metadata.read_only,
+            autocomplete_tokens: metadata.autocomplete_tokens,
+            identity_text: metadata.identity_text,
+            login_context: metadata.login_context.into(),
             // Capture metadata carries no entry signals; login save admits only
             // username/current-password submissions, so word evidence alone decides here.
             one_time_code_entry: OneTimeCodeEntryEvidence::Unobserved,
         })
-        .with_password_history(self.password_history))
+        .with_password_history(metadata.password_history))
     }
 }
 
@@ -144,36 +146,40 @@ pub enum LoginCaptureError {
     InvalidMetadata(#[from] LoginObservationError),
 }
 
-impl LoginSubmissionCapture {
-    fn observation(&self) -> Result<LoginSubmissionObservation, LoginCaptureError> {
-        self.submitted_at
+impl TryFrom<&LoginSubmissionCapture> for LoginSubmissionObservation {
+    type Error = LoginCaptureError;
+    fn try_from(capture: &LoginSubmissionCapture) -> Result<Self, Self::Error> {
+        capture
+            .submitted_at
             .validate()
             .map_err(|_| LoginCaptureError::InvalidTimestamp)?;
-        if let 65.. = self.controls.len() {
+        if let 65.. = capture.controls.len() {
             return Err(LoginObservationError::TooManyControls.into());
         }
-        match self.fields.len() {
+        match capture.fields.len() {
             count if count > MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize => {
                 return Err(LoginObservationError::TooManyFields.into());
             }
             _ => {}
         }
-        let true = self
+        let true = capture
             .intent
             .context
             .authentication_page_observation_facts_is_admissible()
         else {
             return Err(LoginCaptureError::InvalidContext);
         };
-        let mut observation = LoginSubmissionObservation::try_from(self.intent.clone())?;
-        for metadata in &self.fields {
-            observation = observation.add_field(metadata.clone().into_field()?)?;
+        let mut observation = Self::try_from(capture.intent.clone())?;
+        for metadata in &capture.fields {
+            observation =
+                observation.add_field(LoginSubmissionField::try_from(metadata.clone())?)?;
         }
         Ok(observation)
     }
-
+}
+impl LoginSubmissionCapture {
     pub fn validate(&self) -> Result<(), LoginCaptureError> {
-        self.observation()?;
+        LoginSubmissionObservation::try_from(self)?;
         Ok(())
     }
 
@@ -186,7 +192,7 @@ impl LoginSubmissionCapture {
         let true = values.len() == self.fields.len() else {
             return Err(LoginCaptureError::MismatchedValues);
         };
-        let decision = self.observation()?.classify(values);
+        let decision = LoginSubmissionObservation::try_from(&self)?.classify(values);
         match decision {
             LoginSubmissionDecision::Captured {
                 username_field_index,

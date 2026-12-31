@@ -2110,6 +2110,7 @@ dependencies = [
 name = "nook-companion-wasm"
 version = "1.0.0"
 dependencies = [
+ "derive_more",
  "nook-companion-core",
  "serde",
  "serde-wasm-bindgen",

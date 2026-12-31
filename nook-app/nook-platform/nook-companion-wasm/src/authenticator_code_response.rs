@@ -22,7 +22,7 @@ pub fn decode_authenticator_code_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticatorCodeAdmission(response) = response;
-    let result = AuthenticatorCodeResponse::from_wire(response)
+    let result = AuthenticatorCodeResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }

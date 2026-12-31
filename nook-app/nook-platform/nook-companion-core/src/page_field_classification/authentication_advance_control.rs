@@ -195,11 +195,11 @@ struct CheckedAuthenticationControl<'a> {
 impl CheckedAuthenticationControl<'_> {
     fn credential_update_destination(&self) -> bool {
         self.observation.new_password_field_count.is_nonzero()
-            && (AuthenticationRouteIdentity::new(&self.destination.route_identity)
+            && (AuthenticationRouteIdentity::from(self.destination.route_identity.as_str())
                 .indicates_registration()
-                || AuthenticationRouteIdentity::new(&self.destination.route_identity)
+                || AuthenticationRouteIdentity::from(self.destination.route_identity.as_str())
                     .indicates_password_recovery()
-                || AuthenticationRouteIdentity::new(&self.destination.route_identity)
+                || AuthenticationRouteIdentity::from(self.destination.route_identity.as_str())
                     .indicates_password_update())
     }
 
@@ -223,9 +223,9 @@ impl CheckedAuthenticationControl<'_> {
         }
         if self.observation.new_password_field_count.is_zero()
             && self.observation.one_time_code_field_count.is_zero()
-            && AuthenticationRouteIdentity::new(&self.observation.form_identity)
+            && AuthenticationRouteIdentity::from(self.observation.form_identity.as_str())
                 .indicates_account_management()
-            && !AuthenticationRouteIdentity::new(&self.observation.form_identity)
+            && !AuthenticationRouteIdentity::from(self.observation.form_identity.as_str())
                 .indicates_authentication()
         {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
@@ -239,41 +239,48 @@ impl CheckedAuthenticationControl<'_> {
         if current_password_only && !self.has_positive_login_identity() {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
         }
-        if AuthenticationControlIdentity::new(&self.observation.label)
+        if AuthenticationControlIdentity::from(self.observation.label.as_str())
             .is_alternate_authentication_route()
         {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
         }
         if self.observation.new_password_field_count.is_zero()
-            && (AuthenticationControlIdentity::new(&self.observation.label).is_registration()
-                || AuthenticationControlText::new(
-                    &AuthenticationControlText::new(&self.observation.label).expand_identity_text(),
+            && (AuthenticationControlIdentity::from(self.observation.label.as_str())
+                .is_registration()
+                || AuthenticationControlText::from(
+                    AuthenticationControlText::from(self.observation.label.as_str())
+                        .expand_identity_text()
+                        .as_str(),
                 )
                 .contains_any_word(&["join"]))
         {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
         }
-        if AuthenticationControlIdentity::new(&self.observation.label).is_auxiliary() {
+        if AuthenticationControlIdentity::from(self.observation.label.as_str()).is_auxiliary() {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
         }
         if self.observation.one_time_code_field_count.is_nonzero()
-            && AuthenticationControlIdentity::new(&self.observation.label).is_one_time_code_resend()
+            && AuthenticationControlIdentity::from(self.observation.label.as_str())
+                .is_one_time_code_resend()
         {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
         }
         if self.observation.new_password_field_count.is_zero()
-            && AuthenticationControlIdentity::new(&self.observation.label).is_password_recovery()
+            && AuthenticationControlIdentity::from(self.observation.label.as_str())
+                .is_password_recovery()
         {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
         }
-        if AuthenticationRouteIdentity::new(self.destination.authentication_policy_route_identity())
-            .indicates_non_authentication()
+        if AuthenticationRouteIdentity::from(
+            self.destination.authentication_policy_route_identity(),
+        )
+        .indicates_non_authentication()
             && !credential_update_destination
         {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
         }
         if self.observation.new_password_field_count.is_zero()
-            && AuthenticationRouteIdentity::new(&self.observation.form_identity)
+            && AuthenticationRouteIdentity::from(self.observation.form_identity.as_str())
                 .indicates_non_authentication()
         {
             return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;

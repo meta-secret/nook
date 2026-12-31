@@ -89,8 +89,10 @@ impl CompanionPairingEpochMilliseconds {
 #[serde(transparent)]
 pub struct CompanionPairingProviderManifestDigest(String);
 
-impl CompanionPairingProviderManifestDigest {
-    pub fn parse(value: &str) -> Result<Self, CompanionPairingError> {
+impl TryFrom<&str> for CompanionPairingProviderManifestDigest {
+    type Error = CompanionPairingError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         if value.len() != 64
             || !value
                 .bytes()
@@ -100,10 +102,12 @@ impl CompanionPairingProviderManifestDigest {
         }
         Ok(Self(value.to_owned()))
     }
+}
 
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+impl<'a> From<&'a CompanionPairingProviderManifestDigest> for &'a str {
+    fn from(digest: &'a CompanionPairingProviderManifestDigest) -> Self {
+        let CompanionPairingProviderManifestDigest(value) = digest;
+        value
     }
 }
 
@@ -326,7 +330,7 @@ impl CompanionPairingApproval {
     fn validate_manifest_digest(
         digest: &CompanionPairingProviderManifestDigest,
     ) -> Result<(), CompanionPairingError> {
-        CompanionPairingProviderManifestDigest::parse(digest.as_str()).map(|_| ())
+        CompanionPairingProviderManifestDigest::try_from(<&str>::from(digest)).map(|_| ())
     }
 
     /// Revalidates approval freshness and structure at an effect boundary.
@@ -496,8 +500,8 @@ mod tests {
         }
 
         fn provider_manifest_digest() -> anyhow::Result<CompanionPairingProviderManifestDigest> {
-            Ok(CompanionPairingProviderManifestDigest::parse(
-                &"a".repeat(64),
+            Ok(CompanionPairingProviderManifestDigest::try_from(
+                "a".repeat(64).as_str(),
             )?)
         }
 

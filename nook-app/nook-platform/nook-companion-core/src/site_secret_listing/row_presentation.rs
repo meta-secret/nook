@@ -14,8 +14,8 @@ enum SiteSecretNaming {
     Unnamed,
 }
 
-impl SiteSecretNaming {
-    fn of(text: &str) -> Self {
+impl From<&str> for SiteSecretNaming {
+    fn from(text: &str) -> Self {
         match text.trim() {
             "" => Self::Unnamed,
             _ => Self::Named,
@@ -23,31 +23,33 @@ impl SiteSecretNaming {
     }
 }
 
-impl SiteSecretKind {
-    pub(super) fn type_label_key(self) -> SiteSecretMessageKey {
-        SiteSecretMessageKey::catalog(match self {
-            Self::Login => keys::VaultKey::TypesLogin,
-            Self::Authenticator => keys::VaultKey::TypesAuthenticator,
-            Self::Passkey => keys::VaultKey::TypesPasskey,
-            Self::ApiKey => keys::VaultKey::TypesApiKey,
+impl From<SiteSecretKind> for SiteSecretMessageKey {
+    fn from(kind: SiteSecretKind) -> Self {
+        Self::from(match kind {
+            SiteSecretKind::Login => keys::VaultKey::TypesLogin,
+            SiteSecretKind::Authenticator => keys::VaultKey::TypesAuthenticator,
+            SiteSecretKind::Passkey => keys::VaultKey::TypesPasskey,
+            SiteSecretKind::ApiKey => keys::VaultKey::TypesApiKey,
         })
     }
+}
 
-    pub(super) fn action(self) -> SiteSecretAction {
-        match self {
-            Self::Login => SiteSecretAction::FillLogin(SiteSecretActionLabels {
-                label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFill),
-                accessible_label_key: SiteSecretMessageKey::catalog(
+impl From<SiteSecretKind> for SiteSecretAction {
+    fn from(kind: SiteSecretKind) -> Self {
+        match kind {
+            SiteSecretKind::Login => Self::FillLogin(SiteSecretActionLabels {
+                label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFill),
+                accessible_label_key: SiteSecretMessageKey::from(
                     keys::ExtensionKey::ActionFillLogin,
                 ),
             }),
-            Self::Authenticator => SiteSecretAction::FillCode(SiteSecretActionLabels {
-                label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFillCode),
-                accessible_label_key: SiteSecretMessageKey::catalog(
+            SiteSecretKind::Authenticator => Self::FillCode(SiteSecretActionLabels {
+                label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFillCode),
+                accessible_label_key: SiteSecretMessageKey::from(
                     keys::ExtensionKey::ActionFillCodeFor,
                 ),
             }),
-            Self::Passkey | Self::ApiKey => SiteSecretAction::ViewOnly,
+            SiteSecretKind::Passkey | SiteSecretKind::ApiKey => Self::ViewOnly,
         }
     }
 }
@@ -55,10 +57,10 @@ impl SiteSecretKind {
 impl From<SiteSecretVaultName> for SiteSecretVaultLabel {
     fn from(name: SiteSecretVaultName) -> Self {
         let SiteSecretVaultName(text) = &name;
-        match SiteSecretNaming::of(text) {
+        match SiteSecretNaming::from(text.as_str()) {
             SiteSecretNaming::Named => Self::Named { name },
             SiteSecretNaming::Unnamed => Self::Unnamed {
-                message_key: SiteSecretMessageKey::catalog(keys::LoginKey::VaultPickerUnnamed),
+                message_key: SiteSecretMessageKey::from(keys::LoginKey::VaultPickerUnnamed),
             },
         }
     }
@@ -77,16 +79,12 @@ mod tests {
     #[test]
     fn every_kind_maps_to_its_type_label_and_action() {
         let fill_login = SiteSecretAction::FillLogin(SiteSecretActionLabels {
-            label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFill),
-            accessible_label_key: SiteSecretMessageKey::catalog(
-                keys::ExtensionKey::ActionFillLogin,
-            ),
+            label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFill),
+            accessible_label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFillLogin),
         });
         let fill_code = SiteSecretAction::FillCode(SiteSecretActionLabels {
-            label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFillCode),
-            accessible_label_key: SiteSecretMessageKey::catalog(
-                keys::ExtensionKey::ActionFillCodeFor,
-            ),
+            label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFillCode),
+            accessible_label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFillCodeFor),
         });
         for case in [
             KindPresentationCase {
@@ -111,10 +109,10 @@ mod tests {
             },
         ] {
             assert_eq!(
-                case.kind.type_label_key(),
-                SiteSecretMessageKey::catalog(case.type_label)
+                SiteSecretMessageKey::from(case.kind),
+                SiteSecretMessageKey::from(case.type_label)
             );
-            assert_eq!(case.kind.action(), case.action);
+            assert_eq!(SiteSecretAction::from(case.kind), case.action);
         }
     }
 }

@@ -149,7 +149,7 @@ impl PersonalFillProjection<'_> {
         let record = self.admitted_record()?;
         let mut requested: Vec<PersonalFieldKind> = Vec::with_capacity(self.kinds.len());
         for kind in self.kinds {
-            if kind.group() != self.group {
+            if PersonalFieldGroup::from(*kind) != self.group {
                 return Err(PersonalFillError::KindOutsideGroup {
                     kind: *kind,
                     group: self.group,

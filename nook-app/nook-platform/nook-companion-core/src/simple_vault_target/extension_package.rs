@@ -38,10 +38,9 @@ pub struct ExtensionIdentitySeedQualifier {
     token: &'static str,
 }
 
-impl ExtensionIdentitySeedQualifier {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        self.token
+impl From<ExtensionIdentitySeedQualifier> for &'static str {
+    fn from(qualifier: ExtensionIdentitySeedQualifier) -> Self {
+        qualifier.token
     }
 }
 
@@ -53,10 +52,9 @@ pub struct ExtensionIdentityDisplayQualifier {
     text: &'static str,
 }
 
-impl ExtensionIdentityDisplayQualifier {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        self.text
+impl From<ExtensionIdentityDisplayQualifier> for &'static str {
+    fn from(qualifier: ExtensionIdentityDisplayQualifier) -> Self {
+        qualifier.text
     }
 }
 
@@ -72,10 +70,11 @@ impl ExtensionMetadataFileName {
             file_name: format!("extension{suffix}.json"),
         }
     }
+}
 
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.file_name
+impl<'a> From<&'a ExtensionMetadataFileName> for &'a str {
+    fn from(file: &'a ExtensionMetadataFileName) -> Self {
+        &file.file_name
     }
 }
 
@@ -105,22 +104,24 @@ impl SimpleVaultHost {
             None => Self::Other,
         }
     }
+}
 
-    /// Metadata file of the extension package this host's vault offers.
-    #[must_use]
-    pub fn extension_metadata_file_name(self) -> ExtensionMetadataFileName {
-        ExtensionMetadataFileName::for_downloads_suffix(match self {
-            Self::Known(known) => known.downloads_suffix(),
-            Self::Other => "",
+/// Metadata file of the extension package this host's vault offers.
+impl From<SimpleVaultHost> for ExtensionMetadataFileName {
+    fn from(host: SimpleVaultHost) -> Self {
+        Self::for_downloads_suffix(match host {
+            SimpleVaultHost::Known(known) => known.downloads_suffix(),
+            SimpleVaultHost::Other => "",
         })
     }
+}
 
-    /// Where this host's vault offers the extension package from.
-    #[must_use]
-    pub fn package_host(self) -> ExtensionPackageHost {
-        match self {
-            Self::Known(known) => known.package_host(),
-            Self::Other => ExtensionPackageHost::Site,
+/// Where this host's vault offers the extension package from.
+impl From<SimpleVaultHost> for ExtensionPackageHost {
+    fn from(host: SimpleVaultHost) -> Self {
+        match host {
+            SimpleVaultHost::Known(known) => known.into(),
+            SimpleVaultHost::Other => Self::Site,
         }
     }
 }
@@ -146,13 +147,12 @@ pub struct ProductionSimpleVaultTargetError {
     base_url: SimpleVaultBaseUrl,
 }
 
-impl KnownSimpleVault {
-    /// Only a non-default production vault serves its package from its own host.
-    #[must_use]
-    pub const fn package_host(self) -> ExtensionPackageHost {
-        match self {
-            Self::Nokey | Self::Localhost => ExtensionPackageHost::Site,
-            Self::MetaSecret => ExtensionPackageHost::SimpleVault,
+/// Only a non-default production vault serves its package from its own host.
+impl From<KnownSimpleVault> for ExtensionPackageHost {
+    fn from(known: KnownSimpleVault) -> Self {
+        match known {
+            KnownSimpleVault::Nokey | KnownSimpleVault::Localhost => Self::Site,
+            KnownSimpleVault::MetaSecret => Self::SimpleVault,
         }
     }
 }
@@ -167,13 +167,14 @@ impl KnownSimpleVault {
             Self::Localhost => "localhost",
         }
     }
+}
 
-    /// Only a non-default production target needs its own extension identity.
-    #[must_use]
-    pub const fn extension_identity_scope(self) -> ExtensionIdentityScope {
-        match self {
-            Self::Nokey | Self::Localhost => ExtensionIdentityScope::ChannelIdentity,
-            Self::MetaSecret => ExtensionIdentityScope::VaultIdentity {
+/// Only a non-default production target needs its own extension identity.
+impl From<KnownSimpleVault> for ExtensionIdentityScope {
+    fn from(known: KnownSimpleVault) -> Self {
+        match known {
+            KnownSimpleVault::Nokey | KnownSimpleVault::Localhost => Self::ChannelIdentity,
+            KnownSimpleVault::MetaSecret => Self::VaultIdentity {
                 seed_qualifier: ExtensionIdentitySeedQualifier {
                     token: "meta-secret",
                 },
@@ -185,38 +186,43 @@ impl KnownSimpleVault {
     }
 }
 
-impl SimpleVaultTarget {
-    /// Extension identity of this build; an explicit URL keeps the channel identity.
-    #[must_use]
-    pub fn extension_identity_scope(&self) -> ExtensionIdentityScope {
-        match self {
-            Self::Known(known) => known.extension_identity_scope(),
-            Self::ExplicitUrl(_) => ExtensionIdentityScope::ChannelIdentity,
+/// Extension identity of this build; an explicit URL keeps the channel identity.
+impl From<&SimpleVaultTarget> for ExtensionIdentityScope {
+    fn from(target: &SimpleVaultTarget) -> Self {
+        match target {
+            SimpleVaultTarget::Known(known) => (*known).into(),
+            SimpleVaultTarget::ExplicitUrl(_) => Self::ChannelIdentity,
         }
     }
+}
 
-    /// Metadata file this build publishes, the same one its vault host offers.
-    #[must_use]
-    pub fn extension_metadata_file_name(&self) -> ExtensionMetadataFileName {
-        ExtensionMetadataFileName::for_downloads_suffix(self.downloads_suffix())
+/// Metadata file this build publishes, the same one its vault host offers.
+impl From<&SimpleVaultTarget> for ExtensionMetadataFileName {
+    fn from(target: &SimpleVaultTarget) -> Self {
+        Self::for_downloads_suffix(target.downloads_suffix())
     }
+}
 
-    /// Package download host; an explicit URL keeps the site.
-    #[must_use]
-    pub fn package_host(&self) -> ExtensionPackageHost {
-        match self {
-            Self::Known(known) => known.package_host(),
-            Self::ExplicitUrl(_) => ExtensionPackageHost::Site,
+/// Package download host; an explicit URL keeps the site.
+impl From<&SimpleVaultTarget> for ExtensionPackageHost {
+    fn from(target: &SimpleVaultTarget) -> Self {
+        match target {
+            SimpleVaultTarget::Known(known) => (*known).into(),
+            SimpleVaultTarget::ExplicitUrl(_) => Self::Site,
         }
     }
+}
 
-    /// Named vault a production-channel build may pair with.
-    pub fn admit_for_production(
-        self,
-    ) -> Result<KnownSimpleVault, ProductionSimpleVaultTargetError> {
-        match self {
-            Self::Known(known) => Ok(known),
-            Self::ExplicitUrl(base_url) => Err(ProductionSimpleVaultTargetError { base_url }),
+/// Named vault a production-channel build may pair with.
+impl TryFrom<SimpleVaultTarget> for KnownSimpleVault {
+    type Error = ProductionSimpleVaultTargetError;
+
+    fn try_from(target: SimpleVaultTarget) -> Result<Self, Self::Error> {
+        match target {
+            SimpleVaultTarget::Known(known) => Ok(known),
+            SimpleVaultTarget::ExplicitUrl(base_url) => {
+                Err(ProductionSimpleVaultTargetError { base_url })
+            }
         }
     }
 }
@@ -249,9 +255,7 @@ mod tests {
             "http://127.0.0.1:5174/",
         ] {
             assert_eq!(
-                input
-                    .parse::<SimpleVaultTarget>()?
-                    .extension_identity_scope(),
+                ExtensionIdentityScope::from(&input.parse::<SimpleVaultTarget>()?),
                 ExtensionIdentityScope::ChannelIdentity,
                 "{input}"
             );
@@ -260,14 +264,12 @@ mod tests {
             let ExtensionIdentityScope::VaultIdentity {
                 seed_qualifier,
                 display_qualifier,
-            } = input
-                .parse::<SimpleVaultTarget>()?
-                .extension_identity_scope()
+            } = ExtensionIdentityScope::from(&input.parse::<SimpleVaultTarget>()?)
             else {
                 anyhow::bail!("{input} must have its own extension identity");
             };
-            assert_eq!(seed_qualifier.as_str(), "meta-secret");
-            assert_eq!(display_qualifier.as_str(), "meta-secret.io");
+            assert_eq!(<&str>::from(seed_qualifier), "meta-secret");
+            assert_eq!(<&str>::from(display_qualifier), "meta-secret.io");
         }
         Ok(())
     }
@@ -275,11 +277,11 @@ mod tests {
     #[test]
     fn extension_identity_scope_serializes_as_a_tagged_union() -> anyhow::Result<()> {
         assert_eq!(
-            serde_json::to_value(KnownSimpleVault::Nokey.extension_identity_scope())?,
+            serde_json::to_value(ExtensionIdentityScope::from(KnownSimpleVault::Nokey))?,
             serde_json::json!({ "kind": "channelIdentity" })
         );
         assert_eq!(
-            serde_json::to_value(KnownSimpleVault::MetaSecret.extension_identity_scope())?,
+            serde_json::to_value(ExtensionIdentityScope::from(KnownSimpleVault::MetaSecret))?,
             serde_json::json!({
                 "kind": "vaultIdentity",
                 "seedQualifier": "meta-secret",
@@ -335,9 +337,9 @@ mod tests {
             },
         ] {
             assert_eq!(
-                SimpleVaultHost::for_hostname(case.hostname)
-                    .extension_metadata_file_name()
-                    .as_str(),
+                <&str>::from(&ExtensionMetadataFileName::from(
+                    SimpleVaultHost::for_hostname(case.hostname)
+                )),
                 case.metadata,
                 "{}",
                 case.hostname
@@ -350,19 +352,18 @@ mod tests {
         for known in KnownSimpleVault::ALL {
             for input in [known.name(), known.base_url()] {
                 assert_eq!(
-                    input
-                        .parse::<SimpleVaultTarget>()?
-                        .extension_metadata_file_name(),
-                    SimpleVaultHost::for_hostname(known.hostname()).extension_metadata_file_name(),
+                    ExtensionMetadataFileName::from(&input.parse::<SimpleVaultTarget>()?),
+                    ExtensionMetadataFileName::from(SimpleVaultHost::for_hostname(
+                        known.hostname()
+                    )),
                     "{input}"
                 );
             }
         }
         assert_eq!(
-            "https://pr-12.nokey-simple.pages.dev/"
-                .parse::<SimpleVaultTarget>()?
-                .extension_metadata_file_name()
-                .as_str(),
+            <&str>::from(&ExtensionMetadataFileName::from(
+                &"https://pr-12.nokey-simple.pages.dev/".parse::<SimpleVaultTarget>()?
+            )),
             "extension.json"
         );
         Ok(())
@@ -398,7 +399,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                case.input.parse::<SimpleVaultTarget>()?.package_host(),
+                ExtensionPackageHost::from(&case.input.parse::<SimpleVaultTarget>()?),
                 case.package_host,
                 "{}",
                 case.input
@@ -406,8 +407,8 @@ mod tests {
         }
         for known in KnownSimpleVault::ALL {
             assert_eq!(
-                SimpleVaultHost::for_hostname(known.hostname()).package_host(),
-                known.package_host(),
+                ExtensionPackageHost::from(SimpleVaultHost::for_hostname(known.hostname())),
+                ExtensionPackageHost::from(known),
                 "{}",
                 known.name()
             );
@@ -419,13 +420,13 @@ mod tests {
             "xsimple.meta-secret.io",
         ] {
             assert_eq!(
-                SimpleVaultHost::for_hostname(hostname).package_host(),
+                ExtensionPackageHost::from(SimpleVaultHost::for_hostname(hostname)),
                 ExtensionPackageHost::Site,
                 "{hostname}"
             );
         }
         assert_eq!(
-            SimpleVaultHost::for_hostname("SIMPLE.META-SECRET.IO.").package_host(),
+            ExtensionPackageHost::from(SimpleVaultHost::for_hostname("SIMPLE.META-SECRET.IO.")),
             ExtensionPackageHost::SimpleVault
         );
         Ok(())
@@ -436,7 +437,7 @@ mod tests {
         for known in KnownSimpleVault::ALL {
             for input in [known.name(), known.base_url()] {
                 assert_eq!(
-                    input.parse::<SimpleVaultTarget>()?.admit_for_production(),
+                    KnownSimpleVault::try_from(input.parse::<SimpleVaultTarget>()?),
                     Ok(known),
                     "{input}"
                 );
@@ -448,7 +449,7 @@ mod tests {
             "https://simple.dev.nokey.sh/",
             "https://attacker.example/",
         ] {
-            let admission = input.parse::<SimpleVaultTarget>()?.admit_for_production();
+            let admission = KnownSimpleVault::try_from(input.parse::<SimpleVaultTarget>()?);
             assert_eq!(
                 admission,
                 Err(ProductionSimpleVaultTargetError {
@@ -458,9 +459,7 @@ mod tests {
             );
         }
         assert_eq!(
-            "https://attacker.example"
-                .parse::<SimpleVaultTarget>()?
-                .admit_for_production()
+            KnownSimpleVault::try_from("https://attacker.example".parse::<SimpleVaultTarget>()?)
                 .map_err(|error| error.to_string()),
             Err("A production extension build must target a named Simple vault (nokey, meta-secret, localhost), not \"https://attacker.example/\".".to_owned())
         );

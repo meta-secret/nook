@@ -282,7 +282,7 @@ mod tests {
                 vault_store_id: StoreId::parse(&manager.vault.store_id)?,
                 vault_name: "Personal".to_owned(),
                 approved_at: serde_json::from_str("100")?,
-                provider_manifest_digest: CompanionPairingProviderManifestDigest::parse(
+                provider_manifest_digest: CompanionPairingProviderManifestDigest::try_from(
                     providers.companion_pairing_manifest_digest()?.as_str(),
                 )?,
             };

@@ -17,7 +17,7 @@ pub fn decode_extension_vault_event_log_response(
     request: &Ts<ExtensionVaultEventLogResponseDecodeRequest>,
 ) -> Result<Ts<ExtensionVaultEventLogResponse>, crate::NookRejection> {
     let request = request.decode()?;
-    let response = request.decode().map_err(NookError::from)?;
+    let response = ExtensionVaultEventLogResponse::try_from(request).map_err(NookError::from)?;
     Ok(response.encode()?)
 }
 

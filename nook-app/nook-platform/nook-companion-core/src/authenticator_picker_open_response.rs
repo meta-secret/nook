@@ -108,10 +108,10 @@ pub enum AuthenticatorPickerOpenResponse {
 #[error("authenticator picker-open response is malformed")]
 pub struct AuthenticatorPickerOpenResponseDecodeError;
 
-impl AuthenticatorPickerOpenResponse {
-    pub fn from_wire(
-        wire: AuthenticatorPickerOpenResponseWire,
-    ) -> Result<AuthenticatorPickerOpenResponse, AuthenticatorPickerOpenResponseDecodeError> {
+impl TryFrom<AuthenticatorPickerOpenResponseWire> for AuthenticatorPickerOpenResponse {
+    type Error = AuthenticatorPickerOpenResponseDecodeError;
+
+    fn try_from(wire: AuthenticatorPickerOpenResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticatorPickerOpenResponseWire::Available(
                 AuthenticatorPickerOpenAvailableWire::Ready {
@@ -119,26 +119,24 @@ impl AuthenticatorPickerOpenResponse {
                     request_id,
                     expires_at,
                 },
-            ) if !request_id.trim().is_empty() && expires_at.is_finite() => {
-                Ok(AuthenticatorPickerOpenResponse::Ready {
-                    kind: AuthenticatorPickerOpenResponseKind::Ready,
-                    request_id,
-                    expires_at,
-                })
-            }
+            ) if !request_id.trim().is_empty() && expires_at.is_finite() => Ok(Self::Ready {
+                kind: AuthenticatorPickerOpenResponseKind::Ready,
+                request_id,
+                expires_at,
+            }),
             AuthenticatorPickerOpenResponseWire::Available(
                 AuthenticatorPickerOpenAvailableWire::Locked { ok: true },
-            ) => Ok(AuthenticatorPickerOpenResponse::Locked {
+            ) => Ok(Self::Locked {
                 kind: AuthenticatorPickerOpenResponseKind::Locked,
             }),
             AuthenticatorPickerOpenResponseWire::Available(
                 AuthenticatorPickerOpenAvailableWire::Unavailable { ok: true },
-            ) => Ok(AuthenticatorPickerOpenResponse::Unavailable {
+            ) => Ok(Self::Unavailable {
                 kind: AuthenticatorPickerOpenResponseKind::Unavailable,
             }),
             AuthenticatorPickerOpenResponseWire::Rejected(
                 AuthenticatorPickerOpenRejectedWire { ok: false, reason },
-            ) if !reason.trim().is_empty() => Ok(AuthenticatorPickerOpenResponse::Rejected {
+            ) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorPickerOpenResponseKind::Rejected,
                 reason,
             }),
@@ -163,7 +161,7 @@ mod tests {
             r#"{"ok":false,"reason":"picker-failed"}"#,
         ] {
             let wire = serde_json::from_str::<AuthenticatorPickerOpenResponseWire>(serialized)?;
-            assert!(AuthenticatorPickerOpenResponse::from_wire(wire).is_ok());
+            assert!(AuthenticatorPickerOpenResponse::try_from(wire).is_ok());
         }
         Ok(())
     }
@@ -179,7 +177,7 @@ mod tests {
         ] {
             let decoded = serde_json::from_str::<AuthenticatorPickerOpenResponseWire>(serialized)
                 .map_err(|_| AuthenticatorPickerOpenResponseDecodeError)
-                .and_then(AuthenticatorPickerOpenResponse::from_wire);
+                .and_then(AuthenticatorPickerOpenResponse::try_from);
             assert!(decoded.is_err(), "accepted {serialized}");
         }
     }

@@ -79,11 +79,7 @@ impl ApprovedAuthenticationWorkflowRevalidation {
         let live = AuthenticationPageObservationFactsBatch {
             observations: vec![selected.clone()],
         };
-        let Ok(binding) =
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &approved,
-            )
-        else {
+        let Ok(binding) = AuthenticationObservationBindingToken::try_from(&approved) else {
             return Rejected;
         };
         if !AuthenticationObservationBindingToken::authentication_page_observation_facts_match_binding(&binding, &live) {

@@ -118,18 +118,17 @@ pub enum AuthenticationApprovalRequirement {
     TakeoverRequired,
 }
 
-impl AuthenticationWorkflowAction {
-    #[must_use]
-    pub const fn approval_requirement(self) -> AuthenticationApprovalRequirement {
-        match self {
-            Self::TakeOver => AuthenticationApprovalRequirement::TakeoverRequired,
-            Self::ContinueWithNook
-            | Self::GeneratePassword
-            | Self::FillTotp
-            | Self::EnrollAuthenticator
-            | Self::UsePasskey
-            | Self::CreatePasskey
-            | Self::SaveBackupCodes => AuthenticationApprovalRequirement::ExplicitUserApproval,
+impl From<AuthenticationWorkflowAction> for AuthenticationApprovalRequirement {
+    fn from(action: AuthenticationWorkflowAction) -> Self {
+        match action {
+            AuthenticationWorkflowAction::TakeOver => Self::TakeoverRequired,
+            AuthenticationWorkflowAction::ContinueWithNook
+            | AuthenticationWorkflowAction::GeneratePassword
+            | AuthenticationWorkflowAction::FillTotp
+            | AuthenticationWorkflowAction::EnrollAuthenticator
+            | AuthenticationWorkflowAction::UsePasskey
+            | AuthenticationWorkflowAction::CreatePasskey
+            | AuthenticationWorkflowAction::SaveBackupCodes => Self::ExplicitUserApproval,
         }
     }
 }
@@ -202,14 +201,18 @@ pub struct AuthenticationPageObservations {
     pub observations: Vec<AuthenticationPageObservation>,
 }
 
-impl AuthenticationWorkflowMatch {
-    pub const fn snapshot(
-        self,
-    ) -> Result<AuthenticationWorkflowSnapshot, AuthenticationWorkflowSnapshotError> {
-        match self {
-            Self::NoMatch => Err(AuthenticationWorkflowSnapshotError::NotDetected),
-            Self::Rejected => Err(AuthenticationWorkflowSnapshotError::Rejected),
-            Self::Matched(snapshot) => Ok(snapshot),
+impl TryFrom<AuthenticationWorkflowMatch> for AuthenticationWorkflowSnapshot {
+    type Error = AuthenticationWorkflowSnapshotError;
+
+    fn try_from(workflow: AuthenticationWorkflowMatch) -> Result<Self, Self::Error> {
+        match workflow {
+            AuthenticationWorkflowMatch::NoMatch => {
+                Err(AuthenticationWorkflowSnapshotError::NotDetected)
+            }
+            AuthenticationWorkflowMatch::Rejected => {
+                Err(AuthenticationWorkflowSnapshotError::Rejected)
+            }
+            AuthenticationWorkflowMatch::Matched(snapshot) => Ok(snapshot),
         }
     }
 }
@@ -222,20 +225,22 @@ pub enum AuthenticationWorkflowSnapshotError {
     Rejected,
 }
 
-impl AuthenticationWorkflowSnapshot {
-    const fn new(draft: AuthenticationWorkflowSnapshotDraft) -> Self {
+impl From<AuthenticationWorkflowSnapshotDraft> for AuthenticationWorkflowSnapshot {
+    fn from(draft: AuthenticationWorkflowSnapshotDraft) -> Self {
         Self {
             kind: draft.kind,
             stage: draft.stage,
             action: draft.action,
-            current_step: draft.progress.current_step(),
-            total_steps: draft.progress.total_steps(),
-            approval_requirement: draft.action.approval_requirement(),
+            current_step: draft.progress.into(),
+            total_steps: draft.progress.into(),
+            approval_requirement: draft.action.into(),
             saved_login_capability: AuthenticationSavedLoginCapability::Unavailable,
             observation_index: AuthenticationWorkflowObservationIndex(0),
         }
     }
+}
 
+impl AuthenticationWorkflowSnapshot {
     const fn with_saved_login_capability(mut self) -> Self {
         if matches!(self.kind, AuthenticationWorkflowKind::Login)
             && matches!(self.stage, AuthenticationWorkflowStage::Credentials)
@@ -246,7 +251,7 @@ impl AuthenticationWorkflowSnapshot {
     }
 
     /// Apply an eligible passkey proposal without displacing an available password login.
-    const fn with_passkey_proposal(mut self, observation: AuthenticationWorkflowEvidence) -> Self {
+    fn with_passkey_proposal(mut self, observation: AuthenticationWorkflowEvidence) -> Self {
         let passkey_control_present = if matches!(
             self.saved_login_capability,
             AuthenticationSavedLoginCapability::FillSavedLogin
@@ -266,29 +271,17 @@ impl AuthenticationWorkflowSnapshot {
             WebsitePasskeyProposal::CreatePasskey => AuthenticationWorkflowAction::CreatePasskey,
         };
         self.action = action;
-        self.approval_requirement = action.approval_requirement();
+        self.approval_requirement = action.into();
         self
     }
 
     #[must_use]
-    pub const fn approval_requirement_matches_action(self) -> bool {
-        matches!(
-            (
-                self.approval_requirement,
-                self.action.approval_requirement()
-            ),
-            (
-                AuthenticationApprovalRequirement::ExplicitUserApproval,
-                AuthenticationApprovalRequirement::ExplicitUserApproval,
-            ) | (
-                AuthenticationApprovalRequirement::TakeoverRequired,
-                AuthenticationApprovalRequirement::TakeoverRequired,
-            )
-        )
+    pub fn approval_requirement_matches_action(self) -> bool {
+        self.approval_requirement == AuthenticationApprovalRequirement::from(self.action)
     }
 
     #[must_use]
-    pub const fn saved_login_capability(self) -> AuthenticationSavedLoginCapability {
+    pub fn saved_login_capability(self) -> AuthenticationSavedLoginCapability {
         if self.matches_classifier_contract() {
             self.saved_login_capability
         } else {
@@ -301,7 +294,7 @@ impl AuthenticationWorkflowSnapshot {
     }
 
     #[must_use]
-    pub const fn pilot_presentation_capability(self) -> AuthenticationPilotPresentationCapability {
+    pub fn pilot_presentation_capability(self) -> AuthenticationPilotPresentationCapability {
         if !self.matches_classifier_contract()
             || !matches!(
                 self.approval_requirement,
@@ -335,7 +328,7 @@ mod tests {
     }
     #[test]
     fn workflow_roundtrips_generated_numeric_enums() -> anyhow::Result<()> {
-        let workflow = AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
+        let workflow = AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::from(
             AuthenticationWorkflowSnapshotDraft {
                 kind: AuthenticationWorkflowKind::Login,
                 stage: AuthenticationWorkflowStage::Credentials,
@@ -389,7 +382,7 @@ mod tests {
     #[test]
     fn ignores_pages_without_authentication_fields() {
         assert_eq!(
-            (observation()).classify_authentication_workflow(),
+            AuthenticationWorkflowMatch::from(observation()),
             AuthenticationWorkflowMatch::NoMatch
         );
     }
@@ -399,9 +392,9 @@ mod tests {
             username_field_count: 1.into(),
             ..observation()
         };
-        let login = (username_only)
-            .classify_authentication_workflow()
-            .snapshot()?;
+        let login = AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(
+            username_only,
+        ))?;
         assert_eq!(login.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(login.action, AuthenticationWorkflowAction::ContinueWithNook);
         assert_eq!(
@@ -417,10 +410,10 @@ mod tests {
             ..observation()
         };
         assert_eq!(
-            (password_login)
-                .classify_authentication_workflow()
-                .snapshot()?,
-            AuthenticationWorkflowSnapshot::new(AuthenticationWorkflowSnapshotDraft {
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(
+                password_login
+            ))?,
+            AuthenticationWorkflowSnapshot::from(AuthenticationWorkflowSnapshotDraft {
                 kind: AuthenticationWorkflowKind::Login,
                 stage: AuthenticationWorkflowStage::Credentials,
                 action: AuthenticationWorkflowAction::ContinueWithNook,
@@ -437,7 +430,8 @@ mod tests {
             new_password_field_count: 2.into(),
             ..observation()
         };
-        let signup = (signup).classify_authentication_workflow().snapshot()?;
+        let signup =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(signup))?;
         assert_eq!(signup.kind, AuthenticationWorkflowKind::Signup);
         assert_eq!(
             signup.action,
@@ -452,9 +446,9 @@ mod tests {
             new_password_field_count: 2.into(),
             ..observation()
         };
-        let password_change = (password_change)
-            .classify_authentication_workflow()
-            .snapshot()?;
+        let password_change = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::from(password_change),
+        )?;
         assert_eq!(
             password_change.kind,
             AuthenticationWorkflowKind::PasswordChange
@@ -480,7 +474,8 @@ mod tests {
             manual_checkpoint_present: true,
             ..observation()
         };
-        let snapshot = (signup).classify_authentication_workflow().snapshot()?;
+        let snapshot =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(signup))?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Signup);
         assert_eq!(snapshot.stage, AuthenticationWorkflowStage::Manual);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
@@ -496,7 +491,8 @@ mod tests {
             authenticator_setup_hint: true,
             ..observation()
         };
-        let setup = (setup).classify_authentication_workflow().snapshot()?;
+        let setup =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(setup))?;
         assert_eq!(setup.kind, AuthenticationWorkflowKind::TotpEnrollment);
         assert_eq!(setup.stage, AuthenticationWorkflowStage::Setup);
         assert_eq!(
@@ -508,7 +504,8 @@ mod tests {
             one_time_code_field_count: 1.into(),
             ..observation()
         };
-        let verify = (verify).classify_authentication_workflow().snapshot()?;
+        let verify =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(verify))?;
         assert_eq!(verify.kind, AuthenticationWorkflowKind::TotpEnrollment);
         assert_eq!(verify.stage, AuthenticationWorkflowStage::Verification);
         assert_eq!(verify.action, AuthenticationWorkflowAction::FillTotp);
@@ -517,7 +514,8 @@ mod tests {
             backup_codes_hint: true,
             ..observation()
         };
-        let recovery = (recovery).classify_authentication_workflow().snapshot()?;
+        let recovery =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(recovery))?;
         assert_eq!(recovery.stage, AuthenticationWorkflowStage::Recovery);
         assert_eq!(
             recovery.action,
@@ -554,9 +552,9 @@ mod tests {
                 4,
             ),
         ] {
-            let snapshot = (observation)
-                .classify_authentication_workflow()
-                .snapshot()?;
+            let snapshot = AuthenticationWorkflowSnapshot::try_from(
+                AuthenticationWorkflowMatch::from(observation),
+            )?;
             assert_eq!(snapshot.stage, AuthenticationWorkflowStage::Manual);
             assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
             assert_eq!(u8::from(snapshot.current_step), expected_step);
@@ -569,12 +567,12 @@ mod tests {
     }
     #[test]
     fn pilot_presentation_requires_a_complete_approved_snapshot() -> anyhow::Result<()> {
-        let snapshot = (AuthenticationPageObservation {
-            username_field_count: 1.into(),
-            ..observation()
-        })
-        .classify_authentication_workflow()
-        .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::from(AuthenticationPageObservation {
+                username_field_count: 1.into(),
+                ..observation()
+            }),
+        )?;
         assert_eq!(
             snapshot.pilot_presentation_capability(),
             AuthenticationPilotPresentationCapability::ProposeAction
@@ -595,7 +593,8 @@ mod tests {
             one_time_code_field_count: 1.into(),
             ..observation()
         };
-        let code = (code).classify_authentication_workflow().snapshot()?;
+        let code =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(code))?;
         assert_eq!(code.kind, AuthenticationWorkflowKind::TotpChallenge);
         assert_eq!(code.stage, AuthenticationWorkflowStage::SecondFactor);
         assert_eq!(code.action, AuthenticationWorkflowAction::FillTotp);
@@ -607,13 +606,13 @@ mod tests {
     }
     #[test]
     fn checkpointed_standalone_one_time_code_requires_takeover() -> anyhow::Result<()> {
-        let snapshot = (AuthenticationPageObservation {
-            one_time_code_field_count: 1.into(),
-            manual_checkpoint_present: true,
-            ..observation()
-        })
-        .classify_authentication_workflow()
-        .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::from(AuthenticationPageObservation {
+                one_time_code_field_count: 1.into(),
+                manual_checkpoint_present: true,
+                ..observation()
+            }),
+        )?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::TotpChallenge);
         assert_eq!(snapshot.stage, AuthenticationWorkflowStage::Manual);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
@@ -629,13 +628,13 @@ mod tests {
     }
     #[test]
     fn checkpointed_login_requires_takeover_and_hides_pilot() -> anyhow::Result<()> {
-        let snapshot = (AuthenticationPageObservation {
-            current_password_field_count: 1.into(),
-            manual_checkpoint_present: true,
-            ..observation()
-        })
-        .classify_authentication_workflow()
-        .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::from(AuthenticationPageObservation {
+                current_password_field_count: 1.into(),
+                manual_checkpoint_present: true,
+                ..observation()
+            }),
+        )?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(snapshot.stage, AuthenticationWorkflowStage::Manual);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
@@ -652,7 +651,8 @@ mod tests {
             backup_codes_hint: true,
             ..observation()
         };
-        let code = (code).classify_authentication_workflow().snapshot()?;
+        let code =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(code))?;
         assert_eq!(code.kind, AuthenticationWorkflowKind::TotpChallenge);
         assert_eq!(code.stage, AuthenticationWorkflowStage::SecondFactor);
         assert_eq!(code.action, AuthenticationWorkflowAction::FillTotp);
@@ -665,7 +665,8 @@ mod tests {
             one_time_code_field_count: 1.into(),
             ..observation()
         };
-        let snapshot = (combined).classify_authentication_workflow().snapshot()?;
+        let snapshot =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(combined))?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::TotpChallenge);
         assert_eq!(snapshot.stage, AuthenticationWorkflowStage::SecondFactor);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
@@ -678,7 +679,8 @@ mod tests {
             generic_password_field_count: 2.into(),
             ..observation()
         };
-        let snapshot = (ambiguous).classify_authentication_workflow().snapshot()?;
+        let snapshot =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(ambiguous))?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Manual);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
         Ok(())
@@ -690,9 +692,9 @@ mod tests {
             generic_password_field_count: 1.into(),
             ..observation()
         };
-        let snapshot = (ambiguous_change)
-            .classify_authentication_workflow()
-            .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::from(ambiguous_change),
+        )?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Manual);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
         Ok(())
@@ -709,10 +711,11 @@ mod tests {
             current_password_field_count: 1.into(),
             ..observation()
         };
-        let snapshot = AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&[
-            signup, login,
-        ])
-        .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&[
+                signup, login,
+            ]),
+        )?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(
             snapshot.action,
@@ -744,23 +747,23 @@ mod tests {
             ..observation()
         };
         assert_eq!(
-            u8::from((username).authentication_form_observation_priority()),
+            u8::from(AuthenticationFormObservationPriority::from(username)),
             1
         );
         assert_eq!(
-            u8::from((signup).authentication_form_observation_priority()),
+            u8::from(AuthenticationFormObservationPriority::from(signup)),
             2
         );
         assert_eq!(
-            u8::from((generic_login).authentication_form_observation_priority()),
+            u8::from(AuthenticationFormObservationPriority::from(generic_login)),
             3
         );
         assert_eq!(
-            u8::from((current_login).authentication_form_observation_priority()),
+            u8::from(AuthenticationFormObservationPriority::from(current_login)),
             4
         );
         assert_eq!(
-            u8::from((code).authentication_form_observation_priority()),
+            u8::from(AuthenticationFormObservationPriority::from(code)),
             5
         );
     }
@@ -777,10 +780,11 @@ mod tests {
             ..observation()
         };
 
-        let snapshot = AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&[
-            signup, code,
-        ])
-        .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&[
+                signup, code,
+            ]),
+        )?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::TotpChallenge);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::FillTotp);
         assert_eq!(u32::from(snapshot.observation_index), 1);
@@ -795,7 +799,8 @@ mod tests {
             matching_passkey_account_count: 2.into(),
             ..observation()
         };
-        let snapshot = (login).classify_authentication_workflow().snapshot()?;
+        let snapshot =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(login))?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::UsePasskey);
         assert_eq!(
@@ -816,7 +821,8 @@ mod tests {
             passkey_control_present: true,
             ..observation()
         };
-        let snapshot = (login).classify_authentication_workflow().snapshot()?;
+        let snapshot =
+            AuthenticationWorkflowSnapshot::try_from(AuthenticationWorkflowMatch::from(login))?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(
             snapshot.action,
@@ -835,9 +841,9 @@ mod tests {
             passkey_control_present: true,
             ..observation()
         };
-        let snapshot = (passkey_only)
-            .classify_authentication_workflow()
-            .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::from(passkey_only),
+        )?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::CreatePasskey);
         assert_eq!(
@@ -854,9 +860,9 @@ mod tests {
             manual_checkpoint_present: true,
             ..observation()
         };
-        let snapshot = (passkey_only)
-            .classify_authentication_workflow()
-            .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::from(passkey_only),
+        )?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(snapshot.stage, AuthenticationWorkflowStage::Manual);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
@@ -874,11 +880,12 @@ mod tests {
             matching_passkey_account_count: 1.into(),
             ..observation()
         };
-        let snapshot = AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&[
-            password_login,
-            passkey_login,
-        ])
-        .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&[
+                password_login,
+                passkey_login,
+            ]),
+        )?;
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::UsePasskey);
         assert_eq!(u32::from(snapshot.observation_index), 1);
         Ok(())

@@ -39,11 +39,11 @@ impl AuthenticationAdvanceControlObservation {
     #[must_use]
     pub fn looks_like_login_advance_control_label(label: &str) -> bool {
         if label.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
-        || RouteIdentity::new(label).indicates_destructive_action()
+        || RouteIdentity::from(label).indicates_destructive_action()
         || AuthenticationAdvanceControlObservation::looks_like_non_authentication_submit_control_label(label)
-        || ControlIdentity::new(label).is_password_recovery()
-        || ControlIdentity::new(label).is_registration()
-        || ControlIdentity::new(label).is_alternate_authentication_route()
+        || ControlIdentity::from(label).is_password_recovery()
+        || ControlIdentity::from(label).is_registration()
+        || ControlIdentity::from(label).is_alternate_authentication_route()
     {
         return false;
     }
@@ -55,15 +55,16 @@ impl AuthenticationAdvanceControlObservation {
 
 impl AuthenticationAdvanceControlObservation {
     pub(super) fn looks_like_unrestricted_login_advance_control_label(label: &str) -> bool {
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
-        if AuthenticationControlText::new(&identity).contains_any_word(&["entrar"])
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
+        if AuthenticationControlText::from(identity.as_str()).contains_any_word(&["entrar"])
             && identity.split_whitespace().any(|token| token != "entrar")
         {
             return false;
         }
         AuthenticationAdvanceControlObservation::repeated_localized_login_label(&identity)
-            || AuthenticationControlText::new(&identity).contains_any_word(LOGIN_ADVANCE_WORDS)
-            || AuthenticationControlText::new(&identity).contains_any_word(&["submit"])
+            || AuthenticationControlText::from(identity.as_str())
+                .contains_any_word(LOGIN_ADVANCE_WORDS)
+            || AuthenticationControlText::from(identity.as_str()).contains_any_word(&["submit"])
     }
 }
 
@@ -80,7 +81,7 @@ impl AuthenticationAdvanceControlObservation {
 impl AuthenticationAdvanceControlObservation {
     pub(crate) fn looks_like_supported_localized_login_control_label(label: &str) -> bool {
         AuthenticationAdvanceControlObservation::repeated_localized_login_label(
-            &AuthenticationControlText::new(label).expand_identity_text(),
+            &AuthenticationControlText::from(label).expand_identity_text(),
         )
     }
 }
@@ -89,8 +90,8 @@ impl AuthenticationAdvanceControlObservation {
 impl AuthenticationAdvanceControlObservation {
     #[must_use]
     pub fn looks_like_non_authentication_submit_control_label(label: &str) -> bool {
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
-        AuthenticationControlText::new(&identity).contains_any_word(&[
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
+        AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
             "save",
             "update",
             "subscribe",
@@ -114,7 +115,7 @@ impl AuthenticationAdvanceControlObservation {
 impl AuthenticationAdvanceControlObservation {
     #[must_use]
     pub fn looks_like_password_update_submit_control_label(label: &str) -> bool {
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
         matches!(
             identity.as_str(),
             "save"
@@ -123,8 +124,8 @@ impl AuthenticationAdvanceControlObservation {
                 | "update"
                 | "update credentials"
                 | "change"
-        ) || (AuthenticationControlText::new(&identity).contains_any_word(&["password"])
-            && AuthenticationControlText::new(&identity)
+        ) || (AuthenticationControlText::from(identity.as_str()).contains_any_word(&["password"])
+            && AuthenticationControlText::from(identity.as_str())
                 .contains_any_word(&["save", "update", "change", "set", "reset"]))
     }
 }

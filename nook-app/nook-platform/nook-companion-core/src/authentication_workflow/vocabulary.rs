@@ -28,16 +28,15 @@ pub enum AuthenticationWorkflowKind {
     Manual,
 }
 
-impl AuthenticationWorkflowKind {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Login => "login",
-            Self::Signup => "signup",
-            Self::PasswordChange => "password-change",
-            Self::TotpChallenge => "totp-challenge",
-            Self::TotpEnrollment => "totp-enrollment",
-            Self::Manual => "manual",
+impl From<AuthenticationWorkflowKind> for &'static str {
+    fn from(kind: AuthenticationWorkflowKind) -> Self {
+        match kind {
+            AuthenticationWorkflowKind::Login => "login",
+            AuthenticationWorkflowKind::Signup => "signup",
+            AuthenticationWorkflowKind::PasswordChange => "password-change",
+            AuthenticationWorkflowKind::TotpChallenge => "totp-challenge",
+            AuthenticationWorkflowKind::TotpEnrollment => "totp-enrollment",
+            AuthenticationWorkflowKind::Manual => "manual",
         }
     }
 }
@@ -89,16 +88,15 @@ pub enum AuthenticationWorkflowStage {
     Manual,
 }
 
-impl AuthenticationWorkflowStage {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Credentials => "credentials",
-            Self::SecondFactor => "second-factor",
-            Self::Verification => "verification",
-            Self::Setup => "setup",
-            Self::Recovery => "recovery",
-            Self::Manual => "manual",
+impl From<AuthenticationWorkflowStage> for &'static str {
+    fn from(stage: AuthenticationWorkflowStage) -> Self {
+        match stage {
+            AuthenticationWorkflowStage::Credentials => "credentials",
+            AuthenticationWorkflowStage::SecondFactor => "second-factor",
+            AuthenticationWorkflowStage::Verification => "verification",
+            AuthenticationWorkflowStage::Setup => "setup",
+            AuthenticationWorkflowStage::Recovery => "recovery",
+            AuthenticationWorkflowStage::Manual => "manual",
         }
     }
 }
@@ -166,18 +164,17 @@ pub enum AuthenticationPilotPresentationCapability {
     ProposeAction,
 }
 
-impl AuthenticationWorkflowAction {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ContinueWithNook => "continue-with-nook",
-            Self::GeneratePassword => "generate-password",
-            Self::FillTotp => "fill-totp",
-            Self::EnrollAuthenticator => "enroll-authenticator",
-            Self::UsePasskey => "use-passkey",
-            Self::CreatePasskey => "create-passkey",
-            Self::TakeOver => "take-over",
-            Self::SaveBackupCodes => "save-backup-codes",
+impl From<AuthenticationWorkflowAction> for &'static str {
+    fn from(action: AuthenticationWorkflowAction) -> Self {
+        match action {
+            AuthenticationWorkflowAction::ContinueWithNook => "continue-with-nook",
+            AuthenticationWorkflowAction::GeneratePassword => "generate-password",
+            AuthenticationWorkflowAction::FillTotp => "fill-totp",
+            AuthenticationWorkflowAction::EnrollAuthenticator => "enroll-authenticator",
+            AuthenticationWorkflowAction::UsePasskey => "use-passkey",
+            AuthenticationWorkflowAction::CreatePasskey => "create-passkey",
+            AuthenticationWorkflowAction::TakeOver => "take-over",
+            AuthenticationWorkflowAction::SaveBackupCodes => "save-backup-codes",
         }
     }
 }

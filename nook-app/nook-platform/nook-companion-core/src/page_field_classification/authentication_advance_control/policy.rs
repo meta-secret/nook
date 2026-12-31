@@ -64,7 +64,7 @@ impl AuthenticationAdvanceControlObservation {
         ) else {
             return false;
         };
-        if !AuthenticationRouteIdentity::new(&destination.route_identity)
+        if !AuthenticationRouteIdentity::from(destination.route_identity.as_str())
             .indicates_oauth_authorization()
         {
             return false;
@@ -114,7 +114,8 @@ impl AuthenticationAdvanceControlObservation {
     }
 
     pub(super) fn has_booking_identifier_form_identity(&self) -> bool {
-        AuthenticationControlText::new(&self.form_identity).expand_identity_text() == "nw signin"
+        AuthenticationControlText::from(self.form_identity.as_str()).expand_identity_text()
+            == "nw signin"
     }
 
     fn is_mixed_phone_or_email_identifier_advance(&self) -> bool {
@@ -126,7 +127,8 @@ impl AuthenticationAdvanceControlObservation {
                 AuthenticationUsernameEvidence::MixedPhoneOrEmail
             )
             || !self.form_identity.is_empty()
-            || AuthenticationControlText::new(&self.label).expand_identity_text() != "continue"
+            || AuthenticationControlText::from(self.label.as_str()).expand_identity_text()
+                != "continue"
             || !self.machine_identity.is_empty()
             || !matches!(self.submission_method, PageControlSubmissionMethod::Get)
             || !matches!(
@@ -173,7 +175,7 @@ impl CheckedAuthenticationControl<'_> {
             self.observation.authentication_username,
             AuthenticationUsernameEvidence::WebAuthnEmail
         ) && self.observation.is_identifier_only_get_advance()
-            && AuthenticationRouteIdentity::new(&self.destination.route_identity)
+            && AuthenticationRouteIdentity::from(self.destination.route_identity.as_str())
                 .indicates_oauth_authorization()
     }
 
@@ -188,16 +190,17 @@ impl CheckedAuthenticationControl<'_> {
         // An in-form `type="button"` labelled "Sign in" counts like a locally scoped one (Stripe).
         let scoped_explicit_activation = authentication_scope_owns_control
             && matches!(observation.semantics, PageControlSemantics::Activation)
-            && AuthenticationControlIdentity::new(&observation.label).is_explicit_advance()
-            && AuthenticationRouteIdentity::new(&self.destination.path_identity)
+            && AuthenticationControlIdentity::from(observation.label.as_str())
+                .is_explicit_advance()
+            && AuthenticationRouteIdentity::from(self.destination.path_identity.as_str())
                 .has_safe_login_identity();
-        AuthenticationRouteIdentity::new(&observation.form_identity).indicates_login()
+        AuthenticationRouteIdentity::from(observation.form_identity.as_str()).indicates_login()
             || self.has_tesla_scripted_password_submit()
             || scoped_explicit_activation
             || (owned_semantic_submit
-                && (AuthenticationControlIdentity::new(&observation.label).is_explicit_advance()
+                && (AuthenticationControlIdentity::from(observation.label.as_str()).is_explicit_advance()
                     || AuthenticationAdvanceControlObservation::looks_like_supported_localized_login_control_label(&observation.label)
-                    || AuthenticationRouteIdentity::new(&self.destination.path_identity)
+                    || AuthenticationRouteIdentity::from(self.destination.path_identity.as_str())
                         .has_safe_login_identity()))
     }
 
@@ -205,11 +208,11 @@ impl CheckedAuthenticationControl<'_> {
         let credential_update_destination = self.credential_update_destination();
         let observation = self.observation;
         let expanded_label =
-            AuthenticationControlText::new(&observation.label).expand_identity_text();
+            AuthenticationControlText::from(observation.label.as_str()).expand_identity_text();
         let webauthn_identifier_advance = self.has_webauthn_email_oauth_identifier_advance();
-        let primary_oauth_login_label = AuthenticationControlIdentity::new(&observation.label)
-            .is_explicit_advance()
-            || (webauthn_identifier_advance && expanded_label == "next");
+        let primary_oauth_login_label =
+            AuthenticationControlIdentity::from(observation.label.as_str()).is_explicit_advance()
+                || (webauthn_identifier_advance && expanded_label == "next");
         let primary_oauth_login = self.has_tesla_scripted_password_submit()
             || (matches!(observation.ownership, PageControlOwnership::OwnedForm)
                 && matches!(observation.semantics, PageControlSemantics::SemanticSubmit)
@@ -221,27 +224,34 @@ impl CheckedAuthenticationControl<'_> {
                 )
                 && (observation.password_field_count.is_nonzero() || webauthn_identifier_advance)
                 && primary_oauth_login_label
-                && !AuthenticationControlIdentity::new(&observation.label).label_names_provider()
-                && AuthenticationRouteIdentity::new(&self.destination.route_identity)
+                && !AuthenticationControlIdentity::from(observation.label.as_str())
+                    .label_names_provider()
+                && AuthenticationRouteIdentity::from(self.destination.route_identity.as_str())
                     .indicates_oauth_authorization());
-        AuthenticationRouteIdentity::new(&observation.form_identity).indicates_destructive_action()
-            || AuthenticationControlIdentity::new(
-                &observation.authentication_policy_form_provider_identity(),
+        AuthenticationRouteIdentity::from(observation.form_identity.as_str())
+            .indicates_destructive_action()
+            || AuthenticationControlIdentity::from(
+                observation
+                    .authentication_policy_form_provider_identity()
+                    .as_str(),
             )
             .is_alternate_authentication_route()
-            || AuthenticationRouteIdentity::new(
+            || AuthenticationRouteIdentity::from(
                 self.destination.authentication_policy_route_identity(),
             )
             .indicates_destructive_action()
-            || AuthenticationRouteIdentity::new(&observation.label).indicates_destructive_action()
-            || AuthenticationRouteIdentity::new(&observation.machine_identity).has_control_veto()
-            || AuthenticationControlText::new(&expanded_label).contains_any_word(&["cancel"])
-            || AuthenticationControlText::new(&expanded_label).contains_any_word(&[
+            || AuthenticationRouteIdentity::from(observation.label.as_str())
+                .indicates_destructive_action()
+            || AuthenticationRouteIdentity::from(observation.machine_identity.as_str())
+                .has_control_veto()
+            || AuthenticationControlText::from(expanded_label.as_str())
+                .contains_any_word(&["cancel"])
+            || AuthenticationControlText::from(expanded_label.as_str()).contains_any_word(&[
                 "keep me signed in",
                 "stay signed in",
                 "remember me",
             ])
-            || AuthenticationRouteIdentity::new(
+            || AuthenticationRouteIdentity::from(
                 self.destination.authentication_policy_route_identity(),
             )
             .has_disallowed_action_or_provider(DestinationPolicy {
@@ -275,8 +285,9 @@ impl CheckedAuthenticationControl<'_> {
                     | AuthenticationUsernameEvidence::WebAuthnEmail
             );
         let username_only_authentication_context =
-            AuthenticationRouteIdentity::new(&observation.form_identity).indicates_authentication()
-                || AuthenticationRouteIdentity::new(&self.destination.path_identity)
+            AuthenticationRouteIdentity::from(observation.form_identity.as_str())
+                .indicates_authentication()
+                || AuthenticationRouteIdentity::from(self.destination.path_identity.as_str())
                     .indicates_authentication();
         observation.password_field_count.is_nonzero()
             || observation.new_password_field_count.is_nonzero()
@@ -289,7 +300,7 @@ impl CheckedAuthenticationControl<'_> {
             || self.has_webauthn_email_oauth_identifier_advance()
             || observation.is_mixed_phone_or_email_identifier_advance()
             || (authentication_scope_owns_control
-                && AuthenticationRouteIdentity::new(&observation.form_identity)
+                && AuthenticationRouteIdentity::from(observation.form_identity.as_str())
                     .indicates_authentication())
     }
 
@@ -307,7 +318,8 @@ impl CheckedAuthenticationControl<'_> {
                 || AuthenticationAdvanceControlObservation::looks_like_login_advance_control_label(
                     &observation.label,
                 )
-                || AuthenticationControlIdentity::new(&observation.label).is_explicit_advance());
+                || AuthenticationControlIdentity::from(observation.label.as_str())
+                    .is_explicit_advance());
         let accepted_scoped_activation = authentication_scope_owns_control
             && matches!(observation.semantics, PageControlSemantics::Activation)
             && semantic_submit_ceremony_present
@@ -319,7 +331,8 @@ impl CheckedAuthenticationControl<'_> {
                 &observation.label,
             )
             && (semantic_submit_ceremony_present
-                || AuthenticationControlIdentity::new(&observation.label).is_explicit_advance());
+                || AuthenticationControlIdentity::from(observation.label.as_str())
+                    .is_explicit_advance());
         accepted_semantic_submit || accepted_scoped_activation || accepted_login_label
     }
 

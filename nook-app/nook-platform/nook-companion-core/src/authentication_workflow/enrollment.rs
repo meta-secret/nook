@@ -8,7 +8,7 @@ use crate::AuthenticationBackupCodesObservation;
 use crate::BackupCodeCandidatePresence;
 
 impl AuthenticationWorkflowEvidence {
-    pub(super) const fn classify_enrollment_workflow(self) -> AuthenticationWorkflowMatch {
+    pub(super) fn classify_enrollment_workflow(self) -> AuthenticationWorkflowMatch {
         let observation = self;
         if matches!(
             observation.manual_checkpoint_present,
@@ -31,7 +31,7 @@ impl AuthenticationWorkflowEvidence {
             } else {
                 super::AuthenticatorEnrollmentProgress::Setup
             };
-            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
+            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::from(
                 super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::TotpEnrollment,
                     stage: AuthenticationWorkflowStage::Manual,
@@ -47,7 +47,7 @@ impl AuthenticationWorkflowEvidence {
             AuthenticationBackupCodesObservation::Present
         ) && observation.one_time_code_field_count.is_zero()
         {
-            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
+            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::from(
                 super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::TotpEnrollment,
                     stage: AuthenticationWorkflowStage::Recovery,
@@ -63,7 +63,7 @@ impl AuthenticationWorkflowEvidence {
             AuthenticationAuthenticatorSetupObservation::Present
         ) {
             if observation.one_time_code_field_count.is_nonzero() {
-                return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
+                return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::from(
                     super::AuthenticationWorkflowSnapshotDraft {
                         kind: AuthenticationWorkflowKind::TotpEnrollment,
                         stage: AuthenticationWorkflowStage::Verification,
@@ -74,7 +74,7 @@ impl AuthenticationWorkflowEvidence {
                     },
                 ));
             }
-            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
+            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::from(
                 super::AuthenticationWorkflowSnapshotDraft {
                     kind: AuthenticationWorkflowKind::TotpEnrollment,
                     stage: AuthenticationWorkflowStage::Setup,
@@ -111,12 +111,10 @@ impl AuthenticationWorkflowMatch {
             return AuthenticationWorkflowMatch::Rejected;
         }
         let backup_codes_hint =
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: backup_codes_copy,
-                    candidate_presence: BackupCodeCandidatePresence::Absent,
-                },
-            );
+            AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                text: backup_codes_copy,
+                candidate_presence: BackupCodeCandidatePresence::Absent,
+            });
         (AuthenticationWorkflowEvidence {
             manual_checkpoint_present,
             authenticator_setup_hint,

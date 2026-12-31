@@ -82,7 +82,7 @@ pub use vault_host_policy::*;
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn page_has_backup_code_hint(text: &str) -> bool {
-    BackupCodePageText::new(text).page_has_backup_code_hint()
+    BackupCodePageText::from(text).page_has_backup_code_hint()
 }
 
 #[wasm_bindgen]
@@ -92,7 +92,7 @@ pub fn page_has_backup_code_hint(text: &str) -> bool {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn contains_backup_code_candidate(text: &str) -> bool {
-    BackupCodePageText::new(text).contains_backup_code_candidate()
+    BackupCodePageText::from(text).contains_backup_code_candidate()
 }
 
 #[wasm_bindgen]
@@ -104,7 +104,7 @@ pub fn contains_backup_code_candidate(text: &str) -> bool {
 )]
 pub fn extract_backup_code_candidates(text: String) -> Vec<String> {
     let text = zeroize::Zeroizing::new(text);
-    BackupCodePageText::new(&text).extract_backup_code_candidates()
+    BackupCodePageText::from(text.as_str()).extract_backup_code_candidates()
 }
 
 #[wasm_bindgen]
@@ -115,7 +115,8 @@ pub fn extract_backup_code_candidates(text: String) -> Vec<String> {
 pub fn authentication_username_evidence(
     field: &NookPageInputFieldObservation,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationUsernameEvidence>, wasm_bindgen::JsError> {
-    let result = { (field.as_core()).authentication_username_evidence() };
+    let result = <&nook_companion_core::PageInputFieldObservation>::from(field)
+        .authentication_username_evidence();
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 
@@ -299,7 +300,8 @@ mod tests {
             String::new(),
         );
         assert_eq!(
-            field.as_core().authentication_username_evidence(),
+            <&nook_companion_core::PageInputFieldObservation>::from(&field)
+                .authentication_username_evidence(),
             AuthenticationUsernameEvidence::Strong
         );
         let tesla = NookPageInputFieldObservation::new(
@@ -315,7 +317,8 @@ mod tests {
             String::new(),
         );
         assert_eq!(
-            tesla.as_core().authentication_username_evidence(),
+            <&nook_companion_core::PageInputFieldObservation>::from(&tesla)
+                .authentication_username_evidence(),
             AuthenticationUsernameEvidence::WebAuthnEmail
         );
         let airbnb = NookPageInputFieldObservation::new(
@@ -331,7 +334,8 @@ mod tests {
             String::new(),
         );
         assert_eq!(
-            airbnb.as_core().authentication_username_evidence(),
+            <&nook_companion_core::PageInputFieldObservation>::from(&airbnb)
+                .authentication_username_evidence(),
             AuthenticationUsernameEvidence::MixedPhoneOrEmail
         );
         assert_eq!(
@@ -402,21 +406,17 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn backup_code_classifier_bridge_preserves_typed_variants() {
         assert_eq!(
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: "Use a backup code instead",
-                    candidate_presence: BackupCodeCandidatePresence::Absent
-                }
-            ),
+            AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                text: "Use a backup code instead",
+                candidate_presence: BackupCodeCandidatePresence::Absent
+            }),
             AuthenticationBackupCodesObservation::Absent
         );
         assert_eq!(
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: "Save your recovery codes in a secure place",
-                    candidate_presence: BackupCodeCandidatePresence::Absent
-                }
-            ),
+            AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                text: "Save your recovery codes in a secure place",
+                candidate_presence: BackupCodeCandidatePresence::Absent
+            }),
             AuthenticationBackupCodesObservation::Present
         );
     }
@@ -487,30 +487,30 @@ mod tests {
             ExtensionConnectScope::PasskeyManagement,
             ExtensionConnectScope::SyncProviderCredentials,
         ] {
-            assert!(is_extension_connect_scope(scope.as_str()));
+            assert!(is_extension_connect_scope(<&str>::from(scope)));
         }
         assert!(!is_extension_connect_scope("foreign-scope"));
-        assert!(BackupCodePageText::new("A1B2-C3D4-E5F6").contains_backup_code_candidate());
+        assert!(BackupCodePageText::from("A1B2-C3D4-E5F6").contains_backup_code_candidate());
         assert_eq!(default_simple_vault_url(), "https://simple.nokey.sh/");
         assert_eq!(
-            VaultHostPolicy::new("https://simple.nokey.sh/root")
+            VaultHostPolicy::from("https://simple.nokey.sh/root")
                 .simple_vault_url("/login")
                 .map_err(|error| format!("url failed: {error:?}"))?,
             "https://simple.nokey.sh/root/login"
         );
         assert_eq!(
-            VaultHostPolicy::new("https://simple.nokey.sh/")
+            VaultHostPolicy::from("https://simple.nokey.sh/")
                 .matching_sentinel_vault_base_url()
                 .map_err(|error| format!("match failed: {error:?}"))?,
             SentinelVaultMatch::MatchingBaseUrl("https://sentinel.nokey.sh/".to_owned())
         );
         assert!(
-            VaultHostPolicy::new("https://vault.example.test/simple/")
+            VaultHostPolicy::from("https://vault.example.test/simple/")
                 .belongs_to_simple_vault("https://vault.example.test/simple/app")
                 .map_err(|error| format!("membership failed: {error:?}"))?
         );
         assert!(
-            VaultHostPolicy::new("http://example.test")
+            VaultHostPolicy::from("http://example.test")
                 .simple_vault_url("/app")
                 .is_err()
         );
@@ -782,7 +782,11 @@ mod wasm_tests {
                 AuthenticationBackupCodesObservation::Present,
             ),
         ] {
-            let classified = AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(AuthenticationBackupCodesEvidence { text: text, candidate_presence: BackupCodeCandidatePresence::Absent });
+            let classified =
+                AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                    text: text,
+                    candidate_presence: BackupCodeCandidatePresence::Absent,
+                });
             let js_value = serde_wasm_bindgen::to_value(&classified)?;
             let decoded: AuthenticationBackupCodesObservation =
                 serde_wasm_bindgen::from_value(js_value)?;

@@ -149,7 +149,7 @@ impl NookExtensionConsentPhase {
                 vault: vault.core(),
                 phase: self.0,
             }
-            .approval_availability(),
+            .into(),
         )
     }
 

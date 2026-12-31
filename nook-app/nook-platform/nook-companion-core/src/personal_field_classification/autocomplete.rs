@@ -23,13 +23,13 @@ pub(super) enum AutocompleteFieldName {
     Other(ContactFieldName),
 }
 
-impl AutocompleteFieldName {
-    const fn contact(self) -> ContactFieldName {
-        match self {
-            Self::Personal(PersonalFieldKind::Email | PersonalFieldKind::Phone) => {
-                ContactFieldName::Contact
-            }
-            Self::Personal(
+impl From<AutocompleteFieldName> for ContactFieldName {
+    fn from(name: AutocompleteFieldName) -> Self {
+        match name {
+            AutocompleteFieldName::Personal(
+                PersonalFieldKind::Email | PersonalFieldKind::Phone,
+            ) => Self::Contact,
+            AutocompleteFieldName::Personal(
                 PersonalFieldKind::GivenName
                 | PersonalFieldKind::AdditionalName
                 | PersonalFieldKind::FamilyName
@@ -52,8 +52,8 @@ impl AutocompleteFieldName {
                 | PersonalFieldKind::CardExpirationMonth
                 | PersonalFieldKind::CardExpirationYear
                 | PersonalFieldKind::CardSecurityCode,
-            ) => ContactFieldName::NonContact,
-            Self::Other(contact) => contact,
+            ) => Self::NonContact,
+            AutocompleteFieldName::Other(contact) => contact,
         }
     }
 }
@@ -162,8 +162,8 @@ pub(super) enum AutocompleteDeclaration {
     Declared(AutocompleteFieldName),
 }
 
-impl AutocompleteDeclaration {
-    pub(super) fn from_tokens(tokens: &[String]) -> Self {
+impl From<&[String]> for AutocompleteDeclaration {
+    fn from(tokens: &[String]) -> Self {
         let tokens = tokens
             .iter()
             .map(|token| AutocompleteToken::from(token.as_str()))
@@ -183,7 +183,7 @@ impl AutocompleteDeclaration {
             [
                 AutocompleteToken::ContactHint,
                 AutocompleteToken::FieldName(name),
-            ] => match name.contact() {
+            ] => match ContactFieldName::from(*name) {
                 ContactFieldName::Contact => Self::Declared(*name),
                 ContactFieldName::NonContact => Self::Unrecognized,
             },
@@ -201,7 +201,7 @@ mod tests {
             .iter()
             .map(|token| (*token).to_owned())
             .collect::<Vec<_>>();
-        AutocompleteDeclaration::from_tokens(&tokens)
+        AutocompleteDeclaration::from(tokens.as_slice())
     }
 
     fn personal(kind: PersonalFieldKind) -> AutocompleteDeclaration {
