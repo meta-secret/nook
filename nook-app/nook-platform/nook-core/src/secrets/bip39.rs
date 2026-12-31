@@ -28,6 +28,20 @@ impl TryFrom<&str> for Bip39MnemonicWordCount {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bip39WordSuggestionLimit(usize);
 
+impl Bip39WordSuggestionLimit {
+    fn suggestions(self, prefix: &str) -> Vec<&'static str> {
+        let Self(limit) = self;
+        let needle = zeroize::Zeroizing::new(prefix.trim().to_lowercase());
+        match needle.len() {
+            0 => Vec::new(),
+            _ => Language::English
+                .words_by_prefix_iter(&needle)
+                .take(limit)
+                .collect(),
+        }
+    }
+}
+
 impl From<usize> for Bip39WordSuggestionLimit {
     fn from(value: usize) -> Self {
         Self(value)
@@ -93,16 +107,7 @@ impl SeedPhraseSecret {
 impl SeedPhraseSecret {
     #[must_use]
     pub fn suggest_bip39_words(request: Bip39WordSuggestions<'_>) -> Vec<&'static str> {
-        let Bip39WordSuggestions { prefix, limit } = request;
-        let Bip39WordSuggestionLimit(limit) = limit;
-        let needle = zeroize::Zeroizing::new(prefix.trim().to_lowercase());
-        if needle.is_empty() || limit == 0 {
-            return Vec::new();
-        }
-        Language::English
-            .words_by_prefix_iter(&needle)
-            .take(limit)
-            .collect()
+        request.limit.suggestions(request.prefix)
     }
 }
 

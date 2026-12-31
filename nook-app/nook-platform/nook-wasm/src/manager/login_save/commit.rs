@@ -126,7 +126,7 @@ impl PlannedLoginWrite {
             Self::AlreadySaved => Ok(()),
             Self::Create(data) => manager
                 .add_secret_inner(SecretAdditionInput {
-                    id: SecretId::generate()?.to_string(),
+                    id: SecretId::generate()?.into(),
                     secret_type: SecretType::Login,
                     data,
                 })
@@ -134,9 +134,9 @@ impl PlannedLoginWrite {
                 .map_err(|_| NookError::Database("Failed to create the website login.".to_owned())),
             Self::Replace { previous, data } => manager
                 .replace_secret_with_projection_verification(SecretReplacementInput {
-                    old_id: previous.to_string(),
-                    new_id: SecretId::generate()?.to_string(),
+                    new_id: SecretId::generate()?.into(),
                     content: nook_core::SecretReplacementContent::Ordinary {
+                        old_id: previous.into(),
                         secret_type: SecretType::Login,
                         data,
                     },

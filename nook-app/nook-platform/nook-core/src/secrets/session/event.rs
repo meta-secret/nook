@@ -6,7 +6,10 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use super::{EncryptedSecretSession, ReviewedAuthenticatorPayload};
+use super::{
+    AddressedEdit, AddressedReplacement, EncryptedSecretSession, ReplacementIds,
+    ReviewedAuthenticatorPayload,
+};
 use crate::errors::{SecretPayloadResult, ValidationResult, VaultResult};
 use crate::vault_wire::{AdmittedSecretPayload, DecodedSecretPayload};
 use crate::{
@@ -14,6 +17,7 @@ use crate::{
     SecretType, SecretValue, SymmetricKey, ValidationError, VaultCrypto, VaultMetaState,
     VaultOperation,
 };
+use nook_auth2::SecretMutationId;
 use zeroize::Zeroizing;
 
 struct SecretFingerprints {
@@ -32,7 +36,7 @@ impl SecretValue {
 }
 
 pub struct SecretAdditionInput {
-    pub id: String,
+    pub id: SecretMutationId,
     pub secret_type: SecretType,
     pub data: SecretPayloadYaml,
 }
@@ -48,7 +52,7 @@ impl TryFrom<SecretAdditionInput> for AdmittedSecretAddition {
     type Error = ValidationError;
 
     fn try_from(input: SecretAdditionInput) -> ValidationResult<Self> {
-        let id = SecretId::parse(&input.id)?;
+        let id = SecretId::try_from(input.id)?;
         input.data.require_content()?;
         Ok(Self {
             id,
@@ -95,6 +99,7 @@ impl FingerprintedSecretAddition<'_> {
 
 pub enum SecretReplacementContent {
     Ordinary {
+        old_id: SecretMutationId,
         secret_type: SecretType,
         data: SecretPayloadYaml,
     },
@@ -102,8 +107,7 @@ pub enum SecretReplacementContent {
 }
 
 pub struct SecretReplacementInput {
-    pub old_id: String,
-    pub new_id: String,
+    pub new_id: SecretMutationId,
     pub content: SecretReplacementContent,
 }
 
@@ -114,9 +118,9 @@ impl SecretReplacementInput {
         key: &SymmetricKey,
     ) -> SecretPayloadResult<FingerprintedSecretReplacement> {
         let value = match &self.content {
-            SecretReplacementContent::Ordinary { secret_type, data } => {
-                SecretValue::from_yaml(*secret_type, data)?
-            }
+            SecretReplacementContent::Ordinary {
+                secret_type, data, ..
+            } => SecretValue::from_yaml(*secret_type, data)?,
             SecretReplacementContent::ReviewedAuthenticator(change) => {
                 SecretValue::from_yaml(SecretType::Authenticator, &change.data)?
             }
@@ -125,6 +129,35 @@ impl SecretReplacementInput {
             input: self,
             fingerprints: value.fingerprint_pair(key)?,
         })
+    }
+}
+
+impl TryFrom<SecretReplacementInput> for AddressedReplacement {
+    type Error = ValidationError;
+
+    fn try_from(input: SecretReplacementInput) -> ValidationResult<Self> {
+        // Preserve the event boundary's destination-first error order.
+        let destination = SecretId::try_from(input.new_id)?;
+        match input.content {
+            SecretReplacementContent::Ordinary {
+                old_id,
+                secret_type,
+                data,
+            } => Ok(Self {
+                ids: ReplacementIds {
+                    source: SecretId::try_from(old_id)?,
+                    destination,
+                },
+                edit: AddressedEdit::Ordinary { secret_type, data },
+            }),
+            SecretReplacementContent::ReviewedAuthenticator(change) => Ok(Self {
+                ids: ReplacementIds {
+                    source: change.source.id.clone(),
+                    destination,
+                },
+                edit: AddressedEdit::Reviewed(change),
+            }),
+        }
     }
 }
 
@@ -141,11 +174,9 @@ pub struct ReplacementProjection<'a> {
 impl FingerprintedSecretReplacement {
     /// Read only the affected rows. Admission or durable append may still lose a race to another tab.
     pub fn stage(self, projection: ReplacementProjection<'_>) -> VaultResult<VaultOperation> {
-        // Preserve the event boundary's destination-first error order.
-        let destination = SecretId::parse(&self.input.new_id)?;
-        let source = SecretId::parse(&self.input.old_id)?;
+        let input = AddressedReplacement::try_from(self.input)?;
         let mut staged = VaultMetaState::default();
-        for id in [&source, &destination] {
+        for id in [&input.ids.source, &input.ids.destination] {
             if let Some(row) = projection.live.secrets.get(id) {
                 staged.secrets.insert(id.clone(), row.clone());
             }
@@ -154,7 +185,7 @@ impl FingerprintedSecretReplacement {
             state: &mut staged,
             crypto: projection.crypto,
         }
-        .prepare_replacement(self.input)?;
+        .prepare_replacement(input)?;
         let ciphertext = AgeArmoredCiphertext::try_from(&prepared.encrypted)?;
         Ok(VaultOperation::SecretReplaced {
             old_id: prepared.slot.ids.source,

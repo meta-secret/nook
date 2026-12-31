@@ -297,32 +297,29 @@ impl CheckedAuthenticator<'_> {
         let Self(credential) = self;
         let key = DecodedSecretKey::try_from(&credential.secret)?;
         let window = instant.window(credential.period);
-        ActiveTotp {
-            key,
+        key.generate(TotpChallenge {
             algorithm: credential.algorithm,
             digits: credential.digits,
             window,
-        }
-        .generate()
+        })
     }
 }
 
-struct ActiveTotp {
-    key: DecodedSecretKey,
+struct TotpChallenge {
     algorithm: TotpAlgorithm,
     digits: TotpDigits,
     window: TotpWindow,
 }
 
-impl ActiveTotp {
-    fn generate(self) -> Result<TotpCode, ValidationError> {
+impl DecodedSecretKey {
+    fn generate(self, challenge: TotpChallenge) -> Result<TotpCode, ValidationError> {
         let TotpWindow {
             counter_bytes,
             seconds_remaining,
             period,
-        } = self.window;
-        let DecodedSecretKey(key) = self.key;
-        let digest = zeroize::Zeroizing::new(match self.algorithm {
+        } = challenge.window;
+        let Self(key) = self;
+        let digest = Zeroizing::new(match challenge.algorithm {
             TotpAlgorithm::Sha1 => {
                 let mut mac = Hmac::<Sha1>::new_from_slice(&key)
                     .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
@@ -353,7 +350,7 @@ impl ActiveTotp {
             | (u32::from(*second) << 16)
             | (u32::from(*third) << 8)
             | u32::from(*fourth);
-        let (modulus, width) = match self.digits {
+        let (modulus, width) = match challenge.digits {
             TotpDigits::Six => (1_000_000, 6),
             TotpDigits::Seven => (10_000_000, 7),
             TotpDigits::Eight => (100_000_000, 8),

@@ -43,7 +43,7 @@ impl NookVaultManager {
         yaml: nook_core::SecretPayloadYaml,
     ) -> Result<String, NookError> {
         self.add_secret_inner(super::secrets::SecretAdditionInput {
-            id: id.clone(),
+            id: id.clone().into(),
             secret_type: SecretType::Authenticator,
             data: yaml,
         })
@@ -67,31 +67,26 @@ impl NookVaultManager {
         drop(codes);
         let id = SecretId::parse(secret_id).map_err(NookError::from)?;
         let crypto = self.vault.crypto.get()?;
-        let record = nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto)
-            .decrypt(&id)
-            .map_err(NookError::from)?;
-        let payload = match record.data {
-            SecretValue::Authenticator(authenticator) => {
-                review.attach(authenticator).map_err(NookError::from)?
-            }
-            mut other => {
-                other.zeroize_plaintext();
-                return Err(NookError::Precondition(
-                    nook_core::EnginePrecondition::AuthenticatorExpected,
-                ));
-            }
+        let selected = (nook_core::ReplacementProjection {
+            live: &self.vault.meta,
+            crypto,
+        })
+        .select_authenticator(id)
+        .map_err(NookError::from)?;
+        let nook_core::BackupSourceSelection::Authenticator(selected) = selected else {
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::AuthenticatorExpected,
+            ));
         };
-        let new_id = nook_core::SecretId::generate()
-            .map_err(NookError::from)?
-            .to_string();
+        let payload = review.attach(selected).map_err(NookError::from)?;
+        let new_id = SecretId::generate().map_err(NookError::from)?;
         self.replace_secret_with_projection_verification(SecretReplacementInput {
-            old_id: secret_id.to_owned(),
-            new_id: new_id.clone(),
+            new_id: new_id.clone().into(),
             content: nook_core::SecretReplacementContent::ReviewedAuthenticator(payload),
         })
         .await?;
         Ok(NookAuthenticatorBackupAttachResult {
-            secret_id: new_id,
+            secret_id: new_id.to_string(),
             backup_codes_verified: true,
             reviewed_input_persisted: true,
         })

@@ -155,7 +155,7 @@ pub use errors::{
 };
 pub use ids::{
     AUTH_KEY_ID_PREFIX, AppId, AuthKeyId, CompactToken, SECRET_ID_PREFIX, STORE_ID_PREFIX,
-    SecretId, StoreId, UserSecretId,
+    SecretId, SecretLabelMatch, SecretMutationId, StoreId, UserSecretId,
 };
 pub use multi_device_api::*;
 pub type RecordTypeDeclaration = nook_app_common::Current<RecordTypeDeclarationVersions>;

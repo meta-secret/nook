@@ -244,24 +244,6 @@ pub struct FileAttachmentSecretForm {
     pub content_base64: String,
 }
 
-impl From<&FileAttachmentSecretForm> for crate::FileAttachmentSecret {
-    fn from(fields: &FileAttachmentSecretForm) -> Self {
-        Self {
-            title: match fields.title.trim() {
-                "" => fields.file_name.clone(),
-                _ => fields.title.clone(),
-            },
-            file_name: fields.file_name.clone(),
-            mime_type: match fields.mime_type.trim() {
-                "" => "application/octet-stream".to_owned(),
-                _ => fields.mime_type.clone(),
-            },
-            size_bytes: fields.size_bytes,
-            content_base64: fields.content_base64.clone(),
-        }
-    }
-}
-
 impl fmt::Debug for FileAttachmentSecretForm {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("FileAttachmentSecretForm([REDACTED])")
@@ -363,7 +345,7 @@ impl SecretFormFields {
                 })?;
                 return SecretValue::CreditCard(value).to_yaml();
             }
-            SecretFormFields::FileAttachment(fields) => SecretValue::FileAttachment(fields.into()),
+            SecretFormFields::FileAttachment(fields) => return SecretPayloadYaml::try_from(fields),
             SecretFormFields::Person(form) => {
                 SecretValue::Person(PersonSecret::from_fields(form.fields())?)
             }

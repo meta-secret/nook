@@ -343,8 +343,66 @@ impl From<UserSecretId> for SecretId {
     }
 }
 
+/// An event may originate at a text boundary or from an existing typed record.
+/// A stored identifier can name a metadata row. Both variants therefore require admission.
+pub enum SecretMutationId {
+    Submitted(String),
+    Selected(SecretId),
+}
+
+impl From<String> for SecretMutationId {
+    fn from(value: String) -> Self {
+        Self::Submitted(value)
+    }
+}
+
+impl From<SecretId> for SecretMutationId {
+    fn from(id: SecretId) -> Self {
+        Self::Selected(id)
+    }
+}
+
+impl TryFrom<SecretMutationId> for SecretId {
+    type Error = ValidationError;
+
+    fn try_from(input: SecretMutationId) -> ValidationResult<Self> {
+        match input {
+            SecretMutationId::Submitted(raw) => Self::parse(&raw),
+            SecretMutationId::Selected(id) => {
+                let Self(raw) = &id;
+                Self::validate_user_label(raw)?;
+                Ok(id)
+            }
+        }
+    }
+}
+
+pub enum SecretLabelMatch {
+    Included,
+    Excluded,
+}
+
 impl SecretId {
+    /// Search only the label. Legacy app and auth-key rows are never searchable.
+    pub fn match_visible_label(&self, folded_query: &str) -> SecretLabelMatch {
+        let Self(label) = self;
+        match label {
+            value if AppId::is_valid(value) || AuthKeyId::is_valid(value) => {
+                SecretLabelMatch::Excluded
+            }
+            value if folded_query.is_empty() || value.to_lowercase().contains(folded_query) => {
+                SecretLabelMatch::Included
+            }
+            _ => SecretLabelMatch::Excluded,
+        }
+    }
+
     pub fn parse(raw: &str) -> ValidationResult<Self> {
+        Self::validate_user_label(raw)?;
+        Ok(Self(raw.to_owned()))
+    }
+
+    fn validate_user_label(raw: &str) -> ValidationResult<()> {
         if raw.trim().is_empty() {
             return Err(ValidationError::SecretIdRequired);
         }
@@ -357,7 +415,7 @@ impl SecretId {
         if AppId::parse(token).is_ok() || AuthKeyId::is_valid(raw) {
             return Err(ValidationError::SecretIdReserved);
         }
-        Ok(Self(format!("{SECRET_ID_PREFIX}{token}")))
+        Ok(())
     }
 
     pub fn from_token(token: &CompactToken) -> ValidationResult<Self> {

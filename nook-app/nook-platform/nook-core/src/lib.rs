@@ -406,8 +406,8 @@ pub use nook_event_log::{
     ProviderMountId, S3MountTarget, VaultAuthorizedRoster, VaultPlacement, VaultRosterMember,
 };
 pub use password::{
-    MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PasswordCharacterSet, PasswordGeneration,
-    PasswordGenerationOptions, PasswordStrengthLevel,
+    GeneratedPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PasswordCharacterSet,
+    PasswordGeneration, PasswordGenerationOptions, PasswordStrengthLevel,
 };
 
 pub use authorized_accounts::{
@@ -467,11 +467,11 @@ pub use s3_protocol::{
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{
-    AdmittedSecretAddition, BackupCodeReview, EncryptedSecretSession, FingerprintedSecretAddition,
-    FingerprintedSecretReplacement, PlaintextSecretSession, PreparedEncryptedSecretReplacement,
-    ReplaceSecretInput, ReplacementProjection, ReviewedAuthenticatorPayload,
-    ReviewedBackupAttachment, SecretAdditionInput, SecretReplacementContent,
-    SecretReplacementInput,
+    AdmittedSecretAddition, BackupCodeReview, BackupSourceSelection, EncryptedSecretSession,
+    FingerprintedSecretAddition, FingerprintedSecretReplacement, PlaintextSecretSession,
+    PreparedEncryptedSecretReplacement, ReplaceSecretInput, ReplacementProjection,
+    ReviewedAuthenticatorPayload, ReviewedBackupAttachment, SecretAdditionInput,
+    SecretReplacementContent, SecretReplacementInput, SelectedAuthenticator,
 };
 pub use sync_provider_credentials::{
     AGE_ARMOR_MARKER, ProviderCredentialEncoding, ProviderCredentialRejection,

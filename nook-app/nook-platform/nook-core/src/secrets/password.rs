@@ -1,6 +1,6 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::{cmp::Ordering, mem};
 use tsify::Tsify;
 use zeroize::Zeroizing;
@@ -72,17 +72,16 @@ impl TryFrom<PasswordCharacterCount> for GeneratorLength {
 /// One protected random word per admitted output character.
 struct PasswordDraws(Zeroizing<Vec<[u8; 4]>>);
 
-impl TryFrom<GeneratorLength> for PasswordDraws {
-    type Error = PasswordError;
-
-    fn try_from(GeneratorLength(length): GeneratorLength) -> PasswordResult<Self> {
+impl GeneratorLength {
+    fn draw(self) -> PasswordResult<PasswordDraws> {
+        let Self(length) = self;
         let mut words = Zeroizing::new(Vec::new());
         while let Ordering::Less = PasswordCharacterCount::from(words.len()).cmp(&length) {
             words.push([0; 4]);
         }
         getrandom::fill(words.as_flattened_mut())
             .map_err(|error| PasswordError::RandomBytes(error.to_string()))?;
-        Ok(Self(words))
+        Ok(PasswordDraws(words))
     }
 }
 
@@ -94,19 +93,64 @@ impl NonEmptyAlphabet {
     const NUMBERS: &str = "0123456789";
     const SYMBOLS: &str = "!@#$%^&*()_+-=[]{}|;:,.<>?";
 
-    fn sample(self, PasswordDraws(words): PasswordDraws) -> PasswordResult<String> {
+    fn select(&self, draw: u32) -> PasswordResult<char> {
         let Self(characters) = self;
+        let index = draw as usize % characters.len();
+        characters
+            .as_bytes()
+            .get(index)
+            .copied()
+            .map(char::from)
+            .ok_or_else(|| {
+                PasswordError::RandomBytes(
+                    "validated password character set was unavailable".to_owned(),
+                )
+            })
+    }
+}
+
+impl PasswordDraws {
+    fn sample(self, alphabet: NonEmptyAlphabet) -> PasswordResult<GeneratedPassword> {
+        let Self(words) = self;
         let mut password = Zeroizing::new(String::with_capacity(words.len()));
         for word in words.iter() {
-            let index = u32::from_le_bytes(*word) as usize % characters.len();
-            let Some(&character) = characters.as_bytes().get(index) else {
-                return Err(PasswordError::RandomBytes(
-                    "validated password character set was unavailable".to_owned(),
-                ));
-            };
-            password.push(char::from(character));
+            password.push(alphabet.select(u32::from_le_bytes(*word))?);
         }
-        Ok(mem::take(&mut *password))
+        Ok(GeneratedPassword(password))
+    }
+}
+
+/// Generated text stays guarded until it is sealed in a secret or serialized to the browser.
+#[derive(Tsify)]
+#[tsify(type = "string")]
+pub struct GeneratedPassword(Zeroizing<String>);
+
+impl Serialize for GeneratedPassword {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(password) = self;
+        serializer.serialize_str(password)
+    }
+}
+
+impl GeneratedPassword {
+    /// Replace a key without leaving either the previous or generated value unguarded.
+    #[must_use]
+    pub fn apply_to_api_key(self, mut key: crate::ApiKeySecret) -> crate::ApiKeySecret {
+        let Self(mut password) = self;
+        mem::swap(&mut *password, &mut key.key);
+        key
+    }
+
+    #[must_use]
+    pub fn character_count(&self) -> PasswordCharacterCount {
+        let Self(password) = self;
+        PasswordCharacterCount::from(password.chars().count())
+    }
+
+    #[must_use]
+    pub fn strength(&self) -> PasswordStrengthLevel {
+        let Self(password) = self;
+        PasswordStrengthLevel::estimate(password)
     }
 }
 
@@ -163,14 +207,14 @@ impl Default for PasswordGenerationOptions {
 }
 
 impl PasswordGenerationOptions {
-    pub fn generate(self) -> PasswordResult<String> {
+    pub fn generate(self) -> PasswordResult<GeneratedPassword> {
         PasswordGeneration::try_from(self)?.generate()
     }
 }
 
 impl PasswordGeneration {
-    pub fn generate(self) -> PasswordResult<String> {
-        self.alphabet.sample(PasswordDraws::try_from(self.length)?)
+    pub fn generate(self) -> PasswordResult<GeneratedPassword> {
+        self.length.draw()?.sample(self.alphabet)
     }
 }
 
@@ -287,6 +331,21 @@ mod tests {
         ));
     }
 
+    impl GeneratedPassword {
+        fn assert_alphanumeric(&self) {
+            let Self(text) = self;
+            assert!(
+                text.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            );
+        }
+
+        fn assert_symbols(&self) {
+            let Self(text) = self;
+            assert!(text.chars().all(|c| NonEmptyAlphabet::SYMBOLS.contains(c)));
+        }
+    }
+
     #[test]
     fn accepts_min_and_max_length() -> anyhow::Result<()> {
         let alphanumeric = PasswordGenerationOptions {
@@ -295,12 +354,9 @@ mod tests {
             symbols: PasswordCharacterSet::Excluded,
             ..PasswordGenerationOptions::default()
         };
-        let min = Zeroizing::new(alphanumeric.generate()?);
-        assert_eq!(PasswordCharacterCount::from(min.len()), MIN_PASSWORD_LENGTH);
-        assert!(
-            min.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        );
+        let min = alphanumeric.generate()?;
+        assert_eq!(min.character_count(), MIN_PASSWORD_LENGTH);
+        min.assert_alphanumeric();
 
         let symbols = PasswordGenerationOptions {
             length: MAX_PASSWORD_LENGTH,
@@ -309,9 +365,9 @@ mod tests {
             symbols: PasswordCharacterSet::Included,
             ..alphanumeric
         };
-        let max = Zeroizing::new(symbols.generate()?);
-        assert_eq!(PasswordCharacterCount::from(max.len()), MAX_PASSWORD_LENGTH);
-        assert!(max.chars().all(|c| NonEmptyAlphabet::SYMBOLS.contains(c)));
+        let max = symbols.generate()?;
+        assert_eq!(max.character_count(), MAX_PASSWORD_LENGTH);
+        max.assert_symbols();
         Ok(())
     }
 
@@ -353,12 +409,9 @@ mod tests {
 
     #[test]
     fn generated_default_passwords_estimate_strong() -> anyhow::Result<()> {
-        let password = Zeroizing::new(PasswordGenerationOptions::default().generate()?);
-        assert_eq!(password.len(), 20);
-        assert_eq!(
-            PasswordStrengthLevel::estimate(&password),
-            PasswordStrengthLevel::Strong
-        );
+        let password = PasswordGenerationOptions::default().generate()?;
+        assert_eq!(password.character_count(), PasswordCharacterCount::from(20));
+        assert_eq!(password.strength(), PasswordStrengthLevel::Strong);
         Ok(())
     }
 }

@@ -1,4 +1,5 @@
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
+use crate::{FileAttachmentSecretForm, SecretPayloadYaml};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -54,13 +55,54 @@ impl fmt::Debug for FileAttachmentSecret {
     }
 }
 
-/// A content decoder can only be entered after metadata has passed validation.
-struct AttachmentMetadata<'a>(&'a FileAttachmentSecret);
+/// Both ingress paths borrow the original base64, even for the largest allowed file.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentView<'a> {
+    title: &'a str,
+    file_name: &'a str,
+    mime_type: &'a str,
+    size_bytes: FileAttachmentByteCount,
+    content_base64: &'a str,
+}
 
-impl<'a> TryFrom<&'a FileAttachmentSecret> for AttachmentMetadata<'a> {
+impl<'a> From<&'a FileAttachmentSecretForm> for AttachmentView<'a> {
+    fn from(form: &'a FileAttachmentSecretForm) -> Self {
+        Self {
+            title: match form.title.trim() {
+                "" => &form.file_name,
+                _ => &form.title,
+            },
+            file_name: &form.file_name,
+            mime_type: match form.mime_type.trim() {
+                "" => "application/octet-stream",
+                _ => &form.mime_type,
+            },
+            size_bytes: form.size_bytes,
+            content_base64: &form.content_base64,
+        }
+    }
+}
+
+impl<'a> From<&'a FileAttachmentSecret> for AttachmentView<'a> {
+    fn from(file: &'a FileAttachmentSecret) -> Self {
+        Self {
+            title: &file.title,
+            file_name: &file.file_name,
+            mime_type: &file.mime_type,
+            size_bytes: file.size_bytes,
+            content_base64: &file.content_base64,
+        }
+    }
+}
+
+/// A content decoder can only be entered after metadata has passed validation.
+struct AttachmentMetadata<'a>(AttachmentView<'a>);
+
+impl<'a> TryFrom<AttachmentView<'a>> for AttachmentMetadata<'a> {
     type Error = SecretPayloadError;
 
-    fn try_from(file: &'a FileAttachmentSecret) -> SecretPayloadResult<Self> {
+    fn try_from(file: AttachmentView<'a>) -> SecretPayloadResult<Self> {
         let title = file.title.trim();
         let name = file.file_name.trim();
         let mime = file.mime_type.trim();
@@ -117,7 +159,7 @@ impl<'a> AttachmentMetadata<'a> {
         let Self(file) = self;
         let mut decoded = Zeroizing::new(Vec::new());
         STANDARD
-            .decode_vec(&file.content_base64, &mut decoded)
+            .decode_vec(file.content_base64, &mut decoded)
             .map_err(|_| Self::invalid("content is not valid standard base64"))?;
         let length = match decoded.len() {
             0 => return Err(Self::invalid("file content is empty")),
@@ -149,12 +191,23 @@ impl<'a> AttachmentMetadata<'a> {
 /// The admitted borrow binds the file name, MIME type, byte count and canonical content.
 #[derive(Serialize)]
 #[serde(transparent)]
-pub(super) struct CheckedAttachment<'a>(&'a FileAttachmentSecret);
+pub(super) struct CheckedAttachment<'a>(AttachmentView<'a>);
 
 impl<'a> TryFrom<&'a FileAttachmentSecret> for CheckedAttachment<'a> {
     type Error = SecretPayloadError;
     fn try_from(file: &'a FileAttachmentSecret) -> SecretPayloadResult<Self> {
-        AttachmentMetadata::try_from(file)?.admit()
+        AttachmentMetadata::try_from(AttachmentView::from(file))?.admit()
+    }
+}
+
+impl TryFrom<&FileAttachmentSecretForm> for SecretPayloadYaml {
+    type Error = SecretPayloadError;
+
+    fn try_from(form: &FileAttachmentSecretForm) -> SecretPayloadResult<Self> {
+        let checked = AttachmentMetadata::try_from(AttachmentView::from(form))?.admit()?;
+        serde_yaml::to_string(&checked)
+            .map(Self::from)
+            .map_err(|_| SecretPayloadError::Serialize)
     }
 }
 
