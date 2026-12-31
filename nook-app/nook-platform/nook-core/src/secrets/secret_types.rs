@@ -617,11 +617,13 @@ pub(super) struct DecryptedSecretYaml<'a> {
     pub(super) plaintext: &'a DecryptedPlaintext,
 }
 
-impl DecryptedSecretYaml<'_> {
-    pub(super) fn decode(self) -> SecretPayloadResult<SecretValue> {
-        SecretValue::decode_yaml(SecretDocument {
-            secret_type: self.kind,
-            yaml: serde_yaml::Deserializer::from_str(self.plaintext.as_ref()),
+impl TryFrom<DecryptedSecretYaml<'_>> for SecretValue {
+    type Error = SecretPayloadError;
+
+    fn try_from(decrypted: DecryptedSecretYaml<'_>) -> Result<Self, Self::Error> {
+        Self::try_from(SecretDocument {
+            secret_type: decrypted.kind,
+            yaml: serde_yaml::Deserializer::from_str(decrypted.plaintext.as_ref()),
         })
     }
 }
@@ -631,25 +633,10 @@ struct SecretDocument<'a> {
     yaml: serde_yaml::Deserializer<'a>,
 }
 
-impl SecretValue {
-    pub fn from_yaml(
-        secret_type: SecretType,
-        yaml: &SecretPayloadYaml,
-    ) -> SecretPayloadResult<Self> {
-        Self::decode_yaml(SecretDocument {
-            secret_type,
-            yaml: serde_yaml::Deserializer::from_str(yaml.as_ref()),
-        })
-    }
+impl TryFrom<SecretDocument<'_>> for SecretValue {
+    type Error = SecretPayloadError;
 
-    pub fn from_yaml_str(secret_type: SecretType, yaml: &str) -> SecretPayloadResult<Self> {
-        Self::decode_yaml(SecretDocument {
-            secret_type,
-            yaml: serde_yaml::Deserializer::from_str(yaml),
-        })
-    }
-
-    fn decode_yaml(document: SecretDocument<'_>) -> SecretPayloadResult<Self> {
+    fn try_from(document: SecretDocument<'_>) -> Result<Self, Self::Error> {
         let SecretDocument { secret_type, yaml } = document;
         match secret_type {
             SecretType::Login => Deserialize::deserialize(yaml)
@@ -716,6 +703,25 @@ impl SecretValue {
                 Ok(Self::DomesticAccount(secret.normalize()?))
             }
         }
+    }
+}
+
+impl SecretValue {
+    pub fn from_yaml(
+        secret_type: SecretType,
+        yaml: &SecretPayloadYaml,
+    ) -> SecretPayloadResult<Self> {
+        Self::try_from(SecretDocument {
+            secret_type,
+            yaml: serde_yaml::Deserializer::from_str(yaml.as_ref()),
+        })
+    }
+
+    pub fn from_yaml_str(secret_type: SecretType, yaml: &str) -> SecretPayloadResult<Self> {
+        Self::try_from(SecretDocument {
+            secret_type,
+            yaml: serde_yaml::Deserializer::from_str(yaml),
+        })
     }
 
     pub fn to_yaml(&self) -> SecretPayloadResult<SecretPayloadYaml> {

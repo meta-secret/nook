@@ -82,7 +82,7 @@ impl IncomingSecretImport {
         let mut skipped_duplicates = SecretImportDuplicateCount::default();
         for value in items {
             let incoming = vault.identify_import(value)?;
-            match positions.entry(BatchKey::from(incoming.match_key())) {
+            match positions.entry(BatchKey::from(ImportMatch::from(&incoming))) {
                 Entry::Vacant(first) => {
                     first.insert(BatchPosition(ordered.len()));
                     ordered.push(incoming);
@@ -108,10 +108,10 @@ impl IncomingSecretImport {
     }
 }
 
-impl ImportCandidate<'_> {
-    fn match_key(&self) -> ImportMatch<'_> {
-        match &*self.value {
-            SecretValue::Passkey(_) => ImportMatch::Passkey(&self.tags.identity),
+impl<'a> From<&'a ImportCandidate<'_>> for ImportMatch<'a> {
+    fn from(candidate: &'a ImportCandidate<'_>) -> Self {
+        match &*candidate.value {
+            SecretValue::Passkey(_) => Self::Passkey(&candidate.tags.identity),
             SecretValue::Login(_)
             | SecretValue::SecureNote(_)
             | SecretValue::ApiKey(_)
@@ -123,7 +123,7 @@ impl ImportCandidate<'_> {
             | SecretValue::Address(_)
             | SecretValue::IdentityDocument(_)
             | SecretValue::InternationalAccount(_)
-            | SecretValue::DomesticAccount(_) => ImportMatch::Version(&self.tags),
+            | SecretValue::DomesticAccount(_) => Self::Version(&candidate.tags),
         }
     }
 }
@@ -188,7 +188,7 @@ impl<'vault> ImportCandidate<'vault> {
         let Some(versions) = live.by_identity.get(&self.tags.identity) else {
             return Ok(StoredLookup::NewIdentity(self));
         };
-        let stored = match self.match_key() {
+        let stored = match ImportMatch::from(&self) {
             ImportMatch::Passkey(_) => match versions.as_slice() {
                 [only] => only,
                 [] => return Ok(StoredLookup::NewIdentity(self)),
@@ -223,13 +223,10 @@ impl<'vault> StoredMatch<'_, 'vault> {
         let vault = self.incoming.vault;
         let armor = AgeArmoredCiphertext::try_from(&record.value)?;
         let plaintext = vault.crypto().decrypt_value(&armor)?;
-        let value = Zeroizing::new(
-            DecryptedSecretYaml {
-                kind,
-                plaintext: &plaintext,
-            }
-            .decode()?,
-        );
+        let value = Zeroizing::new(SecretValue::try_from(DecryptedSecretYaml {
+            kind,
+            plaintext: &plaintext,
+        })?);
         drop(plaintext);
 
         // Signed projection tags are lookup hints. Verify the actual opened item

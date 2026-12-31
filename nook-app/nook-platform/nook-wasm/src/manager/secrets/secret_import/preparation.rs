@@ -126,7 +126,8 @@ mod tests {
             }
         };
         assert_eq!(usize::from(prepared.skipped_duplicates()), 0);
-        let SecretImportChanges::Append { operations, .. } = prepared.into_changes() else {
+        let SecretImportChanges::Append { operations, .. } = SecretImportChanges::from(prepared)
+        else {
             anyhow::bail!("Missing prepared import");
         };
         assert_eq!(operations.len(), 33);

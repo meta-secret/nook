@@ -130,7 +130,7 @@ impl BrowserImportCommit {
             skipped_unsupported,
         } = self;
         let skipped_duplicates = prepared.skipped_duplicates();
-        let imported = match prepared.into_changes() {
+        let imported = match SecretImportChanges::from(prepared) {
             SecretImportChanges::Unchanged => SecretRecordCount::default(),
             SecretImportChanges::Append {
                 operations,

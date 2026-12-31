@@ -91,11 +91,11 @@ pub struct PendingSecretImport<'vault> {
 
 /// A pending item cannot release operations, even if earlier items succeeded.
 ///
-/// ```compile_fail,E0599
-/// use nook_core::SecretImportStep;
+/// ```compile_fail,E0277
+/// use nook_core::{SecretImportChanges, SecretImportStep};
 /// fn premature(step: SecretImportStep<'_>) {
 ///     if let SecretImportStep::Pending(pending) = step {
-///         pending.into_changes();
+///         SecretImportChanges::from(*pending);
 ///     }
 /// }
 /// ```
@@ -203,14 +203,15 @@ impl PreparedSecretImport {
     pub fn skipped_duplicates(&self) -> SecretImportDuplicateCount {
         self.skipped_duplicates
     }
+}
 
-    #[must_use]
-    pub fn into_changes(self) -> SecretImportChanges {
-        match self.operations.as_slice() {
-            [] => SecretImportChanges::Unchanged,
-            [_, ..] => SecretImportChanges::Append {
-                operations: self.operations,
-                catalog: self.catalog.into(),
+impl From<PreparedSecretImport> for SecretImportChanges {
+    fn from(prepared: PreparedSecretImport) -> Self {
+        match prepared.operations.as_slice() {
+            [] => Self::Unchanged,
+            [_, ..] => Self::Append {
+                operations: prepared.operations,
+                catalog: prepared.catalog.into(),
             },
         }
     }
@@ -269,11 +270,10 @@ mod tests {
         fn open(&self, payload: &EncryptedSecretPayload) -> anyhow::Result<SecretValue> {
             let armor = AgeArmoredCiphertext::try_from(&payload.to_stored().value)?;
             let plaintext = self.vault.crypto().decrypt_value(&armor)?;
-            let value = DecryptedSecretYaml {
+            let value = SecretValue::try_from(DecryptedSecretYaml {
                 kind: payload.secret_type,
                 plaintext: &plaintext,
-            }
-            .decode()?;
+            })?;
             let key = &self.vault.keys().secrets_key;
             assert_eq!(
                 payload.identity_fingerprint,
@@ -372,7 +372,7 @@ mod tests {
         let SecretImportChanges::Append {
             operations,
             catalog: ImportCatalog::Rows(rows),
-        } = prepared.into_changes()
+        } = SecretImportChanges::from(prepared)
         else {
             anyhow::bail!("Expected an encrypted import with catalog rows");
         };
@@ -392,7 +392,7 @@ mod tests {
         })?;
         assert_eq!(usize::from(repeated.skipped_duplicates()), 1);
         assert!(matches!(
-            repeated.into_changes(),
+            SecretImportChanges::from(repeated),
             SecretImportChanges::Unchanged
         ));
         Ok(())
@@ -413,7 +413,8 @@ mod tests {
             live: vec![fixture.stored(&SecretValue::SecureNote(note.clone()))?],
         })?;
         assert_eq!(usize::from(prepared.skipped_duplicates()), 1);
-        let SecretImportChanges::Append { operations, .. } = prepared.into_changes() else {
+        let SecretImportChanges::Append { operations, .. } = SecretImportChanges::from(prepared)
+        else {
             anyhow::bail!("Missing enriched note");
         };
         let [VaultOperation::SecretReplaced { new_secret, .. }] = operations.as_slice() else {
@@ -450,7 +451,7 @@ mod tests {
         let SecretImportChanges::Append {
             operations,
             catalog: ImportCatalog::Rows(rows),
-        } = prepared.into_changes()
+        } = SecretImportChanges::from(prepared)
         else {
             anyhow::bail!("Expected two new encrypted records");
         };
@@ -484,7 +485,7 @@ mod tests {
         })?;
         assert_eq!(usize::from(skipped.skipped_duplicates()), 1);
         assert!(matches!(
-            skipped.into_changes(),
+            SecretImportChanges::from(skipped),
             SecretImportChanges::Unchanged
         ));
         let mut newer = local.clone();
@@ -500,7 +501,8 @@ mod tests {
             live: vec![stored.clone()],
         })?;
         assert_eq!(usize::from(prepared.skipped_duplicates()), 2);
-        let SecretImportChanges::Append { operations, .. } = prepared.into_changes() else {
+        let SecretImportChanges::Append { operations, .. } = SecretImportChanges::from(prepared)
+        else {
             anyhow::bail!("Missing passkey update");
         };
         let [VaultOperation::SecretReplaced { old_id, new_secret }] = operations.as_slice() else {
@@ -632,7 +634,7 @@ mod tests {
         let SecretImportChanges::Append {
             operations,
             catalog: ImportCatalog::Disabled,
-        } = prepared.into_changes()
+        } = SecretImportChanges::from(prepared)
         else {
             anyhow::bail!("Expected the encrypted import without its hint");
         };
