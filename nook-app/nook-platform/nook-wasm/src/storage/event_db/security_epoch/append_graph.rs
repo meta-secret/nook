@@ -15,12 +15,19 @@ impl super::VaultEventPersistence<'_> {
         &self,
         expected_epoch: &EventId,
     ) -> Result<Vec<EventId>, NookError> {
+        Ok(self.strict_epoch_graph(expected_epoch).await?.heads())
+    }
+
+    pub(crate) async fn strict_epoch_graph(
+        &self,
+        expected_epoch: &EventId,
+    ) -> Result<EventGraph, NookError> {
         let store = crate::NookDatabase::load_local_event_store_strict(self.store_id).await?;
         let graph = store.load_graph(self.store_id)?;
         graph.validate_manifest(&store.event_ids().into_iter().collect())?;
         graph.validate_authorizations()?;
         nook_core::VerifiedVaultReconciliation::validate_signing_epoch(&graph, expected_epoch)?;
-        Ok(graph.heads())
+        Ok(graph)
     }
 }
 

@@ -27,12 +27,47 @@ pub(in crate::manager) enum EpochRevocation {
 }
 
 struct RotationSnapshot {
+    frontier: RotationFrontier,
     revoked: AppId,
     records: Vec<nook_core::StoredSecretRecord>,
 }
 
 impl EpochRevocation {
-    fn apply(self, manager: &NookVaultManager) -> Result<RotationSnapshot, NookError> {
+    async fn snapshot(
+        self,
+        manager: &mut NookVaultManager,
+        previous_key_epoch: EventId,
+    ) -> Result<RotationSnapshot, NookError> {
+        let mut graph = VaultEventPersistence::new(&manager.vault.store_id)
+            .strict_epoch_graph(&previous_key_epoch)
+            .await?;
+        let heads = graph.heads();
+        let previous_checkpoint = match heads.as_slice() {
+            [] => {
+                return Err(NookError::Precondition(
+                    nook_core::EnginePrecondition::VaultEventLogRequired,
+                ));
+            }
+            [head] => head.clone(),
+            _ => {
+                let merged = manager
+                    .append_observed_operations(Vec::new(), heads)
+                    .await?;
+                graph = VaultEventPersistence::new(&manager.vault.store_id)
+                    .strict_epoch_graph(&previous_key_epoch)
+                    .await?;
+                merged
+            }
+        };
+        let frontier = RotationFrontier {
+            previous_key_epoch,
+            previous_checkpoint,
+        };
+        // A same-epoch write can advance a sole head without refreshing this
+        // session's records. Replay the exact parent, including a new merge,
+        // before removing the member from the rows that will be re-encrypted.
+        frontier.require_frontier(&graph.heads())?;
+        manager.apply_loaded_event_projection(&graph)?;
         let records = manager.stored_records_snapshot();
         match self {
             Self::Member(member) => {
@@ -44,11 +79,16 @@ impl EpochRevocation {
                     },
                 )?;
                 Ok(RotationSnapshot {
+                    frontier,
                     revoked: member.device_id,
                     records: remaining,
                 })
             }
-            Self::KeyringHolder(revoked) => Ok(RotationSnapshot { revoked, records }),
+            Self::KeyringHolder(revoked) => Ok(RotationSnapshot {
+                frontier,
+                revoked,
+                records,
+            }),
         }
     }
 }
@@ -184,15 +224,11 @@ impl NookVaultManager {
     ) -> Result<PreparedEpochRotation, NookError> {
         self.activate_event_log_mode().await?;
         let previous_key_epoch = self.ensure_key_epoch().await?;
-        let previous_checkpoint = self
-            .ensure_causal_event_checkpoint(&previous_key_epoch)
-            .await?;
-        // A merge above replays the signed pre-revocation roster. Remove the
-        // selected member only after replay, from this same checkpoint's rows.
         let RotationSnapshot {
+            frontier,
             revoked,
             records: records_snapshot,
-        } = revocation.apply(self)?;
+        } = revocation.snapshot(self, previous_key_epoch).await?;
         let old_keys = self.vault.crypto.keys()?;
         let rotation = VaultKeyRotation::new(
             &records_snapshot,
@@ -203,10 +239,7 @@ impl NookVaultManager {
         .rotate()?;
         Ok(PreparedEpochRotation {
             revoked,
-            frontier: RotationFrontier {
-                previous_key_epoch,
-                previous_checkpoint,
-            },
+            frontier,
             rotation,
         })
     }
