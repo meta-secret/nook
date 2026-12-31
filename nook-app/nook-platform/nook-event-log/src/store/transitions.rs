@@ -68,18 +68,6 @@ pub(super) struct StoredEvent<'a> {
     pub(super) request: SelectedVaultEvent<'a>,
 }
 
-struct LocalEventIdMismatch {
-    indexed: EventId,
-    signed: EventId,
-}
-
-impl From<LocalEventIdMismatch> for EventError {
-    fn from(mismatch: LocalEventIdMismatch) -> Self {
-        debug_assert!(mismatch.indexed != mismatch.signed);
-        Self::ParseStoredEvent("stored event address mismatch".to_owned())
-    }
-}
-
 impl TryFrom<StoredEvent<'_>> for VerifiedVaultEvent {
     type Error = EventError;
 
@@ -87,11 +75,9 @@ impl TryFrom<StoredEvent<'_>> for VerifiedVaultEvent {
         let verified = Self::try_from(row.request)?;
         match verified.id() {
             signed if signed == &row.id => Ok(verified),
-            signed => Err(LocalEventIdMismatch {
-                indexed: row.id,
-                signed: signed.clone(),
-            }
-            .into()),
+            _ => Err(EventError::ParseStoredEvent(
+                "stored event address mismatch".to_owned(),
+            )),
         }
     }
 }
