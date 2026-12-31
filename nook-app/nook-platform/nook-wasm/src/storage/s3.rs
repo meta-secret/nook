@@ -732,7 +732,7 @@ mod browser_tests {
         .map_err(|error| anyhow::anyhow!("{error}"))?;
         assert!(matches!(
             fixture.publish().await,
-            Err(NookError::S3Request { request: S3Request::PlacementWrite, failure: S3RequestFailure::Answered(answer) }) if answer.status() == reqwest::StatusCode::FORBIDDEN
+            Err(NookError::S3Request { request: S3Request::PlacementWrite, failure: S3RequestFailure::Answered(answer) }) if answer == nook_core::ProviderAnswer::from(reqwest::StatusCode::FORBIDDEN)
         ));
         assert!(matches!(
             fixture.publish().await,
@@ -853,7 +853,7 @@ mod browser_tests {
                         approved: &approved
                     })
                     .await,
-                Err(NookError::S3Request { request, failure: S3RequestFailure::Answered(answer) }) if request == expected && answer.status() == reqwest::StatusCode::FORBIDDEN
+                Err(NookError::S3Request { request, failure: S3RequestFailure::Answered(answer) }) if request == expected && answer == nook_core::ProviderAnswer::from(reqwest::StatusCode::FORBIDDEN)
             ));
         }
         let calls = stub.calls();

@@ -12,9 +12,8 @@ use crate::storage::keyring::{
 };
 use nook_core::VaultEvent;
 use nook_core::{
-    AppId, EpochMetadataState, EventId, KeyringVaultEventId, MembersCheckpointHash,
-    ProjectionEpoch, RotatedVaultSecrets, StoreId, SymmetricKey, VaultKeyRotation, VaultKeys,
-    VaultMetaGraphProjection, VaultMetaRecordRewrap,
+    AppId, EventId, KeyringVaultEventId, ProjectionEpoch, RotatedVaultSecrets, SignedRotationEvents,
+    StoreId, SymmetricKey, VaultKeyRotation, VaultKeys, VaultMetaGraphProjection,
 };
 use serde::Deserialize;
 
@@ -31,11 +30,7 @@ struct RotationFrontier {
 struct PreparedEpochRotation {
     revoked: AppId,
     frontier: RotationFrontier,
-    new_keys: VaultKeys,
-    secrets: Vec<nook_core::EncryptedSecretPayload>,
-    members_checkpoint_hash: nook_auth2::Sha256Hex,
-    rotated_meta_records: Vec<nook_core::StoredSecretRecord>,
-    vault_name: nook_core::EpochVaultName,
+    rotation: RotatedVaultSecrets,
 }
 
 struct PersistedSecurityEpochRecoveryPlan {
@@ -156,38 +151,16 @@ impl NookVaultManager {
             .await?;
         let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
-        let user_records = nook_core::VaultRecordView::new(&records_snapshot).user_records()?;
-        let RotatedVaultSecrets {
-            keys: new_keys,
-            secrets,
-            ..
-        } = VaultKeyRotation::new(&user_records, &old_keys.secrets_key).rotate()?;
-        let members_checkpoint_hash = MembersCheckpointHash::new(
-            &records_snapshot,
-            &old_keys.members_key,
-            &new_keys.members_key,
-        )
-        .compute()?;
-        let rotated_meta_records =
-            VaultMetaRecordRewrap::new(&records_snapshot, &old_keys.members_key, &new_keys)
-                .rewrap()?;
-        let vault_name = nook_core::VaultNameEpochReencryption::new(
-            &self.vault.projected_name,
-            &old_keys.secrets_key,
-            &new_keys.secrets_key,
-        )
-        .reencrypt()?;
+        let rotation =
+            VaultKeyRotation::new(&records_snapshot, old_keys, &self.vault.projected_name)
+                .rotate()?;
         Ok(PreparedEpochRotation {
             revoked,
             frontier: RotationFrontier {
                 previous_key_epoch,
                 previous_checkpoint,
             },
-            new_keys,
-            secrets,
-            members_checkpoint_hash,
-            rotated_meta_records,
-            vault_name,
+            rotation,
         })
     }
 }
@@ -228,23 +201,22 @@ impl NookVaultManager {
         let trigger_event_id = trigger_event.event.id()?;
         let checkpoint_event = self
             .build_vault_operations_event(
-                vec![VaultOperation::EpochCheckpoint {
-                    secrets: prepared.secrets,
-                    members_checkpoint_hash: prepared.members_checkpoint_hash,
-                    rotated_meta_records: EpochMetadataState::from(prepared.rotated_meta_records),
-                    vault_name: prepared.vault_name,
-                }],
+                vec![VaultOperation::from(&prepared.rotation)],
                 vec![trigger_event_id.clone()],
                 trigger_event_id,
             )
             .await?;
+        let new_keys = prepared.rotation.complete(SignedRotationEvents {
+            trigger: &trigger_event.event,
+            checkpoint: &checkpoint_event.event,
+        })?;
         let trigger_event_yaml = String::from_utf8(trigger_event.bytes)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         let checkpoint_event_yaml = String::from_utf8(checkpoint_event.bytes)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         let plan = SecurityEpochRecoveryPlan {
-            new_secrets_key: prepared.new_keys.secrets_key,
-            new_members_key: prepared.new_keys.members_key,
+            new_secrets_key: new_keys.secrets_key,
+            new_members_key: new_keys.members_key,
             trigger_event_yaml,
             checkpoint_event_yaml,
         };

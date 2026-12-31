@@ -403,11 +403,13 @@ impl InviteSigningSeed {
             .map(Self)
             .map_err(|_| ValidationError::SymmetricKeyInvalid)
     }
+}
 
-    /// The invite uses an Ed25519 seed and retains its original validation error.
-    pub fn signing_key(&self) -> ValidationResult<SigningKey> {
-        let Self(seed) = self;
-        SigningKey::try_from(seed).map_err(|_| ValidationError::SymmetricKeyInvalid)
+impl TryFrom<&InviteSigningSeed> for SigningKey {
+    type Error = ValidationError;
+
+    fn try_from(InviteSigningSeed(seed): &InviteSigningSeed) -> ValidationResult<Self> {
+        Self::try_from(seed).map_err(|_| ValidationError::SymmetricKeyInvalid)
     }
 }
 

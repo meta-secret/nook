@@ -3,15 +3,15 @@
 use nook_auth2::{AppId, AppKey, KeyringPublicName, SealableKeyringName};
 use nook_event_log::{EventError, KeyringControlOperation, KeyringControlState, KeyringResealing};
 
-use super::super::opened_keyring_vaults::{Applicant, OpenedKeyringVaults};
+use super::super::opened_keyring_vaults::{Applicant, OpenedKeyringVaults, RecoveryEnrollment};
 use crate::{VaultError, VaultResult};
 
-pub(super) struct RespondingInstallation<'a> {
-    pub(super) state: &'a KeyringControlState,
-    pub(super) key: &'a AppKey,
+pub(in crate::auth) struct RespondingInstallation<'a> {
+    pub(in crate::auth) state: &'a KeyringControlState,
+    pub(in crate::auth) key: &'a AppKey,
 }
 
-pub(super) struct RespondingMember<'a> {
+pub(in crate::auth) struct RespondingMember<'a> {
     installation: RespondingInstallation<'a>,
     app_id: &'a AppId,
 }
@@ -20,12 +20,17 @@ impl<'a> TryFrom<RespondingInstallation<'a>> for RespondingMember<'a> {
     type Error = VaultError;
 
     fn try_from(installation: RespondingInstallation<'a>) -> VaultResult<Self> {
-        let member = installation
+        let (member, _) = installation
             .state
-            .member(installation.key.app_id())
+            .app_members()
+            .find(|(member, _)| {
+                &member.keys.app_id == installation.key.app_id()
+                    && member.keys.encryption_public_key == installation.key.public_key()
+            })
             .ok_or_else(|| {
                 EventError::KeyringControlInvalid(
-                    "only a member of the keyring answers its join requests".to_owned(),
+                    "only an active app can answer joins or enroll a recovery passphrase"
+                        .to_owned(),
                 )
             })?;
         Ok(Self {
@@ -41,7 +46,7 @@ impl RespondingMember<'_> {
     }
 }
 
-pub(super) struct OpenedGrants<'a> {
+pub(in crate::auth) struct OpenedGrants<'a> {
     member: RespondingMember<'a>,
     opened: OpenedKeyringVaults<'a>,
 }
@@ -56,6 +61,13 @@ impl<'a> TryFrom<RespondingMember<'a>> for OpenedGrants<'a> {
 }
 
 impl OpenedGrants<'_> {
+    pub(in crate::auth) fn enroll(
+        self,
+        enrollment: RecoveryEnrollment<'_>,
+    ) -> VaultResult<Vec<KeyringControlOperation>> {
+        self.opened.enroll(enrollment)
+    }
+
     pub(super) fn grant(
         self,
         applicant: Applicant<'_>,

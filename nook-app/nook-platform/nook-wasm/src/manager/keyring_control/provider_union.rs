@@ -440,7 +440,7 @@ mod tests {
             manager
                 .union_keyring_log_with_current_provider(&history.id)
                 .await,
-            Err(NookError::Provider(nook_core::ProviderFailure { request: nook_core::ProviderRequest::GitHub(nook_core::GitHubRequest::BlobRead), cause: nook_core::ProviderFailureCause::Answered(answer) })) if answer.status() == reqwest::StatusCode::NOT_FOUND
+            Err(NookError::Provider(nook_core::ProviderFailure { request: nook_core::ProviderRequest::GitHub(nook_core::GitHubRequest::BlobRead), cause: nook_core::ProviderFailureCause::Answered(answer) })) if answer == nook_core::ProviderAnswer::from(reqwest::StatusCode::NOT_FOUND)
         ));
         assert!(
             NookDatabase::load_keyring_log(&history.id)

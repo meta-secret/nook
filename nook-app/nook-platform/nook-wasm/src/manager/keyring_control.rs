@@ -56,9 +56,7 @@ impl NookVaultManager {
         }
         self.device_identity()
     }
-}
 
-impl NookVaultManager {
     pub(in crate::manager) async fn current_keyring_id(
         app_key: &AppKey,
     ) -> Result<KeyringId, NookError> {
@@ -80,6 +78,13 @@ impl NookVaultManager {
         app_key: &AppKey,
     ) -> Result<KeyringMemberKeys, NookError> {
         let signing = self.ensure_signing_identity().await?;
+        Self::member_for_signer(app_key, &signing).await
+    }
+
+    async fn member_for_signer(
+        app_key: &AppKey,
+        signing: &nook_core::SigningIdentity,
+    ) -> Result<KeyringMemberKeys, NookError> {
         let directory = NookDatabase::load_keyring_directory().await?;
         let label = directory
             .keyrings()
@@ -397,7 +402,7 @@ mod browser_tests {
             };
             let expired = nook_core::KeyringInviteIssue {
                 invite_id: &invite.invite_id,
-                invite_key: &invite.signing_seed.signing_key()?,
+                invite_key: &(&invite.signing_seed).try_into()?,
                 expires_at: &IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
             }
             .operation();

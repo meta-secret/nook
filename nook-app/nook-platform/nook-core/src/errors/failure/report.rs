@@ -161,7 +161,7 @@ impl NookFailure {
             request: ProviderRequest::GitHub(GitHubRequest::RepositoryCheck),
             cause: ProviderFailureCause::Answered(answer),
         }) = self.primary_cause()
-            && let StatusMeaning::NotFound = answer.meaning()
+            && let StatusMeaning::NotFound = StatusMeaning::from(*answer)
         {
             GitHubRepositoryOutcome::NotFound
         } else {

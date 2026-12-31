@@ -14,13 +14,14 @@ use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AppId, KeyringControlLog, KeyringControlState, KeyringId, KeyringInvitationBinding,
     KeyringInvitationBindingRequest, KeyringRecoveryPassphraseView, PendingRecoveryPassphrase,
-    RecoveryPassphraseError, RecoveryPassphraseRecording, RecoveryPassphraseStart,
-    RecoveryPassphraseUse, RecoveryStrength, RecoveryWordCount, RecoveryWordPosition,
-    TypedRecoveryWords, VaultError,
+    RecoveryConfirmation, RecoveryPassphraseError, RecoveryPassphraseRecording,
+    RecoveryPassphraseStart, RecoveryPassphraseUse, RecoveryStrength, RecoveryWordCount,
+    RecoveryWordPosition, TypedRecoveryWords, VaultError,
 };
 use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::mem;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -161,7 +162,10 @@ impl NookVaultManager {
         // Only a member of a replicated keyring can add one.
         let state = self.current_keyring_state().await?;
         let app_key = self.unlocked_app_key()?;
-        if state.member(app_key.app_id()).is_none() {
+        if !state.app_members().any(|(app, _)| {
+            &app.keys.app_id == app_key.app_id()
+                && app.keys.encryption_public_key == app_key.public_key()
+        }) {
             return Err(
                 NookError::Precondition(nook_core::EnginePrecondition::NotKeyringMember).into(),
             );
@@ -187,24 +191,39 @@ impl NookVaultManager {
         words: String,
     ) -> Result<tsify::Ts<NookRecoveryWordsCheck>, crate::NookRejection> {
         let typed = TypedRecoveryWords::from(words);
-        let RecoveryEnrollment::AwaitingConfirmation(pending) = &self.recovery_passphrase else {
+        let RecoveryEnrollment::AwaitingConfirmation(pending) =
+            mem::replace(&mut self.recovery_passphrase, RecoveryEnrollment::Idle)
+        else {
             return Err(
                 NookError::Precondition(nook_core::EnginePrecondition::RecoveryNotPending).into(),
             );
         };
-        let confirmed = match pending.confirm(&typed) {
-            Ok(confirmed) => confirmed,
-            Err(refusal) => return Ok(NookRecoveryWordsCheck::of(refusal)?.encode()?),
+        let confirmed = match (*pending).confirm(&typed) {
+            RecoveryConfirmation::Confirmed(confirmed) => confirmed,
+            RecoveryConfirmation::Retry { pending, refusal } => {
+                self.recovery_passphrase = RecoveryEnrollment::from(pending);
+                return Ok(NookRecoveryWordsCheck::of(refusal)?.encode()?);
+            }
         };
         drop(typed);
-        let state = self.current_keyring_state().await?;
-        let app_key = self.unlocked_app_key()?;
-        let operations = confirmed.recording(&RecoveryPassphraseRecording {
-            state: &state,
-            adder: &app_key,
-        })?;
-        self.append_keyring_operations(operations).await?;
-        self.recovery_passphrase = RecoveryEnrollment::Idle;
+        let write = match (self.current_keyring_state().await, self.unlocked_app_key()) {
+            (Ok(state), Ok(app_key)) => confirmed.recording(&RecoveryPassphraseRecording {
+                state: &state,
+                adder: &app_key,
+            }),
+            (Err(error), _) | (Ok(_), Err(error)) => {
+                self.recovery_passphrase = RecoveryEnrollment::from(PendingRecoveryPassphrase::from(confirmed));
+                return Err(error.into());
+            }
+        };
+        let result = match write.operations {
+            Ok(operations) => self.append_keyring_operations(operations).await,
+            Err(error) => Err(error.into()),
+        };
+        if let Err(error) = result {
+            self.recovery_passphrase = RecoveryEnrollment::from(PendingRecoveryPassphrase::from(write.retry));
+            return Err(error.into());
+        }
         Ok(NookRecoveryWordsCheck::Accepted.encode()?)
     }
 
@@ -288,9 +307,9 @@ impl NookVaultManager {
                 NookError::Precondition(nook_core::EnginePrecondition::AlreadyEnrolled).into(),
             );
         }
-        let member = self.own_keyring_member_keys(&app_key).await?;
-        let device_signer = self.ensure_signing_identity().await?;
         let (log, mut events) = self.keyring_log_at(&source, &keyring_id).await?;
+        let device_signer = self.ensure_signing_identity().await?;
+        let member = Self::member_for_signer(&app_key, &device_signer).await?;
         let recovered = match (RecoveryPassphraseUse {
             log: &log,
             recovery: &recovery,
@@ -307,7 +326,7 @@ impl NookVaultManager {
         drop(typed);
         let location = self.keyring_source(&source).await?;
         let mut approved = log.event_ids().into_iter().collect::<BTreeSet<_>>();
-        for event in recovered.events() {
+        for event in &recovered {
             let event_id = event.id()?;
             let bytes = event.serialize_storage_yaml()?;
             location
@@ -331,7 +350,7 @@ impl NookVaultManager {
                 keyring_id: &keyring_id,
                 app_key: &app_key,
                 events: &events,
-                label: recovered.adopted_label(),
+                label: nook_core::AdoptedKeyringLabel::from(&recovered),
             })
             .await?
         {

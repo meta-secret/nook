@@ -191,6 +191,7 @@ mod tests {
     };
     use crate::{IsoTimestamp, ProviderSecretText, S3KeyPrefix, SymmetricKey};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ed25519_dalek::SigningKey;
     use serde_json::json;
     impl EnrollmentIssueInput {
         const TEST_SECRETS_KEY: &str =
@@ -561,8 +562,8 @@ mod tests {
         let decrypted = checked.decrypt("invite-pass-42")?;
         assert_eq!(decrypted.invite, input.invite);
         assert_eq!(
-            decrypted.invite.signing_seed.signing_key()?.verifying_key(),
-            input.invite.signing_seed.signing_key()?.verifying_key()
+            SigningKey::try_from(&decrypted.invite.signing_seed)?.verifying_key(),
+            SigningKey::try_from(&input.invite.signing_seed)?.verifying_key()
         );
         let Err(error) = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong-pass") else {
             anyhow::bail!("wrong password decrypted an enrollment code");

@@ -332,9 +332,9 @@ pub use auth::keyring_vault_pairing::{KeyringVaultPairingPlan, KeyringVaultPairi
 pub use auth::keyring_words::KeyringWords;
 
 pub use auth::recovery_passphrase::{
-    ConfirmedRecoveryPassphrase, PendingRecoveryPassphrase, RecoveredKeyring,
-    RecoveredKeyringLabel, RecoveredKeyringName, RecoveryPassphraseRecording,
-    RecoveryPassphraseStart, RecoveryPassphraseUse,
+    ConfirmedRecoveryPassphrase, InterruptedRecovery, PendingRecoveryPassphrase, RecoveredKeyring,
+    RecoveredKeyringLabel, RecoveredKeyringName, RecoveryConfirmation, RecoveryPassphraseRecording,
+    RecoveryPassphraseStart, RecoveryPassphraseUse, RecoveryPassphraseWrite,
 };
 pub use auth::vault_meta_actions::{
     DeviceAuthorization, EventGraphAuthorizationProjection, EventGraphDeviceAccess,
@@ -543,9 +543,10 @@ pub use vault_connect::{
     VaultContentMetadata,
 };
 pub use vault_crypto::VaultCrypto;
+pub(crate) use vault_epoch_crypto::{EpochCheckpointContents, VaultMetaRecordRewrap};
 pub use vault_epoch_crypto::{
-    MembersCheckpointHash, RotatedVaultSecrets, SecretEpochReencryption, VaultKeyRotation,
-    VaultMetaRecordRewrap, VaultNameEpochReencryption,
+    RotatedVaultSecrets, SecretEpochReencryption, SignedRotationEvents, VaultKeyRotation,
+    VaultNameEpochReencryption,
 };
 pub use vault_event_session::{
     EventPublicationDestination, VaultEpochRotated, VaultEventAppend, VaultEventAppended,

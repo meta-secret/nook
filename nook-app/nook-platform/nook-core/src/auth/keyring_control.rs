@@ -120,16 +120,17 @@ pub(super) enum InstallationStanding<'a> {
 
 impl<'a> InstallationStanding<'a> {
     pub(super) fn resolve(state: &'a KeyringControlState, app_id: &AppId) -> Self {
-        if let Some(member) = state.member(app_id) {
-            Self::Active(member)
-        } else if state.revoked.contains(app_id) {
-            Self::Revoked
-        } else if state.pending_join(app_id).is_some() {
-            Self::Pending
-        } else if state.denied_joins.contains(app_id) {
-            Self::Denied
-        } else {
-            Self::NotListed
+        match state
+            .app_members()
+            .find(|(app, _)| &app.keys.app_id == app_id)
+        {
+            Some((member, _)) => Self::Active(member),
+            None if state.revoked.contains(app_id) => Self::Revoked,
+            None => match state.pending_join(app_id) {
+                Some(_) => Self::Pending,
+                None if state.denied_joins.contains(app_id) => Self::Denied,
+                None => Self::NotListed,
+            },
         }
     }
 }

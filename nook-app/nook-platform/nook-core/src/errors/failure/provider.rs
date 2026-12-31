@@ -21,7 +21,9 @@ impl ProviderFailure {
     /// exposing any of the response body.
     pub(super) fn message(self) -> FailureMessage {
         match self.cause {
-            ProviderFailureCause::Answered(answer) => self.request.answer_message(answer.meaning()),
+            ProviderFailureCause::Answered(answer) => {
+                self.request.answer_message(StatusMeaning::from(answer))
+            }
             ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape)
             | ProviderFailureCause::Protocol(
                 ProtocolViolation::UnexpectedEvent | ProtocolViolation::EventContentDiverged,
@@ -66,7 +68,24 @@ impl ProviderRequest {
             (Self::S3(_), StatusMeaning::Forbidden) => {
                 FailureMessage::Own(MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied))
             }
-            _ => FailureMessage::Operation,
+            (
+                Self::GoogleDrive(_) | Self::GitHub(_) | Self::ICloud(_),
+                StatusMeaning::Forbidden,
+            )
+            | (Self::S3(_) | Self::ICloud(_), StatusMeaning::Unauthorized)
+            | (
+                Self::GoogleDrive(_) | Self::GitHub(_) | Self::ICloud(_) | Self::S3(_),
+                StatusMeaning::Informational
+                | StatusMeaning::UnexpectedSuccess
+                | StatusMeaning::Redirection
+                | StatusMeaning::NotFound
+                | StatusMeaning::Conflict
+                | StatusMeaning::PreconditionFailed
+                | StatusMeaning::RateLimited
+                | StatusMeaning::ClientError
+                | StatusMeaning::ServerError
+                | StatusMeaning::NonStandard,
+            ) => FailureMessage::Operation,
         }
     }
 }
@@ -177,15 +196,19 @@ pub struct ProviderAnswer {
     status: StatusCode,
 }
 
-impl ProviderAnswer {
-    #[must_use]
-    pub const fn status(self) -> StatusCode {
-        self.status
-    }
+#[derive(Debug, thiserror::Error)]
+#[error("S3 request failed with status {}", .0.as_u16())]
+pub(crate) struct RejectedS3Status(StatusCode);
 
-    #[must_use]
-    pub fn meaning(self) -> StatusMeaning {
-        StatusMeaning::from(self.status)
+impl ProviderAnswer {
+    pub(crate) fn s3_failure(self) -> RejectedS3Status {
+        RejectedS3Status(self.status)
+    }
+}
+
+impl From<ProviderAnswer> for StatusMeaning {
+    fn from(answer: ProviderAnswer) -> Self {
+        Self::from(answer.status)
     }
 }
 
@@ -206,7 +229,7 @@ impl From<ProviderAnswer> for ProviderAnswerWire {
     fn from(answer: ProviderAnswer) -> Self {
         Self {
             status: answer.status.as_u16(),
-            meaning: answer.meaning(),
+            meaning: StatusMeaning::from(answer),
         }
     }
 }
@@ -229,7 +252,7 @@ impl TryFrom<ProviderAnswerWire> for ProviderAnswer {
         let answer = StatusCode::from_u16(wire.status)
             .map(Self::from)
             .map_err(|_| ProviderAnswerMismatch::InvalidStatus)?;
-        if wire.meaning == answer.meaning() {
+        if wire.meaning == StatusMeaning::from(answer) {
             Ok(answer)
         } else {
             Err(ProviderAnswerMismatch::MeaningMismatch)
@@ -403,8 +426,7 @@ mod tests {
             (999, StatusMeaning::NonStandard),
         ] {
             let answer = ProviderAnswer::from(StatusCode::from_u16(status)?);
-            assert_eq!(answer.meaning(), meaning, "{status}");
-            assert_eq!(answer.status(), StatusCode::from_u16(status)?);
+            assert_eq!(StatusMeaning::from(answer), meaning, "{status}");
         }
         Ok(())
     }
