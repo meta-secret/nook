@@ -1,6 +1,6 @@
 //! Validate immutable destinations before ranking them. Each ranked row
 //! keeps the exact source entry that supplied its archive evidence.
-use super::milestones::{Publication, StableArchive};
+use super::milestones::StableArchive;
 use super::{
     Catalog, Entry, InvalidSimpleReleaseTag, Release, SimpleReleaseBuild, SimpleReleaseCatalog,
     SimpleReleaseMigration, SimpleReleaseRow, Stamp,
@@ -153,7 +153,7 @@ impl Catalog {
                 stable.push(StableArchive {
                     target: format,
                     tag: &entry.tag,
-                    publication: Publication::classify(entry, draft_count),
+                    publication: entry.publication(draft_count),
                 });
             }
             let active = matches!(build, SimpleReleaseBuild::Tagged {tag,commit,..} if tag == &entry.tag && commit == &entry.commit);

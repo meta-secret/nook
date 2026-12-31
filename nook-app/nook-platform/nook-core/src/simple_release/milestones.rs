@@ -18,21 +18,21 @@ pub(super) enum PublicationEvidence {
     Unknown,
 }
 
-impl Publication {
-    pub(super) fn classify(entry: &Entry, drafts: DraftCount) -> PublicationEvidence {
+impl Entry {
+    pub(super) fn publication(&self, drafts: DraftCount) -> PublicationEvidence {
         use PublicationEvidence::{Ordered, Unknown};
-        match &entry.publication_pending {
+        match &self.publication_pending {
             Value::Bool(true)
-                if matches!(drafts, DraftCount::Single) && entry.released_at.is_null() =>
+                if matches!(drafts, DraftCount::Single) && self.released_at.is_null() =>
             {
-                Ordered(Self::Pending)
+                Ordered(Publication::Pending)
             }
             Value::Null | Value::Bool(false) => {
-                let Value::String(date) = &entry.released_at else {
+                let Value::String(date) = &self.released_at else {
                     return Unknown;
                 };
                 match OffsetDateTime::parse(date, &Rfc3339) {
-                    Ok(date) => Ordered(Self::Published(date)),
+                    Ok(date) => Ordered(Publication::Published(date)),
                     Err(_) => Unknown,
                 }
             }

@@ -347,6 +347,11 @@ mod tests {
         store: StoreId,
     }
 
+    struct EpochEvent {
+        parent: EventId,
+        operation: VaultOperation,
+    }
+
     impl EpochSigner {
         fn new() -> anyhow::Result<Self> {
             let (signer, _) = SigningIdentity::generate()?;
@@ -357,15 +362,16 @@ mod tests {
         }
 
         fn revoke(&self, device: &AppKey) -> anyhow::Result<VaultEvent> {
-            self.sign(
-                EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
-                VaultOperation::DeviceRevoked {
+            self.sign(EpochEvent {
+                parent: EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
+                operation: VaultOperation::DeviceRevoked {
                     device_id: device.app_id().clone(),
                 },
-            )
+            })
         }
 
-        fn sign(&self, parent: EventId, operation: VaultOperation) -> anyhow::Result<VaultEvent> {
+        fn sign(&self, event: EpochEvent) -> anyhow::Result<VaultEvent> {
+            let EpochEvent { parent, operation } = event;
             Ok(VaultEvent::sign(
                 VaultEventBody {
                     schema_version: VaultEventSchemaVersion::CURRENT,
@@ -420,7 +426,10 @@ mod tests {
         .rotate()?;
         let actor = EpochSigner::new()?;
         let trigger = actor.revoke(&revoked)?;
-        let checkpoint = actor.sign(trigger.id()?, VaultOperation::from(&rotated))?;
+        let checkpoint = actor.sign(EpochEvent {
+            parent: trigger.id()?,
+            operation: VaultOperation::from(&rotated),
+        })?;
         assert!(matches!(
             other.complete(&SignedRotationEvents {
                 trigger: &trigger,
@@ -554,7 +563,10 @@ mod tests {
             let rotation = self.revoke_joiner(records)?;
             let actor = EpochSigner::new()?;
             let trigger = actor.revoke(&self.joiner)?;
-            let checkpoint = actor.sign(trigger.id()?, VaultOperation::from(&rotation))?;
+            let checkpoint = actor.sign(EpochEvent {
+                parent: trigger.id()?,
+                operation: VaultOperation::from(&rotation),
+            })?;
             let keys = rotation.complete(&SignedRotationEvents {
                 trigger: &trigger,
                 checkpoint: &checkpoint,
@@ -594,7 +606,10 @@ mod tests {
         let actor = EpochSigner::new()?;
         let rotation = vault.revoke_joiner(&vault.records)?;
         let wrong_trigger = actor.revoke(&vault.owner)?;
-        let checkpoint = actor.sign(wrong_trigger.id()?, VaultOperation::from(&rotation))?;
+        let checkpoint = actor.sign(EpochEvent {
+            parent: wrong_trigger.id()?,
+            operation: VaultOperation::from(&rotation),
+        })?;
         assert!(matches!(
             rotation.complete(&SignedRotationEvents {
                 trigger: &wrong_trigger,

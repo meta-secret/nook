@@ -118,8 +118,13 @@ pub(super) enum InstallationStanding<'a> {
     NotListed,
 }
 
-impl<'a> InstallationStanding<'a> {
-    pub(super) fn resolve(state: &'a KeyringControlState, app_id: &AppId) -> Self {
+pub(super) struct InstallationLookup<'a> {
+    pub(super) state: &'a KeyringControlState,
+    pub(super) app_id: &'a AppId,
+}
+
+impl<'a> From<InstallationLookup<'a>> for InstallationStanding<'a> {
+    fn from(InstallationLookup { state, app_id }: InstallationLookup<'a>) -> Self {
         match state
             .app_members()
             .find(|(app, _)| &app.keys.app_id == app_id)
@@ -138,7 +143,7 @@ impl<'a> InstallationStanding<'a> {
 impl ReplicatedKeyringStanding {
     #[must_use]
     pub fn of(state: &KeyringControlState, app_id: &AppId) -> Self {
-        match InstallationStanding::resolve(state, app_id) {
+        match InstallationStanding::from(InstallationLookup { state, app_id }) {
             InstallationStanding::Active(_) => Self::ActiveMember,
             InstallationStanding::Revoked => Self::Revoked,
             InstallationStanding::Pending => Self::PendingJoin,

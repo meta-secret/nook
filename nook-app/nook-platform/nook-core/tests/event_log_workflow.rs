@@ -13,8 +13,8 @@ use std::slice;
 mod harness;
 
 use harness::{
-    EventLogDevice, JoinApplicant, ProviderBuckets, live_secret_ids, missing_provider_bucket,
-    push_device_outbox, union_device_from_providers,
+    EventLogDevice, JoinApplicant, ProviderBuckets, ProviderRead, live_secret_ids,
+    missing_provider_bucket, push_device_outbox, union_device_from_providers,
 };
 use nook_core::{
     AppendEventInput, EncryptedSecretPayload, EventError, EventId, IsoTimestamp, OpaqueCiphertext,
@@ -415,19 +415,24 @@ impl From<&LocalEventStore> for PublishedEvents {
     }
 }
 
-impl PublishedEvents {
-    fn expect_replicas(providers: &ProviderBuckets, names: &[&str]) -> VaultResult<()> {
-        let [first, rest @ ..] = names else {
+struct ReplicaSet<'a> {
+    providers: &'a ProviderBuckets,
+    names: &'a [&'a str],
+}
+
+impl ReplicaSet<'_> {
+    fn expect_identical_events(&self) -> VaultResult<()> {
+        let [first, rest @ ..] = self.names else {
             return Err(missing_provider_bucket("provider-set").into());
         };
-        let expected = Self::from(
-            providers
+        let expected = PublishedEvents::from(
+            self.providers
                 .get(*first)
                 .ok_or_else(|| missing_provider_bucket(first))?,
         );
         for name in rest {
-            let current = Self::from(
-                providers
+            let current = PublishedEvents::from(
+                self.providers
                     .get(*name)
                     .ok_or_else(|| missing_provider_bucket(name))?,
             );
@@ -487,11 +492,18 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     providers = device1
         .events_for("common-vault-backup")
         .write_to(providers)?;
-    PublishedEvents::expect_replicas(&providers, &["common-vault", "common-vault-backup"])?;
+    ReplicaSet {
+        providers: &providers,
+        names: &["common-vault", "common-vault-backup"],
+    }
+    .expect_identical_events()?;
 
     // Device 2 onboards through the shared vault, then device 1 approves that request.
     let mut device2 = EventLogDevice::replica_of(&device1)?;
-    device2 = device2.pull_from(&providers, "common-vault")?;
+    device2 = device2.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: "common-vault",
+    })?;
     let device2_identity = device2.identity.clone();
     let outcome = device2.request_join(&JoinApplicant {
         key: &device2_identity,
@@ -500,10 +512,16 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     device2 = outcome.device;
     let join = outcome.join;
     providers = device2.events_for("common-vault").write_to(providers)?;
-    device1 = device1.pull_from(&providers, "common-vault")?;
+    device1 = device1.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: "common-vault",
+    })?;
     device1 = join.approve(device1)?.device;
     providers = device1.events_for("common-vault").write_to(providers)?;
-    device2 = device2.pull_from(&providers, "common-vault")?;
+    device2 = device2.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: "common-vault",
+    })?;
 
     // Device 2 creates its own backup from the same replicated event graph.
     providers = device2.events_for("vault2-backup").write_to(providers)?;
@@ -520,13 +538,17 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     providers = device1
         .events_for("common-vault-backup")
         .write_to(providers)?;
-    device2 = device2.pull_from(&providers, "common-vault")?;
+    device2 = device2.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: "common-vault",
+    })?;
     providers = device2.events_for("vault2-backup").write_to(providers)?;
 
-    PublishedEvents::expect_replicas(
-        &providers,
-        &["common-vault", "common-vault-backup", "vault2-backup"],
-    )?;
+    ReplicaSet {
+        providers: &providers,
+        names: &["common-vault", "common-vault-backup", "vault2-backup"],
+    }
+    .expect_identical_events()?;
     let common_vault_events = providers
         .get("common-vault")
         .ok_or_else(|| missing_provider_bucket("common-vault"))?

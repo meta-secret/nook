@@ -2,14 +2,46 @@
 
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
-    AppId, AuthProvidersSnapshot, KeyringControlOperation, KeyringControlState,
-    KeyringMountCapability, KeyringVaultDekLookup, MemberLabel, ProviderRows, StorageProvider,
-    VaultKeys,
+    AppId, AppKey, AuthProvidersSnapshot, DeviceSigningPublicKey, KeyringControlOperation,
+    KeyringControlState, KeyringMemberKeys, KeyringMountCapability, KeyringVaultDekLookup,
+    MemberLabel, MemberLabelState, ProviderRows, StorageProvider, VaultKeys,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::manager::NookVaultManager;
 use crate::{NookDatabase, NookError};
+
+/// The unlocked app and the specific signer it will publish in this keyring.
+pub(super) struct MemberKeyPublication<'a> {
+    pub(super) app_key: &'a AppKey,
+    pub(super) signing_public_key: DeviceSigningPublicKey,
+}
+
+impl MemberKeyPublication<'_> {
+    pub(super) async fn load(self) -> Result<KeyringMemberKeys, NookError> {
+        let Self {
+            app_key,
+            signing_public_key,
+        } = self;
+        let directory = NookDatabase::load_keyring_directory().await?;
+        let label = directory
+            .keyrings()
+            .iter()
+            .flat_map(|keyring| keyring.members.iter())
+            .find(|member| &member.app_id == app_key.app_id())
+            .map(|member| match &member.label {
+                MemberLabelState::Named(label) => label.clone(),
+                MemberLabelState::Unnamed => String::new(),
+            })
+            .ok_or(nook_core::MultiDeviceError::KeyringEnrollmentRequired)?;
+        Ok(KeyringMemberKeys {
+            app_id: app_key.app_id().clone(),
+            encryption_public_key: app_key.public_key(),
+            signing_public_key,
+            label: MemberLabel::from_trusted(label),
+        })
+    }
+}
 
 impl NookVaultManager {
     /// Open every owned vault's current DEK through this member's own

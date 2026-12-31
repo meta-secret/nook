@@ -26,6 +26,7 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::join_request::{KeyringJoinLog, NookKeyringJoinCompletion};
+use super::membership::MemberKeyPublication;
 use crate::manager::NookVaultManager;
 use crate::manager::RecoveryEnrollment;
 use crate::manager::access_check::NookProviderSource;
@@ -312,7 +313,12 @@ impl NookVaultManager {
         }
         let (log, mut events) = self.keyring_log_at(&source, &keyring_id).await?;
         let device_signer = self.ensure_signing_identity().await?;
-        let member = Self::member_for_signer(&app_key, &device_signer).await?;
+        let member = MemberKeyPublication {
+            app_key: &app_key,
+            signing_public_key: device_signer.public_key(),
+        }
+        .load()
+        .await?;
         let recovered = match (RecoveryPassphraseUse {
             log: &log,
             recovery: &recovery,

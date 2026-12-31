@@ -12,6 +12,7 @@ use nook_auth2::{
 };
 use std::collections::BTreeSet;
 use std::iter;
+use std::slice;
 
 use super::graph::KeyringControlLog;
 use super::projection::{KeyringControlState, KeyringMemberKind};
@@ -80,27 +81,16 @@ pub enum KeyringResealing<'a> {
 }
 
 impl KeyringResealing<'_> {
-    fn seal_to(
-        &self,
-        keys: &KeyringMemberKeys,
-        recipients: &mut Vec<MemberSealedName>,
-    ) -> EventResult<()> {
-        let name = match recipients
-            .iter()
-            .find(|sealed| sealed.app_id == keys.app_id)
-        {
-            Some(_) => return Ok(()),
-            None => match self {
-                Self::Members(name) | Self::Joining { name, .. } => name,
-            },
+    fn seal_to(&self, keys: &KeyringMemberKeys) -> EventResult<MemberSealedName> {
+        let name = match self {
+            Self::Members(name) | Self::Joining { name, .. } => name,
         };
-        recipients.push(MemberSealedName {
+        Ok(MemberSealedName {
             app_id: keys.app_id.clone(),
             name_ciphertext: name
                 .seal_for(&keys.encryption_public_key)
                 .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?,
-        });
-        Ok(())
+        })
     }
 }
 
@@ -453,12 +443,20 @@ impl KeyringControlState {
         &self,
         request: KeyringResealing<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        let mut recipients = Vec::with_capacity(self.members.len() + 1);
-        for member in &self.members {
-            request.seal_to(&member.keys, &mut recipients)?;
-        }
-        if let KeyringResealing::Joining { member, .. } = request {
-            request.seal_to(member, &mut recipients)?;
+        let joining: &[KeyringMemberKeys] = match request {
+            KeyringResealing::Members(_) => &[],
+            KeyringResealing::Joining { member, .. } => slice::from_ref(member),
+        };
+        let mut recipients: Vec<MemberSealedName> = Vec::with_capacity(self.members.len() + 1);
+        let current = self.members.iter().map(|member| &member.keys);
+        for keys in current.chain(joining) {
+            let None = recipients
+                .iter()
+                .find(|sealed| sealed.app_id == keys.app_id)
+            else {
+                continue;
+            };
+            recipients.push(request.seal_to(keys)?);
         }
         Ok(KeyringControlOperation::KeyringNamed { recipients })
     }
