@@ -1,5 +1,5 @@
 //! Approve only the durable request the session saw. The same graph supplies
-//! the roster and the parents that IndexedDB rechecks in the write transaction.
+//! the roster and the parents that `IndexedDB` rechecks in the write transaction.
 
 use super::NookVaultManager;
 use crate::{NookDatabase, NookError};

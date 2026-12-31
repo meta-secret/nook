@@ -10,6 +10,7 @@ use nook_core::{EventId, EventLogNamespaceKind, KeyringId, LocalEventWrite, Plac
 
 use super::OpenedLocalFolder;
 use crate::NookError;
+use crate::storage::checked_event_write::EventWriteProvider;
 use crate::storage::provider_vault_listing::{
     CheckedKeyringWrite, CountedVaultNamespace, ListedVault, ObservedVault, ProviderLocation,
 };
@@ -21,8 +22,7 @@ pub(crate) struct LocalFolderLocation {
 
 impl ProviderLocation for LocalFolderLocation {
     type Namespace = PlacedNamespace;
-    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
-        crate::storage::checked_event_write::EventWriteProvider::Folder;
+    const PROVIDER: EventWriteProvider = EventWriteProvider::Folder;
 
     async fn namespaces(
         &self,
