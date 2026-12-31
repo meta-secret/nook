@@ -81,9 +81,9 @@ impl ProviderVaultTime {
 #[serde(transparent)]
 pub struct ProviderEventCount(u32);
 
-impl From<usize> for ProviderEventCount {
-    fn from(len: usize) -> Self {
-        Self(u32::try_from(len).unwrap_or(u32::MAX))
+impl From<&[ProviderVaultTime]> for ProviderEventCount {
+    fn from(events: &[ProviderVaultTime]) -> Self {
+        Self(u32::try_from(events.len()).unwrap_or(u32::MAX))
     }
 }
 
@@ -331,7 +331,7 @@ impl InspectedVault {
             store_id,
             created,
             last_activity,
-            event_count: ProviderEventCount::from(events.len()),
+            event_count: ProviderEventCount::from(events.as_slice()),
             access: self.access,
         }
     }

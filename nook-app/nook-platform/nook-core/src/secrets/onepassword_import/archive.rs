@@ -99,15 +99,16 @@ impl OnePasswordEntry {
         self,
         archive: &mut OpenedArchive<'_>,
     ) -> Result<zeroize::Zeroizing<String>, OnePasswordImportError> {
-        match archive.read(ArchiveEntry::OnePassword(self)) {
-            Ok(text) => Ok(text),
-            Err(EntryError::Missing(name)) => Err(OnePasswordImportError::MissingEntry(name)),
-            Err(EntryError::TooLarge) => Err(match self {
-                Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
-                Self::Data => OnePasswordImportError::ExportDataTooLarge,
-            }),
-            Err(error @ EntryError::Invalid) => Err(OnePasswordImportError::archive(error)),
-        }
+        archive
+            .read(ArchiveEntry::OnePassword(self))
+            .map_err(|error| match error {
+                EntryError::Missing(name) => OnePasswordImportError::MissingEntry(name),
+                EntryError::TooLarge => match self {
+                    Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
+                    Self::Data => OnePasswordImportError::ExportDataTooLarge,
+                },
+                EntryError::Invalid => OnePasswordImportError::archive(error),
+            })
     }
 }
 
