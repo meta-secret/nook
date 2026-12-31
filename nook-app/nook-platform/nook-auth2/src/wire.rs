@@ -542,6 +542,12 @@ impl From<String> for MemberLabel {
     }
 }
 
+impl From<AgeArmoredCiphertext> for crate::StoredRecordPayload {
+    fn from(AgeArmoredCiphertext(ciphertext): AgeArmoredCiphertext) -> Self {
+        Self::from(ciphertext)
+    }
+}
+
 impl From<String> for OpaqueCiphertext {
     fn from(value: String) -> Self {
         Self(value)

@@ -36,32 +36,51 @@ enum Header {
     },
 }
 
+impl Replacement {
+    fn apply(self, existing: &mut Value) {
+        match self {
+            Self::Record(value) => *existing = value,
+            Self::Projection(document) => document.replace_projection(existing),
+        }
+    }
+}
+
+impl VaultGenerationChange {
+    // Clone only on the first changed row. The original stays available to
+    // verify the source has not changed before publication.
+    fn into_candidate(self, original: &Image) -> Image {
+        match self {
+            Self::Converted(image) => image,
+            Self::Preserved => Image {
+                stores: original.stores.clone(),
+            },
+        }
+    }
+}
+
 impl Image {
     pub(super) fn isolate_baseline(&self) -> Result<VaultGenerationChange, Error> {
-        let mut candidate = VaultGenerationChange::Preserved;
-        for store in [Store::Vault, Store::Events] {
-            for (key, value) in self.rows(store) {
-                if let Row::Replace(new) = value.isolate_row(store, key)? {
-                    // Keep the original for publication. Clone at most once,
-                    // and only when historical bytes actually need conversion.
-                    let mut image = match candidate {
-                        VaultGenerationChange::Converted(image) => image,
-                        VaultGenerationChange::Preserved => Self {
-                            stores: self.stores.clone(),
-                        },
-                    };
-                    let existing = image
-                        .stores
-                        .get_mut(&store)
-                        .and_then(|rows| rows.get_mut(key))
-                        .ok_or(Error::ImageMismatch)?;
-                    match new {
-                        Replacement::Record(value) => *existing = value,
-                        Replacement::Projection(document) => document.replace_projection(existing),
-                    }
-                    candidate = VaultGenerationChange::Converted(image);
-                }
-            }
+        let vault = self.isolate_store(Store::Vault, VaultGenerationChange::Preserved)?;
+        self.isolate_store(Store::Events, vault)
+    }
+
+    fn isolate_store(
+        &self,
+        store: Store,
+        mut candidate: VaultGenerationChange,
+    ) -> Result<VaultGenerationChange, Error> {
+        for (key, value) in self.rows(store) {
+            let Row::Replace(replacement) = value.isolate_row(store, key)? else {
+                continue;
+            };
+            let mut image = candidate.into_candidate(self);
+            let existing = image
+                .stores
+                .get_mut(&store)
+                .and_then(|rows| rows.get_mut(key))
+                .ok_or(Error::ImageMismatch)?;
+            replacement.apply(existing);
+            candidate = VaultGenerationChange::Converted(image);
         }
         Ok(candidate)
     }

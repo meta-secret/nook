@@ -194,10 +194,11 @@ pub use import_support::{SecretImportSourceRecordCount, SecretImportUnsupportedR
 pub use keepassxc_import::{KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan};
 pub use keeper_import::{KeeperCsvInput, KeeperImportError, KeeperImportPlan};
 pub use keyring_health::{
-    BrowserExtensionInstallation, BrowserExtensionMembership, KeyringExtensionStep, KeyringHealth,
-    KeyringHealthAssessment, KeyringHealthStage, KeyringNextStep, KeyringNudge,
-    KeyringProtectionChecklist, KeyringProtectionProgress, KeyringProtectionStep,
-    KeyringProtectionStepCount, KeyringProtectionTask, KeyringProtectionTaskState,
+    BrowserExtensionInstallation, BrowserExtensionMembership, KeyringChecklistState,
+    KeyringExtensionStep, KeyringHealth, KeyringHealthAssessment, KeyringHealthStage,
+    KeyringNextStep, KeyringNudge, KeyringProtectionChecklist, KeyringProtectionProgress,
+    KeyringProtectionStep, KeyringProtectionStepCount, KeyringProtectionTask,
+    KeyringProtectionTaskState,
 };
 pub use lastpass_import::{LastPassCsvInput, LastPassImportError, LastPassImportPlan};
 pub use nook_auth2::{

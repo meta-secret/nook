@@ -216,7 +216,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
         .into_values()
         .collect();
 
-    let rotation = RotationFixture::try_from(&device)?;
+    let rotation = RotationFixture::try_from(&device.keys)?;
     let new_keys = VaultKeys::generate()?;
     let wrong_old_keys = VaultKeys::generate()?;
     let mut retry = device.session.clone();
@@ -243,7 +243,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
             ..rotation.request(&new_keys)
         })
         .map_err(nook_core::VaultEventSessionRejection::into_cause)?;
-    assert_ne!(rotated.keys.secrets_key, device.secrets_key);
+    assert_ne!(rotated.keys.secrets_key, device.keys.secrets_key);
     assert_eq!(rotated.keys, &new_keys);
     device.session = rotated.session;
 
@@ -273,8 +273,8 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
         retry.store.pending_outbox("github")
     );
 
-    device.secrets_key = new_keys.secrets_key;
-    device.crypto = VaultCrypto::new(&device.secrets_key)?;
+    device.keys = new_keys;
+    device.crypto = VaultCrypto::new(&device.keys.secrets_key)?;
     device.crypto.encrypt_value("post-epoch")?;
     Ok(())
 }

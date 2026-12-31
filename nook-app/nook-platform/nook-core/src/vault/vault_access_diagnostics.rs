@@ -457,7 +457,7 @@ mod tests {
             Ok(StoredSecretRecord {
                 key: SecretId::from_vault_record(id),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-                value: StoredRecordPayload::from_age_armored(
+                value: StoredRecordPayload::from(
                     crypto.encrypt_value(
                         SecretValue::ApiKey(ApiKeySecret {
                             website_url: "https://example.com".to_owned(),

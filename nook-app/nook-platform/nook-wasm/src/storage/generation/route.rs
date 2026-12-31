@@ -231,13 +231,17 @@ impl GenerationRoute {
             .plan
             .execute(original)
             .map_err(|_| SimpleGeneration::failure())?;
-        if GenerationDatabase::for_format(converted.destination()).locator_key()?
-            != self.locator_key
-            || GenerationDatabase::for_format(converted.source()).name() != self.source_database
-        {
-            return Err(SimpleGeneration::failure());
+        match &converted {
+            candidate
+                if GenerationDatabase::for_format(candidate.destination()).locator_key()?
+                    == self.locator_key
+                    && GenerationDatabase::for_format(candidate.source()).name()
+                        == self.source_database =>
+            {
+                SimpleGeneration::stage(target, candidate).await?;
+            }
+            _ => return Err(SimpleGeneration::failure()),
         }
-        SimpleGeneration::stage(target, &converted).await?;
         let reopened = SimpleGeneration::snapshot(target).await?;
         converted
             .candidate()
@@ -405,14 +409,16 @@ mod tests {
         let locator = route.seal(&target, &snapshot).await?;
         route.publish_source(&original, &snapshot, &locator).await?;
         BrowserFixture::put(&original, "active_vault_id", "B").await?;
-        let resolved = GenerationRoute::recover_bound(&target, async |source_name| {
-            if source_name != GenerationDatabase::for_format(VaultGenerationFormat::Baseline).name()
-            {
-                return Err(SimpleGeneration::failure());
-            }
-            Ok((BrowserFixture::route()?, original.clone()))
-        })
-        .await?;
+        let resolved =
+            GenerationRoute::recover_bound(&target, async |source_name| match source_name {
+                name if name
+                    == GenerationDatabase::for_format(VaultGenerationFormat::Baseline).name() =>
+                {
+                    Ok((BrowserFixture::route()?, original.clone()))
+                }
+                _ => Err(SimpleGeneration::failure()),
+            })
+            .await?;
         assert!(resolved);
         assert_eq!(
             Fixture::text(&SimpleGeneration::snapshot(&target).await?)?,

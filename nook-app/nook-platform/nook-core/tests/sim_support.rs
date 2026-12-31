@@ -256,8 +256,8 @@ impl JoinApproval<Pending> {
                 .get(approver_index)
                 .unwrap_or_else(|| panic!("approver index must exist"));
             Ok((
-                approver.secrets_key.seal_for(&self.join.public_key)?,
-                approver.members_key.seal_for(&self.join.public_key)?,
+                approver.keys.secrets_key.seal_for(&self.join.public_key)?,
+                approver.keys.members_key.seal_for(&self.join.public_key)?,
             ))
         })();
         let (secrets_key_ciphertext, members_key_ciphertext) = match prepared {

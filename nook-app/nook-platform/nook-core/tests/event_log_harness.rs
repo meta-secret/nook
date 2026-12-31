@@ -10,9 +10,7 @@
 use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::RecordTypeDeclarationV1;
-use nook_core::{
-    AgeArmoredCiphertext, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultSyncError,
-};
+use nook_core::{AgeArmoredCiphertext, SecretFingerprint, Sha256Hex, VaultError, VaultSyncError};
 
 use nook_core::{
     AppKey, AuthKeyId, EncryptedSecretPayload, EventId, JoinRequest, LocalEventStore, LoginSecret,
@@ -28,8 +26,7 @@ const TS: &str = "2026-06-28T00:00:00Z";
 pub struct EventLogDevice {
     pub session: VaultEventSession,
     pub identity: AppKey,
-    pub secrets_key: SymmetricKey,
-    pub members_key: SymmetricKey,
+    pub keys: VaultKeys,
     pub crypto: VaultCrypto,
 }
 
@@ -71,8 +68,7 @@ impl EventLogDevice {
         let mut device = Self {
             session,
             identity,
-            secrets_key: keys.secrets_key,
-            members_key: keys.members_key,
+            keys,
             crypto,
         };
         device = device
@@ -94,9 +90,8 @@ impl EventLogDevice {
                 peer.session.signing.clone(),
             ),
             identity: AppKey::generate()?,
-            secrets_key: peer.secrets_key.clone(),
-            members_key: peer.members_key.clone(),
-            crypto: VaultCrypto::new(&peer.secrets_key)?,
+            keys: peer.keys.clone(),
+            crypto: VaultCrypto::new(&peer.keys.secrets_key)?,
         })
     }
 
@@ -149,8 +144,8 @@ impl EventLogDevice {
             notes: notes.to_owned(),
         });
         let operation: VaultResult<_> = (|| {
-            let identity = value.identity_fingerprint(&self.secrets_key)?;
-            let version = value.fingerprint(&self.secrets_key)?;
+            let identity = value.identity_fingerprint(&self.keys.secrets_key)?;
+            let version = value.fingerprint(&self.keys.secrets_key)?;
             let ciphertext = self.crypto.encrypt_value(value.to_yaml()?.as_str())?;
             Ok(VaultOperation::SecretCreated {
                 secret: EncryptedSecretPayload::from_armored(
@@ -399,8 +394,8 @@ pub fn approve_join(
             encryption_public_key: join.public_key.clone(),
             signing_public_key: join.signing_public_key.clone(),
             label: MemberLabel::from_trusted(label.to_owned()),
-            secrets_key_ciphertext: device.secrets_key.seal_for(&join.public_key)?,
-            members_key_ciphertext: device.members_key.seal_for(&join.public_key)?,
+            secrets_key_ciphertext: device.keys.secrets_key.seal_for(&join.public_key)?,
+            members_key_ciphertext: device.keys.members_key.seal_for(&join.public_key)?,
         })
     })();
     let operation = match prepared {

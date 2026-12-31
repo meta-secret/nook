@@ -13,9 +13,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::StoredSecretRecord;
 use crate::errors::{ValidationError, ValidationResult};
-use access::{RecordProtection, ShareIssuance, VaultKeyPolicy};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -383,16 +381,6 @@ impl VaultArchitecture {
         }
     }
 
-    pub fn validate(&self) -> ValidationResult<()> {
-        VaultKeyPolicy::try_from(self).map(drop)
-    }
-
-    /// A pending Sentinel projection contains no shares. Issued shares form one
-    /// complete set under the validated policy and exclude full-key envelopes.
-    pub fn validate_records(&self, records: &[StoredSecretRecord]) -> ValidationResult<()> {
-        VaultKeyPolicy::try_from(self)?.admit(records).map(drop)
-    }
-
     #[must_use]
     pub fn onboarding_type(&self) -> OnboardingType {
         match self.replication_type {
@@ -400,37 +388,11 @@ impl VaultArchitecture {
             ReplicationType::Shared => OnboardingType::SharedProviderGrant,
         }
     }
-
-    #[must_use]
-    pub fn can_create_secret(&self) -> bool {
-        match VaultKeyPolicy::try_from(self) {
-            Ok(VaultKeyPolicy::Simple) => true,
-            Ok(VaultKeyPolicy::Sentinel(policy)) => policy.is_ready(),
-            Err(_) => false,
-        }
-    }
-
-    #[must_use]
-    pub fn can_create_secret_with_records(&self, records: &[StoredSecretRecord]) -> bool {
-        match VaultKeyPolicy::try_from(self) {
-            Ok(VaultKeyPolicy::Simple) => true,
-            Ok(policy @ VaultKeyPolicy::Sentinel(_)) => matches!(
-                policy.admit(records),
-                Ok(RecordProtection::Sentinel(ShareIssuance::Complete))
-            ),
-            Err(_) => false,
-        }
-    }
-
-    #[must_use]
-    pub fn is_sentinel_ready(&self) -> bool {
-        matches!(VaultKeyPolicy::try_from(self), Ok(VaultKeyPolicy::Sentinel(policy)) if policy.is_ready())
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{AppKey, SecretId, StoredRecordPayload};
+    use crate::{AppKey, SecretId, StoredRecordPayload, StoredSecretRecord};
     use crate::{
         CreateSentinelRootShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
     };

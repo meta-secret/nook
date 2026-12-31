@@ -412,11 +412,14 @@ impl<'a> RotationHistory<'a> {
         let event_id = event.id()?;
         if let LocalEventBytes::Stored(existing) = session.store.get_bytes(&event_id) {
             let stored = crate::VaultEvent::parse_event_storage_bytes(&existing)?;
-            if stored.validate_envelope(&StoreId::parse(&session.store_id)?)? != event_id {
-                return Err(EventError::ParseStoredEvent(
-                    "stored event address mismatch".to_owned(),
-                )
-                .into());
+            match stored.validate_envelope(&StoreId::parse(&session.store_id)?)? {
+                signed_id if signed_id == event_id => {}
+                _ => {
+                    return Err(EventError::ParseStoredEvent(
+                        "stored event address mismatch".to_owned(),
+                    )
+                    .into());
+                }
             }
         }
         let inserted = graph

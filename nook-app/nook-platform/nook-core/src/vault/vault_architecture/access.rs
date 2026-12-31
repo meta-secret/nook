@@ -8,12 +8,29 @@ use std::collections::BTreeSet;
 
 /// A checked policy says which type of record may hold the vault keys.
 /// It does not prove that any participant possesses those keys.
-pub(super) enum VaultKeyPolicy {
+enum VaultKeyPolicy {
     Simple,
     Sentinel(CheckedSentinelPolicy),
 }
 
-pub(super) struct CheckedSentinelPolicy(SentinelPolicy);
+enum CheckedSentinelPolicy {
+    Collecting(SentinelPolicy),
+    Ready(SentinelPolicy),
+}
+
+impl TryFrom<SentinelPolicy> for CheckedSentinelPolicy {
+    type Error = ValidationError;
+
+    fn try_from(policy: SentinelPolicy) -> ValidationResult<Self> {
+        policy.validate()?;
+        Ok(match policy {
+            policy if policy.ready_participants == policy.required_participants => {
+                Self::Ready(policy)
+            }
+            policy => Self::Collecting(policy),
+        })
+    }
+}
 
 impl TryFrom<&VaultArchitecture> for VaultKeyPolicy {
     type Error = ValidationError;
@@ -27,16 +44,14 @@ impl TryFrom<&VaultArchitecture> for VaultKeyPolicy {
                 }
             },
             VaultType::Sentinel => {
-                let policy = architecture.sentinel.policy()?;
-                policy.validate()?;
-                Ok(Self::Sentinel(CheckedSentinelPolicy(policy)))
+                CheckedSentinelPolicy::try_from(architecture.sentinel.policy()?).map(Self::Sentinel)
             }
         }
     }
 }
 
 /// Pending genesis can be stored, but cannot authorize a secret write.
-pub(super) enum ShareIssuance {
+enum ShareIssuance {
     Pending,
     Complete,
 }
@@ -85,26 +100,21 @@ impl TryFrom<&[StoredSecretRecord]> for KeyInventory {
 }
 
 impl CheckedSentinelPolicy {
-    pub(super) fn is_ready(&self) -> bool {
-        self.0.ready_participants == self.0.required_participants
-    }
-
-    fn admit(&self, inventory: &KeyInventory) -> ValidationResult<ShareIssuance> {
-        let Self(policy) = self;
+    fn admit(self, inventory: &KeyInventory) -> ValidationResult<ShareIssuance> {
         match inventory.envelopes {
             DeviceEnvelopes::Present => {
                 return Err(ValidationError::SentinelVaultHasFullKeyEnvelopes);
             }
             DeviceEnvelopes::Absent => {}
         }
-        match inventory.shares.as_slice() {
-            [] if policy.ready_participants.is_zero() => Ok(ShareIssuance::Pending),
-            [] => Err(ValidationError::InvalidSentinelShareSet),
-            shares
+        match (self, inventory.shares.as_slice()) {
+            (Self::Collecting(policy), []) if policy.ready_participants.is_zero() => {
+                Ok(ShareIssuance::Pending)
+            }
+            (Self::Ready(policy), shares @ [_, ..])
                 if policy
                     .required_participants
                     .matches_share_count(shares.len().into())
-                    && policy.ready_participants == policy.required_participants
                     && shares.iter().all(|share| {
                         share.threshold == policy.threshold
                             && share.required_participants == policy.required_participants
@@ -113,21 +123,20 @@ impl CheckedSentinelPolicy {
             {
                 Ok(ShareIssuance::Complete)
             }
-            [_, ..] => Err(ValidationError::InvalidSentinelShareSet),
+            (Self::Collecting(_) | Self::Ready(_), _) => {
+                Err(ValidationError::InvalidSentinelShareSet)
+            }
         }
     }
 }
 
-pub(super) enum RecordProtection {
+enum RecordProtection {
     Device,
     Sentinel(ShareIssuance),
 }
 
 impl VaultKeyPolicy {
-    pub(super) fn admit(
-        self,
-        records: &[StoredSecretRecord],
-    ) -> ValidationResult<RecordProtection> {
+    fn admit(self, records: &[StoredSecretRecord]) -> ValidationResult<RecordProtection> {
         let inventory = KeyInventory::try_from(records)?;
         match self {
             Self::Simple => match inventory.shares.as_slice() {
@@ -136,5 +145,45 @@ impl VaultKeyPolicy {
             },
             Self::Sentinel(policy) => policy.admit(&inventory).map(RecordProtection::Sentinel),
         }
+    }
+}
+
+impl VaultArchitecture {
+    pub fn validate(&self) -> ValidationResult<()> {
+        VaultKeyPolicy::try_from(self).map(drop)
+    }
+
+    /// A pending Sentinel projection contains no shares. Issued shares form one
+    /// complete set under the validated policy and exclude full-key envelopes.
+    pub fn validate_records(&self, records: &[StoredSecretRecord]) -> ValidationResult<()> {
+        VaultKeyPolicy::try_from(self)?.admit(records).map(drop)
+    }
+
+    #[must_use]
+    pub fn can_create_secret(&self) -> bool {
+        matches!(
+            VaultKeyPolicy::try_from(self),
+            Ok(VaultKeyPolicy::Simple | VaultKeyPolicy::Sentinel(CheckedSentinelPolicy::Ready(_)))
+        )
+    }
+
+    #[must_use]
+    pub fn can_create_secret_with_records(&self, records: &[StoredSecretRecord]) -> bool {
+        match VaultKeyPolicy::try_from(self) {
+            Ok(VaultKeyPolicy::Simple) => true,
+            Ok(policy @ VaultKeyPolicy::Sentinel(_)) => matches!(
+                policy.admit(records),
+                Ok(RecordProtection::Sentinel(ShareIssuance::Complete))
+            ),
+            Err(_) => false,
+        }
+    }
+
+    #[must_use]
+    pub fn is_sentinel_ready(&self) -> bool {
+        matches!(
+            VaultKeyPolicy::try_from(self),
+            Ok(VaultKeyPolicy::Sentinel(CheckedSentinelPolicy::Ready(_)))
+        )
     }
 }
