@@ -34,13 +34,21 @@ impl TryFrom<&ImportedExtensionEventLog> for ImportedExtensionAccess {
     type Error = ImportedExtensionEventLogError;
 
     fn try_from(wire: &ImportedExtensionEventLog) -> Result<Self, Self::Error> {
-        if !wire.access_granted {
-            return Ok(Self::Denied);
+        match wire {
+            ImportedExtensionEventLog {
+                access_granted: false,
+                ..
+            } => Ok(Self::Denied),
+            ImportedExtensionEventLog {
+                access_granted: true,
+                event_count,
+                heads,
+                ..
+            } => match heads.as_slice() {
+                [_, ..] if !event_count.is_zero() => Ok(Self::Granted),
+                _ => Err(ImportedExtensionEventLogError),
+            },
         }
-        if wire.event_count.is_zero() || wire.heads.is_empty() {
-            return Err(ImportedExtensionEventLogError);
-        }
-        Ok(Self::Granted)
     }
 }
 

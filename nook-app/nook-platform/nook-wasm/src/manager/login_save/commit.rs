@@ -14,6 +14,7 @@ use nook_core::{
     WebsiteLoginSaveDecision,
 };
 use secrecy::{ExposeSecret, ExposeSecretMut};
+use std::mem;
 
 /// Private to this effect. The form wipes the login on every rejection and
 /// after it is encoded, including when a different vault plan wins the race.
@@ -37,7 +38,7 @@ impl TryFrom<SubmittedWebsiteLoginSaveRequest> for LoginSaveIntent {
         let form = LoginSecretForm {
             website_url: request.origin.into(),
             username: request.username.expose_secret().trim().to_owned(),
-            password: std::mem::take(request.password.expose_secret_mut()),
+            password: mem::take(request.password.expose_secret_mut()),
             notes: String::new(),
         };
         Ok(match request.target {

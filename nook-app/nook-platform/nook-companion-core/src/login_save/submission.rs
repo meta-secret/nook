@@ -485,13 +485,13 @@ impl LoginSubmissionIntent {
             "forgot password",
             "recover password",
         ];
-        if AuthenticationControlText::new(&identity).contains_any_word(&excluded)
-            || matches!(
-                self.control_label.wording(&excluded),
-                LoginControlWording::Present
-            )
-        {
-            return AuthenticationWorkflowMatch::Rejected;
+        let wording = match AuthenticationControlText::new(&identity) {
+            text if text.contains_any_word(&excluded) => LoginControlWording::Present,
+            _ => self.control_label.wording(&excluded),
+        };
+        match wording {
+            LoginControlWording::Present => return AuthenticationWorkflowMatch::Rejected,
+            LoginControlWording::Absent => {}
         }
         let mut facts = self.context.clone();
         facts.fields = plan.assignments.iter().fold(
