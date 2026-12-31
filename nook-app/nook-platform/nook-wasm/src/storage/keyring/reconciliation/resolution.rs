@@ -13,7 +13,7 @@ use crate::storage::indexed_db::{
     MembershipTransaction, ReadStringRecordRequest, StoredStringRecord,
 };
 use crate::storage::keyring::{
-    KeyringDbEnsureLocalKeyringInDirectory, KeyringDbWriteKeyringDirectory,
+    KeyringDbEnsureLocalKeyringInDirectory, KeyringDbWriteKeyringDirectory, LocalKeyringBootstrap,
 };
 use crate::{NookDatabase, NookError};
 use nook_core::{
@@ -166,7 +166,7 @@ impl<'a> ConnectedVaultReconciliation<'a> {
                         directory: current,
                         app_key: self.app_key,
                         label: self.label,
-                        bootstrap: crate::storage::keyring::LocalKeyringBootstrap::Ordinary,
+                        bootstrap: LocalKeyringBootstrap::Ordinary,
                     },
                 )?
                 .directory

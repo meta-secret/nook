@@ -112,10 +112,7 @@ impl<'a> ProtectedKeyringPublication<'a> {
 }
 
 impl NewKeyringScope<'_> {
-    fn admit<'a>(
-        self,
-        proposal: NewKeyringProposal<'a>,
-    ) -> Result<SelectedProtection<'a>, NookError> {
+    fn admit(self, proposal: NewKeyringProposal<'_>) -> Result<SelectedProtection<'_>, NookError> {
         let NewKeyringProposal {
             protection:
                 AdmittedProtection {

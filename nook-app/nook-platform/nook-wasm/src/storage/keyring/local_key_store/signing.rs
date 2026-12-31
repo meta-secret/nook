@@ -65,7 +65,7 @@ impl<'a> TryFrom<KeyringSigningEvidence<'a>> for KeyringMemberSigner<'a> {
                 SignerHistory::Unassigned
             }
             DeviceSigningPublicKey::Unavailable => SignerHistory::VaultsWithoutKey,
-            key => SignerHistory::Established(key),
+            key @ DeviceSigningPublicKey::Ed25519Hex(_) => SignerHistory::Established(key),
         };
         Ok(Self {
             keyring_id: &keyring.keyring_id,
@@ -75,6 +75,7 @@ impl<'a> TryFrom<KeyringSigningEvidence<'a>> for KeyringMemberSigner<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(in crate::storage::keyring) struct GenesisOwner<'a> {
     pub(in crate::storage::keyring) keyring_id: &'a KeyringId,
     pub(in crate::storage::keyring) app_key: &'a AppKey,

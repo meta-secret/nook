@@ -571,6 +571,7 @@ impl NookDatabase {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct LocalRemovalRequest<'a> {
     pub(super) store_id: &'a str,
     pub(super) active: &'a ActiveVaultScope,
@@ -591,10 +592,10 @@ pub(super) struct RemovedVault<'a> {
 impl VaultRegistry {
     /// A local removal must never delete an active vault, even if the caller
     /// can also retire an unselected vault through membership reconciliation.
-    pub(super) fn remove_local<'a>(
+    pub(super) fn remove_local(
         self,
-        request: LocalRemovalRequest<'a>,
-    ) -> Result<RemovedVault<'a>, LocalRemovalRefusal> {
+        request: LocalRemovalRequest<'_>,
+    ) -> Result<RemovedVault<'_>, LocalRemovalRefusal> {
         if matches!(request.active, ActiveVaultScope::StoreId(id) if id == request.store_id)
             && self
                 .vaults
