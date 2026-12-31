@@ -93,7 +93,7 @@ impl SessionSecretText {
 
     /// Transfer the existing allocation to a zeroizing owner without
     /// duplicating or resizing the credential buffer.
-    pub(crate) fn protect(mut self) -> SecretBox<String> {
+    pub(super) fn protect(mut self) -> SecretBox<String> {
         let Self(value) = &mut self;
         SecretBox::new(Box::new(std::mem::take(value)))
     }

@@ -107,55 +107,32 @@ pub struct LoginSubmissionPageUrl(Url);
 impl TryFrom<String> for LoginSubmissionPageUrl {
     type Error = LoginSaveContextError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        let false = value.len() > crate::MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES else {
+        Self::parse_input(&value).map(Self)
+    }
+}
+
+impl LoginSubmissionPageUrl {
+    /// Both capture and the final browser message admit the same external URL.
+    /// The manager receives the parsed URL as part of untrusted input only.
+    pub(crate) fn deserialize_origin<'de, D: serde::Deserializer<'de>>(
+        decoder: D,
+    ) -> Result<Url, D::Error> {
+        Self::parse_input(&String::deserialize(decoder)?).map_err(serde::de::Error::custom)
+    }
+
+    fn parse_input(value: &str) -> Result<Url, LoginSaveContextError> {
+        if value.len() > crate::MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES {
             return Err(LoginSaveContextError::InvalidUrl);
-        };
-        let parsed = Url::parse(&value).map_err(|_| LoginSaveContextError::InvalidUrl)?;
+        }
+        let parsed = Url::parse(value).map_err(|_| LoginSaveContextError::InvalidUrl)?;
         parsed
             .scheme()
             .parse::<WebScheme>()
             .map_err(|_| LoginSaveContextError::InvalidUrl)?;
-        let true =
-            (parsed.has_host() && parsed.username().is_empty() && parsed.password().is_none())
-        else {
+        if !parsed.has_host() || !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(LoginSaveContextError::InvalidUrl);
-        };
-        Ok(Self(parsed))
-    }
-}
-/// Only the eligible branch carries credentials to the vault write.
-pub enum SubmittedLoginAdmission {
-    #[non_exhaustive]
-    Eligible {
-        origin: Url,
-        username: secrecy::SecretBox<String>,
-        password: secrecy::SecretBox<String>,
-        target: crate::SubmittedLoginSaveTarget,
-    },
-    Waiting,
-    Rejected,
-    Expired,
-}
-
-impl TryFrom<crate::SubmittedWebsiteLoginSaveRequest> for SubmittedLoginAdmission {
-    type Error = crate::LoginObservationError;
-
-    fn try_from(request: crate::SubmittedWebsiteLoginSaveRequest) -> Result<Self, Self::Error> {
-        use crate::LoginSaveEligibility;
-        Ok(match request.evidence.classify()?.eligibility {
-            LoginSaveEligibility::Eligible => {
-                let LoginSubmissionPageUrl(origin) = request.origin;
-                Self::Eligible {
-                    origin,
-                    username: request.username.protect(),
-                    password: request.password.protect(),
-                    target: request.target,
-                }
-            }
-            LoginSaveEligibility::Waiting => Self::Waiting,
-            LoginSaveEligibility::Rejected => Self::Rejected,
-            LoginSaveEligibility::Expired => Self::Expired,
-        })
+        }
+        Ok(parsed)
     }
 }
 
