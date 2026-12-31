@@ -4,8 +4,25 @@ use super::{
     PreparedRemoteUnion, TransactionEvents,
 };
 use crate::NookError;
-use nook_core::{EventId, LocalEventBytes, LocalEventStore};
+use nook_core::{EventGraph, EventId, LocalEventBytes, LocalEventStore};
 use std::slice;
+
+impl EventString<'_> {
+    /// Derive both wire projections from the exact graph admitted in this transaction.
+    async fn write_heads(&self, graph: &EventGraph) -> Result<Vec<String>, NookError> {
+        let heads = graph
+            .heads()
+            .into_iter()
+            .map(EventId::into_inner)
+            .collect::<Vec<_>>();
+        self.put(
+            &serde_json::to_string(&heads)
+                .map_err(|error| NookError::Serialization(error.to_string()))?,
+        )
+        .await?;
+        Ok(heads)
+    }
+}
 
 impl PreparedEventAppend<'_, '_> {
     pub(super) async fn commit(self) -> Result<Vec<String>, NookError> {
@@ -19,11 +36,6 @@ impl PreparedEventAppend<'_, '_> {
         let events = &transaction.events;
         let projections = &transaction.projections;
 
-        let heads = graph
-            .heads()
-            .into_iter()
-            .map(EventId::into_inner)
-            .collect::<Vec<_>>();
         let publication = async {
             let rows = match &entries {
                 AdmittedEventRows::Single(row) => slice::from_ref(row),
@@ -57,15 +69,11 @@ impl PreparedEventAppend<'_, '_> {
                 key: &vault.heads_key(),
                 context: "Epoch heads",
             }
-            .put(
-                &serde_json::to_string(&heads)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
-            )
+            .write_heads(&graph)
             .await
         }
         .await;
-        transaction.finish(publication).await?;
-        Ok(heads)
+        transaction.finish(publication).await
     }
 }
 impl PreparedRemoteUnion<'_> {
@@ -76,8 +84,7 @@ impl PreparedRemoteUnion<'_> {
             persisted_ids,
             imported,
             local,
-            graph: _,
-            heads,
+            graph,
         } = self;
         let events = &transaction.events;
         let projections = &transaction.projections;
@@ -136,14 +143,11 @@ impl PreparedRemoteUnion<'_> {
                 key: &vault.heads_key(),
                 context: "Remote event heads",
             }
-            .put(
-                &serde_json::to_string(&heads)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
-            )
+            .write_heads(&graph)
             .await
         }
         .await;
-        transaction.finish(publication).await?;
+        let heads = transaction.finish(publication).await?;
         Ok((heads, local))
     }
 }

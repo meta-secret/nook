@@ -70,7 +70,6 @@ struct PreparedRemoteUnion<'a> {
     imported: Vec<EventId>,
     local: LocalEventStore,
     graph: EventGraph,
-    heads: Vec<String>,
 }
 impl<'a> VaultEventPersistence<'a> {
     #[must_use]
@@ -195,7 +194,6 @@ impl<'a> VaultEventPersistence<'a> {
             .map_err(|rejected| rejected.cause)?;
         let local = outcome.store;
         let imported = outcome.imported;
-        let heads = outcome.heads;
         let graph = local.load_graph(store_id)?;
         RemoteEventUnion::validate_imported(&graph, &imported)?;
         if !nook_core::VaultProjection::from_graph(&graph, store_id)?
@@ -213,7 +211,6 @@ impl<'a> VaultEventPersistence<'a> {
             imported,
             local,
             graph,
-            heads,
         })
     }
 }
