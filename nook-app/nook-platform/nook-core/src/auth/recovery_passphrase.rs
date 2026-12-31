@@ -82,6 +82,7 @@ enum RecoveryPublication {
 
 impl RecoveredKeyring {
     /// Publish the signed approval before its dependent naming event.
+    #[must_use]
     pub fn iter(&self) -> vec::IntoIter<&KeyringEvent> {
         let Self(publication) = self;
         match publication {
