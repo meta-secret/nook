@@ -901,6 +901,7 @@ mod tests {
         let device_a = AppId::parse("0123456789abcdef")?;
         let device_b = AppId::parse("fedcba9876543210")?;
         let store_id = StoreId::parse("store_testtoken11")?;
+        let other_store = StoreId::parse("store_testtoken22")?;
         profile = profile.record_verified_vault_access(
             &device_a,
             &store_id,
@@ -913,17 +914,34 @@ mod tests {
         );
         profile = profile.record_verified_vault_access(
             &device_a,
+            &other_store,
+            timestamp("2026-02-02T00:00:00.000Z"),
+        );
+        profile = profile.record_verified_vault_access(
+            &device_a,
             &store_id,
             timestamp("2026-03-01T00:00:00.000Z"),
         );
 
-        assert_eq!(profile.verified_vaults.len(), 2);
         assert_eq!(
-            profile
-                .verified_vaults
-                .get(1)
-                .map(|vault| &vault.verified_at),
-            Some(&timestamp("2026-03-01T00:00:00.000Z"))
+            profile.verified_vaults,
+            [
+                VerifiedVaultAccess {
+                    device_id: device_b,
+                    store_id: store_id.clone(),
+                    verified_at: timestamp("2026-02-01T00:00:00.000Z"),
+                },
+                VerifiedVaultAccess {
+                    device_id: device_a.clone(),
+                    store_id: other_store,
+                    verified_at: timestamp("2026-02-02T00:00:00.000Z"),
+                },
+                VerifiedVaultAccess {
+                    device_id: device_a,
+                    store_id,
+                    verified_at: timestamp("2026-03-01T00:00:00.000Z"),
+                }
+            ]
         );
         Ok(())
     }

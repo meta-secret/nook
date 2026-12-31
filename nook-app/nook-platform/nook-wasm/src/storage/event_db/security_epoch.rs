@@ -587,6 +587,63 @@ mod browser {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
+    async fn late_event_index_error_aborts_accepted_body_index_and_head_writes()
+    -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let vault = fixture.persistence();
+        vault.append(fixture.genesis.append()).await?;
+        let before = fixture.snapshot().await?;
+        let prepared = vault.prepare_pair(fixture.pair()).await?;
+        let transaction = prepared.transaction;
+        let AdmittedEventRows::EpochPair([trigger, _]) = prepared.entries else {
+            anyhow::bail!("expected admitted security pair");
+        };
+        EventString {
+            store: &transaction.events,
+            key: &format!("event:{}:{}", vault.store_id, trigger.event_id),
+            context: "Test staged trigger",
+        }
+        .put(trigger.document)
+        .await?;
+        EventString {
+            store: &transaction.projections,
+            key: &vault.heads_key(),
+            context: "Test staged heads",
+        }
+        .put(&serde_json::to_string(&prepared.graph.heads())?)
+        .await?;
+        EventString {
+            store: &transaction.events,
+            key: &vault.index_key(),
+            context: "Test malformed index",
+        }
+        .put("[")
+        .await?;
+        // Every request succeeded. Reading this index now fails in Rust, so the
+        // browser would commit the staged rows unless finish explicitly aborts.
+        let result = TransactionEvents {
+            store: &transaction.events,
+            vault,
+        }
+        .load()
+        .await
+        .map(|_| prepared.graph.heads());
+        assert!(matches!(
+            transaction.finish(result).await,
+            Err(NookError::Serialization(_))
+        ));
+        assert_eq!(fixture.snapshot().await?, before);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
     async fn linked_ordinary_child_cannot_commit_a_revocation() -> anyhow::Result<()> {
         let (signing, _) = SigningIdentity::generate()?;
         let mut fixture = EventFixture::signed(&signing)?;
