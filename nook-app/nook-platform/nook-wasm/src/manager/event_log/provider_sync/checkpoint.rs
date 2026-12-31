@@ -23,7 +23,7 @@ pub(in crate::manager) enum PullCheckpoint {
         device: AppId,
         bodies: BTreeMap<EventId, Sha256Hex>,
         coverage: Coverage,
-        heads: Vec<String>,
+        heads: Vec<EventId>,
         epoch: String,
         projection: Sha256Hex,
     },
@@ -89,11 +89,7 @@ impl NookVaultManager {
             || inventory.heads != *heads
             || self.event_log.key_epoch != *epoch
             || inventory.bodies != *bodies
-            || !inventory
-                .index
-                .iter()
-                .map(String::as_str)
-                .eq(bodies.keys().map(EventId::as_str))
+            || !inventory.index.iter().eq(bodies.keys())
             || !self
                 .device_identity()
                 .is_ok_and(|identity| identity.app_id() == device)

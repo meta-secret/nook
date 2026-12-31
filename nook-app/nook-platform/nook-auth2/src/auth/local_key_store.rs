@@ -139,6 +139,7 @@ impl LocalKeyStoreEntryV2 {
 
 /// A keyring's event signer, prior to local protection.
 pub struct KeyringSigningSeed<'a> {
+    pub app_id: &'a AppId,
     pub keyring_id: KeyringId,
     pub seed: &'a SigningSeedHex,
 }
@@ -164,6 +165,11 @@ impl AppKey {
 
 impl LocalKeyProtectionRequest<'_> {
     pub fn seal(self, signer: KeyringSigningSeed<'_>) -> MultiDeviceResult<LocalKeyStoreEntryV2> {
+        if signer.app_id != self.app_key.app_id() {
+            return Err(MultiDeviceError::InvalidDeviceIdentity(
+                "local key store app id does not match the unlocked app key".to_owned(),
+            ));
+        }
         let public_key = DeviceSigningPublicKey::try_from(signer.seed)?;
         let entry = LocalKeyStoreEntryV2 {
             keyring_id: signer.keyring_id,
@@ -501,6 +507,7 @@ mod tests {
             let entry = app_key
                 .prepare_local_protection(wrapped)?
                 .seal(KeyringSigningSeed {
+                    app_id: app_key.app_id(),
                     keyring_id,
                     seed: &seed,
                 })?;
@@ -580,6 +587,7 @@ mod tests {
         let shared_app_key = app_key
             .prepare_local_protection(first.wrapped_app_key())?
             .seal(KeyringSigningSeed {
+                app_id: app_key.app_id(),
                 keyring_id: KeyringId::generate()?,
                 seed: &SigningSeedHex::try_from("22".repeat(32))?,
             })?;
@@ -636,9 +644,11 @@ mod tests {
             anyhow::bail!("expected a derived signer")
         };
         let id = KeyringId::generate()?;
-        let entry = AppKey::from_secret_str(material.identity_secret())?
+        let app_key = AppKey::from_secret_str(material.identity_secret())?;
+        let entry = app_key
             .prepare_local_protection(material.record().clone())?
             .seal(KeyringSigningSeed {
+                app_id: app_key.app_id(),
                 keyring_id: id.clone(),
                 seed,
             })?;

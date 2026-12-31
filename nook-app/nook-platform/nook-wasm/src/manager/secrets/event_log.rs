@@ -10,6 +10,7 @@ use crate::NookError;
 use crate::NookSecurityConflict;
 use crate::{NookDatabase, NookReplacementConflict};
 use crate::{TypedInput, TypedOutput};
+use nook_companion_core::{ExtensionEventLogProjection, ImportedExtensionEventLogReceipt};
 use nook_core::StoreId;
 #[cfg(all(test, target_arch = "wasm32"))]
 use serde::Serialize;
@@ -79,8 +80,8 @@ impl NookExtensionEventLogImportStatus {
     #[wasm_bindgen]
     pub fn to_object(
         &self,
-    ) -> Result<tsify::Ts<nook_core::ImportedExtensionEventLog>, crate::NookRejection> {
-        let evidence = nook_core::ImportedExtensionEventLog {
+    ) -> Result<tsify::Ts<ImportedExtensionEventLogReceipt>, crate::NookRejection> {
+        let evidence = ExtensionEventLogProjection {
             vault_store_id: StoreId::parse(&self.0.vault_store_id).map_err(NookError::from)?,
             event_count: u32::try_from(self.0.event_count)
                 .map_err(|_| {
@@ -90,7 +91,8 @@ impl NookExtensionEventLogImportStatus {
             heads: self.0.heads.clone(),
             access_granted: self.0.access_granted,
         };
-        let result = evidence.admit().map_err(NookError::from)?;
+        let result =
+            ImportedExtensionEventLogReceipt::try_from(evidence).map_err(NookError::from)?;
         Ok(result.encode()?)
     }
 }
@@ -429,31 +431,43 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn extension_import_status_projects_plain_js_values() -> Result<(), crate::NookRejection> {
+        let expected = [
+            "sha256u:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo",
+        ];
         let status = NookExtensionEventLogImportStatus(ExtensionEventLogImportStatus {
             vault_store_id: "store_abcdefghijk".to_owned(),
             event_count: 3,
-            heads: vec!["head-a".to_owned(), "head-b".to_owned()],
+            heads: expected
+                .into_iter()
+                .map(nook_core::EventId::parse)
+                .collect::<Result<_, _>>()
+                .map_err(NookError::from)?,
             access_granted: true,
         });
-        let object = status.to_object()?.to_rust()?;
+        let object: nook_core::ImportedExtensionEventLog =
+            serde_wasm_bindgen::from_value(status.to_object()?.into()).map_err(NookError::from)?;
         let expected_store_id = StoreId::parse("store_abcdefghijk").map_err(NookError::from)?;
         assert_eq!(object.vault_store_id, expected_store_id);
         assert_eq!(object.event_count, 3.into());
         assert!(object.access_granted);
-        assert_eq!(object.heads, ["head-a", "head-b"]);
+        assert_eq!(object.heads, expected);
         Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn extension_import_status_rejects_malformed_vault_store_id() {
+    fn extension_import_status_rejects_malformed_vault_store_id() -> anyhow::Result<()> {
         let status = NookExtensionEventLogImportStatus(ExtensionEventLogImportStatus {
             vault_store_id: "store-fixture".to_owned(),
             event_count: 3,
-            heads: vec!["head-a".to_owned()],
+            heads: vec![nook_core::EventId::parse(
+                "sha256u:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            )?],
             access_granted: true,
         });
 
         assert!(status.to_object().is_err());
+        Ok(())
     }
 
     #[wasm_bindgen_test]

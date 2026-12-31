@@ -18,7 +18,7 @@ use append_graph::VaultAppendGraph;
 pub(crate) use inventory::{InventoryCoverage, LocalInventory};
 mod publication;
 mod requests;
-use requests::{CheckedEpochPair, CheckedEventAppend};
+use requests::{CheckedEpochPair, CheckedEventAppend, EpochPairDocuments};
 mod transaction;
 pub(crate) use requests::{EpochPairAppend, EventAppend, RemoteEventUnion};
 use transaction::{
@@ -32,11 +32,6 @@ pub(crate) struct VaultEventPersistence<'a> {
 struct AdmittedEventRow<'a> {
     event_id: EventId,
     document: &'a str,
-}
-
-struct EpochEventIds {
-    trigger: EventId,
-    checkpoint: EventId,
 }
 
 enum AdmittedEventRows<'a> {
@@ -85,19 +80,19 @@ impl<'a> VaultEventPersistence<'a> {
     fn heads_key(&self) -> String {
         format!("event_heads:{}", self.store_id)
     }
-    pub(crate) async fn append(&self, request: EventAppend<'_>) -> Result<Vec<String>, NookError> {
+    pub(crate) async fn append(&self, request: EventAppend<'_>) -> Result<Vec<EventId>, NookError> {
         self.prepare_append(request).await?.commit().await
     }
     pub(crate) async fn append_epoch_pair(
         &self,
         request: EpochPairAppend<'_>,
-    ) -> Result<Vec<String>, NookError> {
+    ) -> Result<Vec<EventId>, NookError> {
         self.prepare_pair(request).await?.commit().await
     }
     pub(crate) async fn union_remote(
         &self,
         request: RemoteEventUnion<'_>,
-    ) -> Result<(Vec<String>, LocalEventStore), NookError> {
+    ) -> Result<(Vec<EventId>, LocalEventStore), NookError> {
         self.prepare_union(request).await?.commit().await
     }
     /// Verify the advertised graph inside the same transaction as the union.
@@ -105,7 +100,7 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: RemoteEventUnion<'_>,
         ids: &BTreeSet<EventId>,
-    ) -> Result<(Vec<String>, LocalEventStore), NookError> {
+    ) -> Result<(Vec<EventId>, LocalEventStore), NookError> {
         let prepared = self.prepare_union(request).await?;
         prepared.graph.validate_manifest(ids)?;
         prepared.commit().await
@@ -116,7 +111,7 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: RemoteEventUnion<'_>,
         authorize: impl FnOnce(&EventGraph) -> Result<T, NookError>,
-    ) -> Result<(Vec<String>, T), NookError> {
+    ) -> Result<(Vec<EventId>, T), NookError> {
         let prepared = self.prepare_union(request).await?;
         let access = authorize(&prepared.graph)?;
         let (heads, _) = prepared.commit().await?;
@@ -148,7 +143,7 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: EpochPairAppend<'b>,
     ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
-        let request = CheckedEpochPair::try_from(request)?;
+        let documents = EpochPairDocuments::try_from(request)?;
         let transaction = EventTransaction::begin(AppendKind::EpochPair).await?;
         let IndexedEvents { ids, local } = TransactionEvents {
             store: &transaction.events,
@@ -157,7 +152,7 @@ impl<'a> VaultEventPersistence<'a> {
         .strict()
         .await?;
         let graph = VaultAppendGraph::load(&local, self.store_id)?;
-        let (graph, entries) = graph.insert_pair(request)?;
+        let (graph, entries) = graph.insert_pair(CheckedEpochPair::try_from(documents)?)?;
         Ok(PreparedEventAppend {
             vault: *self,
             transaction,
@@ -257,8 +252,11 @@ mod browser {
 
     impl EventFixture {
         fn new() -> anyhow::Result<Self> {
-            let store_id = nook_core::StoreId::generate()?;
             let (signing, _) = SigningIdentity::generate()?;
+            Self::signed(&signing)
+        }
+        fn signed(signing: &SigningIdentity) -> anyhow::Result<Self> {
+            let store_id = nook_core::StoreId::generate()?;
             let created_at = IsoTimestamp::parse("2026-08-14T00:00:00Z")?;
             let genesis = StoredEvent::new(VaultEvent::build_genesis_import_event(
                 GenesisImportRequest {
@@ -390,9 +388,9 @@ mod browser {
 
         fn assert_committed(&self, fixture: &EventFixture) -> anyhow::Result<()> {
             let mut ids = vec![
-                fixture.genesis.event.id()?.into_inner(),
-                fixture.trigger.event.id()?.into_inner(),
-                fixture.checkpoint.event.id()?.into_inner(),
+                fixture.genesis.event.id()?,
+                fixture.trigger.event.id()?,
+                fixture.checkpoint.event.id()?,
             ];
             ids.sort();
             assert_eq!(
@@ -402,7 +400,7 @@ mod browser {
             assert_eq!(
                 self.heads,
                 StoredStringRecord::Stored(serde_json::to_string(&vec![
-                    fixture.checkpoint.event.id()?.into_inner()
+                    fixture.checkpoint.event.id()?
                 ])?)
             );
             assert_eq!(
@@ -497,7 +495,7 @@ mod browser {
     async fn append_and_duplicate_keep_exact_bytes_index_and_heads() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let vault = fixture.persistence();
-        let expected = vec![fixture.genesis.event.id()?.into_inner()];
+        let expected = vec![fixture.genesis.event.id()?];
         assert_eq!(vault.append(fixture.genesis.append()).await?, expected);
         let snapshot = fixture.snapshot().await?;
         assert_eq!(
@@ -536,7 +534,7 @@ mod browser {
         let prepared = vault.prepare_pair(fixture.pair()).await?;
         assert_eq!(
             prepared.commit().await?,
-            vec![fixture.checkpoint.event.id()?.into_inner()]
+            vec![fixture.checkpoint.event.id()?]
         );
         let snapshot = fixture.snapshot().await?;
         snapshot.assert_committed(&fixture)?;
@@ -559,14 +557,14 @@ mod browser {
         vault.append(fixture.genesis.append()).await?;
         assert_eq!(
             vault.append(fixture.trigger.append()).await?,
-            vec![fixture.trigger.event.id()?.into_inner()]
+            vec![fixture.trigger.event.id()?]
         );
         let before = fixture.snapshot().await?;
         assert!(matches!(before.rows[1], StoredStringRecord::Stored(_)));
         assert!(matches!(before.rows[2], StoredStringRecord::MissingKey));
         assert_eq!(
             vault.append_epoch_pair(fixture.pair()).await?,
-            vec![fixture.checkpoint.event.id()?.into_inner()]
+            vec![fixture.checkpoint.event.id()?]
         );
         fixture.snapshot().await?.assert_committed(&fixture)?;
         Ok(())
@@ -578,6 +576,31 @@ mod browser {
         expect(
             unowned_function,
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn linked_ordinary_child_cannot_commit_a_revocation() -> anyhow::Result<()> {
+        let (signing, _) = SigningIdentity::generate()?;
+        let mut fixture = EventFixture::signed(&signing)?;
+        let mut body = fixture.checkpoint.event.body.clone();
+        body.operations = vec![VaultOperation::VaultCleared];
+        fixture.checkpoint = StoredEvent::new(VaultEvent::sign(body, signing.signing_key())?)?;
+        let vault = fixture.persistence();
+        vault.append(fixture.genesis.append()).await?;
+        let before = fixture.snapshot().await?;
+        assert!(matches!(
+            vault.append_epoch_pair(fixture.pair()).await,
+            Err(NookError::Database(message)) if message == "Security epoch checkpoint does not directly commit its trigger."
+        ));
+        assert_eq!(fixture.snapshot().await?, before);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser entrypoint"
         )
     )]
     async fn pair_linkage_rejection_precedes_frontier_and_preserves_rows() -> anyhow::Result<()> {
@@ -687,6 +710,51 @@ mod browser {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
+    async fn union_rejects_a_padded_physical_id_without_retiring_its_only_body()
+    -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let vault = fixture.persistence();
+        let padded = format!(" {}", fixture.genesis.event.id()?);
+        let row_key = vault.event_key(&padded);
+        let document = str::from_utf8(&fixture.genesis.bytes)?;
+        let transaction = EventTransaction::begin(AppendKind::Single).await?;
+        EventString {
+            store: &transaction.events,
+            key: &row_key,
+            context: "Test padded row",
+        }
+        .put(document)
+        .await?;
+        transaction.complete().await?;
+        fixture.seed_index(std::slice::from_ref(&padded)).await?;
+        let before = fixture.snapshot().await?;
+        let remote = [fixture.genesis.remote()?];
+        assert!(matches!(
+            vault.union_remote(RemoteEventUnion { events: &remote }).await,
+            Err(NookError::IndexedDb(message)) if message == "Event index contains a noncanonical event ID."
+        ));
+        assert_eq!(fixture.snapshot().await?, before);
+        let transaction = EventTransaction::begin(AppendKind::Single).await?;
+        let body = EventString {
+            store: &transaction.events,
+            key: &row_key,
+            context: "Test padded row",
+        }
+        .read()
+        .await?;
+        transaction.complete().await?;
+        assert_eq!(body, StoredStringRecord::Stored(document.to_owned()));
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
     async fn remote_union_repairs_an_indexed_event_with_a_missing_body() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let vault = fixture.persistence();
@@ -702,7 +770,7 @@ mod browser {
             inventory.bodies.get(&id),
             Some(&Sha256Hex::from_bytes(&fixture.genesis.bytes))
         );
-        assert_eq!(inventory.heads, vec![id.as_str()]);
+        assert_eq!(inventory.heads, vec![id.clone()]);
         assert_eq!(inventory.index, inventory.heads);
         let reloaded = crate::NookDatabase::load_local_event_store(vault.store_id).await?;
         assert_eq!(
@@ -741,7 +809,7 @@ mod browser {
         let (heads, local) = vault
             .union_manifest(RemoteEventUnion { events: &remote }, &ids)
             .await?;
-        assert_eq!(heads, vec![fixture.checkpoint.event.id()?.into_inner()]);
+        assert_eq!(heads, vec![fixture.checkpoint.event.id()?]);
         assert_eq!(local.event_ids().len(), 3);
         for (id, bytes) in &remote {
             assert_eq!(
@@ -806,12 +874,12 @@ mod browser {
     async fn permissive_missing_index_rows_are_retained_by_append_and_contracted_by_union()
     -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let missing = fixture.trigger.event.id()?.into_inner();
+        let missing = fixture.trigger.event.id()?;
         let mut stale_ids = vec![missing, "not-an-event-id".to_owned()];
         fixture.seed_index(&stale_ids).await?;
         let vault = fixture.persistence();
         vault.append(fixture.genesis.append()).await?;
-        stale_ids.push(fixture.genesis.event.id()?.into_inner());
+        stale_ids.push(fixture.genesis.event.id()?);
         stale_ids.sort();
         let before = fixture.snapshot().await?;
         assert_eq!(
@@ -821,7 +889,7 @@ mod browser {
         assert!(matches!(before.rows[1], StoredStringRecord::MissingKey));
         let (heads, local) = vault.union_remote(RemoteEventUnion { events: &[] }).await?;
         assert_eq!(local.event_ids(), vec![fixture.genesis.event.id()?]);
-        assert_eq!(heads, vec![fixture.genesis.event.id()?.into_inner()]);
+        assert_eq!(heads, vec![fixture.genesis.event.id()?]);
         let after = fixture.snapshot().await?;
         assert_eq!(
             after.index,

@@ -120,12 +120,7 @@ mod tests {
                     offline.fingerprint(key)?,
                 ),
             };
-            let parents = manager
-                .event_log
-                .heads
-                .iter()
-                .map(|id| EventId::parse(id))
-                .collect::<Result<Vec<_>, _>>()?;
+            let parents = manager.event_log.heads.clone();
             let epoch = EventId::parse(&manager.event_log.key_epoch)?;
             let remote = manager
                 .build_vault_operations_event(vec![operation], parents, epoch)

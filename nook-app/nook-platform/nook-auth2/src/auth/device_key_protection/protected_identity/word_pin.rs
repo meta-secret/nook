@@ -334,6 +334,7 @@ mod tests {
         let entry = app
             .prepare_local_protection(wrapped)?
             .seal(crate::KeyringSigningSeed {
+                app_id: app.app_id(),
                 keyring_id: id.clone(),
                 seed: &seed,
             })?;

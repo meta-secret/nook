@@ -6,7 +6,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{AdmittedEventRows, CheckedEpochPair, CheckedEventAppend, EpochEventIds};
+use super::{AdmittedEventRows, CheckedEpochPair, CheckedEventAppend};
 use crate::NookError;
 use nook_core::{EventGraph, EventId, EventInsertStatus, LocalEventStore, VaultOperation};
 
@@ -98,18 +98,9 @@ impl VaultAppendGraph<'_> {
             mut graph,
             store_id,
         } = self;
-        let trigger = request.trigger();
-        let checkpoint = request.checkpoint();
-        let trigger_id = trigger.id()?;
-        let checkpoint_id = checkpoint.id()?;
-        if checkpoint.body.parents.as_slice() != [trigger_id.clone()]
-            || checkpoint.body.key_epoch != trigger_id
-        {
-            return Err(NookError::Database(
-                "Security epoch checkpoint does not directly commit its trigger.".to_owned(),
-            ));
-        }
-        if !graph.contains(&trigger_id) {
+        let (trigger_id, trigger) = request.trigger();
+        let (checkpoint_id, checkpoint) = request.checkpoint();
+        if !graph.contains(trigger_id) {
             let mut current = graph.heads();
             let mut expected = trigger.body.parents.clone();
             current.sort();
@@ -119,7 +110,7 @@ impl VaultAppendGraph<'_> {
                     "Vault changed before the security epoch pair could commit.".to_owned(),
                 ));
             }
-        } else if !graph.contains(&checkpoint_id) && graph.heads() != vec![trigger_id.clone()] {
+        } else if !graph.contains(checkpoint_id) && graph.heads() != vec![trigger_id.clone()] {
             return Err(NookError::Database(
                 "Vault changed between the security epoch trigger and checkpoint.".to_owned(),
             ));
@@ -148,18 +139,12 @@ impl VaultAppendGraph<'_> {
         }
         let projection = nook_core::VaultProjection::from_graph(&graph, store_id)?;
         if projection.security_conflicts.iter().any(|conflict| {
-            conflict.events.contains(&trigger_id) || conflict.events.contains(&checkpoint_id)
+            conflict.events.contains(trigger_id) || conflict.events.contains(checkpoint_id)
         }) {
             return Err(NookError::Database(
                 "Concurrent security epoch transition detected; recovery is required.".to_owned(),
             ));
         }
-        Ok((
-            graph,
-            request.bind(EpochEventIds {
-                trigger: trigger_id,
-                checkpoint: checkpoint_id,
-            }),
-        ))
+        Ok((graph, request.bind()))
     }
 }

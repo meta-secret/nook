@@ -1,5 +1,6 @@
 use crate::{NookDatabase, NookError};
-use nook_core::{EventGraph, EventId, EventLookup, VaultEvent};
+use nook_core::{EventGraph, EventId, EventLookup, VaultEvent, VaultOperation};
+use std::slice;
 
 /// One admitted event and its exact serialized storage bytes.
 #[derive(Clone, Copy)]
@@ -58,12 +59,12 @@ impl<'a> CheckedEventAppend<'a> {
     }
 }
 
-pub(super) struct CheckedEpochPair<'a> {
+pub(super) struct EpochPairDocuments<'a> {
     trigger: CheckedEventAppend<'a>,
     checkpoint: CheckedEventAppend<'a>,
 }
 
-impl<'a> TryFrom<EpochPairAppend<'a>> for CheckedEpochPair<'a> {
+impl<'a> TryFrom<EpochPairAppend<'a>> for EpochPairDocuments<'a> {
     type Error = NookError;
 
     fn try_from(request: EpochPairAppend<'a>) -> Result<Self, Self::Error> {
@@ -74,19 +75,57 @@ impl<'a> TryFrom<EpochPairAppend<'a>> for CheckedEpochPair<'a> {
     }
 }
 
+/// Both bytes have been checked, and the only admissible transition is a
+/// single revocation directly followed by a single checkpoint for its epoch.
+pub(super) struct CheckedEpochPair<'a> {
+    documents: EpochPairDocuments<'a>,
+    trigger_id: EventId,
+    checkpoint_id: EventId,
+}
+
+impl<'a> TryFrom<EpochPairDocuments<'a>> for CheckedEpochPair<'a> {
+    type Error = NookError;
+
+    fn try_from(documents: EpochPairDocuments<'a>) -> Result<Self, Self::Error> {
+        let trigger = documents.trigger.event();
+        let checkpoint = documents.checkpoint.event();
+        let trigger_id = trigger.id()?;
+        let checkpoint_id = checkpoint.id()?;
+        if checkpoint.body.parents.as_slice() != slice::from_ref(&trigger_id)
+            || checkpoint.body.key_epoch != trigger_id
+            || !matches!(
+                trigger.body.operations.as_slice(),
+                [VaultOperation::DeviceRevoked { .. }]
+            )
+            || !matches!(
+                checkpoint.body.operations.as_slice(),
+                [VaultOperation::EpochCheckpoint { .. }]
+            )
+        {
+            return Err(NookError::Database(
+                "Security epoch checkpoint does not directly commit its trigger.".to_owned(),
+            ));
+        }
+        Ok(Self {
+            documents,
+            trigger_id,
+            checkpoint_id,
+        })
+    }
+}
+
 impl<'a> CheckedEpochPair<'a> {
-    pub(super) fn trigger(&self) -> &VaultEvent {
-        self.trigger.event()
+    pub(super) fn trigger(&self) -> (&EventId, &VaultEvent) {
+        (&self.trigger_id, self.documents.trigger.event())
+    }
+    pub(super) fn checkpoint(&self) -> (&EventId, &VaultEvent) {
+        (&self.checkpoint_id, self.documents.checkpoint.event())
     }
 
-    pub(super) fn checkpoint(&self) -> &VaultEvent {
-        self.checkpoint.event()
-    }
-
-    pub(super) fn bind(self, ids: super::EpochEventIds) -> super::AdmittedEventRows<'a> {
+    pub(super) fn bind(self) -> super::AdmittedEventRows<'a> {
         super::AdmittedEventRows::EpochPair([
-            self.trigger.bind(ids.trigger),
-            self.checkpoint.bind(ids.checkpoint),
+            self.documents.trigger.bind(self.trigger_id),
+            self.documents.checkpoint.bind(self.checkpoint_id),
         ])
     }
 }

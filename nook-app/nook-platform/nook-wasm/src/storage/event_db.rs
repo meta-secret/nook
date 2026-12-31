@@ -79,7 +79,7 @@ pub(crate) struct EventDbRemoveEventFixture<'a> {
 /// Named values required by `NookDatabase::save_heads`.
 pub(crate) struct EventDbSaveHeads<'a> {
     pub(crate) store_id: &'a str,
-    pub(crate) heads: &'a [String],
+    pub(crate) heads: &'a [EventId],
 }
 
 /// Named values required by `NookDatabase::save_key_epoch`.
@@ -302,7 +302,7 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    pub(crate) async fn load_heads(store_id: &str) -> Result<Vec<String>, NookError> {
+    pub(crate) async fn load_heads(store_id: &str) -> Result<Vec<EventId>, NookError> {
         let key = NookDatabase::heads_key(store_id);
         match NookDatabase::store_get(EventDbStoreGet {
             store_name: STORE_PROJECTIONS,
@@ -312,7 +312,12 @@ impl NookDatabase {
         {
             StoredStringRecord::MissingKey => Ok(Vec::new()),
             StoredStringRecord::Stored(json) => {
-                serde_json::from_str(&json).map_err(|e| NookError::Serialization(e.to_string()))
+                let heads: Vec<String> = serde_json::from_str(&json)
+                    .map_err(|e| NookError::Serialization(e.to_string()))?;
+                heads
+                    .into_iter()
+                    .map(|id| EventId::try_from(id).map_err(NookError::from))
+                    .collect()
             }
         }
     }
@@ -385,6 +390,7 @@ impl NookDatabase {
         {
             let ids: Vec<String> = serde_json::from_str(&list_json)
                 .map_err(|e| NookError::Serialization(e.to_string()))?;
+            IndexedEvents::validate_physical_ids(&ids)?;
             for raw_id in ids {
                 let key = NookDatabase::event_key(EventDbEventKey {
                     store_id,
@@ -439,6 +445,19 @@ struct IndexedEvents {
     local: LocalEventStore,
 }
 
+impl IndexedEvents {
+    /// Parsing an ID trims input, while IndexedDB addresses a row byte-for-byte.
+    /// Never admit the body of a padded row as proof that its canonical row exists.
+    fn validate_physical_ids(ids: &[String]) -> Result<(), NookError> {
+        if ids.iter().any(|id| id.trim() != id) {
+            return Err(NookError::IndexedDb(
+                "Event index contains a noncanonical event ID.".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Load one vault graph from an already-open `events` store.
 ///
 /// Callers use this inside a multi-store transaction when authorization
@@ -474,6 +493,7 @@ impl NookDatabase {
             }
             None => Vec::new(),
         };
+        IndexedEvents::validate_physical_ids(&ids)?;
         let indexed_ids = ids.iter().cloned().collect::<HashSet<_>>();
         if indexed_ids.len() != ids.len() {
             return Err(NookError::IndexedDb(

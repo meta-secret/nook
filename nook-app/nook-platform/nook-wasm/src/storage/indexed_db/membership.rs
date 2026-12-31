@@ -168,7 +168,7 @@ mod tests {
         NookDatabase::set_active_vault_id(owned.as_str()).await?;
         NookDatabase::save_heads(EventDbSaveHeads {
             store_id: owned.as_str(),
-            heads: &["head".to_owned()],
+            heads: &[nook_core::EventId::from_sha256_hex(&"fe".repeat(32))?],
         })
         .await?;
         NookDatabase::idb_put_string(IdbPutStringRequest {

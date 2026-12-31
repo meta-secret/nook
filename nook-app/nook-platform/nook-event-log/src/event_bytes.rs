@@ -1,8 +1,9 @@
 //! Typed byte representations owned by the signed event protocol.
 
 use crate::{EventError, EventResult};
+use serde::Serialize;
 use serde_json::{Map, Value};
-use std::fmt;
+use std::{fmt, str};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct CanonicalEventBodyBytes(Vec<u8>);
@@ -72,6 +73,28 @@ impl AsRef<[u8]> for CanonicalEventBodyBytes {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct EventStorageBytes(Vec<u8>);
+
+/// A borrowed storage document for a text-only protocol. Keep the original
+/// spelling, including newlines, even when other spellings decode identically.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct EventStorageText<'a>(&'a str);
+
+impl<'a> TryFrom<&'a EventStorageBytes> for EventStorageText<'a> {
+    type Error = str::Utf8Error;
+
+    fn try_from(EventStorageBytes(bytes): &'a EventStorageBytes) -> Result<Self, Self::Error> {
+        str::from_utf8(bytes).map(Self)
+    }
+}
+
+impl EventStorageText<'_> {
+    /// Write the document directly into the text part of a storage request.
+    pub fn write_document(self, part: &mut String) {
+        let Self(document) = self;
+        part.push_str(document);
+    }
+}
 
 impl fmt::Debug for EventStorageBytes {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

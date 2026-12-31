@@ -382,6 +382,7 @@ mod tests {
             Ok(app_key
                 .prepare_local_protection(wrapped)?
                 .seal(nook_auth2::KeyringSigningSeed {
+                    app_id: app_key.app_id(),
                     keyring_id,
                     seed: &nook_auth2::SigningSeedHex::parse(seed)?,
                 })?)

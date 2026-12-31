@@ -325,20 +325,16 @@ pub(in crate::manager) struct EventLogSessionState {
     /// Public binding for synchronous prevalidation and history display only.
     pub(in crate::manager) signing_public_key: nook_core::DeviceSigningPublicKey,
     pub(in crate::manager) key_epoch: String,
-    pub(in crate::manager) heads: Vec<String>,
+    pub(in crate::manager) heads: Vec<EventId>,
 }
 
 impl EventLogSessionState {
     pub(in crate::manager) fn observes(&self, heads: &[EventId]) -> bool {
-        !heads.is_empty()
-            && heads
-                .iter()
-                .map(EventId::as_str)
-                .eq(self.heads.iter().map(String::as_str))
+        !heads.is_empty() && heads == self.heads
     }
 
     pub(in crate::manager) fn observe_graph(&mut self, graph: &EventGraph) {
-        self.heads = graph.heads().into_iter().map(EventId::into_inner).collect();
+        self.heads = graph.heads();
     }
 
     pub(in crate::manager) fn clear_discovery(&mut self) {
@@ -608,12 +604,12 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn event_log_reset_zeroizes_and_disables_state() {
+    fn event_log_reset_zeroizes_and_disables_state() -> anyhow::Result<()> {
         let mut state = EventLogSessionState {
             enabled: true,
             signing_public_key: nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32)),
             key_epoch: "epoch".to_owned(),
-            heads: vec!["head".to_owned()],
+            heads: vec![nook_core::EventId::from_sha256_hex(&"5a".repeat(32))?],
             ..Default::default()
         };
         state.reset();
@@ -624,5 +620,6 @@ mod tests {
         );
         assert!(state.key_epoch.is_empty());
         assert!(state.heads.is_empty());
+        Ok(())
     }
 }

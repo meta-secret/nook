@@ -1,6 +1,6 @@
 //! Serializable records exchanged by the event-log manager.
 
-use nook_core::VaultEvent;
+use nook_core::{EventId, VaultEvent};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, tsify::Tsify)]
@@ -23,6 +23,6 @@ pub struct EventLogStorageRecord {
 pub(in crate::manager) struct ExtensionEventLogImportStatus {
     pub vault_store_id: String,
     pub event_count: usize,
-    pub heads: Vec<String>,
+    pub heads: Vec<EventId>,
     pub access_granted: bool,
 }

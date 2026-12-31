@@ -5,6 +5,7 @@ use super::{
     StoredExtensionPairingGrant,
 };
 use nook_auth2::StoreId;
+use nook_event_log::EventId;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -15,6 +16,44 @@ pub struct ImportedExtensionEventLog {
     pub event_count: ExtensionEventCount,
     pub heads: Vec<String>,
     pub access_granted: bool,
+}
+
+/// A manager projection uses only the heads of its admitted graph. The
+/// extension can still read older imported receipts with opaque text heads.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionEventLogProjection {
+    pub vault_store_id: StoreId,
+    pub event_count: ExtensionEventCount,
+    pub heads: Vec<EventId>,
+    pub access_granted: bool,
+}
+
+#[derive(Serialize, Tsify)]
+#[serde(transparent)]
+#[tsify(type = "ImportedExtensionEventLog")]
+pub struct ImportedExtensionEventLogReceipt(ExtensionEventLogProjection);
+
+impl ExtensionEventCount {
+    fn check_granted_heads(self, count: usize) -> Result<(), ImportedExtensionEventLogError> {
+        if self.is_zero() || count == 0 {
+            return Err(ImportedExtensionEventLogError);
+        }
+        Ok(())
+    }
+}
+
+impl TryFrom<ExtensionEventLogProjection> for ImportedExtensionEventLogReceipt {
+    type Error = ImportedExtensionEventLogError;
+
+    fn try_from(projection: ExtensionEventLogProjection) -> Result<Self, Self::Error> {
+        if projection.access_granted {
+            projection
+                .event_count
+                .check_granted_heads(projection.heads.len())?;
+        }
+        Ok(Self(projection))
+    }
 }
 
 enum ImportedExtensionAccess {
@@ -33,9 +72,8 @@ impl ImportedExtensionEventLog {
         if matches!(
             ImportedExtensionAccess::from(self.access_granted),
             ImportedExtensionAccess::Granted
-        ) && (self.event_count.is_zero() || self.heads.is_empty())
-        {
-            return Err(ImportedExtensionEventLogError);
+        ) {
+            self.event_count.check_granted_heads(self.heads.len())?;
         }
         Ok(self)
     }

@@ -292,14 +292,7 @@ impl NookVaultManager {
             // A resumed genesis must belong to the signer still protected by
             // this app's key store, even if the entry changed while pinning.
             let protected = self.ensure_signing_identity().await?;
-            if protected.public_key() != pinned.signing_public_key
-                || protected.public_key() != signing_public_key
-            {
-                return Err(NookError::Database(
-                    "Genesis signer does not match this identity.".to_owned(),
-                ));
-            }
-            pinned.event
+            pinned.confirm_current(&protected)?
         } else {
             let proposed = VaultEvent::sign(body, signing.signing_key())?;
             VaultEvent::serialize_event_storage_yaml(&proposed)?
@@ -319,7 +312,7 @@ impl NookVaultManager {
             bytes: bytes.as_ref(),
         })
         .await?;
-        self.event_log.heads = vec![event_id.as_str().to_owned()];
+        self.event_log.heads = vec![event_id.clone()];
         NookDatabase::save_heads(EventDbSaveHeads {
             store_id: &self.vault.store_id,
             heads: &self.event_log.heads,
@@ -386,7 +379,7 @@ impl NookVaultManager {
             bytes: bytes.as_ref(),
         })
         .await?;
-        self.event_log.heads = vec![event_id.as_str().to_owned()];
+        self.event_log.heads = vec![event_id.clone()];
         NookDatabase::save_heads(EventDbSaveHeads {
             store_id: &self.vault.store_id,
             heads: &self.event_log.heads,
@@ -413,11 +406,7 @@ impl NookVaultManager {
         }
         self.activate_event_log_mode().await?;
         let graph = store.load_graph(&self.vault.store_id)?;
-        self.event_log.heads = graph
-            .heads()
-            .into_iter()
-            .map(|head| head.as_str().to_owned())
-            .collect();
+        self.event_log.observe_graph(&graph);
         NookDatabase::save_heads(EventDbSaveHeads {
             store_id: &self.vault.store_id,
             heads: &self.event_log.heads,

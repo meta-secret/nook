@@ -4,17 +4,32 @@ use super::{
     PreparedRemoteUnion, TransactionEvents,
 };
 use crate::NookError;
-use nook_core::{EventGraph, EventId, LocalEventBytes, LocalEventStore};
+use nook_core::{EventGraph, EventId, EventStorageText, LocalEventBytes, LocalEventStore};
+use serde::Serialize;
 use std::slice;
+
+/// Existing wire names may include corrupt rows. Preserve them verbatim during
+/// an append until an admitted remote union explicitly retires those rows.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum IndexName<'a> {
+    Persisted(&'a str),
+    Appended(&'a EventId),
+}
+
+impl IndexName<'_> {
+    fn record_key(&self, vault: super::VaultEventPersistence<'_>) -> String {
+        match self {
+            Self::Persisted(raw) => vault.event_key(raw),
+            Self::Appended(id) => format!("event:{}:{id}", vault.store_id),
+        }
+    }
+}
 
 impl EventString<'_> {
     /// Derive both wire projections from the exact graph admitted in this transaction.
-    async fn write_heads(&self, graph: &EventGraph) -> Result<Vec<String>, NookError> {
-        let heads = graph
-            .heads()
-            .into_iter()
-            .map(EventId::into_inner)
-            .collect::<Vec<_>>();
+    async fn write_heads(&self, graph: &EventGraph) -> Result<Vec<EventId>, NookError> {
+        let heads = graph.heads();
         self.put(
             &serde_json::to_string(&heads)
                 .map_err(|error| NookError::Serialization(error.to_string()))?,
@@ -25,7 +40,7 @@ impl EventString<'_> {
 }
 
 impl PreparedEventAppend<'_, '_> {
-    pub(super) async fn commit(self) -> Result<Vec<String>, NookError> {
+    pub(super) async fn commit(self) -> Result<Vec<EventId>, NookError> {
         let Self {
             vault,
             transaction,
@@ -41,26 +56,34 @@ impl PreparedEventAppend<'_, '_> {
                 AdmittedEventRows::Single(row) => slice::from_ref(row),
                 AdmittedEventRows::EpochPair(pair) => pair.as_slice(),
             };
+            ids.sort();
+            let mut index = ids
+                .iter()
+                .map(|id| IndexName::Persisted(id))
+                .collect::<Vec<_>>();
             for AdmittedEventRow { event_id, document } in rows {
+                let name = IndexName::Appended(event_id);
+                let key = name.record_key(vault);
                 EventString {
                     store: events,
-                    key: &vault.event_key(event_id.as_str()),
+                    key: &key,
                     context: "Epoch event",
                 }
                 .put(document)
                 .await?;
-                if !ids.iter().any(|id| id == event_id.as_str()) {
-                    ids.push(event_id.as_str().to_owned());
+                if let Err(at) =
+                    index.binary_search_by(|existing| existing.record_key(vault).cmp(&key))
+                {
+                    index.insert(at, name);
                 }
             }
-            ids.sort();
             EventString {
                 store: events,
                 key: &vault.index_key(),
                 context: "Epoch index",
             }
             .put(
-                &serde_json::to_string(&ids)
+                &serde_json::to_string(&index)
                     .map_err(|error| NookError::Serialization(error.to_string()))?,
             )
             .await?;
@@ -77,7 +100,7 @@ impl PreparedEventAppend<'_, '_> {
     }
 }
 impl PreparedRemoteUnion<'_> {
-    pub(super) async fn commit(self) -> Result<(Vec<String>, LocalEventStore), NookError> {
+    pub(super) async fn commit(self) -> Result<(Vec<EventId>, LocalEventStore), NookError> {
         let Self {
             vault,
             transaction,
@@ -100,22 +123,17 @@ impl PreparedRemoteUnion<'_> {
                         ));
                     }
                 };
-                let value = String::from_utf8(Vec::<u8>::from(bytes))
+                let value = EventStorageText::try_from(&bytes)
                     .map_err(|error| NookError::Serialization(error.to_string()))?;
                 EventString {
                     store: events,
-                    key: &vault.event_key(event_id.as_str()),
+                    key: &IndexName::Appended(&event_id).record_key(vault),
                     context: "Remote event",
                 }
                 .put(&value)
                 .await?;
             }
-            let mut ids = local
-                .event_ids()
-                .into_iter()
-                .map(|event_id| event_id.as_str().to_owned())
-                .collect::<Vec<_>>();
-            ids.sort();
+            let ids = local.event_ids();
             for event_id in (PersistedEventIds {
                 ids: &persisted_ids,
             })
