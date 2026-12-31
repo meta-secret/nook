@@ -99,10 +99,17 @@ impl LoginSaveSenderContext {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Tsify)]
 #[serde(try_from = "String")]
 #[tsify(type = "string")]
 pub struct LoginSubmissionPageUrl(Url);
+
+impl Serialize for LoginSubmissionPageUrl {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(url) = self;
+        serializer.serialize_str(url.as_str())
+    }
+}
 
 impl TryFrom<String> for LoginSubmissionPageUrl {
     type Error = LoginSaveContextError;
