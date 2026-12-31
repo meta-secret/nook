@@ -87,8 +87,7 @@ mod tests {
     #[test]
     fn hydrate_keys_from_genesis_projection_yaml() -> VaultResult<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
-        let (secrets_key, members_key) =
-            VaultProjectionCache::from(yaml.as_str()).unlock(&identity)?;
+        let (secrets_key, members_key) = VaultProjectionCache::from(&yaml).unlock(&identity)?;
         let matching = secrets_key == keys.secrets_key && members_key == keys.members_key;
         assert!(matching);
         Ok(())
@@ -100,17 +99,17 @@ mod tests {
     #[test]
     fn a_cache_unlocks_only_the_vault_it_belongs_to() -> anyhow::Result<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
-        let cached = match VaultFormatDocument::from(yaml.as_str()).store_id()? {
+        let cached = match VaultFormatDocument::from(&yaml).store_id()? {
             VaultStoreIdentity::Assigned(store_id) => StoreId::parse(&store_id)?,
             VaultStoreIdentity::Unassigned => anyhow::bail!("the fixture names its vault"),
         };
-        let own = VaultProjectionCache::from(yaml.as_str())
+        let own = VaultProjectionCache::from(&yaml)
             .unlock_for(&identity, ProjectionCacheScope::Vault(&cached))?;
         let matching = own.0 == keys.secrets_key && own.1 == keys.members_key;
         assert!(matching);
 
         let other = StoreId::generate()?;
-        let refused = VaultProjectionCache::from(yaml.as_str())
+        let refused = VaultProjectionCache::from(&yaml)
             .unlock_for(&identity, ProjectionCacheScope::Vault(&other))
             .err()
             .ok_or_else(|| anyhow::anyhow!("another vault's cache must not unlock this one"))?;
@@ -119,7 +118,7 @@ mod tests {
             VaultError::Session(SessionError::ProjectionCacheOfAnotherVault)
         ));
 
-        let unselected = VaultProjectionCache::from(yaml.as_str())
+        let unselected = VaultProjectionCache::from(&yaml)
             .unlock_for(&identity, ProjectionCacheScope::Unselected)?;
         let same_keys = unselected == own;
         assert!(same_keys);
@@ -171,7 +170,7 @@ mod tests {
             &architecture,
         )?;
 
-        let err = VaultProjectionCache::from(yaml.as_str())
+        let err = VaultProjectionCache::from(&yaml)
             .unlock(&first)
             .err()
             .ok_or_else(|| {

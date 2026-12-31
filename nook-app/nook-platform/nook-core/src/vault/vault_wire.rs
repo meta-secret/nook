@@ -1,6 +1,6 @@
 //! Typed wire strings for vault storage and auth/key-access exports.
 
-use crate::{SecretValue, VaultFormat, VaultFormatDocument};
+use crate::{SecretValue, VaultContent, VaultFormat, VaultFormatDocument, VaultProjectionCache};
 
 use std::{fmt, mem};
 
@@ -25,6 +25,24 @@ pub use nook_auth2::{
 )]
 #[serde(from = "String")]
 pub struct StoredVaultYaml(String);
+
+impl<'a> From<&'a StoredVaultYaml> for VaultFormatDocument<'a> {
+    fn from(StoredVaultYaml(yaml): &'a StoredVaultYaml) -> Self {
+        Self::from(String::as_str(yaml))
+    }
+}
+
+impl<'a> From<&'a StoredVaultYaml> for VaultContent<'a> {
+    fn from(StoredVaultYaml(yaml): &'a StoredVaultYaml) -> Self {
+        Self::from(String::as_str(yaml))
+    }
+}
+
+impl<'a> From<&'a StoredVaultYaml> for VaultProjectionCache<'a> {
+    fn from(StoredVaultYaml(yaml): &'a StoredVaultYaml) -> Self {
+        Self::from(String::as_str(yaml))
+    }
+}
 
 impl StoredVaultYaml {
     #[must_use]
@@ -104,6 +122,14 @@ impl Drop for SecretPayloadYaml {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoredVaultBlob {
     Yaml(StoredVaultYaml),
+}
+
+impl<'a> From<&'a StoredVaultBlob> for VaultFormatDocument<'a> {
+    fn from(blob: &'a StoredVaultBlob) -> Self {
+        match blob {
+            StoredVaultBlob::Yaml(yaml) => Self::from(yaml),
+        }
+    }
 }
 
 impl StoredVaultBlob {

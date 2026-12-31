@@ -436,13 +436,6 @@ mod tests {
             VaultRecordSet::serialize(records, format)
         }
 
-        fn deserialize_stored(
-            stored: &str,
-            format: VaultFormat,
-        ) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-            VaultFormatDocument::from(stored).deserialize(format)
-        }
-
         fn serialize_stored_yaml(
             records: &[StoredSecretRecord],
         ) -> VaultFormatResult<VaultYamlBlob> {
@@ -481,34 +474,6 @@ mod tests {
                 architecture,
             )
         }
-
-        fn deserialize_stored_yaml(stored: &str) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-            VaultFormatDocument::from(stored).deserialize_yaml()
-        }
-
-        fn read_vault_schema_version(stored: &str) -> VaultFormatResult<VaultSchemaVersion> {
-            VaultFormatDocument::from(stored).schema_version()
-        }
-
-        fn read_vault_version(stored: &str) -> VaultFormatResult<crate::VaultVersion> {
-            VaultFormatDocument::from(stored).version()
-        }
-
-        fn read_vault_store_id(stored: &str) -> VaultFormatResult<VaultStoreIdentity> {
-            VaultFormatDocument::from(stored).store_id()
-        }
-
-        fn read_vault_architecture(stored: &str) -> VaultFormatResult<VaultArchitecture> {
-            VaultFormatDocument::from(stored).architecture()
-        }
-
-        fn read_vault_name(stored: &str) -> VaultFormatResult<VaultName> {
-            VaultFormatDocument::from(stored).name()
-        }
-
-        fn set_vault_name(stored: &str, name: &str) -> VaultFormatResult<VaultYamlBlob> {
-            VaultFormatDocument::from(stored).rename(name)
-        }
     }
 
     #[test]
@@ -517,9 +482,8 @@ mod tests {
             VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
             VaultVersionWrite::Initial,
         )?;
-        let source = current.as_str();
-        let writer =
-            VaultRecordSet::from([].as_slice()).replacing(&VaultFormatDocument::from(source))?;
+        let source = VaultFormatDocument::from(&current);
+        let writer = VaultRecordSet::from([].as_slice()).replacing(&source)?;
         assert!(
             writer
                 .write_yaml_with_store(
@@ -529,7 +493,7 @@ mod tests {
                 .is_err()
         );
         assert!(
-            VaultFormatDocument::from(source)
+            source
                 .rename_in_place(&VaultLabelUpdate {
                     store_id: "store_abcdefghijk",
                     name: "Renamed",
@@ -574,7 +538,7 @@ mod tests {
         assert!(stored.as_str().contains('|'));
         assert!(!stored.as_str().contains("\\n"));
 
-        let parsed = VaultFormatTestData::deserialize_stored_yaml(stored.as_str())?;
+        let parsed = VaultFormatDocument::from(&stored).deserialize_yaml()?;
         assert_eq!(parsed, records);
         Ok(())
     }
@@ -588,7 +552,7 @@ mod tests {
                 value: StoredRecordPayload::from(payload.to_owned()),
             }];
             let stored = VaultRecordSet::serialize_yaml(&records)?;
-            let projection = VaultFormatDocument::from(stored.as_str());
+            let projection = VaultFormatDocument::from(&stored);
             assert_eq!(projection.deserialize_yaml()?, records);
         }
         Ok(())
@@ -641,10 +605,14 @@ mod tests {
     #[test]
     fn empty_stored_records_roundtrip_yaml() -> TestResult {
         let stored = VaultFormatTestData::serialize_stored(&[], VaultFormat::Yaml)?;
-        let parsed = VaultFormatTestData::deserialize_stored(stored.as_str(), VaultFormat::Yaml)?;
+        let parsed = VaultFormatDocument::from(&stored).deserialize(VaultFormat::Yaml)?;
         assert!(parsed.is_empty());
-        assert!(VaultFormatTestData::deserialize_stored_yaml("")?.is_empty());
-        assert!(VaultFormatTestData::deserialize_stored_yaml("  \n")?.is_empty());
+        assert!(VaultFormatDocument::from("").deserialize_yaml()?.is_empty());
+        assert!(
+            VaultFormatDocument::from("  \n")
+                .deserialize_yaml()?
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -653,12 +621,16 @@ mod tests {
         let records = VaultFormatTestData::sample_records();
         let wrapped = VaultFormatTestData::serialize_stored_yaml(&records)?;
         assert_eq!(
-            VaultFormatTestData::deserialize_stored_yaml(wrapped.as_str())?,
+            VaultFormatDocument::from(&wrapped).deserialize_yaml()?,
             records
         );
 
         let root = serde_yaml::to_string(&records)?;
-        assert!(VaultFormatTestData::deserialize_stored_yaml(&root).is_err());
+        assert!(
+            VaultFormatDocument::from(root.as_str())
+                .deserialize_yaml()
+                .is_err()
+        );
         Ok(())
     }
 
@@ -676,7 +648,7 @@ mod tests {
     fn yaml_preserves_multiline_armored_value_exactly() -> TestResult {
         let records = VaultFormatTestData::sample_records();
         let stored = VaultFormatTestData::serialize_stored_yaml(&records)?;
-        let parsed = VaultFormatTestData::deserialize_stored_yaml(stored.as_str())?;
+        let parsed = VaultFormatDocument::from(&stored).deserialize_yaml()?;
 
         let parsed_record = parsed
             .first()
@@ -692,7 +664,11 @@ mod tests {
     #[test]
     fn yaml_rejects_root_sequences() -> TestResult {
         assert!(VaultFormatTestData::detect_stored_format("- key: a\n  value: b\n").is_err());
-        assert!(VaultFormatTestData::deserialize_stored_yaml("- key: a\n  value: b\n").is_err());
+        assert!(
+            VaultFormatDocument::from("- key: a\n  value: b\n")
+                .deserialize_yaml()
+                .is_err()
+        );
         Ok(())
     }
 
@@ -701,7 +677,11 @@ mod tests {
         let stored = VaultFormatTestData::serialize_stored_yaml(&[])?;
         assert!(stored.as_str().contains("secrets:"));
         assert!(!stored.as_str().contains("auth:"));
-        assert!(VaultFormatTestData::deserialize_stored_yaml(stored.as_str())?.is_empty());
+        assert!(
+            VaultFormatDocument::from(&stored)
+                .deserialize_yaml()?
+                .is_empty()
+        );
         Ok(())
     }
 
@@ -713,7 +693,7 @@ mod tests {
         assert!(!yaml.as_str().contains("envelope:"));
 
         assert_eq!(
-            VaultFormatTestData::deserialize_stored_yaml(yaml.as_str())?,
+            VaultFormatDocument::from(&yaml).deserialize_yaml()?,
             records
         );
         Ok(())
@@ -731,16 +711,11 @@ mod tests {
         assert!(yaml.as_str().starts_with("version: V2\ndata:\n"));
         assert!(!yaml.as_str().contains("schema_version:"));
         assert!(yaml.as_str().contains("vault_version: 1"));
+        let document = VaultFormatDocument::from(&yaml);
+        assert_eq!(document.schema_version()?, VaultSchemaVersion::CURRENT);
+        assert_eq!(u64::from(document.version()?), 1);
         assert_eq!(
-            VaultFormatTestData::read_vault_schema_version(yaml.as_str())?,
-            VaultSchemaVersion::CURRENT
-        );
-        assert_eq!(
-            u64::from(VaultFormatTestData::read_vault_version(yaml.as_str())?),
-            1
-        );
-        assert_eq!(
-            VaultFormatTestData::read_vault_store_id(yaml.as_str())?,
+            document.store_id()?,
             VaultStoreIdentity::Assigned("store_SMypl8K0w9Y".to_owned())
         );
         Ok(())
@@ -768,7 +743,7 @@ mod tests {
         assert!(yaml.as_str().contains("architecture:"));
         assert!(yaml.as_str().contains("device_mode:"));
         assert_eq!(
-            VaultFormatTestData::read_vault_architecture(yaml.as_str())?,
+            VaultFormatDocument::from(&yaml).architecture()?,
             architecture
         );
         Ok(())
@@ -779,7 +754,11 @@ mod tests {
         let yaml = VaultRecordSet::from([].as_slice()).write_yaml()?;
         let invalid = &yaml.as_str().replace("state: disabled", "state: enabled");
         assert_ne!(invalid.as_str(), yaml.as_str());
-        assert!(VaultFormatTestData::read_vault_architecture(invalid).is_err());
+        assert!(
+            VaultFormatDocument::from(invalid.as_str())
+                .architecture()
+                .is_err()
+        );
         Ok(())
     }
 
@@ -792,7 +771,8 @@ mod tests {
             .as_str()
             .replace("data: standard", "data: future-device-mode");
         assert_ne!(invalid.as_str(), yaml.as_str());
-        let error = VaultFormatTestData::read_vault_architecture(invalid)
+        let error = VaultFormatDocument::from(invalid.as_str())
+            .architecture()
             .err()
             .ok_or_else(|| io::Error::other("vault format test should reject invalid input"))?;
         let source = error
@@ -816,32 +796,22 @@ mod tests {
             VaultVersionWrite::Version(1.into()),
         )?;
         assert!(yaml.as_str().contains("name:"));
+        let document = VaultFormatDocument::from(&yaml);
         assert_eq!(
-            VaultFormatTestData::read_vault_name(yaml.as_str())?,
+            document.name()?,
             VaultName::Named("Personal vault".to_owned())
         );
-        assert_eq!(
-            VaultFormatTestData::deserialize_stored_yaml(yaml.as_str())?,
-            records
-        );
+        assert_eq!(document.deserialize_yaml()?, records);
 
-        let renamed = VaultFormatTestData::set_vault_name(yaml.as_str(), "Work vault")?;
+        let renamed = document.rename("Work vault")?;
+        let document = VaultFormatDocument::from(&renamed);
+        assert_eq!(document.name()?, VaultName::Named("Work vault".to_owned()));
+        assert_eq!(u64::from(document.version()?), 1);
         assert_eq!(
-            VaultFormatTestData::read_vault_name(renamed.as_str())?,
-            VaultName::Named("Work vault".to_owned())
-        );
-        assert_eq!(
-            u64::from(VaultFormatTestData::read_vault_version(renamed.as_str())?),
-            1
-        );
-        assert_eq!(
-            VaultFormatTestData::read_vault_store_id(renamed.as_str())?,
+            document.store_id()?,
             VaultStoreIdentity::Assigned("store_SMypl8K0w9Y".to_owned())
         );
-        assert_eq!(
-            VaultFormatTestData::deserialize_stored_yaml(renamed.as_str())?,
-            records
-        );
+        assert_eq!(document.deserialize_yaml()?, records);
         Ok(())
     }
 

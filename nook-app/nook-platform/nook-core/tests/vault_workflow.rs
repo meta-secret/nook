@@ -138,7 +138,7 @@ fn passkey_round_trips_through_encrypted_vault_storage() -> anyhow::Result<()> {
     assert!(!stored_record.value.as_str().contains("login.example.com"));
 
     let yaml = VaultRecordSet::serialize(&stored, VaultFormat::Yaml)?;
-    let parsed = VaultFormatDocument::from(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let parsed = VaultFormatDocument::from(&yaml).deserialize(VaultFormat::Yaml)?;
     let restored = Database::from_stored_records_with_crypto(&parsed, &crypto)?;
 
     assert_eq!(
