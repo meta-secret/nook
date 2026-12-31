@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn export_request_requires_current_typed_grant_and_preserves_queue() -> anyhow::Result<()> {
         let app = AppKey::generate()?;
-        let signer = SigningIdentity::from_seed_hex_stored(&"24".repeat(32))?;
+        let signer = SigningIdentity::try_from("24".repeat(32).as_str())?;
         let request = ExtensionSessionRequest::ExportVaultEventLog(ExportVaultEventLogPayload {
             vault_store_id: StoreId::parse("store_abcdefghijk")?,
             app_id: app.app_id().clone(),
@@ -230,7 +230,7 @@ mod tests {
     struct EventFixture;
     impl EventFixture {
         fn response(store_id: StoreId) -> anyhow::Result<ExtensionVaultEventLogResponse> {
-            let signer = SigningIdentity::from_seed_hex_stored(&"42".repeat(32))?;
+            let signer = SigningIdentity::try_from("42".repeat(32).as_str())?;
             let event = VaultEvent::sign(
                 VaultEventBody {
                     schema_version: VaultEventSchemaVersion::CURRENT,

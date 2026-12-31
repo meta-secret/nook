@@ -307,40 +307,74 @@ impl EventGraph {
     }
 }
 
+enum GraphAdmission {
+    Insert,
+    Duplicate,
+    Conflict(EventId),
+}
+
+impl VerifiedVaultEvent {
+    fn admission(&self, graph: &EventGraph) -> EventResult<GraphAdmission> {
+        let EventLookup::Recorded(existing) = graph.get(&self.id) else {
+            return Ok(GraphAdmission::Insert);
+        };
+        let stored = existing.body.to_canonical_bytes()?;
+        match self.event.body.to_canonical_bytes()? {
+            incoming if incoming == stored => Ok(GraphAdmission::Duplicate),
+            _ => Ok(GraphAdmission::Conflict(self.id.clone())),
+        }
+    }
+}
+
+impl From<CausalInsertStatus<EventId, VaultRejection>> for EventInsertStatus {
+    fn from(status: CausalInsertStatus<EventId, VaultRejection>) -> Self {
+        match status {
+            CausalInsertStatus::Applied => Self::Applied,
+            CausalInsertStatus::Pending { missing_parents } => {
+                Self::Pending(EventPendingReason::MissingParents(missing_parents))
+            }
+            CausalInsertStatus::Quarantined { reason } => Self::Quarantined(reason),
+            CausalInsertStatus::Duplicate => Self::Duplicate,
+            CausalInsertStatus::Conflict => {
+                Self::Quarantined(CausalQuarantineReason::ConflictingParents)
+            }
+        }
+    }
+}
+
 impl TryFrom<VerifiedGraphInsert> for EventGraphInsertion {
     type Error = EventGraphRejection;
 
     fn try_from(request: VerifiedGraphInsert) -> Result<Self, Self::Error> {
         let VerifiedGraphInsert {
             mut graph,
-            verified:
-                VerifiedVaultEvent {
-                    id: event_id,
-                    event,
-                },
+            verified,
         } = request;
-        if let Some(existing) = graph.events.get(&event_id) {
-            let same = existing.body.to_canonical_bytes().and_then(|stored| {
-                event
-                    .body
-                    .to_canonical_bytes()
-                    .map(|incoming| incoming == stored)
-            });
-            let status = match same {
-                Err(cause) => return Err(EventGraphRejection { graph, cause }),
-                Ok(true) => EventInsertStatus::Duplicate,
-                Ok(false) => {
-                    graph.causal = graph.causal.quarantine(CausalQuarantine {
-                        id: event_id,
-                        reason: EventQuarantineReason::Policy(VaultRejection::ConflictingBytes),
-                    });
-                    EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
+        let VerifiedVaultEvent {
+            id: event_id,
+            event,
+        } = match verified.admission(&graph) {
+            Err(cause) => return Err(EventGraphRejection { graph, cause }),
+            Ok(GraphAdmission::Duplicate) => {
+                return Ok(Self {
+                    graph,
+                    status: EventInsertStatus::Duplicate,
+                });
+            }
+            Ok(GraphAdmission::Conflict(id)) => {
+                graph.causal = graph.causal.quarantine(CausalQuarantine {
+                    id,
+                    reason: EventQuarantineReason::Policy(VaultRejection::ConflictingBytes),
+                });
+                return Ok(Self {
+                    graph,
+                    status: EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
                         VaultRejection::HashMismatch,
-                    ))
-                }
-            };
-            return Ok(Self { graph, status });
-        }
+                    )),
+                });
+            }
+            Ok(GraphAdmission::Insert) => verified,
+        };
         let parents = event.body.parents.clone();
         graph.events.insert(event_id.clone(), event);
         let inserted = graph.causal.insert(CausalEventInsertion {
@@ -349,22 +383,9 @@ impl TryFrom<VerifiedGraphInsert> for EventGraphInsertion {
         });
         graph.causal = inserted.graph;
         graph = graph.quarantine_rejected_applicable_events()?;
-        let status = if let Some(reason) = graph.causal.quarantined().get(&event_id) {
-            EventInsertStatus::Quarantined(reason.clone())
-        } else {
-            match inserted.status {
-                CausalInsertStatus::Applied => EventInsertStatus::Applied,
-                CausalInsertStatus::Pending { missing_parents } => {
-                    EventInsertStatus::Pending(EventPendingReason::MissingParents(missing_parents))
-                }
-                CausalInsertStatus::Quarantined { reason } => {
-                    EventInsertStatus::Quarantined(reason)
-                }
-                CausalInsertStatus::Duplicate => EventInsertStatus::Duplicate,
-                CausalInsertStatus::Conflict => {
-                    EventInsertStatus::Quarantined(CausalQuarantineReason::ConflictingParents)
-                }
-            }
+        let status = match graph.causal.quarantined().get(&event_id) {
+            Some(reason) => EventInsertStatus::Quarantined(reason.clone()),
+            None => inserted.status.into(),
         };
         Ok(EventGraphInsertion { graph, status })
     }
@@ -427,14 +448,10 @@ impl EventGraph {
                 })
             })
             .collect::<EventResult<Vec<_>>>()?;
-        if events
-            .iter()
-            .filter(|event| event.body.parents.is_empty())
-            .count()
-            > 1
-        {
+        let mut roots = events.iter().filter(|event| event.body.parents.is_empty());
+        let None = roots.nth(1) else {
             return Err(EventError::MultipleGenesisRoots);
-        }
+        };
         for event in events {
             self.validate_epoch_checkpoint_structure(event)?;
             self.validate_event_actor_authorized(event)?;

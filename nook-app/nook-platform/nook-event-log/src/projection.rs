@@ -10,11 +10,11 @@ mod operation_application;
 mod replacements;
 mod security_conflicts;
 
+use crate::ConcurrentEpochRotations;
 use crate::SecretFingerprint;
 use crate::canonical::EventId;
 use crate::epoch::{EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch};
 use crate::graph::EventGraph;
-use crate::{ConcurrentEpochRotations, VaultOperation};
 use crate::{EventError, EventResult};
 use nook_auth2::{OpaqueCiphertext, StoredSecretRecord};
 use nook_auth2::{SecretId, StoreId};

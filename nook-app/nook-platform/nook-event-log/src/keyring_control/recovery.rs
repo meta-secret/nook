@@ -110,7 +110,7 @@ mod tests {
     impl Recovery {
         fn new() -> anyhow::Result<Self> {
             let secret = RecoverySecret::generate()?;
-            let signer = SigningIdentity::from_seed_hex_stored(secret.signing_seed().as_str())?
+            let signer = SigningIdentity::try_from(secret.signing_seed())?
                 .signing_key()
                 .clone();
             Ok(Self {
@@ -225,7 +225,7 @@ mod tests {
         let other_epoch = epoch_id("stale")?;
         let other_store = StoreId::generate()?;
         let current = first.opened();
-        let stale = OpenedVaultDek {
+        let retired = OpenedVaultDek {
             key_epoch: &other_epoch,
             ..current
         };
@@ -233,11 +233,11 @@ mod tests {
             store_id: &other_store,
             ..current
         };
-        for missing in [&[][..], &[stale]] {
+        for missing in [&[][..], &[retired]] {
             assert!(matches!(grants(missing),
                 Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == first.store_id));
         }
-        for extra in [current, stale, foreign] {
+        for extra in [current, retired, foreign] {
             assert!(matches!(
                 grants(&[current, extra]),
                 Err(EventError::KeyringControlInvalid(_))

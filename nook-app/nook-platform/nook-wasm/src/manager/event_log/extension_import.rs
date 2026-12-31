@@ -30,8 +30,8 @@ impl NookVaultManager {
             Self::validate_event_record_id(&event_id, &record.event)?;
             record.event.validate_encrypted_payloads()?;
             let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)?;
-            let record_store_id = CheckedRemoteEvent::parse(&event_id, &bytes)
-                .map(CheckedRemoteEvent::into_store_id)?;
+            let record_store_id =
+                CheckedRemoteEvent::parse(&event_id, &bytes).map(StoreId::from)?;
             if record_store_id != *expected_store_id {
                 return Err(NookError::Database(format!(
                     "Approved vault store_id {} does not match imported store_id {}.",

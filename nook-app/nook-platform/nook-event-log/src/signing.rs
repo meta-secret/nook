@@ -22,6 +22,24 @@ impl fmt::Debug for SigningIdentity {
     }
 }
 
+impl TryFrom<&SigningSeedHex> for SigningIdentity {
+    type Error = EventError;
+
+    fn try_from(seed: &SigningSeedHex) -> EventResult<Self> {
+        Ok(Self {
+            signing_key: SigningKey::try_from(seed)?,
+        })
+    }
+}
+
+impl TryFrom<&str> for SigningIdentity {
+    type Error = EventError;
+
+    fn try_from(raw: &str) -> EventResult<Self> {
+        Self::try_from(&SigningSeedHex::parse(raw)?)
+    }
+}
+
 impl SigningIdentity {
     pub fn generate() -> EventResult<(Self, SigningSeedHex)> {
         let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
@@ -33,12 +51,7 @@ impl SigningIdentity {
     }
 
     pub fn from_seed_hex_stored(seed_hex: &str) -> EventResult<Self> {
-        let seed = SigningSeedHex::parse(seed_hex)?;
-        let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
-        hex::decode_to_slice(seed.as_str(), bytes.as_mut_slice())
-            .map_err(|_| EventError::SigningSeedWrongLength)?;
-        let signing_key = SigningKey::from_bytes(&bytes);
-        Ok(Self { signing_key })
+        Self::try_from(seed_hex)
     }
 
     #[must_use]
@@ -99,7 +112,7 @@ mod tests {
         let _key: &dyn zeroize::ZeroizeOnDrop = identity.signing_key();
         assert_eq!(format!("{identity:?}"), "SigningIdentity([REDACTED])");
         let invalid = "private-input-marker";
-        let Err(error) = SigningIdentity::from_seed_hex_stored(invalid) else {
+        let Err(error) = SigningIdentity::try_from(invalid) else {
             anyhow::bail!("malformed seed was accepted");
         };
         assert!(!error.to_string().contains(invalid));
@@ -110,7 +123,7 @@ mod tests {
     #[test]
     fn signing_identity_roundtrip() -> EventResult<()> {
         let (identity, seed) = SigningIdentity::generate()?;
-        let restored = SigningIdentity::from_seed_hex_stored(seed.as_str())?;
+        let restored = SigningIdentity::try_from(&seed)?;
         assert_eq!(identity.actor_id()?, restored.actor_id()?);
         let body = b"event-body".to_vec().into();
         let sig = identity.sign_bytes(&body);

@@ -7,6 +7,7 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
 
 use crate::{EventId, EventResult, EventStorageBytes, VaultEvent, VaultEventV2, VaultOperation};
 
@@ -81,9 +82,9 @@ impl crate::EventGraph {
         let mut order = Vec::with_capacity(all.len());
         for entry in self.authorized_history()?.replay()? {
             let crate::graph::AuthorizedEvent { id, event } = entry?;
-            if matches!(event.committed_epoch_parent(), CheckpointCommit::Commits(_)) {
+            let CheckpointCommit::NotCheckpoint = event.committed_epoch_parent() else {
                 continue;
-            }
+            };
             let checkpoint = checkpoints.get(&id);
             order.push(id);
             order.extend(checkpoint.map(|id| (*id).clone()));
@@ -235,7 +236,7 @@ impl From<&VaultEventV2> for PublicationOrder {
 /// use nook_event_log::{EventId, EventResult, RemoteEventWrites};
 /// # fn main() -> EventResult<()> {
 /// let mut records: Vec<(EventId, nook_event_log::EventStorageBytes)> = Vec::new();
-/// RemoteEventWrites::new(&mut records).order()?;
+/// RemoteEventWrites::from(records.as_mut_slice()).order()?;
 /// records.clear();
 /// # Ok(())
 /// # }
@@ -245,7 +246,7 @@ impl From<&VaultEventV2> for PublicationOrder {
 /// ```compile_fail,E0382
 /// use nook_event_log::{EventId, RemoteEventWrites};
 /// let mut records: Vec<(EventId, nook_event_log::EventStorageBytes)> = Vec::new();
-/// let writes = RemoteEventWrites::new(&mut records);
+/// let writes = RemoteEventWrites::from(records.as_mut_slice());
 /// let _ = writes.order();
 /// let _ = writes.order();
 /// ```
@@ -254,31 +255,83 @@ impl From<&VaultEventV2> for PublicationOrder {
 /// ```compile_fail,E0499
 /// use nook_event_log::{EventId, RemoteEventWrites};
 /// let mut records: Vec<(EventId, nook_event_log::EventStorageBytes)> = Vec::new();
-/// let writes = RemoteEventWrites::new(&mut records);
+/// let writes = RemoteEventWrites::from(records.as_mut_slice());
 /// records.clear();
 /// let _ = writes.order();
 /// ```
 pub struct RemoteEventWrites<'a> {
     events: &'a mut [(EventId, EventStorageBytes)],
 }
-impl<'a> RemoteEventWrites<'a> {
-    #[must_use]
-    pub fn new(events: &'a mut [(EventId, EventStorageBytes)]) -> Self {
+impl<'a> From<&'a mut [(EventId, EventStorageBytes)]> for RemoteEventWrites<'a> {
+    fn from(events: &'a mut [(EventId, EventStorageBytes)]) -> Self {
         Self { events }
     }
-    pub fn order(self) -> EventResult<()> {
-        let mut plan = self
+}
+
+/// Index ties by source position to retain the order of duplicate deliveries.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct WritePosition<'a> {
+    priority: PublicationOrder,
+    id: &'a EventId,
+    source: usize,
+}
+
+struct OrderedRemoteWrites<'a> {
+    writes: RemoteEventWrites<'a>,
+    sources: Vec<usize>,
+}
+
+impl<'a> TryFrom<RemoteEventWrites<'a>> for OrderedRemoteWrites<'a> {
+    type Error = crate::EventError;
+
+    fn try_from(writes: RemoteEventWrites<'a>) -> EventResult<Self> {
+        let mut positions = writes
             .events
             .iter()
-            .map(|record| {
-                let event = VaultEvent::parse_event_storage_bytes(&record.1)?;
-                Ok((PublicationOrder::from(&event), record.clone()))
+            .enumerate()
+            .map(|(source, (id, bytes))| {
+                let event = VaultEvent::parse_event_storage_bytes(bytes)?;
+                Ok(WritePosition {
+                    priority: PublicationOrder::from(&event),
+                    id,
+                    source,
+                })
             })
             .collect::<EventResult<Vec<_>>>()?;
-        plan.sort_by(|(a, (left, _)), (b, (right, _))| (a, left).cmp(&(b, right)));
-        for (destination, (_, record)) in self.events.iter_mut().zip(plan) {
-            *destination = record;
+        positions.sort_unstable();
+        let sources = positions
+            .into_iter()
+            .map(|position| position.source)
+            .collect();
+        Ok(Self { writes, sources })
+    }
+}
+
+impl OrderedRemoteWrites<'_> {
+    fn apply(self) {
+        let Self {
+            writes,
+            mut sources,
+        } = self;
+        // Each source occurs exactly once. Follow a cycle of the permutation
+        // until the original slot is reached, marking each visited slot fixed.
+        for start in 0..sources.len() {
+            let mut destination = start;
+            while let Some(slot) = sources.get_mut(destination) {
+                let source = mem::replace(slot, destination);
+                if source == start {
+                    break;
+                }
+                writes.events.swap(destination, source);
+                destination = source;
+            }
         }
+    }
+}
+
+impl RemoteEventWrites<'_> {
+    pub fn order(self) -> EventResult<()> {
+        OrderedRemoteWrites::try_from(self)?.apply();
         Ok(())
     }
 }
@@ -483,7 +536,7 @@ mod tests {
         second.1 = b"invalid event".to_vec().into();
         let original = writes.clone();
         assert!(matches!(
-            RemoteEventWrites::new(&mut writes).order(),
+            RemoteEventWrites::from(writes.as_mut_slice()).order(),
             Err(EventError::ParseStoredEvent(_))
         ));
         assert_eq!(writes, original);
@@ -514,16 +567,18 @@ mod tests {
 
     #[test]
     fn publishes_checkpoint_before_trigger() -> anyhow::Result<()> {
-        let EpochPairFixture(_, trigger, checkpoint) = EpochPairFixture::new()?;
-        let checkpoint_id = checkpoint.0.clone();
-        let mut events = vec![trigger, checkpoint];
-
-        RemoteEventWrites::new(&mut events).order()?;
-
-        let first = events
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("ordered epoch writes must retain their checkpoint"))?;
-        assert_eq!(first.0, checkpoint_id);
+        let EpochPairFixture(local, trigger, checkpoint) = EpochPairFixture::new()?;
+        let ids = local.event_ids();
+        let [genesis] = ids.as_slice() else {
+            anyhow::bail!("one genesis must precede the epoch pair");
+        };
+        let LocalEventBytes::Stored(bytes) = local.get_bytes(genesis) else {
+            anyhow::bail!("the genesis must be stored");
+        };
+        let ordinary = (genesis.clone(), bytes);
+        let mut events = [trigger.clone(), checkpoint.clone(), ordinary.clone()];
+        RemoteEventWrites::from(events.as_mut_slice()).order()?;
+        assert_eq!(events, [checkpoint, ordinary, trigger]);
         Ok(())
     }
 

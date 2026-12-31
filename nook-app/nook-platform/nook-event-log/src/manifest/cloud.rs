@@ -6,10 +6,13 @@ use super::{
     MAX_CHANGES, ManifestAddition, ManifestChange, ManifestDigest, ManifestDocument,
     ManifestPlacement, ManifestPublisher,
 };
-use crate::canonical::{ManifestActorDigest, ManifestPartition};
+use crate::location::NamespaceRoot;
 use crate::{EventError, EventId, EventResult, PlacedNamespace, Sha256Hex};
 pub use checkpoint::{CloudInventoryCheckpoint, CloudInventorySave};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{self, Write};
 use std::sync::Arc;
 
 /// IDs bound to a single authenticated provider target.
@@ -48,9 +51,56 @@ struct Observed {
 // Bound even an adversarial concentration of actors in one document.
 const MAX_PARTITION_ACTORS: u64 = 8192;
 
-impl From<&PlacedNamespace> for ManifestPlacement {
-    fn from(namespace: &PlacedNamespace) -> Self {
-        Self(ManifestDigest(Sha256Hex::from(namespace)))
+/// Hash the canonical wire spelling without allocating an intermediate
+/// string or reopening a validated identifier as bytes.
+#[derive(Default)]
+struct ManifestHasher(Sha256);
+
+impl Write for ManifestHasher {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0.update(text);
+        Ok(())
+    }
+}
+
+impl TryFrom<&PlacedNamespace> for ManifestPlacement {
+    type Error = EventError;
+
+    fn try_from(namespace: &PlacedNamespace) -> EventResult<Self> {
+        let mut hasher = ManifestHasher::default();
+        write!(hasher, "{}", NamespaceRoot::from(namespace))
+            .map_err(|_| EventError::InvalidManifestChange)?;
+        let digest = Sha256Hex::try_from(hex::encode(hasher.0.finalize()))?;
+        Ok(Self(ManifestDigest(digest)))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+struct ManifestPartition([u8; 2]);
+
+/// The checkpoint partition and publisher derive from the same event address.
+struct ManifestActorDigest {
+    digest: Sha256Hex,
+    partition: ManifestPartition,
+}
+
+impl TryFrom<&EventId> for ManifestActorDigest {
+    type Error = EventError;
+
+    fn try_from(event: &EventId) -> EventResult<Self> {
+        let mut hasher = ManifestHasher::default();
+        write!(hasher, "{event}").map_err(|_| EventError::InvalidManifestChange)?;
+        let encoded = hex::encode(hasher.0.finalize());
+        let prefix = encoded
+            .as_bytes()
+            .first_chunk()
+            .copied()
+            .ok_or(EventError::InvalidManifestChange)?;
+        Ok(Self {
+            digest: Sha256Hex::try_from(encoded)?,
+            partition: ManifestPartition(prefix),
+        })
     }
 }
 
@@ -111,7 +161,7 @@ impl CloudInventory {
         {
             return Err(EventError::InvalidManifestChange);
         }
-        let placement = ManifestPlacement::from(update.placement);
+        let placement = ManifestPlacement::try_from(update.placement)?;
         let mut observed = match &self.state {
             InventoryState::Uninitialized => Arc::new(Observed {
                 target: update.scope.clone(),

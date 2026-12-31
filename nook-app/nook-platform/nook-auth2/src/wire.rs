@@ -522,6 +522,17 @@ impl SigningSeedHex {
     }
 }
 
+impl TryFrom<&SigningSeedHex> for SigningKey {
+    type Error = ValidationError;
+
+    fn try_from(SigningSeedHex(encoded): &SigningSeedHex) -> ValidationResult<Self> {
+        let mut seed = Zeroizing::new([0u8; 32]);
+        hex::decode_to_slice(encoded, seed.as_mut_slice())
+            .map_err(|_| ValidationError::SigningSeedInvalid)?;
+        Ok(Self::from_bytes(&seed))
+    }
+}
+
 impl TryFrom<String> for SigningSeedHex {
     type Error = ValidationError;
 

@@ -10,10 +10,11 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
+use crate::event_bytes::CanonicalVerification;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use nook_auth2::{KeyringVaultEventId, Sha256Hex, ValidationError};
+use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
+use nook_auth2::{KeyringVaultEventId, ValidationError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -29,34 +30,6 @@ const SHA256_BYTES_LEN: usize = 32;
 #[tsify(type = "string")]
 #[serde(try_from = "String")]
 pub struct EventId(String);
-
-/// The checkpoint partition and the publisher always derive from the
-/// same textual event address, independent of provider arrival order.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
-pub(crate) struct ManifestPartition([u8; 2]);
-
-pub(crate) struct ManifestActorDigest {
-    pub(crate) digest: Sha256Hex,
-    pub(crate) partition: ManifestPartition,
-}
-
-impl TryFrom<&EventId> for ManifestActorDigest {
-    type Error = EventError;
-
-    fn try_from(EventId(address): &EventId) -> EventResult<Self> {
-        let encoded = hex::encode(Sha256::digest(address.as_bytes()));
-        let prefix = encoded
-            .as_bytes()
-            .first_chunk()
-            .copied()
-            .ok_or(EventError::InvalidManifestChange)?;
-        Ok(Self {
-            digest: Sha256Hex::try_from(encoded)?,
-            partition: ManifestPartition(prefix),
-        })
-    }
-}
 
 impl TryFrom<&EventId> for KeyringVaultEventId {
     type Error = ValidationError;
@@ -200,7 +173,7 @@ impl From<Signature> for Ed25519Signature {
 impl Ed25519Signature {
     #[must_use]
     pub fn sign(body_bytes: &CanonicalEventBodyBytes, signing_key: &SigningKey) -> Self {
-        signing_key.sign(body_bytes.as_ref()).into()
+        body_bytes.sign(signing_key)
     }
 
     pub fn verify(
@@ -208,9 +181,10 @@ impl Ed25519Signature {
         body_bytes: &CanonicalEventBodyBytes,
         verifying_key: &VerifyingKey,
     ) -> EventResult<()> {
-        verifying_key
-            .verify(body_bytes.as_ref(), &Signature::from_bytes(&self.bytes))
-            .map_err(|_| EventError::SignatureVerificationFailed)
+        body_bytes.verify(CanonicalVerification {
+            key: verifying_key,
+            signature: Signature::from_bytes(&self.bytes),
+        })
     }
 }
 
