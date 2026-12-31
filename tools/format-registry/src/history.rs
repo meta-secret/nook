@@ -378,16 +378,21 @@ impl Registry {
                 }
                 Archived::Absent => base,
             };
-            if !matches!(
-                input,
+            match &input {
                 Comparison::Source {
-                    prefix: SourcePrefix::Bootstrap,
+                    prefix: SourcePrefix::Previous(_),
                     ..
                 }
-            ) && base.is_empty()
-                && declared.introduction != ChangeOperation::Added
-            {
-                return Err(HistoryError::MissingAddition(id.to_owned()));
+                | Comparison::Release { .. }
+                    if base.is_empty() && declared.introduction != ChangeOperation::Added =>
+                {
+                    return Err(HistoryError::MissingAddition(id));
+                }
+                Comparison::Source {
+                    prefix: SourcePrefix::Bootstrap | SourcePrefix::Previous(_),
+                    ..
+                }
+                | Comparison::Release { .. } => {}
             }
             let object = declared.compare(HistoryEvidence {
                 base,

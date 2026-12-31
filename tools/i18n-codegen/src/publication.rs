@@ -111,13 +111,13 @@ impl<'a> TryFrom<CatalogDraft<'a>> for CheckedCatalog<'a> {
             }
         }
         let directory = draft.root.join(CATEGORY_DIR);
-        if !paths.iter().any(|path| {
+        match paths.iter().find(|path| {
             path.parent() == Some(directory.as_path())
-                && path.extension().is_some_and(|ext| ext == "rs")
+                && path.extension() == Some(std::ffi::OsStr::new("rs"))
         }) {
-            return Err(OutputError::MissingCategories);
+            Some(_) => Ok(Self { draft, paths }),
+            None => Err(OutputError::MissingCategories),
         }
-        Ok(Self { draft, paths })
     }
 }
 
