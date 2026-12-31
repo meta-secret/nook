@@ -169,23 +169,19 @@ impl SimWorld {
         Ok(self)
     }
 
-    /// Record the signed request before allowing either decision.
-    pub fn request_join(
-        mut self,
-        requester_index: usize,
-        joiner: &AppKey,
-    ) -> Result<PendingJoin, SimRejection> {
-        let device = self.devices.remove(requester_index);
-        match harness::request_join(device, joiner, "") {
+    /// Record the signed request on the genesis device before allowing either decision.
+    pub fn request_join_on_genesis(mut self, joiner: &AppKey) -> Result<PendingJoin, SimRejection> {
+        let genesis = self.devices.remove(0);
+        match harness::request_join(genesis, joiner, "") {
             Ok(recorded) => {
-                self.devices.insert(requester_index, recorded.device);
+                self.devices.insert(0, recorded.device);
                 Ok(PendingJoin {
                     world: self,
                     request: recorded.join,
                 })
             }
             Err(rejected) => {
-                self.devices.insert(requester_index, rejected.device);
+                self.devices.insert(0, rejected.device);
                 Err(SimRejection {
                     world: self,
                     cause: rejected.cause,

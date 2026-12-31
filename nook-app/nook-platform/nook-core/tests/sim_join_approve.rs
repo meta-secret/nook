@@ -28,7 +28,7 @@ fn join_approval_converges_across_all_delivery_orders() -> anyhow::Result<()> {
     // having had a chance to observe the pushed approval.
     let timeline = Timeline::new()
         .step("genesis: request + approve join", move |world| {
-            let pending = world.request_join(0, &joiner)?;
+            let pending = world.request_join_on_genesis(&joiner)?;
             Ok(pending.approve(0)?.world)
         })
         .step("genesis: push outbox", |world| world.push(0))
@@ -65,7 +65,7 @@ fn peer_converges_after_pull_push_pull() -> anyhow::Result<()> {
 
     // Genesis records and approves the join.
     let pending = SimWorld::new(1)?
-        .request_join(0, &joiner)
+        .request_join_on_genesis(&joiner)
         .map_err(VaultError::from)?;
     let approved = pending.approve(0).map_err(VaultError::from)?;
     assert_eq!(&approved.app_id, joiner_id);
@@ -101,7 +101,7 @@ fn join_denial_converges_across_all_delivery_orders() -> anyhow::Result<()> {
 
     let timeline = Timeline::new()
         .step("genesis: request + deny join", move |world| {
-            let pending = world.request_join(0, &joiner)?;
+            let pending = world.request_join_on_genesis(&joiner)?;
             pending.deny(0).map_err(Into::into)
         })
         .step("genesis: push outbox", |world| world.push(0))
@@ -136,7 +136,9 @@ fn rejected_decisions_preserve_the_request_and_world() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("missing peer"))?;
     peer.session.key_epoch.clear();
 
-    let pending = world.request_join(0, &joiner).map_err(VaultError::from)?;
+    let pending = world
+        .request_join_on_genesis(&joiner)
+        .map_err(VaultError::from)?;
     let Err(rejected) = pending.approve(1) else {
         anyhow::bail!("peer approved with an invalid epoch");
     };
