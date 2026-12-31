@@ -151,7 +151,10 @@ mod browser_tests {
             ceremony_rp: nook_core::CreationRpId::Observed(nook_core::ObservedRpId::try_from(
                 "nokey.sh".to_owned(),
             )?),
-            fingerprint: nook_core::PasskeyAccessProfile::credential_identifier(&CREDENTIAL_ID),
+            fingerprint: nook_auth2::CredentialFingerprint::from(
+                &nook_core::WebAuthnCredentialId::try_from(CREDENTIAL_ID.to_vec())?,
+            )
+            .profile_label(),
             app_key: AppKey::from_secret_str(material.identity_secret())?,
             record: material.record().clone(),
             signer: signer.clone(),

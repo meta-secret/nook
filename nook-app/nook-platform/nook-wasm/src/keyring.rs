@@ -3,7 +3,6 @@
 //! Typed WASM surface for the local keyring directory.
 
 use crate::BrowserDeviceAccessSnapshotForSessionWithProtected;
-use crate::BrowserDeviceVaultAccessForKeyring;
 use crate::NookDatabase;
 use crate::storage::keyring::{ProtectedKeyringLookup, SelectedKeyring};
 use crate::{
@@ -12,8 +11,8 @@ use crate::{
 };
 use nook_auth2::{JoinReservations, LocalKeyringState};
 use nook_core::{
-    DeviceAccessProtectionKind, KeyringId, KeyringSelection, KeyringVaultAppGrant,
-    KeyringVaultAppGrantKind, KeyringVaultLinks, KeyringVaultLinksRequest,
+    DeviceAccessProtectionKind, KeyringId, KeyringSelection, KeyringVaultLinks,
+    KeyringVaultLinksRequest,
 };
 use nook_core::{LocalKeyringLog, MemberLabelState};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -21,8 +20,9 @@ use wasm_bindgen::prelude::wasm_bindgen;
 mod keyring_directory_projection;
 mod snapshot_scope;
 mod vault_app_inventory;
-use snapshot_scope::{CurrentAppId, SnapshotVaultSelection, VaultSnapshotScope};
-use vault_app_inventory::BrowserKeyringVaultAppInventory;
+use snapshot_scope::{
+    CurrentAppId, DirectoryRow, DirectoryRowRequest, SnapshotVaultSelection, VaultSnapshotScope,
+};
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,14 +86,6 @@ pub(crate) struct BrowserKeyringDirectorySnapshotForSession<'a> {
     pub(crate) session_app_id: &'a str,
     pub(crate) session_unlocked: nook_core::DeviceSessionLockState,
     pub(crate) selected_store_id: VaultSnapshotScope<'a>,
-}
-
-/// Named values required by `NookKeyringDirectorySnapshot::selected_vault_current_app_granted`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserSelectedVaultCurrentAppGranted<'a> {
-    pub(crate) keyrings: &'a [&'a nook_core::Keyring],
-    pub(crate) selected_store_id: VaultSnapshotScope<'a>,
-    pub(crate) current_app_id: &'a CurrentAppId,
 }
 
 #[wasm_bindgen]
@@ -391,37 +383,24 @@ pub enum NookKeyringDirectorySelectionKind {
     Selected,
 }
 
-enum NookKeyringDirectorySelection {
-    Empty,
-    Selected(String),
+/// Only a browser without a live app may reuse the persisted selection.
+enum DirectorySelection<'a> {
+    Live(KeyringSelection),
+    Browser {
+        current: KeyringSelection,
+        persisted: &'a KeyringSelection,
+    },
 }
 
-/// Named values required by `NookKeyringDirectorySelection::directory_selection_for_session`.
-pub(crate) struct BrowserDirectorySelectionForSession<'a> {
-    pub(crate) persisted_selection: &'a nook_core::KeyringSelection,
-    pub(crate) current_keyring_id: KeyringSelection,
-    pub(crate) allow_persisted_fallback: bool,
-}
-
-impl NookKeyringDirectorySelection {
-    fn directory_selection_for_session(
-        request: BrowserDirectorySelectionForSession<'_>,
-    ) -> NookKeyringDirectorySelection {
-        let BrowserDirectorySelectionForSession {
-            persisted_selection,
-            current_keyring_id,
-            allow_persisted_fallback,
-        } = request;
-        if let KeyringSelection::Selected(keyring_id) = current_keyring_id {
-            return NookKeyringDirectorySelection::Selected(keyring_id.to_string());
-        }
-        if !allow_persisted_fallback {
-            return NookKeyringDirectorySelection::Empty;
-        }
-        match persisted_selection {
-            KeyringSelection::Empty => NookKeyringDirectorySelection::Empty,
-            KeyringSelection::Selected(keyring_id) => {
-                NookKeyringDirectorySelection::Selected(keyring_id.as_str().to_owned())
+impl From<DirectorySelection<'_>> for KeyringSelection {
+    fn from(selection: DirectorySelection<'_>) -> Self {
+        match selection {
+            DirectorySelection::Browser {
+                current: Self::Empty,
+                persisted,
+            } => persisted.clone(),
+            DirectorySelection::Live(current) | DirectorySelection::Browser { current, .. } => {
+                current
             }
         }
     }
@@ -429,10 +408,9 @@ impl NookKeyringDirectorySelection {
 
 #[wasm_bindgen]
 pub struct NookKeyringDirectorySnapshot {
-    keyrings: Vec<NookKeyringSnapshot>,
-    selection: NookKeyringDirectorySelection,
+    keyrings: Vec<DirectoryRow>,
+    selection: KeyringSelection,
     access: NookDeviceAccessSnapshot,
-    selected_vault_current_app_granted: bool,
 }
 
 #[wasm_bindgen]
@@ -474,7 +452,7 @@ impl NookKeyringDirectorySnapshotRequest {
             BrowserKeyringDirectorySnapshotForSession {
                 session_app_id: &self.session_app_id,
                 session_unlocked: self.session_unlocked,
-                selected_store_id: self.selected_store_id.scope(),
+                selected_store_id: (&self.selected_store_id).into(),
             },
         )
         .await
@@ -502,7 +480,7 @@ impl NookKeyringDirectorySnapshot {
                 ProtectedKeyringLookup::Unconfigured => CurrentAppId::Unidentified,
             }
         } else {
-            CurrentAppId::observe(session_app_id)
+            CurrentAppId::from(session_app_id)
         };
         let directory = projection.directory;
         let key_store = projection.key_store;
@@ -526,13 +504,13 @@ impl NookKeyringDirectorySnapshot {
                 None => KeyringSelection::Empty,
             },
         };
-        let selection = NookKeyringDirectorySelection::directory_selection_for_session(
-            BrowserDirectorySelectionForSession {
-                persisted_selection: directory.selection(),
-                current_keyring_id: current_keyring,
-                allow_persisted_fallback: session_app_id.is_empty(),
+        let selection = match session_app_id {
+            "" => DirectorySelection::Browser {
+                current: current_keyring,
+                persisted: directory.selection(),
             },
-        );
+            _ => DirectorySelection::Live(current_keyring),
+        };
         let local_app_ids = local_protections
             .iter()
             .map(|entry| entry.app_id.clone())
@@ -547,104 +525,23 @@ impl NookKeyringDirectorySnapshot {
                 .collect()
             }
         };
-        let selected_vault_current_app_granted =
-            NookKeyringDirectorySnapshot::selected_vault_current_app_granted(
-                BrowserSelectedVaultCurrentAppGranted {
-                    keyrings: &selected_keyrings,
-                    selected_store_id,
-                    current_app_id: &current_app,
-                },
-            );
         let mut keyrings = Vec::new();
         for record in selected_keyrings {
-            let mut snapshot =
-                NookKeyringSnapshot::from_stored_record(record, &current_app, &local_protections)
-                    .await?
-                    .with_vault_app_inventory(BrowserKeyringVaultAppInventory {
-                        keyring: record,
-                        current_app: &current_app,
-                        local_protections: &local_protections,
-                    })
-                    .await?;
-            snapshot.vaults = NookDeviceVaultAccess::device_vault_access_for_keyring(
-                BrowserDeviceVaultAccessForKeyring {
-                    keyring: record,
-                    local_app_ids: &local_app_ids,
-                    session_app_id,
-                },
-            )
-            .await?;
-            keyrings.push(snapshot);
+            let request = DirectoryRowRequest {
+                record,
+                scope: selected_store_id,
+                current_app: &current_app,
+                local_protections: &local_protections,
+                local_app_ids: &local_app_ids,
+                session_app_id,
+            };
+            keyrings.push(request.resolve().await?);
         }
         Ok(NookKeyringDirectorySnapshot {
             keyrings,
-            selection,
+            selection: selection.into(),
             access,
-            selected_vault_current_app_granted,
         })
-    }
-}
-
-impl NookKeyringSnapshot {
-    fn current_browser_keyring(
-        keyrings: &[NookKeyringSnapshot],
-    ) -> Result<&NookKeyringSnapshot, NookError> {
-        keyrings
-            .iter()
-            .find(|keyring| keyring.local_access == NookKeyringLocalAccessKind::CurrentBrowser)
-            .ok_or_else(|| NookError::invariant("No linked keyring belongs to this browser"))
-    }
-}
-
-impl NookKeyringDirectorySnapshot {
-    fn selected_vault_current_app_granted(
-        request: BrowserSelectedVaultCurrentAppGranted<'_>,
-    ) -> bool {
-        let BrowserSelectedVaultCurrentAppGranted {
-            keyrings,
-            selected_store_id,
-            current_app_id,
-        } = request;
-        let (VaultSnapshotScope::Selected(store_id), CurrentAppId::Identified(app_id)) =
-            (selected_store_id, current_app_id)
-        else {
-            return false;
-        };
-        keyrings.iter().any(|keyring| {
-            KeyringVaultAppGrant {
-                keyring,
-                store_id,
-                app_id,
-            }
-            .classify()
-                == KeyringVaultAppGrantKind::Granted
-        })
-    }
-}
-
-/// Named values required by `NookSelectedVaultKeyringContextKind::selected_vault_context_kind`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserSelectedVaultContextKind<'a> {
-    pub(crate) keyrings: &'a [NookKeyringSnapshot],
-    pub(crate) current_app_granted: bool,
-}
-
-impl NookSelectedVaultKeyringContextKind {
-    fn selected_vault_context_kind(
-        request: BrowserSelectedVaultContextKind<'_>,
-    ) -> NookSelectedVaultKeyringContextKind {
-        let BrowserSelectedVaultContextKind {
-            keyrings,
-            current_app_granted,
-        } = request;
-        if keyrings.is_empty() {
-            return NookSelectedVaultKeyringContextKind::Empty;
-        }
-        if current_app_granted && NookKeyringSnapshot::current_browser_keyring(keyrings).is_ok() {
-            NookSelectedVaultKeyringContextKind::LinkedWithCurrent
-        } else {
-            NookSelectedVaultKeyringContextKind::LinkedWithoutCurrent
-        }
     }
 }
 
@@ -733,7 +630,7 @@ mod tests {
 
         let snapshot = NookKeyringSnapshot::from_record(
             &record,
-            &CurrentAppId::observe(app_key.app_id().as_str()),
+            &CurrentAppId::Identified(app_key.app_id().clone()),
             &local_protections,
         );
         let members = snapshot.members();
@@ -741,7 +638,10 @@ mod tests {
         let member = members
             .first()
             .ok_or_else(|| anyhow::anyhow!("keyring member must be present"))?;
-        assert_eq!(member.app_id(), app_key.app_id().as_str());
+        assert_eq!(
+            &nook_core::AppId::try_from(member.app_id())?,
+            app_key.app_id()
+        );
         assert_eq!(member.label_kind(), NookKeyringMemberLabelKind::Known);
         assert!(member.current_browser());
         assert_eq!(
@@ -759,11 +659,15 @@ mod tests {
                 .map_err(|_| anyhow::anyhow!("member label must be present"))?,
             "MacBook"
         );
-        assert_eq!(snapshot.vault_store_ids(), vec![store_id.to_string()]);
+        let [projected] = snapshot
+            .vault_store_ids()
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("one linked vault was expected"))?;
+        assert_eq!(nook_core::StoreId::try_from(projected)?, store_id);
 
         let peer_snapshot = NookKeyringSnapshot::from_record(
             &record,
-            &CurrentAppId::observe("peer-app"),
+            &CurrentAppId::from("peer-app"),
             &local_protections,
         );
         let peer_members = peer_snapshot.members();
@@ -780,7 +684,7 @@ mod tests {
             NookKeyringLocalAccessKind::ThisBrowser
         );
         let remote_snapshot =
-            NookKeyringSnapshot::from_record(&record, &CurrentAppId::observe("peer-app"), &[]);
+            NookKeyringSnapshot::from_record(&record, &CurrentAppId::from("peer-app"), &[]);
         assert_eq!(
             remote_snapshot.local_access(),
             NookKeyringLocalAccessKind::OtherInstallation
@@ -795,7 +699,7 @@ mod tests {
         }];
         let passphrase_snapshot = NookKeyringSnapshot::from_record(
             &record,
-            &CurrentAppId::observe(app_key.app_id().as_str()),
+            &CurrentAppId::Identified(app_key.app_id().clone()),
             &passphrase_protections,
         );
         assert_eq!(
@@ -811,184 +715,13 @@ mod tests {
         let record = Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let persisted = KeyringSelection::Selected(record.keyring_id.clone());
 
-        assert!(matches!(
-            NookKeyringDirectorySelection::directory_selection_for_session(
-                BrowserDirectorySelectionForSession {
-                    persisted_selection: &persisted,
-                    current_keyring_id: KeyringSelection::Empty,
-                    allow_persisted_fallback: false
-                }
-            ),
-            NookKeyringDirectorySelection::Empty
-        ));
-        assert!(matches!(
-            NookKeyringDirectorySelection::directory_selection_for_session(BrowserDirectorySelectionForSession { persisted_selection: &persisted, current_keyring_id: KeyringSelection::Empty, allow_persisted_fallback: true }),
-            NookKeyringDirectorySelection::Selected(keyring_id)
-                if keyring_id == record.keyring_id.as_str()
-        ));
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn selected_vault_context_resolves_current_browser() -> anyhow::Result<()> {
-        let personal_key = AppKey::generate()?;
-        let store_id = nook_core::StoreId::generate()?;
-        let mut personal =
-            Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
-        let opened_keyring = personal
-            .generate_vault_dek(store_id.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
-        personal = opened_keyring.keyring;
-        let linked = [&personal];
-        let current_app_granted = NookKeyringDirectorySnapshot::selected_vault_current_app_granted(
-            BrowserSelectedVaultCurrentAppGranted {
-                keyrings: &linked,
-                selected_store_id: VaultSnapshotScope::Selected(&store_id),
-                current_app_id: &CurrentAppId::Identified(personal_key.app_id().clone()),
-            },
-        );
-        let snapshots = linked
-            .iter()
-            .map(|record| {
-                NookKeyringSnapshot::from_record(
-                    record,
-                    &CurrentAppId::observe(personal_key.app_id().as_str()),
-                    &[],
-                )
-            })
-            .collect::<Vec<_>>();
-
-        assert_eq!(
-            snapshots
-                .iter()
-                .map(NookKeyringSnapshot::label)
-                .collect::<Vec<_>>(),
-            vec!["Personal"]
-        );
-        assert_eq!(
-            NookSelectedVaultKeyringContextKind::selected_vault_context_kind(
-                BrowserSelectedVaultContextKind {
-                    keyrings: &snapshots,
-                    current_app_granted
-                }
-            ),
-            NookSelectedVaultKeyringContextKind::LinkedWithCurrent
-        );
-        let current = NookKeyringSnapshot::current_browser_keyring(&snapshots)
-            .map_err(|_| anyhow::anyhow!("expected the personal current-browser keyring"))?;
-        assert_eq!(current.label(), "Personal");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn selected_vault_context_keeps_other_browser_keyring_without_current() -> anyhow::Result<()> {
-        let work_key = AppKey::generate()?;
-        let travel_key = AppKey::generate()?;
-        let work = Keyring::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
-        let travel =
-            Keyring::create_with_app_key("Travel", &travel_key, MemberLabelState::Unnamed)?;
-        let local_protections = [LocalAppProtection {
-            app_id: work_key.app_id().clone(),
-            protection: DeviceAccessProtectionKind::PasskeyAntiHacker,
-        }];
-
-        let snapshots = [&work, &travel]
-            .iter()
-            .map(|record| {
-                NookKeyringSnapshot::from_record(
-                    record,
-                    &CurrentAppId::observe("app_otherbrowser"),
-                    &local_protections,
-                )
-            })
-            .collect::<Vec<_>>();
-
-        assert_eq!(snapshots.len(), 2);
-        let work = snapshots
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("work keyring snapshot must be present"))?;
-        let travel = snapshots
-            .get(1)
-            .ok_or_else(|| anyhow::anyhow!("travel keyring snapshot must be present"))?;
-        assert_eq!(work.local_access(), NookKeyringLocalAccessKind::ThisBrowser);
-        assert_eq!(
-            travel.local_access(),
-            NookKeyringLocalAccessKind::OtherInstallation
-        );
-        assert_eq!(
-            NookSelectedVaultKeyringContextKind::selected_vault_context_kind(
-                BrowserSelectedVaultContextKind {
-                    keyrings: &snapshots,
-                    current_app_granted: false
-                }
-            ),
-            NookSelectedVaultKeyringContextKind::LinkedWithoutCurrent
-        );
-        assert!(NookKeyringSnapshot::current_browser_keyring(&snapshots).is_err());
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn selected_vault_context_classifies_empty_projection() {
-        assert_eq!(
-            NookSelectedVaultKeyringContextKind::selected_vault_context_kind(
-                BrowserSelectedVaultContextKind {
-                    keyrings: &[],
-                    current_app_granted: false
-                }
-            ),
-            NookSelectedVaultKeyringContextKind::Empty
-        );
-    }
-
-    #[wasm_bindgen_test]
-    fn selected_vault_context_rejects_current_member_without_vault_grant() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
-        let store_id = nook_core::StoreId::generate()?;
-        let mut keyring =
-            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let opened_keyring = keyring
-            .generate_vault_dek(store_id.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
-        keyring = opened_keyring.keyring;
-        let vault = keyring
-            .vault_deks
-            .iter_mut()
-            .find(|vault| vault.store_id == store_id)
-            .ok_or_else(|| anyhow::anyhow!("selected vault DEK is missing"))?;
-        vault
-            .secrets_envelopes
-            .retain(|envelope| envelope.app_id != *app_key.app_id());
-        vault
-            .members_envelopes
-            .retain(|envelope| envelope.app_id != *app_key.app_id());
-        let linked = [&keyring];
-        let current_app_granted = NookKeyringDirectorySnapshot::selected_vault_current_app_granted(
-            BrowserSelectedVaultCurrentAppGranted {
-                keyrings: &linked,
-                selected_store_id: VaultSnapshotScope::Selected(&store_id),
-                current_app_id: &CurrentAppId::Identified(app_key.app_id().clone()),
-            },
-        );
-        let snapshots = [NookKeyringSnapshot::from_record(
-            &keyring,
-            &CurrentAppId::observe(app_key.app_id().as_str()),
-            &[],
-        )];
-
-        assert_eq!(
-            snapshots[0].local_access(),
-            NookKeyringLocalAccessKind::CurrentBrowser
-        );
-        assert_eq!(
-            NookSelectedVaultKeyringContextKind::selected_vault_context_kind(
-                BrowserSelectedVaultContextKind {
-                    keyrings: &snapshots,
-                    current_app_granted
-                }
-            ),
-            NookSelectedVaultKeyringContextKind::LinkedWithoutCurrent
-        );
+        let live = DirectorySelection::Live(KeyringSelection::Empty);
+        assert_eq!(KeyringSelection::from(live), KeyringSelection::Empty);
+        let browser = DirectorySelection::Browser {
+            current: KeyringSelection::Empty,
+            persisted: &persisted,
+        };
+        assert_eq!(KeyringSelection::from(browser), persisted);
         Ok(())
     }
 }

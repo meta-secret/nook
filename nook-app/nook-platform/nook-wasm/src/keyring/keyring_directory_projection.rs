@@ -1,13 +1,22 @@
 //! JavaScript projections for a keyring-directory snapshot.
 
+use super::snapshot_scope::SelectedVaultContext;
 use super::{
-    NookKeyringDirectorySelection, NookKeyringDirectorySelectionKind, NookKeyringDirectorySnapshot,
-    NookKeyringSnapshot, NookSelectedVaultKeyringContextKind,
+    NookKeyringDirectorySelectionKind, NookKeyringDirectorySnapshot, NookKeyringSnapshot,
+    NookSelectedVaultKeyringContextKind,
 };
-use crate::BrowserSelectedVaultContextKind;
-use crate::NookError;
 use crate::device_access::NookDeviceAccessSnapshot;
+use crate::{NookError, TypedBoundaryError, TypedOutput};
+use js_sys::JsString;
+use nook_core::{KeyringId, KeyringSelection};
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
+
+/// The getter returns the same scalar as the stored transparent identifier.
+#[derive(serde::Serialize, tsify::Tsify)]
+#[serde(transparent)]
+#[tsify(type = "string")]
+struct SelectedKeyringOutput<'a>(&'a KeyringId);
 
 #[wasm_bindgen]
 impl NookKeyringDirectorySnapshot {
@@ -33,33 +42,18 @@ impl NookKeyringDirectorySnapshot {
     pub fn keyring(&self, index: usize) -> Result<NookKeyringSnapshot, crate::NookRejection> {
         self.keyrings
             .get(index)
-            .cloned()
+            .map(NookKeyringSnapshot::from)
             .ok_or_else(|| NookError::invariant("Keyring index is out of bounds"))
             .map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = selectedVaultContextKind)]
     pub fn selected_vault_context_kind(&self) -> NookSelectedVaultKeyringContextKind {
-        NookSelectedVaultKeyringContextKind::selected_vault_context_kind(
-            BrowserSelectedVaultContextKind {
-                keyrings: &self.keyrings,
-                current_app_granted: self.selected_vault_current_app_granted,
-            },
-        )
+        SelectedVaultContext::from(self.keyrings.as_slice()).into()
     }
 
     pub fn current_browser_keyring(&self) -> Result<NookKeyringSnapshot, crate::NookRejection> {
-        if self.selected_vault_context_kind()
-            != NookSelectedVaultKeyringContextKind::LinkedWithCurrent
-        {
-            return Err(NookError::invariant(
-                "No linked keyring grants this browser access to the selected vault",
-            )
-            .into());
-        }
-        NookKeyringSnapshot::current_browser_keyring(&self.keyrings)
-            .cloned()
-            .map_err(Into::into)
+        Ok(SelectedVaultContext::from(self.keyrings.as_slice()).try_into()?)
     }
 
     /// Return access evidence captured from the same protected app ID as the
@@ -71,20 +65,22 @@ impl NookKeyringDirectorySnapshot {
     #[wasm_bindgen(getter, js_name = selectionKind)]
     pub fn selection_kind(&self) -> NookKeyringDirectorySelectionKind {
         match self.selection {
-            NookKeyringDirectorySelection::Empty => NookKeyringDirectorySelectionKind::Empty,
-            NookKeyringDirectorySelection::Selected(_) => {
-                NookKeyringDirectorySelectionKind::Selected
-            }
+            KeyringSelection::Empty => NookKeyringDirectorySelectionKind::Empty,
+            KeyringSelection::Selected(_) => NookKeyringDirectorySelectionKind::Selected,
         }
     }
 
     #[wasm_bindgen(getter, js_name = selectedKeyringId)]
-    pub fn selected_keyring_id(&self) -> Result<String, crate::NookRejection> {
+    pub fn selected_keyring_id(&self) -> Result<JsString, crate::NookRejection> {
         match &self.selection {
-            NookKeyringDirectorySelection::Empty => {
+            KeyringSelection::Empty => {
                 Err(NookError::invariant("Keyring directory has no selection").into())
             }
-            NookKeyringDirectorySelection::Selected(keyring_id) => Ok(keyring_id.clone()),
+            KeyringSelection::Selected(keyring_id) => Ok(SelectedKeyringOutput(keyring_id)
+                .encode()?
+                .js_value()
+                .dyn_into()
+                .map_err(|_| TypedBoundaryError::Output)?),
         }
     }
 }

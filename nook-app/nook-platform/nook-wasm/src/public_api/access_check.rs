@@ -14,9 +14,9 @@ use crate::{BrowserPasskeyClient, DriveStorageClient, NookDatabase, NookError};
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AppKey, CheckedVaultEvents, CredentialCheckReport, LocalFolderHandleId, PasskeyAccessCheck,
-    PasskeyAccessProfile, PasskeyMemberSigner, PasskeyRecoveryInput, PasskeyRecoveryRequest,
-    ProviderKeyringLogEvents, ProviderSecretText, SigningSeedHex, StoreId, WebAuthnCredentialId,
-    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    PasskeyMemberSigner, PasskeyRecoveryInput, PasskeyRecoveryRequest, ProviderKeyringLogEvents,
+    ProviderSecretText, SigningSeedHex, StoreId, WebAuthnCredentialId, WebAuthnPrfOutput,
+    WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -227,8 +227,8 @@ impl CheckedPasskey<'_> {
         let request_options = BrowserPasskeyClient::recovery_options(self.rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
         let raw_credential_id = BrowserPasskeyClient::credential_id(&credential)?;
-        let fingerprint = PasskeyAccessProfile::credential_identifier(&raw_credential_id);
         let credential_id = WebAuthnCredentialId::try_from(raw_credential_id)?;
+        let fingerprint = nook_auth2::CredentialFingerprint::from(&credential_id).profile_label();
         let user_handle = WebAuthnUserHandle::try_from(
             BrowserPasskeyClient::assertion_user_handle(&credential)?,
         )?;

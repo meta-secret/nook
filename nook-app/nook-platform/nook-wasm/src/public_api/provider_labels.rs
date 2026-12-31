@@ -84,6 +84,8 @@ mod tests {
     #[wasm_bindgen_test]
     fn provider_label_exports_cover_modes_and_details() -> Result<(), crate::NookRejection> {
         assert_eq!(default_github_repo(), "nook");
+        let drive = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))?;
+        assert_eq!(wasm_storage_mode_for_provider(&drive)?, "google-drive");
         let icloud = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::ICloud))?;
         assert_eq!(wasm_storage_mode_for_provider(&icloud)?, "icloud");
         assert_eq!(provider_default_label(&icloud, "ignored")?, "iCloud");

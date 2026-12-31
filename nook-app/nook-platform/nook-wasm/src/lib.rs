@@ -287,29 +287,10 @@ pub fn companion_pairing_provider_manifest_digest(
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use crate::NookError;
-    #[cfg(all(test, target_arch = "wasm32"))]
-    #[cfg(all(test, target_arch = "wasm32"))]
     use nook_core::SentinelGenesisPhase;
-    #[cfg(all(test, target_arch = "wasm32"))]
-    #[cfg(all(test, target_arch = "wasm32"))]
-    use nook_core::StoreId;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    #[wasm_bindgen_test]
-    fn typed_vault_keyring_exports_are_available_at_the_crate_boundary() -> Result<(), NookError> {
-        let store_id = NookStoreId::from(StoreId::before_genesis_placeholder());
-        assert_eq!(store_id.value(), "store_abcdefghijk");
-        assert_eq!(
-            NookStoreIdPresence::from_raw("")
-                .map_err(NookError::from)?
-                .state(),
-            NookStoreIdPresenceState::Absent,
-        );
-        Ok(())
-    }
 
     #[wasm_bindgen_test]
     fn extension_scopes_and_sentinel_translation_are_typed() -> Result<(), crate::NookRejection> {
@@ -436,8 +417,6 @@ pub(crate) use logger::LoggerState;
 pub use application::ConfiguredVaultApplication;
 
 pub(crate) use storage::session::VaultSessionLock;
-
-pub(crate) use keyring::BrowserSelectedVaultContextKind;
 
 pub(crate) use device_access::{
     BrowserDeviceAccessSnapshotForSessionWithProtected, BrowserDeviceVaultAccessForKeyring,

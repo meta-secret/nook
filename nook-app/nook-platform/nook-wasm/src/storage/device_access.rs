@@ -99,7 +99,9 @@ impl AppPasskeyCreation<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        DeviceAccessProfileKey::for_app_id(app_id)
+        let local_app = nook_core::AppId::parse(app_id)
+            .map_err(|error| NookError::Database(error.to_string()))?;
+        DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
@@ -147,7 +149,9 @@ impl AppPasskeyUse<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        DeviceAccessProfileKey::for_app_id(app_id)
+        let local_app = nook_core::AppId::parse(app_id)
+            .map_err(|error| NookError::Database(error.to_string()))?;
+        DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
@@ -211,7 +215,9 @@ impl AppPasskeyNameUpdate<'_> {
 
         let normalized = nook_core::PasskeyAccessProfile::normalize_name(name)
             .map_err(|error| NookError::Database(error.to_string()))?;
-        let result = DeviceAccessProfileKey::for_app_id(app_id)
+        let local_app = nook_core::AppId::parse(app_id)
+            .map_err(|error| NookError::Database(error.to_string()))?;
+        let result = DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
@@ -494,7 +500,7 @@ mod tests {
             .is_err()
         );
         let credential_fingerprint =
-            nook_core::PasskeyAccessProfile::credential_identifier(&credential_id);
+            nook_auth2::CredentialFingerprint::from(&typed_credential).profile_label();
         PasskeyProviderLabelUpdate {
             credential_fingerprint: &credential_fingerprint,
             label: "Bitwarden",
@@ -530,7 +536,7 @@ mod tests {
         let typed_credential =
             nook_core::WebAuthnCredentialId::try_from(current_credential.to_vec())?;
         let current_fingerprint =
-            nook_core::PasskeyAccessProfile::credential_identifier(&current_credential);
+            nook_auth2::CredentialFingerprint::from(&typed_credential).profile_label();
         let current_wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
             credential_id: &typed_credential,
             user_handle: setup.user_handle(),
@@ -551,9 +557,10 @@ mod tests {
         .apply()
         .await?;
         SelectedPasskeyCreation {
-            credential_fingerprint: &nook_core::PasskeyAccessProfile::credential_identifier(
-                &[7u8; 32],
-            ),
+            credential_fingerprint: &nook_auth2::CredentialFingerprint::from(
+                &nook_core::WebAuthnCredentialId::try_from([7u8; 32].to_vec())?,
+            )
+            .profile_label(),
             nook_name: "Stale credential",
             observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
@@ -635,7 +642,7 @@ mod tests {
         .await?;
 
         let first_fingerprint =
-            nook_core::PasskeyAccessProfile::credential_identifier(&first_credential);
+            nook_auth2::CredentialFingerprint::from(&typed_credential).profile_label();
         AppPasskeyCreation {
             app_id: first_key.app_id().as_str(),
             credential_fingerprint: &first_fingerprint,
@@ -646,7 +653,7 @@ mod tests {
         .apply()
         .await?;
 
-        let first_profile = DeviceAccessProfileKey::for_app_id(first_key.app_id().as_str())
+        let first_profile = DeviceAccessProfileKey::for_app_id(first_key.app_id())
             .await?
             .load()
             .await?;
@@ -658,7 +665,7 @@ mod tests {
             "Personal passkey"
         );
         assert_eq!(
-            DeviceAccessProfileKey::for_app_id(second_key.app_id().as_str())
+            DeviceAccessProfileKey::for_app_id(second_key.app_id())
                 .await?
                 .load()
                 .await?,

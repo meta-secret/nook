@@ -125,7 +125,7 @@ impl NookVaultManager {
     pub fn vault_store_id_presence(
         &self,
     ) -> Result<crate::NookStoreIdPresence, crate::NookRejection> {
-        crate::NookStoreIdPresence::from_raw(&self.vault.store_id).map_err(Into::into)
+        crate::NookStoreIdPresence::try_from(self.vault.store_id.as_str()).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = vaultVersion)]

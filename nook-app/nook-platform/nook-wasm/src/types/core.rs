@@ -327,6 +327,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let unknown = NookProviderSyncRevision::untracked();
         assert_eq!(unknown.state(), NookProviderSyncRevisionState::Untracked);
+        assert!(unknown.value().is_err());
         assert!(matches!(
             unknown.as_core(),
             ProviderSyncRevisionRef::Unreported
@@ -342,6 +343,7 @@ mod tests {
 
         let unscoped = NookManagerStoreScope::unscoped();
         assert_eq!(unscoped.state(), NookManagerStoreScopeState::Unscoped);
+        assert!(unscoped.store_id().is_err());
         assert!(matches!(unscoped.as_core(), ManagerStoreScopeRef::Unscoped));
 
         let scoped = NookManagerStoreScope::scoped("store-1".into());
@@ -357,8 +359,15 @@ mod tests {
     #[wasm_bindgen_test]
     fn vault_architecture_wrappers_project_simple_and_sentinel_policy()
     -> Result<(), crate::NookRejection> {
+        let draft = NookVaultArchitecture::draft(
+            DeviceMode::Standard,
+            VaultType::Simple,
+            ReplicationType::Personal,
+        )?;
+        assert_eq!(draft.vault_type(), VaultType::Simple);
         let simple =
             NookVaultArchitecture::simple(DeviceMode::Standard, ReplicationType::Personal)?;
+        assert!(simple.sentinel_threshold().is_err());
         assert_eq!(simple.device_mode(), DeviceMode::Standard);
         assert_eq!(simple.vault_type(), VaultType::Simple);
         assert_eq!(simple.replication_type(), ReplicationType::Personal);
@@ -383,46 +392,10 @@ mod tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use nook_core::{
-        DeviceMode, OAuthFilePreset, ProviderKind, ReplicationSupport, ReplicationType,
-    };
+    use nook_core::{OAuthFilePreset, ProviderKind, ReplicationSupport, ReplicationType};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    #[wasm_bindgen_test]
-    fn core_projection_wrappers_execute_success_and_rejection_paths_in_wasm() {
-        let untracked = NookProviderSyncRevision::untracked();
-        assert!(untracked.value().is_err());
-        let tracked = NookProviderSyncRevision::tracked("rev-1".into());
-        assert_eq!(tracked.value().unwrap(), "rev-1");
-        let unscoped = NookManagerStoreScope::unscoped();
-        assert!(unscoped.store_id().is_err());
-        let scoped = NookManagerStoreScope::scoped("store-1".into());
-        assert_eq!(scoped.store_id().unwrap(), "store-1");
-
-        let draft = NookVaultArchitecture::draft(
-            DeviceMode::Standard,
-            nook_core::VaultType::Simple,
-            ReplicationType::Personal,
-        )
-        .unwrap();
-        assert_eq!(draft.vault_type(), nook_core::VaultType::Simple);
-        let simple =
-            NookVaultArchitecture::simple(DeviceMode::Standard, ReplicationType::Personal).unwrap();
-        assert!(simple.sentinel_threshold().is_err());
-        let sentinel = NookVaultArchitecture::sentinel(
-            DeviceMode::AntiHacker,
-            ReplicationType::Shared,
-            2,
-            3,
-            1,
-        )
-        .unwrap();
-        assert_eq!(sentinel.sentinel_threshold().unwrap(), 2);
-        assert_eq!(sentinel.sentinel_required_participants().unwrap(), 3);
-        assert_eq!(sentinel.sentinel_ready_participants().unwrap(), 1);
-    }
 
     #[wasm_bindgen_test]
     fn the_capability_wrapper_names_its_kind_support_and_joiner() -> Result<(), crate::NookRejection>

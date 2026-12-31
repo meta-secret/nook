@@ -53,13 +53,14 @@ mod wire;
 pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath, S3KeyPrefixV1, S3KeyPrefixVersions};
 
 pub use auth::device_key_protection::{
-    AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, DeviceCipher, DeviceIdentityProtection,
-    DeviceKeyProtectionSetup, DeviceKeyProtectionVersion, DevicePassphraseEntry,
-    DevicePassphraseUnlock, GeneratedDevicePassphrase, PasskeyAssertionRequest,
-    PasskeyDeviceIdentityMaterial, PasskeyIdentityUnlock, PasskeyKdf, PasskeyMemberSigner,
-    PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput, PasskeyRecoveryRequest,
-    PasskeyRegistration, PasskeyRegistrationInput, PasskeyRegistrationOutcome,
-    PasskeyRegistrationPrfOutput, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput,
+    AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, CredentialFingerprint, DeviceCipher,
+    DeviceIdentityProtection, DeviceKeyProtectionSetup, DeviceKeyProtectionVersion,
+    DevicePassphraseEntry, DevicePassphraseUnlock, GeneratedDevicePassphrase,
+    PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyIdentityUnlock, PasskeyKdf,
+    PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
+    PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
+    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput,
+    UserHandleFingerprint, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput,
     WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV2, WrappedDeviceIdentityV3,
     WrappedDeviceIdentityVersions, WrappedDeviceMode,
 };

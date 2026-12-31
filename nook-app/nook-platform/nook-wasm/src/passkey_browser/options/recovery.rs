@@ -126,13 +126,7 @@ mod wasm_tests {
 
         assert_uint8_array(&get(&public_key, "challenge")?, 32);
         assert_uint8_array(&get(&eval, "first")?, 32);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn picker_recovery_options_never_ask_for_an_immediate_prompt() -> Result<(), crate::NookError> {
         // Brave quits on an immediate (uiMode) request from an extension page.
-        let options = BrowserPasskeyClient::recovery_options("localhost")?;
         for field in ["mediation", "uiMode"] {
             assert!(
                 Reflect::get(&options, &JsString::from(field))

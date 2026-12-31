@@ -1,8 +1,10 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
-
 //! Browser display projection for known or unavailable access metadata.
-use crate::NookError;
-use wasm_bindgen::prelude::wasm_bindgen;
+use crate::{NookError, TypedBoundaryError, TypedOutput};
+use js_sys::JsString;
+use nook_auth2::{CredentialFingerprint, UserHandleFingerprint};
+use nook_core::{AppId, IsoTimestamp};
+use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,22 +14,53 @@ pub enum NookDeviceAccessTextKind {
 }
 
 #[derive(Clone)]
-pub(super) enum NookDeviceAccessTextValue {
+enum NookDeviceAccessTextValue {
     Unknown,
-    Known(String),
+    Label(String),
+    Device(AppId),
+    Timestamp(IsoTimestamp),
+    Credential(CredentialFingerprint),
+    UserHandle(UserHandleFingerprint),
 }
 
 #[wasm_bindgen]
 #[derive(Clone)]
-pub struct NookDeviceAccessText(pub(super) NookDeviceAccessTextValue);
+pub struct NookDeviceAccessText(NookDeviceAccessTextValue);
 
 impl NookDeviceAccessText {
-    pub(super) fn from_string(value: String) -> Self {
-        if value.is_empty() {
-            Self(NookDeviceAccessTextValue::Unknown)
-        } else {
-            Self(NookDeviceAccessTextValue::Known(value))
+    pub(super) const UNKNOWN: Self = Self(NookDeviceAccessTextValue::Unknown);
+}
+
+impl From<String> for NookDeviceAccessText {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "" => Self::UNKNOWN,
+            _ => Self(NookDeviceAccessTextValue::Label(value)),
         }
+    }
+}
+
+impl From<AppId> for NookDeviceAccessText {
+    fn from(id: AppId) -> Self {
+        Self(NookDeviceAccessTextValue::Device(id))
+    }
+}
+
+impl From<CredentialFingerprint> for NookDeviceAccessText {
+    fn from(fingerprint: CredentialFingerprint) -> Self {
+        Self(NookDeviceAccessTextValue::Credential(fingerprint))
+    }
+}
+
+impl From<UserHandleFingerprint> for NookDeviceAccessText {
+    fn from(fingerprint: UserHandleFingerprint) -> Self {
+        Self(NookDeviceAccessTextValue::UserHandle(fingerprint))
+    }
+}
+
+impl From<IsoTimestamp> for NookDeviceAccessText {
+    fn from(timestamp: IsoTimestamp) -> Self {
+        Self(NookDeviceAccessTextValue::Timestamp(timestamp))
     }
 }
 
@@ -36,18 +69,33 @@ impl NookDeviceAccessText {
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn kind(&self) -> NookDeviceAccessTextKind {
-        match self.0 {
+        let Self(value) = self;
+        match value {
             NookDeviceAccessTextValue::Unknown => NookDeviceAccessTextKind::Unknown,
-            NookDeviceAccessTextValue::Known(_) => NookDeviceAccessTextKind::Known,
+            NookDeviceAccessTextValue::Label(_)
+            | NookDeviceAccessTextValue::Device(_)
+            | NookDeviceAccessTextValue::Credential(_)
+            | NookDeviceAccessTextValue::UserHandle(_)
+            | NookDeviceAccessTextValue::Timestamp(_) => NookDeviceAccessTextKind::Known,
         }
     }
 
-    pub fn value(&self) -> Result<String, crate::NookRejection> {
-        match &self.0 {
+    pub fn value(&self) -> Result<JsString, crate::NookRejection> {
+        let Self(value) = self;
+        let encoded = match value {
             NookDeviceAccessTextValue::Unknown => {
-                Err(NookError::invariant("Device access value is unknown").into())
+                return Err(NookError::invariant("Device access value is unknown").into());
             }
-            NookDeviceAccessTextValue::Known(value) => Ok(value.clone()),
-        }
+            NookDeviceAccessTextValue::Label(label) => return Ok(JsString::from(label.as_str())),
+            NookDeviceAccessTextValue::Credential(fingerprint) => {
+                return Ok(JsString::from(fingerprint.profile_label()));
+            }
+            NookDeviceAccessTextValue::UserHandle(fingerprint) => {
+                return Ok(JsString::from(fingerprint.profile_label()));
+            }
+            NookDeviceAccessTextValue::Device(id) => id.encode()?.js_value(),
+            NookDeviceAccessTextValue::Timestamp(timestamp) => timestamp.encode()?.js_value(),
+        };
+        Ok(encoded.dyn_into().map_err(|_| TypedBoundaryError::Output)?)
     }
 }
