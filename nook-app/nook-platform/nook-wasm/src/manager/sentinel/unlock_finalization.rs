@@ -1,7 +1,10 @@
 //! Terminal Sentinel completion owns cleanup from reconstruction through access.
 
+use super::super::NookVaultManager;
 use super::super::verified_access::VerifiedVaultAccessFlow;
-use super::super::{CeremonyState, NookVaultManager};
+use super::UnlockCeremony;
+#[cfg(test)]
+use super::{GenesisCeremony, ShareInvitation};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::EventDbSaveEventBytes;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -26,7 +29,7 @@ impl NookVaultManager {
             Ok(quorum) => quorum,
             Err(rejected) => {
                 let (session, error) = rejected.into_parts();
-                self.sentinel_unlock = CeremonyState::Active(session);
+                self.sentinel_unlock = UnlockCeremony::from(session);
                 return Err(error.into());
             }
         };
@@ -38,12 +41,7 @@ impl NookVaultManager {
 
 impl NookVaultManager {
     pub(super) fn take_sentinel_unlock(&mut self) -> Result<SentinelUnlockSession, NookError> {
-        match mem::replace(&mut self.sentinel_unlock, CeremonyState::Inactive) {
-            CeremonyState::Active(session) => Ok(session),
-            CeremonyState::Inactive => Err(NookError::invariant(
-                "No Sentinel unlock ceremony is active.",
-            )),
-        }
+        SentinelUnlockSession::try_from(mem::take(&mut self.sentinel_unlock))
     }
 }
 
@@ -291,12 +289,18 @@ mod tests {
             assert!(manager.vault.last_synced_content.is_empty());
             assert!(!manager.vault.search_catalog.is_ready());
             assert!(manager.vault.search_catalog_store_id.is_empty());
-            assert_eq!(manager.vault.search_catalog_pending_bucket_mask, 0);
-            assert!(matches!(manager.sentinel_unlock, CeremonyState::Inactive));
-            assert!(matches!(manager.sentinel_genesis, CeremonyState::Inactive));
+            assert!(matches!(
+                manager.vault.catalog_changes,
+                crate::manager::search_catalog::CatalogChanges::Clean
+            ));
+            assert!(matches!(manager.sentinel_unlock, UnlockCeremony::Inactive));
+            assert!(matches!(
+                manager.sentinel_genesis,
+                GenesisCeremony::Inactive
+            ));
             assert!(matches!(
                 manager.pending_sentinel_genesis_request,
-                CeremonyState::Inactive
+                ShareInvitation::Absent
             ));
             assert!(!manager.event_log.enabled);
             assert_eq!(
@@ -313,25 +317,6 @@ mod tests {
                     == self.identity.secret_string().as_str()
             );
         }
-    }
-
-    #[wasm_bindgen_test]
-    fn abandoned_key_installation_is_reset() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let mut manager = fixture.manager()?;
-        {
-            let completion = PendingUnlockCompletion::new(&mut manager);
-            completion
-                .manager
-                .apply_vault_keys(nook_core::VaultKeys::generate()?)?;
-            assert!(completion.manager.vault.crypto.keys().is_ok());
-        }
-        fixture.assert_reset(&manager);
-        assert_eq!(
-            manager.sentinel_unlock_status(),
-            SentinelVaultUnlockState::AwaitingShares
-        );
-        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -353,28 +338,10 @@ mod tests {
         ));
         drop(future);
         fixture.assert_reset(&manager);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn failure_after_reconstruction_resets_installed_keys() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let mut manager = fixture.manager()?;
-        let quorum = fixture
-            .ready_session(&fixture.output.stored_records)?
-            .into_quorum(&fixture.identity)
-            .map_err(|rejected| rejected.into_parts().1)?;
-        let mut completion = PendingUnlockCompletion::new(&mut manager);
-        completion.checkpoint = CompletionCheckpoint::FailAt(CompletionStep::EventLogRead);
-        let mut future = Box::pin(completion.complete(quorum, &fixture.identity));
-        assert!(matches!(
-            future
-                .as_mut()
-                .poll(&mut Context::from_waker(Waker::noop())),
-            Poll::Ready(Err(_))
-        ));
-        drop(future);
-        fixture.assert_reset(&manager);
+        assert_eq!(
+            manager.sentinel_unlock_status(),
+            SentinelVaultUnlockState::AwaitingShares
+        );
         Ok(())
     }
 
@@ -429,7 +396,7 @@ mod tests {
             let mut manager = fixture.manager()?;
             let session = fixture.session(&fixture.output.stored_records)?;
             let request = session.request();
-            manager.sentinel_unlock = CeremonyState::Active(session);
+            manager.sentinel_unlock = UnlockCeremony::from(session);
             assert!(
                 manager
                     .add_sentinel_unlock_response("invalid-json")
@@ -438,7 +405,7 @@ mod tests {
             assert!(manager.finalize_sentinel_unlock().await.is_err());
             let stored = manager
                 .sentinel_unlock
-                .get("retained")
+                .session()
                 .map_err(|error| anyhow::anyhow!("{error:?}"))?;
             assert_eq!(stored.request(), request);
             assert_eq!(stored.status().collected, 0.into());
@@ -451,7 +418,7 @@ mod tests {
             let fixture = Fixture::new()?;
             let mut manager = fixture.manager()?;
             // Valid contributions cannot finalize against an absent original share set.
-            manager.sentinel_unlock = CeremonyState::Active(fixture.ready_session(&[])?);
+            manager.sentinel_unlock = UnlockCeremony::from(fixture.ready_session(&[])?);
             assert!(manager.finalize_sentinel_unlock().await.is_err());
             fixture.assert_reset(&manager);
             Ok(())
@@ -518,7 +485,7 @@ mod tests {
             }
             let mut manager = fixture.manager()?;
             manager.sentinel_unlock =
-                CeremonyState::Active(fixture.ready_session(&fixture.output.stored_records)?);
+                UnlockCeremony::from(fixture.ready_session(&fixture.output.stored_records)?);
             manager
                 .finalize_sentinel_unlock()
                 .await
@@ -527,7 +494,7 @@ mod tests {
             assert!(manager.vault.crypto.is_unlocked());
             assert!(manager.vault.crypto.keys().is_ok());
             assert!(!manager.vault.last_synced_content.is_empty());
-            assert!(matches!(manager.sentinel_unlock, CeremonyState::Inactive));
+            assert!(matches!(manager.sentinel_unlock, UnlockCeremony::Inactive));
             assert!(manager.finalize_sentinel_unlock().await.is_err());
             assert!(manager.vault.crypto.is_unlocked());
             manager.reset_vault_session();

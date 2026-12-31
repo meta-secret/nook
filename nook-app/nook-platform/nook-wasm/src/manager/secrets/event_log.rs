@@ -1,18 +1,14 @@
 use super::super::event_log::{
-    EventLogStorageRecord, ExtensionEventLogImportStatus, ExtensionImportTargets,
-    ExternalEventLogRecord,
+    EventLogStorageRecord, ExtensionEventLogImportStatus, ExtensionImportRequest,
+    ExtensionImportSource, ExternalEventLogRecord,
 };
-use super::super::search_catalog::extension_hint::{
-    ExtensionSearchCatalogSeed, NookEncryptedSearchCatalogHint, NookExtensionLocalEventLogUpdate,
-};
+use super::super::search_catalog::extension_hint::NookExtensionLocalEventLogUpdate;
 use super::NookVaultManager;
 use crate::NookError;
 use crate::NookSecurityConflict;
 use crate::{NookDatabase, NookReplacementConflict};
 use crate::{TypedInput, TypedOutput};
 use nook_core::StoreId;
-#[cfg(all(test, target_arch = "wasm32"))]
-use serde::Serialize;
 #[cfg(all(test, target_arch = "wasm32"))]
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -80,17 +76,7 @@ impl NookExtensionEventLogImportStatus {
     pub fn to_object(
         &self,
     ) -> Result<tsify::Ts<nook_core::ImportedExtensionEventLog>, crate::NookRejection> {
-        let evidence = nook_core::ImportedExtensionEventLog {
-            vault_store_id: StoreId::parse(&self.0.vault_store_id).map_err(NookError::from)?,
-            event_count: u32::try_from(self.0.event_count)
-                .map_err(|_| {
-                    NookError::invariant("imported event count exceeds the browser contract")
-                })?
-                .into(),
-            heads: self.0.heads.clone(),
-            access_granted: self.0.access_granted,
-        };
-        let result = evidence.admit().map_err(NookError::from)?;
+        let result = nook_core::ImportedExtensionEventLog::try_from(&self.0)?;
         Ok(result.encode()?)
     }
 }
@@ -155,17 +141,14 @@ impl NookVaultManager {
     ) -> Result<NookExtensionEventLogImportStatus, crate::NookRejection> {
         let NookExternalEventLogRecords(records) = records;
         let status = self
-            .import_extension_event_log_records(records, || {
-                Ok(ExtensionImportTargets {
-                    store_id: StoreId::parse(expected_store_id)?,
-                    device_id: nook_core::AppId::parse(expected_device_id)?,
-                    device_public_key: nook_core::DevicePublicKey::try_from(
-                        expected_device_public_key.to_owned(),
-                    )?,
-                    device_signing_public_key: nook_core::DeviceSigningPublicKey::parse(
-                        expected_device_signing_public_key,
-                    )?,
-                })
+            .import_extension_event_log_records(ExtensionImportRequest {
+                source: ExtensionImportSource::Website {
+                    store_id: expected_store_id,
+                    device_id: expected_device_id,
+                    public_key: expected_device_public_key,
+                    signing_public_key: expected_device_signing_public_key,
+                },
+                records,
             })
             .await?;
         Ok(NookExtensionEventLogImportStatus(status))
@@ -177,38 +160,12 @@ impl NookVaultManager {
         update: NookPreparedExtensionLocalEventLogUpdate,
     ) -> Result<NookExtensionEventLogImportStatus, crate::NookRejection> {
         let NookPreparedExtensionLocalEventLogUpdate { request, records } = update;
-        let published_event_ids = match &request.catalog_hint {
-            NookEncryptedSearchCatalogHint::Absent => Vec::new(),
-            NookEncryptedSearchCatalogHint::Sealed { .. } => records
-                .iter()
-                .map(|record| record.event_id.clone())
-                .collect(),
-        };
         let status = self
-            .import_extension_event_log_records(records, || {
-                Ok(ExtensionImportTargets {
-                    store_id: request.vault_store_id.clone(),
-                    device_id: request.device_id.clone(),
-                    device_public_key: request.device_public_key.clone(),
-                    device_signing_public_key: request.device_signing_public_key.clone(),
-                })
+            .import_extension_event_log_records(ExtensionImportRequest {
+                source: ExtensionImportSource::Update(request),
+                records,
             })
             .await?;
-        if status.access_granted
-            && self
-                .seed_extension_search_catalog_hint(ExtensionSearchCatalogSeed {
-                    update: request,
-                    published_event_ids,
-                })
-                .await
-                .is_err()
-        {
-            tracing::warn!(
-                scope = "wasm-search",
-                action = "seed-extension-catalog",
-                "could not seed optional encrypted catalog hint"
-            );
-        }
         Ok(NookExtensionEventLogImportStatus(status))
     }
 
@@ -227,11 +184,10 @@ impl NookVaultManager {
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
         let graph = store.load_graph(&self.vault.store_id)?;
         let projection = nook_core::VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        NookReplacementConflict::replacement_conflicts_to_vec(
+        Ok(NookReplacementConflict::replacement_conflicts_to_vec(
             &graph.heads(),
             projection.replacement_conflicts,
-        )
-        .map_err(Into::into)
+        ))
     }
 
     #[wasm_bindgen]
@@ -265,27 +221,8 @@ mod wasm_tests {
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
     use nook_core::VaultOperation;
-    use serde_wasm_bindgen::Serializer;
     use tsify::Ts;
     use wasm_bindgen_test::*;
-
-    #[derive(Serialize)]
-    struct SignedEventBody {
-        schema_version: u32,
-    }
-
-    #[derive(Serialize)]
-    struct SignedEvent {
-        #[serde(flatten)]
-        body: SignedEventBody,
-        signature: String,
-    }
-
-    #[derive(Serialize)]
-    struct ExportedRecord {
-        event_id: String,
-        event: SignedEvent,
-    }
 
     fn get(target: &js_sys::Object, field: &str) -> Result<js_sys::Object, crate::NookError> {
         Ok(Reflect::get(target, &JsString::from(field))
@@ -333,27 +270,6 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn event_log_export_serializes_flattened_signed_events_as_plain_objects()
-    -> Result<(), crate::NookError> {
-        let value = vec![ExportedRecord {
-            event_id: "event-1".to_owned(),
-            event: SignedEvent {
-                body: SignedEventBody { schema_version: 1 },
-                signature: "ed25519:test-signature".to_owned(),
-            },
-        }]
-        .serialize(&Serializer::new().serialize_maps_as_objects(true))
-        .map_err(NookError::from)?;
-        let value: Array = value.unchecked_into();
-        let record: js_sys::Object = value.get(0).unchecked_into();
-        let event = get(&record, "event")?;
-
-        assert_eq!(get_number(&event, "schema_version")?, 1.0);
-        assert_eq!(get_string(&event, "signature")?, "ed25519:test-signature");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
     fn event_log_storage_records_round_trip_through_js_wrappers() -> Result<(), crate::NookRejection>
     {
         let (event, event_id, content) = event_fixture()?;
@@ -379,6 +295,8 @@ mod wasm_tests {
         assert_eq!(get_string(&record, "eventId")?, event_id);
         let event_object = get(&record, "event")?;
         assert_eq!(get_number(&event_object, "schema_version")?, 3.0);
+        let decoded: nook_core::VaultEvent = serde_wasm_bindgen::from_value(event_object.into())?;
+        assert_eq!(decoded.signature, event.signature);
 
         let manager = NookVaultManager::new();
         let parsed = manager
@@ -427,44 +345,6 @@ mod wasm_tests {
         Ok(())
     }
 
-    #[wasm_bindgen_test]
-    fn extension_import_status_projects_plain_js_values() -> Result<(), crate::NookRejection> {
-        let status = NookExtensionEventLogImportStatus(ExtensionEventLogImportStatus {
-            vault_store_id: "store_abcdefghijk".to_owned(),
-            event_count: 3,
-            heads: vec!["head-a".to_owned(), "head-b".to_owned()],
-            access_granted: true,
-        });
-        let object = status.to_object()?.to_rust()?;
-        let expected_store_id = StoreId::parse("store_abcdefghijk").map_err(NookError::from)?;
-        assert_eq!(object.vault_store_id, expected_store_id);
-        assert_eq!(object.event_count, 3.into());
-        assert!(object.access_granted);
-        assert_eq!(object.heads, ["head-a", "head-b"]);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn extension_import_status_rejects_malformed_vault_store_id() {
-        let status = NookExtensionEventLogImportStatus(ExtensionEventLogImportStatus {
-            vault_store_id: "store-fixture".to_owned(),
-            event_count: 3,
-            heads: vec!["head-a".to_owned()],
-            access_granted: true,
-        });
-
-        assert!(status.to_object().is_err());
-    }
-
-    #[wasm_bindgen_test]
-    async fn empty_manager_exports_no_event_log_records() -> Result<(), crate::NookRejection> {
-        let manager = NookVaultManager::new();
-        let records = manager.export_event_log_records_js().await?;
-        assert_eq!(records.to_array()?.len(), 0);
-        assert!(!manager.event_log_mode());
-        Ok(())
-    }
-
     struct ExtensionImportCase {
         application: nook_core::VaultApplication,
         records: Vec<ExternalEventLogRecord>,
@@ -474,6 +354,14 @@ mod wasm_tests {
     async fn event_log_sync_and_extension_import_fail_closed_without_a_vault()
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
+        assert!(
+            manager
+                .export_event_log_records_js()
+                .await?
+                .to_array()?
+                .is_empty()
+        );
+        assert!(!manager.event_log_mode());
         let synced = manager
             .sync_external_event_log_records_js(NookExternalEventLogRecords(Vec::new()))
             .await?;

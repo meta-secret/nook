@@ -2,6 +2,9 @@ use super::*;
 use crate::EventDbRemoveEventFixture;
 use crate::VaultSnapshotLookup;
 use crate::keyring::NookKeyringDirectorySelectionKind;
+use crate::manager::search_catalog::extension_hint::{
+    NookEncryptedSearchCatalogHint, NookExtensionLocalEventLogUpdate,
+};
 use crate::manager::{OutboxTarget, ProviderCacheRef, SyncOutbox};
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::test_fixtures::WasmFixture;
@@ -48,45 +51,6 @@ async fn stale_tab_cannot_recreate_a_retired_signer() -> anyhow::Result<()> {
         manager.event_log.signing_public_key,
         nook_core::DeviceSigningPublicKey::Unavailable
     );
-    Ok(())
-}
-
-#[wasm_bindgen_test]
-async fn wrapped_passkey_protection_bootstraps_the_initial_keyring() -> anyhow::Result<()> {
-    let mut manager = NookVaultManager::new();
-    manager
-        .delete_local_browser_data()
-        .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
-
-    manager
-        .protect_passkey_fixture()
-        .await
-        .map_err(|error| anyhow::anyhow!("protect device: {error:?}"))?;
-    let request = manager
-        .keyring_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build keyring snapshot request: {error:?}"))?;
-    let snapshot = request
-        .resolve()
-        .await
-        .map_err(|error| anyhow::anyhow!("resolve keyring snapshot: {error:?}"))?;
-
-    assert_eq!(snapshot.length(), 1);
-    assert_eq!(
-        snapshot.selection_kind(),
-        NookKeyringDirectorySelectionKind::Selected
-    );
-    assert_eq!(
-        snapshot
-            .keyring(0)
-            .map_err(|error| anyhow::anyhow!("read initial keyring: {error:?}"))?
-            .label(),
-        "Personal"
-    );
-    manager
-        .delete_local_browser_data()
-        .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
     Ok(())
 }
 
@@ -154,10 +118,16 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
         .resolve()
         .await
         .map_err(|error| anyhow::anyhow!("resolve first keyring snapshot: {error:?}"))?;
-    let first_keyring_id = first_snapshot
+    assert_eq!(first_snapshot.length(), 1);
+    assert_eq!(
+        first_snapshot.selection_kind(),
+        NookKeyringDirectorySelectionKind::Selected
+    );
+    let first_keyring = first_snapshot
         .keyring(0)
-        .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?
-        .keyring_id();
+        .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?;
+    assert_eq!(first_keyring.label(), "Personal");
+    let first_keyring_id = first_keyring.keyring_id();
     let first_app_id = manager.device_id();
     let first_signing_public_key = manager.ensure_signing_identity().await?.public_key();
 
@@ -652,16 +622,21 @@ async fn extension_repair_import_replaces_sentinel_vault_and_preserves_device() 
         },
     );
     let status = replacement
-        .import_extension_event_log_records(fixture.records, || {
-            Ok(ExtensionImportTargets {
-                store_id: StoreId::parse(&fixture.store_id)?,
+        .import_extension_event_log_records(ExtensionImportRequest {
+            source: ExtensionImportSource::Update(NookExtensionLocalEventLogUpdate {
+                vault_store_id: StoreId::parse(&fixture.store_id)?,
                 device_id: nook_core::AppId::parse(&fixture.device_id)?,
                 device_public_key: fixture.device_public_key,
                 device_signing_public_key: fixture.signing_public_key,
-            })
+                catalog_hint: NookEncryptedSearchCatalogHint::Absent,
+            }),
+            records: fixture.records,
         })
         .await?;
-    assert!(status.access_granted);
+    let receipt = nook_core::ImportedExtensionEventLog::try_from(&status)?;
+    assert!(receipt.access_granted);
+    assert_eq!(receipt.vault_store_id, StoreId::parse(&fixture.store_id)?);
+    assert_eq!(receipt.heads, replacement.event_log.heads);
     assert_eq!(replacement.vault.store_id, fixture.store_id);
     assert_eq!(replacement.vault.architecture.vault_type, VaultType::Simple);
     assert_eq!(replacement.device.id, fixture.device_id);
@@ -696,13 +671,15 @@ async fn extension_import_rejects_a_grant_for_an_inactive_keyring() -> anyhow::R
         .clone_from(&selected_device_secret);
 
     let result = importer
-        .import_extension_event_log_records(fixture.records, || {
-            Ok(ExtensionImportTargets {
-                store_id: StoreId::parse(&fixture.store_id)?,
+        .import_extension_event_log_records(ExtensionImportRequest {
+            source: ExtensionImportSource::Update(NookExtensionLocalEventLogUpdate {
+                vault_store_id: StoreId::parse(&fixture.store_id)?,
                 device_id: nook_core::AppId::parse(&fixture.device_id)?,
                 device_public_key: fixture.device_public_key,
                 device_signing_public_key: fixture.signing_public_key,
-            })
+                catalog_hint: NookEncryptedSearchCatalogHint::Absent,
+            }),
+            records: fixture.records,
         })
         .await;
 
@@ -723,7 +700,6 @@ async fn extension_import_rejects_a_grant_for_an_inactive_keyring() -> anyhow::R
 async fn invalid_encrypted_catalog_keeps_signed_extension_update_receipt() -> anyhow::Result<()> {
     use crate::TypedInput;
     use crate::manager::NookExternalEventLogRecords;
-    use crate::manager::search_catalog::extension_hint::NookExtensionLocalEventLogUpdate;
     use nook_core::{
         AgeArmoredCiphertext, AppId, EncryptedSearchCatalogBucket, ExtensionEventCount,
         SearchCatalogHintContext, SearchCatalogHintSignRequest, SignedSearchCatalogHint,
@@ -798,16 +774,20 @@ async fn denied_extension_import_restores_session_and_active_projection() -> any
     let previous_keys = replacement.vault.crypto.keys()?.clone();
     let unrelated_signing_key = SigningIdentity::generate()?.0.public_key();
     let status = replacement
-        .import_extension_event_log_records(fixture.records, || {
-            Ok(ExtensionImportTargets {
-                store_id: StoreId::parse(&fixture.store_id)?,
+        .import_extension_event_log_records(ExtensionImportRequest {
+            source: ExtensionImportSource::Update(NookExtensionLocalEventLogUpdate {
+                vault_store_id: StoreId::parse(&fixture.store_id)?,
                 device_id: nook_core::AppId::parse(&fixture.device_id)?,
                 device_public_key: fixture.device_public_key,
                 device_signing_public_key: unrelated_signing_key,
-            })
+                catalog_hint: NookEncryptedSearchCatalogHint::Absent,
+            }),
+            records: fixture.records,
         })
         .await?;
-    assert!(!status.access_granted);
+    let receipt = nook_core::ImportedExtensionEventLog::try_from(&status)?;
+    assert!(!receipt.access_granted);
+    assert!(receipt.heads.is_empty());
     assert_rollback(&replacement, &previous_keys, &previous_store_id).await
 }
 
@@ -913,15 +893,19 @@ async fn staged_extension_import_without_ancestors_restores_session_and_active_p
     let (mut replacement, previous_store_id) = replacement_manager(&fixture).await?;
     let previous_keys = replacement.vault.crypto.keys()?.clone();
     let status = replacement
-        .import_extension_event_log_records(vec![dependent], || {
-            Ok(ExtensionImportTargets {
-                store_id: StoreId::parse(&fixture.store_id)?,
+        .import_extension_event_log_records(ExtensionImportRequest {
+            source: ExtensionImportSource::Update(NookExtensionLocalEventLogUpdate {
+                vault_store_id: StoreId::parse(&fixture.store_id)?,
                 device_id: nook_core::AppId::parse(&fixture.device_id)?,
                 device_public_key: fixture.device_public_key,
                 device_signing_public_key: fixture.signing_public_key,
-            })
+                catalog_hint: NookEncryptedSearchCatalogHint::Absent,
+            }),
+            records: vec![dependent],
         })
         .await?;
-    assert!(!status.access_granted);
+    let receipt = nook_core::ImportedExtensionEventLog::try_from(&status)?;
+    assert!(!receipt.access_granted);
+    assert!(receipt.heads.is_empty());
     assert_rollback(&replacement, &previous_keys, &previous_store_id).await
 }

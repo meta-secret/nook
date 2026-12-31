@@ -564,18 +564,13 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn listing_requires_unlocked_crypto() {
+    fn focused_reveal_requires_unlocked_crypto_and_strict_secret_identity() -> anyhow::Result<()> {
         let manager = NookVaultManager::new();
         assert!(
             manager
                 .list_matching_login_accounts("https://example.com")
                 .is_err()
         );
-    }
-
-    #[wasm_bindgen_test]
-    fn focused_reveal_requires_unlocked_crypto_and_strict_secret_identity() -> anyhow::Result<()> {
-        let manager = NookVaultManager::new();
         let origin = nook_core::FocusedLoginFillOrigin::try_from("https://example.com".to_owned())?;
         assert!(
             manager

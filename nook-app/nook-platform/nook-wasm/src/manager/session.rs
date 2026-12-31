@@ -1,13 +1,15 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::FirstDeviceSlot;
+use super::access_check::KeyringCheck;
 use super::prepared_provider::{PreparedProvider, ProviderCacheRef};
+use super::search_catalog::CatalogChanges;
+use super::sentinel::{GenesisCeremony, ShareInvitation, UnlockCeremony};
 use crate::ConfiguredVaultApplication;
 use nook_core::{
-    EventGraph, EventId, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy,
-    StorageConnection, StorageMode, StoreId, StoredSecretRecord, VaultArchitecture,
-    VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultSessionProjection, VaultType,
-    VaultUserRecordBatch,
+    EventGraph, EventId, SentinelConfiguration, SentinelPolicy, StorageConnection, StorageMode,
+    StoreId, StoredSecretRecord, VaultArchitecture, VaultMetaGraphProjection, VaultMetaState,
+    VaultProjection, VaultSessionProjection, VaultType, VaultUserRecordBatch,
 };
 
 use secrecy::{ExposeSecret, SecretString};
@@ -92,17 +94,14 @@ pub(in crate::manager) enum SearchCatalogRestore {
     Restored(nook_core::SecretSearchCatalog),
 }
 
-pub(in crate::manager) enum CeremonyState<T> {
-    Inactive,
-    Active(T),
+pub(in crate::manager) enum RecoveryEnrollment {
+    Idle,
+    AwaitingConfirmation(Box<nook_core::PendingRecoveryPassphrase>),
 }
 
-impl<T> CeremonyState<T> {
-    pub(in crate::manager) fn get(&self, message: &'static str) -> Result<&T, NookError> {
-        match self {
-            Self::Active(session) => Ok(session),
-            Self::Inactive => Err(NookError::invariant(message)),
-        }
+impl From<nook_core::PendingRecoveryPassphrase> for RecoveryEnrollment {
+    fn from(pending: nook_core::PendingRecoveryPassphrase) -> Self {
+        Self::AwaitingConfirmation(Box::new(pending))
     }
 }
 
@@ -148,7 +147,7 @@ pub(in crate::manager) struct VaultSessionState {
     pub(in crate::manager) search_catalog: SearchCatalogState,
     pub(in crate::manager) search_catalog_store_id: String,
     pub(in crate::manager) search_catalog_dirty: bool,
-    pub(in crate::manager) search_catalog_pending_bucket_mask: u64,
+    pub(in crate::manager) catalog_changes: CatalogChanges,
     pub(in crate::manager) encrypted_search_catalog_hint:
         super::search_catalog::extension_hint::NookEncryptedSearchCatalogHint,
 }
@@ -175,7 +174,7 @@ impl Default for VaultSessionState {
             search_catalog: SearchCatalogState::Unavailable,
             search_catalog_store_id: String::new(),
             search_catalog_dirty: true,
-            search_catalog_pending_bucket_mask: 0,
+            catalog_changes: CatalogChanges::Clean,
             encrypted_search_catalog_hint:
                 super::search_catalog::extension_hint::NookEncryptedSearchCatalogHint::Absent,
         }
@@ -245,7 +244,7 @@ impl VaultSessionState {
         self.search_catalog = SearchCatalogState::Unavailable;
         self.search_catalog_store_id.clear();
         self.search_catalog_dirty = true;
-        self.search_catalog_pending_bucket_mask = 0;
+        self.catalog_changes = CatalogChanges::Clean;
         self.encrypted_search_catalog_hint =
             super::search_catalog::extension_hint::NookEncryptedSearchCatalogHint::Absent;
     }
@@ -380,27 +379,20 @@ pub struct NookVaultManager {
     pub(in crate::manager) device: DeviceSessionState,
     pub(in crate::manager) status: StatusChannel,
     pub(in crate::manager) event_log: EventLogSessionState,
-    pub(in crate::manager) sentinel_genesis: CeremonyState<nook_core::SentinelGenesisSession>,
-    pub(in crate::manager) sentinel_genesis_phase: nook_core::SentinelGenesisPhase,
-    pub(in crate::manager) pending_sentinel_genesis_request:
-        CeremonyState<nook_core::SentinelGenesisRequest>,
-    pub(in crate::manager) sentinel_unlock: CeremonyState<nook_core::SentinelUnlockSession>,
+    pub(in crate::manager) sentinel_genesis: GenesisCeremony,
+    pub(in crate::manager) pending_sentinel_genesis_request: ShareInvitation,
+    pub(in crate::manager) sentinel_unlock: UnlockCeremony,
     pub(in crate::manager) sync_outbox: SyncOutbox,
-    pub(in crate::manager) checked_keyring: CeremonyState<super::access_check::CheckedKeyring>,
+    pub(in crate::manager) checked_keyring: KeyringCheck,
     /// A recovery passphrase shown on this device and not yet confirmed.
-    pub(in crate::manager) recovery_passphrase: CeremonyState<nook_core::PendingRecoveryPassphrase>,
+    pub(in crate::manager) recovery_passphrase: RecoveryEnrollment,
 }
 
 impl Drop for NookVaultManager {
     fn drop(&mut self) {
         self.vault.reset();
         self.event_log.reset();
-        self.sentinel_genesis = CeremonyState::Inactive;
-        self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
-        self.pending_sentinel_genesis_request = CeremonyState::Inactive;
-        self.sentinel_unlock = CeremonyState::Inactive;
-        self.sync_outbox = SyncOutbox::Unbound;
-        self.recovery_passphrase = CeremonyState::Inactive;
+        self.end_private_operations();
     }
 }
 
@@ -416,13 +408,12 @@ impl NookVaultManager {
             device: DeviceSessionState::default(),
             status: StatusChannel::new(),
             event_log: EventLogSessionState::default(),
-            sentinel_genesis: CeremonyState::Inactive,
-            sentinel_genesis_phase: SentinelGenesisPhase::Inactive,
-            pending_sentinel_genesis_request: CeremonyState::Inactive,
-            sentinel_unlock: CeremonyState::Inactive,
+            sentinel_genesis: GenesisCeremony::Inactive,
+            pending_sentinel_genesis_request: ShareInvitation::Absent,
+            sentinel_unlock: UnlockCeremony::Inactive,
             sync_outbox: SyncOutbox::Unbound,
-            checked_keyring: CeremonyState::Inactive,
-            recovery_passphrase: CeremonyState::Inactive,
+            checked_keyring: KeyringCheck::Unchecked,
+            recovery_passphrase: RecoveryEnrollment::Idle,
         }
     }
 }
@@ -431,24 +422,6 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn vault_crypto_state_distinguishes_locked_and_unlocked_sessions() -> Result<(), NookError> {
-        let locked = VaultCryptoState::Locked;
-        assert!(!locked.is_unlocked());
-        assert!(matches!(
-            locked.get(),
-            Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultLocked
-            ))
-        ));
-
-        let keys = nook_core::VaultKeys::generate()?;
-        let unlocked = VaultCryptoState::unlock(keys)?;
-        assert!(unlocked.is_unlocked());
-        assert!(unlocked.get().is_ok());
-        Ok(())
-    }
 
     /// Selecting a vault starts a session that reads that vault: the open
     /// vault's keys and name are gone, and a sync no longer needs to choose
@@ -466,6 +439,7 @@ mod tests {
         assert!(manager.begin_vault_session("not a store").is_err());
         assert_eq!(manager.vault.store_id, open.as_str());
         assert!(manager.vault.crypto.is_unlocked());
+        assert!(manager.vault.crypto.get().is_ok());
 
         manager
             .begin_vault_session(selected.as_str())
@@ -473,6 +447,12 @@ mod tests {
         assert_eq!(manager.vault.store_id, selected.as_str());
         assert!(!manager.vault.crypto.is_unlocked());
         assert!(manager.vault.crypto.keys().is_err());
+        assert!(matches!(
+            manager.vault.crypto.get(),
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultLocked
+            ))
+        ));
         assert!(matches!(manager.vault.vault_name, VaultNameState::Unnamed));
         Ok(())
     }
@@ -519,42 +499,18 @@ mod tests {
             })
         };
         let mut manager = NookVaultManager::new();
-        manager.recovery_passphrase = CeremonyState::Active(pending()?);
+        manager.recovery_passphrase = RecoveryEnrollment::from(pending()?);
         manager.lock_device_identity();
         assert!(matches!(
             manager.recovery_passphrase,
-            CeremonyState::Inactive
+            RecoveryEnrollment::Idle
         ));
-        manager.recovery_passphrase = CeremonyState::Active(pending()?);
+        manager.recovery_passphrase = RecoveryEnrollment::from(pending()?);
         manager.reset_vault_session();
         assert!(matches!(
             manager.recovery_passphrase,
-            CeremonyState::Inactive
+            RecoveryEnrollment::Idle
         ));
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn ceremony_state_returns_active_sessions() -> Result<(), NookError> {
-        let active = CeremonyState::Active(7_u8);
-        assert_eq!(active.get("unused")?, &7);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn search_catalog_state_reports_readiness_and_mutability() -> Result<(), NookError> {
-        let unavailable = SearchCatalogState::Unavailable;
-        assert!(!unavailable.is_ready());
-        assert!(matches!(
-            unavailable.get(),
-            Err(NookError::Database(message))
-                if message == "Secret search catalog is unavailable."
-        ));
-
-        let mut ready = SearchCatalogState::Ready(nook_core::SecretSearchCatalog::default());
-        assert!(ready.is_ready());
-        assert!(ready.get().is_ok());
-        assert!(ready.get_mut().is_ok());
         Ok(())
     }
 
@@ -571,7 +527,11 @@ mod tests {
         state.search_catalog = SearchCatalogState::Ready(nook_core::SecretSearchCatalog::default());
         state.search_catalog_store_id = "catalog-store".to_owned();
         state.search_catalog_dirty = false;
-        state.search_catalog_pending_bucket_mask = 0x42;
+        state.catalog_changes.record(1.into());
+        state.catalog_changes.record(6.into());
+        assert!(state.search_catalog.is_ready());
+        assert!(state.search_catalog.get().is_ok());
+        assert!(state.search_catalog.get_mut().is_ok());
         state.reset();
 
         assert!(state.crypto.keys().is_err());
@@ -581,9 +541,12 @@ mod tests {
         assert!(matches!(state.vault_name, VaultNameState::Unnamed));
         assert_eq!(state.vault_version, 0);
         assert!(!state.search_catalog.is_ready());
+        assert!(
+            matches!(state.search_catalog.get(), Err(NookError::Database(message)) if message == "Secret search catalog is unavailable.")
+        );
         assert!(state.search_catalog_store_id.is_empty());
         assert!(state.search_catalog_dirty);
-        assert_eq!(state.search_catalog_pending_bucket_mask, 0);
+        assert!(matches!(state.catalog_changes, CatalogChanges::Clean));
         Ok(())
     }
 
@@ -596,14 +559,6 @@ mod tests {
         assert_eq!(device.public_app_id(), "app-id");
         device.id.clear();
         assert!(device.public_app_id().is_empty());
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn status_channel_round_trips_messages() -> anyhow::Result<()> {
-        let channel = StatusChannel::new();
-        channel.tx.send("ready".to_owned())?;
-        assert_eq!(channel.rx.recv()?, "ready");
         Ok(())
     }
 

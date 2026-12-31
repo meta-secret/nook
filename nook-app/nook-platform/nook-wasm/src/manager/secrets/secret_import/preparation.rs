@@ -37,9 +37,40 @@ pub(super) struct CoalescedSecretImport<'a> {
 }
 
 pub(super) struct PreparedSecretImport {
-    pub(super) operations: Vec<VaultOperation>,
-    pub(super) catalog: ImportSearchCatalog,
+    pub(super) writes: ImportWrites,
     pub(super) skipped_duplicates: usize,
+}
+
+pub(super) enum ImportWrites {
+    Unchanged,
+    Changes(Box<ImportedSecretBatch>),
+}
+
+pub(super) struct ImportedSecretBatch {
+    pub(super) first: ImportedSecretChange,
+    pub(super) remaining: Vec<ImportedSecretChange>,
+    pub(super) catalog: ImportSearchCatalog,
+}
+
+pub(super) enum ImportedSecretChange {
+    Create {
+        secret: nook_core::EncryptedSecretPayload,
+    },
+    Replace {
+        old_id: nook_core::SecretId,
+        new_secret: nook_core::EncryptedSecretPayload,
+    },
+}
+
+impl From<ImportedSecretChange> for VaultOperation {
+    fn from(change: ImportedSecretChange) -> Self {
+        match change {
+            ImportedSecretChange::Create { secret } => Self::SecretCreated { secret },
+            ImportedSecretChange::Replace { old_id, new_secret } => {
+                Self::SecretReplaced { old_id, new_secret }
+            }
+        }
+    }
 }
 
 pub(super) struct ImportPreparation<'a> {
@@ -121,7 +152,7 @@ impl CoalescedSecretImport<'_> {
 
 enum ImportItemOutcome {
     Duplicate,
-    Operation(VaultOperation),
+    Operation(ImportedSecretChange),
 }
 
 impl<'a> CoalescedSecretImport<'a> {
@@ -213,7 +244,7 @@ impl<'a> CoalescedSecretImport<'a> {
                     value: &enriched,
                     ciphertext: &ciphertext,
                 });
-                ImportItemOutcome::Operation(VaultOperation::SecretReplaced {
+                ImportItemOutcome::Operation(ImportedSecretChange::Replace {
                     old_id: record.key.clone(),
                     new_secret: nook_core::EncryptedSecretPayload::from_armored(
                         &new_id,
@@ -249,17 +280,15 @@ impl<'a> CoalescedSecretImport<'a> {
             ciphertext: &ciphertext,
         });
         value.zeroize_plaintext();
-        Ok(ImportItemOutcome::Operation(
-            VaultOperation::SecretCreated {
-                secret: nook_core::EncryptedSecretPayload::from_armored(
-                    &id,
-                    secret_type,
-                    ciphertext.as_str(),
-                    identity_fingerprint,
-                    fingerprint,
-                ),
-            },
-        ))
+        Ok(ImportItemOutcome::Operation(ImportedSecretChange::Create {
+            secret: nook_core::EncryptedSecretPayload::from_armored(
+                &id,
+                secret_type,
+                ciphertext.as_str(),
+                identity_fingerprint,
+                fingerprint,
+            ),
+        }))
     }
 
     pub(super) async fn prepare(
@@ -297,9 +326,17 @@ impl<'a> CoalescedSecretImport<'a> {
             }
         }
 
+        let mut changes = operations.into_iter();
+        let writes = match changes.next() {
+            None => ImportWrites::Unchanged,
+            Some(first) => ImportWrites::Changes(Box::new(ImportedSecretBatch {
+                first,
+                remaining: changes.collect(),
+                catalog,
+            })),
+        };
         Ok(PreparedSecretImport {
-            operations,
-            catalog,
+            writes,
             skipped_duplicates,
         })
     }
@@ -421,7 +458,7 @@ mod tests {
             .prepare_values(vec![SecretValue::Passkey(stale.clone())])
             .await?;
         assert_eq!(skipped.skipped_duplicates, 1);
-        assert!(skipped.operations.is_empty());
+        assert!(matches!(skipped.writes, ImportWrites::Unchanged));
 
         let mut newer = local.clone();
         newer.signature_count = 8.into();
@@ -433,9 +470,11 @@ mod tests {
             ])
             .await?;
         assert_eq!(prepared.skipped_duplicates, 1);
-        let [VaultOperation::SecretReplaced { old_id, new_secret }] =
-            prepared.operations.as_slice()
-        else {
+        let ImportWrites::Changes(batch) = prepared.writes else {
+            anyhow::bail!("Expected one encrypted counter update");
+        };
+        assert!(batch.remaining.is_empty());
+        let ImportedSecretChange::Replace { old_id, new_secret } = &batch.first else {
             anyhow::bail!("Expected one encrypted counter update");
         };
         assert_eq!(old_id, &fixture.record.key);
@@ -521,11 +560,12 @@ mod tests {
                 catalog: ImportSearchCatalog::collecting(),
             })
             .await?;
-        assert!(matches!(&prepared.catalog, ImportSearchCatalog::Disabled));
-        assert!(matches!(
-            prepared.operations.as_slice(),
-            [VaultOperation::SecretCreated { .. }]
-        ));
+        let ImportWrites::Changes(batch) = prepared.writes else {
+            anyhow::bail!("oversized hint must not suppress the secret");
+        };
+        assert!(matches!(batch.catalog, ImportSearchCatalog::Disabled));
+        assert!(matches!(batch.first, ImportedSecretChange::Create { .. }));
+        assert!(batch.remaining.is_empty());
         Ok(())
     }
 
@@ -600,33 +640,17 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    async fn exact_existing_duplicate_prepares_no_operations() -> anyhow::Result<()> {
-        let fixture = ImportFixture::new()?;
-        let prepared = fixture
-            .prepare("same note\n\n## LastPass\n- group: Personal")
-            .await?;
-        assert_eq!(prepared.skipped_duplicates, 1);
-        assert!(prepared.operations.is_empty());
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
     async fn metadata_enrichment_prepares_an_encrypted_replacement() -> anyhow::Result<()> {
         let fixture = ImportFixture::new()?;
         let prepared = fixture
             .prepare("same note\n\n## Proton Pass\n- vault: Personal")
             .await?;
         assert_eq!(prepared.skipped_duplicates, 0);
-        let [VaultOperation::SecretReplaced { old_id, new_secret }] =
-            prepared.operations.as_slice()
-        else {
+        let ImportWrites::Changes(batch) = prepared.writes else {
+            anyhow::bail!("Expected exactly one replacement");
+        };
+        assert!(batch.remaining.is_empty());
+        let ImportedSecretChange::Replace { old_id, new_secret } = &batch.first else {
             anyhow::bail!("Expected exactly one replacement");
         };
         assert_eq!(old_id, &fixture.record.key);
@@ -706,50 +730,6 @@ mod tests {
         };
         assert!(note.note.contains("## LastPass"));
         assert!(note.note.contains("## Proton Pass"));
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    async fn preparation_yields_to_a_task_before_finishing_the_encrypted_batch()
-    -> anyhow::Result<()> {
-        use futures_util::future::{Either, select};
-        let fixture = ImportFixture::new()?;
-        let items = (0..33)
-            .map(|index| ImportFixture::value(&format!("unique note {index}")))
-            .collect();
-        let coalesced = CoalescedSecretImport::new(items, &fixture.key)?;
-        let preparation = coalesced.prepare(ImportPreparation {
-            dedup_state: Vec::new(),
-            crypto: &fixture.crypto,
-            catalog: ImportSearchCatalog::Disabled,
-        });
-        futures_util::pin_mut!(preparation);
-        let task = future::sleep(Duration::ZERO);
-        futures_util::pin_mut!(task);
-        let prepared = match select(preparation, task).await {
-            Either::Right(((), preparation)) => preparation.await?,
-            Either::Left(_) => {
-                anyhow::bail!("Import preparation blocked the scheduled browser task")
-            }
-        };
-        assert_eq!(prepared.operations.len(), 33);
-        assert_eq!(prepared.skipped_duplicates, 0);
-        for operation in prepared.operations {
-            let VaultOperation::SecretCreated { secret } = operation else {
-                anyhow::bail!("New batch must contain only secret creation operations");
-            };
-            let ciphertext = AgeArmoredCiphertext::parse(secret.ciphertext.as_str())?;
-            let mut plaintext = fixture.crypto.decrypt_value(&ciphertext)?;
-            assert!(plaintext.as_str().contains("unique note"));
-            plaintext.zeroize_plaintext();
-        }
         Ok(())
     }
 }

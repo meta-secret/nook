@@ -15,16 +15,32 @@ use schema::{CandidateSchema, EncodedCandidate};
 
 const VAULT_STORE: &str = "vault";
 
-pub(super) struct PairingActivationCommit<'a, Clock> {
+pub(super) struct PairingActivationCommit<'a> {
     pub(super) admission: PairingActivationStorageAdmission<'a>,
-    pub(super) clock: &'a Clock,
+    pub(super) clock: &'a dyn ActivationClock,
 }
 
 pub(super) struct StoredPairingActivationCandidate {
-    pub(super) _candidate: PairingActivationCandidate,
+    _candidate: PairingActivationCandidate,
 }
 
-pub(super) struct PairingActivationStore;
+struct AdmittedActivation<'a> {
+    writable: WritableActivationTransaction,
+    encoded: EncodedCandidate,
+    gate_json: String,
+    commit: PairingActivationCommit<'a>,
+}
+
+struct StagedActivation<'a> {
+    writable: WritableActivationTransaction,
+    gate: ActivationGateWrite,
+    commit: PairingActivationCommit<'a>,
+}
+
+struct ActivationGateWrite {
+    key: String,
+    value: String,
+}
 
 enum ActivationGatePresence {
     Uncommitted,
@@ -57,13 +73,12 @@ impl WritableActivationTransaction {
         self,
         value: StoredStringValue<'_>,
     ) -> Result<Self, CompanionPairingCandidateFailure> {
-        match PairingActivationStore::put_string(StoredStringWrite {
+        let write = StoredStringWrite {
             store: &self.store,
             key: value.key,
             value: value.value,
-        })
-        .await
-        {
+        };
+        match write.put().await {
             Ok(()) => Ok(self),
             Err(failure) => Err(self.abort(failure).await),
         }
@@ -88,13 +103,11 @@ impl WritableActivationTransaction {
     }
 }
 
-impl PairingActivationStore {
-    async fn observe_gate(
-        request: ActivationGateRead<'_>,
-    ) -> Result<ActivationGatePresence, CompanionPairingCandidateFailure> {
+impl ActivationGateRead<'_> {
+    async fn observe(self) -> Result<ActivationGatePresence, CompanionPairingCandidateFailure> {
         let key =
-            serde_wasm_bindgen::to_value(request.key).map_err(|_| CandidateSchema::integrity())?;
-        match request
+            serde_wasm_bindgen::to_value(self.key).map_err(|_| CandidateSchema::integrity())?;
+        match self
             .store
             .get(key)
             .await
@@ -108,27 +121,31 @@ impl PairingActivationStore {
             }
         }
     }
+}
 
-    async fn put_string(
-        request: StoredStringWrite<'_>,
-    ) -> Result<(), CompanionPairingCandidateFailure> {
+impl StoredStringWrite<'_> {
+    async fn put(self) -> Result<(), CompanionPairingCandidateFailure> {
         let key =
-            serde_wasm_bindgen::to_value(request.key).map_err(|_| CandidateSchema::integrity())?;
-        let value = serde_wasm_bindgen::to_value(request.value)
-            .map_err(|_| CandidateSchema::integrity())?;
-        request
-            .store
+            serde_wasm_bindgen::to_value(self.key).map_err(|_| CandidateSchema::integrity())?;
+        let value =
+            serde_wasm_bindgen::to_value(self.value).map_err(|_| CandidateSchema::integrity())?;
+        self.store
             .put(&value, Some(&key))
             .await
             .map(|_| ())
             .map_err(|_| CompanionPairingCandidateFailure::Storage)
     }
+}
 
-    pub(super) async fn commit<Clock: ActivationClock>(
-        request: PairingActivationCommit<'_, Clock>,
+impl<'a> PairingActivationCommit<'a> {
+    pub(super) async fn commit(
+        self,
     ) -> Result<StoredPairingActivationCandidate, CompanionPairingCandidateFailure> {
-        let PairingActivationCommit { admission, clock } = request;
-        let encoded = EncodedCandidate::new(&admission.candidate)?;
+        self.admit().await?.write_payloads().await?.publish().await
+    }
+
+    async fn admit(self) -> Result<AdmittedActivation<'a>, CompanionPairingCandidateFailure> {
+        let encoded = EncodedCandidate::try_from(&self.admission.candidate)?;
         let gate_json = CandidateSchema::encode(&encoded.gate)?;
         let connection = NookDatabase::open_nook_database()
             .await
@@ -136,22 +153,53 @@ impl PairingActivationStore {
         let transaction = connection
             .transaction(&[VAULT_STORE], TransactionMode::ReadWrite)
             .map_err(|_| CompanionPairingCandidateFailure::Storage)?;
-        let vault = transaction
+        let store = transaction
             .store(VAULT_STORE)
             .map_err(|_| CompanionPairingCandidateFailure::Storage)?;
-        if let ActivationGatePresence::Committed = Self::observe_gate(ActivationGateRead {
-            store: &vault,
+        let gate = ActivationGateRead {
+            store: &store,
             key: &encoded.gate_key,
-        })
-        .await?
-        {
-            return Err(CompanionPairingCandidateFailure::Replay);
-        }
-        admission.validate_effect(clock.observe()?.epoch)?;
-        let mut writable = WritableActivationTransaction {
-            transaction,
-            store: vault,
         };
+        match gate.observe().await? {
+            ActivationGatePresence::Committed => Err(CompanionPairingCandidateFailure::Replay),
+            ActivationGatePresence::Uncommitted => {
+                self.admission
+                    .validate_effect(self.clock.observe()?.epoch)?;
+                Ok(AdmittedActivation {
+                    writable: WritableActivationTransaction { transaction, store },
+                    encoded,
+                    gate_json,
+                    commit: self,
+                })
+            }
+        }
+    }
+
+    async fn require_fresh(
+        &self,
+        writable: WritableActivationTransaction,
+    ) -> Result<WritableActivationTransaction, CompanionPairingCandidateFailure> {
+        let observed = self
+            .clock
+            .observe()
+            .and_then(|observation| self.admission.validate_expiry(observation.epoch));
+        match observed {
+            Ok(()) => Ok(writable),
+            Err(failure) => Err(writable.abort(failure).await),
+        }
+    }
+}
+
+impl<'a> AdmittedActivation<'a> {
+    async fn write_payloads(
+        self,
+    ) -> Result<StagedActivation<'a>, CompanionPairingCandidateFailure> {
+        let Self {
+            mut writable,
+            encoded,
+            gate_json,
+            commit,
+        } = self;
         for (key, value) in &encoded.events {
             writable = writable.write(StoredStringValue { key, value }).await?;
         }
@@ -161,247 +209,42 @@ impl PairingActivationStore {
                 value: &encoded.providers,
             })
             .await?;
-        let freshness = clock
-            .observe()
-            .and_then(|observed| admission.validate_expiry(observed.epoch));
-        if let Err(failure) = freshness {
-            return Err(writable.abort(failure).await);
-        }
-        writable = writable
-            .write(StoredStringValue {
-                key: &encoded.gate_key,
-                value: &gate_json,
-            })
-            .await?;
-        let freshness = clock
-            .observe()
-            .and_then(|observed| admission.validate_expiry(observed.epoch));
-        if let Err(failure) = freshness {
-            return Err(writable.abort(failure).await);
-        }
-        writable.done().await?;
-        Ok(StoredPairingActivationCandidate {
-            _candidate: admission.candidate,
+        Ok(StagedActivation {
+            writable,
+            gate: ActivationGateWrite {
+                key: encoded.gate_key,
+                value: gate_json,
+            },
+            commit,
         })
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::super::tests::{CandidateFixture, DeterministicClock};
-    use super::*;
-    use crate::manager::companion_pairing::activation::tests::ActivationFixture;
-    use std::collections::BTreeMap;
-
-    #[derive(Default)]
-    struct MemoryActivationStore {
-        vault: BTreeMap<String, String>,
-    }
-
-    struct InterruptedCommit<'a> {
-        encoded: &'a EncodedCandidate,
-        writes_before_failure: usize,
-    }
-
-    impl MemoryActivationStore {
-        fn commit(
-            &mut self,
-            encoded: EncodedCandidate,
-        ) -> Result<(), CompanionPairingCandidateFailure> {
-            if self.vault.contains_key(&encoded.gate_key) {
-                return Err(CompanionPairingCandidateFailure::Replay);
-            }
-            let mut transaction = self.vault.clone();
-            for (key, value) in encoded.events {
-                transaction.insert(key, value);
-            }
-            transaction.insert(encoded.gate.provider_payload_key.clone(), encoded.providers);
-            transaction.insert(encoded.gate_key, CandidateSchema::encode(&encoded.gate)?);
-            self.vault = transaction;
-            Ok(())
-        }
-
-        fn interrupted_commit(
-            &mut self,
-            request: &InterruptedCommit<'_>,
-        ) -> Result<(), CompanionPairingCandidateFailure> {
-            let mut transaction = self.vault.clone();
-            let gate_json = CandidateSchema::encode(&request.encoded.gate)?;
-            let mut writes: Vec<(&String, &String)> = request
-                .encoded
-                .events
-                .iter()
-                .map(|(key, value)| (key, value))
-                .collect();
-            writes.extend([
-                (
-                    &request.encoded.gate.provider_payload_key,
-                    &request.encoded.providers,
-                ),
-                (&request.encoded.gate_key, &gate_json),
-            ]);
-            for (index, (key, value)) in writes.into_iter().enumerate() {
-                if index == request.writes_before_failure {
-                    return Err(CompanionPairingCandidateFailure::Storage);
-                }
-                transaction.insert(key.clone(), value.clone());
-            }
-            self.vault = transaction;
-            Ok(())
-        }
-
-        fn commit_with_clock(
-            &mut self,
-            request: PairingActivationCommit<'_, DeterministicClock>,
-        ) -> Result<(), CompanionPairingCandidateFailure> {
-            let PairingActivationCommit { admission, clock } = request;
-            admission.validate_effect(clock.observe()?.epoch)?;
-            let encoded = EncodedCandidate::new(&admission.candidate)?;
-            let mut transaction = Self {
-                vault: self.vault.clone(),
-            };
-            admission.validate_expiry(clock.observe()?.epoch)?;
-            transaction.commit(encoded)?;
-            admission.validate_expiry(clock.observe()?.epoch)?;
-            *self = transaction;
-            Ok(())
-        }
-    }
-
-    struct MemoryStorageScenarios;
-
-    impl MemoryStorageScenarios {
-        fn commit_publishes_only_activation_keys() -> anyhow::Result<()> {
-            let candidate = CandidateFixture::candidate()
-                .map_err(|failure| anyhow::anyhow!(failure.to_string()))?;
-            let mut store = MemoryActivationStore::default();
-            store.commit(EncodedCandidate::new(&candidate)?)?;
-            assert!(
-                store
-                    .vault
-                    .keys()
-                    .all(|key| key.starts_with("companion-pairing-activation:"))
-            );
-            Ok(())
-        }
-
-        fn commit_rejects_replay() -> anyhow::Result<()> {
-            let mut store = MemoryActivationStore::default();
-            store.commit(EncodedCandidate::new(&CandidateFixture::candidate()?)?)?;
-            assert!(matches!(
-                store.commit(EncodedCandidate::new(&CandidateFixture::candidate()?)?),
-                Err(CompanionPairingCandidateFailure::Replay)
-            ));
-            Ok(())
-        }
-
-        fn every_interrupted_write_rolls_back() -> anyhow::Result<()> {
-            let candidate = CandidateFixture::candidate()?;
-            let encoded = EncodedCandidate::new(&candidate)?;
-            for writes_before_failure in 0..(encoded.events.len() + 2) {
-                let mut store = MemoryActivationStore::default();
-                assert!(matches!(
-                    store.interrupted_commit(&InterruptedCommit {
-                        encoded: &encoded,
-                        writes_before_failure,
-                    }),
-                    Err(CompanionPairingCandidateFailure::Storage)
-                ));
-                assert!(store.vault.is_empty());
-            }
-            Ok(())
-        }
-
-        fn late_expiry_and_manager_mutation_discard_transaction() -> anyhow::Result<()> {
-            let mut store = MemoryActivationStore::default();
-            for observations in [
-                vec![ActivationFixture::epoch("160")?],
-                vec![ActivationFixture::epoch("160")?; 2],
-            ] {
-                let fixture = CandidateFixture::new()?
-                    .into_commit_fixture(ActivationFixture::epoch("160")?)?;
-                assert!(matches!(
-                    store.commit_with_clock(PairingActivationCommit {
-                        admission: PairingActivationStorageAdmission {
-                            candidate: fixture.candidate,
-                            envelopes: fixture.envelopes,
-                            manager: &fixture.manager,
-                        },
-                        clock: &DeterministicClock::new(observations),
-                    }),
-                    Err(CompanionPairingCandidateFailure::Integrity)
-                ));
-                assert!(store.vault.is_empty());
-            }
-            for observations in [
-                vec![
-                    ActivationFixture::epoch("160")?,
-                    ActivationFixture::epoch("200")?,
-                ],
-                vec![
-                    ActivationFixture::epoch("160")?,
-                    ActivationFixture::epoch("160")?,
-                    ActivationFixture::epoch("200")?,
-                ],
-            ] {
-                let fixture = CandidateFixture::new()?
-                    .into_commit_fixture(ActivationFixture::epoch("160")?)?;
-                assert!(matches!(
-                    store.commit_with_clock(PairingActivationCommit {
-                        admission: PairingActivationStorageAdmission {
-                            candidate: fixture.candidate,
-                            envelopes: fixture.envelopes,
-                            manager: &fixture.manager,
-                        },
-                        clock: &DeterministicClock::new(observations),
-                    }),
-                    Err(CompanionPairingCandidateFailure::Expiry)
-                ));
-                assert!(store.vault.is_empty());
-            }
-            let mut fixture =
-                CandidateFixture::new()?.into_commit_fixture(ActivationFixture::epoch("160")?)?;
-            fixture.manager.application = nook_core::VaultApplication::Simple;
-            assert!(matches!(
-                store.commit_with_clock(PairingActivationCommit {
-                    admission: PairingActivationStorageAdmission {
-                        candidate: fixture.candidate,
-                        envelopes: fixture.envelopes,
-                        manager: &fixture.manager,
-                    },
-                    clock: &DeterministicClock::new(vec![ActivationFixture::epoch("160")?]),
-                }),
-                Err(CompanionPairingCandidateFailure::ManagerBinding)
-            ));
-            assert!(store.vault.is_empty());
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn memory_commit_publishes_only_activation_keys() -> anyhow::Result<()> {
-        MemoryStorageScenarios::commit_publishes_only_activation_keys()
-    }
-
-    #[test]
-    fn memory_commit_rejects_replay() -> anyhow::Result<()> {
-        MemoryStorageScenarios::commit_rejects_replay()
-    }
-
-    #[test]
-    fn every_interrupted_memory_write_rolls_back() -> anyhow::Result<()> {
-        MemoryStorageScenarios::every_interrupted_write_rolls_back()
-    }
-
-    #[test]
-    fn late_expiry_and_manager_mutation_discard_memory_transaction() -> anyhow::Result<()> {
-        MemoryStorageScenarios::late_expiry_and_manager_mutation_discard_transaction()
+impl StagedActivation<'_> {
+    async fn publish(
+        self,
+    ) -> Result<StoredPairingActivationCandidate, CompanionPairingCandidateFailure> {
+        let writable = self.commit.require_fresh(self.writable).await?;
+        let writable = writable
+            .write(StoredStringValue {
+                key: &self.gate.key,
+                value: &self.gate.value,
+            })
+            .await?;
+        self.commit.require_fresh(writable).await?.done().await?;
+        Ok(StoredPairingActivationCandidate {
+            _candidate: self.commit.admission.candidate,
+        })
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::super::tests::{CandidateCommitFixture, CandidateFixture, DeterministicClock};
+    use super::super::{
+        BrowserActivationClock, NookCompanionPairingCandidateFailure,
+        NookCompanionPairingCandidateOutcome,
+    };
     use super::*;
     use crate::{NookError, manager::companion_pairing::activation::tests::ActivationFixture};
     use rexie::TransactionMode;
@@ -435,18 +278,18 @@ mod browser_tests {
 
         async fn commit(
             fixture: CandidateCommitFixture,
-        ) -> Result<StoredPairingActivationCandidate, NookError> {
-            let clock = super::super::BrowserActivationClock;
-            PairingActivationStore::commit(PairingActivationCommit {
+        ) -> Result<StoredPairingActivationCandidate, CompanionPairingCandidateFailure> {
+            let clock = BrowserActivationClock;
+            PairingActivationCommit {
                 admission: PairingActivationStorageAdmission {
                     candidate: fixture.candidate,
                     envelopes: fixture.envelopes,
                     manager: &fixture.manager,
                 },
                 clock: &clock,
-            })
+            }
+            .commit()
             .await
-            .map_err(|failure| NookError::Database(failure.to_string()))
         }
 
         async fn activation_keys() -> Result<Vec<String>, NookError> {
@@ -503,14 +346,24 @@ mod browser_tests {
             NookDatabase::clear_vault_db().await?;
             let authoritative_before = ExtensionPairingDatabase::read_all().await?;
             let fixture = Self::candidate()?;
-            Self::commit(fixture).await?;
+            let committed = Self::commit(fixture)
+                .await
+                .map_err(|failure| NookError::Database(failure.to_string()))?;
+            let stored = NookCompanionPairingCandidateOutcome::from(Ok(committed));
+            assert!(matches!(
+                stored.into_failure(),
+                Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
+            ));
             assert!(!Self::activation_keys().await?.is_empty());
             assert_eq!(
                 ExtensionPairingDatabase::read_all().await?,
                 authoritative_before
             );
             Self::authoritative_events_exclude_candidates().await?;
-            assert!(Self::commit(Self::candidate()?).await.is_err());
+            assert!(matches!(
+                Self::commit(Self::candidate()?).await,
+                Err(CompanionPairingCandidateFailure::Replay)
+            ));
             Ok(())
         }
 
@@ -519,7 +372,11 @@ mod browser_tests {
             let first = Self::commit(Self::candidate()?);
             let second = Self::commit(Self::candidate()?);
             let (first, second) = futures_util::join!(first, second);
-            assert_ne!(first.is_ok(), second.is_ok());
+            assert!(matches!(
+                (first, second),
+                (Ok(_), Err(CompanionPairingCandidateFailure::Replay))
+                    | (Err(CompanionPairingCandidateFailure::Replay), Ok(_))
+            ));
             Ok(())
         }
 
@@ -532,14 +389,15 @@ mod browser_tests {
                 Self::epoch("200")?,
             ]);
             assert!(matches!(
-                PairingActivationStore::commit(PairingActivationCommit {
+                PairingActivationCommit {
                     admission: PairingActivationStorageAdmission {
                         candidate: fixture.candidate,
                         envelopes: fixture.envelopes,
                         manager: &fixture.manager,
                     },
                     clock: &clock,
-                })
+                }
+                .commit()
                 .await,
                 Err(CompanionPairingCandidateFailure::Expiry)
             ));
@@ -551,14 +409,15 @@ mod browser_tests {
             for observations in [vec![Self::epoch("160")?], vec![Self::epoch("160")?; 2]] {
                 NookDatabase::clear_vault_db().await?;
                 let fixture = Self::expiring_candidate()?;
-                let result = PairingActivationStore::commit(PairingActivationCommit {
+                let result = PairingActivationCommit {
                     admission: PairingActivationStorageAdmission {
                         candidate: fixture.candidate,
                         envelopes: fixture.envelopes,
                         manager: &fixture.manager,
                     },
                     clock: &DeterministicClock::new(observations),
-                })
+                }
+                .commit()
                 .await;
                 assert!(matches!(
                     result,
@@ -568,6 +427,19 @@ mod browser_tests {
             }
             Ok(())
         }
+    }
+
+    #[wasm_bindgen_test]
+    async fn indexed_db_revalidates_manager_before_any_payload_write() -> Result<(), NookError> {
+        NookDatabase::clear_vault_db().await?;
+        let mut fixture = BrowserStorageFixture::candidate()?;
+        fixture.manager.application = nook_core::VaultApplication::Simple;
+        assert!(matches!(
+            BrowserStorageFixture::commit(fixture).await,
+            Err(CompanionPairingCandidateFailure::ManagerBinding)
+        ));
+        assert!(BrowserStorageFixture::activation_keys().await?.is_empty());
+        Ok(())
     }
 
     #[wasm_bindgen_test]

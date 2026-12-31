@@ -31,9 +31,8 @@ use crate::VaultMemberProjectionRequest;
 use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
-    AppKey, DeviceIdentitySecret, MultiDeviceError, SentinelGenesisPhase, StorageConnection,
-    SymmetricKey, VaultKeys, VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef,
-    VaultType, VaultVersionWrite,
+    AppKey, DeviceIdentitySecret, MultiDeviceError, StorageConnection, SymmetricKey, VaultKeys,
+    VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{VaultMetaState, VaultOperation};
 use secrecy::{ExposeSecret, SecretString};
@@ -95,12 +94,14 @@ pub(in crate::manager) use prepared_provider::{
     PreparedProvider, PreparedRemote, ProviderPreparation, ProviderSwitch,
 };
 pub(in crate::manager) use session::{
-    CeremonyState, EventLogSessionState, OutboxTarget, SearchCatalogRestore, SearchCatalogState,
-    StorageSession, SyncOutbox, VaultCryptoState, VaultNameState, VaultSessionState,
+    EventLogSessionState, OutboxTarget, RecoveryEnrollment, SearchCatalogRestore,
+    SearchCatalogState, StorageSession, SyncOutbox, VaultCryptoState, VaultNameState,
+    VaultSessionState,
 };
 
 use crate::NookError;
 use crate::{NookJoinRequest, NookSecretRecord, NookVaultArchitecture, NookVaultMember};
+use sentinel::{GenesisCeremony, ShareInvitation, UnlockCeremony};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -432,14 +433,13 @@ impl NookVaultManager {
 
     fn end_private_operations(&mut self) {
         self.first_device = FirstDeviceSlot::default();
-        self.sentinel_genesis = CeremonyState::Inactive;
-        self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
-        self.pending_sentinel_genesis_request = CeremonyState::Inactive;
-        self.sentinel_unlock = CeremonyState::Inactive;
+        self.sentinel_genesis = GenesisCeremony::Inactive;
+        self.pending_sentinel_genesis_request = ShareInvitation::Absent;
+        self.sentinel_unlock = UnlockCeremony::Inactive;
         // Drop the live credential without acknowledging any durable outbox rows.
         self.sync_outbox = SyncOutbox::Unbound;
         self.clear_keyring_passkey_check();
-        self.recovery_passphrase = CeremonyState::Inactive;
+        self.recovery_passphrase = RecoveryEnrollment::Idle;
     }
 
     pub(in crate::manager) fn clear_vault_keys(&mut self) {

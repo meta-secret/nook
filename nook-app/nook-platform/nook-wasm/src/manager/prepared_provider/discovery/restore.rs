@@ -1,8 +1,8 @@
 //! A receipt can seed only a cold feed, and only for its original account.
 //! The feed remains unreadable until the next live provider response.
 use super::super::checkpoint::{Cursor, Feed, LocalCoverage, Restart};
-use super::NativeScope;
 use super::{AuthorizedScope, LogInventories, PreparedRemote, PullDiscovery, RemoteProvider};
+use super::{InventoryCursor, InventoryGeneration, NativeScope};
 use crate::NookError;
 use crate::storage::ResumeEvidence;
 use crate::storage::cloud_floor::{CloudFloor, CloudResume, Restored};
@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 #[derive(PartialEq, Eq)]
 pub(super) struct LiveSession {
     // A process-only token generation. It never enters a serialized DTO.
-    generation: Sha256Hex,
+    generation: InventoryGeneration,
     principal: Sha256Hex,
     recipient: ResumeEvidence<Sha256Hex>,
 }
@@ -42,7 +42,7 @@ impl PreparedRemote {
             }
         };
         Ok(LiveSession {
-            generation: Sha256Hex::from_bytes(token.expose().as_bytes()),
+            generation: InventoryGeneration::from(token),
             principal,
             recipient,
         })
@@ -70,9 +70,7 @@ impl PreparedRemote {
             return Ok(());
         }
         state.reset_guard();
-        log.github.remove(&provider);
-        log.drive.remove(&provider);
-        log.icloud.remove(&provider);
+        log.feeds.remove(&provider);
         let generation = session.generation.clone();
         log.sessions.insert(provider, session);
         let ResumeEvidence::Available(device) = &request.device else {
@@ -137,7 +135,7 @@ struct CursorRestore<'a> {
     remote: &'a PreparedRemote,
     placed: &'a PlacedNamespace,
     ids: &'a BTreeSet<EventId>,
-    generation: Sha256Hex,
+    generation: InventoryGeneration,
 }
 
 impl LogInventories {
@@ -149,7 +147,7 @@ impl LogInventories {
             generation,
         } = request;
         let provider = remote.cache_ref();
-        match (&remote.provider, cursor) {
+        let cursor = match (&remote.provider, cursor) {
             (RemoteProvider::Github(github), Cursor::Github { account, state })
                 if account == github.account =>
             {
@@ -159,57 +157,37 @@ impl LogInventories {
                     placed,
                 };
                 let inventory = GitHubDiscovery::restore(state, &store, ids)?;
-                self.github.insert(
-                    provider,
-                    AuthorizedScope {
-                        generation,
-                        inventory,
-                    },
-                );
+                InventoryCursor::Github(inventory)
             }
             (RemoteProvider::GoogleDrive(drive), Cursor::Drive { account, state })
                 if account == drive.account =>
             {
                 let inventory = DriveDiscovery::restore(state, placed, ids)?;
-                self.drive.insert(
-                    provider,
-                    AuthorizedScope {
-                        generation,
-                        inventory,
-                    },
-                );
+                InventoryCursor::Drive(inventory)
             }
             (RemoteProvider::ICloud(_), Cursor::ICloud(state)) => {
                 let inventory = ICloudDiscovery::restore(state, placed, ids)?;
-                self.icloud.insert(
-                    provider,
-                    AuthorizedScope {
-                        generation,
-                        inventory,
-                    },
-                );
+                InventoryCursor::ICloud(inventory)
             }
             _ => return Err(NookError::CloudInventoryConflict),
-        }
+        };
+        self.feeds
+            .insert(provider, AuthorizedScope { generation, cursor });
         Ok(())
     }
 
     pub(super) fn feed<'a>(&'a self, remote: &'a PreparedRemote) -> Result<Feed<'a>, NookError> {
-        let provider = remote.cache_ref();
-        let conflict = NookError::CloudInventoryConflict;
-        Ok(match &remote.provider {
-            RemoteProvider::Github(github) => Feed::Github(
-                &github.account,
-                &self.github.get(&provider).ok_or(conflict)?.inventory,
-            ),
-            RemoteProvider::GoogleDrive(drive) => Feed::Drive(
-                &drive.account,
-                &self.drive.get(&provider).ok_or(conflict)?.inventory,
-            ),
-            RemoteProvider::ICloud(_) => {
-                Feed::ICloud(&self.icloud.get(&provider).ok_or(conflict)?.inventory)
+        match (&remote.provider, self.current(remote)?) {
+            (RemoteProvider::Github(github), InventoryCursor::Github(cursor)) => {
+                Ok(Feed::Github(&github.account, cursor))
             }
-            RemoteProvider::S3(_) => return Err(conflict),
-        })
+            (RemoteProvider::GoogleDrive(drive), InventoryCursor::Drive(cursor)) => {
+                Ok(Feed::Drive(&drive.account, cursor))
+            }
+            (RemoteProvider::ICloud(_), InventoryCursor::ICloud(cursor)) => {
+                Ok(Feed::ICloud(cursor))
+            }
+            _ => Err(NookError::CloudInventoryConflict),
+        }
     }
 }

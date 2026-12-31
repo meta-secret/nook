@@ -4,7 +4,8 @@
 //! pending_joins?, vault_members?}`) consumed by the web layer's sync timer.
 //! Event-log vaults union remote events. Projection YAML is never a sync source.
 
-use super::{CeremonyState, NookVaultManager, SyncOutbox};
+use super::sentinel::{GenesisCeremony, ShareInvitation, UnlockCeremony};
+use super::{NookVaultManager, SyncOutbox};
 use crate::SyncResultSessionRequest;
 use crate::TypedInput;
 use crate::vault_api_local::NookActiveVaultSelectionState;
@@ -39,11 +40,11 @@ impl NookVaultManager {
                 || self.event_log.enabled
                 || !self.event_log.heads.is_empty()
                 || !matches!(self.sync_outbox, SyncOutbox::Unbound)
-                || !matches!(self.sentinel_genesis, CeremonyState::Inactive)
-                || !matches!(self.sentinel_unlock, CeremonyState::Inactive)
-                || !matches!(
+                || matches!(self.sentinel_genesis, GenesisCeremony::Roster(_))
+                || matches!(self.sentinel_unlock, UnlockCeremony::Collecting(_))
+                || matches!(
                     self.pending_sentinel_genesis_request,
-                    CeremonyState::Inactive
+                    ShareInvitation::AwaitingDelivery(_)
                 ))
         {
             return Err(refused().into());

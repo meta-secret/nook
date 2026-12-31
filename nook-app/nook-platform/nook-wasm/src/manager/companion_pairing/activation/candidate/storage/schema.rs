@@ -56,8 +56,10 @@ impl CandidateSchema {
     }
 }
 
-impl EncodedCandidate {
-    pub(super) fn new(candidate: &PairingActivationCandidate) -> SchemaResult<Self> {
+impl TryFrom<&PairingActivationCandidate> for EncodedCandidate {
+    type Error = CompanionPairingCandidateFailure;
+
+    fn try_from(candidate: &PairingActivationCandidate) -> SchemaResult<Self> {
         let activation_id = Sha256Hex::from_bytes(
             format!(
                 "{}:{}",
@@ -118,10 +120,13 @@ impl EncodedCandidate {
 mod tests {
     use super::super::super::tests::CandidateFixture;
     use super::*;
+    use nook_core::StoreId;
     use serde::Deserialize;
 
     #[derive(Deserialize)]
     struct GateEvidence {
+        vault_store_id: StoreId,
+        event_heads: Vec<nook_core::EventId>,
         event_count: usize,
         provider_count: usize,
         event_payload_keys: Vec<String>,
@@ -132,15 +137,30 @@ mod tests {
 
     impl GateEvidence {
         fn assert_real_v1_payload_relationships() -> anyhow::Result<()> {
-            let encoded = EncodedCandidate::new(&CandidateFixture::candidate()?)?;
+            let candidate = CandidateFixture::candidate()?;
+            let encoded = EncodedCandidate::try_from(&candidate)?;
             let gate: Self = serde_json::from_str(&CandidateSchema::encode(&encoded.gate)?)?;
+            assert_eq!(gate.vault_store_id, StoreId::parse("store_testtoken11")?);
+            assert_eq!(gate.event_heads, candidate.event_heads);
+            assert_eq!(gate.event_heads.len(), 1);
+            assert_eq!(gate.event_count, 1);
             assert_eq!(gate.event_count, encoded.events.len());
+            assert!(
+                encoded
+                    .gate_key
+                    .starts_with("companion-pairing-activation:gate:")
+            );
+            assert!(
+                gate.provider_payload_key
+                    .starts_with("companion-pairing-activation:")
+            );
             assert_eq!(gate.provider_count, 0);
             for ((key, payload), (expected_key, digest)) in encoded
                 .events
                 .iter()
                 .zip(gate.event_payload_keys.iter().zip(&gate.event_digests))
             {
+                assert!(key.starts_with("companion-pairing-activation:"));
                 assert_eq!(key, expected_key);
                 assert_eq!(*digest, Sha256Hex::from_bytes(payload.as_bytes()));
             }
