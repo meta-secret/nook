@@ -64,30 +64,46 @@ impl AuthenticationRecoveryCopyRequest {
     #[must_use]
     pub fn project(self) -> AuthenticationRecoveryCopyEvidence {
         const MAX_COPY_CHARS: usize = 128;
-        let candidate_presence = if self
-            .texts
-            .iter()
-            .any(|text| BackupCodePageText::new(text).contains_backup_code_candidate())
-        {
-            BackupCodeCandidatePresence::Present
-        } else {
-            BackupCodeCandidatePresence::Absent
-        };
+        let candidate_presence =
+            if self.texts.iter().any(|text| {
+                BackupCodePageText::from(text.as_str()).contains_backup_code_candidate()
+            }) {
+                BackupCodeCandidatePresence::Present
+            } else {
+                BackupCodeCandidatePresence::Absent
+            };
         let safe: Vec<_> = self
             .texts
             .iter()
-            .filter(|text| !BackupCodePageText::new(text).contains_backup_code_candidate())
+            .filter(|text| {
+                !BackupCodePageText::from(text.as_str()).contains_backup_code_candidate()
+            })
             .collect();
-        let mut selected: Vec<_> = safe.iter().copied().filter(|text| {
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence { text, candidate_presence: BackupCodeCandidatePresence::Absent }) == AuthenticationBackupCodesObservation::Present
-        }).collect();
+        let mut selected: Vec<_> = safe
+            .iter()
+            .copied()
+            .filter(|text| {
+                AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                    text,
+                    candidate_presence: BackupCodeCandidatePresence::Absent,
+                }) == AuthenticationBackupCodesObservation::Present
+            })
+            .collect();
         if candidate_presence == BackupCodeCandidatePresence::Present {
             // Match the original filter against the initial strict set, not incrementally.
-            let contextual: Vec<_> = safe.iter().copied().filter(|text| !selected.contains(text) &&
-                AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                    AuthenticationBackupCodesEvidence { text, candidate_presence: BackupCodeCandidatePresence::Present }) == AuthenticationBackupCodesObservation::Present
-            ).collect();
+            let contextual: Vec<_> = safe
+                .iter()
+                .copied()
+                .filter(|text| {
+                    !selected.contains(text)
+                        && AuthenticationBackupCodesObservation::from(
+                            AuthenticationBackupCodesEvidence {
+                                text,
+                                candidate_presence: BackupCodeCandidatePresence::Present,
+                            },
+                        ) == AuthenticationBackupCodesObservation::Present
+                })
+                .collect();
             selected.extend(contextual);
         }
         let hint = if selected.is_empty() {

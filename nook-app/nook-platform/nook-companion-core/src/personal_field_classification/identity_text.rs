@@ -273,10 +273,11 @@ pub(super) enum IdentityTextKind {
     Unmatched,
 }
 
-impl IdentityTextKind {
-    pub(super) fn from_page_input(input: &PageInputFieldObservation) -> Self {
-        let identity = AuthenticationControlText::new(&input.identity_text).expand_identity_text();
-        let identity = AuthenticationControlText::new(&identity);
+impl From<&PageInputFieldObservation> for IdentityTextKind {
+    fn from(input: &PageInputFieldObservation) -> Self {
+        let identity =
+            AuthenticationControlText::from(input.identity_text.as_str()).expand_identity_text();
+        let identity = AuthenticationControlText::from(identity.as_str());
         match input.input_type {
             PageInputType::Email => return Self::Matched(PersonalFieldKind::Email),
             PageInputType::Text | PageInputType::Tel | PageInputType::Number => {}
@@ -297,7 +298,7 @@ mod tests {
     use crate::{OneTimeCodeEntryEvidence, PageLoginContext};
 
     fn kind(identity_text: &str) -> IdentityTextKind {
-        IdentityTextKind::from_page_input(&PageInputFieldObservation {
+        IdentityTextKind::from(&PageInputFieldObservation {
             input_type: PageInputType::Text,
             disabled: false,
             read_only: false,
@@ -415,20 +416,20 @@ mod tests {
             one_time_code_entry: OneTimeCodeEntryEvidence::Unobserved,
         };
         assert_eq!(
-            IdentityTextKind::from_page_input(&field(PageInputType::Email, "contact")),
+            IdentityTextKind::from(&field(PageInputType::Email, "contact")),
             IdentityTextKind::Matched(PersonalFieldKind::Email)
         );
         assert_eq!(
-            IdentityTextKind::from_page_input(&field(PageInputType::Tel, "phone")),
+            IdentityTextKind::from(&field(PageInputType::Tel, "phone")),
             IdentityTextKind::Matched(PersonalFieldKind::Phone)
         );
         assert_eq!(
-            IdentityTextKind::from_page_input(&field(PageInputType::Number, "zip")),
+            IdentityTextKind::from(&field(PageInputType::Number, "zip")),
             IdentityTextKind::Matched(PersonalFieldKind::PostalCode)
         );
         for input_type in [PageInputType::Other, PageInputType::Password] {
             assert_eq!(
-                IdentityTextKind::from_page_input(&field(input_type, "first name")),
+                IdentityTextKind::from(&field(input_type, "first name")),
                 IdentityTextKind::Unmatched
             );
         }

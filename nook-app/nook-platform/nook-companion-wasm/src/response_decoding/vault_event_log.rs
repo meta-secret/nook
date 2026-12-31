@@ -18,8 +18,7 @@ pub fn decode_extension_vault_event_log_response(
     let request = request
         .to_rust()
         .map_err(|_| JsError::new("Invalid extension event-log response."))?;
-    let result = request
-        .decode()
+    let result = ExtensionVaultEventLogResponse::try_from(request)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
 }
@@ -35,8 +34,7 @@ pub fn decode_extension_vault_event_log_grant(
     let request = request
         .to_rust()
         .map_err(|_| JsError::new("Invalid extension grant response."))?;
-    let result = request
-        .decode()
+    let result = nook_companion_core::ExtensionVaultEventLogGrantDecision::try_from(request)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
 }
@@ -55,10 +53,12 @@ mod tests {
         vault_store_id: StoreId,
     }
 
-    impl ResponseFixture {
-        fn into_ts(self) -> Result<Ts<ExtensionVaultEventLogResponseDecodeRequest>, JsError> {
+    impl TryFrom<ResponseFixture> for Ts<ExtensionVaultEventLogResponseDecodeRequest> {
+        type Error = JsError;
+
+        fn try_from(fixture: ResponseFixture) -> Result<Self, Self::Error> {
             Ok(Ts::new_unchecked(
-                self.serialize(&Serializer::json_compatible())?,
+                fixture.serialize(&Serializer::json_compatible())?,
             ))
         }
     }
@@ -76,7 +76,7 @@ mod tests {
                 vault_store_id: StoreId::before_genesis_placeholder(),
             };
             assert_eq!(
-                decode_extension_vault_event_log_response(&fixture.into_ts()?)?.to_rust()?,
+                decode_extension_vault_event_log_response(&Ts::try_from(fixture)?)?.to_rust()?,
                 response
             );
         }
@@ -93,7 +93,7 @@ mod tests {
             },
             vault_store_id: StoreId::before_genesis_placeholder(),
         };
-        assert!(decode_extension_vault_event_log_response(&fixture.into_ts()?).is_err());
+        assert!(decode_extension_vault_event_log_response(&Ts::try_from(fixture)?).is_err());
         assert!(
             decode_extension_vault_event_log_response(&Ts::new_unchecked(
                 serde_wasm_bindgen::to_value(&())?

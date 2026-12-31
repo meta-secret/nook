@@ -111,10 +111,10 @@ pub enum AuthenticatorPreviewResponse {
 #[error("authenticator preview response is malformed")]
 pub struct AuthenticatorPreviewResponseDecodeError;
 
-impl AuthenticatorPreviewResponse {
-    pub fn from_wire(
-        wire: AuthenticatorPreviewResponseWire,
-    ) -> Result<AuthenticatorPreviewResponse, AuthenticatorPreviewResponseDecodeError> {
+impl TryFrom<AuthenticatorPreviewResponseWire> for AuthenticatorPreviewResponse {
+    type Error = AuthenticatorPreviewResponseDecodeError;
+
+    fn try_from(wire: AuthenticatorPreviewResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticatorPreviewResponseWire::Available(
                 AuthenticatorPreviewAvailableWire::Ready {
@@ -127,7 +127,7 @@ impl AuthenticatorPreviewResponse {
                 && !vault_store_id.trim().is_empty()
                 && !vault_name.trim().is_empty() =>
             {
-                Ok(AuthenticatorPreviewResponse::Ready {
+                Ok(Self::Ready {
                     kind: AuthenticatorPreviewResponseKind::Ready,
                     preview: AuthenticatorEnrollmentPreview {
                         issuer: preview.issuer,
@@ -142,13 +142,13 @@ impl AuthenticatorPreviewResponse {
             }
             AuthenticatorPreviewResponseWire::Available(
                 AuthenticatorPreviewAvailableWire::Unavailable { ok: true },
-            ) => Ok(AuthenticatorPreviewResponse::Unavailable {
+            ) => Ok(Self::Unavailable {
                 kind: AuthenticatorPreviewResponseKind::Unavailable,
             }),
             AuthenticatorPreviewResponseWire::Rejected(AuthenticatorPreviewRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(AuthenticatorPreviewResponse::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorPreviewResponseKind::Rejected,
                 reason,
             }),
@@ -167,7 +167,7 @@ mod tests {
     #[test]
     fn decodes_each_authenticator_preview_response_variant() {
         assert_eq!(
-            AuthenticatorPreviewResponse::from_wire(Fixture::ready_wire(
+            AuthenticatorPreviewResponse::try_from(Fixture::ready_wire(
                 Fixture::preview(TotpAlgorithm::Sha256),
                 "vault",
                 "Personal"
@@ -186,7 +186,7 @@ mod tests {
             })
         );
         assert_eq!(
-            AuthenticatorPreviewResponse::from_wire(AuthenticatorPreviewResponseWire::Available(
+            AuthenticatorPreviewResponse::try_from(AuthenticatorPreviewResponseWire::Available(
                 AuthenticatorPreviewAvailableWire::Unavailable { ok: true },
             )),
             Ok(AuthenticatorPreviewResponse::Unavailable {
@@ -194,7 +194,7 @@ mod tests {
             })
         );
         assert_eq!(
-            AuthenticatorPreviewResponse::from_wire(AuthenticatorPreviewResponseWire::Rejected(
+            AuthenticatorPreviewResponse::try_from(AuthenticatorPreviewResponseWire::Rejected(
                 AuthenticatorPreviewRejectedWire {
                     ok: false,
                     reason: "vault-locked".to_owned(),
@@ -225,7 +225,7 @@ mod tests {
             }),
         ] {
             assert_eq!(
-                AuthenticatorPreviewResponse::from_wire(contradictory),
+                AuthenticatorPreviewResponse::try_from(contradictory),
                 Err(AuthenticatorPreviewResponseDecodeError)
             );
         }
@@ -246,7 +246,7 @@ mod tests {
             }),
         ] {
             assert_eq!(
-                AuthenticatorPreviewResponse::from_wire(malformed),
+                AuthenticatorPreviewResponse::try_from(malformed),
                 Err(AuthenticatorPreviewResponseDecodeError)
             );
         }

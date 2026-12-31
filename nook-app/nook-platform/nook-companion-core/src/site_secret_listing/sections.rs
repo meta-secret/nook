@@ -44,17 +44,17 @@ struct SiteSecretRowOrder {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct SiteSecretSortText(String);
 
-impl SiteSecretTitle {
-    fn sort_key(&self) -> SiteSecretSortText {
-        let Self(title) = self;
-        SiteSecretSortText(title.to_lowercase())
+impl From<&SiteSecretTitle> for SiteSecretSortText {
+    fn from(text: &SiteSecretTitle) -> Self {
+        let SiteSecretTitle(title) = text;
+        Self(title.to_lowercase())
     }
 }
 
-impl SiteSecretAccount {
-    fn sort_key(&self) -> SiteSecretSortText {
-        let Self(account) = self;
-        SiteSecretSortText(account.to_lowercase())
+impl From<&SiteSecretAccount> for SiteSecretSortText {
+    fn from(text: &SiteSecretAccount) -> Self {
+        let SiteSecretAccount(account) = text;
+        Self(account.to_lowercase())
     }
 }
 
@@ -81,11 +81,11 @@ impl SiteSecretVault {
                     vault_store_id: vault_store_id.clone(),
                     secret_id: item.secret_id,
                 },
-                type_label_key: item.kind.type_label_key(),
+                type_label_key: item.kind.into(),
                 title: item.title,
                 account: item.account,
                 saved_host: item.saved_host,
-                action: item.kind.action(),
+                action: item.kind.into(),
             })
             .collect();
         let section = SiteSecretSection {
@@ -104,14 +104,12 @@ impl SiteSecretSectionContent {
     fn of(mut rows: Vec<SiteSecretRow>) -> Self {
         rows.sort_by_cached_key(|row| SiteSecretRowOrder {
             kind: row.kind,
-            title: row.title.sort_key(),
-            account: row.account.sort_key(),
+            title: (&row.title).into(),
+            account: (&row.account).into(),
         });
         match rows.as_slice() {
             [] => Self::Empty {
-                message_key: SiteSecretMessageKey::catalog(
-                    keys::ExtensionKey::ActionSiteVaultEmpty,
-                ),
+                message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteVaultEmpty),
             },
             [_, ..] => Self::Listed { rows },
         }
@@ -148,12 +146,12 @@ impl SiteSecretSectionGrouping {
             SiteSecretSectionContent::Empty { .. } => false,
         }) {
             Some(_) => SiteSecretListingSummary::Listed,
-            None => need.empty_summary(),
+            None => need.into(),
         };
         SiteSecretListing {
             summary,
             sections,
-            page_offer: need.page_offer(),
+            page_offer: need.into(),
         }
     }
 }
@@ -369,9 +367,7 @@ mod tests {
                     store: StoreId::parse("store_SMypl8K0w9b")?,
                     keyring: SiteSecretKeyringName::from("work".to_owned()),
                     vault: SiteSecretVaultLabel::Unnamed {
-                        message_key: SiteSecretMessageKey::catalog(
-                            keys::LoginKey::VaultPickerUnnamed,
-                        ),
+                        message_key: SiteSecretMessageKey::from(keys::LoginKey::VaultPickerUnnamed,),
                     },
                 },
             ]
@@ -415,7 +411,7 @@ mod tests {
         .listing()?;
         assert_eq!(listing.summary, SiteSecretListingSummary::Listed);
         let empty_line = SiteSecretSectionContent::Empty {
-            message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteVaultEmpty),
+            message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteVaultEmpty),
         };
         let [listed, nothing, filtered] = listing.sections.as_slice() else {
             anyhow::bail!("expected three sections, got {:?}", listing.sections);

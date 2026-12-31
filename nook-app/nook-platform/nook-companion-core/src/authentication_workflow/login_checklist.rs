@@ -119,10 +119,9 @@ pub struct AuthenticationLoginChecklistPresentation {
     pub rows: [AuthenticationLoginChecklistRow; 3],
 }
 
-impl AuthenticationLoginChecklistProjection {
-    #[must_use]
-    pub fn project(self) -> AuthenticationLoginChecklistPresentation {
-        self.state.observe(self.observation).presentation()
+impl From<AuthenticationLoginChecklistProjection> for AuthenticationLoginChecklistPresentation {
+    fn from(projection: AuthenticationLoginChecklistProjection) -> Self {
+        projection.state.observe(projection.observation).into()
     }
 }
 
@@ -170,38 +169,37 @@ impl AuthenticationLoginChecklistState {
             } => self,
         }
     }
+}
 
-    #[must_use]
-    pub fn presentation(self) -> AuthenticationLoginChecklistPresentation {
-        let status = self.status();
-        AuthenticationLoginChecklistPresentation {
-            state: self,
+impl From<AuthenticationLoginChecklistState> for AuthenticationLoginChecklistPresentation {
+    fn from(state: AuthenticationLoginChecklistState) -> Self {
+        let status = AuthenticationLoginChecklistStatus::from(state);
+        Self {
+            state,
             status,
-            status_key: status.message_key(),
-            outcome_polling: self.outcome_polling(),
+            status_key: status.into(),
+            outcome_polling: state.into(),
             rows: [
-                self.row(AuthenticationLoginChecklistStep::FillLogin),
-                self.row(AuthenticationLoginChecklistStep::SubmitForm),
-                self.row(AuthenticationLoginChecklistStep::CheckResult),
+                state.row(AuthenticationLoginChecklistStep::FillLogin),
+                state.row(AuthenticationLoginChecklistStep::SubmitForm),
+                state.row(AuthenticationLoginChecklistStep::CheckResult),
             ],
         }
     }
+}
 
-    fn outcome_polling(self) -> AuthenticationLoginChecklistOutcomePolling {
-        match self {
-            Self::Activity {
+impl From<AuthenticationLoginChecklistState> for AuthenticationLoginChecklistOutcomePolling {
+    fn from(state: AuthenticationLoginChecklistState) -> Self {
+        match state {
+            AuthenticationLoginChecklistState::Activity {
                 activity: AuthenticationLoginChecklistActivity::Submitted,
-            } => AuthenticationLoginChecklistOutcomePolling::Wait,
-            Self::Outcome { result } => match result {
-                AuthenticationLoginChecklistResult::Waiting => {
-                    AuthenticationLoginChecklistOutcomePolling::Wait
-                }
+            } => Self::Wait,
+            AuthenticationLoginChecklistState::Outcome { result } => match result {
+                AuthenticationLoginChecklistResult::Waiting => Self::Wait,
                 AuthenticationLoginChecklistResult::Confirmed
-                | AuthenticationLoginChecklistResult::Attention => {
-                    AuthenticationLoginChecklistOutcomePolling::Stop
-                }
+                | AuthenticationLoginChecklistResult::Attention => Self::Stop,
             },
-            Self::Activity {
+            AuthenticationLoginChecklistState::Activity {
                 activity:
                     AuthenticationLoginChecklistActivity::Ready
                     | AuthenticationLoginChecklistActivity::Filling
@@ -211,49 +209,47 @@ impl AuthenticationLoginChecklistState {
                     | AuthenticationLoginChecklistActivity::SubmissionUnobserved
                     | AuthenticationLoginChecklistActivity::FillFailed
                     | AuthenticationLoginChecklistActivity::TakenOver,
-            } => AuthenticationLoginChecklistOutcomePolling::Stop,
+            } => Self::Stop,
         }
     }
+}
 
-    fn status(self) -> AuthenticationLoginChecklistStatus {
+impl From<AuthenticationLoginChecklistState> for AuthenticationLoginChecklistStatus {
+    fn from(state: AuthenticationLoginChecklistState) -> Self {
         use AuthenticationLoginChecklistActivity as Activity;
-        match self {
-            Self::Activity {
+        match state {
+            AuthenticationLoginChecklistState::Activity {
                 activity: Activity::Ready,
-            } => AuthenticationLoginChecklistStatus::Ready,
-            Self::Activity {
+            } => Self::Ready,
+            AuthenticationLoginChecklistState::Activity {
                 activity: Activity::Filling | Activity::Submitting,
-            } => AuthenticationLoginChecklistStatus::Working,
-            Self::Activity {
+            } => Self::Working,
+            AuthenticationLoginChecklistState::Activity {
                 activity: Activity::Filled | Activity::Submitted | Activity::SubmissionUnobserved,
-            } => AuthenticationLoginChecklistStatus::Waiting,
-            Self::Activity {
+            } => Self::Waiting,
+            AuthenticationLoginChecklistState::Activity {
                 activity: Activity::SubmissionRejected | Activity::FillFailed,
-            } => AuthenticationLoginChecklistStatus::Attention,
-            Self::Outcome { result } => match result {
-                AuthenticationLoginChecklistResult::Waiting => {
-                    AuthenticationLoginChecklistStatus::Waiting
-                }
-                AuthenticationLoginChecklistResult::Confirmed => {
-                    AuthenticationLoginChecklistStatus::Complete
-                }
-                AuthenticationLoginChecklistResult::Attention => {
-                    AuthenticationLoginChecklistStatus::Attention
-                }
+            } => Self::Attention,
+            AuthenticationLoginChecklistState::Outcome { result } => match result {
+                AuthenticationLoginChecklistResult::Waiting => Self::Waiting,
+                AuthenticationLoginChecklistResult::Confirmed => Self::Complete,
+                AuthenticationLoginChecklistResult::Attention => Self::Attention,
             },
-            Self::Activity {
+            AuthenticationLoginChecklistState::Activity {
                 activity: Activity::TakenOver,
-            } => AuthenticationLoginChecklistStatus::Inactive,
+            } => Self::Inactive,
         }
     }
+}
 
+impl AuthenticationLoginChecklistState {
     fn row(self, step: AuthenticationLoginChecklistStep) -> AuthenticationLoginChecklistRow {
         let state = self.row_state(step);
         AuthenticationLoginChecklistRow {
             step,
-            ordinal: step.ordinal(),
+            ordinal: step.into(),
             state,
-            label_key: step.message_key(),
+            label_key: step.into(),
             detail_key: self.detail_key(step),
         }
     }
@@ -369,10 +365,10 @@ impl AuthenticationLoginChecklistState {
                 Self::Activity {
                     activity: Activity::Submitted,
                 } => "widgetChecklistResultWaiting",
-                Self::Outcome { result } => return result.detail_key(),
+                Self::Outcome { result } => return result.into(),
             },
         };
-        AuthenticationLoginChecklistMessageKey(browser_key.to_owned())
+        Self(browser_key.to_owned())
     }
 }
 
@@ -394,15 +390,18 @@ impl From<LoginChecklistOutcomeEvidence> for AuthenticationLoginChecklistResult 
     }
 }
 
-impl AuthenticationLoginChecklistResult {
-    fn detail_key(self) -> AuthenticationLoginChecklistMessageKey {
-        let browser_key = match self {
-            Self::Waiting => "widgetChecklistResultWaiting",
-            Self::Confirmed => "widgetChecklistResultDone",
-            Self::Attention => "widgetChecklistResultAttention",
+impl From<AuthenticationLoginChecklistResult> for AuthenticationLoginChecklistMessageKey {
+    fn from(result: AuthenticationLoginChecklistResult) -> Self {
+        let browser_key = match result {
+            AuthenticationLoginChecklistResult::Waiting => "widgetChecklistResultWaiting",
+            AuthenticationLoginChecklistResult::Confirmed => "widgetChecklistResultDone",
+            AuthenticationLoginChecklistResult::Attention => "widgetChecklistResultAttention",
         };
-        AuthenticationLoginChecklistMessageKey(browser_key.to_owned())
+        Self(browser_key.to_owned())
     }
+}
+
+impl AuthenticationLoginChecklistResult {
     fn row_state(
         self,
         step: AuthenticationLoginChecklistStep,
@@ -421,36 +420,39 @@ impl AuthenticationLoginChecklistResult {
     }
 }
 
-impl AuthenticationLoginChecklistStep {
-    fn ordinal(self) -> AuthenticationWorkflowCurrentStep {
-        match self {
-            Self::FillLogin => 1,
-            Self::SubmitForm => 2,
-            Self::CheckResult => 3,
+impl From<AuthenticationLoginChecklistStep> for AuthenticationWorkflowCurrentStep {
+    fn from(step: AuthenticationLoginChecklistStep) -> Self {
+        match step {
+            AuthenticationLoginChecklistStep::FillLogin => 1,
+            AuthenticationLoginChecklistStep::SubmitForm => 2,
+            AuthenticationLoginChecklistStep::CheckResult => 3,
         }
         .into()
     }
-    fn message_key(self) -> AuthenticationLoginChecklistMessageKey {
-        let browser_key = match self {
-            Self::FillLogin => "widgetChecklistFillLogin",
-            Self::SubmitForm => "widgetChecklistSubmitForm",
-            Self::CheckResult => "widgetChecklistCheckResult",
+}
+
+impl From<AuthenticationLoginChecklistStep> for AuthenticationLoginChecklistMessageKey {
+    fn from(step: AuthenticationLoginChecklistStep) -> Self {
+        let browser_key = match step {
+            AuthenticationLoginChecklistStep::FillLogin => "widgetChecklistFillLogin",
+            AuthenticationLoginChecklistStep::SubmitForm => "widgetChecklistSubmitForm",
+            AuthenticationLoginChecklistStep::CheckResult => "widgetChecklistCheckResult",
         };
-        AuthenticationLoginChecklistMessageKey(browser_key.to_owned())
+        Self(browser_key.to_owned())
     }
 }
 
-impl AuthenticationLoginChecklistStatus {
-    fn message_key(self) -> AuthenticationLoginChecklistMessageKey {
-        let browser_key = match self {
-            Self::Ready => "widgetChecklistReady",
-            Self::Working => "widgetChecklistWorking",
-            Self::Waiting => "widgetChecklistWaiting",
-            Self::Attention => "widgetChecklistAttention",
-            Self::Complete => "widgetChecklistComplete",
-            Self::Inactive => "widgetChecklistInactive",
+impl From<AuthenticationLoginChecklistStatus> for AuthenticationLoginChecklistMessageKey {
+    fn from(status: AuthenticationLoginChecklistStatus) -> Self {
+        let browser_key = match status {
+            AuthenticationLoginChecklistStatus::Ready => "widgetChecklistReady",
+            AuthenticationLoginChecklistStatus::Working => "widgetChecklistWorking",
+            AuthenticationLoginChecklistStatus::Waiting => "widgetChecklistWaiting",
+            AuthenticationLoginChecklistStatus::Attention => "widgetChecklistAttention",
+            AuthenticationLoginChecklistStatus::Complete => "widgetChecklistComplete",
+            AuthenticationLoginChecklistStatus::Inactive => "widgetChecklistInactive",
         };
-        AuthenticationLoginChecklistMessageKey(browser_key.to_owned())
+        Self(browser_key.to_owned())
     }
 }
 
@@ -463,14 +465,14 @@ mod tests {
         let ready = AuthenticationLoginChecklistState::Activity {
             activity: AuthenticationLoginChecklistActivity::Ready,
         };
-        for row in ready.presentation().rows {
+        for row in AuthenticationLoginChecklistPresentation::from(ready).rows {
             assert_eq!(row.state, AuthenticationLoginChecklistRowState::Pending);
         }
-        let filling = ready
-            .observe(AuthenticationLoginChecklistObservation::Activity {
+        let filling = AuthenticationLoginChecklistPresentation::from(ready.observe(
+            AuthenticationLoginChecklistObservation::Activity {
                 activity: AuthenticationLoginChecklistActivity::Filling,
-            })
-            .presentation();
+            },
+        ));
         let [fill, submit, result] = filling.rows;
         assert_eq!(fill.step, AuthenticationLoginChecklistStep::FillLogin);
         assert_eq!(submit.step, AuthenticationLoginChecklistStep::SubmitForm);
@@ -479,12 +481,11 @@ mod tests {
         assert_eq!(submit.state, AuthenticationLoginChecklistRowState::Pending);
         assert_eq!(result.state, AuthenticationLoginChecklistRowState::Pending);
         assert_eq!(filling.status, AuthenticationLoginChecklistStatus::Working);
-        let submitting = filling
-            .state
-            .observe(AuthenticationLoginChecklistObservation::Activity {
+        let submitting = AuthenticationLoginChecklistPresentation::from(filling.state.observe(
+            AuthenticationLoginChecklistObservation::Activity {
                 activity: AuthenticationLoginChecklistActivity::Submitting,
-            })
-            .presentation();
+            },
+        ));
         let [fill, submit, result] = submitting.rows;
         assert_eq!(fill.state, AuthenticationLoginChecklistRowState::Done);
         assert_eq!(submit.state, AuthenticationLoginChecklistRowState::Current);
@@ -520,8 +521,9 @@ mod tests {
             AuthenticationLoginChecklistActivity::SubmissionRejected,
             AuthenticationLoginChecklistActivity::SubmissionUnobserved,
         ] {
-            let presentation =
-                AuthenticationLoginChecklistState::Activity { activity }.presentation();
+            let presentation = AuthenticationLoginChecklistPresentation::from(
+                AuthenticationLoginChecklistState::Activity { activity },
+            );
             let [fill, submit, result] = presentation.rows;
             assert_eq!(fill.state, AuthenticationLoginChecklistRowState::Done);
             assert_ne!(submit.state, AuthenticationLoginChecklistRowState::Done);
@@ -544,12 +546,12 @@ mod tests {
             AuthenticationOutcomeVerdict::Conflicting,
             AuthenticationOutcomeVerdict::Timeout,
         ] {
-            let presentation = submitted
-                .observe(AuthenticationLoginChecklistObservation::Outcome {
+            let presentation = AuthenticationLoginChecklistPresentation::from(submitted.observe(
+                AuthenticationLoginChecklistObservation::Outcome {
                     verdict,
                     observation: AuthenticationOutcomeObservation::default(),
-                })
-                .presentation();
+                },
+            ));
             let [fill, submit, result] = presentation.rows;
             assert_eq!(fill.state, AuthenticationLoginChecklistRowState::Done);
             assert_eq!(submit.state, AuthenticationLoginChecklistRowState::Done);
@@ -604,11 +606,11 @@ mod tests {
                 }),
                 state
             );
-            let taken_over = state
-                .observe(AuthenticationLoginChecklistObservation::Activity {
+            let taken_over = AuthenticationLoginChecklistPresentation::from(state.observe(
+                AuthenticationLoginChecklistObservation::Activity {
                     activity: AuthenticationLoginChecklistActivity::TakenOver,
-                })
-                .presentation();
+                },
+            ));
             assert_eq!(
                 taken_over.status,
                 AuthenticationLoginChecklistStatus::Inactive
@@ -616,11 +618,11 @@ mod tests {
             for row in taken_over.rows {
                 assert_eq!(row.state, AuthenticationLoginChecklistRowState::Pending);
             }
-            let failed = state
-                .observe(AuthenticationLoginChecklistObservation::Activity {
+            let failed = AuthenticationLoginChecklistPresentation::from(state.observe(
+                AuthenticationLoginChecklistObservation::Activity {
                     activity: AuthenticationLoginChecklistActivity::FillFailed,
-                })
-                .presentation();
+                },
+            ));
             assert_eq!(failed.status, AuthenticationLoginChecklistStatus::Attention);
             for row in failed.rows {
                 assert_ne!(row.state, AuthenticationLoginChecklistRowState::Current);
@@ -638,13 +640,13 @@ mod tests {
             observation: AuthenticationOutcomeObservation::default(),
         });
         assert_eq!(
-            pending
-                .observe(AuthenticationLoginChecklistObservation::Outcome {
+            AuthenticationLoginChecklistPresentation::from(pending.observe(
+                AuthenticationLoginChecklistObservation::Outcome {
                     verdict: AuthenticationOutcomeVerdict::Sufficient,
                     observation: AuthenticationOutcomeObservation::default()
-                })
-                .presentation()
-                .status,
+                }
+            ))
+            .status,
             AuthenticationLoginChecklistStatus::Complete
         );
     }
@@ -666,7 +668,7 @@ mod tests {
             verdict,
             observation,
         });
-        let presentation = state.presentation();
+        let presentation = AuthenticationLoginChecklistPresentation::from(state);
         assert_eq!(
             presentation.status,
             AuthenticationLoginChecklistStatus::Attention
@@ -730,9 +732,9 @@ mod tests {
         let submitted = AuthenticationLoginChecklistState::Activity {
             activity: AuthenticationLoginChecklistActivity::Submitted,
         };
-        let resumed = submitted
-            .observe(AuthenticationLoginChecklistObservation::Retained)
-            .presentation();
+        let resumed = AuthenticationLoginChecklistPresentation::from(
+            submitted.observe(AuthenticationLoginChecklistObservation::Retained),
+        );
         assert_eq!(resumed.state, submitted);
         assert_eq!(
             resumed.outcome_polling,
@@ -750,9 +752,9 @@ mod tests {
                 verdict: AuthenticationOutcomeVerdict::Insufficient,
                 observation: rejected_page,
             });
-        let after_second_reload = failed
-            .observe(AuthenticationLoginChecklistObservation::Retained)
-            .presentation();
+        let after_second_reload = AuthenticationLoginChecklistPresentation::from(
+            failed.observe(AuthenticationLoginChecklistObservation::Retained),
+        );
         assert_eq!(
             after_second_reload.status,
             AuthenticationLoginChecklistStatus::Attention

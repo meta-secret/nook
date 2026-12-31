@@ -99,7 +99,8 @@ impl PageInputFieldObservation {
             return AuthenticationInputRole::OneTimeCode(OneTimeCode);
         }
 
-        let identity = AuthenticationControlText::new(&field.identity_text).expand_identity_text();
+        let identity =
+            AuthenticationControlText::from(field.identity_text.as_str()).expand_identity_text();
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
             expected: AutocompleteDetail::CcCsc,

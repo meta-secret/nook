@@ -45,11 +45,10 @@ pub struct AuthenticationAuthenticatorSetupEvidence {
     pub qr_media: AuthenticationQrMediaObservation,
 }
 
-impl AuthenticationAuthenticatorSetupObservation {
-    #[must_use]
-    pub fn classify_authentication_authenticator_setup_observation(
-        evidence: &AuthenticationAuthenticatorSetupEvidence,
-    ) -> Self {
+impl From<&AuthenticationAuthenticatorSetupEvidence>
+    for AuthenticationAuthenticatorSetupObservation
+{
+    fn from(evidence: &AuthenticationAuthenticatorSetupEvidence) -> Self {
         evidence
             .visible_context_copy
             .classify_setup_instructions(evidence.qr_media)
@@ -97,7 +96,7 @@ impl AuthenticationAuthenticatorSetupCopy {
         qr_media: AuthenticationQrMediaObservation,
     ) -> AuthenticationAuthenticatorSetupObservation {
         let Self(value) = self;
-        let text = crate::AuthenticationControlText::new(value);
+        let text = crate::AuthenticationControlText::from(value.as_str());
         match Self::recognize_excluded_purpose(&text) {
             SetupQrPurpose::Excluded => return AuthenticationAuthenticatorSetupObservation::Absent,
             SetupQrPurpose::NotExcluded => {}
@@ -200,7 +199,7 @@ pub mod tests {
             AuthenticationAuthenticatorSetupObservation,
             AuthenticationAuthenticatorSetupCopyError,
         > {
-            Ok(AuthenticationAuthenticatorSetupObservation::classify_authentication_authenticator_setup_observation(
+            Ok(AuthenticationAuthenticatorSetupObservation::from(
                 &AuthenticationAuthenticatorSetupEvidence {
                     visible_context_copy: self.copy.to_owned().try_into()?,
                     qr_media: self.media,

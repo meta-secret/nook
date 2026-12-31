@@ -1,8 +1,9 @@
 use nook_companion_core::{
     BrowserOAuthLocation, BrowserOAuthLocationEvidence, ExtensionIdentityScope,
-    ExtensionPackageDistribution, ExtensionPackageHost, KnownSimpleVault, OAuthOriginSupport,
-    OAuthOriginUnsupportedReason, SentinelVaultMatch, SimpleVaultTarget, VaultAppBaseSelection,
-    VaultHostObservation, VaultHostPolicy,
+    ExtensionMetadataFileName, ExtensionPackageDistribution, ExtensionPackageHost,
+    KnownSimpleVault, OAuthOriginSupport, OAuthOriginUnsupportedReason, SentinelVaultMatch,
+    SimpleVaultBaseUrl, SimpleVaultTarget, VaultAppBaseSelection, VaultHostObservation,
+    VaultHostPolicy,
 };
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -112,7 +113,7 @@ pub fn default_simple_vault_target_name() -> String {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn resolve_simple_vault_target(input: &str) -> Result<String, wasm_bindgen::JsError> {
-    Ok(input.parse::<SimpleVaultTarget>()?.base_url().into())
+    Ok(SimpleVaultBaseUrl::from(input.parse::<SimpleVaultTarget>()?).into())
 }
 
 /// Download file-name suffix for a build's vault target (`""` or `"-<name>"`).
@@ -138,9 +139,7 @@ pub fn simple_vault_target_downloads_suffix(input: &str) -> Result<String, wasm_
 pub fn simple_vault_target_extension_identity(
     input: &str,
 ) -> Result<Ts<ExtensionIdentityScope>, wasm_bindgen::JsError> {
-    input
-        .parse::<SimpleVaultTarget>()?
-        .extension_identity_scope()
+    ExtensionIdentityScope::from(&input.parse::<SimpleVaultTarget>()?)
         .into_ts()
         .map_err(|_| wasm_bindgen::JsError::new("Extension identity could not be encoded."))
 }
@@ -154,10 +153,7 @@ pub fn simple_vault_target_extension_identity(
 pub fn simple_vault_target_extension_metadata_file_name(
     input: &str,
 ) -> Result<String, wasm_bindgen::JsError> {
-    Ok(input
-        .parse::<SimpleVaultTarget>()?
-        .extension_metadata_file_name()
-        .into())
+    Ok(ExtensionMetadataFileName::from(&input.parse::<SimpleVaultTarget>()?).into())
 }
 
 /// How a build for this vault target distributes its extension package.
@@ -169,7 +165,9 @@ pub fn simple_vault_target_extension_metadata_file_name(
 pub fn simple_vault_target_package_distribution(
     input: &str,
 ) -> Result<ExtensionPackageDistribution, wasm_bindgen::JsError> {
-    Ok(input.parse::<SimpleVaultTarget>()?.package_distribution())
+    Ok(ExtensionPackageDistribution::from(
+        &input.parse::<SimpleVaultTarget>()?,
+    ))
 }
 
 /// Origin that hosts the extension package downloads of a build for this vault target.
@@ -181,7 +179,9 @@ pub fn simple_vault_target_package_distribution(
 pub fn simple_vault_target_package_host(
     input: &str,
 ) -> Result<ExtensionPackageHost, wasm_bindgen::JsError> {
-    Ok(input.parse::<SimpleVaultTarget>()?.package_host())
+    Ok(ExtensionPackageHost::from(
+        &input.parse::<SimpleVaultTarget>()?,
+    ))
 }
 
 /// Throws unless a production-channel build may pair with this vault target:
@@ -192,7 +192,7 @@ pub fn simple_vault_target_package_host(
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn admit_simple_vault_target_for_production(input: &str) -> Result<(), wasm_bindgen::JsError> {
-    input.parse::<SimpleVaultTarget>()?.admit_for_production()?;
+    KnownSimpleVault::try_from(input.parse::<SimpleVaultTarget>()?)?;
     Ok(())
 }
 
@@ -202,7 +202,7 @@ pub fn admit_simple_vault_target_for_production(input: &str) -> Result<(), wasm_
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn normalize_simple_vault_base_url(value: &str) -> Result<String, wasm_bindgen::JsError> {
-    Ok(VaultHostPolicy::new(value).normalize_simple_vault_base_url()?)
+    Ok(VaultHostPolicy::from(value).normalize_simple_vault_base_url()?)
 }
 
 #[wasm_bindgen]
@@ -211,7 +211,7 @@ pub fn normalize_simple_vault_base_url(value: &str) -> Result<String, wasm_bindg
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn simple_vault_url(base_url: &str, path: &str) -> Result<String, wasm_bindgen::JsError> {
-    Ok(VaultHostPolicy::new(base_url).simple_vault_url(path)?)
+    Ok(VaultHostPolicy::from(base_url).simple_vault_url(path)?)
 }
 
 #[wasm_bindgen]
@@ -220,7 +220,7 @@ pub fn simple_vault_url(base_url: &str, path: &str) -> Result<String, wasm_bindg
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn simple_vault_match_pattern(base_url: &str) -> Result<String, wasm_bindgen::JsError> {
-    Ok(VaultHostPolicy::new(base_url).simple_vault_match_pattern()?)
+    Ok(VaultHostPolicy::from(base_url).simple_vault_match_pattern()?)
 }
 
 /// Matching Sentinel base URL for `base_url`, or an empty string when none matches.
@@ -231,7 +231,7 @@ pub fn simple_vault_match_pattern(base_url: &str) -> Result<String, wasm_bindgen
 )]
 pub fn matching_sentinel_vault_base_url(base_url: &str) -> Result<String, wasm_bindgen::JsError> {
     Ok(
-        match VaultHostPolicy::new(base_url).matching_sentinel_vault_base_url()? {
+        match VaultHostPolicy::from(base_url).matching_sentinel_vault_base_url()? {
             SentinelVaultMatch::UnsupportedHost => String::new(),
             SentinelVaultMatch::MatchingBaseUrl(url) => url,
         },
@@ -244,7 +244,7 @@ pub fn matching_sentinel_vault_base_url(base_url: &str) -> Result<String, wasm_b
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn sentinel_vault_match_patterns(base_url: &str) -> Result<Vec<String>, wasm_bindgen::JsError> {
-    Ok(VaultHostPolicy::new(base_url).sentinel_vault_match_patterns()?)
+    Ok(VaultHostPolicy::from(base_url).sentinel_vault_match_patterns()?)
 }
 
 #[wasm_bindgen]
@@ -254,7 +254,7 @@ pub fn sentinel_vault_match_patterns(base_url: &str) -> Result<Vec<String>, wasm
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn is_simple_vault_hostname(hostname: &str) -> bool {
-    VaultHostObservation::new(hostname).is_simple_vault_hostname()
+    VaultHostObservation::from(hostname).is_simple_vault_hostname()
 }
 
 #[wasm_bindgen]
@@ -264,7 +264,7 @@ pub fn is_simple_vault_hostname(hostname: &str) -> bool {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn is_sentinel_vault_hostname(hostname: &str) -> bool {
-    VaultHostObservation::new(hostname).is_sentinel_vault_hostname()
+    VaultHostObservation::from(hostname).is_sentinel_vault_hostname()
 }
 
 #[wasm_bindgen]
@@ -275,7 +275,7 @@ pub fn is_sentinel_vault_hostname(hostname: &str) -> bool {
 pub fn nook_vault_app_exclude_match_patterns(
     base_url: &str,
 ) -> Result<Vec<String>, wasm_bindgen::JsError> {
-    Ok(VaultHostPolicy::new(base_url).nook_vault_app_exclude_match_patterns()?)
+    Ok(VaultHostPolicy::from(base_url).nook_vault_app_exclude_match_patterns()?)
 }
 
 /// `base_url` may be empty when no configured vault base is available.
@@ -293,7 +293,7 @@ pub fn is_nook_vault_app_url(
     } else {
         VaultAppBaseSelection::Configured(base_url)
     };
-    Ok(VaultHostObservation::new(candidate_url).is_nook_vault_app_url(base_url)?)
+    Ok(VaultHostObservation::from(candidate_url).is_nook_vault_app_url(base_url)?)
 }
 
 #[wasm_bindgen]
@@ -305,7 +305,7 @@ pub fn belongs_to_simple_vault(
     base_url: &str,
     candidate_url: &str,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    Ok(VaultHostPolicy::new(base_url).belongs_to_simple_vault(candidate_url)?)
+    Ok(VaultHostPolicy::from(base_url).belongs_to_simple_vault(candidate_url)?)
 }
 
 #[wasm_bindgen]
@@ -317,7 +317,7 @@ pub fn belongs_to_sentinel_vault(
     base_url: &str,
     candidate_url: &str,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    Ok(VaultHostPolicy::new(base_url).belongs_to_sentinel_vault(candidate_url)?)
+    Ok(VaultHostPolicy::from(base_url).belongs_to_sentinel_vault(candidate_url)?)
 }
 
 #[cfg(test)]

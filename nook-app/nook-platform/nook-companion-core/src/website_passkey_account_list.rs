@@ -80,19 +80,18 @@ impl From<WebsitePasskeyAccountListKind> for u8 {
     }
 }
 
-impl WebsitePasskeyAccountList {
-    #[must_use]
-    pub fn from_wire(wire: WebsitePasskeyAccountListWire) -> WebsitePasskeyAccountList {
+impl From<WebsitePasskeyAccountListWire> for WebsitePasskeyAccountList {
+    fn from(wire: WebsitePasskeyAccountListWire) -> Self {
         if !wire.ok
             || wire
                 .accounts
                 .iter()
                 .any(|account| account.credential_id.trim().is_empty())
         {
-            return WebsitePasskeyAccountList::invalid();
+            return Self::invalid();
         }
 
-        WebsitePasskeyAccountList::Ready {
+        Self::Ready {
             kind: WebsitePasskeyAccountListKind::Ready,
             accounts: wire
                 .accounts
@@ -105,13 +104,12 @@ impl WebsitePasskeyAccountList {
                 .collect(),
         }
     }
+}
 
-    #[must_use]
-    pub fn from_json(serialized: &str) -> WebsitePasskeyAccountList {
-        serde_json::from_str(serialized).map_or_else(
-            |_| WebsitePasskeyAccountList::invalid(),
-            WebsitePasskeyAccountList::from_wire,
-        )
+impl From<&str> for WebsitePasskeyAccountList {
+    fn from(serialized: &str) -> Self {
+        serde_json::from_str::<WebsitePasskeyAccountListWire>(serialized)
+            .map_or_else(|_| Self::invalid(), Self::from)
     }
 }
 
@@ -122,7 +120,7 @@ mod tests {
     #[test]
     fn accepts_the_complete_account_list_atomically() {
         assert!(matches!(
-            WebsitePasskeyAccountList::from_json(
+            WebsitePasskeyAccountList::from(
                 r#"{"ok":true,"accounts":[{"credentialId":"credential-id","userName":"person@example.test","userDisplayName":"Person"}]}"#,
             ),
             WebsitePasskeyAccountList::Ready { accounts, .. } if accounts.len() == 1
@@ -138,7 +136,7 @@ mod tests {
             r#"{"ok":true,"accounts":[{"credentialId":"credential-id","userName":"person@example.test","userDisplayName":"Person","foreign":true}]}"#,
         ] {
             assert_eq!(
-                WebsitePasskeyAccountList::from_json(malformed),
+                WebsitePasskeyAccountList::from(malformed),
                 WebsitePasskeyAccountList::invalid()
             );
         }
@@ -146,12 +144,12 @@ mod tests {
 
     #[test]
     fn preserves_empty_lists_blank_names_and_numeric_kinds() -> anyhow::Result<()> {
-        let empty = WebsitePasskeyAccountList::from_json(r#"{"ok":true,"accounts":[]}"#);
+        let empty = WebsitePasskeyAccountList::from(r#"{"ok":true,"accounts":[]}"#);
         assert_eq!(
             serde_json::to_string(&empty)?,
             r#"{"kind":0,"accounts":[]}"#
         );
-        let blank_names = WebsitePasskeyAccountList::from_json(
+        let blank_names = WebsitePasskeyAccountList::from(
             r#"{"ok":true,"accounts":[{"credentialId":"credential","userName":"","userDisplayName":""}]}"#,
         );
         assert_eq!(
@@ -163,7 +161,7 @@ mod tests {
             r#"{"ok":true,"accounts":[{"credentialId":" ","userName":"","userDisplayName":""}]}"#,
             "not-json",
         ] {
-            let rejected = WebsitePasskeyAccountList::from_json(wire);
+            let rejected = WebsitePasskeyAccountList::from(wire);
             assert_eq!(rejected, WebsitePasskeyAccountList::invalid());
             assert_eq!(serde_json::to_string(&rejected)?, r#"{"kind":1}"#);
         }

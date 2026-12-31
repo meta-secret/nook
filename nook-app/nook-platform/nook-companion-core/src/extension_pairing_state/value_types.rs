@@ -18,13 +18,10 @@ pub enum ExtensionConnectScope {
 #[error("unsupported extension connection scope")]
 pub struct UnknownExtensionConnectScope;
 
-impl ExtensionConnectScope {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
+impl TryFrom<&str> for ExtensionConnectScope {
+    type Error = UnknownExtensionConnectScope;
 
-    pub fn parse(value: &str) -> Result<Self, UnknownExtensionConnectScope> {
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         Self::deserialize(StrDeserializer::<DecodeError>::new(value))
             .map_err(|_| UnknownExtensionConnectScope)
     }
@@ -40,8 +37,10 @@ pub enum ExtensionPairingVaultType {
 #[error("unsupported extension pairing vault type")]
 pub struct UnknownExtensionPairingVaultType;
 
-impl ExtensionPairingVaultType {
-    pub fn parse(value: &str) -> Result<Self, UnknownExtensionPairingVaultType> {
+impl TryFrom<&str> for ExtensionPairingVaultType {
+    type Error = UnknownExtensionPairingVaultType;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         Self::deserialize(StrDeserializer::<DecodeError>::new(value))
             .map_err(|_| UnknownExtensionPairingVaultType)
     }
@@ -60,10 +59,13 @@ mod tests {
             ExtensionConnectScope::SyncProviderCredentials,
         ];
         for scope in scopes {
-            assert_eq!(ExtensionConnectScope::parse(scope.as_str()), Ok(scope));
+            assert_eq!(
+                ExtensionConnectScope::try_from(<&str>::from(scope)),
+                Ok(scope)
+            );
         }
         assert_eq!(
-            ExtensionConnectScope::parse("external-value"),
+            ExtensionConnectScope::try_from("external-value"),
             Err(UnknownExtensionConnectScope)
         );
     }
@@ -71,15 +73,15 @@ mod tests {
     #[test]
     fn pairing_vault_type_parser_admits_only_the_extension_vocabulary() {
         assert_eq!(
-            ExtensionPairingVaultType::parse("simple"),
+            ExtensionPairingVaultType::try_from("simple"),
             Ok(ExtensionPairingVaultType::Simple)
         );
         assert_eq!(
-            ExtensionPairingVaultType::parse("sentinel"),
+            ExtensionPairingVaultType::try_from("sentinel"),
             Err(UnknownExtensionPairingVaultType)
         );
         assert_eq!(
-            ExtensionPairingVaultType::parse("external-value"),
+            ExtensionPairingVaultType::try_from("external-value"),
             Err(UnknownExtensionPairingVaultType)
         );
     }

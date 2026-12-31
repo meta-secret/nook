@@ -18,8 +18,8 @@ pub struct AuthenticationDisplayProgress {
 impl From<AuthenticationWorkflowProgress> for AuthenticationDisplayProgress {
     fn from(progress: AuthenticationWorkflowProgress) -> Self {
         Self {
-            current_step: progress.current_step(),
-            total_steps: progress.total_steps(),
+            current_step: progress.into(),
+            total_steps: progress.into(),
         }
     }
 }
@@ -32,22 +32,27 @@ pub enum AuthenticationWorkflowActivity {
     FillingAuthenticator,
     SaveOffer,
 }
-impl AuthenticationWorkflowActivity {
-    #[must_use]
-    pub fn progress(self) -> AuthenticationDisplayProgress {
-        AuthenticationDisplayProgress {
-            current_step: match self {
-                Self::ReadyLogin => 1,
-                Self::FillingLogin | Self::FillingAuthenticator => 2,
-                Self::VerifyingLogin => 3,
-                Self::SaveOffer => 4,
+impl From<AuthenticationWorkflowActivity> for AuthenticationDisplayProgress {
+    fn from(activity: AuthenticationWorkflowActivity) -> Self {
+        Self {
+            current_step: match activity {
+                AuthenticationWorkflowActivity::ReadyLogin => 1,
+                AuthenticationWorkflowActivity::FillingLogin
+                | AuthenticationWorkflowActivity::FillingAuthenticator => 2,
+                AuthenticationWorkflowActivity::VerifyingLogin => 3,
+                AuthenticationWorkflowActivity::SaveOffer => 4,
             }
             .into(),
-            total_steps: match self {
-                Self::SaveOffer => {
-                    AuthenticationWorkflowProgress::PasswordChangeCredentials.total_steps()
+            total_steps: match activity {
+                AuthenticationWorkflowActivity::SaveOffer => {
+                    AuthenticationWorkflowProgress::PasswordChangeCredentials.into()
                 }
-                _ => AuthenticationWorkflowProgress::LoginCredentials.total_steps(),
+                AuthenticationWorkflowActivity::ReadyLogin
+                | AuthenticationWorkflowActivity::FillingLogin
+                | AuthenticationWorkflowActivity::FillingAuthenticator
+                | AuthenticationWorkflowActivity::VerifyingLogin => {
+                    AuthenticationWorkflowProgress::LoginCredentials.into()
+                }
             },
         }
     }
@@ -105,10 +110,9 @@ impl From<PasswordActivityWorkflow> for PasswordWorkflowActivityPresentation {
         }
     }
 }
-impl PasswordWorkflowActivityEvidence {
-    #[must_use]
-    pub fn project(self) -> PasswordWorkflowActivityPresentation {
-        PasswordActivityWorkflow::from(self).into()
+impl From<PasswordWorkflowActivityEvidence> for PasswordWorkflowActivityPresentation {
+    fn from(evidence: PasswordWorkflowActivityEvidence) -> Self {
+        PasswordActivityWorkflow::from(evidence).into()
     }
 }
 
@@ -120,11 +124,11 @@ mod tests {
     fn password_field_evidence_keeps_kind_and_progress_coherent() {
         for current in [0, 1, 2] {
             for new in [0, 1, 2] {
-                let presentation = PasswordWorkflowActivityEvidence {
-                    current_password_field_count: current.into(),
-                    new_password_field_count: new.into(),
-                }
-                .project();
+                let presentation =
+                    PasswordWorkflowActivityPresentation::from(PasswordWorkflowActivityEvidence {
+                        current_password_field_count: current.into(),
+                        new_password_field_count: new.into(),
+                    });
                 let (kind, progress) = match (current, new) {
                     (_, 0) => (
                         AuthenticationWorkflowKind::Login,
@@ -142,11 +146,11 @@ mod tests {
                 assert_eq!(presentation.kind, kind);
                 assert_eq!(
                     presentation.generation_progress.current_step,
-                    progress.current_step()
+                    AuthenticationWorkflowCurrentStep::from(progress)
                 );
                 assert_eq!(
                     presentation.generation_progress.total_steps,
-                    progress.total_steps()
+                    AuthenticationWorkflowTotalSteps::from(progress)
                 );
             }
         }

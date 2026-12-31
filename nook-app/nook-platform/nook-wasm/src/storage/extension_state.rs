@@ -31,12 +31,15 @@ pub(crate) struct ExtensionPairingReconciliation<'a> {
 }
 
 impl ExtensionPairingDatabase {
-    pub(crate) fn validate_entries(
-        entries: &HashMap<String, ExtensionPairingRecord>,
+    pub(crate) fn validate_entries<'a>(
+        entries: impl IntoIterator<Item = (&'a String, &'a ExtensionPairingRecord)>,
     ) -> Result<(), NookError> {
-        ExtensionPairingState::from_entries(entries.clone())
-            .validate()
-            .map_err(|error| NookError::Database(error.to_string()))
+        for (key, record) in entries {
+            record
+                .validate_for_key(key)
+                .map_err(|error| NookError::Database(error.to_string()))?;
+        }
+        Ok(())
     }
 }
 
@@ -99,7 +102,7 @@ impl ExtensionPairingDatabase {
             entries.insert(key, value);
         }
         ExtensionPairingDatabase::validate_entries(&entries)?;
-        Ok(ExtensionPairingState::from_entries(entries))
+        Ok(ExtensionPairingState::from(entries))
     }
 }
 
@@ -121,8 +124,10 @@ impl ExtensionPairingDatabase {
             state,
             removed_keys,
         } = request;
-        let entries = state.to_entries();
-        ExtensionPairingDatabase::validate_entries(&entries)?;
+        let entries = HashMap::from(state);
+        ExtensionPairingDatabase::validate_entries(
+            entries.iter().map(|(&key, &record)| (key, record)),
+        )?;
         let rexie = ExtensionPairingDatabase::open_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
@@ -143,7 +148,7 @@ impl ExtensionPairingDatabase {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension delete error", error))
             })?;
         }
-        for (key, value) in &entries {
+        for (key, value) in entries {
             let key = serde_wasm_bindgen::to_value(key).map_err(|error| {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension key error", error))
             })?;
@@ -240,22 +245,13 @@ mod wasm_idb_tests {
                 last_local_sync_at: "2026-07-25T00:00:01.000Z".to_owned(),
             }),
         );
-        ExtensionPairingDatabase::write_all(&ExtensionPairingState::from_entries(entries.clone()))
-            .await?;
+        ExtensionPairingDatabase::write_all(&ExtensionPairingState::from(entries.clone())).await?;
         assert_eq!(
-            ExtensionPairingDatabase::read_all()
-                .await?
-                .to_entries()
-                .get(&key),
+            HashMap::from(ExtensionPairingDatabase::read_all().await?).get(&key),
             entries.get(&key)
         );
         ExtensionPairingDatabase::remove(slice::from_ref(&key)).await?;
-        assert!(
-            !ExtensionPairingDatabase::read_all()
-                .await?
-                .to_entries()
-                .contains_key(&key)
-        );
+        assert!(!HashMap::from(ExtensionPairingDatabase::read_all().await?).contains_key(&key));
         Ok(())
     }
 }

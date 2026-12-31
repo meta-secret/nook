@@ -94,19 +94,25 @@ impl LoginSubmissionField {
         self.password_history = history;
         self
     }
-    fn page_observation(&self) -> PageInputFieldObservation {
-        PageInputFieldObservation {
-            input_type: self.input_type,
-            disabled: matches!(self.actionability, PageControlActionability::Inert),
-            read_only: matches!(self.editability, Editability::Readonly),
-            autocomplete_tokens: self.autocomplete_tokens.clone(),
-            identity_text: self.identity_text.clone(),
-            login_context: self.login_context,
-            one_time_code_entry: self.one_time_code_entry,
+}
+
+impl From<&LoginSubmissionField> for PageInputFieldObservation {
+    fn from(field: &LoginSubmissionField) -> Self {
+        Self {
+            input_type: field.input_type,
+            disabled: matches!(field.actionability, PageControlActionability::Inert),
+            read_only: matches!(field.editability, Editability::Readonly),
+            autocomplete_tokens: field.autocomplete_tokens.clone(),
+            identity_text: field.identity_text.clone(),
+            login_context: field.login_context,
+            one_time_code_entry: field.one_time_code_entry,
         }
     }
+}
+
+impl LoginSubmissionField {
     fn classification(&self, index: Index) -> Classification {
-        let mut observed = self.page_observation();
+        let mut observed = PageInputFieldObservation::from(self);
         match self.password_history {
             LoginPasswordFieldHistory::Unobserved => {}
             LoginPasswordFieldHistory::PreviouslyPassword => match observed.input_type {
@@ -356,7 +362,7 @@ impl LoginSubmissionObservation {
         let usernames: Vec<_> = self
             .fields
             .iter()
-            .map(|input| input.page_observation().authentication_username_evidence())
+            .map(|input| PageInputFieldObservation::from(input).authentication_username_evidence())
             .collect();
         control.classify_submitted_login_candidate(SubmittedLoginControlRequest {
             fields,
@@ -438,17 +444,21 @@ impl LoginSubmissionIntent {
             AuthenticationFieldObservationFacts::default(),
             AuthenticationFieldObservationFacts::include_login_submission_field,
         );
-        AuthenticationPageObservation::from(facts).classify_authentication_workflow()
+        AuthenticationWorkflowMatch::from(AuthenticationPageObservation::from(facts))
     }
     fn classify_login_workflow(&self, plan: &Plan) -> AuthenticationWorkflowMatch {
-        let identity = AuthenticationControlText::new(
-            &self.context.ceremony.authentication_context.form_identity,
+        let identity = AuthenticationControlText::from(
+            self.context
+                .ceremony
+                .authentication_context
+                .form_identity
+                .as_str(),
         )
         .expand_identity_text();
         let label = String::from(self.control_label.clone());
-        let label = AuthenticationControlText::new(&label).expand_identity_text();
+        let label = AuthenticationControlText::from(label.as_str()).expand_identity_text();
         let false = [identity.as_str(), label.as_str()].iter().any(|text| {
-            AuthenticationControlText::new(text).contains_any_word(&[
+            AuthenticationControlText::from(*text).contains_any_word(&[
                 "signup",
                 "sign up",
                 "register",
@@ -572,7 +582,7 @@ mod tests {
             event: LoginSubmissionEvent,
         ) -> Result<LoginSubmissionObservation, LoginObservationError> {
             let context = AuthenticationPageObservationFacts {
-                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                     Self::control("Sign On"),
                 ),
                 ..Default::default()
@@ -641,7 +651,7 @@ mod tests {
             let mut control = Fixture::control(label);
             control.semantics = PageControlSemantics::SemanticSubmit;
             observation.intent.context.detailed_advance_control =
-                AuthenticationDetailedAdvanceControlObservation::observed(control);
+                AuthenticationDetailedAdvanceControlObservation::from(control);
             assert!(
                 matches!(
                     observation.classify(&Fixture::unmatched()),
@@ -654,7 +664,7 @@ mod tests {
             let mut observation = Fixture::login(LoginSubmissionEvent::Click)?;
             observation.intent.control_label = LoginControlLabel::try_from(label.to_owned())?;
             observation.intent.context.detailed_advance_control =
-                AuthenticationDetailedAdvanceControlObservation::observed(Fixture::control(label));
+                AuthenticationDetailedAdvanceControlObservation::from(Fixture::control(label));
             assert_eq!(
                 observation.classify(&Fixture::unmatched()),
                 LoginSubmissionDecision::Ignored,
@@ -676,7 +686,7 @@ mod tests {
             control.ownership = ownership;
             control.actionability = PageControlActionability::Inert;
             observation.intent.context.detailed_advance_control =
-                AuthenticationDetailedAdvanceControlObservation::observed(control);
+                AuthenticationDetailedAdvanceControlObservation::from(control);
             assert_eq!(
                 observation.classify(&Fixture::unmatched()),
                 LoginSubmissionDecision::Ignored

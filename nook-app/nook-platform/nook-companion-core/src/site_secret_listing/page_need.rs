@@ -75,37 +75,39 @@ impl From<AuthenticationWorkflowMatch> for SitePageNeed {
     }
 }
 
-impl SitePageNeed {
-    /// What the panel offers for the page itself, beside its sections.
-    pub(super) fn page_offer(self) -> SiteSecretPageOffer {
-        match self {
-            Self::AuthenticatorSetup => SiteSecretPageOffer::AddAuthenticator {
-                label_key: SiteSecretMessageKey::catalog(
+/// What the panel offers for the page itself, beside its sections.
+impl From<SitePageNeed> for SiteSecretPageOffer {
+    fn from(need: SitePageNeed) -> Self {
+        match need {
+            SitePageNeed::AuthenticatorSetup => Self::AddAuthenticator {
+                label_key: SiteSecretMessageKey::from(
                     keys::ExtensionKey::ActionSiteAddAuthenticator,
                 ),
             },
-            Self::OneTimeCode | Self::Credentials | Self::AnySiteSecret => {
-                SiteSecretPageOffer::Absent
+            SitePageNeed::OneTimeCode | SitePageNeed::Credentials | SitePageNeed::AnySiteSecret => {
+                Self::Absent
             }
         }
     }
+}
 
-    /// The listing summary when no section has a row this need admits.
-    pub(super) fn empty_summary(self) -> SiteSecretListingSummary {
+/// The listing summary when no section has a row this need admits.
+impl From<SitePageNeed> for SiteSecretListingSummary {
+    fn from(need: SitePageNeed) -> Self {
         let save_hint = SiteSecretEmptyHint::Shown {
-            message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyHint),
+            message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmptyHint),
         };
-        match self {
-            Self::OneTimeCode => SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyTotp),
+        match need {
+            SitePageNeed::OneTimeCode => Self::Empty {
+                message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmptyTotp),
                 hint: SiteSecretEmptyHint::Absent,
             },
-            Self::Credentials => SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmpty),
+            SitePageNeed::Credentials => Self::Empty {
+                message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmpty),
                 hint: save_hint,
             },
-            Self::AnySiteSecret | Self::AuthenticatorSetup => SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyAny),
+            SitePageNeed::AnySiteSecret | SitePageNeed::AuthenticatorSetup => Self::Empty {
+                message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmptyAny),
                 hint: save_hint,
             },
         }
@@ -200,7 +202,7 @@ mod tests {
             ..AuthenticationPageObservation::default()
         };
         assert_eq!(
-            SitePageNeed::from(totp_page.classify_authentication_workflow()),
+            SitePageNeed::from(AuthenticationWorkflowMatch::from(totp_page)),
             SitePageNeed::OneTimeCode
         );
         let login_page = AuthenticationPageObservation {
@@ -209,13 +211,13 @@ mod tests {
             ..AuthenticationPageObservation::default()
         };
         assert_eq!(
-            SitePageNeed::from(login_page.classify_authentication_workflow()),
+            SitePageNeed::from(AuthenticationWorkflowMatch::from(login_page)),
             SitePageNeed::Credentials
         );
         assert_eq!(
-            SitePageNeed::from(
-                AuthenticationPageObservation::default().classify_authentication_workflow()
-            ),
+            SitePageNeed::from(AuthenticationWorkflowMatch::from(
+                AuthenticationPageObservation::default()
+            )),
             SitePageNeed::AnySiteSecret
         );
     }
@@ -231,9 +233,7 @@ mod authenticator_setup_tests {
 
     fn add_authenticator_offer() -> SiteSecretPageOffer {
         SiteSecretPageOffer::AddAuthenticator {
-            label_key: SiteSecretMessageKey::catalog(
-                keys::ExtensionKey::ActionSiteAddAuthenticator,
-            ),
+            label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteAddAuthenticator),
         }
     }
 
@@ -249,7 +249,7 @@ mod authenticator_setup_tests {
             ),
         );
         assert_eq!(need, SitePageNeed::AuthenticatorSetup);
-        assert_eq!(need.page_offer(), add_authenticator_offer());
+        assert_eq!(SiteSecretPageOffer::from(need), add_authenticator_offer());
         // Replacing an authenticator keeps the saved one listed beside the offer.
         for kind in [
             SiteSecretKind::Login,
@@ -268,9 +268,9 @@ mod authenticator_setup_tests {
             authenticator_setup_hint: true,
             ..AuthenticationPageObservation::default()
         };
-        let need = SitePageNeed::from(verify_beside_qr.classify_authentication_workflow());
+        let need = SitePageNeed::from(AuthenticationWorkflowMatch::from(verify_beside_qr));
         assert_eq!(need, SitePageNeed::AuthenticatorSetup);
-        assert_eq!(need.page_offer(), add_authenticator_offer());
+        assert_eq!(SiteSecretPageOffer::from(need), add_authenticator_offer());
     }
 
     #[test]
@@ -283,11 +283,10 @@ mod authenticator_setup_tests {
                     manual_checkpoint_present: false.into(),
                 },
             );
-        let code_challenge = AuthenticationPageObservation {
+        let code_challenge = AuthenticationWorkflowMatch::from(AuthenticationPageObservation {
             one_time_code_field_count: AuthenticationFieldCount::from(1),
             ..AuthenticationPageObservation::default()
-        }
-        .classify_authentication_workflow();
+        });
         for workflow in [
             backup_codes_only,
             code_challenge,
@@ -295,7 +294,7 @@ mod authenticator_setup_tests {
             AuthenticationWorkflowMatch::Rejected,
         ] {
             assert_eq!(
-                SitePageNeed::from(workflow).page_offer(),
+                SiteSecretPageOffer::from(SitePageNeed::from(workflow)),
                 SiteSecretPageOffer::Absent,
                 "{workflow:?}"
             );

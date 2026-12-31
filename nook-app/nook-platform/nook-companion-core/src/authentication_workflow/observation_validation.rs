@@ -36,7 +36,10 @@ impl AuthenticationPageObservation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AuthenticationWorkflowMatch, AuthenticationWorkflowSnapshotError};
+    use crate::{
+        AuthenticationWorkflowMatch, AuthenticationWorkflowSnapshot,
+        AuthenticationWorkflowSnapshotError,
+    };
 
     #[test]
     fn validates_bounded_authentication_observation_envelopes() {
@@ -91,7 +94,7 @@ mod tests {
         );
         assert_eq!(rejected, AuthenticationWorkflowMatch::Rejected);
         assert_eq!(
-            rejected.snapshot(),
+            AuthenticationWorkflowSnapshot::try_from(rejected),
             Err(AuthenticationWorkflowSnapshotError::Rejected)
         );
 

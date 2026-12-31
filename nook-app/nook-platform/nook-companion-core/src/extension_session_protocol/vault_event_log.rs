@@ -77,12 +77,12 @@ pub struct ExtensionVaultEventLogResponseDecodeRequest {
     vault_store_id: StoreId,
 }
 
-impl ExtensionVaultEventLogResponseDecodeRequest {
-    pub fn decode(
-        self,
-    ) -> Result<ExtensionVaultEventLogResponse, ExtensionVaultEventLogResponseError> {
-        let ExtensionVaultEventLogResponseAdmission(response) = self.response;
-        response.admit(&self.vault_store_id)
+impl TryFrom<ExtensionVaultEventLogResponseDecodeRequest> for ExtensionVaultEventLogResponse {
+    type Error = ExtensionVaultEventLogResponseError;
+
+    fn try_from(request: ExtensionVaultEventLogResponseDecodeRequest) -> Result<Self, Self::Error> {
+        let ExtensionVaultEventLogResponseAdmission(response) = request.response;
+        response.admit(&request.vault_store_id)
     }
 }
 
@@ -159,11 +159,14 @@ pub struct ExtensionVaultEventLogGrantDecodeRequest {
     pub vault_store_id: StoreId,
 }
 
-impl ExtensionVaultEventLogGrantDecodeRequest {
-    pub fn decode(
-        self,
-    ) -> Result<ExtensionVaultEventLogGrantDecision, crate::GrantAuthorityResponseError> {
-        Ok(self.authority_response.decode(&self.vault_store_id)?.into())
+impl TryFrom<ExtensionVaultEventLogGrantDecodeRequest> for ExtensionVaultEventLogGrantDecision {
+    type Error = crate::GrantAuthorityResponseError;
+
+    fn try_from(request: ExtensionVaultEventLogGrantDecodeRequest) -> Result<Self, Self::Error> {
+        Ok(request
+            .authority_response
+            .decode(&request.vault_store_id)?
+            .into())
     }
 }
 
@@ -190,7 +193,7 @@ mod tests {
             request
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(&serialized),
+            ExtensionSessionRequestValidation::from(serialized.as_str()),
             ExtensionSessionRequestValidation::Accepted
         );
         let invalid_queue = serialized.replace(
@@ -198,9 +201,7 @@ mod tests {
             r#""kind":"message-default","priority":"interactive""#,
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &invalid_queue
-            ),
+            ExtensionSessionRequestValidation::from(invalid_queue.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
         Ok(())
@@ -213,9 +214,7 @@ mod tests {
             r#"{"type":"ExportVaultEventLog","payload":{"vault_store_id":"store_abcdefghijk","app_id":"wrong","app_public_key":"wrong","app_signing_public_key":"wrong","queue":{"kind":"message-default"}}}"#,
         ] {
             assert_eq!(
-                ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                    malformed
-                ),
+                ExtensionSessionRequestValidation::from(malformed),
                 ExtensionSessionRequestValidation::Rejected
             );
         }

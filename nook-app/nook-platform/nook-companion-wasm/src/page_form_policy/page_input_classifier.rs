@@ -30,21 +30,27 @@ impl NookPageInputClassifier {
         input: &Ts<PageInputsObservation>,
     ) -> Result<Ts<PageInputsClassification>, JsError> {
         let input = input.to_rust().map_err(Self::conversion_error)?;
-        input.classify().into_ts().map_err(Self::conversion_error)
+        PageInputsClassification::from(input)
+            .into_ts()
+            .map_err(Self::conversion_error)
     }
 
     pub fn classify_page_input(
         input: &Ts<PageInputFieldRequest>,
     ) -> Result<Ts<IndexedPageInputClassification>, JsError> {
         let input = input.to_rust().map_err(Self::conversion_error)?;
-        input.classify().into_ts().map_err(Self::conversion_error)
+        IndexedPageInputClassification::from(input)
+            .into_ts()
+            .map_err(Self::conversion_error)
     }
 
     pub fn classify_field(
         input: &Ts<BrowserPageInput>,
     ) -> Result<Ts<PageInputClassification>, JsError> {
         let input = input.to_rust().map_err(Self::conversion_error)?;
-        input.classify().into_ts().map_err(Self::conversion_error)
+        PageInputClassification::from(input)
+            .into_ts()
+            .map_err(Self::conversion_error)
     }
 
     pub fn classify_context(

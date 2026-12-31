@@ -258,7 +258,7 @@ pub fn extension_sync_provider_credentials_scope()
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn is_extension_connect_scope(value: &str) -> bool {
-    ExtensionConnectScope::parse(value).is_ok()
+    ExtensionConnectScope::try_from(value).is_ok()
 }
 
 #[wasm_bindgen]

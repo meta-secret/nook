@@ -26,22 +26,24 @@ pub struct FocusedCredentialSelection {
 #[error("an unavailable focused field has no credential selection")]
 pub struct FocusedCredentialSelectionUnavailable;
 
-impl FocusedCredentialOpportunity {
-    pub fn credential_selection(
-        self,
-    ) -> Result<FocusedCredentialSelection, FocusedCredentialSelectionUnavailable> {
-        match self {
-            Self::Unavailable => Err(FocusedCredentialSelectionUnavailable),
-            Self::Username => Ok(FocusedCredentialSelection {
+impl TryFrom<FocusedCredentialOpportunity> for FocusedCredentialSelection {
+    type Error = FocusedCredentialSelectionUnavailable;
+
+    fn try_from(opportunity: FocusedCredentialOpportunity) -> Result<Self, Self::Error> {
+        match opportunity {
+            FocusedCredentialOpportunity::Unavailable => Err(FocusedCredentialSelectionUnavailable),
+            FocusedCredentialOpportunity::Username => Ok(Self {
                 credential: CredentialKind::Username,
             }),
-            Self::CurrentPassword => Ok(FocusedCredentialSelection {
+            FocusedCredentialOpportunity::CurrentPassword => Ok(Self {
                 credential: CredentialKind::CurrentPassword,
             }),
         }
     }
-    #[must_use]
-    pub fn from_page_input(input: &PageInputFieldObservation) -> Self {
+}
+
+impl From<&PageInputFieldObservation> for FocusedCredentialOpportunity {
+    fn from(input: &PageInputFieldObservation) -> Self {
         let field::Classification::Observed(observed) =
             field::Classification::from_page_input(field::Index::ZERO, input)
         else {
@@ -58,17 +60,19 @@ impl FocusedCredentialOpportunity {
             [] | [_, _, ..] => Self::Unavailable,
         }
     }
+}
 
+impl FocusedCredentialOpportunity {
     /// Revalidate against the retained target's current browser metadata.
     #[must_use]
     pub fn revalidate(self, input: &PageInputFieldObservation) -> Self {
         match self {
             Self::Unavailable => Self::Unavailable,
-            Self::Username => match Self::from_page_input(input) {
+            Self::Username => match Self::from(input) {
                 Self::Username => Self::Username,
                 Self::CurrentPassword | Self::Unavailable => Self::Unavailable,
             },
-            Self::CurrentPassword => match Self::from_page_input(input) {
+            Self::CurrentPassword => match Self::from(input) {
                 Self::CurrentPassword => Self::CurrentPassword,
                 Self::Username | Self::Unavailable => Self::Unavailable,
             },
@@ -83,10 +87,12 @@ mod tests {
 
     #[test]
     fn selector_uses_canonical_credential_and_rejects_unavailable() -> anyhow::Result<()> {
-        let username = FocusedCredentialOpportunity::from_page_input(&InputFixture::username())
-            .credential_selection()?;
-        let password = FocusedCredentialOpportunity::from_page_input(&InputFixture::password())
-            .credential_selection()?;
+        let username = FocusedCredentialSelection::try_from(FocusedCredentialOpportunity::from(
+            &InputFixture::username(),
+        ))?;
+        let password = FocusedCredentialSelection::try_from(FocusedCredentialOpportunity::from(
+            &InputFixture::password(),
+        ))?;
         assert_eq!(username.credential, CredentialKind::Username);
         assert_eq!(password.credential, CredentialKind::CurrentPassword);
         assert_eq!(
@@ -98,8 +104,7 @@ mod tests {
             r#"{"credential":"CurrentPassword"}"#
         );
         assert!(
-            FocusedCredentialOpportunity::Unavailable
-                .credential_selection()
+            FocusedCredentialSelection::try_from(FocusedCredentialOpportunity::Unavailable)
                 .is_err()
         );
         Ok(())
@@ -133,11 +138,11 @@ mod tests {
     #[test]
     fn recognizes_one_writable_credential_without_workflow_authority() {
         assert_eq!(
-            FocusedCredentialOpportunity::from_page_input(&InputFixture::username()),
+            FocusedCredentialOpportunity::from(&InputFixture::username()),
             FocusedCredentialOpportunity::Username
         );
         assert_eq!(
-            FocusedCredentialOpportunity::from_page_input(&InputFixture::password()),
+            FocusedCredentialOpportunity::from(&InputFixture::password()),
             FocusedCredentialOpportunity::CurrentPassword
         );
         let generic = PageInputFieldObservation {
@@ -145,7 +150,7 @@ mod tests {
             ..InputFixture::password()
         };
         assert_eq!(
-            FocusedCredentialOpportunity::from_page_input(&generic),
+            FocusedCredentialOpportunity::from(&generic),
             FocusedCredentialOpportunity::CurrentPassword
         );
     }
@@ -191,7 +196,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                FocusedCredentialOpportunity::from_page_input(&field),
+                FocusedCredentialOpportunity::from(&field),
                 FocusedCredentialOpportunity::Unavailable
             );
         }

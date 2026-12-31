@@ -10,13 +10,9 @@ use crate::AuthenticationAdvanceControlObservation;
 
 use crate::AuthenticationControlText;
 /// Borrowed control identity, reused across label and provider predicates.
+#[derive(derive_more::From)]
 pub(super) struct AuthenticationControlIdentity<'a> {
     identity: &'a str,
-}
-impl<'a> AuthenticationControlIdentity<'a> {
-    pub(super) fn new(identity: &'a str) -> Self {
-        Self { identity }
-    }
 }
 #[derive(Clone, Copy)]
 enum ProviderNameScope {
@@ -28,8 +24,8 @@ impl AuthenticationControlIdentity<'_> {
     fn names_provider(&self, scope: ProviderNameScope) -> bool {
         let identity = self.identity;
         let allow_single_letter_x = matches!(scope, ProviderNameScope::Label);
-        let identity = AuthenticationControlText::new(identity).expand_identity_text();
-        AuthenticationControlText::new(&identity).contains_any_word(&[
+        let identity = AuthenticationControlText::from(identity).expand_identity_text();
+        AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
             "google",
             "apple",
             "microsoft",
@@ -46,31 +42,32 @@ impl AuthenticationControlIdentity<'_> {
             "amazon",
             "discord",
         ]) || (allow_single_letter_x
-            && AuthenticationControlText::new(&identity).contains_any_word(&["x"]))
+            && AuthenticationControlText::from(identity.as_str()).contains_any_word(&["x"]))
     }
     pub(super) fn label_names_provider(&self) -> bool {
         let identity = self.identity;
-        AuthenticationControlIdentity::new(identity).names_provider(ProviderNameScope::Label)
+        AuthenticationControlIdentity::from(identity).names_provider(ProviderNameScope::Label)
     }
     pub(super) fn names_registered_provider(&self) -> bool {
         let identity = self.identity;
-        AuthenticationControlIdentity::new(identity).names_provider(ProviderNameScope::Registered)
+        AuthenticationControlIdentity::from(identity).names_provider(ProviderNameScope::Registered)
     }
     pub(super) fn route_names_provider(&self) -> bool {
         let identity = self.identity;
         let route =
-            AuthenticationControlText::new(identity.split(['?', '#']).next().unwrap_or_default())
+            AuthenticationControlText::from(identity.split(['?', '#']).next().unwrap_or_default())
                 .expand_identity_text();
-        let fragment =
-            AuthenticationControlText::new(identity.split_once('#').map_or("", |(_, value)| value))
-                .expand_identity_text();
+        let fragment = AuthenticationControlText::from(
+            identity.split_once('#').map_or("", |(_, value)| value),
+        )
+        .expand_identity_text();
         let segments = identity
             .split(['?', '#'])
             .next()
             .unwrap_or_default()
             .split('/')
             .filter(|segment| !segment.is_empty())
-            .map(|segment| AuthenticationControlText::new(segment).expand_identity_text())
+            .map(|segment| AuthenticationControlText::from(segment).expand_identity_text())
             .collect::<Vec<_>>();
         let is_version = |segment: &str| {
             segment
@@ -109,7 +106,7 @@ impl AuthenticationControlIdentity<'_> {
                     }
                     _ => false,
                 };
-                AuthenticationRouteIdentity::new(segment).indicates_login()
+                AuthenticationRouteIdentity::from(segment.as_str()).indicates_login()
                     && (!segments.iter().take(index).all(|prefix| {
                         matches!(
                             prefix.as_str(),
@@ -122,10 +119,10 @@ impl AuthenticationControlIdentity<'_> {
                         ) || is_version(prefix)
                     }) || !has_local_tail)
             });
-        AuthenticationControlIdentity::new(identity).names_provider(ProviderNameScope::Registered)
+        AuthenticationControlIdentity::from(identity).names_provider(ProviderNameScope::Registered)
             || identity.split(['?', '#']).any(|metadata| {
                 metadata.split('&').any(|component| {
-                    let key = AuthenticationControlText::new(
+                    let key = AuthenticationControlText::from(
                         component.split('=').next().unwrap_or_default(),
                     )
                     .expand_identity_text();
@@ -136,11 +133,12 @@ impl AuthenticationControlIdentity<'_> {
                     ["provider", "identity provider", "idp", "connection"].contains(&root)
                 })
             })
-            || AuthenticationControlText::new(&route).contains_any_word(&["provider", "idp"])
+            || AuthenticationControlText::from(route.as_str())
+                .contains_any_word(&["provider", "idp"])
             || (has_unknown_login_route_segment && !is_apple_identity_authorization_signin)
-            || ((AuthenticationControlText::new(&route).contains_any_word(&["x"])
-                || AuthenticationControlText::new(&fragment).contains_any_word(&["x"]))
-                && AuthenticationControlText::new(&route)
+            || ((AuthenticationControlText::from(route.as_str()).contains_any_word(&["x"])
+                || AuthenticationControlText::from(fragment.as_str()).contains_any_word(&["x"]))
+                && AuthenticationControlText::from(route.as_str())
                     .contains_any_word(&["login", "log in", "signin", "sign in"]))
     }
     fn has_provider_selection_grammar(&self) -> bool {
@@ -163,29 +161,30 @@ impl AuthenticationControlIdentity<'_> {
     }
     pub(super) fn is_microsoft_primary_sign_in(&self) -> bool {
         let label = self.identity;
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
         identity.starts_with("sign in to ")
-            && AuthenticationControlText::new(&identity).contains_any_word(&["microsoft"])
-            && !AuthenticationControlIdentity::new(&identity.replace("microsoft", ""))
+            && AuthenticationControlText::from(identity.as_str()).contains_any_word(&["microsoft"])
+            && !AuthenticationControlIdentity::from(identity.replace("microsoft", "").as_str())
                 .label_names_provider()
     }
     pub(super) fn is_alternate_authentication_route(&self) -> bool {
         let label = self.identity;
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
-        if AuthenticationControlText::new(&identity).contains_any_word(&["passkey", "saml", "sso"])
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
+        if AuthenticationControlText::from(identity.as_str())
+            .contains_any_word(&["passkey", "saml", "sso"])
         {
             return true;
         }
-        (AuthenticationControlIdentity::new(&identity).label_names_provider()
-            && !AuthenticationControlIdentity::new(label).is_microsoft_primary_sign_in())
+        (AuthenticationControlIdentity::from(identity.as_str()).label_names_provider()
+            && !AuthenticationControlIdentity::from(label).is_microsoft_primary_sign_in())
             || (AuthenticationAdvanceControlObservation::looks_like_unrestricted_login_advance_control_label(label)
-                && AuthenticationControlIdentity::new(&identity).has_provider_selection_grammar())
+                && AuthenticationControlIdentity::from(identity.as_str()).has_provider_selection_grammar())
     }
     pub(super) fn is_auxiliary(&self) -> bool {
         let label = self.identity;
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
-        AuthenticationControlText::new(&identity).contains_any_word(&["password"])
-            && AuthenticationControlText::new(&identity).contains_any_word(&[
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
+        AuthenticationControlText::from(identity.as_str()).contains_any_word(&["password"])
+            && AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
                 "show",
                 "hide",
                 "reveal",
@@ -198,15 +197,19 @@ impl AuthenticationControlIdentity<'_> {
     }
     pub(super) fn is_explicit_advance(&self) -> bool {
         let label = self.identity;
-        AuthenticationControlText::new(
-            &AuthenticationControlText::new(label).expand_identity_text(),
+        AuthenticationControlText::from(
+            AuthenticationControlText::from(label)
+                .expand_identity_text()
+                .as_str(),
         )
         .contains_any_word(&["signin", "sign-in", "sign in", "login", "log-in", "log in"])
     }
     pub(super) fn is_one_time_code_resend(&self) -> bool {
         let label = self.identity;
-        AuthenticationControlText::new(
-            &AuthenticationControlText::new(label).expand_identity_text(),
+        AuthenticationControlText::from(
+            AuthenticationControlText::from(label)
+                .expand_identity_text()
+                .as_str(),
         )
         .contains_any_word(&[
             "resend",
@@ -218,15 +221,17 @@ impl AuthenticationControlIdentity<'_> {
     }
     pub(super) fn is_password_recovery(&self) -> bool {
         let label = self.identity;
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
-        AuthenticationControlText::new(&identity).contains_any_word(&["password"])
-            && AuthenticationControlText::new(&identity)
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
+        AuthenticationControlText::from(identity.as_str()).contains_any_word(&["password"])
+            && AuthenticationControlText::from(identity.as_str())
                 .contains_any_word(&["forgot", "forget", "recover", "recovery", "reset"])
     }
     pub(super) fn is_registration(&self) -> bool {
         let label = self.identity;
-        AuthenticationControlText::new(
-            &AuthenticationControlText::new(label).expand_identity_text(),
+        AuthenticationControlText::from(
+            AuthenticationControlText::from(label)
+                .expand_identity_text()
+                .as_str(),
         )
         .contains_any_word(&[
             "create account",
@@ -251,7 +256,7 @@ mod tests {
             ("Sign in with Google", true, true),
             ("Sign in with email", false, false),
         ] {
-            let control = AuthenticationControlIdentity::new(identity);
+            let control = AuthenticationControlIdentity::from(identity);
             assert_eq!(control.label_names_provider(), label, "{identity}");
             assert_eq!(
                 control.names_registered_provider(),
@@ -282,7 +287,7 @@ mod tests {
             ("/signin/challenge/totp/custom", true),
         ] {
             assert_eq!(
-                AuthenticationControlIdentity::new(route).route_names_provider(),
+                AuthenticationControlIdentity::from(route).route_names_provider(),
                 expected,
                 "{route}"
             );
@@ -300,7 +305,7 @@ mod tests {
             ("Use passkey", true),
         ] {
             assert_eq!(
-                AuthenticationControlIdentity::new(label).is_alternate_authentication_route(),
+                AuthenticationControlIdentity::from(label).is_alternate_authentication_route(),
                 expected,
                 "{label}"
             );

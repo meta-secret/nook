@@ -461,7 +461,7 @@ mod tests {
         .classify() else {
             anyhow::bail!("expected the synthetic page to be a website target");
         };
-        let origin = tab.origin().as_str();
+        let origin = <&str>::from(tab.origin());
         assert_eq!(origin, "https://example.com");
 
         let accounts = manager.list_matching_login_accounts(origin)?;

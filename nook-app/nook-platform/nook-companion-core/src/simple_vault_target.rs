@@ -73,20 +73,24 @@ impl KnownSimpleVault {
             Self::Localhost => "https://localhost:5173/",
         }
     }
+}
 
-    /// Sentinel vault deployed beside this Simple vault.
-    ///
-    /// `meta-secret.io` has no Sentinel deployment; its Simple vault shares the
-    /// production Sentinel on `sentinel.nokey.sh`.
-    pub(crate) fn sentinel_vault_match(self) -> SentinelVaultMatch {
-        match self {
-            Self::Nokey | Self::MetaSecret => {
-                SentinelVaultMatch::MatchingBaseUrl(NOKEY_SENTINEL_VAULT_URL.to_owned())
+/// Sentinel vault deployed beside this Simple vault.
+///
+/// `meta-secret.io` has no Sentinel deployment; its Simple vault shares the
+/// production Sentinel on `sentinel.nokey.sh`.
+impl From<KnownSimpleVault> for SentinelVaultMatch {
+    fn from(known: KnownSimpleVault) -> Self {
+        match known {
+            KnownSimpleVault::Nokey | KnownSimpleVault::MetaSecret => {
+                Self::MatchingBaseUrl(NOKEY_SENTINEL_VAULT_URL.to_owned())
             }
-            Self::Localhost => SentinelVaultMatch::UnsupportedHost,
+            KnownSimpleVault::Localhost => Self::UnsupportedHost,
         }
     }
+}
 
+impl KnownSimpleVault {
     /// Suffix after `nook-passwords` / `extension` in this target's download
     /// file names. Only a non-default production target is suffixed, so its
     /// package sits beside the default package; local packages keep their names.
@@ -97,16 +101,19 @@ impl KnownSimpleVault {
             Self::MetaSecret => "-meta-secret",
         }
     }
+}
 
-    /// The store listing belongs to the default production target alone.
-    #[must_use]
-    pub const fn package_distribution(self) -> ExtensionPackageDistribution {
-        match self {
-            Self::Nokey | Self::Localhost => ExtensionPackageDistribution::StoreOnProductionChannel,
-            Self::MetaSecret => ExtensionPackageDistribution::ManualZip,
+/// The store listing belongs to the default production target alone.
+impl From<KnownSimpleVault> for ExtensionPackageDistribution {
+    fn from(known: KnownSimpleVault) -> Self {
+        match known {
+            KnownSimpleVault::Nokey | KnownSimpleVault::Localhost => Self::StoreOnProductionChannel,
+            KnownSimpleVault::MetaSecret => Self::ManualZip,
         }
     }
+}
 
+impl KnownSimpleVault {
     fn name_list() -> String {
         Self::ALL.map(Self::name).join(", ")
     }
@@ -119,10 +126,9 @@ pub struct SimpleVaultBaseUrl {
     normalized: String,
 }
 
-impl SimpleVaultBaseUrl {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.normalized
+impl<'a> From<&'a SimpleVaultBaseUrl> for &'a str {
+    fn from(base_url: &'a SimpleVaultBaseUrl) -> Self {
+        &base_url.normalized
     }
 }
 
@@ -131,7 +137,7 @@ impl TryFrom<&str> for SimpleVaultBaseUrl {
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         Ok(Self {
-            normalized: VaultHostPolicy::new(value).normalize_simple_vault_base_url()?,
+            normalized: VaultHostPolicy::from(value).normalize_simple_vault_base_url()?,
         })
     }
 }
@@ -164,16 +170,17 @@ pub enum SimpleVaultTarget {
     ExplicitUrl(SimpleVaultBaseUrl),
 }
 
-impl SimpleVaultTarget {
-    /// Normalized Simple vault base URL the build pairs with.
-    #[must_use]
-    pub fn base_url(self) -> SimpleVaultBaseUrl {
-        match self {
-            Self::Known(known) => SimpleVaultBaseUrl::from(known),
-            Self::ExplicitUrl(base_url) => base_url,
+/// Normalized Simple vault base URL the build pairs with.
+impl From<SimpleVaultTarget> for SimpleVaultBaseUrl {
+    fn from(target: SimpleVaultTarget) -> Self {
+        match target {
+            SimpleVaultTarget::Known(known) => Self::from(known),
+            SimpleVaultTarget::ExplicitUrl(base_url) => base_url,
         }
     }
+}
 
+impl SimpleVaultTarget {
     /// Download file-name suffix; an explicit URL keeps the unsuffixed names.
     #[must_use]
     pub fn downloads_suffix(&self) -> &'static str {
@@ -182,16 +189,19 @@ impl SimpleVaultTarget {
             Self::ExplicitUrl(_) => "",
         }
     }
+}
 
-    /// Distribution of this build's package; an explicit URL keeps the channel rule.
-    #[must_use]
-    pub fn package_distribution(&self) -> ExtensionPackageDistribution {
-        match self {
-            Self::Known(known) => known.package_distribution(),
-            Self::ExplicitUrl(_) => ExtensionPackageDistribution::StoreOnProductionChannel,
+/// Distribution of this build's package; an explicit URL keeps the channel rule.
+impl From<&SimpleVaultTarget> for ExtensionPackageDistribution {
+    fn from(target: &SimpleVaultTarget) -> Self {
+        match target {
+            SimpleVaultTarget::Known(known) => (*known).into(),
+            SimpleVaultTarget::ExplicitUrl(_) => Self::StoreOnProductionChannel,
         }
     }
+}
 
+impl SimpleVaultTarget {
     fn from_explicit_url(input: &str) -> Result<Self, SimpleVaultTargetError> {
         match Url::parse(input) {
             Ok(_) => SimpleVaultBaseUrl::try_from(input)
@@ -209,7 +219,7 @@ impl From<SimpleVaultBaseUrl> for SimpleVaultTarget {
     fn from(base_url: SimpleVaultBaseUrl) -> Self {
         match KnownSimpleVault::ALL
             .into_iter()
-            .find(|known| known.base_url() == base_url.as_str())
+            .find(|known| known.base_url() == <&str>::from(&base_url))
         {
             Some(known) => Self::Known(known),
             None => Self::ExplicitUrl(base_url),
@@ -326,7 +336,12 @@ mod tests {
                 "{}",
                 case.name
             );
-            assert_eq!(target.base_url().as_str(), case.base_url, "{}", case.name);
+            assert_eq!(
+                <&str>::from(&SimpleVaultBaseUrl::from(target)),
+                case.base_url,
+                "{}",
+                case.name
+            );
             assert_eq!(case.target.name(), case.name);
         }
         Ok(())
@@ -349,11 +364,11 @@ mod tests {
     fn absent_target_selects_the_nokey_production_vault() -> anyhow::Result<()> {
         assert_eq!(KnownSimpleVault::DEFAULT, KnownSimpleVault::Nokey);
         assert_eq!(
-            KnownSimpleVault::DEFAULT
-                .name()
-                .parse::<SimpleVaultTarget>()?
-                .base_url()
-                .as_str(),
+            <&str>::from(&SimpleVaultBaseUrl::from(
+                KnownSimpleVault::DEFAULT
+                    .name()
+                    .parse::<SimpleVaultTarget>()?
+            )),
             crate::DEFAULT_SIMPLE_VAULT_URL
         );
         Ok(())
@@ -386,7 +401,12 @@ mod tests {
                 "{}",
                 case.input
             );
-            assert_eq!(target.base_url().as_str(), case.base_url, "{}", case.input);
+            assert_eq!(
+                <&str>::from(&SimpleVaultBaseUrl::from(target)),
+                case.base_url,
+                "{}",
+                case.input
+            );
         }
         Ok(())
     }
@@ -514,7 +534,7 @@ mod tests {
             let target = case.input.parse::<SimpleVaultTarget>()?;
             assert_eq!(target.downloads_suffix(), case.suffix, "{}", case.input);
             assert_eq!(
-                target.package_distribution(),
+                ExtensionPackageDistribution::from(&target),
                 case.distribution,
                 "{}",
                 case.input

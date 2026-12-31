@@ -76,11 +76,11 @@ impl AuthenticationAdvanceControlObservation {
         ]
         .iter()
         .any(|identity| {
-            let control = AuthenticationControlIdentity::new(identity);
-            let expanded = AuthenticationControlText::new(identity).expand_identity_text();
-            let route = AuthenticationRouteIdentity::new(identity);
+            let control = AuthenticationControlIdentity::from(*identity);
+            let expanded = AuthenticationControlText::from(*identity).expand_identity_text();
+            let route = AuthenticationRouteIdentity::from(*identity);
             control.is_auxiliary()
-                || AuthenticationControlText::new(&expanded).contains_any_word(&["reset"])
+                || AuthenticationControlText::from(expanded.as_str()).contains_any_word(&["reset"])
                 || control.is_password_recovery()
                 || control.is_alternate_authentication_route()
                 || Self::looks_like_non_authentication_submit_control_label(identity)

@@ -22,9 +22,8 @@ impl From<u32> for AuthenticationOutcomeElapsedMilliseconds {
 pub struct AuthenticationOutcomeTimeoutMilliseconds(u32);
 
 impl AuthenticationOutcomeTimeoutMilliseconds {
-    pub(crate) const fn from_raw(value: u32) -> Self {
-        Self(value)
-    }
+    pub(crate) const STABILITY_DELAY: Self = Self(750);
+    pub(crate) const DEFAULT_TIMEOUT: Self = Self(8_000);
 }
 
 impl From<u32> for AuthenticationOutcomeTimeoutMilliseconds {
@@ -96,12 +95,6 @@ impl From<u32> for AuthenticationSavedLoginAccountCount {
 #[tsify(type = "number")]
 pub struct AuthenticationWorkflowCurrentStep(pub(crate) u8);
 
-impl AuthenticationWorkflowCurrentStep {
-    pub(crate) const fn raw(self) -> u8 {
-        self.0
-    }
-}
-
 impl From<u8> for AuthenticationWorkflowCurrentStep {
     fn from(value: u8) -> Self {
         Self(value)
@@ -118,12 +111,6 @@ impl From<AuthenticationWorkflowCurrentStep> for u8 {
 #[serde(transparent)]
 #[tsify(type = "number")]
 pub struct AuthenticationWorkflowTotalSteps(pub(crate) u8);
-
-impl AuthenticationWorkflowTotalSteps {
-    pub(crate) const fn raw(self) -> u8 {
-        self.0
-    }
-}
 
 impl From<u8> for AuthenticationWorkflowTotalSteps {
     fn from(value: u8) -> Self {

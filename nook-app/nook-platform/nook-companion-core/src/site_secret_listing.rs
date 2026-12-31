@@ -74,9 +74,21 @@ pub struct SiteSecretKeyringDevice(String);
 #[serde(transparent)]
 pub struct SiteSecretMessageKey(String);
 
-impl SiteSecretMessageKey {
-    fn catalog(key: impl nook_i18n::TranslationKey) -> Self {
-        Self(key.as_str().to_owned())
+impl From<nook_i18n::keys::VaultKey> for SiteSecretMessageKey {
+    fn from(key: nook_i18n::keys::VaultKey) -> Self {
+        Self(nook_i18n::TranslationKey::as_str(key).to_owned())
+    }
+}
+
+impl From<nook_i18n::keys::ExtensionKey> for SiteSecretMessageKey {
+    fn from(key: nook_i18n::keys::ExtensionKey) -> Self {
+        Self(nook_i18n::TranslationKey::as_str(key).to_owned())
+    }
+}
+
+impl From<nook_i18n::keys::LoginKey> for SiteSecretMessageKey {
+    fn from(key: nook_i18n::keys::LoginKey) -> Self {
+        Self(nook_i18n::TranslationKey::as_str(key).to_owned())
     }
 }
 
@@ -511,13 +523,13 @@ mod tests {
             assert_eq!(row.kind, SiteSecretKind::Authenticator);
             assert_eq!(
                 row.type_label_key,
-                SiteSecretMessageKey::catalog(keys::VaultKey::TypesAuthenticator)
+                SiteSecretMessageKey::from(keys::VaultKey::TypesAuthenticator)
             );
             assert_eq!(
                 row.action,
                 SiteSecretAction::FillCode(SiteSecretActionLabels {
-                    label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFillCode),
-                    accessible_label_key: SiteSecretMessageKey::catalog(
+                    label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFillCode),
+                    accessible_label_key: SiteSecretMessageKey::from(
                         keys::ExtensionKey::ActionFillCodeFor
                     ),
                 })
@@ -539,8 +551,8 @@ mod tests {
             assert_eq!(
                 row.action,
                 SiteSecretAction::FillLogin(SiteSecretActionLabels {
-                    label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFill),
-                    accessible_label_key: SiteSecretMessageKey::catalog(
+                    label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFill),
+                    accessible_label_key: SiteSecretMessageKey::from(
                         keys::ExtensionKey::ActionFillLogin
                     ),
                 })
@@ -552,7 +564,7 @@ mod tests {
     #[test]
     fn listing_without_rows_names_the_page_need_beside_every_section() -> anyhow::Result<()> {
         let save_hint = SiteSecretEmptyHint::Shown {
-            message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyHint),
+            message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmptyHint),
         };
         assert_eq!(
             ListingScenario {
@@ -562,7 +574,7 @@ mod tests {
             .present()?,
             SiteSecretListing {
                 summary: SiteSecretListingSummary::Empty {
-                    message_key: SiteSecretMessageKey::catalog(
+                    message_key: SiteSecretMessageKey::from(
                         keys::ExtensionKey::ActionSiteEmptyTotp
                     ),
                     hint: SiteSecretEmptyHint::Absent,
@@ -574,7 +586,7 @@ mod tests {
                         name: SiteSecretVaultName::from("bynull".to_owned()),
                     },
                     content: SiteSecretSectionContent::Empty {
-                        message_key: SiteSecretMessageKey::catalog(
+                        message_key: SiteSecretMessageKey::from(
                             keys::ExtensionKey::ActionSiteVaultEmpty
                         ),
                     },
@@ -590,7 +602,7 @@ mod tests {
             .present()?,
             SiteSecretListing {
                 summary: SiteSecretListingSummary::Empty {
-                    message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmpty),
+                    message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmpty),
                     hint: save_hint.clone(),
                 },
                 sections: vec![],
@@ -605,7 +617,7 @@ mod tests {
             .present()?
             .summary,
             SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyAny),
+                message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmptyAny),
                 hint: save_hint,
             }
         );

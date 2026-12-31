@@ -81,7 +81,7 @@ pub fn extension_sync_provider_credentials_scope()
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn is_extension_connect_scope(value: &str) -> bool {
-    ExtensionConnectScope::parse(value).is_ok()
+    ExtensionConnectScope::try_from(value).is_ok()
 }
 
 #[wasm_bindgen]
@@ -92,7 +92,7 @@ pub fn is_extension_connect_scope(value: &str) -> bool {
 pub fn admit_extension_pairing_vault_type(
     value: &str,
 ) -> Result<tsify::Ts<nook_companion_core::ExtensionPairingVaultType>, wasm_bindgen::JsError> {
-    let result = ExtensionPairingVaultType::parse(value)
+    let result = ExtensionPairingVaultType::try_from(value)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -145,7 +145,7 @@ pub fn extension_keyring_storage_items(
     let keyring = keyring
         .to_rust()
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
-    let state = ExtensionPairingState::for_keyring(keyring)
+    let state = ExtensionPairingState::try_from(keyring)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&state).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -307,7 +307,7 @@ pub fn is_extension_ready_setup_json(value: &str) -> bool {
 pub fn decode_stored_extension_pairing_grant_json(
     value: &str,
 ) -> Result<tsify::Ts<StoredExtensionPairingGrant>, wasm_bindgen::JsError> {
-    let result = StoredExtensionPairingGrant::decode_json(value)
+    let result = StoredExtensionPairingGrant::try_from(value)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -320,8 +320,8 @@ pub fn decode_stored_extension_pairing_grant_json(
 pub fn decode_extension_ready_setup_json(
     value: &str,
 ) -> Result<tsify::Ts<ExtensionReadySetup>, wasm_bindgen::JsError> {
-    let result = ExtensionReadySetup::decode_json(value)
-        .map_err(|error| JsError::new(&error.to_string()))?;
+    let result =
+        ExtensionReadySetup::try_from(value).map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn admission_returns_the_typed_companion_vault_type() -> Result<(), JsError> {
         assert_eq!(
-            ExtensionPairingVaultType::parse("simple")?,
+            ExtensionPairingVaultType::try_from("simple")?,
             ExtensionPairingVaultType::Simple
         );
         Ok(())
@@ -410,12 +410,12 @@ mod tests {
         assert!(is_stored_extension_pairing_grant_json(&grant_json));
         assert!(!is_stored_extension_pairing_grant_json("{}"));
         assert_eq!(
-            StoredExtensionPairingGrant::decode_json(&grant_json)
+            StoredExtensionPairingGrant::try_from(grant_json.as_str())
                 .map_err(|error| format!("grant decode failed: {error:?}"))?,
             grant
         );
         #[cfg(target_arch = "wasm32")]
-        assert!(StoredExtensionPairingGrant::decode_json("{}").is_err());
+        assert!(StoredExtensionPairingGrant::try_from("{}").is_err());
         let setup = created
             .entries
             .iter()
@@ -426,12 +426,12 @@ mod tests {
             .ok_or_else(|| "created pairing state did not contain setup".to_owned())?;
         let setup_json = serde_json::to_string(&setup).map_err(|error| error.to_string())?;
         assert_eq!(
-            ExtensionReadySetup::decode_json(&setup_json)
+            ExtensionReadySetup::try_from(setup_json.as_str())
                 .map_err(|error| format!("setup decode failed: {error:?}"))?,
             setup
         );
         #[cfg(target_arch = "wasm32")]
-        assert!(ExtensionReadySetup::decode_json("{}").is_err());
+        assert!(ExtensionReadySetup::try_from("{}").is_err());
         let refreshed = ExtensionPairingState::refresh_grant(
             nook_companion_core::RefreshExtensionPairingGrantInput {
                 grant,

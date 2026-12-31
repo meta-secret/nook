@@ -83,11 +83,11 @@ pub(crate) enum LoginControlSemantics {
     Other,
 }
 
-impl LoginControlLabel {
-    pub(crate) fn semantics(&self) -> LoginControlSemantics {
-        let Self(value) = self;
-        let normalized = AuthenticationControlText::new(value).expand_identity_text();
-        normalized.parse().unwrap_or(LoginControlSemantics::Other)
+impl From<&LoginControlLabel> for LoginControlSemantics {
+    fn from(label: &LoginControlLabel) -> Self {
+        let LoginControlLabel(value) = label;
+        let normalized = AuthenticationControlText::from(value.as_str()).expand_identity_text();
+        normalized.parse().unwrap_or(Self::Other)
     }
 }
 
@@ -160,15 +160,19 @@ struct LoginAuthenticatedControls {
     current: AuthenticatedControlEvidence,
 }
 
-impl AuthenticatedControlEvidence {
-    fn from_controls(controls: &[LoginControlLabel]) -> Result<Self, LoginObservationError> {
+impl TryFrom<&[LoginControlLabel]> for AuthenticatedControlEvidence {
+    type Error = LoginObservationError;
+
+    fn try_from(controls: &[LoginControlLabel]) -> Result<Self, Self::Error> {
         if let 65.. = controls.len() {
             return Err(LoginObservationError::TooManyControls);
         }
-        let true = controls
-            .iter()
-            .any(|control| matches!(control.semantics(), LoginControlSemantics::SignOut))
-        else {
+        let true = controls.iter().any(|control| {
+            matches!(
+                LoginControlSemantics::from(control),
+                LoginControlSemantics::SignOut
+            )
+        }) else {
             return Ok(Self::Absent);
         };
         Ok(Self::Present)
@@ -230,8 +234,10 @@ impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveEligibilityInput {
             no_auth_elapsed_ms: wire.no_auth_elapsed_ms,
             transition: wire.transition,
             controls: LoginAuthenticatedControls {
-                baseline: AuthenticatedControlEvidence::from_controls(&wire.baseline_controls)?,
-                current: AuthenticatedControlEvidence::from_controls(&wire.current_controls)?,
+                baseline: AuthenticatedControlEvidence::try_from(
+                    wire.baseline_controls.as_slice(),
+                )?,
+                current: AuthenticatedControlEvidence::try_from(wire.current_controls.as_slice())?,
             },
         })
     }
@@ -239,7 +245,7 @@ impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveEligibilityInput {
 
 impl LoginSaveOutcomeObservation {
     pub const STABILITY_DELAY_MS: AuthenticationOutcomeTimeoutMilliseconds =
-        AuthenticationOutcomeTimeoutMilliseconds::from_raw(750);
+        AuthenticationOutcomeTimeoutMilliseconds::STABILITY_DELAY;
 
     pub fn classify(&self) -> Result<LoginSaveOutcomeDecision, LoginObservationError> {
         Ok(LoginSaveEligibilityInput::try_from(self)?.classify())

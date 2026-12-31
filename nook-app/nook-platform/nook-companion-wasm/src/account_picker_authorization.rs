@@ -27,7 +27,7 @@ impl AccountPickerAuthorizationTransition {
     #[must_use]
     pub fn into_lifecycle(self) -> AccountPickerAuthorizationLifecycle {
         AccountPickerAuthorizationLifecycle {
-            inner: self.inner.into_lifecycle(),
+            inner: self.inner.into(),
         }
     }
 }
@@ -38,7 +38,7 @@ impl AccountPickerAuthorizationLifecycle {
     #[must_use]
     pub fn new(epoch: String) -> Self {
         Self {
-            inner: CoreLifecycle::new(epoch),
+            inner: epoch.into(),
         }
     }
 

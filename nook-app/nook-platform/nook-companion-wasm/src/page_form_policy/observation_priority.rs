@@ -22,11 +22,8 @@ pub fn authentication_form_observation_priority(
     let observation = observation
         .to_rust()
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
-    let result = {
-        (observation)
-            .authentication_form_observation_priority()
-            .into()
-    };
+    let result =
+        { nook_companion_core::AuthenticationFormObservationPriority::from(observation).into() };
     Ok(result)
 }
 
@@ -49,11 +46,7 @@ pub fn authentication_page_observation_facts_priority(
     let facts = facts
         .to_rust()
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
-    let result = {
-        (facts)
-            .authentication_page_observation_facts_priority()
-            .into()
-    };
+    let result = { nook_companion_core::AuthenticationFormObservationPriority::from(facts).into() };
     Ok(result)
 }
 

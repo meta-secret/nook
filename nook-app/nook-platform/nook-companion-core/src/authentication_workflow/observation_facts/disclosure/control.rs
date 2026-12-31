@@ -109,37 +109,6 @@ struct RequiredAuthenticationAdvanceControlObservation {
     submission_destination_source: PageControlSubmissionDestinationSource,
 }
 
-/// Decodes untrusted observation envelopes before the current generated DTO is considered.
-struct AuthenticationDisclosureControlUntrustedWireDecoder;
-
-impl AuthenticationDisclosureControlUntrustedWireDecoder {
-    fn decode(
-        encoded: serde_json::Value,
-    ) -> serde_json::Result<VersionedAuthenticationDisclosureControlObservation> {
-        let envelope = AuthenticationDisclosureObservationEnvelope::deserialize(&encoded)?;
-        if !envelope.schema_version.is_supported() {
-            return Ok(VersionedAuthenticationDisclosureControlObservation {
-                schema_version: envelope.schema_version,
-                body: AuthenticationDisclosureControlObservationBody::Unsupported(
-                    UnsupportedAuthenticationDisclosureControlObservationBody {},
-                ),
-            });
-        }
-        let current = serde_json::from_value::<
-            RequiredVersionOneAuthenticationDisclosureControlObservation,
-        >(encoded)?;
-        Ok(VersionedAuthenticationDisclosureControlObservation {
-            schema_version: current.schema_version,
-            body: AuthenticationDisclosureControlObservationBody::Current(
-                CurrentAuthenticationDisclosureControlObservationBody {
-                    observation: current.observation.into(),
-                    generic_password_field_count: current.generic_password_field_count,
-                },
-            ),
-        })
-    }
-}
-
 impl From<RequiredAuthenticationAdvanceControlObservation>
     for AuthenticationAdvanceControlObservation
 {
@@ -167,7 +136,27 @@ impl From<RequiredAuthenticationAdvanceControlObservation>
 impl TryFrom<serde_json::Value> for VersionedAuthenticationDisclosureControlObservation {
     type Error = serde_json::Error;
     fn try_from(encoded: serde_json::Value) -> Result<Self, Self::Error> {
-        AuthenticationDisclosureControlUntrustedWireDecoder::decode(encoded)
+        let envelope = AuthenticationDisclosureObservationEnvelope::deserialize(&encoded)?;
+        if !envelope.schema_version.is_supported() {
+            return Ok(Self {
+                schema_version: envelope.schema_version,
+                body: AuthenticationDisclosureControlObservationBody::Unsupported(
+                    UnsupportedAuthenticationDisclosureControlObservationBody {},
+                ),
+            });
+        }
+        let current = serde_json::from_value::<
+            RequiredVersionOneAuthenticationDisclosureControlObservation,
+        >(encoded)?;
+        Ok(Self {
+            schema_version: current.schema_version,
+            body: AuthenticationDisclosureControlObservationBody::Current(
+                CurrentAuthenticationDisclosureControlObservationBody {
+                    observation: current.observation.into(),
+                    generic_password_field_count: current.generic_password_field_count,
+                },
+            ),
+        })
     }
 }
 
@@ -180,9 +169,10 @@ pub enum AuthenticationDisclosureControlDecision {
     UnsupportedVersion,
 }
 
-impl VersionedAuthenticationDisclosureControlObservation {
-    #[must_use]
-    pub fn current(request: CurrentAuthenticationDisclosureControlRequest) -> Self {
+impl From<CurrentAuthenticationDisclosureControlRequest>
+    for VersionedAuthenticationDisclosureControlObservation
+{
+    fn from(request: CurrentAuthenticationDisclosureControlRequest) -> Self {
         Self {
             schema_version: AuthenticationDisclosureObservationSchemaVersion::CURRENT,
             body: AuthenticationDisclosureControlObservationBody::Current(
@@ -193,7 +183,9 @@ impl VersionedAuthenticationDisclosureControlObservation {
             ),
         }
     }
+}
 
+impl VersionedAuthenticationDisclosureControlObservation {
     #[must_use]
     pub fn classify(&self) -> AuthenticationDisclosureControlDecision {
         if !self.schema_version.is_supported() {
@@ -254,7 +246,8 @@ impl VersionedAuthenticationDisclosureControlObservation {
             || control.semantic_submit_control_count.is_nonzero()
             || !control.form_identity.is_empty()
             || !control.machine_identity.is_empty()
-            || AuthenticationControlText::new(&control.label).expand_identity_text() != "sign in"
+            || AuthenticationControlText::from(control.label.as_str()).expand_identity_text()
+                != "sign in"
             || !matches!(
                 control.submission_method,
                 PageControlSubmissionMethod::Absent
@@ -388,9 +381,7 @@ mod tests {
         fn control(
             actionability: PageControlActionability,
         ) -> VersionedAuthenticationDisclosureControlObservation {
-            VersionedAuthenticationDisclosureControlObservation::current(Self::request(
-                actionability,
-            ))
+            VersionedAuthenticationDisclosureControlObservation::from(Self::request(actionability))
         }
 
         fn assert_exact_activation_requires_https_and_rejects_hostile_variants() {
@@ -421,8 +412,7 @@ mod tests {
                 HostileControlAlteration::OversizedOrigin,
             ] {
                 let request = alteration.apply(Self::request(PageControlActionability::Actionable));
-                let rejected =
-                    VersionedAuthenticationDisclosureControlObservation::current(request);
+                let rejected = VersionedAuthenticationDisclosureControlObservation::from(request);
                 assert_eq!(
                     rejected.classify(),
                     AuthenticationDisclosureControlDecision::DoesNotAdvanceAuthentication

@@ -24,9 +24,11 @@ pub use nook_companion_core::{PersonalFieldGroup, PersonalFieldKind};
 pub fn classify_companion_personal_field(
     field: &NookPageInputFieldObservation,
 ) -> Result<tsify::Ts<PersonalFieldClassification>, wasm_bindgen::JsError> {
-    PersonalFieldClassification::from_page_input(field.as_core())
-        .into_ts()
-        .map_err(Into::into)
+    PersonalFieldClassification::from(<&nook_companion_core::PageInputFieldObservation>::from(
+        field,
+    ))
+    .into_ts()
+    .map_err(Into::into)
 }
 
 /// Observed inputs of the focused field's form scope, added in document order.
@@ -37,9 +39,9 @@ pub struct PersonalFillScopeObservations {
     inner: PersonalFillScope,
 }
 
-impl PersonalFillScopeObservations {
-    const fn as_core(&self) -> &PersonalFillScope {
-        &self.inner
+impl<'a> From<&'a PersonalFillScopeObservations> for &'a PersonalFillScope {
+    fn from(observations: &'a PersonalFillScopeObservations) -> Self {
+        &observations.inner
     }
 }
 
@@ -56,14 +58,18 @@ impl PersonalFillScopeObservations {
     #[must_use]
     pub fn add_field(self, field: &NookPageInputFieldObservation) -> Self {
         Self {
-            inner: self.inner.with_field(field.as_core().clone()),
+            inner: self
+                .inner
+                .with_field(<&nook_companion_core::PageInputFieldObservation>::from(field).clone()),
         }
     }
 
     #[must_use]
     pub fn add_focused_field(self, field: &NookPageInputFieldObservation) -> Self {
         Self {
-            inner: self.inner.with_focused_field(field.as_core().clone()),
+            inner: self.inner.with_focused_field(
+                <&nook_companion_core::PageInputFieldObservation>::from(field).clone(),
+            ),
         }
     }
 }
@@ -85,7 +91,10 @@ impl Default for PersonalFillScopeObservations {
 pub fn plan_companion_personal_fill(
     scope: &PersonalFillScopeObservations,
 ) -> Result<tsify::Ts<PersonalFillOpportunity>, wasm_bindgen::JsError> {
-    scope.as_core().plan().into_ts().map_err(Into::into)
+    <&PersonalFillScope>::from(scope)
+        .plan()
+        .into_ts()
+        .map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -168,9 +177,9 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn scope_builder_borrows_observations_and_preserves_document_order() {
         let scope = address_scope();
-        assert_eq!(scope.as_core().plan(), address_plan());
+        assert_eq!(<&PersonalFillScope>::from(&scope).plan(), address_plan());
         assert_eq!(
-            PersonalFillScopeObservations::default().as_core().plan(),
+            <&PersonalFillScope>::from(&PersonalFillScopeObservations::default()).plan(),
             PersonalFillOpportunity::Unavailable(PersonalFillUnavailability::FocusedFieldMissing)
         );
     }
@@ -186,7 +195,9 @@ mod tests {
         .observation();
         assert_eq!(
             classify_companion_personal_field(&email)?.to_rust()?,
-            PersonalFieldClassification::from_page_input(email.as_core())
+            PersonalFieldClassification::from(
+                <&nook_companion_core::PageInputFieldObservation>::from(&email)
+            )
         );
         let PersonalFieldClassification::Classified(classified) =
             classify_companion_personal_field(&email)?.to_rust()?

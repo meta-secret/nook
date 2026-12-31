@@ -185,8 +185,10 @@ impl SignupScope<'_> {
         ]
         .iter()
         .any(|text| {
-            AuthenticationControlText::new(
-                &AuthenticationControlText::new(text).expand_identity_text(),
+            AuthenticationControlText::from(
+                AuthenticationControlText::from(*text)
+                    .expand_identity_text()
+                    .as_str(),
             )
             .contains_any_word(&REGISTRATION_WORDS)
         })
@@ -316,7 +318,7 @@ impl LoginSubmissionIntent {
             ..AuthenticationFieldObservationFacts::default()
         };
         facts.detailed_advance_control = AuthenticationDetailedAdvanceControlObservation::Absent;
-        AuthenticationPageObservation::from(facts).classify_authentication_workflow()
+        AuthenticationWorkflowMatch::from(AuthenticationPageObservation::from(facts))
     }
 }
 
@@ -399,10 +401,9 @@ mod tests {
                 target,
                 control_label: LoginControlLabel::try_from(label.to_owned())?,
                 context: AuthenticationPageObservationFacts {
-                    detailed_advance_control:
-                        AuthenticationDetailedAdvanceControlObservation::observed(Self::control(
-                            label,
-                        )),
+                    detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
+                        Self::control(label),
+                    ),
                     ..Default::default()
                 },
             })?;

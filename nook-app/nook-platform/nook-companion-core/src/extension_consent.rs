@@ -43,37 +43,32 @@ pub struct ExtensionConsentObservation {
     pub phase: ExtensionConsentPhase,
 }
 
-impl ExtensionConsentObservation {
-    #[must_use]
-    pub fn approval_availability(self) -> ExtensionConsentApprovalAvailability {
-        match (self.phase, self.vault) {
-            (ExtensionConsentPhase::Authorizing, _) => {
-                ExtensionConsentApprovalAvailability::AuthorizationInProgress
-            }
-            (ExtensionConsentPhase::Approved, _) => {
-                ExtensionConsentApprovalAvailability::AlreadyApproved
-            }
+impl From<ExtensionConsentObservation> for ExtensionConsentApprovalAvailability {
+    fn from(observation: ExtensionConsentObservation) -> Self {
+        match (observation.phase, observation.vault) {
+            (ExtensionConsentPhase::Authorizing, _) => Self::AuthorizationInProgress,
+            (ExtensionConsentPhase::Approved, _) => Self::AlreadyApproved,
             (
                 ExtensionConsentPhase::AwaitingAuthorization
                 | ExtensionConsentPhase::AuthorizationFailed,
                 ExtensionConsentVaultReadiness::ManagerUnavailable,
-            ) => ExtensionConsentApprovalAvailability::ManagerUnavailable,
+            ) => Self::ManagerUnavailable,
             (
                 ExtensionConsentPhase::AwaitingAuthorization
                 | ExtensionConsentPhase::AuthorizationFailed,
                 ExtensionConsentVaultReadiness::Locked,
-            ) => ExtensionConsentApprovalAvailability::VaultLocked,
+            ) => Self::VaultLocked,
             (
                 ExtensionConsentPhase::AwaitingAuthorization
                 | ExtensionConsentPhase::AuthorizationFailed,
                 ExtensionConsentVaultReadiness::Verifying | ExtensionConsentVaultReadiness::Saving,
-            ) => ExtensionConsentApprovalAvailability::VaultBusy,
+            ) => Self::VaultBusy,
             (
                 ExtensionConsentPhase::AwaitingAuthorization,
                 ExtensionConsentVaultReadiness::Ready,
-            ) => ExtensionConsentApprovalAvailability::Available,
+            ) => Self::Available,
             (ExtensionConsentPhase::AuthorizationFailed, ExtensionConsentVaultReadiness::Ready) => {
-                ExtensionConsentApprovalAvailability::RetryAvailable
+                Self::RetryAvailable
             }
         }
     }
@@ -212,7 +207,10 @@ mod tests {
             ];
 
             for (observation, expected) in cases {
-                assert_eq!(observation.approval_availability(), expected);
+                assert_eq!(
+                    ExtensionConsentApprovalAvailability::from(observation),
+                    expected
+                );
             }
         }
 

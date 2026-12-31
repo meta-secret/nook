@@ -14,8 +14,7 @@ pub fn classify_browser_tab_target(
     let observation = observation
         .to_rust()
         .map_err(|_| JsError::new("Invalid browser tab observation."))?;
-    observation
-        .classify()
+    BrowserTabTarget::from(observation)
         .into_ts()
         .map_err(|_| JsError::new("Browser tab target could not be encoded."))
 }

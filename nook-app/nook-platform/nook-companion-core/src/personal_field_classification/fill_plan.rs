@@ -167,17 +167,15 @@ impl PersonalFillScope {
         self.fields
             .iter()
             .zip(0_u32..)
-            .filter_map(
-                |(scope_field, position)| match PersonalFieldClassification::from_page_input(
-                    &scope_field.observation,
-                ) {
+            .filter_map(|(scope_field, position)| {
+                match PersonalFieldClassification::from(&scope_field.observation) {
                     PersonalFieldClassification::Classified(field) => Some(IndexedPersonalField {
                         index: field::Index::from(position),
                         field,
                     }),
                     PersonalFieldClassification::Unclassified => None,
-                },
-            )
+                }
+            })
             .collect()
     }
 }

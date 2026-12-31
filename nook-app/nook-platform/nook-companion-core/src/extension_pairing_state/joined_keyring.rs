@@ -93,22 +93,26 @@ impl ExtensionPairingState {
             PairingSetupObservation::NotConfigured => ExtensionVaultConnection::KeyringWithoutVault,
         }
     }
+}
 
-    /// The keyring entries to store for a keyring the web app just added the
-    /// extension to; approving the same keyring again replaces its record.
-    pub fn for_keyring(
-        keyring: StoredExtensionKeyring,
-    ) -> Result<ExtensionPairingState, ExtensionPairingStateError> {
+/// The keyring entries to store for a keyring the web app just added the
+/// extension to; approving the same keyring again replaces its record.
+impl TryFrom<StoredExtensionKeyring> for ExtensionPairingState {
+    type Error = ExtensionPairingStateError;
+
+    fn try_from(keyring: StoredExtensionKeyring) -> Result<Self, Self::Error> {
         let key = StoredExtensionKeyring::storage_key_for(&keyring.keyring_id);
         keyring.validate_for_key(&key)?;
-        Ok(ExtensionPairingState {
+        Ok(Self {
             entries: vec![super::ExtensionPairingEntry {
                 key,
                 record: ExtensionPairingRecord::Keyring(keyring),
             }],
         })
     }
+}
 
+impl ExtensionPairingState {
     /// Every keyring the extension joined, the latest approval first.
     #[must_use]
     pub fn keyrings(&self) -> Vec<StoredExtensionKeyring> {
@@ -169,7 +173,7 @@ mod tests {
             serde_json::from_value::<StoredExtensionKeyring>(record)?,
             joined
         );
-        let state = ExtensionPairingState::for_keyring(joined.clone())?;
+        let state = ExtensionPairingState::try_from(joined.clone())?;
 
         state.validate()?;
         assert_eq!(
@@ -219,13 +223,13 @@ mod tests {
         );
 
         let joined = keyring("identity-personal", "1753401600000")?;
-        let keyring_only = ExtensionPairingState::for_keyring(joined)?;
+        let keyring_only = ExtensionPairingState::try_from(joined)?;
         assert_eq!(
             keyring_only.vault_connection(),
             ExtensionVaultConnection::KeyringWithoutVault
         );
 
-        let setup = ExtensionReadySetup::from_grant(&Fixture::grant());
+        let setup = ExtensionReadySetup::from(&Fixture::grant());
         let mut entries = keyring_only.entries;
         entries.push(ExtensionPairingEntry {
             key: crate::EXTENSION_SETUP_KEY.to_owned(),
@@ -265,7 +269,7 @@ mod tests {
             ..joined.clone()
         };
         assert_eq!(
-            ExtensionPairingState::for_keyring(unnamed),
+            ExtensionPairingState::try_from(unnamed),
             Err(ExtensionPairingStateError::InvalidKeyring)
         );
         let keyless = StoredExtensionKeyring {
@@ -273,7 +277,7 @@ mod tests {
             ..joined.clone()
         };
         assert_eq!(
-            ExtensionPairingState::for_keyring(keyless),
+            ExtensionPairingState::try_from(keyless),
             Err(ExtensionPairingStateError::InvalidKeyring)
         );
         let unscoped = StoredExtensionKeyring {
@@ -281,7 +285,7 @@ mod tests {
             ..joined
         };
         assert_eq!(
-            ExtensionPairingState::for_keyring(unscoped),
+            ExtensionPairingState::try_from(unscoped),
             Err(ExtensionPairingStateError::InvalidKeyring)
         );
         Ok(())
