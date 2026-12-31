@@ -423,7 +423,7 @@ impl NookVaultManager {
         &mut self,
         keys: VaultKeys,
     ) -> Result<(), NookError> {
-        let crypto = VaultCryptoState::unlock(keys)?;
+        let crypto = VaultCryptoState::try_from(keys)?;
         self.vault.projection = VaultSessionProjection::Unhydrated;
         self.event_log.checkpoint = event_log::PullCheckpoint::Unverified;
         self.vault.crypto = crypto;

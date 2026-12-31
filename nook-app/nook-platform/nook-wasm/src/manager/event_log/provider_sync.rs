@@ -137,7 +137,7 @@ impl NookVaultManager {
                 return Err(error);
             }
         };
-        let crypto = match VaultCryptoState::unlock(keys) {
+        let crypto = match VaultCryptoState::try_from(keys) {
             Ok(crypto) => crypto,
             Err(error) => {
                 self.clear_vault_keys();

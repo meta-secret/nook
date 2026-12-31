@@ -109,7 +109,7 @@ mod tests {
     fn passkey_crypto_round_trip_decrypts_only_passkey_records() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let mut manager = NookVaultManager::new();
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
 
         let request: nook_core::PasskeyRegistrationRequest =
             serde_json::from_value(serde_json::json!({

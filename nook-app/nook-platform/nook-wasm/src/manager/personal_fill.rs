@@ -108,7 +108,7 @@ mod tests {
                 ),
             );
         }
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
         Ok(manager)
     }
 

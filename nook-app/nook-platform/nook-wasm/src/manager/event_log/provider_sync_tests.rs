@@ -223,7 +223,7 @@ async fn wasm_adopting_the_active_epoch_is_idempotent_when_unlocked() -> anyhow:
     let epoch = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
     let epoch_name = epoch.to_string();
     manager.event_log.key_epoch = epoch.to_string();
-    manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+    manager.vault.crypto = VaultCryptoState::try_from(keys)?;
     let projection = nook_core::VaultProjection {
         epoch: ProjectionEpoch::Current(nook_core::KeyEpoch(epoch)),
         ..Default::default()

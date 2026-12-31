@@ -70,7 +70,7 @@ mod tests {
         let mut catalog = SecretSearchCatalog::default();
         catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
         manager.vault.search_catalog = SearchCatalogState::Ready(catalog);
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
 
         let matches = manager.list_matching_site_secrets("https://www.namecheap.com")?;
         let [item] = matches.items.as_slice() else {

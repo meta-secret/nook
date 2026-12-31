@@ -33,11 +33,15 @@ pub(in crate::manager) enum VaultCryptoState {
     Unlocked(VaultSessionCrypto),
 }
 
-impl VaultCryptoState {
-    pub(in crate::manager) fn unlock(keys: nook_core::VaultKeys) -> Result<Self, NookError> {
+impl TryFrom<nook_core::VaultKeys> for VaultCryptoState {
+    type Error = NookError;
+
+    fn try_from(keys: nook_core::VaultKeys) -> Result<Self, Self::Error> {
         Ok(Self::Unlocked(VaultSessionCrypto::try_from(keys)?))
     }
+}
 
+impl VaultCryptoState {
     pub(in crate::manager) fn keys(&self) -> Result<&nook_core::VaultKeys, NookError> {
         Ok(self.session()?.keys())
     }
@@ -436,7 +440,7 @@ mod tests {
         ));
 
         let keys = nook_core::VaultKeys::generate()?;
-        let unlocked = VaultCryptoState::unlock(keys)?;
+        let unlocked = VaultCryptoState::try_from(keys)?;
         assert!(unlocked.is_unlocked());
         assert!(unlocked.get().is_ok());
         Ok(())
@@ -553,7 +557,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn vault_session_reset_clears_sensitive_and_derived_state() -> anyhow::Result<()> {
         let mut state = VaultSessionState {
-            crypto: VaultCryptoState::unlock(nook_core::VaultKeys::generate()?)?,
+            crypto: VaultCryptoState::try_from(nook_core::VaultKeys::generate()?)?,
             last_synced_content: "content".to_owned(),
             ..VaultSessionState::default()
         };

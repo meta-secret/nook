@@ -199,7 +199,7 @@ mod tests {
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
             manager.vault.search_catalog = SearchCatalogState::Ready(catalog);
-            manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+            manager.vault.crypto = VaultCryptoState::try_from(keys)?;
             Ok(manager)
         }
     }
@@ -275,7 +275,7 @@ mod tests {
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
             manager.vault.search_catalog = SearchCatalogState::Ready(catalog);
-            manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+            manager.vault.crypto = VaultCryptoState::try_from(keys)?;
             let accounts = manager.list_matching_login_accounts(case.origin)?;
             let full = manager.reveal_matching_login_for_fill(&RevealLoginRequest {
                 secret_id: "secret_SMypl8K0w9a",
@@ -333,7 +333,7 @@ mod tests {
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
             manager.vault.search_catalog = SearchCatalogState::Ready(catalog);
-            manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+            manager.vault.crypto = VaultCryptoState::try_from(keys)?;
             for origin in ["https://www.chase.com", "https://secure.chase.com"] {
                 let accounts = manager.list_matching_login_accounts(origin)?;
                 let [account] = accounts.as_slice() else {
@@ -422,7 +422,7 @@ mod tests {
                 StoredRecordPayload::from_trusted("unreadable".to_owned()),
             ),
         );
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
 
         let accounts = manager.list_matching_login_accounts("https://example.com")?;
         assert_eq!(accounts.len(), 1);
@@ -440,7 +440,7 @@ mod tests {
     {
         let keys = VaultKeys::generate()?;
         let mut manager = NookVaultManager::new();
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
         manager.vault.search_catalog = SearchCatalogState::Ready(SecretSearchCatalog::default());
 
         for origin in ["", "https://"] {

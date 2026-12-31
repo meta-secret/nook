@@ -134,7 +134,7 @@ impl NookVaultManager {
             store_id: &request.store_id,
             architecture: &self.vault.architecture,
         })?;
-        vault.crypto = VaultCryptoState::unlock(nook_core::VaultKeys {
+        vault.crypto = VaultCryptoState::try_from(nook_core::VaultKeys {
             secrets_key,
             members_key,
         })?;
