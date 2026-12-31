@@ -168,7 +168,10 @@ impl VaultProjection {
         let mut replacements = replacements::ReplacementHistory::default();
 
         for entry in history {
-            let (event_id, event) = entry?;
+            let crate::graph::AuthorizedEvent {
+                id: event_id,
+                event,
+            } = entry?;
             if &event.body.store_id != expected_store {
                 return Err(EventError::ProjectionStoreMismatch);
             }
@@ -235,7 +238,10 @@ impl EventGraph {
     pub fn current_epoch_checkpoint(&self) -> EventResult<EpochCheckpoint> {
         let mut checkpoints = Vec::new();
         for entry in self.authorized_history()?.replay()? {
-            let (event_id, event) = entry?;
+            let crate::graph::AuthorizedEvent {
+                id: event_id,
+                event,
+            } = entry?;
             if !event
                 .body
                 .operations

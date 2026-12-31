@@ -44,7 +44,8 @@ mod store;
 pub use builder::{AppendEventInput, ObservedHeads, SignedVaultEvent};
 pub use canonical::{Ed25519Signature, EventId};
 pub use epoch::{
-    ConcurrentEpochRotations, EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch,
+    ConcurrentEpochRotations, EpochOverlap, EpochRecord, EpochRotationReason, EpochTransition,
+    KeyEpoch,
 };
 pub use epoch_checkpoint_state::{
     EpochMetadataState, EpochMetadataStateV2, EpochMetadataStateVersions,

@@ -74,7 +74,7 @@ fn causal_join_observes_all_heads_and_collapses_branch_vector() -> VaultResult<(
     assert!(graph.are_concurrent(&branch_a, &branch_b));
     assert_eq!(graph.heads().len(), 2);
 
-    device.session.heads = vec![branch_a.as_str().to_owned(), branch_b.as_str().to_owned()];
+    device.session.heads = vec![branch_a.clone(), branch_b.clone()];
     let outcome = device.append_secret("secret_joinvector0", "joined")?;
     device = outcome.device;
     let join = outcome.event_id;
@@ -183,7 +183,7 @@ fn join_merge_single_head() -> VaultResult<()> {
     device = outcome.device;
     let b_id = outcome.event_id;
 
-    device.session.heads = vec![a_id.as_str().to_owned(), b_id.as_str().to_owned()];
+    device.session.heads = vec![a_id, b_id];
     device = device
         .append_signed(vec![VaultOperation::SecretCreated {
             secret: EncryptedSecretPayload {

@@ -49,22 +49,20 @@ impl<Id: Clone + Ord> ApplicableHistory<'_, Id> {
             }
         }
         while !ready.is_empty() {
-            for id in mem::take(&mut ready) {
-                ordered.push(id.clone());
-                let Some(direct) = children.remove(id) else {
-                    continue;
-                };
-                for child in direct {
-                    let degree = remaining
-                        .get_mut(child)
-                        .ok_or(CausalGraphError::TopologicalSortStalled)?;
-                    *degree = degree
-                        .checked_sub(1)
-                        .ok_or(CausalGraphError::TopologicalSortStalled)?;
-                    if let 0 = *degree {
-                        ready.insert(child);
-                    }
-                }
+            let layer = mem::take(&mut ready);
+            ordered.extend(layer.iter().copied().cloned());
+            let successors = layer
+                .into_iter()
+                .filter_map(|parent| children.remove(parent))
+                .flatten();
+            for child in successors {
+                let degree = remaining
+                    .get_mut(child)
+                    .ok_or(CausalGraphError::TopologicalSortStalled)?;
+                *degree = degree
+                    .checked_sub(1)
+                    .ok_or(CausalGraphError::TopologicalSortStalled)?;
+                ready.extend((*degree == 0).then_some(child));
             }
         }
         (ordered.len() == count)

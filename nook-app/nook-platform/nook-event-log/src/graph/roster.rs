@@ -37,7 +37,7 @@ impl EventGraph {
         let mut revocations: Vec<(EventId, AppId)> = Vec::new();
         let mut labels: BTreeMap<AppId, MemberLabel> = BTreeMap::new();
         for entry in self.authorized_history()?.replay()? {
-            let (id, event) = entry?;
+            let crate::graph::AuthorizedEvent { id, event } = entry?;
             for operation in &event.body.operations {
                 match operation {
                     VaultOperation::JoinApproved {
@@ -135,13 +135,9 @@ mod tests {
             graph = graph.insert_fixture_event(event)?.graph;
         }
         let roster = graph.authorized_roster()?;
-        assert_eq!(roster.members.len(), 1);
-        let member = roster
-            .members
-            .first()
-            .ok_or_else(|| crate::EventError::MissingEvent {
-                event_id: "roster member".to_owned(),
-            })?;
+        let [member] = roster.members.as_slice() else {
+            anyhow::bail!("only the approved phone remains");
+        };
         assert_eq!(&member.device_id, phone.app.app_id());
         assert_eq!(member.encryption_public_key, phone.app.public_key());
         assert_eq!(member.label.as_str(), "Phone");

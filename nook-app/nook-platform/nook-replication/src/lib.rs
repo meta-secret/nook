@@ -23,7 +23,7 @@ pub use causal_graph::{
     CausalInsertStatus, CausalInsertion, CausalQuarantine, CausalQuarantineReason, EventParents,
 };
 pub use replica_store::{
-    RemoteEventLogClassification, ReplicaDequeue, ReplicaEventBytes, ReplicaEventWrite,
-    ReplicaInsertStatus, ReplicaOutboxRemoval, ReplicaOutboxRemovalResult, ReplicaOutboxWrite,
-    ReplicaStore, ReplicaWrite,
+    ReplicaDequeue, ReplicaEventBytes, ReplicaEventWrite, ReplicaInsertStatus,
+    ReplicaOutboxRemoval, ReplicaOutboxRemovalResult, ReplicaOutboxWrite, ReplicaStore,
+    ReplicaWrite,
 };

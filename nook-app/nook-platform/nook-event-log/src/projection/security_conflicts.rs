@@ -3,6 +3,7 @@ use super::{
     BTreeMap, ConcurrentEpochRotations, EpochRotationReason, EventGraph, EventId, SecurityConflict,
     VaultProjection,
 };
+use crate::EpochOverlap;
 impl VaultProjection {
     pub(super) fn detect_security_conflicts(
         graph: &EventGraph,
@@ -15,19 +16,17 @@ impl VaultProjection {
                 if !graph.are_concurrent(left_id, right_id) {
                     continue;
                 }
-                let left_reason = epoch_events[left_id];
-                let right_reason = epoch_events[right_id];
-                if EpochRotationReason::concurrent_epoch_rotations_conflict(
-                    ConcurrentEpochRotations {
-                        left: left_reason,
-                        right: right_reason,
-                    },
-                ) {
-                    conflicts.push(SecurityConflict {
-                        events: vec![left_id.clone(), right_id.clone()],
-                        reasons: vec![left_reason, right_reason],
-                    });
-                }
+                let pair = ConcurrentEpochRotations {
+                    left: epoch_events[left_id],
+                    right: epoch_events[right_id],
+                };
+                let EpochOverlap::SecurityConflict(conflict) = EpochOverlap::from(pair) else {
+                    continue;
+                };
+                conflicts.push(SecurityConflict {
+                    events: vec![left_id.clone(), right_id.clone()],
+                    reasons: vec![conflict.left, conflict.right],
+                });
             }
         }
         conflicts

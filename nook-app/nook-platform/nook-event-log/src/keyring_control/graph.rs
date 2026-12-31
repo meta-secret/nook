@@ -283,7 +283,7 @@ impl KeyringControlLog {
                 self.events
                     .get_key_value(id)
                     .ok_or_else(|| EventError::MissingEvent {
-                        event_id: id.as_str().to_owned(),
+                        event_id: id.clone(),
                     })
             })
             .collect()

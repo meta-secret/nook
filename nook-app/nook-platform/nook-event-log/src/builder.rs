@@ -11,6 +11,7 @@ use crate::event::{
     VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2, VaultOperation,
 };
 use crate::signing::SigningIdentity;
+use crate::store::LocalEventAddress;
 use crate::{EventError, EventResult, EventStorageBytes};
 use nook_auth2::{IsoTimestamp, StoreId};
 
@@ -38,7 +39,10 @@ impl AppendEventInput<'_> {
             key_epoch: self.key_epoch.clone(),
             operations: self.operations,
         };
-        VaultEvent::sign(body, self.signing_identity.signing_key()).map(SignedVaultEvent)
+        let signature = self
+            .signing_identity
+            .sign_bytes(&body.to_canonical_bytes()?);
+        Ok(SignedVaultEvent(VaultEvent { body, signature }))
     }
 }
 
@@ -49,6 +53,17 @@ pub struct SignedVaultEvent(VaultEvent);
 impl SignedVaultEvent {
     pub fn id(&self) -> EventResult<EventId> {
         self.0.id()
+    }
+}
+
+impl<'a> TryFrom<&'a SignedVaultEvent> for LocalEventAddress<'a> {
+    type Error = EventError;
+
+    fn try_from(SignedVaultEvent(event): &'a SignedVaultEvent) -> EventResult<Self> {
+        Ok(Self {
+            id: event.id()?,
+            store: &event.body.store_id,
+        })
     }
 }
 
@@ -91,9 +106,11 @@ impl From<Vec<EventId>> for ObservedHeads {
 
 impl ObservedHeads {
     /// A catalog hint must cover these heads exactly in canonical order.
-    #[must_use]
-    pub fn matches_publication(&self, published: &[EventId]) -> bool {
-        !self.0.is_empty() && self.0 == published
+    pub fn verify_publication(&self, published: &[EventId]) -> EventResult<()> {
+        match self.0.as_slice() {
+            [_, ..] if self.0 == published => Ok(()),
+            _ => Err(EventError::IncompleteEventManifest),
+        }
     }
 }
 

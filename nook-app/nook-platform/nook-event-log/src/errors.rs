@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::canonical::EventId;
-use nook_auth2::{AuthKeyId, ValidationError};
+use nook_auth2::{AuthKeyId, StoreId, ValidationError};
 use thiserror::Error;
 
 use crate::event::VaultEventSchemaVersion;
@@ -128,7 +128,7 @@ pub enum EventError {
     MultipleGenesisRoots,
 
     #[error("remote event id mismatch at {event_id}")]
-    RemoteEventIdMismatch { event_id: String },
+    RemoteEventIdMismatch { event_id: EventId },
 
     #[error("failed to generate signing seed: {0}")]
     SigningSeedGeneration(String),
@@ -146,7 +146,7 @@ pub enum EventError {
     TopologicalSortStalled,
 
     #[error("missing event {event_id} during projection")]
-    MissingEvent { event_id: String },
+    MissingEvent { event_id: EventId },
 
     #[error("event store_id mismatch during projection")]
     ProjectionStoreMismatch,
@@ -170,7 +170,7 @@ pub enum EventError {
 
     #[error("keyring approval must wrap the DEK of vault {store_id}")]
     #[strum_discriminants(serde(rename = "identityApprovalIncomplete"))]
-    KeyringApprovalIncomplete { store_id: String },
+    KeyringApprovalIncomplete { store_id: StoreId },
 }
 
 impl fmt::Debug for EventError {

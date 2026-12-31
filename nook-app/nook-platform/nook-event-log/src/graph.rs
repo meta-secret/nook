@@ -4,7 +4,7 @@ mod authorization;
 mod roster;
 use crate::canonical::EventId;
 use crate::event::VaultEvent;
-use crate::{EventCount, EventError, EventResult};
+use crate::{EventCount, EventError, EventResult, StoreId};
 use nook_replication::{
     ApplicableHistory, CausalEventInsertion, CausalGraph, CausalGraphError, CausalInsertStatus,
     CausalQuarantine, CausalQuarantineReason, EventParents,
@@ -65,6 +65,11 @@ impl EventGraphRejection {
     }
 }
 
+pub(crate) struct SelectedVaultEvent<'a> {
+    pub(crate) event: VaultEvent,
+    pub(crate) expected_store_id: &'a StoreId,
+}
+
 /// An envelope bound to the expected store and its canonical address.
 /// Being verified does not imply that the actor was authorized by its ancestors.
 #[derive(Clone)]
@@ -77,8 +82,18 @@ impl TryFrom<EventGraphInsert<'_>> for VerifiedVaultEvent {
     type Error = EventError;
 
     fn try_from(request: EventGraphInsert<'_>) -> EventResult<Self> {
-        let store = crate::StoreId::parse(request.expected_store_id)?;
-        let id = request.event.validate_envelope(&store)?;
+        Self::try_from(SelectedVaultEvent {
+            event: request.event,
+            expected_store_id: &StoreId::parse(request.expected_store_id)?,
+        })
+    }
+}
+
+impl TryFrom<SelectedVaultEvent<'_>> for VerifiedVaultEvent {
+    type Error = EventError;
+
+    fn try_from(request: SelectedVaultEvent<'_>) -> EventResult<Self> {
+        let id = request.event.validate_envelope(request.expected_store_id)?;
         Ok(Self {
             id,
             event: request.event,
@@ -104,6 +119,11 @@ pub(crate) struct AuthorizedHistory<'a> {
     applicable: ApplicableHistory<'a, EventId>,
 }
 
+pub(crate) struct AuthorizedEvent<'a> {
+    pub(crate) id: EventId,
+    pub(crate) event: &'a VaultEvent,
+}
+
 impl<'a> AuthorizedHistory<'a> {
     fn order(self) -> EventResult<Vec<EventId>> {
         self.applicable
@@ -116,16 +136,16 @@ impl<'a> AuthorizedHistory<'a> {
 
     pub(crate) fn replay(
         self,
-    ) -> EventResult<impl Iterator<Item = EventResult<(EventId, &'a VaultEvent)>>> {
+    ) -> EventResult<impl Iterator<Item = EventResult<AuthorizedEvent<'a>>>> {
         let graph = self.graph;
         Ok(self.order()?.into_iter().map(move |id| {
             let event = graph
                 .events
                 .get(&id)
                 .ok_or_else(|| EventError::MissingEvent {
-                    event_id: id.to_string(),
+                    event_id: id.clone(),
                 })?;
-            Ok((id, event))
+            Ok(AuthorizedEvent { id, event })
         }))
     }
 }
@@ -403,7 +423,7 @@ impl EventGraph {
             .ids()
             .map(|id| {
                 self.events.get(id).ok_or_else(|| EventError::MissingEvent {
-                    event_id: id.to_string(),
+                    event_id: id.clone(),
                 })
             })
             .collect::<EventResult<Vec<_>>>()?;

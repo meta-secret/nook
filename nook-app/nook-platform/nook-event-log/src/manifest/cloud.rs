@@ -6,6 +6,7 @@ use super::{
     MAX_CHANGES, ManifestAddition, ManifestChange, ManifestDigest, ManifestDocument,
     ManifestPlacement, ManifestPublisher,
 };
+use crate::canonical::{ManifestActorDigest, ManifestPartition};
 use crate::{EventError, EventId, EventResult, PlacedNamespace, Sha256Hex};
 pub use checkpoint::{CloudInventoryCheckpoint, CloudInventorySave};
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,7 +38,7 @@ enum InventoryState {
 struct Observed {
     target: Sha256Hex,
     placement: ManifestPlacement,
-    partitions: BTreeMap<Partition, Arc<ManifestDocument>>,
+    partitions: BTreeMap<ManifestPartition, Arc<ManifestDocument>>,
     // Derived exclusively from Automerge root keys. Never hydrate from the
     // provider listing, cursors, or a local event store.
     materialized: BTreeSet<EventId>,
@@ -47,36 +48,9 @@ struct Observed {
 // Bound even an adversarial concentration of actors in one document.
 const MAX_PARTITION_ACTORS: u64 = 8192;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Partition([u8; 2]);
-
-impl From<&EventId> for ManifestPublisher {
-    fn from(event: &EventId) -> Self {
-        Self(ManifestDigest(Sha256Hex::from_bytes(
-            event.as_str().as_bytes(),
-        )))
-    }
-}
-
 impl From<&PlacedNamespace> for ManifestPlacement {
     fn from(namespace: &PlacedNamespace) -> Self {
-        Self(ManifestDigest(Sha256Hex::from_bytes(
-            namespace.root().as_bytes(),
-        )))
-    }
-}
-
-impl TryFrom<&ManifestPublisher> for Partition {
-    type Error = EventError;
-    fn try_from(publisher: &ManifestPublisher) -> EventResult<Self> {
-        publisher
-            .0
-            .as_str()
-            .as_bytes()
-            .first_chunk()
-            .copied()
-            .map(Self)
-            .ok_or(EventError::InvalidManifestChange)
+        Self(ManifestDigest(Sha256Hex::from(namespace)))
     }
 }
 
@@ -152,18 +126,23 @@ impl CloudInventory {
             }
             InventoryState::Admitted(prior) => Arc::clone(prior),
         };
-        if let InventoryEvidence::CompleteListing(_) = &evidence
-            && !observed.materialized.is_subset(update.ids)
-        {
-            return Err(EventError::IncompleteEventManifest);
+        match evidence {
+            InventoryEvidence::CompleteListing(_)
+                if !observed.materialized.is_subset(update.ids) =>
+            {
+                return Err(EventError::IncompleteEventManifest);
+            }
+            InventoryEvidence::CompleteListing(_) | InventoryEvidence::VerifiedWrites(_) => {}
         }
         let additions = update
             .ids
-            .difference(&observed.materialized)
+            .iter()
+            .filter(|id| !observed.materialized.contains(*id))
             .collect::<Vec<_>>();
-        if let [_, ..] = additions.as_slice() {
-            Arc::make_mut(&mut observed).extend(additions.into_iter())?;
-        }
+        let [_, ..] = additions.as_slice() else {
+            return Ok(StagedInventory { observed, evidence });
+        };
+        Arc::make_mut(&mut observed).extend(additions.into_iter())?;
         Ok(StagedInventory { observed, evidence })
     }
 
@@ -188,7 +167,7 @@ impl CloudInventory {
 
 impl Observed {
     fn extend<'a>(&mut self, additions: impl Iterator<Item = &'a EventId>) -> EventResult<()> {
-        let mut groups = BTreeMap::<Partition, Vec<_>>::new();
+        let mut groups = BTreeMap::<ManifestPartition, Vec<_>>::new();
         let count = u64::try_from(self.materialized.len())
             .map_err(|_| EventError::InvalidManifestChange)?;
         for (count, event) in (count..).zip(additions) {
@@ -197,8 +176,11 @@ impl Observed {
             }
             // An event's actor is independent of local arrival order and feed
             // batching. ManifestChange binds it to the exact placement.
-            let publisher = ManifestPublisher::from(event);
-            let key = Partition::try_from(&publisher)?;
+            let ManifestActorDigest {
+                digest,
+                partition: key,
+            } = ManifestActorDigest::try_from(event)?;
+            let publisher = ManifestPublisher(ManifestDigest(digest));
             let group = groups.entry(key).or_default();
             let prior = self.partitions.get(&key).map_or(0, |doc| doc.count);
             let pending =

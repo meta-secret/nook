@@ -4,13 +4,11 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use super::LocalEventStore;
 use super::transitions::StoredEvent;
-use super::{LocalEventStore, RemoteEventLogClassification};
-use crate::graph::{VerifiedGraphInsert, VerifiedVaultEvent};
+use crate::graph::{SelectedVaultEvent, VerifiedGraphInsert, VerifiedVaultEvent};
 use crate::{EventError, EventId, EventResult, EventStorageBytes, StoreId, VaultEvent};
-use crate::{
-    EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection, LocalEventBytes,
-};
+use crate::{EventGraph, EventGraphInsertion, EventGraphRejection, LocalEventBytes};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 struct RemoteRecord<'a> {
@@ -29,12 +27,12 @@ impl<'a> TryFrom<RemoteRecord<'a>> for AddressedRemoteEvent<'a> {
 
     fn try_from(record: RemoteRecord<'a>) -> EventResult<Self> {
         let event = VaultEvent::parse_remote_event_storage_bytes(record.bytes)?;
-        if event.id()? != *record.id {
-            return Err(EventError::RemoteEventIdMismatch {
-                event_id: record.id.to_string(),
-            });
+        match event.id()? {
+            id if id == *record.id => Ok(Self { record, event }),
+            _ => Err(EventError::RemoteEventIdMismatch {
+                event_id: record.id.clone(),
+            }),
         }
-        Ok(Self { record, event })
     }
 }
 
@@ -75,7 +73,7 @@ impl CheckedRemoteEvent {
     }
     #[must_use]
     pub fn belongs_to_store(&self, store_id: &str) -> bool {
-        self.store_id().as_str() == store_id
+        StoreId::parse(store_id).as_ref() == Ok(self.store_id())
     }
 }
 
@@ -84,6 +82,22 @@ impl CheckedRemoteEvent {
 pub enum RemoteStoreIdentity<'a> {
     Empty,
     Identified(&'a str),
+}
+
+/// Classify an authenticated provider batch before any store mutation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteEventLogClassification {
+    Empty,
+    SameStore {
+        store_id: StoreId,
+    },
+    DifferentStore {
+        local_store_id: StoreId,
+        remote_store_id: StoreId,
+    },
+    MultipleStores {
+        store_ids: Vec<StoreId>,
+    },
 }
 
 /// Borrowed provider records; classification validates every envelope before reporting scope.
@@ -111,23 +125,24 @@ impl<'a> RemoteEventBatch<'a> {
         Ok(match stores.as_slice() {
             [] => RemoteEventLogClassification::Empty,
             [remote] => match active_store_id {
-                RemoteStoreIdentity::Identified(local)
-                    if !local.trim().is_empty() && local.trim() != remote.as_str() =>
-                {
-                    RemoteEventLogClassification::DifferentStore {
-                        local_store_id: local.trim().to_owned(),
-                        remote_store_id: remote.to_string(),
+                RemoteStoreIdentity::Identified(local) if !local.trim().is_empty() => {
+                    match StoreId::parse(local.trim())? {
+                        active if &active != remote => {
+                            RemoteEventLogClassification::DifferentStore {
+                                local_store_id: active,
+                                remote_store_id: remote.clone(),
+                            }
+                        }
+                        active => RemoteEventLogClassification::SameStore { store_id: active },
                     }
                 }
                 RemoteStoreIdentity::Identified(_) | RemoteStoreIdentity::Empty => {
                     RemoteEventLogClassification::SameStore {
-                        store_id: remote.to_string(),
+                        store_id: remote.clone(),
                     }
                 }
             },
-            _ => RemoteEventLogClassification::MultipleStores {
-                store_ids: stores.into_iter().map(|id| id.to_string()).collect(),
-            },
+            _ => RemoteEventLogClassification::MultipleStores { store_ids: stores },
         })
     }
 }
@@ -141,7 +156,7 @@ pub struct LocalRemoteUnion<'a> {
 pub struct LocalRemoteUnionOutcome {
     pub store: LocalEventStore,
     pub imported: Vec<EventId>,
-    pub heads: Vec<String>,
+    pub heads: Vec<EventId>,
 }
 struct VerifiedRemoteEvent<'a> {
     source: RemoteRecord<'a>,
@@ -164,9 +179,9 @@ impl<'a> TryFrom<LocalRemoteUnion<'a>> for VerifiedRemoteBatch<'a> {
         for (id, bytes) in request.remote_events {
             let AddressedRemoteEvent { record, event } =
                 AddressedRemoteEvent::try_from(RemoteRecord { id, bytes })?;
-            let verified = VerifiedVaultEvent::try_from(EventGraphInsert {
+            let verified = VerifiedVaultEvent::try_from(SelectedVaultEvent {
                 event,
-                expected_store_id: store.as_str(),
+                expected_store_id: &store,
             })?;
             events.push(VerifiedRemoteEvent {
                 source: record,
@@ -195,15 +210,13 @@ impl<'a> VerifiedRemoteBatch<'a> {
         let mut rows = BTreeMap::new();
         for id in local.event_ids() {
             let LocalEventBytes::Stored(bytes) = local.get_bytes(&id) else {
-                return Err(EventError::MissingEvent {
-                    event_id: id.to_string(),
-                });
+                return Err(EventError::MissingEvent { event_id: id });
             };
             let row = StoredEvent {
                 id: id.clone(),
-                request: EventGraphInsert {
+                request: SelectedVaultEvent {
                     event: VaultEvent::parse_event_storage_bytes(&bytes)?,
-                    expected_store_id: self.store.as_str(),
+                    expected_store_id: &self.store,
                 },
             };
             rows.insert(id, UnionRow::Local(row));
@@ -255,16 +268,20 @@ impl<'a> UnionHistory<'a> {
         // Hide only *remote* additions here. A previously local trigger
         // must still participate in the exclusion decision below.
         let hidden = self.graph.incomplete_security_transition_events()?;
-        let count = self.additions.len();
-        self.additions.retain(|record| {
-            let Some(id) = hidden.get(record.id) else {
-                return true;
-            };
-            self.events.remove(id);
-            false
-        });
-        if self.additions.len() != count {
-            self.graph = self.replay()?;
+        let hidden_additions = self
+            .additions
+            .iter()
+            .filter_map(|record| hidden.get(record.id))
+            .collect::<Vec<_>>();
+        match hidden_additions.as_slice() {
+            [] => {}
+            [_, ..] => {
+                for id in hidden_additions {
+                    self.events.remove(id);
+                }
+                self.additions.retain(|record| !hidden.contains(record.id));
+                self.graph = self.replay()?;
+            }
         }
         let mut excluded = self
             .graph
@@ -273,15 +290,18 @@ impl<'a> UnionHistory<'a> {
             .cloned()
             .collect::<BTreeSet<_>>();
         excluded.extend(self.graph.incomplete_security_transition_events()?);
-        if !excluded.is_empty() {
-            self.events.retain(|id, _| !excluded.contains(id));
-            self.additions.retain(|event| !excluded.contains(event.id));
-            self.graph = self.replay()?;
-        }
+        let graph = match excluded.first() {
+            None => self.graph,
+            Some(_) => {
+                self.events.retain(|id, _| !excluded.contains(id));
+                self.additions.retain(|event| !excluded.contains(event.id));
+                self.replay()?
+            }
+        };
         Ok(AcceptedRemoteChanges {
             additions: self.additions,
             excluded,
-            heads: self.graph.heads(),
+            heads: graph.heads(),
         })
     }
 }
@@ -311,7 +331,7 @@ impl PreparedRemoteUnion<'_> {
         LocalRemoteUnionOutcome {
             store: local,
             imported,
-            heads: changes.heads.into_iter().map(|id| id.to_string()).collect(),
+            heads: changes.heads,
         }
     }
 }
@@ -447,7 +467,7 @@ mod tests {
             })
             .map_err(LocalEventStoreRejection::into_cause)?;
         assert_eq!(admitted.imported, vec![record.0.clone()]);
-        assert_eq!(admitted.heads, vec![record.0.to_string()]);
+        assert_eq!(admitted.heads, vec![record.0.clone()]);
         assert_eq!(
             admitted.store.pending_outbox("provider"),
             vec![record.clone()]
@@ -476,7 +496,7 @@ mod tests {
             RemoteEventBatch::new(&fixture.records)
                 .classify(RemoteStoreIdentity::Identified("  store_testtoken11  "))?,
             RemoteEventLogClassification::SameStore {
-                store_id: STORE.to_owned()
+                store_id: StoreId::parse(STORE)?
             }
         );
         Ok(())

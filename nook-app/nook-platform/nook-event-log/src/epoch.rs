@@ -35,8 +35,8 @@ pub enum EpochTransition {
     Rotated(EpochRotationReason),
 }
 
-/// Named values required by `EpochRotationReason::concurrent_epoch_rotations_conflict`.
-#[derive(Clone, Copy)]
+/// Rotation reasons of two concurrent event branches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConcurrentEpochRotations {
     pub left: EpochRotationReason,
     pub right: EpochRotationReason,
@@ -89,16 +89,22 @@ impl From<&VaultOperationV2> for EpochTransition {
     }
 }
 
-/// Whether two epoch-starting events are a security conflict when concurrent.
-impl EpochRotationReason {
-    #[must_use]
-    pub fn concurrent_epoch_rotations_conflict(request: ConcurrentEpochRotations) -> bool {
-        let ConcurrentEpochRotations { left, right } = request;
+/// Genesis can never conflict with a concurrent rotation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EpochOverlap {
+    Compatible,
+    SecurityConflict(ConcurrentEpochRotations),
+}
+
+impl From<ConcurrentEpochRotations> for EpochOverlap {
+    fn from(request: ConcurrentEpochRotations) -> Self {
         use EpochRotationReason::{AccessGrant, ConcurrentVaultMutation, DeviceRevoked, Genesis};
-        match (left, right) {
-            (Genesis, _) | (_, Genesis) => false,
-            (DeviceRevoked, _) | (_, DeviceRevoked) => true,
-            (AccessGrant | ConcurrentVaultMutation, AccessGrant | ConcurrentVaultMutation) => false,
+        match (request.left, request.right) {
+            (Genesis, _) | (_, Genesis) => Self::Compatible,
+            (DeviceRevoked, _) | (_, DeviceRevoked) => Self::SecurityConflict(request),
+            (AccessGrant | ConcurrentVaultMutation, AccessGrant | ConcurrentVaultMutation) => {
+                Self::Compatible
+            }
         }
     }
 }
@@ -130,34 +136,36 @@ mod tests {
 
     #[test]
     fn genesis_and_revoke_rotations_do_not_conflict() {
-        assert!(!EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::Genesis,
-                right: EpochRotationReason::DeviceRevoked
-            }
-        ));
+        let pair = ConcurrentEpochRotations {
+            left: EpochRotationReason::Genesis,
+            right: EpochRotationReason::DeviceRevoked,
+        };
+        assert_eq!(EpochOverlap::from(pair), EpochOverlap::Compatible);
     }
 
     #[test]
     fn concurrent_access_grant_and_rotation_conflict() {
-        assert!(EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::AccessGrant,
-                right: EpochRotationReason::DeviceRevoked
-            }
-        ));
-        assert!(!EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::AccessGrant,
-                right: EpochRotationReason::AccessGrant
-            }
-        ));
-        assert!(EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::ConcurrentVaultMutation,
-                right: EpochRotationReason::DeviceRevoked
-            }
-        ));
+        let pair = ConcurrentEpochRotations {
+            left: EpochRotationReason::AccessGrant,
+            right: EpochRotationReason::DeviceRevoked,
+        };
+        assert_eq!(
+            EpochOverlap::from(pair),
+            EpochOverlap::SecurityConflict(pair)
+        );
+        let pair = ConcurrentEpochRotations {
+            left: EpochRotationReason::AccessGrant,
+            right: EpochRotationReason::AccessGrant,
+        };
+        assert_eq!(EpochOverlap::from(pair), EpochOverlap::Compatible);
+        let pair = ConcurrentEpochRotations {
+            left: EpochRotationReason::ConcurrentVaultMutation,
+            right: EpochRotationReason::DeviceRevoked,
+        };
+        assert_eq!(
+            EpochOverlap::from(pair),
+            EpochOverlap::SecurityConflict(pair)
+        );
     }
 
     #[test]

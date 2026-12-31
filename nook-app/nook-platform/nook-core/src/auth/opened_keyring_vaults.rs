@@ -41,7 +41,7 @@ impl OpenedKeyringVaults {
                     },
                 }),
                 KeyringVaultDekLookup::NotGranted => Err(EventError::KeyringApprovalIncomplete {
-                    store_id: vault.store_id.as_str().to_owned(),
+                    store_id: vault.store_id.clone(),
                 }
                 .into()),
             })

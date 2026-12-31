@@ -9,10 +9,11 @@
 use crate::canonical::EventId;
 use crate::event::VaultEvent;
 use crate::graph::{
-    EventGraph, EventGraphInsertion, EventGraphRejection, EventInsertStatus, VerifiedGraphInsert,
+    EventGraph, EventGraphInsertion, EventGraphRejection, SelectedVaultEvent, VerifiedGraphInsert,
     VerifiedVaultEvent,
 };
-use transitions::{PreparedLocalAppend, StoredEvent};
+pub(crate) use transitions::LocalEventAddress;
+use transitions::StoredEvent;
 mod transitions;
 pub use transitions::{
     LocalEventAppend, LocalEventAppendOutcome, LocalEventStoreRejection, LocalEventWrite,
@@ -23,11 +24,10 @@ mod outbox;
 pub use lookup::LocalEventBytes;
 mod remote;
 use crate::{EventError, EventResult, EventStorageBytes};
-pub use nook_replication::RemoteEventLogClassification;
 use nook_replication::{ReplicaEventBytes, ReplicaStore};
 pub use remote::{
     CheckedRemoteEvent, LocalRemoteUnion, LocalRemoteUnionOutcome, RemoteEventBatch,
-    RemoteStoreIdentity,
+    RemoteEventLogClassification, RemoteStoreIdentity,
 };
 use std::collections::BTreeSet;
 
@@ -80,16 +80,14 @@ impl LocalEventStore {
             let bytes = match self.replica.get_bytes(&event_id) {
                 ReplicaEventBytes::Stored(bytes) => bytes,
                 ReplicaEventBytes::UnknownEvent => {
-                    return Err(EventError::MissingEvent {
-                        event_id: event_id.as_str().to_owned(),
-                    });
+                    return Err(EventError::MissingEvent { event_id });
                 }
             };
             let verified = VerifiedVaultEvent::try_from(StoredEvent {
                 id: event_id,
-                request: crate::EventGraphInsert {
+                request: SelectedVaultEvent {
                     event: VaultEvent::parse_event_storage_bytes(&bytes.to_vec().into())?,
-                    expected_store_id: store_id,
+                    expected_store_id: &crate::StoreId::parse(store_id)?,
                 },
             })?;
             graph = EventGraphInsertion::try_from(VerifiedGraphInsert { graph, verified })
@@ -97,49 +95,6 @@ impl LocalEventStore {
                 .graph;
         }
         Ok(graph)
-    }
-
-    /// Insert a signed event into the local store.
-    pub fn append_event(
-        self,
-        request: LocalEventAppend<'_>,
-    ) -> Result<LocalEventAppendOutcome, LocalEventStoreRejection> {
-        match self.prepare_append(request) {
-            Ok(prepared) => Ok(prepared.commit(self)),
-            Err(cause) => Err(LocalEventStoreRejection { store: self, cause }),
-        }
-    }
-
-    fn prepare_append(&self, request: LocalEventAppend<'_>) -> EventResult<PreparedLocalAppend> {
-        let LocalEventAppend { event, store_id } = request;
-        let verified = VerifiedVaultEvent::try_from(crate::EventGraphInsert {
-            event: event.clone(),
-            expected_store_id: store_id,
-        })?;
-        let event_id = verified.id().clone();
-        let bytes = VaultEvent::serialize_event_storage_yaml(event)?;
-        if self.replica.contains_event(&event_id) {
-            return Ok(PreparedLocalAppend::AlreadyPresent(event_id));
-        }
-        let inserted = EventGraphInsertion::try_from(VerifiedGraphInsert {
-            graph: self.load_graph(store_id)?,
-            verified,
-        })
-        .map_err(EventGraphRejection::into_cause)?;
-        Ok(match inserted.status {
-            EventInsertStatus::Applied => {
-                PreparedLocalAppend::Applied(LocalEventWrite { event_id, bytes })
-            }
-            EventInsertStatus::Pending(reason) => PreparedLocalAppend::Pending {
-                write: LocalEventWrite { event_id, bytes },
-                reason,
-            },
-            EventInsertStatus::Quarantined(reason) => PreparedLocalAppend::Rejected {
-                id: event_id,
-                reason,
-            },
-            EventInsertStatus::Duplicate => PreparedLocalAppend::AlreadyPresent(event_id),
-        })
     }
 }
 
@@ -155,7 +110,7 @@ mod tests {
     };
     use crate::graph::EventInsertStatus;
     use crate::signing::SigningIdentity;
-    use crate::test_support::{epoch, signing_key};
+    use crate::test_support::signing_key;
     use crate::{EventResult, GenesisImportRequest, SecretFingerprint};
     use ed25519_dalek::SigningKey;
     use nook_auth2::SecretType;
@@ -246,7 +201,11 @@ mod tests {
             signing_key: &signing_key(),
         }
         .genesis()?;
-        let wrong = epoch()?;
+        let child = SignedEventFixture {
+            signing_key: &signing_key(),
+        }
+        .signed_child(genesis.id()?, "secret_child12345")?;
+        let wrong = child.validate_envelope(&StoreId::parse(STORE)?)?;
         assert_ne!(genesis.validate_envelope(&StoreId::parse(STORE)?)?, wrong);
         let local = LocalEventStore::new().put_event(LocalEventWrite {
             event_id: wrong,
@@ -256,7 +215,14 @@ mod tests {
             matches!(local.load_graph(STORE), Err(EventError::ParseStoredEvent(message))
             if message == "stored event address mismatch")
         );
-        let Err(rejected) = local.union_remote(LocalRemoteUnion {
+        let Err(rejected) = local.append_event(LocalEventAppend {
+            event: &child,
+            store_id: STORE,
+        }) else {
+            anyhow::bail!("duplicate append accepted a misaddressed row");
+        };
+        assert!(matches!(rejected.cause, EventError::ParseStoredEvent(_)));
+        let Err(rejected) = rejected.store.union_remote(LocalRemoteUnion {
             remote_events: &[],
             store_id: STORE,
         }) else {
@@ -354,7 +320,7 @@ mod tests {
         assert_eq!(
             RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Empty)?,
             RemoteEventLogClassification::SameStore {
-                store_id: "store_otherstore1".to_owned()
+                store_id: StoreId::parse("store_otherstore1")?
             }
         );
         Ok(())
@@ -374,8 +340,8 @@ mod tests {
         assert_eq!(
             RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::DifferentStore {
-                local_store_id: STORE.to_owned(),
-                remote_store_id: "store_otherstore1".to_owned()
+                local_store_id: StoreId::parse(STORE)?,
+                remote_store_id: StoreId::parse("store_otherstore1")?
             }
         );
         Ok(())
@@ -399,7 +365,7 @@ mod tests {
             RemoteEventBatch::new(&[local, remote])
                 .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::MultipleStores {
-                store_ids: vec!["store_otherstore1".to_owned(), STORE.to_owned()]
+                store_ids: vec![StoreId::parse("store_otherstore1")?, StoreId::parse(STORE)?]
             }
         );
         Ok(())

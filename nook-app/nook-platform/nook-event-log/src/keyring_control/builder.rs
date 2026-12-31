@@ -10,6 +10,7 @@ use nook_auth2::{
     AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, StoreId, SymmetricKey,
     VaultKeys,
 };
+use std::collections::BTreeSet;
 use std::iter;
 
 use super::graph::KeyringControlLog;
@@ -88,21 +89,42 @@ enum KeyringAppend<'a> {
     },
 }
 
-impl KeyringAppend<'_> {
-    fn sign(self, signing: &KeyringEventSigning<'_>) -> EventResult<KeyringEvent> {
-        let (keyring_id, parents, operations) = match self {
-            Self::Founder { id, founder } => (
-                id,
-                Vec::new(),
-                vec![KeyringControlOperation::KeyringCreated { founder }],
-            ),
-            Self::Extension {
+/// Resolve the two append shapes before constructing the signed wire body.
+struct KeyringSigningPayload<'a> {
+    keyring_id: &'a KeyringId,
+    parents: Vec<EventId>,
+    operations: Vec<KeyringControlOperation>,
+}
+
+impl<'a> From<KeyringAppend<'a>> for KeyringSigningPayload<'a> {
+    fn from(append: KeyringAppend<'a>) -> Self {
+        match append {
+            KeyringAppend::Founder { id, founder } => Self {
+                keyring_id: id,
+                parents: Vec::new(),
+                operations: vec![KeyringControlOperation::KeyringCreated { founder }],
+            },
+            KeyringAppend::Extension {
                 id,
                 first,
                 others,
                 operations,
-            } => (id, iter::once(first).chain(others).collect(), operations),
-        };
+            } => Self {
+                keyring_id: id,
+                parents: iter::once(first).chain(others).collect(),
+                operations,
+            },
+        }
+    }
+}
+
+impl KeyringAppend<'_> {
+    fn sign(self, signing: &KeyringEventSigning<'_>) -> EventResult<KeyringEvent> {
+        let KeyringSigningPayload {
+            keyring_id,
+            parents,
+            operations,
+        } = self.into();
         let verifying_key = signing.signing_key.verifying_key();
         let body = KeyringEventBody {
             schema_version: KeyringEventSchemaVersion::CURRENT,
@@ -324,16 +346,25 @@ impl KeyringControlState {
         &self,
         vaults: &'a [OpenedVaultDek<'a>],
     ) -> EventResult<CurrentVaults<'a>> {
+        // Check for missing current epochs before rejecting surplus grants.
+        // Every position in the original slice must correspond to one vault.
+        let mut opened = vaults
+            .iter()
+            .map(|vault| (vault.store_id, vault.key_epoch))
+            .collect::<BTreeSet<_>>();
         for vault in &self.vaults {
-            if !vaults.iter().any(|opened| {
-                opened.store_id == &vault.store_id && opened.key_epoch == &vault.current_key_epoch
-            }) {
-                return Err(EventError::KeyringApprovalIncomplete {
-                    store_id: vault.store_id.as_str().to_owned(),
-                });
-            }
+            opened
+                .take(&(&vault.store_id, &vault.current_key_epoch))
+                .ok_or_else(|| EventError::KeyringApprovalIncomplete {
+                    store_id: vault.store_id.clone(),
+                })?;
         }
-        Ok(CurrentVaults(vaults))
+        match vaults.len() {
+            count if count == self.vaults.len() => Ok(CurrentVaults(vaults)),
+            _ => Err(EventError::KeyringControlInvalid(
+                "a grant must cover each current vault exactly once".to_owned(),
+            )),
+        }
     }
 
     /// Deny a pending join.
@@ -556,7 +587,7 @@ mod tests {
         });
         assert!(matches!(
             incomplete,
-            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second.as_str()
+            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second
         ));
 
         let approval = state.approval_operation(&KeyringApprovalRequest {
@@ -642,7 +673,7 @@ mod tests {
         });
         assert!(matches!(
             incomplete,
-            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second.as_str()
+            Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == second
         ));
 
         let addition = state.addition_operation(&KeyringMemberAddition {

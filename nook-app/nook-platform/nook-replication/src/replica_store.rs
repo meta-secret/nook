@@ -124,23 +124,6 @@ impl fmt::Debug for ReplicaOutboxRemovalResult {
     }
 }
 
-/// Provider event-set classification before a connect or sync path mutates
-/// remote state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RemoteEventLogClassification {
-    Empty,
-    SameStore {
-        store_id: String,
-    },
-    DifferentStore {
-        local_store_id: String,
-        remote_store_id: String,
-    },
-    MultipleStores {
-        store_ids: Vec<String>,
-    },
-}
-
 /// Provider-neutral in-memory representation of immutable event bytes and
 /// durable outbox entries.
 #[derive(Clone, PartialEq, Eq)]
@@ -380,23 +363,6 @@ mod tests {
             let expected = local.difference(&remote).copied().collect::<Vec<_>>();
             prop_assert_eq!(store.missing_event_ids(&remote), expected);
         }
-    }
-
-    #[test]
-    fn remote_classification_shape_is_stable() {
-        insta::assert_debug_snapshot!(
-            RemoteEventLogClassification::MultipleStores {
-                store_ids: vec!["store-a".to_owned(), "store-b".to_owned()],
-            },
-            @r#"
-        MultipleStores {
-            store_ids: [
-                "store-a",
-                "store-b",
-            ],
-        }
-        "#
-        );
     }
 }
 

@@ -289,8 +289,10 @@ impl SignedSearchCatalogHint {
             heads,
             epoch,
         } = request;
-        if !heads.matches_publication(&self.body.heads)
-            || &self.body.store_id != context.store_id
+        heads
+            .verify_publication(&self.body.heads)
+            .map_err(|_| Self::invalid())?;
+        if &self.body.store_id != context.store_id
             || self.body.epoch != SearchCatalogHintEpoch::from(epoch)
         {
             return Err(Self::invalid());

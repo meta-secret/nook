@@ -134,7 +134,7 @@ impl<'a> VerifiedKeyring<'a> {
             .log
             .event(&vault.registered_in)
             .ok_or_else(|| EventError::MissingEvent {
-                event_id: vault.registered_in.as_str().to_owned(),
+                event_id: vault.registered_in.clone(),
             })?)
     }
 

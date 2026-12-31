@@ -59,7 +59,7 @@ struct PreparedRemoteUnion<'a> {
     imported: Vec<EventId>,
     local: LocalEventStore,
     graph: EventGraph,
-    heads: Vec<String>,
+    heads: Vec<EventId>,
 }
 impl<'a> VaultEventPersistence<'a> {
     #[must_use]
@@ -223,6 +223,22 @@ impl<'a> VaultEventPersistence<'a> {
         })
     }
 }
+impl EventString<'_> {
+    /// Keep the manager's cache identical to the serialized projection row.
+    async fn write_heads(&self, heads: Vec<EventId>) -> Result<Vec<String>, NookError> {
+        let heads = heads
+            .into_iter()
+            .map(EventId::into_inner)
+            .collect::<Vec<_>>();
+        self.put(
+            &serde_json::to_string(&heads)
+                .map_err(|error| NookError::Serialization(error.to_string()))?,
+        )
+        .await?;
+        Ok(heads)
+    }
+}
+
 impl PreparedEventAppend<'_, '_> {
     async fn commit(self) -> Result<Vec<String>, NookError> {
         let Self {
@@ -261,20 +277,12 @@ impl PreparedEventAppend<'_, '_> {
                 .map_err(|error| NookError::Serialization(error.to_string()))?,
         )
         .await?;
-        let heads = graph
-            .heads()
-            .into_iter()
-            .map(EventId::into_inner)
-            .collect::<Vec<_>>();
-        EventString {
+        let heads = EventString {
             store: projections,
             key: &VaultEventPersistence::new(store_id).heads_key(),
             context: "Epoch heads",
         }
-        .put(
-            &serde_json::to_string(&heads)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        )
+        .write_heads(graph.heads())
         .await?;
         transaction.complete().await?;
         Ok(heads)
@@ -343,15 +351,12 @@ impl PreparedRemoteUnion<'_> {
                 .map_err(|error| NookError::Serialization(error.to_string()))?,
         )
         .await?;
-        EventString {
+        let heads = EventString {
             store: projections,
             key: &VaultEventPersistence::new(store_id).heads_key(),
             context: "Remote event heads",
         }
-        .put(
-            &serde_json::to_string(&heads)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        )
+        .write_heads(heads)
         .await?;
         transaction.complete().await?;
         Ok((heads, local))

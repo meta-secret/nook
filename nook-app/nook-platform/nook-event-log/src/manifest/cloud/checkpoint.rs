@@ -2,8 +2,9 @@
 //! this DTO. Provider bytes always go through canonical admission instead.
 use super::{
     Arc, BTreeMap, BTreeSet, CloudInventory, CloudInventoryUpdate, EventError, EventId,
-    EventResult, InventoryState, MAX_CHANGES, MAX_PARTITION_ACTORS, ManifestDocument,
-    ManifestPlacement, ManifestPublisher, Observed, Partition, Sha256Hex,
+    EventResult, InventoryState, MAX_CHANGES, MAX_PARTITION_ACTORS, ManifestActorDigest,
+    ManifestDigest, ManifestDocument, ManifestPartition, ManifestPlacement, ManifestPublisher,
+    Observed, Sha256Hex,
 };
 use automerge::{Automerge, ObjId, ROOT, ReadDoc, ScalarValue};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -25,7 +26,7 @@ pub struct CloudInventoryCheckpoint {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PartitionSnapshot {
-    prefix: [u8; 2],
+    prefix: ManifestPartition,
     checksum: Sha256Hex,
     document: String,
 }
@@ -57,7 +58,7 @@ impl CloudInventory {
             };
             remaining = rest;
             partitions.push(PartitionSnapshot {
-                prefix: key.0,
+                prefix: *key,
                 checksum: Sha256Hex::from_bytes(&bytes),
                 document: STANDARD.encode(bytes),
             });
@@ -93,7 +94,7 @@ impl CloudInventory {
         let mut partitions = BTreeMap::new();
         let mut materialized = BTreeSet::new();
         for snapshot in checkpoint.partitions {
-            let key = Partition(snapshot.prefix);
+            let key = snapshot.prefix;
             if partitions.contains_key(&key) {
                 return Err(EventError::InvalidManifestChange);
             }
@@ -123,7 +124,7 @@ impl CloudInventory {
 
 /// The decoder accepts only a bounded document with a matching checksum.
 struct VerifiedPartition {
-    key: Partition,
+    key: ManifestPartition,
     bytes: Vec<u8>,
 }
 
@@ -141,7 +142,7 @@ impl TryFrom<PartitionSnapshot> for VerifiedPartition {
             return Err(EventError::InvalidManifestChange);
         }
         Ok(Self {
-            key: Partition(snapshot.prefix),
+            key: snapshot.prefix,
             bytes,
         })
     }
@@ -183,7 +184,8 @@ impl VerifiedPartition {
         let mut actors = BTreeSet::new();
         for entry in document.map_range(ROOT, ..) {
             let event = EventId::parse(&entry.key)?;
-            let publisher = ManifestPublisher::from(&event);
+            let ManifestActorDigest { digest, partition } = ManifestActorDigest::try_from(&event)?;
+            let publisher = ManifestPublisher(ManifestDigest(digest));
             let ObjId::Id(1, actor, _) = entry.id() else {
                 return Err(EventError::InvalidManifestChange);
             };
@@ -191,7 +193,7 @@ impl VerifiedPartition {
                 || entry.conflict
                 || entry.value != ScalarValue::Boolean(true).into()
                 || actor != publisher.actor(placement)
-                || Partition::try_from(&publisher)? != self.key
+                || partition != self.key
                 || !tips.contains_key(&actor)
                 || !actors.insert(actor)
             {
@@ -340,7 +342,7 @@ mod tests {
             .partitions
             .first_mut()
             .ok_or(EventError::InvalidManifestChange)?
-            .prefix = [0, 0];
+            .prefix = serde_json::from_str("[0,0]")?;
         assert!(CloudInventory::restore(misplaced, fixture.update()).is_err());
         Ok(())
     }
@@ -354,8 +356,8 @@ mod tests {
             .ids
             .first()
             .ok_or(EventError::InvalidManifestChange)?;
-        let actor =
-            ManifestPublisher::from(key).actor(&ManifestPlacement::from(&fixture.placement));
+        let actor = ManifestPublisher(ManifestDigest(ManifestActorDigest::try_from(key)?.digest))
+            .actor(&ManifestPlacement::from(&fixture.placement));
         let mut document = Automerge::new().with_actor(actor.clone());
         for marker in [false, true] {
             let mut transaction = document.transaction();

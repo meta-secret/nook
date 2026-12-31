@@ -211,18 +211,38 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let first = Vault::register(&mut fixture)?;
         let recovery = Recovery::new()?;
-        // Every owned vault must be wrapped to it.
-        assert!(matches!(
-            fixture
-                .state()?
-                .recovery_addition_operations(&KeyringRecoveryAddition {
-                    member: &recovery.keys("Paper"),
-                    sealed_secret: &recovery.secret.seal(&recovery.phrase)?,
-                    strength: RecoveryStrength::Standard,
-                    vaults: &[],
-                }),
-            Err(EventError::KeyringApprovalIncomplete { .. })
-        ));
+        // A stale grant after the current grant could roll the vault back.
+        let state = fixture.state()?;
+        let sealed = recovery.secret.seal(&recovery.phrase)?;
+        let grants = |vaults: &[OpenedVaultDek<'_>]| {
+            state.recovery_addition_operations(&KeyringRecoveryAddition {
+                member: &recovery.keys("Paper"),
+                sealed_secret: &sealed,
+                strength: RecoveryStrength::Standard,
+                vaults,
+            })
+        };
+        let other_epoch = epoch_id("stale")?;
+        let other_store = StoreId::generate()?;
+        let current = first.opened();
+        let stale = OpenedVaultDek {
+            key_epoch: &other_epoch,
+            ..current
+        };
+        let foreign = OpenedVaultDek {
+            store_id: &other_store,
+            ..current
+        };
+        for missing in [&[][..], &[stale]] {
+            assert!(matches!(grants(missing),
+                Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == first.store_id));
+        }
+        for extra in [current, stale, foreign] {
+            assert!(matches!(
+                grants(&[current, extra]),
+                Err(EventError::KeyringControlInvalid(_))
+            ));
+        }
         assert_eq!(
             add_recovery(&mut fixture, &recovery, &[first.opened()])?,
             KeyringEventInsertStatus::Applied

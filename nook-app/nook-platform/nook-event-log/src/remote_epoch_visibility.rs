@@ -80,7 +80,7 @@ impl crate::EventGraph {
         // that trigger preserves topology and limits interruption to one pair.
         let mut order = Vec::with_capacity(all.len());
         for entry in self.authorized_history()?.replay()? {
-            let (id, event) = entry?;
+            let crate::graph::AuthorizedEvent { id, event } = entry?;
             if matches!(event.committed_epoch_parent(), CheckpointCommit::Commits(_)) {
                 continue;
             }

@@ -13,7 +13,7 @@
 use crate::{CanonicalEventBodyBytes, EventError, EventResult};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use nook_auth2::{KeyringVaultEventId, ValidationError};
+use nook_auth2::{KeyringVaultEventId, Sha256Hex, ValidationError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -29,6 +29,34 @@ const SHA256_BYTES_LEN: usize = 32;
 #[tsify(type = "string")]
 #[serde(try_from = "String")]
 pub struct EventId(String);
+
+/// The checkpoint partition and the publisher always derive from the
+/// same textual event address, independent of provider arrival order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(crate) struct ManifestPartition([u8; 2]);
+
+pub(crate) struct ManifestActorDigest {
+    pub(crate) digest: Sha256Hex,
+    pub(crate) partition: ManifestPartition,
+}
+
+impl TryFrom<&EventId> for ManifestActorDigest {
+    type Error = EventError;
+
+    fn try_from(EventId(address): &EventId) -> EventResult<Self> {
+        let encoded = hex::encode(Sha256::digest(address.as_bytes()));
+        let prefix = encoded
+            .as_bytes()
+            .first_chunk()
+            .copied()
+            .ok_or(EventError::InvalidManifestChange)?;
+        Ok(Self {
+            digest: Sha256Hex::try_from(encoded)?,
+            partition: ManifestPartition(prefix),
+        })
+    }
+}
 
 impl TryFrom<&EventId> for KeyringVaultEventId {
     type Error = ValidationError;
@@ -125,17 +153,20 @@ impl TryFrom<String> for EventId {
 }
 
 /// Ed25519 signature string (`ed25519:{hex}`).
-#[derive(
-    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
-)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, tsify::Tsify)]
 #[tsify(type = "string")]
-#[serde(transparent, try_from = "String")]
+#[serde(try_from = "String")]
 pub struct Ed25519Signature {
     // The original spelling is part of the stored envelope. Validation
     // decodes once, without rewriting previously accepted upper-case hex.
     encoded: String,
-    #[serde(skip)]
     bytes: [u8; 64],
+}
+
+impl Serialize for Ed25519Signature {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.encoded)
+    }
 }
 
 impl TryFrom<String> for Ed25519Signature {
