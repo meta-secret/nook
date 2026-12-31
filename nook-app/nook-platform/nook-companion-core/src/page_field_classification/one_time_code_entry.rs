@@ -9,7 +9,7 @@ use super::control_text::AuthenticationIdentityPhraseEvidence;
 use super::form_identity::{AuthenticationRouteDecision, AuthenticationRouteIdentity};
 use super::input_role::{AuthenticationInputRole, CredentialAutocomplete, OneTimeCode, Unrelated};
 use super::{
-    AuthenticationControlText, LoginContextObservation, PageInputFieldObservation, PageInputType,
+    AuthenticationControlText, AuthenticationInput, LoginContextObservation, PageInputType,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -229,14 +229,15 @@ impl OneTimeCodeEntrySignals {
     }
 }
 
-impl PageInputFieldObservation {
+impl AuthenticationInput<'_> {
     /// Classify a field without one-time-code words from route and entry-shape evidence.
     pub(super) fn one_time_code_entry_role(&self, identity: &str) -> AuthenticationInputRole {
         use CodeEntryShape::{CodeShaped, Unshaped};
-        let OneTimeCodeEntryEvidence::Observed(signals) = self.one_time_code_entry else {
+        let OneTimeCodeEntryEvidence::Observed(signals) = self.observation.one_time_code_entry
+        else {
             return AuthenticationInputRole::Unrelated(Unrelated);
         };
-        match (self.input_type, self.credential_autocomplete()) {
+        match (self.input_type, self.observation.credential_autocomplete()) {
             (
                 PageInputType::Text | PageInputType::Tel | PageInputType::Number,
                 CredentialAutocomplete::Undeclared,
@@ -265,7 +266,7 @@ impl PageInputFieldObservation {
 
 #[cfg(test)]
 mod tests {
-    use super::super::PageLoginContext;
+    use super::super::{PageInputFieldObservation, PageLoginContext};
     use super::*;
 
     struct Fixture;

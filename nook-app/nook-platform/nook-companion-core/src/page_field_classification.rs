@@ -32,7 +32,9 @@ pub use one_time_code_entry::{
     PageInputMode, PageInputPattern, PageSecondFactorRoute,
 };
 
-pub(crate) use input_role::{AuthenticationFieldUsability, AuthenticationInputRole};
+pub(crate) use input_role::{
+    AuthenticationFieldUsability, AuthenticationInput, AuthenticationInputRole,
+};
 
 pub use authentication_advance_control::{
     AuthenticationAdvanceControlDecision, AuthenticationAdvanceControlObservation,

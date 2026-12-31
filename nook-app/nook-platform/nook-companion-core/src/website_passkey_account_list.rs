@@ -38,6 +38,16 @@ pub struct WebsitePasskeyAccount {
     pub user_display_name: Zeroizing<String>,
 }
 
+impl From<WebsitePasskeyAccountWire> for WebsitePasskeyAccount {
+    fn from(account: WebsitePasskeyAccountWire) -> Self {
+        Self {
+            credential_id: account.credential_id,
+            user_name: account.user_name,
+            user_display_name: account.user_display_name,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(untagged, rename_all_fields = "camelCase")]
 pub enum WebsitePasskeyAccountList {
@@ -96,11 +106,7 @@ impl From<WebsitePasskeyAccountListWire> for WebsitePasskeyAccountList {
             accounts: wire
                 .accounts
                 .into_iter()
-                .map(|account| WebsitePasskeyAccount {
-                    credential_id: account.credential_id,
-                    user_name: account.user_name,
-                    user_display_name: account.user_display_name,
-                })
+                .map(WebsitePasskeyAccount::from)
                 .collect(),
         }
     }

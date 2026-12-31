@@ -60,10 +60,18 @@ impl Classification {
     /// Classify one browser-observed page input for credential-fill planning.
     #[must_use]
     pub fn from_page_input(field_index: Index, field: &crate::PageInputFieldObservation) -> Self {
+        Self::classify_input(field_index, field.into())
+    }
+
+    pub(crate) fn classify_input(
+        field_index: Index,
+        input: page_field_classification::AuthenticationInput<'_>,
+    ) -> Self {
+        let field = input.observation;
         if field.disabled {
             return Self::Ignored(field_index.into());
         }
-        match (field).classify_authentication_input_role() {
+        match input.classify_authentication_input_role() {
             page_field_classification::AuthenticationInputRole::OneTimeCode(_) => {
                 Observation::from(OneTimeCode::from(field_index)).into()
             }
@@ -84,7 +92,7 @@ impl Classification {
                 Self::Ignored(field_index.into())
             }
             page_field_classification::AuthenticationInputRole::Unrelated(_) => {
-                match field.input_type {
+                match input.input_type {
                     PageInputType::Password => {}
                     PageInputType::Text
                         if PageInputFieldObservation::has_autocomplete_token(
