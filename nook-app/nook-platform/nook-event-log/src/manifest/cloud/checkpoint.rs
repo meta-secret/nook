@@ -189,8 +189,8 @@ impl VerifiedPartition {
             let ObjId::Id(1, actor, _) = entry.id() else {
                 return Err(EventError::InvalidManifestChange);
             };
-            if entry.key.as_ref() != event.as_str()
-                || entry.conflict
+            event.verify_manifest_key(&entry.key)?;
+            if entry.conflict
                 || entry.value != ScalarValue::Boolean(true).into()
                 || actor != publisher.actor(placement)
                 || partition != self.key
