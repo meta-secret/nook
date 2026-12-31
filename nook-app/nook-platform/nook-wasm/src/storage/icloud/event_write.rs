@@ -45,6 +45,38 @@ impl ICloudEventStore<'_> {
     }
 }
 
+impl<'a> TryFrom<&'a CloudKitWrite<'_>> for ZoneRequest<ICloudCreate<'a>> {
+    type Error = NookError;
+
+    fn try_from(write: &'a CloudKitWrite<'_>) -> Result<Self, Self::Error> {
+        let value = EventStorageText::try_from(write.checked.storage())
+            .map_err(|_| NookError::Serialization("Event YAML must be UTF-8".into()))?;
+        let target = write.store.target;
+        let record = ICloudCreateRecord {
+            record_type: ICLOUD_EVENT_RECORD_TYPE,
+            record_name: &write.name,
+            fields: ICloudEventFields {
+                location: ICloudTextField {
+                    value: write.store.namespace(),
+                },
+                event_id: ICloudEventIdentity {
+                    value: write.event_id(),
+                },
+                content: ICloudEventContent { value },
+            },
+            parent: ICloudRecordReference {
+                record_name: target.root_record_name.clone(),
+            },
+        };
+        Ok(ICloudEventStore::with_icloud_zone(
+            ICloudCreate {
+                operations: [ICloudCreateOperation::Create { record }],
+            },
+            target,
+        ))
+    }
+}
+
 impl CloudKitWrite<'_> {
     pub(super) fn event_id(&self) -> &nook_core::EventId {
         self.checked.event_id()
@@ -78,34 +110,6 @@ impl CloudKitWrite<'_> {
         }
     }
 
-    pub(super) fn create_body(&self) -> Result<ZoneRequest<ICloudCreate<'_>>, NookError> {
-        let value = EventStorageText::try_from(self.checked.storage())
-            .map_err(|_| NookError::Serialization("Event YAML must be UTF-8".into()))?;
-        let target = self.store.target;
-        let record = ICloudCreateRecord {
-            record_type: ICLOUD_EVENT_RECORD_TYPE,
-            record_name: &self.name,
-            fields: ICloudEventFields {
-                location: ICloudTextField {
-                    value: self.store.namespace(),
-                },
-                event_id: ICloudEventIdentity {
-                    value: self.event_id(),
-                },
-                content: ICloudEventContent { value },
-            },
-            parent: ICloudRecordReference {
-                record_name: target.root_record_name.clone(),
-            },
-        };
-        Ok(ICloudEventStore::with_icloud_zone(
-            ICloudCreate {
-                operations: [ICloudCreateOperation::Create { record }],
-            },
-            target,
-        ))
-    }
-
     /// A successful HTTP status alone cannot acknowledge the operation.
     pub(super) async fn create(self) -> Result<(), NookError> {
         let operation = ICloudRequest::RecordSave;
@@ -115,7 +119,7 @@ impl CloudKitWrite<'_> {
                 "records/modify",
             ))
             .query(&CloudKitQuery::from(self.store.web_auth_token))
-            .json(&self.create_body()?);
+            .json(&ZoneRequest::<ICloudCreate<'_>>::try_from(&self)?);
         let response = operation.send(request).await?;
         let reply: ICloudRecordsResponse = match response.status() {
             reqwest::StatusCode::CONFLICT => return self.confirm().await,
@@ -203,7 +207,7 @@ mod tests {
         };
         let checked = fixture.checked(placed.location())?;
         let write = store.bind(&checked)?;
-        let body = write.create_body()?;
+        let body = ZoneRequest::<ICloudCreate<'_>>::try_from(&write)?;
         let body: CreateBody = serde_json::from_str(&serde_json::to_string(&body)?)?;
         let zone = body.zone;
         assert_eq!(zone.zone_name, "shared-zone");
@@ -262,7 +266,9 @@ mod fetch_tests {
             let checked = self.checked(location.location())?;
             let write = store.bind(&checked)?;
             let [ICloudCreateOperation::Create { record }] =
-                write.create_body()?.payload.operations;
+                ZoneRequest::<ICloudCreate<'_>>::try_from(&write)?
+                    .payload
+                    .operations;
             let mut response = serde_json::to_value(record)?;
             response["fields"]["content"]["value"] = serde_json::Value::from(content);
             Ok(serde_json::json!({ "records": [response] }).to_string())
