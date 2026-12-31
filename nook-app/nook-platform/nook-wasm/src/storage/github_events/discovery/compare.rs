@@ -239,7 +239,7 @@ mod tests {
     async fn resumed_keyring_accepts_a_peer_addition_via_compare_without_another_tree()
     -> anyhow::Result<()> {
         use super::super::{BranchCommit, GitCommit, GitHubDiscovery, GitHubDiscoveryRequest};
-        use crate::storage::ResumeEvidence;
+        use crate::storage::GitHubResume;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
         let token = WasmFixture::secret("pat")?;
@@ -274,7 +274,7 @@ mod tests {
             ),
             FetchRoute::ok("GET", &uri, &serde_json::to_string(&compare)?),
         ])?;
-        let ResumeEvidence::Available(cursor) =
+        let GitHubResume::Available(cursor) =
             GitHubDiscovery::Complete(Box::new(prior)).checkpoint()?
         else {
             anyhow::bail!("missing prior")

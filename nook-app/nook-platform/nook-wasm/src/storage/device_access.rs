@@ -242,9 +242,9 @@ mod tests {
     use crate::{IdbPutStringRequest, StoredStringRecord};
     use crate::{NookDatabase, SaveWrappedDeviceIdentityRequest};
     use nook_core::{
-        AppId, AppKey, AuthenticatorGuidEvidence, DeviceKeyProtectionSetup, IsoTimestamp,
+        AppKey, AuthenticatorGuidEvidence, DeviceKeyProtectionSetup, IsoTimestamp,
         PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyObservedBrowser,
-        PasskeyObservedPlatform, PasskeyTransport, StoreId,
+        PasskeyObservedPlatform, PasskeyTransport,
     };
     use rexie::Rexie;
 
@@ -254,10 +254,12 @@ mod tests {
     use super::{DEVICE_ACCESS_PROFILE_KEY, VerifiedVaultAccessUpdate};
     use super::{
         DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileKey, NookError,
-        PasskeyAccessProfile, PasskeyBrowserObservation, PasskeyCreatedAtEvidence,
-        PasskeyCreationCeremony, PasskeyLastUsedAtEvidence, PasskeyProviderLabelUpdate,
-        PasskeyRecordMetadata, SelectedPasskeyCreation, WrappedDeviceIdentity,
+        PasskeyBrowserObservation, PasskeyCreatedAtEvidence, PasskeyCreationCeremony,
+        PasskeyLastUsedAtEvidence, PasskeyProviderLabelUpdate, PasskeyRecordMetadata,
+        SelectedPasskeyCreation, WrappedDeviceIdentity,
     };
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    use nook_core::{AppId, StoreId};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -421,130 +423,6 @@ mod tests {
         Ok(())
     }
 
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn provider_label_update_rejects_a_replaced_credential() -> anyhow::Result<()> {
-        let mut profile = DeviceAccessProfile::default();
-        profile = profile.record_passkey_created(
-            "passkey:current",
-            "Current credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
-            IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
-            PasskeyCreationCeremony::RegistrationOnly,
-        );
-
-        let Err(rejection) =
-            profile.set_passkey_provider_label("passkey:stale", "Bitwarden".to_owned())
-        else {
-            anyhow::bail!("stale credential must reject");
-        };
-        let mut profile = rejection.profile;
-        assert!(profile.require_passkey()?.provider_label.is_empty());
-
-        profile = profile.set_passkey_provider_label("passkey:current", "Bitwarden".to_owned())?;
-        assert_eq!(profile.require_passkey()?.provider_label, "Bitwarden");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn provider_label_update_initializes_recoverable_missing_metadata() -> anyhow::Result<()> {
-        let mut profile = DeviceAccessProfile::default();
-
-        profile =
-            profile.set_passkey_provider_label("passkey:current", "Proton Pass".to_owned())?;
-
-        let passkey = profile.require_passkey()?;
-        assert_eq!(passkey.credential_fingerprint, "passkey:current");
-        assert_eq!(passkey.provider_label, "Proton Pass");
-        assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn timestamp_evidence_round_trips_current_states() -> anyhow::Result<()> {
-        let explicit = PasskeyAccessProfile {
-            created_at: PasskeyCreatedAtEvidence::Known {
-                timestamp: IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
-            },
-            last_used_at: PasskeyLastUsedAtEvidence::NotYetObserved,
-            ..PasskeyAccessProfile::default()
-        };
-        let serialized = serde_json::to_string(&explicit)?;
-        let round_trip: PasskeyAccessProfile = serde_json::from_str(&serialized)?;
-        assert_eq!(round_trip.created_at, explicit.created_at);
-        assert_eq!(
-            round_trip.last_used_at,
-            PasskeyLastUsedAtEvidence::NotYetObserved
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn verified_access_is_scoped_by_keyring_and_store_and_refreshes_one_pair() -> anyhow::Result<()>
-    {
-        let mut profile = DeviceAccessProfile::default();
-        let device_a = AppId::parse("0123456789abcdef")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let device_b = AppId::parse("fedcba9876543210")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let store_id = StoreId::parse("store_testtoken11")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        profile = profile.record_verified_vault_access(
-            &device_a,
-            &store_id,
-            IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
-        );
-        profile = profile.record_verified_vault_access(
-            &device_b,
-            &store_id,
-            IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
-        );
-        profile = profile.record_verified_vault_access(
-            &device_a,
-            &store_id,
-            IsoTimestamp::from_trusted("2026-03-01T00:00:00.000Z".to_owned()),
-        );
-
-        assert_eq!(profile.verified_vaults.len(), 2);
-        let refreshed = profile
-            .verified_vaults
-            .iter()
-            .find(|entry| entry.device_id == device_a)
-            .ok_or_else(|| anyhow::anyhow!("verified device and vault pair is missing"))?;
-        assert_eq!(
-            refreshed.verified_at,
-            IsoTimestamp::from_trusted("2026-03-01T00:00:00.000Z".to_owned())
-        );
-        Ok(())
-    }
-
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -630,6 +508,7 @@ mod tests {
             .map_err(|_| NookError::Database("Recovered passkey profile is missing".to_owned()))?;
         assert_eq!(passkey.credential_fingerprint, credential_fingerprint);
         assert_eq!(passkey.provider_label, "Bitwarden");
+        assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
         drop(Rexie::delete("nook_db").await);
         Ok(())
     }

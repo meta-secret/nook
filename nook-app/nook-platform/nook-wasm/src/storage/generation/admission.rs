@@ -101,7 +101,10 @@ mod tests {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
-    use super::super::{GenerationState, browser_tests::BrowserFixture};
+    use super::super::{
+        COMMITTED_LOCATOR, GenerationCopy, GenerationRoute, GenerationState, MigrationChoice,
+        MigrationDecision, MigrationTarget, VaultGenerationFormat, browser_tests::BrowserFixture,
+    };
     use super::*;
     use rexie::TransactionMode;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -121,18 +124,36 @@ mod browser_tests {
             ),
         ] {
             let candidate = BrowserFixture::database().await?;
-            let empty = SimpleGeneration::snapshot(&candidate).await?;
-            BrowserFixture::route()?.seal(&candidate, &empty).await?;
+            let source = BrowserFixture::database().await?;
+            let empty = SimpleGeneration::snapshot(&source).await?;
+            BrowserFixture::route()?.seal(GenerationCopy { source: &source, target: &candidate, original: &empty }).await?;
             BrowserFixture::put(&candidate, key, value).await?;
             let stale = SimpleGeneration::snapshot(&candidate).await?;
+            let tx = source.transaction(&["projections"], TransactionMode::ReadWrite)?;
+            tx.store("projections")?
+                .add(
+                    &JsString::from(stale.fingerprint().as_str()),
+                    Some(&JsString::from(COMMITTED_LOCATOR)),
+                )
+                .await?;
+            SimpleGeneration::finish(tx).await?;
+            let route = GenerationRoute::between(
+                VaultGenerationFormat::Baseline,
+                VaultGenerationFormat::Isolated,
+            )?;
             assert!(
-                SimpleGeneration::activate(&candidate, &stale.fingerprint())
+                route
+                    .decide(MigrationDecision {
+                        source: &source,
+                        destination: MigrationTarget::Staged(&candidate),
+                        choice: MigrationChoice::Upgrade,
+                    })
                     .await
                     .is_err()
             );
             assert!(
                 BrowserFixture::route()?
-                    .seal(&candidate, &empty)
+                    .seal(GenerationCopy { source: &source, target: &candidate, original: &empty })
                     .await
                     .is_err()
             );
@@ -145,13 +166,14 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn unknown_vault_row_blocks_copy_and_restaging_without_erasure() -> anyhow::Result<()> {
         let candidate = BrowserFixture::database().await?;
-        let empty = SimpleGeneration::snapshot(&candidate).await?;
-        BrowserFixture::route()?.seal(&candidate, &empty).await?;
+        let source = BrowserFixture::database().await?;
+            let empty = SimpleGeneration::snapshot(&source).await?;
+        BrowserFixture::route()?.seal(GenerationCopy { source: &source, target: &candidate, original: &empty }).await?;
         BrowserFixture::put(&candidate, "unknown_row", "preserved").await?;
         assert!(SimpleGeneration::snapshot(&candidate).await.is_err());
         assert!(
             BrowserFixture::route()?
-                .seal(&candidate, &empty)
+                .seal(GenerationCopy { source: &source, target: &candidate, original: &empty })
                 .await
                 .is_err()
         );

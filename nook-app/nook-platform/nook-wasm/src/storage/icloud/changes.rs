@@ -2,7 +2,6 @@
 //! candidates it describes move together. Neither is evidence of admission.
 
 mod checkpoint;
-use crate::storage::ResumeEvidence;
 pub(crate) use checkpoint::ICloudCheckpoint;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
@@ -53,11 +52,17 @@ enum DiscoveryState {
     Restored(Box<ZoneIndex>),
 }
 
+#[derive(PartialEq, Eq)]
+enum ICloudCaller {
+    Unidentified,
+    Authenticated(nook_core::Sha256Hex),
+}
+
 struct ZoneIndex {
     target: ICloudSharedTarget,
     location: EventLogLocation,
     since: ZoneHistory,
-    caller: ResumeEvidence<nook_core::Sha256Hex>,
+    caller: ICloudCaller,
     records: BTreeMap<PlacedNamespace, BTreeMap<RecordName, EventId>>,
 }
 
@@ -268,7 +273,7 @@ impl ZoneIndex {
             target: target.clone(),
             location: location.clone(),
             since: ZoneHistory::Full,
-            caller: ResumeEvidence::Cold,
+            caller: ICloudCaller::Unidentified,
             records: BTreeMap::new(),
         }
     }

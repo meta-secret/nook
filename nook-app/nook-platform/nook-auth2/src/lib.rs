@@ -94,9 +94,10 @@ pub use auth::keyring_directory::{
 };
 
 pub use auth::local_key_store::{
-    LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore, LocalKeyStoreEntryRejection,
-    LocalKeyStoreEntryV2 as LocalKeyStoreEntry, LocalKeyStoreRejection, LocalKeyStoreV2,
-    LocalKeyStoreVersions, RemovedLocalKey, WrappedAppKeyReplacement,
+    KeyringSigningSeed, LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyProtectionRequest,
+    LocalKeyStore, LocalKeyStoreEntryRejection, LocalKeyStoreEntryV2 as LocalKeyStoreEntry,
+    LocalKeyStoreRejection, LocalKeyStoreV2, LocalKeyStoreVersions, RemovedLocalKey,
+    WrappedAppKeyReplacement,
 };
 #[cfg(any(test, feature = "mock-passkey"))]
 pub use auth::mock_passkey::{

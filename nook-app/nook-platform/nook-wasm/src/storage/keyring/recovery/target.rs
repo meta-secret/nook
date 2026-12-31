@@ -1,6 +1,7 @@
 //! Keyring recovery targeting and the keyring retired by a committed reset.
 use nook_core::{AppId, KeyringId};
 use serde::{Deserialize, Serialize};
+use std::slice;
 
 #[derive(Clone, Debug)]
 pub(crate) enum RecoveryTarget {
@@ -17,7 +18,10 @@ pub(crate) enum RetiredInstallation {
 }
 
 pub(super) enum RecoveryScope {
-    Installation(RetiredInstallation),
+    Installation {
+        retired: RetiredInstallation,
+        profiles: Vec<AppId>,
+    },
     LocalKeyring(RetiredLocalKeyring),
 }
 pub(super) struct RetiredLocalKeyring {
@@ -27,8 +31,14 @@ pub(super) struct RetiredLocalKeyring {
 impl RecoveryScope {
     pub(super) fn retired_installation(&self) -> RetiredInstallation {
         match self {
-            Self::Installation(retired) => retired.clone(),
+            Self::Installation { retired, .. } => retired.clone(),
             Self::LocalKeyring(retired) => RetiredInstallation::App(retired.app_id.clone()),
+        }
+    }
+    pub(super) fn retired_profiles(&self) -> &[AppId] {
+        match self {
+            Self::Installation { profiles, .. } => profiles,
+            Self::LocalKeyring(retired) => slice::from_ref(&retired.app_id),
         }
     }
     pub(super) fn retires_keyring(&self, keyring_id: &KeyringId) -> bool {

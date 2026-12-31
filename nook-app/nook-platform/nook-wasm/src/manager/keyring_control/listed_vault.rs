@@ -229,11 +229,11 @@ impl NookVaultManager {
         let events = location.listed_vault_events(&store_id).await?;
         let mut candidate = Self::new();
         candidate.application = self.application;
-        let seed = LocalKeyringSigner { app_key: &app_key }
+        let signing_key = LocalKeyringSigner { app_key: &app_key }
             .load_protected()
-            .await?;
-        let signing_key = nook_core::SigningIdentity::from_seed_hex_stored(&seed)?.public_key();
-        drop(seed);
+            .await?
+            .identity()
+            .public_key();
         candidate.use_unlocked_app_key(&app_key, signing_key.clone());
         let device = VaultOpeningDevice {
             app_key: &app_key,

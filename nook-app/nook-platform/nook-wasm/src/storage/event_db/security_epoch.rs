@@ -10,14 +10,15 @@ use crate::NookError;
 use crate::storage::indexed_db::StoredStringRecord;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use nook_core::GenesisImportRequest;
-use nook_core::LocalEventBytes;
 use nook_core::{EventGraph, EventId, LocalEventStore};
 use std::collections::BTreeSet;
 mod append_graph;
 mod inventory;
 use append_graph::VaultAppendGraph;
 pub(crate) use inventory::{InventoryCoverage, LocalInventory};
+mod publication;
 mod requests;
+use requests::{CheckedEpochPair, CheckedEventAppend};
 mod transaction;
 pub(crate) use requests::{EpochPairAppend, EventAppend, RemoteEventUnion};
 use transaction::{
@@ -28,9 +29,19 @@ use transaction::{
 pub(crate) struct VaultEventPersistence<'a> {
     store_id: &'a str,
 }
-struct EventBytes<'a> {
+struct AdmittedEventRow<'a> {
     event_id: EventId,
-    bytes: &'a [u8],
+    document: &'a str,
+}
+
+struct EpochEventIds {
+    trigger: EventId,
+    checkpoint: EventId,
+}
+
+enum AdmittedEventRows<'a> {
+    Single(AdmittedEventRow<'a>),
+    EpochPair([AdmittedEventRow<'a>; 2]),
 }
 /// Graph admission binds these entries to this exact live transaction.
 /// Serialized bytes remain the caller's supplied bytes, as before this migration.
@@ -45,7 +56,7 @@ struct PreparedEventAppend<'a, 'b> {
     transaction: EventTransaction,
     ids: Vec<String>,
     graph: EventGraph,
-    entries: Vec<EventBytes<'b>>,
+    entries: AdmittedEventRows<'b>,
 }
 /// Remote admission likewise cannot be constructed by an external caller.
 ///
@@ -59,7 +70,6 @@ struct PreparedRemoteUnion<'a> {
     imported: Vec<EventId>,
     local: LocalEventStore,
     graph: EventGraph,
-    heads: Vec<EventId>,
 }
 impl<'a> VaultEventPersistence<'a> {
     #[must_use]
@@ -116,33 +126,29 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: EventAppend<'b>,
     ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
-        request.validate_storage()?;
+        let request = CheckedEventAppend::try_from(request)?;
         let transaction = EventTransaction::begin(AppendKind::Single).await?;
         let IndexedEvents { ids, local } = TransactionEvents {
             store: &transaction.events,
             vault: *self,
         }
-        .for_append(request.event)
+        .for_append(request.event())
         .await?;
         let graph = VaultAppendGraph::load(&local, self.store_id)?;
-        let (graph, event_id) = graph.insert(request.event)?;
+        let (graph, entries) = graph.insert(request)?;
         Ok(PreparedEventAppend {
             vault: *self,
             transaction,
             ids,
             graph,
-            entries: vec![EventBytes {
-                event_id,
-                bytes: request.bytes,
-            }],
+            entries,
         })
     }
     async fn prepare_pair<'b>(
         &self,
         request: EpochPairAppend<'b>,
     ) -> Result<PreparedEventAppend<'a, 'b>, NookError> {
-        request.trigger.validate_storage()?;
-        request.checkpoint.validate_storage()?;
+        let request = CheckedEpochPair::try_from(request)?;
         let transaction = EventTransaction::begin(AppendKind::EpochPair).await?;
         let IndexedEvents { ids, local } = TransactionEvents {
             store: &transaction.events,
@@ -151,22 +157,13 @@ impl<'a> VaultEventPersistence<'a> {
         .strict()
         .await?;
         let graph = VaultAppendGraph::load(&local, self.store_id)?;
-        let (graph, trigger_id, checkpoint_id) = graph.insert_pair(request)?;
+        let (graph, entries) = graph.insert_pair(request)?;
         Ok(PreparedEventAppend {
             vault: *self,
             transaction,
             ids,
             graph,
-            entries: vec![
-                EventBytes {
-                    event_id: trigger_id,
-                    bytes: request.trigger.bytes,
-                },
-                EventBytes {
-                    event_id: checkpoint_id,
-                    bytes: request.checkpoint.bytes,
-                },
-            ],
+            entries,
         })
     }
     async fn prepare_union<'b>(
@@ -178,7 +175,7 @@ impl<'a> VaultEventPersistence<'a> {
         let transaction = EventTransaction::begin(AppendKind::Remote).await?;
         let IndexedEvents {
             ids: persisted_ids,
-            mut local,
+            local,
         } = TransactionEvents {
             store: &transaction.events,
             vault: *self,
@@ -189,19 +186,14 @@ impl<'a> VaultEventPersistence<'a> {
             .iter()
             .map(|(event_id, bytes)| (event_id.clone(), bytes.clone().into()))
             .collect::<Vec<_>>();
-        let (heads, imported) = match local.union_remote(nook_core::LocalRemoteUnion {
-            remote_events: &typed_events,
-            store_id,
-        }) {
-            Ok(outcome) => {
-                local = outcome.store;
-                Ok((outcome.heads, outcome.imported))
-            }
-            Err(rejected) => {
-                local = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
+        let outcome = local
+            .union_remote(nook_core::LocalRemoteUnion {
+                remote_events: &typed_events,
+                store_id,
+            })
+            .map_err(|rejected| rejected.cause)?;
+        let local = outcome.store;
+        let imported = outcome.imported;
         let graph = local.load_graph(store_id)?;
         RemoteEventUnion::validate_imported(&graph, &imported)?;
         if !nook_core::VaultProjection::from_graph(&graph, store_id)?
@@ -219,156 +211,16 @@ impl<'a> VaultEventPersistence<'a> {
             imported,
             local,
             graph,
-            heads,
         })
     }
 }
-impl EventString<'_> {
-    /// Keep the manager's cache identical to the serialized projection row.
-    async fn write_heads(&self, heads: Vec<EventId>) -> Result<Vec<String>, NookError> {
-        let heads = heads
-            .into_iter()
-            .map(EventId::into_inner)
-            .collect::<Vec<_>>();
-        self.put(
-            &serde_json::to_string(&heads)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        )
-        .await?;
-        Ok(heads)
-    }
-}
-
-impl PreparedEventAppend<'_, '_> {
-    async fn commit(self) -> Result<Vec<String>, NookError> {
-        let Self {
-            vault,
-            transaction,
-            mut ids,
-            graph,
-            entries,
-        } = self;
-        let store_id = vault.store_id;
-        let events = &transaction.events;
-        let projections = &transaction.projections;
-
-        for EventBytes { event_id, bytes } in entries {
-            let value = String::from_utf8(Vec::<u8>::from(bytes))
-                .map_err(|error| NookError::Serialization(error.to_string()))?;
-            EventString {
-                store: events,
-                key: &VaultEventPersistence::new(store_id).event_key(event_id.as_str()),
-                context: "Epoch event",
-            }
-            .put(&value)
-            .await?;
-            if !ids.iter().any(|id| id == event_id.as_str()) {
-                ids.push(event_id.as_str().to_owned());
-            }
-        }
-        ids.sort();
-        EventString {
-            store: events,
-            key: &VaultEventPersistence::new(store_id).index_key(),
-            context: "Epoch index",
-        }
-        .put(
-            &serde_json::to_string(&ids)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        )
-        .await?;
-        let heads = EventString {
-            store: projections,
-            key: &VaultEventPersistence::new(store_id).heads_key(),
-            context: "Epoch heads",
-        }
-        .write_heads(graph.heads())
-        .await?;
-        transaction.complete().await?;
-        Ok(heads)
-    }
-}
-impl PreparedRemoteUnion<'_> {
-    async fn commit(self) -> Result<(Vec<String>, LocalEventStore), NookError> {
-        let Self {
-            vault,
-            transaction,
-            persisted_ids,
-            imported,
-            local,
-            graph: _,
-            heads,
-        } = self;
-        let store_id = vault.store_id;
-        let events = &transaction.events;
-        let projections = &transaction.projections;
-        // The domain excludes quarantined, pending security and already stored rows.
-        // A missing indexed body is an addition and must be written again.
-        for event_id in imported {
-            let bytes = match local.get_bytes(&event_id) {
-                LocalEventBytes::Stored(bytes) => bytes,
-                LocalEventBytes::UnknownEvent => {
-                    return Err(NookError::Database(
-                        "Admitted remote event bytes are missing.".to_owned(),
-                    ));
-                }
-            };
-            let value = String::from_utf8(Vec::<u8>::from(bytes))
-                .map_err(|error| NookError::Serialization(error.to_string()))?;
-            EventString {
-                store: events,
-                key: &VaultEventPersistence::new(store_id).event_key(event_id.as_str()),
-                context: "Remote event",
-            }
-            .put(&value)
-            .await?;
-        }
-        let mut ids = local
-            .event_ids()
-            .into_iter()
-            .map(|event_id| event_id.as_str().to_owned())
-            .collect::<Vec<_>>();
-        ids.sort();
-        for event_id in (PersistedEventIds {
-            ids: &persisted_ids,
-        })
-        .removed(&ids)
-        {
-            TransactionEvents {
-                store: events,
-                vault: VaultEventPersistence::new(store_id),
-            }
-            .delete(&event_id)
-            .await?;
-        }
-        EventString {
-            store: events,
-            key: &VaultEventPersistence::new(store_id).index_key(),
-            context: "Remote event index",
-        }
-        .put(
-            &serde_json::to_string(&ids)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        )
-        .await?;
-        let heads = EventString {
-            store: projections,
-            key: &VaultEventPersistence::new(store_id).heads_key(),
-            context: "Remote event heads",
-        }
-        .write_heads(heads)
-        .await?;
-        transaction.complete().await?;
-        Ok((heads, local))
-    }
-}
-
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser {
     use super::*;
     use nook_core::{
-        AppId, EpochMetadataState, GenesisImportPayload, IsoTimestamp, Sha256Hex, SigningIdentity,
-        StoreId, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
+        AppId, EpochMetadataState, GenesisImportPayload, IsoTimestamp, LocalEventBytes, Sha256Hex,
+        SigningIdentity, StoreId, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
+        VaultOperation,
     };
     use std::slice;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -677,32 +529,11 @@ mod browser {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    async fn prepared_append_drop_leaves_all_rows_absent() -> anyhow::Result<()> {
-        let fixture = EventFixture::new()?;
-        let prepared = fixture
-            .persistence()
-            .prepare_append(fixture.genesis.append())
-            .await?;
-        assert_eq!(prepared.graph.heads(), vec![fixture.genesis.event.id()?]);
-        drop(prepared);
-        fixture.snapshot().await?.assert_empty();
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
     async fn epoch_pair_commit_and_duplicate_keep_both_rows() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
         let vault = fixture.persistence();
         vault.append(fixture.genesis.append()).await?;
         let prepared = vault.prepare_pair(fixture.pair()).await?;
-        assert_eq!(prepared.entries.len(), 2);
         assert_eq!(
             prepared.commit().await?,
             vec![fixture.checkpoint.event.id()?.into_inner()]

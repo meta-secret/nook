@@ -551,9 +551,9 @@ impl GitHubEventStore<'_> {
 mod tests {
     use super::super::{BranchCommit, GitCommit, GitHubDiscoveryRequest};
     use super::*;
-    use crate::storage::ResumeEvidence;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::storage::{GitHubResume, ResumeRevision};
     use crate::test_fixtures::WasmFixture;
     use nook_core::{KeyringId, PlacedNamespace, StoreId};
     use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
@@ -789,7 +789,7 @@ mod tests {
             })
             .await?;
         let ids = BTreeSet::from([work.event.event_id.clone()]);
-        let ResumeEvidence::Available(cursor) = discovery.checkpoint()? else {
+        let GitHubResume::Available(cursor) = discovery.checkpoint()? else {
             anyhow::bail!("missing publication cursor")
         };
         let mut restarted = GitHubDiscovery::restore(cursor, &store, &ids)?;
@@ -810,7 +810,7 @@ mod tests {
                 cause: ProviderFailureCause::Answered(StatusCode::UNAUTHORIZED.into()),
             })
         );
-        assert!(matches!(restarted.revision(), ResumeEvidence::Cold));
+        assert!(matches!(restarted.revision(), ResumeRevision::Cold));
         let current = repo
             .discover(GitHubDiscoveryRequest {
                 location: work.placed.location(),

@@ -6,13 +6,12 @@
 //! Signing material bound to independently protected local keyring entries.
 use crate::LocalKeyStoreDbLoadForStore;
 use crate::{NookDatabase, NookError};
+use nook_core::{AgeArmoredCiphertext, LocalKeyStoreEntry, WrappedDeviceIdentity};
 use nook_core::{
     AppId, AppKey, DeviceSigningPublicKey, KeyringDirectory, KeyringId, SigningIdentity,
     SigningSeedHex,
 };
-use nook_core::{LocalKeyProtection, WrappedDeviceIdentity};
 use rexie::TransactionMode;
-use zeroize::Zeroizing;
 
 /// Where a newly protected member's event signer comes from.
 #[derive(Clone, Copy)]
@@ -23,136 +22,175 @@ pub(crate) enum MemberSigner<'a> {
     /// passkey re-derives it wherever it re-derives the app key.
     Passkey(&'a SigningSeedHex),
 }
-/// Where an unprotected keyring's signing seed comes from.
-pub(super) enum SigningSeedOrigin<'a> {
-    /// Provision only an installation with no prior signing or vault evidence.
-    ExistingInstallation,
-    NewKeyring,
-    /// The protecting passkey's derived signer.
-    Passkey(&'a SigningSeedHex),
-}
-pub(super) enum KeyringVaultEvidence {
-    Empty,
-    Established,
-}
+/// Resolve the member and its history against one directory snapshot.
 pub(super) struct KeyringSigningEvidence<'a> {
     pub(super) directory: &'a KeyringDirectory,
     pub(super) keyring_id: &'a KeyringId,
-    pub(super) app_id: &'a AppId,
-}
-pub(super) struct KeyringSigningSource<'a> {
-    pub(super) existing: LocalKeyProtection<'a>,
     pub(super) app_key: &'a AppKey,
-    pub(super) origin: SigningSeedOrigin<'a>,
-    pub(super) established: &'a DeviceSigningPublicKey,
-    pub(super) vaults: KeyringVaultEvidence,
 }
-/// A seed and its checked public key stay together until the owner consumes them.
-///
-/// ```compile_fail,E0603
-/// use nook_wasm::storage::keyring::local_key_store::signing::CheckedKeyringSigningMaterial;
-/// ```
-pub(super) struct CheckedKeyringSigningMaterial {
-    seed: Zeroizing<String>,
-    public_key: DeviceSigningPublicKey,
+
+enum SignerHistory<'a> {
+    Unassigned,
+    VaultsWithoutKey,
+    Established(&'a DeviceSigningPublicKey),
 }
-impl CheckedKeyringSigningMaterial {
-    #[must_use]
-    pub(super) fn seed(&self) -> &str {
-        &self.seed
-    }
-    #[must_use]
-    pub(super) fn public_key(&self) -> &DeviceSigningPublicKey {
-        &self.public_key
-    }
-    #[must_use]
-    pub(super) fn into_seed(self) -> Zeroizing<String> {
-        self.seed
+
+pub(super) struct KeyringMemberSigner<'a> {
+    keyring_id: &'a KeyringId,
+    app_key: &'a AppKey,
+    history: SignerHistory<'a>,
+}
+
+impl<'a> TryFrom<KeyringSigningEvidence<'a>> for KeyringMemberSigner<'a> {
+    type Error = NookError;
+
+    fn try_from(evidence: KeyringSigningEvidence<'a>) -> Result<Self, Self::Error> {
+        let keyring = evidence
+            .directory
+            .keyrings()
+            .iter()
+            .find(|keyring| keyring.keyring_id == *evidence.keyring_id)
+            .ok_or_else(|| {
+                NookError::Database("Protected keyring member disappeared".to_owned())
+            })?;
+        let member = keyring
+            .members
+            .iter()
+            .find(|member| &member.app_id == evidence.app_key.app_id())
+            .ok_or_else(|| {
+                NookError::Database("Protected keyring member disappeared".to_owned())
+            })?;
+        let history = match &member.signing_public_key {
+            DeviceSigningPublicKey::Unavailable if keyring.vault_deks.is_empty() => {
+                SignerHistory::Unassigned
+            }
+            DeviceSigningPublicKey::Unavailable => SignerHistory::VaultsWithoutKey,
+            key => SignerHistory::Established(key),
+        };
+        Ok(Self {
+            keyring_id: &keyring.keyring_id,
+            app_key: evidence.app_key,
+            history,
+        })
     }
 }
-struct EstablishedSigningKey<'a>(&'a DeviceSigningPublicKey);
-impl EstablishedSigningKey<'_> {
-    fn check(&self, derived: &DeviceSigningPublicKey) -> Result<(), NookError> {
-        if !matches!(self.0, DeviceSigningPublicKey::Unavailable) && self.0 != derived {
+
+pub(in crate::storage::keyring) struct GenesisOwner<'a> {
+    pub(in crate::storage::keyring) keyring_id: &'a KeyringId,
+    pub(in crate::storage::keyring) app_key: &'a AppKey,
+}
+
+impl KeyringMemberSigner<'_> {
+    pub(super) fn open(
+        self,
+        entry: &LocalKeyStoreEntry,
+    ) -> Result<CheckedKeyringSigningMaterial, NookError> {
+        if entry.keyring_id() != self.keyring_id {
+            return Err(NookError::Database(
+                "Protected keyring member disappeared".to_owned(),
+            ));
+        }
+        let seed = entry
+            .open_signing_seed(self.app_key)
+            .map_err(|error| NookError::Database(error.to_string()))?;
+        self.verify(seed)
+    }
+
+    pub(super) fn provision(
+        self,
+        signer: MemberSigner<'_>,
+    ) -> Result<CheckedKeyringSigningMaterial, NookError> {
+        match signer {
+            MemberSigner::Passkey(seed) => self.verify(seed.clone()),
+            MemberSigner::Installation => match self.history {
+                SignerHistory::Unassigned => {
+                    let (identity, seed) = SigningIdentity::generate()
+                        .map_err(|error| NookError::Database(error.to_string()))?;
+                    Ok(CheckedKeyringSigningMaterial {
+                        keyring_id: self.keyring_id.clone(),
+                        app_id: self.app_key.app_id().clone(),
+                        identity,
+                        seed,
+                    })
+                }
+                SignerHistory::Established(_) | SignerHistory::VaultsWithoutKey => {
+                    Err(NookError::Database(
+                        "Keyring with signing or vault evidence requires its protected signer"
+                            .to_owned(),
+                    ))
+                }
+            },
+        }
+    }
+
+    fn verify(self, seed: SigningSeedHex) -> Result<CheckedKeyringSigningMaterial, NookError> {
+        let identity = SigningIdentity::try_from(&seed)
+            .map_err(|error| NookError::Database(error.to_string()))?;
+        if let SignerHistory::Established(expected) = self.history
+            && *expected != identity.public_key()
+        {
             return Err(NookError::Database(
                 "Signing seed does not match the established signing public key".to_owned(),
             ));
         }
-        Ok(())
-    }
-}
-impl KeyringSigningSource<'_> {
-    pub(super) fn check(self) -> Result<CheckedKeyringSigningMaterial, NookError> {
-        let existing = self.existing;
-        let app_key = self.app_key;
-        let established = self.established;
-        let seed = Zeroizing::new(match existing {
-            LocalKeyProtection::Protected(entry) => entry
-                .open_signing_seed(app_key)
-                .map_err(|error| NookError::Database(error.to_string()))?
-                .into_inner(),
-            LocalKeyProtection::Unprotected => match self.origin {
-                SigningSeedOrigin::Passkey(seed) => seed.as_str().to_owned(),
-                SigningSeedOrigin::ExistingInstallation => {
-                    if !matches!(established, DeviceSigningPublicKey::Unavailable)
-                        || matches!(self.vaults, KeyringVaultEvidence::Established)
-                    {
-                        return Err(NookError::Database(
-                            "Keyring with signing or vault evidence requires its protected signer"
-                                .to_owned(),
-                        ));
-                    }
-                    SigningIdentity::generate()
-                        .map_err(|error| NookError::Database(error.to_string()))?
-                        .1
-                        .into_inner()
-                }
-                SigningSeedOrigin::NewKeyring => SigningIdentity::generate()
-                    .map_err(|error| NookError::Database(error.to_string()))?
-                    .1
-                    .into_inner(),
-            },
-        });
-        let signing = SigningIdentity::from_seed_hex_stored(&seed)
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let signing_public_key = signing.public_key();
-        EstablishedSigningKey(self.established).check(&signing_public_key)?;
         Ok(CheckedKeyringSigningMaterial {
+            keyring_id: self.keyring_id.clone(),
+            app_id: self.app_key.app_id().clone(),
+            identity,
             seed,
-            public_key: signing_public_key,
         })
     }
 }
-impl KeyringSigningEvidence<'_> {
-    pub(super) fn public_key(&self) -> Result<DeviceSigningPublicKey, NookError> {
-        self.directory
-            .keyrings()
-            .iter()
-            .find(|keyring| keyring.keyring_id == *self.keyring_id)
-            .and_then(|keyring| {
-                keyring
-                    .members
-                    .iter()
-                    .find(|member| member.app_id == *self.app_id)
-            })
-            .map(|member| member.signing_public_key.clone())
-            .ok_or_else(|| NookError::Database("Protected keyring member disappeared".to_owned()))
+
+/// Admission binds the signing operation and the protected seed to one keyring.
+///
+/// ```compile_fail,E0603
+/// use nook_wasm::storage::keyring::local_key_store::signing::CheckedKeyringSigningMaterial;
+/// ```
+pub(crate) struct CheckedKeyringSigningMaterial {
+    keyring_id: KeyringId,
+    app_id: AppId,
+    seed: SigningSeedHex,
+    identity: SigningIdentity,
+}
+
+impl CheckedKeyringSigningMaterial {
+    pub(super) fn protect(
+        self,
+        request: nook_auth2::LocalKeyProtectionRequest<'_>,
+    ) -> Result<(LocalKeyStoreEntry, DeviceSigningPublicKey), NookError> {
+        let entry = request.seal(nook_auth2::KeyringSigningSeed {
+            keyring_id: self.keyring_id,
+            seed: &self.seed,
+        })?;
+        Ok((entry, self.identity.public_key()))
     }
-    pub(super) fn vaults(&self) -> Result<KeyringVaultEvidence, NookError> {
-        self.directory
-            .keyrings()
-            .iter()
-            .find(|keyring| keyring.keyring_id == *self.keyring_id)
-            .map(|keyring| {
-                if keyring.vault_deks.is_empty() {
-                    KeyringVaultEvidence::Empty
-                } else {
-                    KeyringVaultEvidence::Established
-                }
-            })
-            .ok_or_else(|| NookError::Database("Protected keyring disappeared".to_owned()))
+
+    pub(in crate::storage::keyring) fn seal_for_genesis(
+        &self,
+        owner: GenesisOwner<'_>,
+    ) -> Result<AgeArmoredCiphertext, NookError> {
+        if owner.keyring_id != &self.keyring_id || owner.app_key.app_id() != &self.app_id {
+            return Err(NookError::Database(
+                "Genesis event belongs to another signer.".to_owned(),
+            ));
+        }
+        self.seed
+            .seal_for(owner.app_key)
+            .map_err(|error| NookError::Database(error.to_string()))
+    }
+
+    pub(crate) fn identity(&self) -> &SigningIdentity {
+        &self.identity
     }
 }
+
+impl From<CheckedKeyringSigningMaterial> for SigningIdentity {
+    fn from(material: CheckedKeyringSigningMaterial) -> Self {
+        material.identity
+    }
+}
+
 pub(crate) struct LocalKeyringSigner<'a> {
     pub(crate) app_key: &'a AppKey,
 }
@@ -161,8 +199,8 @@ enum ProtectedEntryCheck<'a> {
     Unlocked(&'a WrappedDeviceIdentity),
 }
 impl LocalKeyringSigner<'_> {
-    pub(crate) async fn load_protected(self) -> Result<Zeroizing<String>, NookError> {
-        Ok(self.load(ProtectedEntryCheck::Session).await?.into_seed())
+    pub(crate) async fn load_protected(self) -> Result<CheckedKeyringSigningMaterial, NookError> {
+        self.load(ProtectedEntryCheck::Session).await
     }
     pub(crate) async fn load_after_unlock(
         self,
@@ -171,7 +209,8 @@ impl LocalKeyringSigner<'_> {
         Ok(self
             .load(ProtectedEntryCheck::Unlocked(expected))
             .await?
-            .public_key)
+            .identity
+            .public_key())
     }
     async fn load(
         self,
@@ -207,22 +246,12 @@ impl LocalKeyringSigner<'_> {
                 "Protected keyring changed during unlock".to_owned(),
             ));
         }
-        let keyring_id = existing.keyring_id().clone();
-        let evidence = KeyringSigningEvidence {
+        let signing = KeyringMemberSigner::try_from(KeyringSigningEvidence {
             directory: &directory,
-            keyring_id: &keyring_id,
-            app_id: app_key.app_id(),
-        };
-        let established = evidence.public_key()?;
-        let vaults = evidence.vaults()?;
-        let signing = KeyringSigningSource {
-            existing: LocalKeyProtection::Protected(existing),
+            keyring_id: existing.keyring_id(),
             app_key,
-            origin: SigningSeedOrigin::ExistingInstallation,
-            established: &established,
-            vaults,
-        }
-        .check()?;
+        })?
+        .open(existing)?;
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("Keyring signing key completion error: {error:?}"))
         })?;
@@ -235,23 +264,20 @@ mod tests {
     use super::*;
     #[test]
     fn existing_keyring_cannot_replace_a_missing_protected_signer() -> Result<(), NookError> {
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let keyring_id = KeyringId::generate()?;
+        let app_key = AppKey::generate()?;
         let (signer, _) = SigningIdentity::generate()?;
-        for (established, vaults) in [
-            (signer.public_key(), KeyringVaultEvidence::Empty),
-            (
-                DeviceSigningPublicKey::Unavailable,
-                KeyringVaultEvidence::Established,
-            ),
+        let established = signer.public_key();
+        for history in [
+            SignerHistory::Established(&established),
+            SignerHistory::VaultsWithoutKey,
         ] {
-            let result = KeyringSigningSource {
-                existing: LocalKeyProtection::Unprotected,
+            let result = KeyringMemberSigner {
+                keyring_id: &keyring_id,
                 app_key: &app_key,
-                origin: SigningSeedOrigin::ExistingInstallation,
-                established: &established,
-                vaults,
+                history,
             }
-            .check();
+            .provision(MemberSigner::Installation);
             assert!(matches!(result, Err(NookError::Database(_))));
         }
         Ok(())

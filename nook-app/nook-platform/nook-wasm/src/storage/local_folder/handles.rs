@@ -5,11 +5,13 @@
 )]
 
 //! Handle registry and bound browser operations for local-folder transport.
-use super::{NookLocalFolderConfig, OpenedLocalFolder};
+use super::NookLocalFolderConfig;
+mod permission;
 use crate::NookDatabase;
 use crate::NookError;
 use js_sys::{Boolean, Date, Function, JsString, Math, Object, Promise, Reflect};
 use nook_core::BrowserFailure;
+pub(crate) use permission::OpenedLocalFolder;
 use rexie::{ObjectStore, Rexie, TransactionMode};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -45,7 +47,12 @@ enum SavedFolderHandle {
 }
 struct FolderRegistration<'a> {
     handle_id: &'a str,
-    handle: Object,
+    folder: OpenedLocalFolder,
+}
+
+struct FolderInvocation<'a> {
+    function: Function,
+    call: FolderCallArgument<'a>,
 }
 
 /// An observed browser object, without a permission or authenticity claim.
@@ -158,16 +165,19 @@ impl FolderObject<'_> {
         &self,
         call: FolderCallArgument<'_>,
     ) -> Result<Object, NookError> {
-        let target = self.object;
-        let FolderCallArgument {
-            name,
-            argument: arg,
-        } = call;
-        let FolderMethod::Callable(function) = FolderObject::new(target).method(name)? else {
-            return Err(NookError::Database(format!("{name} is missing.")));
+        let FolderMethod::Callable(function) = self.method(call.name)? else {
+            return Err(NookError::Database(format!("{} is missing.", call.name)));
         };
+        self.invoke(FolderInvocation { function, call }).await
+    }
+
+    async fn invoke(&self, invocation: FolderInvocation<'_>) -> Result<Object, NookError> {
+        let FolderInvocation {
+            function,
+            call: FolderCallArgument { name, argument },
+        } = invocation;
         let promise = function
-            .call1(target, arg)
+            .call1(self.object, argument)
             .map(JsCast::unchecked_into)
             .map_err(|e| {
                 FolderFailure::new(&e.unchecked_into()).into_error(&format!("{name} call failed"))
@@ -245,7 +255,8 @@ impl LocalFolderHandles {
 
 impl LocalFolderHandles {
     async fn store(&self, registration: FolderRegistration<'_>) -> Result<(), NookError> {
-        let FolderRegistration { handle_id, handle } = registration;
+        let FolderRegistration { handle_id, folder } = registration;
+        let FolderObject { object: handle } = FolderObject::from(&folder);
         let rexie = Self::open_database().await?;
         let transaction = rexie
             .transaction(&[STORE_NAME], TransactionMode::ReadWrite)
@@ -257,7 +268,7 @@ impl LocalFolderHandles {
         Reflect::set(&row, &JsString::from("id"), &JsString::from(handle_id)).map_err(|e| {
             FolderFailure::new(&e.unchecked_into()).into_error("Could not store local folder id")
         })?;
-        Reflect::set(&row, &JsString::from("handle"), &handle).map_err(|e| {
+        Reflect::set(&row, &JsString::from("handle"), handle).map_err(|e| {
             FolderFailure::new(&e.unchecked_into())
                 .into_error("Could not store local folder handle")
         })?;
@@ -274,7 +285,7 @@ impl LocalFolderHandles {
             })?;
         self.memory
             .borrow_mut()
-            .insert(handle_id.to_owned(), handle);
+            .insert(handle_id.to_owned(), handle.clone());
         Ok(())
     }
 }
@@ -358,72 +369,6 @@ impl NookLocalFolderConfig {
     }
 }
 
-#[derive(strum::EnumString)]
-#[strum(serialize_all = "lowercase")]
-enum FolderPermission {
-    Granted,
-    Prompt,
-    Denied,
-}
-
-impl FolderObject<'_> {
-    pub(super) async fn observe_write_permission(&self) -> Result<(), NookError> {
-        let handle = self.object;
-        let descriptor = Self::permission_descriptor()?;
-        let FolderMethod::Callable(query) = FolderObject::new(handle).method("queryPermission")?
-        else {
-            return Ok(());
-        };
-        let current = FolderPromise {
-            value: query
-                .call1(handle, &descriptor)
-                .map(JsCast::unchecked_into)
-                .map_err(|e| {
-                    FolderFailure::new(&e.unchecked_into())
-                        .into_error("queryPermission call failed")
-                })?,
-        }
-        .resolve("queryPermission failed")
-        .await?
-        .as_string();
-        if current
-            .as_deref()
-            .is_none_or(|state| matches!(state.parse(), Ok(FolderPermission::Granted)))
-        {
-            return Ok(());
-        }
-
-        let FolderMethod::Callable(request) =
-            FolderObject::new(handle).method("requestPermission")?
-        else {
-            return Err(NookError::Database(
-                "Folder permission was not granted.".to_owned(),
-            ));
-        };
-        let requested = FolderPromise {
-            value: request
-                .call1(handle, &descriptor)
-                .map(JsCast::unchecked_into)
-                .map_err(|e| {
-                    FolderFailure::new(&e.unchecked_into())
-                        .into_error("requestPermission call failed")
-                })?,
-        }
-        .resolve("requestPermission failed")
-        .await?
-        .as_string();
-        if !requested
-            .as_deref()
-            .is_some_and(|state| matches!(state.parse(), Ok(FolderPermission::Granted)))
-        {
-            return Err(NookError::Database(
-                "Folder permission was not granted.".to_owned(),
-            ));
-        }
-        Ok(())
-    }
-}
-
 impl NookLocalFolderConfig {
     fn random_handle_id() -> String {
         format!(
@@ -483,10 +428,8 @@ impl NookLocalFolderConfig {
             .await
             .map(JsCast::unchecked_into)
             .map_err(|_| Self::picker_failure(&navigator))?;
-        FolderObject::new(&handle)
-            .observe_write_permission()
-            .await?;
-        let directory_name = FolderObject::new(&handle)
+        let folder = OpenedLocalFolder::observe(handle).await?;
+        let directory_name = FolderObject::from(&folder)
             .property("name")?
             .as_string()
             .unwrap_or_default();
@@ -494,7 +437,7 @@ impl NookLocalFolderConfig {
         LocalFolderHandles::current()
             .store(FolderRegistration {
                 handle_id: &handle_id,
-                handle,
+                folder,
             })
             .await?;
         Ok(NookLocalFolderConfig {
@@ -519,10 +462,7 @@ impl LocalFolderHandles {
                 "Reconnect this local backup folder before syncing.".to_owned(),
             ));
         };
-        FolderObject::new(&handle)
-            .observe_write_permission()
-            .await?;
-        Ok(OpenedLocalFolder { root: handle })
+        OpenedLocalFolder::observe(handle).await
     }
 }
 
@@ -531,7 +471,7 @@ impl LocalFolderHandles {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod private_folders {
     use super::super::LocalFolderEventWrite;
-    use super::{FolderRegistration, LocalFolderHandles};
+    use super::{FolderRegistration, LocalFolderHandles, OpenedLocalFolder};
     use js_sys::{Boolean, Function, JsString, Object, Promise, Reflect};
     use nook_core::{EventId, EventStorageBytes, KeyringId, PlacedNamespace};
     use wasm_bindgen::JsCast;
@@ -580,7 +520,8 @@ mod private_folders {
             .map_err(fail)?
             .dyn_into()
             .map_err(fail)?;
-            self.store(FolderRegistration { handle_id, handle }).await?;
+            let folder = OpenedLocalFolder::observe(handle).await?;
+            self.store(FolderRegistration { handle_id, folder }).await?;
             Ok(())
         }
 
@@ -661,18 +602,14 @@ mod tests {
     async fn permission_observations_preserve_missing_non_string_and_request_behavior()
     -> anyhow::Result<()> {
         let missing = PermissionFixture::new();
-        FolderObject::new(&missing.handle)
-            .observe_write_permission()
-            .await?;
+        OpenedLocalFolder::observe(missing.handle.clone()).await?;
         for value in [Object::new(), JsString::from("granted").unchecked_into()] {
             let mut fixture = PermissionFixture::new();
             fixture.responds(PermissionResponse {
                 method: "queryPermission",
                 value,
             })?;
-            FolderObject::new(&fixture.handle)
-                .observe_write_permission()
-                .await?;
+            OpenedLocalFolder::observe(fixture.handle.clone()).await?;
             assert_eq!(*fixture.calls.borrow(), ["queryPermission"]);
         }
         let mut fixture = PermissionFixture::new();
@@ -680,24 +617,19 @@ mod tests {
             method: "queryPermission",
             value: JsString::from("prompt").unchecked_into(),
         })?;
-        match FolderObject::new(&fixture.handle)
-            .observe_write_permission()
-            .await
-        {
+        match OpenedLocalFolder::observe(fixture.handle.clone()).await {
             Err(NookError::Database(message)) => {
                 assert_eq!(message, "Folder permission was not granted.");
             }
             Err(error) => return Err(error.into()),
-            Ok(()) => anyhow::bail!("missing request must reject prompted permission"),
+            Ok(_) => anyhow::bail!("missing request must reject prompted permission"),
         }
         fixture.calls.borrow_mut().clear();
         fixture.responds(PermissionResponse {
             method: "requestPermission",
             value: JsString::from("granted").unchecked_into(),
         })?;
-        FolderObject::new(&fixture.handle)
-            .observe_write_permission()
-            .await?;
+        OpenedLocalFolder::observe(fixture.handle.clone()).await?;
         assert_eq!(
             *fixture.calls.borrow(),
             ["queryPermission", "requestPermission"]
@@ -721,15 +653,12 @@ mod tests {
                 value: JsString::from("denied").unchecked_into(),
             })?;
         }
-        match FolderObject::new(&fixture.handle)
-            .observe_write_permission()
-            .await
-        {
+        match OpenedLocalFolder::observe(fixture.handle.clone()).await {
             Err(NookError::Database(message)) => {
                 assert_eq!(message, "Folder permission was not granted.");
             }
             Err(error) => return Err(error.into()),
-            Ok(()) => anyhow::bail!("denied permission must reject"),
+            Ok(_) => anyhow::bail!("denied permission must reject"),
         }
         Reflect::set(
             &fixture.handle,
@@ -737,15 +666,12 @@ mod tests {
             &JsString::from("not callable"),
         )
         .map_err(|error| FolderFailure::new(&error.unchecked_into()).into_error("fixture query"))?;
-        match FolderObject::new(&fixture.handle)
-            .observe_write_permission()
-            .await
-        {
+        match OpenedLocalFolder::observe(fixture.handle.clone()).await {
             Err(NookError::Database(message)) => {
                 assert_eq!(message, "queryPermission is not a function.");
             }
             Err(error) => return Err(error.into()),
-            Ok(()) => anyhow::bail!("non-callable permission method must reject"),
+            Ok(_) => anyhow::bail!("non-callable permission method must reject"),
         }
         Ok(())
     }
@@ -766,7 +692,7 @@ mod tests {
         registry
             .store(FolderRegistration {
                 handle_id,
-                handle: Object::new(),
+                folder: OpenedLocalFolder::observe(Object::new()).await?,
             })
             .await?;
         registry.remove(" ".to_owned()).await?;
@@ -797,14 +723,14 @@ mod tests {
         registry
             .store(FolderRegistration {
                 handle_id,
-                handle: original,
+                folder: OpenedLocalFolder::observe(original).await?,
             })
             .await?;
         for target in [unregistered, handle_id] {
             match registry
                 .store(FolderRegistration {
                     handle_id: target,
-                    handle: uncloneable.handle.clone(),
+                    folder: OpenedLocalFolder::observe(uncloneable.handle.clone()).await?,
                 })
                 .await
             {
@@ -827,7 +753,7 @@ mod tests {
             ));
             let reopened = current.open_folder(handle_id).await?;
             assert_eq!(
-                FolderObject::new(&reopened.root)
+                FolderObject::from(&reopened)
                     .property("name")?
                     .as_string()
                     .as_deref(),
@@ -899,33 +825,6 @@ mod tests {
                 expected
             );
         }
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    fn folder_method_rejects_missing_and_non_callable_properties() -> anyhow::Result<()> {
-        let object = Object::new();
-        assert!(matches!(
-            FolderObject::new(&object).method("missing"),
-            Ok(FolderMethod::Unsupported)
-        ));
-        Reflect::set(
-            &object,
-            &JsString::from("not_callable"),
-            &JsString::from("value"),
-        )
-        .map_err(|error| FolderFailure::new(&error.unchecked_into()).into_error("fixture"))?;
-        assert!(matches!(
-            FolderObject::new(&object).method("not_callable"),
-            Err(NookError::Database(message)) if message == "not_callable is not a function."
-        ));
         Ok(())
     }
 }

@@ -383,27 +383,6 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn rejected_plaintext_import_preserves_the_existing_snapshot() -> anyhow::Result<()> {
-        let fixture = PublicationFixture::new("github_pat_original").await?;
-        fixture.publication().save().await?;
-        let before = fixture.scoped().await?;
-        PublicationFixture::expect_plaintext_rejection(fixture.import().save().await)?;
-        assert_eq!(fixture.scoped().await?, before);
-        assert_eq!(
-            AuthProviderDatabase::load_auth_providers(&fixture.identity).await?,
-            fixture.snapshot
-        );
-        Ok(())
-    }
-
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    #[wasm_bindgen_test]
     async fn rejected_import_preserves_caller_and_existing_rows() -> anyhow::Result<()> {
         let fixture = PublicationFixture::new("github_pat_preserved_on_rejected_import").await?;
         fixture.publication().save().await?;

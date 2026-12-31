@@ -5,7 +5,6 @@
 use crate::BrowserDeviceAccessSnapshotForSessionWithProtected;
 use crate::BrowserDeviceVaultAccessForKeyring;
 use crate::NookDatabase;
-use crate::storage::keyring::KeyringDirectoryWrite;
 use crate::storage::keyring::{ProtectedKeyringLookup, SelectedKeyring};
 use crate::{
     NookError,
@@ -677,7 +676,6 @@ pub async fn select_keyring(keyring_id: String) -> Result<(), crate::NookRejecti
     NookDatabase::update_keyring_directory(move |directory| {
         directory
             .select(&keyring_id)
-            .map(KeyringDirectoryWrite::from)
             .map_err(|rejected| NookError::from(rejected.into_cause()))
     })
     .await

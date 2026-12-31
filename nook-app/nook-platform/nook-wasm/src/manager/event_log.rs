@@ -4,7 +4,7 @@ use crate::EventDbSaveHeads;
 use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
 use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest, VaultSnapshotLookup};
-use crate::storage::keyring::LocalKeyringSigner;
+use crate::storage::keyring::{CheckedKeyringSigningMaterial, LocalKeyringSigner};
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventError, IsoTimestamp, StoreId, VaultError, VaultMetaGraphProjection,
@@ -160,22 +160,19 @@ impl NookVaultManager {
     pub(in crate::manager) async fn ensure_signing_identity(
         &mut self,
     ) -> Result<SigningIdentity, NookError> {
-        Ok(self.authenticated_signer().await?.0)
+        Ok(self.authenticated_signer().await?.into())
     }
 
-    async fn authenticated_signer(
-        &mut self,
-    ) -> Result<(SigningIdentity, zeroize::Zeroizing<String>), NookError> {
+    async fn authenticated_signer(&mut self) -> Result<CheckedKeyringSigningMaterial, NookError> {
         // A different tab may have removed this keyring since unlock. Never
         // sign with a stale seed or mint a replacement for a missing member.
         self.event_log.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
         let app_key = self.device_identity()?;
-        let seed = LocalKeyringSigner { app_key: &app_key }
+        let signing = LocalKeyringSigner { app_key: &app_key }
             .load_protected()
             .await?;
-        let signing = SigningIdentity::from_seed_hex_stored(&seed)?;
-        self.event_log.signing_public_key = signing.public_key();
-        Ok((signing, seed))
+        self.event_log.signing_public_key = signing.identity().public_key();
+        Ok(signing)
     }
 
     pub(in crate::manager) async fn load_event_heads(&mut self) -> Result<Vec<String>, NookError> {

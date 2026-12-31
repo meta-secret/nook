@@ -5,7 +5,7 @@ use super::{
     EventId, GitHubDiscovery, GitHubEventStore, GitHubRepository, GitSha, Inventory, NookError,
     ObservedListing, PlacedNamespace, Scope, Sha256Hex, VaultPlacement,
 };
-use crate::storage::ResumeEvidence;
+use crate::storage::{GitHubResume, ResumeRevision};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -71,27 +71,27 @@ impl Scope {
 }
 
 impl GitHubDiscovery {
-    pub(crate) fn revision(&self) -> ResumeEvidence<Sha256Hex> {
+    pub(crate) fn revision(&self) -> ResumeRevision {
         match self {
             Self::Complete(observed)
                 if !observed.inventory.blobs.is_empty()
                     && matches!(observed.inventory.placement, VaultPlacement::Filed(_)) =>
             {
-                ResumeEvidence::Available(Sha256Hex::from(&observed.commit))
+                ResumeRevision::Available(Sha256Hex::from(&observed.commit))
             }
-            _ => ResumeEvidence::Cold,
+            _ => ResumeRevision::Cold,
         }
     }
 
-    pub(crate) fn checkpoint(&self) -> Result<ResumeEvidence<GitHubCheckpointVersions>, NookError> {
+    pub(crate) fn checkpoint(&self) -> Result<GitHubResume, NookError> {
         let Self::Complete(observed) = self else {
-            return Ok(ResumeEvidence::Cold);
+            return Ok(GitHubResume::Cold);
         };
         let VaultPlacement::Filed(placed) = &observed.inventory.placement else {
-            return Ok(ResumeEvidence::Cold);
+            return Ok(GitHubResume::Cold);
         };
         if observed.inventory.blobs.is_empty() {
-            return Ok(ResumeEvidence::Cold);
+            return Ok(GitHubResume::Cold);
         }
         let checkpoint = GitHubCheckpoint {
             target: observed.scope.checkpoint_target(placed)?,
@@ -104,7 +104,7 @@ impl GitHubDiscovery {
                 .map(|(id, sha)| (id.clone(), sha.clone()))
                 .collect(),
         };
-        Ok(ResumeEvidence::Available(GitHubCheckpointVersions::V1(
+        Ok(GitHubResume::Available(GitHubCheckpointVersions::V1(
             checkpoint,
         )))
     }
@@ -174,7 +174,7 @@ mod tests {
                 blobs: [(id.clone(), GitSha::try_from("c".repeat(40))?)].into(),
             },
         }));
-        let ResumeEvidence::Available(snapshot) = current.checkpoint()? else {
+        let GitHubResume::Available(snapshot) = current.checkpoint()? else {
             anyhow::bail!("missing checkpoint")
         };
         let encoded = serde_json::to_string(&snapshot)?;
@@ -182,8 +182,8 @@ mod tests {
         assert!(!encoded.contains(Sha256Hex::from_bytes(token.expose().as_bytes()).as_str()));
         let restored = GitHubDiscovery::restore(serde_json::from_str(&encoded)?, &store, &ids)?;
         assert!(matches!(restored, GitHubDiscovery::Stale(_)));
-        assert!(matches!(restored.checkpoint()?, ResumeEvidence::Cold));
-        assert!(matches!(restored.revision(), ResumeEvidence::Cold));
+        assert!(matches!(restored.checkpoint()?, GitHubResume::Cold));
+        assert!(matches!(restored.revision(), ResumeRevision::Cold));
         assert!(
             GitHubDiscovery::restore(
                 snapshot.clone(),

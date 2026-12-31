@@ -4,26 +4,30 @@ use super::super::checkpoint::{Feed, LocalCoverage};
 use super::{AuthorizedScope, LogInventories, PreparedRemote, PullDiscovery, RemoteProvider};
 use super::{InventoryCursor, InventoryGeneration, NativeScope};
 use crate::NookError;
-use crate::storage::ResumeEvidence;
+use crate::storage::CheckpointDevice;
 use crate::storage::cloud_floor::{CloudFloor, CloudResume, Cursor, Restoration, Restored};
 use crate::storage::drive_events::DriveDiscovery;
 use crate::storage::github_events::{GitHubDiscovery, GitHubEventStore};
 use crate::storage::icloud::ICloudDiscovery;
-use nook_core::{
-    AppKey, CloudInventory, CloudInventoryUpdate, EventId, PlacedNamespace, Sha256Hex,
-};
+use nook_core::{CloudInventory, CloudInventoryUpdate, EventId, PlacedNamespace, Sha256Hex};
 use std::collections::BTreeSet;
+
+#[derive(PartialEq, Eq)]
+enum CheckpointRecipient {
+    Unavailable,
+    Bound(Sha256Hex),
+}
 
 #[derive(PartialEq, Eq)]
 pub(super) struct LiveSession {
     // A process-only token generation. It never enters a serialized DTO.
     generation: InventoryGeneration,
     principal: Sha256Hex,
-    recipient: ResumeEvidence<Sha256Hex>,
+    recipient: CheckpointRecipient,
 }
 
 impl PreparedRemote {
-    fn live_session(&self, device: &ResumeEvidence<AppKey>) -> Result<LiveSession, NookError> {
+    fn live_session(&self, device: &CheckpointDevice) -> Result<LiveSession, NookError> {
         let (token, principal) = match &self.provider {
             RemoteProvider::Github(provider) => (&provider.token, provider.account.clone()),
             RemoteProvider::GoogleDrive(provider) => (&provider.token, provider.account.clone()),
@@ -36,9 +40,9 @@ impl PreparedRemote {
             RemoteProvider::S3(_) => return Err(NookError::CloudInventoryConflict),
         };
         let recipient = match device {
-            ResumeEvidence::Cold => ResumeEvidence::Cold,
-            ResumeEvidence::Available(app) => {
-                ResumeEvidence::Available(Sha256Hex::from_bytes(app.app_id().as_str().as_bytes()))
+            CheckpointDevice::Unavailable => CheckpointRecipient::Unavailable,
+            CheckpointDevice::Unlocked(app) => {
+                CheckpointRecipient::Bound(Sha256Hex::from_bytes(app.app_id().as_str().as_bytes()))
             }
         };
         Ok(LiveSession {
@@ -73,7 +77,7 @@ impl PreparedRemote {
         log.feeds.remove(&provider);
         let generation = session.generation.clone();
         log.sessions.insert(provider, session);
-        let ResumeEvidence::Available(device) = &request.device else {
+        let CheckpointDevice::Unlocked(device) = &request.device else {
             return Ok(());
         };
         if interrupted {
