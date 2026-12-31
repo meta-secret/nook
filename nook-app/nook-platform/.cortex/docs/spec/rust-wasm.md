@@ -126,15 +126,15 @@ use the existing wire tag directly. Keep valid algorithms and modes
 specific to each variant.
 
 Preserve generated JavaScript enum names and numeric discriminants.
-When a published protocol uses a primitive, derive Serde with the
-existing conversions so JavaScript keeps the same values.
+Keep published encodings at the final protocol write. Apply the
+[domain value rule](#domain-values-at-the-javascript-edge) to Serde
+derives too. Never use `#[serde(into = "...")]` to extract a primitive.
 
 - [`AuthenticationOutcomeVerdict`](../../../nook-companion-core/src/outcome_evidence.rs)
-  uses `#[serde(try_from = "u32", into = "u32")]`. Reject unknown
-  numbers at conversion.
+  uses a numeric wire value. Decode with `TryFrom<u32>` and reject
+  unknown numbers.
 - [`PageLoginContext`](../../../nook-companion-core/src/page_field_classification/route_evidence.rs)
-  uses `#[serde(from = "bool", into = "bool")]`. JavaScript still
-  receives a boolean.
+  uses a boolean wire value. Decode with `From<bool>`.
 
 Keep field-presence or scalar/null alternatives only for external
 protocols without a suitable tag. Isolate required protocol checks at
@@ -274,20 +274,21 @@ distinguish wasm-bindgen's generated ABI code from authored code.
   - Do not call `.free()` afterward, including in promise `finally`.
   - That throws `null pointer passed to rust` and can reject an otherwise
     successful async Rust operation.
-  - Continue freeing wrappers returned to JavaScript after copying out data.
+  - Free wrappers returned to JavaScript after their final use.
   - A wrapper passed by reference remains owned by JavaScript.
   - Free that wrapper exactly once after its final use.
 
 ## 5. Vault secrets at the JS boundary
 
 Keep [plaintext ownership](../../../../../.cortex/teams/security/architecture/security-architecture.md#rust-plaintext-ownership)
-in Rust. A browser or file format may require a raw string or byte array
-for an explicit reveal, edit, copy, fill, submission, import or export.
-Expose only the required value at that boundary. Guard incoming Rust
-buffers before parsing and release browser references on completion,
-failure, cancellation, replacement, lock or teardown. Clearing a JavaScript
-reference cannot guarantee erasure. Never keep a plaintext mirror or
-return secrets through error messages.
+in Rust. For an explicit reveal, edit, copy, fill, submission, import
+or export, request the smallest typed projection. Limit plaintext to
+the immediate browser or file operation. The action never authorizes
+[raw extraction](#domain-values-at-the-javascript-edge).
+Guard incoming Rust buffers before parsing. Release browser references
+on completion, failure, cancellation, replacement, lock or teardown.
+Clearing a JavaScript reference cannot guarantee erasure. Never keep
+a plaintext mirror or return secrets through error messages.
 
 - **Stored record type.** [`nook-auth2`](../../../nook-auth2/src/records.rs)
   owns `SecretType` and the opaque stored row. [`nook-core`](../../../nook-core/src/secrets/secret_types.rs)
@@ -307,50 +308,27 @@ Primary modules:
 
 ### Domain values at the JavaScript edge
 
-**STOP and redesign before exposing a raw value.** A request to unwrap
-a domain type is strong evidence of misplaced responsibility under the
-single responsibility principle. The
-[Rust domain API review](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md#keep-behavior-on-domain-types)
-is mandatory for every adapter.
-
-1. Identify the behavior, its owner and the invariants it protects.
-2. Move the operation to the owning struct or enum. Keep representation
-   fields private. Pass domain inputs through Rust and return typed
-   outcomes.
-3. Reassess the design against Rust ownership and borrowing practices.
-   Reviewers MUST reject raw output for caller convenience. Only a
-   named, unavoidable external contract can require a raw representation.
-
-Even at the JavaScript edge, Rust code **MUST NOT** define or call
-`as_str()`, `into_inner()` or `from_trusted()` on domain types.
-Reject aliases, raw callbacks, `AsRef`, `Deref`, formatting or
-serialization used to bypass this rule. Never convert a `SymmetricKey`
-or another secret key to raw output. Keep its zeroizing Rust owner.
-
-These Rust fragments show independent input and output adapter calls.
-Assume `raw: String` from the host and an owned `join: JoinRequest`.
-The input operation propagates validation errors. The published
+Apply the [Rust ban on raw extraction](../../../../../.cortex/teams/dev-core/docs/architecture/typed-newtypes.md#keep-behavior-on-domain-types)
+to every adapter. Keep secret keys such as `SymmetricKey` with their
+zeroizing Rust owners. Preserve the published string encoding of
 [`NookJoinRequest.publicKey`](../../../nook-wasm/src/types/access.rs)
-property requires a nonsecret string.
+only at the final protocol write.
 
-**Prohibited.** These calls violate the API rule even if they compile.
+These illustrative fragments show independent input and output calls.
+Assume host input `raw: String`, a typed `join: JoinRequest` and a
+hypothetical publisher that writes the complete request to the browser.
+The enclosing operations propagate typed errors.
 
 ```rust
+// Prohibited even when the key is public.
 let recipient = DevicePublicKey::from_trusted(raw);
-let public_key = join.public_key.as_str().to_owned();
-// Consuming the field through a raw getter also violates the rule.
-let public_key = join.public_key.into_inner();
+let public_key = String::from(join.public_key);
 ```
 
-**Required.** Validate untrusted input through `TryFrom`. Reject
-unchecked constructors and blanket conversions. Use the infallible
-`From<DevicePublicKey> for String` only to encode the public field
-for JavaScript. Preserve the wire format.
-
 ```rust
+// Required. Validate input and pass the typed request to the operation.
 let recipient = DevicePublicKey::try_from(raw)?;
-// At the publicKey output boundary:
-let public_key = String::from(join.public_key);
+publisher.publish(&join)?;
 ```
 
 ### User-facing messages and secret records
