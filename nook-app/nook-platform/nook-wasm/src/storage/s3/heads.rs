@@ -72,7 +72,7 @@ enum HeadRead {
 }
 
 enum SegmentCreation {
-    Stored(S3SegmentWrite),
+    Stored(Box<S3SegmentWrite>),
     Contended,
 }
 
@@ -514,7 +514,7 @@ impl S3EventStore<'_> {
                 .at(S3Request::SegmentRead)?;
         }
         SegmentCache::remember(&write.segment(), &request.http).await?;
-        Ok(SegmentCreation::Stored(write))
+        Ok(SegmentCreation::Stored(Box::new(write)))
     }
 
     fn pending_objects<'a>(

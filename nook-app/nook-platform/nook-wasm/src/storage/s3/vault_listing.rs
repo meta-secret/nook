@@ -19,6 +19,7 @@ use nook_core::{
 
 use super::{S3Discovery, S3EventStore, S3Publication, S3Storage};
 use crate::NookError;
+use crate::storage::checked_event_write::EventWriteProvider;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
     CheckedKeyringWrite, CountedVaultNamespace, DirectLog, ListedVault, ObservedVault,
@@ -88,8 +89,7 @@ impl S3EventStore<'_> {
 
 impl ProviderLocation for S3VaultListing<'_> {
     type Namespace = S3Namespace;
-    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
-        crate::storage::checked_event_write::EventWriteProvider::S3;
+    const PROVIDER: EventWriteProvider = EventWriteProvider::S3;
 
     async fn namespaces(&self, kind: EventLogNamespaceKind) -> Result<Vec<S3Namespace>, NookError> {
         let mut visible = Vec::new();

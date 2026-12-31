@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use super::diagnostics::CloudKitRequest;
+use super::event_write::CloudKitWrite;
 use nook_core::{EventId, ICloudRequest, ICloudViolation, VaultPlacement};
 
 use super::{
@@ -52,7 +53,7 @@ impl ICloudEventStore<'_> {
             .collect::<Result<Vec<_>, _>>()?;
         let submitted = writes
             .iter()
-            .map(|write| write.event_id())
+            .map(CloudKitWrite::event_id)
             .collect::<BTreeSet<_>>();
         if submitted.len() != events.len() {
             return Err(NookError::CloudInventoryConflict);

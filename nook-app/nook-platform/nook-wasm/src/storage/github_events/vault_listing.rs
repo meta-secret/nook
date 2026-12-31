@@ -12,6 +12,7 @@ use super::{
     GitHubDiscovery, GitHubDiscoveryRequest, GitHubEventStore, GitHubPublication, GitHubRepository,
 };
 use crate::NookError;
+use crate::storage::checked_event_write::EventWriteProvider;
 use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::DirectLog;
@@ -39,8 +40,7 @@ impl GitHubRepository<'_> {
 
 impl ProviderLocation for GitHubRepository<'_> {
     type Namespace = PlacedNamespace;
-    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
-        crate::storage::checked_event_write::EventWriteProvider::GitHub;
+    const PROVIDER: EventWriteProvider = EventWriteProvider::GitHub;
 
     async fn namespaces(
         &self,
