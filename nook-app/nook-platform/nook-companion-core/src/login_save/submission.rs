@@ -3,9 +3,10 @@ use super::outcome::{LoginControlLabel, LoginObservationError};
 use crate::AuthenticationDetailedAdvanceControlObservation;
 use crate::AuthenticationUsernameEvidence;
 use crate::credential_fill::field::{
-    Classification, Credential, CredentialRole, Editability, Index, Observation, Password,
+    Classification, Credential, CredentialFieldPosition, CredentialRole, Editability, Index,
+    Observation, Password,
 };
-use crate::credential_fill::{Assignment, CredentialKind, Plan};
+use crate::credential_fill::{CredentialKind, LoginScope, Plan, SubmittedLoginTargets};
 use crate::page_field_classification::{
     SubmittedCredentialIntent, SubmittedLoginControlAdmission, SubmittedLoginControlRequest,
 };
@@ -118,7 +119,7 @@ impl LoginSubmissionField {
                 | PageInputType::Other => {}
             },
         }
-        Classification::from_page_input(index, &observed)
+        index.classify(&observed)
     }
 }
 
@@ -135,7 +136,8 @@ pub struct LoginSubmissionIntent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(try_from = "LoginCapturedFieldIndexWire")]
 pub struct LoginCapturedFieldIndex {
-    value: u32,
+    #[tsify(type = "number")]
+    value: CredentialFieldPosition,
 }
 
 #[derive(Deserialize)]
@@ -148,7 +150,9 @@ impl TryFrom<LoginCapturedFieldIndexWire> for LoginCapturedFieldIndex {
     type Error = LoginObservationError;
     fn try_from(wire: LoginCapturedFieldIndexWire) -> Result<Self, Self::Error> {
         match wire.value {
-            value if value < MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT => Ok(Self { value }),
+            value if value < MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT => {
+                Ok(Self::from(Index::from(value)))
+            }
             _ => Err(LoginObservationError::InvalidTargetField),
         }
     }
@@ -157,7 +161,7 @@ impl TryFrom<LoginCapturedFieldIndexWire> for LoginCapturedFieldIndex {
 impl From<Index> for LoginCapturedFieldIndex {
     fn from(index: Index) -> Self {
         Self {
-            value: u32::from(index),
+            value: index.into(),
         }
     }
 }
@@ -165,7 +169,7 @@ impl From<Index> for LoginCapturedFieldIndex {
 impl LoginCapturedFieldIndex {
     #[must_use]
     pub(crate) fn is_bounded(self) -> bool {
-        self.value < MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT
+        self.value.is_within_scope()
     }
 }
 
@@ -295,7 +299,7 @@ impl LoginSubmissionObservation {
             | AuthenticationWorkflowKind::TotpEnrollment
             | AuthenticationWorkflowKind::Manual => return LoginSubmissionDecision::Ignored,
         }
-        let Ok(plan) = Plan::from_fields(&fields) else {
+        let Ok(plan) = LoginScope::try_from(fields.as_slice()).and_then(LoginScope::plan) else {
             return LoginSubmissionDecision::Ignored;
         };
         let AuthenticationWorkflowMatch::Matched(_) = self.intent.classify_login_workflow(&plan)
@@ -307,22 +311,15 @@ impl LoginSubmissionObservation {
         else {
             return LoginSubmissionDecision::Ignored;
         };
-        match plan.assignments.as_slice() {
-            [
-                Assignment {
-                    field_index: username,
-                    credential: CredentialKind::Username,
-                },
-                Assignment {
-                    field_index: password,
-                    credential: CredentialKind::CurrentPassword,
-                },
-            ] => self.intent.classify_selected_fields(LoginSelectedFields {
-                username: LoginCapturedFieldIndex::from(*username),
-                password: LoginCapturedFieldIndex::from(*password),
-                workflow: workflow.kind,
-            }),
-            _ => LoginSubmissionDecision::Ignored,
+        match SubmittedLoginTargets::from(plan) {
+            SubmittedLoginTargets::Pair { username, password } => {
+                self.intent.classify_selected_fields(LoginSelectedFields {
+                    username: LoginCapturedFieldIndex::from(username),
+                    password: LoginCapturedFieldIndex::from(password),
+                    workflow: workflow.kind,
+                })
+            }
+            SubmittedLoginTargets::Partial => LoginSubmissionDecision::Ignored,
         }
     }
 
@@ -464,7 +461,7 @@ impl LoginSubmissionIntent {
             return AuthenticationWorkflowMatch::Rejected;
         };
         let mut facts = self.context.clone();
-        facts.fields = plan.assignments.iter().fold(
+        facts.fields = plan.project_assignments().fold(
             AuthenticationFieldObservationFacts::default(),
             |mut fields, assignment| {
                 match assignment.credential {

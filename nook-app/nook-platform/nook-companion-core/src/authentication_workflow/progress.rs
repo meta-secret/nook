@@ -1,7 +1,7 @@
 //! Workflow progress owns its stable numeric presentation encoding.
 use super::{
-    AuthenticationWorkflowAction, AuthenticationWorkflowCurrentStep, AuthenticationWorkflowKind,
-    AuthenticationWorkflowSnapshot, AuthenticationWorkflowStage, AuthenticationWorkflowTotalSteps,
+    AuthenticationWorkflowCurrentStep, AuthenticationWorkflowKind, AuthenticationWorkflowSnapshot,
+    AuthenticationWorkflowStage, AuthenticationWorkflowTotalSteps,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,24 +25,26 @@ pub(super) struct InvalidWorkflowProgress;
 impl AuthenticationWorkflowProgress {
     #[must_use]
     pub const fn current_step(self) -> AuthenticationWorkflowCurrentStep {
-        AuthenticationWorkflowCurrentStep(match self {
-            Self::LoginCredentials | Self::Manual => 1,
+        use AuthenticationWorkflowCurrentStep as Step;
+        match self {
+            Self::LoginCredentials | Self::Manual => Step::FIRST,
             Self::SignupCredentials
             | Self::PasswordChangeCredentials
             | Self::Challenge
-            | Self::Enrollment(AuthenticatorEnrollmentProgress::Setup) => 2,
-            Self::Enrollment(AuthenticatorEnrollmentProgress::Verification) => 3,
-            Self::Enrollment(AuthenticatorEnrollmentProgress::Recovery) => 4,
-        })
+            | Self::Enrollment(AuthenticatorEnrollmentProgress::Setup) => Step::SECOND,
+            Self::Enrollment(AuthenticatorEnrollmentProgress::Verification) => Step::THIRD,
+            Self::Enrollment(AuthenticatorEnrollmentProgress::Recovery) => Step::FOURTH,
+        }
     }
     #[must_use]
     pub const fn total_steps(self) -> AuthenticationWorkflowTotalSteps {
-        AuthenticationWorkflowTotalSteps(match self {
-            Self::LoginCredentials | Self::Challenge => 3,
-            Self::SignupCredentials | Self::Enrollment(_) => 5,
-            Self::PasswordChangeCredentials => 4,
-            Self::Manual => 1,
-        })
+        use AuthenticationWorkflowTotalSteps as Total;
+        match self {
+            Self::LoginCredentials | Self::Challenge => Total::THREE,
+            Self::SignupCredentials | Self::Enrollment(_) => Total::FIVE,
+            Self::PasswordChangeCredentials => Total::FOUR,
+            Self::Manual => Total::ONE,
+        }
     }
     // Admission requires workflow context: several different activities encode 2/5.
     pub(super) const fn admit(
@@ -64,36 +66,45 @@ impl AuthenticationWorkflowProgress {
                         AuthenticatorEnrollmentProgress::Recovery
                     }
                     AuthenticationWorkflowStage::Manual => match snapshot.current_step {
-                        AuthenticationWorkflowCurrentStep(2) => {
+                        AuthenticationWorkflowCurrentStep::SECOND => {
                             AuthenticatorEnrollmentProgress::Setup
                         }
-                        AuthenticationWorkflowCurrentStep(3) => {
+                        AuthenticationWorkflowCurrentStep::THIRD => {
                             AuthenticatorEnrollmentProgress::Verification
                         }
-                        AuthenticationWorkflowCurrentStep(4) => {
+                        AuthenticationWorkflowCurrentStep::FOURTH => {
                             AuthenticatorEnrollmentProgress::Recovery
                         }
                         _ => return Err(InvalidWorkflowProgress),
                     },
-                    _ => return Err(InvalidWorkflowProgress),
+                    AuthenticationWorkflowStage::Credentials
+                    | AuthenticationWorkflowStage::SecondFactor => {
+                        return Err(InvalidWorkflowProgress);
+                    }
                 };
                 Self::Enrollment(enrollment)
             }
         };
-        if snapshot.current_step.raw() == progress.current_step().raw()
-            && snapshot.total_steps.raw() == progress.total_steps().raw()
-        {
-            Ok(progress)
-        } else {
-            Err(InvalidWorkflowProgress)
+        match snapshot {
+            observed if observed.has_progress(progress) => Ok(progress),
+            _ => Err(InvalidWorkflowProgress),
         }
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct AuthenticationWorkflowSnapshotDraft {
-    pub kind: AuthenticationWorkflowKind,
-    pub stage: AuthenticationWorkflowStage,
-    pub action: AuthenticationWorkflowAction,
-    pub progress: AuthenticationWorkflowProgress,
+impl From<AuthenticationWorkflowProgress> for AuthenticationWorkflowKind {
+    fn from(progress: AuthenticationWorkflowProgress) -> Self {
+        use AuthenticationWorkflowProgress::{
+            Challenge, Enrollment, LoginCredentials, Manual, PasswordChangeCredentials,
+            SignupCredentials,
+        };
+        match progress {
+            LoginCredentials => Self::Login,
+            SignupCredentials => Self::Signup,
+            PasswordChangeCredentials => Self::PasswordChange,
+            Challenge => Self::TotpChallenge,
+            Enrollment(_) => Self::TotpEnrollment,
+            Manual => Self::Manual,
+        }
+    }
 }

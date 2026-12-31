@@ -4,7 +4,6 @@
 //! module owns the product decision about which workflow is present, where the
 //! user is in it, and which action Nook may offer next.
 
-use crate::WebsitePasskeyEvidence;
 mod candidate_selection;
 mod classification;
 mod enrollment;
@@ -52,7 +51,6 @@ pub use vocabulary::{
 use crate::{
     AuthenticationFieldCount, AuthenticationPasskeyAccountCount, AuthenticationWorkflowCurrentStep,
     AuthenticationWorkflowObservationIndex, AuthenticationWorkflowTotalSteps,
-    website_passkey_proposal::WebsitePasskeyProposal,
 };
 
 use serde::{Deserialize, Serialize};
@@ -223,53 +221,6 @@ pub enum AuthenticationWorkflowSnapshotError {
 }
 
 impl AuthenticationWorkflowSnapshot {
-    const fn new(draft: AuthenticationWorkflowSnapshotDraft) -> Self {
-        Self {
-            kind: draft.kind,
-            stage: draft.stage,
-            action: draft.action,
-            current_step: draft.progress.current_step(),
-            total_steps: draft.progress.total_steps(),
-            approval_requirement: draft.action.approval_requirement(),
-            saved_login_capability: AuthenticationSavedLoginCapability::Unavailable,
-            observation_index: AuthenticationWorkflowObservationIndex(0),
-        }
-    }
-
-    const fn with_saved_login_capability(mut self) -> Self {
-        if matches!(self.kind, AuthenticationWorkflowKind::Login)
-            && matches!(self.stage, AuthenticationWorkflowStage::Credentials)
-        {
-            self.saved_login_capability = AuthenticationSavedLoginCapability::FillSavedLogin;
-        }
-        self
-    }
-
-    /// Apply an eligible passkey proposal without displacing an available password login.
-    const fn with_passkey_proposal(mut self, observation: AuthenticationWorkflowEvidence) -> Self {
-        let passkey_control_present = if matches!(
-            self.saved_login_capability,
-            AuthenticationSavedLoginCapability::FillSavedLogin
-        ) {
-            AuthenticationPasskeyControlObservation::Absent
-        } else {
-            observation.passkey_control_present
-        };
-        let action = match WebsitePasskeyProposal::propose_website_passkey(WebsitePasskeyEvidence {
-            workflow_kind: self.kind,
-            manual_checkpoint_present: observation.manual_checkpoint_present,
-            passkey_control_present,
-            matching_passkey_account_count: observation.matching_passkey_account_count,
-        }) {
-            WebsitePasskeyProposal::None => return self,
-            WebsitePasskeyProposal::UsePasskey { .. } => AuthenticationWorkflowAction::UsePasskey,
-            WebsitePasskeyProposal::CreatePasskey => AuthenticationWorkflowAction::CreatePasskey,
-        };
-        self.action = action;
-        self.approval_requirement = action.approval_requirement();
-        self
-    }
-
     #[must_use]
     pub const fn approval_requirement_matches_action(self) -> bool {
         matches!(
@@ -335,14 +286,11 @@ mod tests {
     }
     #[test]
     fn workflow_roundtrips_generated_numeric_enums() -> anyhow::Result<()> {
-        let workflow = AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
-            AuthenticationWorkflowSnapshotDraft {
-                kind: AuthenticationWorkflowKind::Login,
-                stage: AuthenticationWorkflowStage::Credentials,
-                action: AuthenticationWorkflowAction::ContinueWithNook,
-                progress: AuthenticationWorkflowProgress::LoginCredentials,
-            },
-        ));
+        let workflow = AuthenticationPageObservation {
+            username_field_count: 1.into(),
+            ..Default::default()
+        }
+        .classify_authentication_workflow();
         let serialized = serde_json::to_string(&workflow)?;
         let roundtrip: AuthenticationWorkflowMatch = serde_json::from_str(&serialized)?;
         assert_eq!(roundtrip, workflow);
@@ -405,8 +353,8 @@ mod tests {
         assert_eq!(login.kind, AuthenticationWorkflowKind::Login);
         assert_eq!(login.action, AuthenticationWorkflowAction::ContinueWithNook);
         assert_eq!(
-            (u8::from(login.current_step), u8::from(login.total_steps)),
-            (1, 3)
+            (login.current_step, login.total_steps),
+            (1.into(), 3.into())
         );
         assert_eq!(
             login.approval_requirement,
@@ -420,13 +368,11 @@ mod tests {
             (password_login)
                 .classify_authentication_workflow()
                 .snapshot()?,
-            AuthenticationWorkflowSnapshot::new(AuthenticationWorkflowSnapshotDraft {
-                kind: AuthenticationWorkflowKind::Login,
-                stage: AuthenticationWorkflowStage::Credentials,
-                action: AuthenticationWorkflowAction::ContinueWithNook,
-                progress: AuthenticationWorkflowProgress::LoginCredentials
-            })
-            .with_saved_login_capability()
+            login
+        );
+        assert_eq!(
+            login.saved_login_capability,
+            AuthenticationSavedLoginCapability::FillSavedLogin
         );
         Ok(())
     }
@@ -444,8 +390,8 @@ mod tests {
             AuthenticationWorkflowAction::GeneratePassword
         );
         assert_eq!(
-            (u8::from(signup.current_step), u8::from(signup.total_steps)),
-            (2, 5)
+            (signup.current_step, signup.total_steps),
+            (2.into(), 5.into())
         );
         let password_change = AuthenticationPageObservation {
             current_password_field_count: 1.into(),
@@ -464,11 +410,8 @@ mod tests {
             AuthenticationWorkflowAction::GeneratePassword
         );
         assert_eq!(
-            (
-                u8::from(password_change.current_step),
-                u8::from(password_change.total_steps)
-            ),
-            (2, 4)
+            (password_change.current_step, password_change.total_steps),
+            (2.into(), 4.into())
         );
         Ok(())
     }
@@ -559,7 +502,7 @@ mod tests {
                 .snapshot()?;
             assert_eq!(snapshot.stage, AuthenticationWorkflowStage::Manual);
             assert_eq!(snapshot.action, AuthenticationWorkflowAction::TakeOver);
-            assert_eq!(u8::from(snapshot.current_step), expected_step);
+            assert_eq!(snapshot.current_step, expected_step.into());
             assert_eq!(
                 snapshot.pilot_presentation_capability(),
                 AuthenticationPilotPresentationCapability::Hidden
@@ -599,10 +542,7 @@ mod tests {
         assert_eq!(code.kind, AuthenticationWorkflowKind::TotpChallenge);
         assert_eq!(code.stage, AuthenticationWorkflowStage::SecondFactor);
         assert_eq!(code.action, AuthenticationWorkflowAction::FillTotp);
-        assert_eq!(
-            (u8::from(code.current_step), u8::from(code.total_steps)),
-            (2, 3)
-        );
+        assert_eq!((code.current_step, code.total_steps), (2.into(), 3.into()));
         Ok(())
     }
     #[test]
@@ -718,7 +658,7 @@ mod tests {
             snapshot.action,
             AuthenticationWorkflowAction::ContinueWithNook
         );
-        assert_eq!(u32::from(snapshot.observation_index), 1);
+        assert_eq!(snapshot.observation_index, 1.into());
         Ok(())
     }
     #[test]
@@ -783,7 +723,7 @@ mod tests {
         .snapshot()?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::TotpChallenge);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::FillTotp);
-        assert_eq!(u32::from(snapshot.observation_index), 1);
+        assert_eq!(snapshot.observation_index, 1.into());
         Ok(())
     }
 
@@ -880,7 +820,7 @@ mod tests {
         ])
         .snapshot()?;
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::UsePasskey);
-        assert_eq!(u32::from(snapshot.observation_index), 1);
+        assert_eq!(snapshot.observation_index, 1.into());
         Ok(())
     }
 }
@@ -893,7 +833,6 @@ mod evidence;
 use evidence::AuthenticationWorkflowEvidence;
 
 mod progress;
-use progress::AuthenticationWorkflowSnapshotDraft;
 pub use progress::{AuthenticationWorkflowProgress, AuthenticatorEnrollmentProgress};
 
 mod activity_presentation;

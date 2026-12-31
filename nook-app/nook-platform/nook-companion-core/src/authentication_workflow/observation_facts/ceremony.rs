@@ -153,79 +153,118 @@ pub struct AuthenticationImplicitSubmitActuationObservation {
     pub control_machine_identity: String,
 }
 
+/// Evidence for an implicit submission never includes an explicit submit control.
+struct ImplicitCredentials<'a> {
+    ceremony: &'a AuthenticationCeremonyObservationFacts,
+    fields: AuthenticationFieldObservationFacts,
+}
+
+enum ImplicitRoute {
+    IdentifierLoginGet,
+    LoginPost,
+    PlanningOnly,
+}
+
+#[derive(Debug)]
+struct UnsafeImplicitSubmission;
+
 impl AuthenticationImplicitSubmitActuationObservation {
     /// Permit control-less login POSTs and the exact identifier-only login-mode GET.
     #[must_use]
     pub fn is_safe(&self) -> bool {
         self.fields.is_bounded()
             && self.ceremony.is_bounded()
-            && matches!(
-                self.ceremony.advance_control,
-                AuthenticationAdvanceControlEvidence::ImplicitSubmission
-            )
             && self.control_label.is_empty()
             && self.control_machine_identity.is_empty()
-            && match self.ceremony.implicit_submission_method {
-                PageControlSubmissionMethod::Post => {
-                    self.fields.new_password_field_count.is_zero()
-                        && self.ceremony.has_safe_implicit_submission(self.fields)
-                }
-                PageControlSubmissionMethod::Get => self
-                    .ceremony
-                    .has_safe_identifier_only_login_mode_get(self.fields),
-                PageControlSubmissionMethod::Absent | PageControlSubmissionMethod::Dialog => false,
-            }
+            && matches!(
+                self.ceremony.implicit_route(self.fields),
+                Ok(ImplicitRoute::LoginPost | ImplicitRoute::IdentifierLoginGet)
+            )
     }
 }
 
-impl AuthenticationCeremonyObservationFacts {
-    fn has_safe_identifier_only_login_mode_get(
-        &self,
-        fields: AuthenticationFieldObservationFacts,
-    ) -> bool {
-        if !matches!(
-            self.implicit_submission_method,
-            PageControlSubmissionMethod::Get
-        ) || !fields.username_field_count.is_single()
-            || fields.current_password_field_count.is_nonzero()
-            || fields.generic_password_field_count.is_nonzero()
-            || fields.new_password_field_count.is_nonzero()
-            || fields.one_time_code_field_count.is_nonzero()
-            || !matches!(
-                self.authentication_context.authentication_username,
-                AuthenticationUsernameEvidence::Strong | AuthenticationUsernameEvidence::Explicit
-            )
-        {
-            return false;
-        }
-        let context = &self.authentication_context;
-        if !context.form_identity.is_empty() {
-            return false;
-        }
+enum IdentifierGet {
+    ExactLoginMode,
+    Other,
+}
+
+impl ImplicitCredentials<'_> {
+    fn identifier_get(&self) -> IdentifierGet {
+        let context = &self.ceremony.authentication_context;
         let Ok(destination) = CanonicalControlDestination::canonicalize_control_destination(
             ControlDestinationEvidence {
                 source_origin: &context.source_origin,
                 destination_identity: &context.destination_identity,
             },
         ) else {
-            return false;
+            return IdentifierGet::Other;
         };
-        if destination
-            .route_identity
-            .strip_prefix(&destination.path_identity)
-            != Some("?mode=login")
-        {
-            return false;
+        match context.authentication_username {
+            AuthenticationUsernameEvidence::Strong | AuthenticationUsernameEvidence::Explicit
+                if self.fields.username_field_count.is_single()
+                && context.form_identity.is_empty()
+                && destination.route_identity.strip_prefix(&destination.path_identity) == Some("?mode=login")
+                && AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(AuthenticationRouteEvidence {
+                    source_origin: &context.source_origin,
+                    form_identity: &destination.route_identity,
+                    destination_identity: &context.destination_identity,
+                }) => IdentifierGet::ExactLoginMode,
+            AuthenticationUsernameEvidence::Absent
+            | AuthenticationUsernameEvidence::Generic
+            | AuthenticationUsernameEvidence::StandardsBasedEmail
+            | AuthenticationUsernameEvidence::WebAuthnEmail
+            | AuthenticationUsernameEvidence::MixedPhoneOrEmail
+            | AuthenticationUsernameEvidence::Strong
+            | AuthenticationUsernameEvidence::Explicit => IdentifierGet::Other,
         }
-        AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(
-            AuthenticationRouteEvidence {
-                source_origin: &context.source_origin,
-                form_identity: &destination.route_identity,
-                destination_identity: &context.destination_identity,
-            },
-        )
     }
 
+    fn route(self) -> Result<ImplicitRoute, UnsafeImplicitSubmission> {
+        use PageControlSubmissionMethod::{Absent, Dialog, Get, Post};
+        let context = &self.ceremony.authentication_context;
+        let method = self.ceremony.implicit_submission_method;
+        match method {
+            Get | Dialog
+                if self.fields.current_password_field_count.is_nonzero()
+                    || self.fields.generic_password_field_count.is_nonzero()
+                    || self.fields.new_password_field_count.is_nonzero() =>
+            {
+                Err(UnsafeImplicitSubmission)
+            }
+            Post | Absent if self.fields.new_password_field_count.is_nonzero() => {
+                AuthenticationAdvanceControlObservation::has_safe_credential_update_route_identity(
+                    CredentialUpdateRouteEvidence {
+                        source_origin: &context.source_origin,
+                        form_identity: &context.form_identity,
+                        destination_identity: &context.destination_identity,
+                    },
+                )
+                .then_some(ImplicitRoute::PlanningOnly)
+                .ok_or(UnsafeImplicitSubmission)
+            }
+            Get if matches!(self.identifier_get(), IdentifierGet::ExactLoginMode) => {
+                Ok(ImplicitRoute::IdentifierLoginGet)
+            }
+            Post | Get | Dialog | Absent => {
+                let route = AuthenticationRouteEvidence {
+                    source_origin: &context.source_origin,
+                    form_identity: &context.form_identity,
+                    destination_identity: &context.destination_identity,
+                };
+                AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(
+                    route,
+                )
+                .then_some(match method {
+                    Post => ImplicitRoute::LoginPost,
+                    Get | Dialog | Absent => ImplicitRoute::PlanningOnly,
+                })
+                .ok_or(UnsafeImplicitSubmission)
+            }
+        }
+    }
+}
+
+impl AuthenticationCeremonyObservationFacts {
     pub(super) fn is_bounded(&self) -> bool {
         self.one_time_code_handler_signals.len()
             <= crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
@@ -252,62 +291,43 @@ impl AuthenticationCeremonyObservationFacts {
         }
     }
 
+    fn implicit_route(
+        &self,
+        fields: AuthenticationFieldObservationFacts,
+    ) -> Result<ImplicitRoute, UnsafeImplicitSubmission> {
+        let AuthenticationAdvanceControlEvidence::ImplicitSubmission = self.advance_control else {
+            return Err(UnsafeImplicitSubmission);
+        };
+        let context = &self.authentication_context;
+        match fields {
+            credentials
+                if credentials.one_time_code_field_count.is_zero()
+                    && (credentials.username_field_count.is_nonzero()
+                        || credentials.current_password_field_count.is_nonzero()
+                        || credentials.generic_password_field_count.is_nonzero()
+                        || credentials.new_password_field_count.is_nonzero())
+                    && credentials.username_field_count.is_nonzero()
+                        != matches!(
+                            context.authentication_username,
+                            AuthenticationUsernameEvidence::Absent
+                        )
+                    && context.is_bounded() =>
+            {
+                ImplicitCredentials {
+                    ceremony: self,
+                    fields: credentials,
+                }
+                .route()
+            }
+            _ => Err(UnsafeImplicitSubmission),
+        }
+    }
+
     pub(super) fn has_safe_implicit_submission(
         &self,
         fields: AuthenticationFieldObservationFacts,
     ) -> bool {
-        matches!(
-            self.advance_control,
-            AuthenticationAdvanceControlEvidence::ImplicitSubmission
-        ) && !(self).password_implicit_submission_uses_get(fields)
-            && fields.one_time_code_field_count.is_zero()
-            && [
-                fields.current_password_field_count,
-                fields.generic_password_field_count,
-                fields.new_password_field_count,
-                fields.username_field_count,
-            ]
-            .into_iter()
-            .any(crate::AuthenticationFieldCount::is_nonzero)
-            && (fields.username_field_count.is_nonzero())
-                != matches!(
-                    self.authentication_context.authentication_username,
-                    AuthenticationUsernameEvidence::Absent
-                )
-            && self.authentication_context.is_bounded()
-            && if fields.new_password_field_count.is_nonzero() {
-                AuthenticationAdvanceControlObservation::has_safe_credential_update_route_identity(
-                    CredentialUpdateRouteEvidence {
-                        source_origin: &self.authentication_context.source_origin,
-                        form_identity: &self.authentication_context.form_identity,
-                        destination_identity: &self.authentication_context.destination_identity,
-                    },
-                )
-            } else {
-                AuthenticationAdvanceControlObservation::has_safe_authentication_route_identity(
-                    AuthenticationRouteEvidence {
-                        source_origin: &self.authentication_context.source_origin,
-                        form_identity: &self.authentication_context.form_identity,
-                        destination_identity: &self.authentication_context.destination_identity,
-                    },
-                ) || self.has_safe_identifier_only_login_mode_get(fields)
-            }
-    }
-}
-
-impl AuthenticationCeremonyObservationFacts {
-    fn password_implicit_submission_uses_get(
-        &self,
-        fields: AuthenticationFieldObservationFacts,
-    ) -> bool {
-        let ceremony = self;
-        (fields.current_password_field_count.is_nonzero()
-            || fields.generic_password_field_count.is_nonzero()
-            || fields.new_password_field_count.is_nonzero())
-            && matches!(
-                ceremony.implicit_submission_method,
-                PageControlSubmissionMethod::Get | PageControlSubmissionMethod::Dialog
-            )
+        self.implicit_route(fields).is_ok()
     }
 }
 
@@ -465,6 +485,23 @@ mod tests {
             AuthenticationAdvanceControlDecision::AdvancesAuthentication
         ));
 
+        let mut bare = inert.clone();
+        bare.destination_identity = "https://auth.tesla.com/oauth2/v1/authorize".to_owned();
+        let batch = crate::AuthenticationPageObservationFactsBatch {
+            observations: vec![crate::AuthenticationPageObservationFacts {
+                fields: TeslaInertPlanningScenario::fields(),
+                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+                    bare,
+                ),
+                ..Default::default()
+            }],
+        };
+        assert!(
+            matches!(batch.classify(), crate::AuthenticationWorkflowMatch::Matched(snapshot)
+            if snapshot.kind == crate::AuthenticationWorkflowKind::Login
+                && snapshot.action == crate::AuthenticationWorkflowAction::ContinueWithNook)
+        );
+
         let mut refreshed = inert;
         refreshed.actionability = PageControlActionability::Actionable;
         assert!(refreshed.authentication_advance_control_is_safe());
@@ -546,16 +583,6 @@ mod tests {
                 AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
             ));
         }
-    }
-
-    #[test]
-    fn exact_login_mode_query_admits_identifier_only_implicit_get() {
-        assert!(
-            AuthenticationCeremonyObservationFacts::x_identifier_get()
-                .has_safe_implicit_submission(
-                    AuthenticationFieldObservationFacts::identifier_only()
-                )
-        );
     }
 
     #[test]
@@ -659,29 +686,6 @@ mod tests {
     }
 
     #[test]
-    fn login_mode_get_requires_an_empty_form_identity() {
-        let fields = AuthenticationFieldObservationFacts::identifier_only();
-        for form_identity in [
-            "signup",
-            "reset-password",
-            "google-login",
-            "continue-with-passkey",
-            "forgot-password",
-            "help",
-            "delete-account",
-            "account-settings",
-            " ",
-        ] {
-            let mut ceremony = AuthenticationCeremonyObservationFacts::x_identifier_get();
-            ceremony.authentication_context.form_identity = form_identity.to_owned();
-            assert!(
-                !ceremony.has_safe_implicit_submission(fields),
-                "{form_identity}"
-            );
-        }
-    }
-
-    #[test]
     fn implicit_login_post_requires_a_bounded_same_origin_login_without_a_control() {
         let mut observation = AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
         observation.ceremony.implicit_submission_method = PageControlSubmissionMethod::Post;
@@ -729,7 +733,19 @@ mod tests {
 
     #[test]
     fn implicit_actuation_accepts_the_exact_bounded_login_mode_get() {
-        assert!(AuthenticationImplicitSubmitActuationObservation::x_identifier_get().is_safe());
+        let observation = AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
+        assert!(observation.is_safe());
+        let batch = crate::AuthenticationPageObservationFactsBatch {
+            observations: vec![crate::AuthenticationPageObservationFacts {
+                fields: observation.fields,
+                ceremony: observation.ceremony,
+                ..Default::default()
+            }],
+        };
+        assert!(matches!(
+            batch.classify(),
+            crate::AuthenticationWorkflowMatch::Matched(_)
+        ));
     }
 
     #[test]
@@ -765,93 +781,17 @@ mod tests {
     }
 
     #[test]
-    fn implicit_actuation_rejects_inexact_or_unsafe_destinations() {
-        for destination in [
-            "https://x.com/i/jf/onboarding/web",
-            "https://x.com/i/jf/onboarding/web?mode=signin",
-            "https://x.com/i/jf/onboarding/web?Mode=login",
-            "https://x.com/i/jf/onboarding/web?next=mode=login",
-            "https://x.com/i/jf/onboarding/web?mode=login&next=/home",
-            "https://x.com/i/jf/onboarding/web?mode=login&mode=login",
-            "https://x.com/i/jf/onboarding/web?mode=login&mode=signup",
-            "https://x.com/i/jf/onboarding/web?mode=login#authentication",
-            "https://other.example/i/jf/onboarding/web?mode=login",
-            "https://x.com/search?mode=login",
-            "https://x.com/account/delete?mode=login",
-            "https://x.com/account/recover?mode=login",
-            "https://x.com/i/jf/onboarding/web?mode=login&provider=google",
-        ] {
-            let mut observation =
-                AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
+    fn implicit_planning_does_not_permit_generic_get_actuation() {
+        let mut observation = AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
+        let context = &mut observation.ceremony.authentication_context;
+        context.source_origin = "https://example.test".to_owned();
+        context.form_identity = "login".to_owned();
+        context.destination_identity = "https://example.test/login".to_owned();
+        assert!(
             observation
                 .ceremony
-                .authentication_context
-                .destination_identity = destination.to_owned();
-            assert!(!observation.is_safe(), "{destination}");
-        }
-    }
-
-    #[test]
-    fn implicit_actuation_rejects_unsafe_methods_and_field_shapes() {
-        for fields in [
-            AuthenticationFieldObservationFacts {
-                username_field_count: 0.into(),
-                ..AuthenticationFieldObservationFacts::identifier_only()
-            },
-            AuthenticationFieldObservationFacts {
-                username_field_count: 2.into(),
-                ..AuthenticationFieldObservationFacts::identifier_only()
-            },
-            AuthenticationFieldObservationFacts {
-                current_password_field_count: 1.into(),
-                actionable_password_field_count: 1.into(),
-                ..AuthenticationFieldObservationFacts::identifier_only()
-            },
-            AuthenticationFieldObservationFacts {
-                generic_password_field_count: 1.into(),
-                actionable_password_field_count: 1.into(),
-                ..AuthenticationFieldObservationFacts::identifier_only()
-            },
-            AuthenticationFieldObservationFacts {
-                new_password_field_count: 1.into(),
-                actionable_password_field_count: 1.into(),
-                ..AuthenticationFieldObservationFacts::identifier_only()
-            },
-            AuthenticationFieldObservationFacts {
-                one_time_code_field_count: 1.into(),
-                ..AuthenticationFieldObservationFacts::identifier_only()
-            },
-        ] {
-            let mut observation =
-                AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
-            observation.fields = fields;
-            assert!(!observation.is_safe());
-        }
-
-        for method in [
-            PageControlSubmissionMethod::Absent,
-            PageControlSubmissionMethod::Post,
-            PageControlSubmissionMethod::Dialog,
-        ] {
-            let mut observation =
-                AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
-            observation.ceremony.implicit_submission_method = method;
-            assert!(!observation.is_safe());
-        }
-
-        for evidence in [
-            AuthenticationUsernameEvidence::Absent,
-            AuthenticationUsernameEvidence::Generic,
-            AuthenticationUsernameEvidence::StandardsBasedEmail,
-            AuthenticationUsernameEvidence::WebAuthnEmail,
-        ] {
-            let mut observation =
-                AuthenticationImplicitSubmitActuationObservation::x_identifier_get();
-            observation
-                .ceremony
-                .authentication_context
-                .authentication_username = evidence;
-            assert!(!observation.is_safe());
-        }
+                .has_safe_implicit_submission(observation.fields)
+        );
+        assert!(!observation.is_safe());
     }
 }

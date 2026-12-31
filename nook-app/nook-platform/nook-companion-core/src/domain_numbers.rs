@@ -94,12 +94,13 @@ impl From<u32> for AuthenticationSavedLoginAccountCount {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "number")]
-pub struct AuthenticationWorkflowCurrentStep(pub(crate) u8);
+pub struct AuthenticationWorkflowCurrentStep(u8);
 
 impl AuthenticationWorkflowCurrentStep {
-    pub(crate) const fn raw(self) -> u8 {
-        self.0
-    }
+    pub(crate) const FIRST: Self = Self(1);
+    pub(crate) const SECOND: Self = Self(2);
+    pub(crate) const THIRD: Self = Self(3);
+    pub(crate) const FOURTH: Self = Self(4);
 }
 
 impl From<u8> for AuthenticationWorkflowCurrentStep {
@@ -108,21 +109,16 @@ impl From<u8> for AuthenticationWorkflowCurrentStep {
     }
 }
 
-impl From<AuthenticationWorkflowCurrentStep> for u8 {
-    fn from(value: AuthenticationWorkflowCurrentStep) -> Self {
-        value.0
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "number")]
-pub struct AuthenticationWorkflowTotalSteps(pub(crate) u8);
+pub struct AuthenticationWorkflowTotalSteps(u8);
 
 impl AuthenticationWorkflowTotalSteps {
-    pub(crate) const fn raw(self) -> u8 {
-        self.0
-    }
+    pub(crate) const ONE: Self = Self(1);
+    pub(crate) const THREE: Self = Self(3);
+    pub(crate) const FOUR: Self = Self(4);
+    pub(crate) const FIVE: Self = Self(5);
 }
 
 impl From<u8> for AuthenticationWorkflowTotalSteps {
@@ -131,26 +127,14 @@ impl From<u8> for AuthenticationWorkflowTotalSteps {
     }
 }
 
-impl From<AuthenticationWorkflowTotalSteps> for u8 {
-    fn from(value: AuthenticationWorkflowTotalSteps) -> Self {
-        value.0
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(transparent)]
 #[tsify(type = "number")]
-pub struct AuthenticationWorkflowObservationIndex(pub(crate) u32);
+pub struct AuthenticationWorkflowObservationIndex(u32);
 
 impl From<u32> for AuthenticationWorkflowObservationIndex {
     fn from(value: u32) -> Self {
         Self(value)
-    }
-}
-
-impl From<AuthenticationWorkflowObservationIndex> for u32 {
-    fn from(value: AuthenticationWorkflowObservationIndex) -> Self {
-        value.0
     }
 }
 
@@ -302,7 +286,29 @@ impl AuthenticationOutcomeElapsedMilliseconds {
         self.0 >= timeout.0
     }
 }
+impl crate::AuthenticationWorkflowSnapshot {
+    pub(crate) const fn has_progress(
+        self,
+        progress: crate::AuthenticationWorkflowProgress,
+    ) -> bool {
+        self.current_step.0 == progress.current_step().0
+            && self.total_steps.0 == progress.total_steps().0
+    }
+}
+
 impl AuthenticationWorkflowObservationIndex {
+    pub(crate) fn select_facts(
+        self,
+        observations: &[crate::AuthenticationPageObservationFacts],
+    ) -> Result<
+        &crate::AuthenticationPageObservationFacts,
+        crate::AuthenticationObservationBindingError,
+    > {
+        observations
+            .get(self.0 as usize)
+            .ok_or(crate::AuthenticationObservationBindingError)
+    }
+
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the classifier observation limit is a compile-time value of 20"

@@ -545,13 +545,13 @@ mod wasm_tests {
         assert_eq!(snapshot.kind_name(), "login");
         assert_eq!(snapshot.stage_name(), "credentials");
         assert_eq!(snapshot.action_name(), "continue-with-nook");
-        assert_eq!(snapshot.current_step(), 1);
-        assert_eq!(snapshot.total_steps(), 3);
+        assert_eq!(snapshot.current_step()?.decode()?, 1.into());
+        assert_eq!(snapshot.total_steps()?.decode()?, 3.into());
         assert_eq!(
             snapshot.approval_requirement()?.decode()?,
             AuthenticationApprovalRequirement::ExplicitUserApproval
         );
-        assert_eq!(snapshot.observation_index(), 0);
+        assert_eq!(snapshot.observation_index()?.decode()?, 0.into());
         Ok(())
     }
 

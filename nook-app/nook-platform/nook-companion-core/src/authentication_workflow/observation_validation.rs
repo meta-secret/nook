@@ -5,31 +5,62 @@ use super::AuthenticationPageObservation;
 pub const MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT: u32 = 100;
 pub const MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS: usize = 20;
 
-/// Validate the bounded, non-secret observation envelope accepted from clients.
+/// The reduced browser contract has no detailed control evidence. It can
+/// participate in ranking, never in binding or revalidation.
+pub(super) struct ReducedCandidates<'a> {
+    observations: &'a [AuthenticationPageObservation],
+}
+
+impl<'a> TryFrom<&'a [AuthenticationPageObservation]> for ReducedCandidates<'a> {
+    type Error = super::AuthenticationWorkflowSnapshotError;
+
+    fn try_from(observations: &'a [AuthenticationPageObservation]) -> Result<Self, Self::Error> {
+        use super::AuthenticationWorkflowSnapshotError::Rejected;
+        match observations.len() {
+            1..=MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS => {}
+            _ => return Err(Rejected),
+        }
+        for observation in observations {
+            match observation {
+                page if page.username_field_count.is_within_observation_limit()
+                    && page.one_time_code_field_count.is_within_observation_limit()
+                    && page.matching_passkey_account_count.is_within_observation_limit()
+                    // A bounded saturating total also bounds each nonnegative component.
+                    && page.password_field_count().is_within_observation_limit() => {}
+                _ => return Err(Rejected),
+            }
+        }
+        Ok(Self { observations })
+    }
+}
+
+impl ReducedCandidates<'_> {
+    pub(super) fn select(self) -> super::AuthenticationWorkflowMatch {
+        use super::candidate_selection::{CandidateSelection, IndexedObservation};
+        self.observations
+            .iter()
+            .copied()
+            .zip(0_u32..)
+            .fold(
+                CandidateSelection::Undetected,
+                |selection, (page, position)| {
+                    selection.consider(&IndexedObservation {
+                        page,
+                        index: position.into(),
+                    })
+                },
+            )
+            .into()
+    }
+}
+
 impl AuthenticationPageObservation {
+    /// The existing vault WASM validation export requires a boolean.
     #[must_use]
     pub fn authentication_page_observations_are_valid(
         observations: &[AuthenticationPageObservation],
     ) -> bool {
-        !observations.is_empty()
-            && observations.len() <= MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS
-            && observations.iter().all(|observation| {
-                [
-                    observation.username_field_count,
-                    observation.current_password_field_count,
-                    observation.new_password_field_count,
-                    observation.generic_password_field_count,
-                    observation.one_time_code_field_count,
-                ]
-                .into_iter()
-                .all(crate::AuthenticationFieldCount::is_within_observation_limit)
-                    && observation
-                        .matching_passkey_account_count
-                        .is_within_observation_limit()
-                    && observation
-                        .password_field_count()
-                        .is_within_observation_limit()
-            })
+        ReducedCandidates::try_from(observations).is_ok()
     }
 }
 
@@ -57,6 +88,13 @@ mod tests {
             )
         );
 
+        assert_eq!(
+            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
+                &excessive_count
+            ),
+            AuthenticationWorkflowMatch::Rejected
+        );
+
         let combined_password_overflow = [AuthenticationPageObservation {
             current_password_field_count: (MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT / 2).into(),
             generic_password_field_count: (MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT / 2 + 1).into(),
@@ -72,42 +110,13 @@ mod tests {
             AuthenticationPageObservation::default();
             MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS + 1
         ];
-        assert!(
-            !AuthenticationPageObservation::authentication_page_observations_are_valid(
-                &excessive_pages
-            )
-        );
-    }
-
-    #[test]
-    fn classifier_rejects_observations_outside_the_portable_envelope() {
-        let excessive_field_count = [AuthenticationPageObservation {
-            username_field_count: (MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT + 1).into(),
-            current_password_field_count: 1.into(),
-            ..Default::default()
-        }];
         let rejected = AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
-            &excessive_field_count,
+            &excessive_pages,
         );
         assert_eq!(rejected, AuthenticationWorkflowMatch::Rejected);
         assert_eq!(
             rejected.snapshot(),
             Err(AuthenticationWorkflowSnapshotError::Rejected)
-        );
-
-        let excessive_pages = vec![
-            AuthenticationPageObservation {
-                username_field_count: 1.into(),
-                current_password_field_count: 1.into(),
-                ..Default::default()
-            };
-            MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS + 1
-        ];
-        assert_eq!(
-            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
-                &excessive_pages
-            ),
-            AuthenticationWorkflowMatch::Rejected
         );
     }
 }
