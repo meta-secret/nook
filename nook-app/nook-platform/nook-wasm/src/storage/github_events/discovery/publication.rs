@@ -7,7 +7,7 @@ use super::{
 };
 use crate::storage::checked_event_write::ParsedLogEvent;
 use crate::storage::provider_request::ProviderRequestExt;
-use crate::storage::remote_event::{ConfirmedHistory, PendingPublication};
+use crate::storage::remote_event::ConfirmedHistory;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_core::VaultOperation;
 use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
@@ -441,11 +441,11 @@ impl GitHubEventStore<'_> {
         Ok(additions)
     }
 
-    pub(in crate::storage) async fn publish_scoped(
+    pub(crate) async fn publish_events(
         &self,
         request: GitHubPublication<'_>,
-        confirmation: PendingPublication,
     ) -> Result<ConfirmedHistory, NookError> {
+        let confirmation = self.pending_publication(&request);
         let scope = Scope::new(
             &GitHubRepository::prepared(self.token, self.repo),
             self.placed.location(),

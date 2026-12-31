@@ -34,14 +34,17 @@ pub(crate) struct ConfirmedHistory {
     ids: BTreeSet<EventId>,
 }
 
+/// The approved history and submitted writes from a single provider request.
+#[derive(Clone, Copy)]
+struct PublicationBatch<'a> {
+    approved: &'a BTreeSet<EventId>,
+    events: &'a [CheckedEventWrite<'a>],
+}
+
 impl PublicationTarget {
-    fn pending(
-        self,
-        approved: &BTreeSet<EventId>,
-        events: &[CheckedEventWrite<'_>],
-    ) -> PendingPublication {
-        let mut expected = approved.clone();
-        expected.extend(events.iter().map(|event| event.event_id().clone()));
+    fn pending(self, batch: PublicationBatch<'_>) -> PendingPublication {
+        let mut expected = batch.approved.clone();
+        expected.extend(batch.events.iter().map(|event| event.event_id().clone()));
         PendingPublication {
             target: self,
             expected,
@@ -50,48 +53,51 @@ impl PublicationTarget {
 }
 
 impl GitHubEventStore<'_> {
-    pub(crate) async fn publish_events(
+    pub(super) fn pending_publication(
         &self,
-        request: GitHubPublication<'_>,
-    ) -> Result<ConfirmedHistory, NookError> {
-        let pending = PublicationTarget {
+        request: &GitHubPublication<'_>,
+    ) -> PendingPublication {
+        PublicationTarget {
             provider: format!("github:{}:", self.repo.to_ascii_lowercase()),
             placed: self.placed.clone(),
         }
-        .pending(request.approved, request.events);
-        self.publish_scoped(request, pending).await
+        .pending(PublicationBatch {
+            approved: request.approved,
+            events: request.events,
+        })
     }
 }
 
 impl ICloudEventStore<'_> {
-    pub(crate) async fn publish_events(
+    pub(super) fn pending_publication(
         &self,
-        request: ICloudPublication<'_>,
-    ) -> Result<ConfirmedHistory, NookError> {
+        request: &ICloudPublication<'_>,
+    ) -> Result<PendingPublication, NookError> {
         let cloud = ICloudLocation {
             token: self.web_auth_token,
             share: Cow::Borrowed(self.target),
         };
-        let pending = PublicationTarget {
+        Ok(PublicationTarget {
             provider: cloud.floor_ref()?,
             placed: self.placed.clone(),
         }
-        .pending(request.approved, request.events);
-        self.publish_scoped(request, pending).await
+        .pending(PublicationBatch {
+            approved: request.approved,
+            events: request.events,
+        }))
     }
 }
 
 impl DriveEventStore<'_> {
-    pub(crate) async fn publish_events(
-        &self,
-        request: DrivePublication<'_>,
-    ) -> Result<ConfirmedHistory, NookError> {
-        let pending = PublicationTarget {
+    pub(super) fn pending_publication(&self, request: &DrivePublication<'_>) -> PendingPublication {
+        PublicationTarget {
             provider: format!("drive:{}", self.target.root().folder_id),
             placed: self.target.placement().clone(),
         }
-        .pending(request.approved, request.events);
-        self.publish_scoped(request, pending).await
+        .pending(PublicationBatch {
+            approved: request.approved,
+            events: request.events,
+        })
     }
 }
 

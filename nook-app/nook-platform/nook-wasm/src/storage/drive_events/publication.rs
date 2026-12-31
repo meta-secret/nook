@@ -1,13 +1,14 @@
 //! Drive can create immutable event files, but has no folder-wide CAS.
 //! Check the live change feed before publication and again before acknowledgement.
 use super::DriveDownload;
+use super::changes::IndexedEvent;
 use super::{
     CheckedEventWrite, DriveCandidateSelection, DriveChecksum, DriveDiscovery, DriveEventFile,
     DriveEventStore, DriveFileId, EventId, ListedEvent, NookError,
 };
 use crate::DriveStorageClient;
 use crate::storage::provider_request::ProviderRequestExt;
-use crate::storage::remote_event::{ConfirmedHistory, PendingPublication, RemoteEventRead};
+use crate::storage::remote_event::{ConfirmedHistory, RemoteEventRead};
 use nook_core::{DriveRequest, ProtocolViolation};
 use nook_core::{EventCopyComparison, EventStorageText, MultipartEvent, Sha256Hex};
 use reqwest::Body;
@@ -39,8 +40,23 @@ impl VerifiedDriveWrite {
         &self.digest
     }
 
-    pub(super) fn into_files(self) -> BTreeMap<DriveFileId, DriveChecksum> {
-        self.files
+    pub(super) fn record_files(
+        self,
+        index: &mut BTreeMap<DriveFileId, IndexedEvent>,
+    ) -> Result<(), NookError> {
+        for (file, checksum) in self.files {
+            let entry = IndexedEvent {
+                id: self.event_id.clone(),
+                checksum,
+            };
+            if index
+                .insert(file, entry)
+                .is_some_and(|prior| prior.id != self.event_id)
+            {
+                return Err(NookError::CloudInventoryConflict);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -221,11 +237,11 @@ pub(crate) struct DrivePublication<'a> {
 }
 
 impl DriveEventStore<'_> {
-    pub(in crate::storage) async fn publish_scoped(
+    pub(crate) async fn publish_events(
         &self,
         request: DrivePublication<'_>,
-        confirmation: PendingPublication,
     ) -> Result<ConfirmedHistory, NookError> {
+        let confirmation = self.pending_publication(&request);
         let DrivePublication {
             events,
             approved,
@@ -273,7 +289,7 @@ impl DriveEventStore<'_> {
 mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
-    use crate::storage::drive_namespace::ResolvedDriveFolder;
+    use crate::storage::drive_namespace::DriveFolderFixture;
     use nook_core::{DriveEventParent, KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -294,11 +310,12 @@ mod tests {
         let checked = event.checked(placed.location())?;
         let store = DriveEventStore {
             token: &nook_core::ProviderSecretText::try_from("test-token".to_owned())?,
-            target: ResolvedDriveFolder::fixture(
-                &DriveEventParent::shared_folder_id("root-folder"),
-                &placed,
-                "owner's-folder",
-            ),
+            target: DriveFolderFixture {
+                root: &DriveEventParent::shared_folder_id("root-folder"),
+                placed: &placed,
+                folder: "owner's-folder",
+            }
+            .into(),
         };
         let upload = DriveEventUpload {
             write: store.bind(&checked)?,
@@ -342,11 +359,12 @@ mod tests {
         let checked = event.checked(placed.location())?;
         let store = DriveEventStore {
             token: &nook_core::ProviderSecretText::try_from("test-token".to_owned())?,
-            target: ResolvedDriveFolder::fixture(
-                &DriveEventParent::shared_folder_id("root-folder"),
-                &placed,
-                "vault",
-            ),
+            target: DriveFolderFixture {
+                root: &DriveEventParent::shared_folder_id("root-folder"),
+                placed: &placed,
+                folder: "vault",
+            }
+            .into(),
         };
         let upload = DriveEventUpload {
             write: store.bind(&checked)?,

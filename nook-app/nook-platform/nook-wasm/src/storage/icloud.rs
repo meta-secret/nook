@@ -7,7 +7,7 @@
 )]
 
 use super::provider_request::ProviderRequestExt;
-use diagnostics::CloudKitRequest;
+use diagnostics::{CloudKitQuery, CloudKitRequest};
 use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProviderSecretText};
 use reqwest::Client;
 #[cfg(test)]
@@ -145,7 +145,7 @@ impl ICloudEventStore<'_> {
         let request = client
             .post(Self::icloud_database_url(target, PATH))
             .header("Content-Type", "application/json")
-            .query(&Self::icloud_auth_query(web_auth_token));
+            .query(&CloudKitQuery::from(web_auth_token));
         let operation = ICloudRequest::RecordLookup;
         let reply: ICloudRecordsResponse = operation.json(request.json(&body)).await?;
         reply
@@ -185,7 +185,7 @@ impl ICloudEventStore<'_> {
             let request = client
                 .post(Self::icloud_database_url(target, PATH))
                 .header("Content-Type", "application/json")
-                .query(&Self::icloud_auth_query(web_auth_token));
+                .query(&CloudKitQuery::from(web_auth_token));
             let operation = ICloudRequest::RecordQuery;
             let reply: ICloudQueryResult = operation.json(request.json(&body)).await?;
             let ICloudQueryResponse {
@@ -393,7 +393,7 @@ mod tests {
         let token = ProviderSecretText::try_from("  web-token  ".to_owned())?;
         let request = Client::new()
             .get("https://api.apple-cloudkit.com/")
-            .query(&ICloudEventStore::icloud_auth_query(&token))
+            .query(&CloudKitQuery::from(&token))
             .build()?;
         let mut query = request.url().query_pairs();
         assert_eq!(

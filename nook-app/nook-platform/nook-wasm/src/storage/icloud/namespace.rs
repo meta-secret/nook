@@ -1,7 +1,7 @@
 //! Whole-namespace `CloudKit` operations: which keyrings and vaults a target holds,
 //! and deleting every record of one log (a vault deleted everywhere).
 
-use super::diagnostics::{CloudKitRequest, ServerError};
+use super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
 use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudLocation};
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::ICloudRequest;
@@ -87,7 +87,7 @@ impl ICloudEventStore<'_> {
             let request = client
                 .post(Self::icloud_database_url(target, PATH))
                 .header("Content-Type", "application/json")
-                .query(&Self::icloud_auth_query(web_auth_token));
+                .query(&CloudKitQuery::from(web_auth_token));
             let operation = ICloudRequest::RecordQuery;
             let result: ICloudQueryResult = operation.json(request.json(&body)).await?;
             let parsed = match result {
@@ -188,7 +188,7 @@ impl ICloudEventStore<'_> {
             let body = Self::with_icloud_zone(ICloudDelete::from(batch), self.target);
             let request = client
                 .post(Self::icloud_database_url(self.target, "records/modify"))
-                .query(&Self::icloud_auth_query(self.web_auth_token))
+                .query(&CloudKitQuery::from(self.web_auth_token))
                 .json(&body);
             let reply: Deletion = ICloudRequest::RecordDelete.json(request).await?;
             reply.confirm(batch)?;

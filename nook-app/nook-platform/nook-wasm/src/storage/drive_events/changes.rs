@@ -44,9 +44,9 @@ struct DriveIndex {
 }
 
 #[derive(Clone)]
-struct IndexedEvent {
-    id: EventId,
-    checksum: DriveChecksum,
+pub(super) struct IndexedEvent {
+    pub(super) id: EventId,
+    pub(super) checksum: DriveChecksum,
 }
 
 impl DriveDiscovery {
@@ -403,7 +403,7 @@ mod tests {
 
     use super::{DiscoveryState, DriveEventStore};
     use crate::storage::drive_events::DriveDiscovery;
-    use crate::storage::drive_namespace::ResolvedDriveFolder;
+    use crate::storage::drive_namespace::DriveFolderFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
@@ -538,7 +538,12 @@ mod tests {
         pub(super) fn store(&self, folder: &str) -> DriveEventStore<'_> {
             DriveEventStore {
                 token: &self.token,
-                target: ResolvedDriveFolder::fixture(&self.root, &self.placed, folder),
+                target: DriveFolderFixture {
+                    root: &self.root,
+                    placed: &self.placed,
+                    folder,
+                }
+                .into(),
             }
         }
 

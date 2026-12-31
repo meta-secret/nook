@@ -71,13 +71,22 @@ impl ResolvedDriveFolder {
     pub(crate) fn event_parent(&self) -> &DriveEventParent {
         &self.folder
     }
+}
 
-    #[cfg(test)]
-    pub(crate) fn fixture(root: &DriveEventParent, placed: &PlacedNamespace, folder: &str) -> Self {
+#[cfg(test)]
+pub(super) struct DriveFolderFixture<'a> {
+    pub(super) root: &'a DriveEventParent,
+    pub(super) placed: &'a PlacedNamespace,
+    pub(super) folder: &'a str,
+}
+
+#[cfg(test)]
+impl From<DriveFolderFixture<'_>> for ResolvedDriveFolder {
+    fn from(fixture: DriveFolderFixture<'_>) -> Self {
         Self {
-            root: root.clone(),
-            placed: placed.clone(),
-            folder: DriveEventParent::shared_folder_id(folder),
+            root: fixture.root.clone(),
+            placed: fixture.placed.clone(),
+            folder: DriveEventParent::shared_folder_id(fixture.folder),
         }
     }
 }
@@ -673,11 +682,12 @@ mod fetch_tests {
         // The store's parent is the namespace folder itself.
         let store = DriveEventStore {
             token: &token,
-            target: ResolvedDriveFolder::fixture(
-                &DriveEventParent::shared_folder_id("root-folder"),
-                &placed,
-                "doomed",
-            ),
+            target: DriveFolderFixture {
+                root: &DriveEventParent::shared_folder_id("root-folder"),
+                placed: &placed,
+                folder: "doomed",
+            }
+            .into(),
         };
         let stub = FetchStub::install(vec![FetchRoute::ok("DELETE", "drive/v3/files/doomed", "")])?;
         store.delete_events().await?;
@@ -706,11 +716,12 @@ mod fetch_tests {
         let placed = placed()?;
         let store = DriveEventStore {
             token: &token,
-            target: ResolvedDriveFolder::fixture(
-                &DriveEventParent::shared_folder_id("root-folder"),
-                &placed,
-                "vault",
-            ),
+            target: DriveFolderFixture {
+                root: &DriveEventParent::shared_folder_id("root-folder"),
+                placed: &placed,
+                folder: "vault",
+            }
+            .into(),
         };
         let event_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let _stub = FetchStub::install(vec![FetchRoute::ok("GET", LIST, r#"{"files":[]}"#)])?;
@@ -735,11 +746,12 @@ mod fetch_tests {
         );
         let store = DriveEventStore {
             token: &token,
-            target: ResolvedDriveFolder::fixture(
-                &DriveEventParent::shared_folder_id("root-folder"),
-                &placed,
-                "vault",
-            ),
+            target: DriveFolderFixture {
+                root: &DriveEventParent::shared_folder_id("root-folder"),
+                placed: &placed,
+                folder: "vault",
+            }
+            .into(),
         };
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]

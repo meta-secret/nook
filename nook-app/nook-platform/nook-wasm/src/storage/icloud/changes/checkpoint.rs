@@ -2,7 +2,7 @@
 //! record names from the independently admitted set and recheck the caller
 //! before attaching this position to a live zone request.
 
-use super::super::diagnostics::{CloudKitRequest, ServerError};
+use super::super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
 use super::ICloudCaller;
 use super::{
     DiscoveryState, ICloudDiscovery, ICloudEventStore, ICloudLocation, RecordName, ZoneHistory,
@@ -69,7 +69,7 @@ impl ICloudLocation<'_> {
         let request = request.fetch_cache_no_store();
         let operation = ICloudRequest::AuthenticationCheck;
         let response = operation
-            .send(request.query(&ICloudEventStore::icloud_auth_query(self.token)))
+            .send(request.query(&CloudKitQuery::from(self.token)))
             .await?;
         match response.status() {
             StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => {

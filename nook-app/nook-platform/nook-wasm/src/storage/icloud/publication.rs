@@ -13,7 +13,7 @@ use super::{
 };
 use crate::NookError;
 use crate::storage::checked_event_write::CheckedEventWrite;
-use crate::storage::remote_event::{ConfirmedHistory, PendingPublication};
+use crate::storage::remote_event::ConfirmedHistory;
 
 pub(crate) struct ICloudPublication<'a> {
     pub(crate) events: &'a [CheckedEventWrite<'a>],
@@ -35,11 +35,11 @@ impl ICloudLocation<'_> {
 }
 
 impl ICloudEventStore<'_> {
-    pub(in crate::storage) async fn publish_scoped(
+    pub(crate) async fn publish_events(
         &self,
         request: ICloudPublication<'_>,
-        confirmation: PendingPublication,
     ) -> Result<ConfirmedHistory, NookError> {
+        let confirmation = self.pending_publication(&request)?;
         let ICloudPublication {
             events,
             approved,

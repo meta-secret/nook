@@ -802,14 +802,19 @@ mod tests {
         // The metadata-only listing must reject removal of an admitted ID.
         #[cfg(target_arch = "wasm32")]
         {
-            use crate::storage::drive_namespace::ResolvedDriveFolder;
+            use crate::storage::drive_namespace::DriveFolderFixture;
             use crate::storage::fetch_stub::{FetchRoute, FetchStub};
             let stub = FetchStub::install(vec![FetchRoute::ok("GET", "files?q=", "{}")])?;
             let missing = listing
                 .observation(ListedVault {
                     store_id: id.clone(),
                     namespace: ListedNamespaceFolder {
-                        target: ResolvedDriveFolder::fixture(&listing.root, &placed, "vault"),
+                        target: DriveFolderFixture {
+                            root: &listing.root,
+                            placed: &placed,
+                            folder: "vault",
+                        }
+                        .into(),
                         created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
                     },
                 })

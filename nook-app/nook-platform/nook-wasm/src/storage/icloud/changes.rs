@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::mem;
 
-use super::diagnostics::{CloudKitRequest, ServerError};
+use super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderAnswer};
 use nook_core::{
@@ -410,7 +410,7 @@ impl ICloudLocation<'_> {
                 &self.share,
                 "changes/zone",
             ))
-            .query(&ICloudEventStore::icloud_auth_query(self.token))
+            .query(&CloudKitQuery::from(self.token))
             .json(&index.request());
         // Do not propagate reqwest's URL (it includes ckWebAuthToken), the
         // opaque change token, or a provider-supplied error body.

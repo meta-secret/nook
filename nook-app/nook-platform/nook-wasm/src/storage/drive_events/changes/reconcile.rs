@@ -97,7 +97,7 @@ mod tests {
     use super::*;
     use crate::storage::ResumeRevision;
     use crate::storage::drive_events::DriveDiscovery;
-    use crate::storage::drive_namespace::ResolvedDriveFolder;
+    use crate::storage::drive_namespace::DriveFolderFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use nook_core::{DriveEventParent, PlacedNamespace};
     use serde::Serialize;
@@ -276,7 +276,12 @@ mod tests {
         let placed = PlacedNamespace::keyring_log(Fixture::placement()?.keyring().clone());
         let root = DriveEventParent::shared_folder_id("root-folder");
         let store = DriveEventStore {
-            target: ResolvedDriveFolder::fixture(&root, &placed, "log-folder"),
+            target: DriveFolderFixture {
+                root: &root,
+                placed: &placed,
+                folder: "log-folder",
+            }
+            .into(),
             ..fixture.store("log-folder")
         };
         let mut discovery = DriveDiscovery::default();
