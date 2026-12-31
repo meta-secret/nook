@@ -23,7 +23,7 @@ use nook_event_log::{
 };
 
 mod admission;
-use super::keyring_control::InstallationStanding;
+use super::keyring_control::{InstallationLookup, InstallationStanding};
 use super::opened_keyring_vaults::Applicant;
 use crate::errors::VaultResult;
 pub(super) use admission::{OpenedGrants, RespondingInstallation, RespondingMember};
@@ -136,7 +136,7 @@ pub enum KeyringJoinProgress {
 impl KeyringJoinProgress {
     #[must_use]
     pub fn of(state: &KeyringControlState, app_id: &AppId) -> Self {
-        match InstallationStanding::resolve(state, app_id) {
+        match InstallationStanding::from(InstallationLookup { state, app_id }) {
             InstallationStanding::Active(_) => Self::Approved,
             InstallationStanding::Revoked => Self::Revoked,
             InstallationStanding::Pending => Self::Pending,
@@ -175,7 +175,10 @@ impl KeyringJoinCompletion<'_> {
     /// Decide the completion. A removed key, a log without its request, or a
     /// local keyring that already belongs elsewhere is refused.
     pub fn plan(&self) -> VaultResult<KeyringJoinCompletionPlan> {
-        match InstallationStanding::resolve(self.state, self.app_key.app_id()) {
+        match InstallationStanding::from(InstallationLookup {
+            state: self.state,
+            app_id: self.app_key.app_id(),
+        }) {
             InstallationStanding::Pending => Ok(KeyringJoinCompletionPlan::Pending),
             InstallationStanding::Denied => Ok(KeyringJoinCompletionPlan::Denied),
             InstallationStanding::Active(member) => {

@@ -11,7 +11,7 @@ mod harness;
 use nook_core::{LocalEventStore, SecretId, VaultResult};
 
 use harness::{
-    EventLogDevice, JoinApplicant, LoginFixture, LoginReplacement, ProviderBuckets,
+    EventLogDevice, JoinApplicant, LoginFixture, LoginReplacement, ProviderBuckets, ProviderRead,
     live_secret_ids, missing_provider_bucket,
 };
 
@@ -42,7 +42,10 @@ fn enrolled_pair_with_file_providers()
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
 
     let mut device_b = EventLogDevice::replica_of(&device_a)?;
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     let device_b_identity = device_b.identity.clone();
     let outcome = device_b.request_join(&JoinApplicant {
         key: &device_b_identity,
@@ -53,10 +56,16 @@ fn enrolled_pair_with_file_providers()
     providers = device_b.events_for(VAULT_A).write_to(providers)?;
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
 
-    device_a = device_a.pull_from(&providers, VAULT_A)?;
+    device_a = device_a.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     device_a = join.approve(device_a)?.device;
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
 
     Ok((device_a, device_b, providers))
@@ -111,7 +120,10 @@ fn disconnect_then_concurrent_same_identity_logins_both_survive_on_reconnect() -
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
     assert_eq!(provider_event_count(&providers, VAULT_A)?, 0);
 
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     assert_eq!(
         live_secret_ids(&device_b)?,
         BTreeSet::from(["secret_logina1bbbb".to_owned()])
@@ -120,9 +132,15 @@ fn disconnect_then_concurrent_same_identity_logins_both_survive_on_reconnect() -
     // 8. device-b reconnects by attaching a fresh file-sync provider to vault-a.yaml.
     // Seed vault-a from device-a's offline history, then pull into device-b.
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     providers = device_b.events_for(VAULT_A).write_to(providers)?;
-    device_a = device_a.pull_from(&providers, VAULT_A)?;
+    device_a = device_a.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
 
     let live_a = live_secret_ids(&device_a)?;
     let live_b = live_secret_ids(&device_b)?;
@@ -189,9 +207,15 @@ fn reconnect_keeps_identical_password_duplicates_as_separate_records() -> anyhow
     device_b = login_b.append_to(device_b)?;
 
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     providers = device_b.events_for(VAULT_A).write_to(providers)?;
-    device_a = device_a.pull_from(&providers, VAULT_A)?;
+    device_a = device_a.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
 
     assert_eq!(live_secret_ids(&device_a)?.len(), 2);
     login_a.assert_on(&device_a)?;
@@ -244,9 +268,15 @@ fn reconnect_after_mixed_offline_edits_converges_without_losing_either_branch() 
     device_b = extra_b.append_to(device_b)?;
 
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     providers = device_b.events_for(VAULT_A).write_to(providers)?;
-    device_a = device_a.pull_from(&providers, VAULT_A)?;
+    device_a = device_a.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
 
     let live = live_secret_ids(&device_a)?;
@@ -271,7 +301,10 @@ fn concurrent_replace_of_shared_secret_surfaces_conflict_group_after_reconnect()
     };
     device_a = original.append_to(device_a)?;
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
 
     let shared_head = device_a
@@ -306,9 +339,15 @@ fn concurrent_replace_of_shared_secret_surfaces_conflict_group_after_reconnect()
     })?;
 
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     providers = device_b.events_for(VAULT_A).write_to(providers)?;
-    device_a = device_a.pull_from(&providers, VAULT_A)?;
+    device_a = device_a.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
 
     let projection = device_a.project()?;
     replacement_a.assert_on(&device_a)?;
@@ -331,7 +370,10 @@ fn three_way_file_provider_fanout_keeps_concurrent_logins() -> anyhow::Result<()
     providers = device_a.events_for("vault-a-backup").write_to(providers)?;
 
     let mut device_c = EventLogDevice::replica_of(&device_a)?;
-    device_c = device_c.pull_from(&providers, VAULT_A)?;
+    device_c = device_c.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     let shared_head = device_a
         .session
         .heads
@@ -374,9 +416,18 @@ fn three_way_file_provider_fanout_keeps_concurrent_logins() -> anyhow::Result<()
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
     providers = device_c.events_for(VAULT_A).write_to(providers)?;
 
-    device_a = device_a.pull_from(&providers, VAULT_A)?;
-    device_b = device_b.pull_from(&providers, VAULT_A)?;
-    device_c = device_c.pull_from(&providers, VAULT_A)?;
+    device_a = device_a.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
+    device_b = device_b.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
+    device_c = device_c.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: VAULT_A,
+    })?;
     providers = device_a.events_for("vault-a-backup").write_to(providers)?;
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
 

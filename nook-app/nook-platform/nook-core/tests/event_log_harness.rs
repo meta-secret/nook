@@ -414,11 +414,17 @@ impl ProviderEventCopy<'_> {
     }
 }
 
+pub struct ProviderRead<'a> {
+    pub buckets: &'a ProviderBuckets,
+    pub name: &'a str,
+}
+
 impl EventLogDevice {
-    pub fn pull_from(self, providers: &ProviderBuckets, provider: &str) -> VaultResult<Self> {
-        let bucket = providers
-            .get(provider)
-            .ok_or_else(|| missing_provider_bucket(provider))?;
+    pub fn pull_from(self, source: &ProviderRead<'_>) -> VaultResult<Self> {
+        let bucket = source
+            .buckets
+            .get(source.name)
+            .ok_or_else(|| missing_provider_bucket(source.name))?;
         let events = bucket
             .event_ids()
             .into_iter()
