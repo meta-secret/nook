@@ -327,8 +327,8 @@ mod tests {
     use super::*;
     use crate::{
         ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
-        JoinRequestIssuance, PendingJoinForDeviceRequest, SecretId, SecretValue,
-        VaultMetaOperationApplier, VaultMetaOperationRequest,
+        JoinRequestIssuance, PendingJoinForDeviceRequest, RevokeVaultMemberRequest, SecretId,
+        SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest,
     };
 
     #[test]
@@ -368,6 +368,23 @@ mod tests {
     }
 
     impl EpochSigner {
+        fn new() -> anyhow::Result<Self> {
+            let (signer, _) = SigningIdentity::generate()?;
+            Ok(Self {
+                signer,
+                store: StoreId::generate()?,
+            })
+        }
+
+        fn revoke(&self, device: &AppKey) -> anyhow::Result<VaultEvent> {
+            self.sign(
+                EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
+                VaultOperation::DeviceRevoked {
+                    device_id: device.app_id().clone(),
+                },
+            )
+        }
+
         fn sign(&self, parent: EventId, operation: VaultOperation) -> anyhow::Result<VaultEvent> {
             Ok(VaultEvent::sign(
                 VaultEventBody {
@@ -421,17 +438,8 @@ mod tests {
             revoked.app_id(),
         )
         .rotate()?;
-        let (signer, _) = SigningIdentity::generate()?;
-        let actor = EpochSigner {
-            signer,
-            store: StoreId::generate()?,
-        };
-        let trigger = actor.sign(
-            EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
-            VaultOperation::DeviceRevoked {
-                device_id: revoked.app_id().clone(),
-            },
-        )?;
+        let actor = EpochSigner::new()?;
+        let trigger = actor.revoke(&revoked)?;
         let checkpoint = actor.sign(trigger.id()?, VaultOperation::from(&rotated))?;
         assert!(matches!(
             other.complete(SignedRotationEvents {
@@ -467,14 +475,17 @@ mod tests {
     fn an_empty_roster_commits_to_the_canonical_empty_array() -> anyhow::Result<()> {
         let old = VaultKeys::generate()?;
         let new = VaultKeys::generate()?;
+        let holder = AppKey::generate()?;
+        let contents = EpochCheckpointContents {
+            secrets: Vec::new(),
+            vault_name: EpochVaultName::Unnamed,
+        };
+        let checkpoint = VaultMetaRecordRewrap::new(&[], &old.members_key, &new, holder.app_id())
+            .checkpoint(contents)?;
         let VaultOperation::EpochCheckpoint {
             members_checkpoint_hash: digest,
             ..
-        } = VaultMetaRecordRewrap::new(&[], &old.members_key, &new, AppKey::generate()?.app_id())
-            .checkpoint(EpochCheckpointContents {
-            secrets: Vec::new(),
-            vault_name: EpochVaultName::Unnamed,
-        })?
+        } = checkpoint
         else {
             anyhow::bail!("missing empty checkpoint");
         };
@@ -487,45 +498,163 @@ mod tests {
         Ok(())
     }
 
+    struct TwoDeviceVault {
+        owner: AppKey,
+        joiner: AppKey,
+        old_keys: VaultKeys,
+        records: Vec<StoredSecretRecord>,
+    }
+
+    impl TwoDeviceVault {
+        fn enrolled() -> anyhow::Result<Self> {
+            let old_keys = VaultKeys::generate()?;
+            let owner = AppKey::generate()?;
+            let joiner = AppKey::generate()?;
+            let (signing, _) = SigningIdentity::generate()?;
+            let mut records =
+                vec![owner.auth_record(&old_keys.secrets_key, &old_keys.members_key)?];
+            records.extend(VaultMember::genesis_members_records(
+                GenesisMembersRecordsRequest {
+                    identity: &owner,
+                    members_key: &old_keys.members_key,
+                    enrolled_at: "2026-06-28T00:00:00Z",
+                },
+            )?);
+            records.push(
+                JoinRequestIssuance::with_signing_key(
+                    &joiner,
+                    "2026-06-28T00:01:00Z",
+                    &signing.public_key(),
+                )
+                .issue()?,
+            );
+            let join = match VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
+                records: &records,
+                device_id: joiner.app_id(),
+            })? {
+                DeviceJoinStatus::Pending(join) => join,
+                DeviceJoinStatus::NotRequested => {
+                    return Err(io::Error::other("join request must exist").into());
+                }
+            };
+            let mut state = VaultMetaState::from_stored_records(&records)?;
+            state.approve_pending_join(JoinRequestApproval {
+                keys: &old_keys,
+                approver: &owner,
+                join,
+            })?;
+
+            Ok(Self {
+                owner,
+                joiner,
+                old_keys,
+                records: state.to_stored_records(),
+            })
+        }
+
+        fn revoke_joiner(
+            &self,
+            records: &[StoredSecretRecord],
+        ) -> VaultResult<RotatedVaultSecrets> {
+            VaultKeyRotation::new(
+                records,
+                &self.old_keys,
+                &ProjectedVaultName::Unnamed,
+                self.joiner.app_id(),
+            )
+            .rotate()
+        }
+
+        fn verify_surviving_grants(&self, records: &[StoredSecretRecord]) -> anyhow::Result<()> {
+            let rotation = self.revoke_joiner(records)?;
+            let actor = EpochSigner::new()?;
+            let trigger = actor.revoke(&self.joiner)?;
+            let checkpoint = actor.sign(trigger.id()?, VaultOperation::from(&rotation))?;
+            let keys = rotation.complete(SignedRotationEvents {
+                trigger: &trigger,
+                checkpoint: &checkpoint,
+            })?;
+            let [
+                VaultOperation::EpochCheckpoint {
+                    rotated_meta_records,
+                    ..
+                },
+            ] = checkpoint.body.operations.as_slice()
+            else {
+                anyhow::bail!("missing signed checkpoint");
+            };
+            let rows = rotated_meta_records.records();
+            let view = VaultRecordView::new(rows);
+            assert_eq!(rows.len(), 2);
+            assert_eq!(view.secrets_key(&self.owner)?, keys.secrets_key);
+            assert_eq!(view.members_key(&self.owner)?, keys.members_key);
+            assert!(matches!(
+                view.auth_envelopes(&self.joiner),
+                Err(MultiDeviceError::AuthEnvelopeNotFound { .. })
+            ));
+            let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
+                records: rows,
+                members_key: &keys.members_key,
+            })?;
+            assert!(
+                matches!(roster.as_slice(), [survivor] if &survivor.device_id == self.owner.app_id())
+            );
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn only_the_signed_revocation_target_loses_both_epoch_grants() -> anyhow::Result<()> {
+        let vault = TwoDeviceVault::enrolled()?;
+        let actor = EpochSigner::new()?;
+        let rotation = vault.revoke_joiner(&vault.records)?;
+        let wrong_trigger = actor.revoke(&vault.owner)?;
+        let checkpoint = actor.sign(wrong_trigger.id()?, VaultOperation::from(&rotation))?;
+        assert!(matches!(
+            rotation.complete(SignedRotationEvents {
+                trigger: &wrong_trigger,
+                checkpoint: &checkpoint,
+            }),
+            Err(crate::VaultError::Event(
+                EventError::InvalidEpochCheckpointStructure {
+                    reason: EpochCheckpointIssue::ParentNotRotation
+                }
+            ))
+        ));
+
+        // A causal merge can restore the original roster. The grants must be
+        // just as restrictive as when the caller already staged the removal.
+        vault.verify_surviving_grants(&vault.records)?;
+        let staged = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
+            records: &vault.records,
+            members_key: &vault.old_keys.members_key,
+            auth_id: &vault.joiner.auth_id(),
+        })?;
+        vault.verify_surviving_grants(&staged)?;
+        assert!(matches!(
+            VaultKeyRotation::new(
+                &staged,
+                &vault.old_keys,
+                &ProjectedVaultName::Unnamed,
+                vault.owner.app_id()
+            )
+            .rotate(),
+            Err(crate::VaultError::MultiDevice(
+                MultiDeviceError::CannotRemoveLastAccess
+            ))
+        ));
+        Ok(())
+    }
+
     #[test]
     fn checkpoint_meta_replay_preserves_every_device_grant() -> anyhow::Result<()> {
-        let old_keys = VaultKeys::generate()?;
+        let TwoDeviceVault {
+            owner,
+            joiner,
+            old_keys,
+            records,
+        } = TwoDeviceVault::enrolled()?;
         let new_keys = VaultKeys::generate()?;
-        let owner = AppKey::generate()?;
-        let joiner = AppKey::generate()?;
-        let mut records = vec![owner.auth_record(&old_keys.secrets_key, &old_keys.members_key)?];
-        records.extend(VaultMember::genesis_members_records(
-            GenesisMembersRecordsRequest {
-                identity: &owner,
-                members_key: &old_keys.members_key,
-                enrolled_at: "2026-06-28T00:00:00Z",
-            },
-        )?);
-        records.push(
-            JoinRequestIssuance::with_signing_key(
-                &joiner,
-                "2026-06-28T00:01:00Z",
-                &nook_auth2::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
-            )
-            .issue()?,
-        );
-        let join = match VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
-            records: &records,
-            device_id: joiner.app_id(),
-        })? {
-            DeviceJoinStatus::Pending(join) => join,
-            DeviceJoinStatus::NotRequested => {
-                return Err(io::Error::other("join request must exist").into());
-            }
-        };
-        let mut state = VaultMetaState::from_stored_records(&records)?;
-        state.approve_pending_join(JoinRequestApproval {
-            keys: &old_keys,
-            approver: &owner,
-            join,
-        })?;
-        records = state.to_stored_records();
-
         let off_roster = AppKey::generate()?;
         let checkpoint = VaultMetaRecordRewrap::new(
             &records,
