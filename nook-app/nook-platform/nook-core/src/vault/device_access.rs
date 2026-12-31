@@ -554,18 +554,26 @@ mod tests {
     }
 
     #[test]
-    fn safe_identifiers_are_stable_and_do_not_embed_source_bytes() {
-        let credential = PasskeyAccessProfile::credential_identifier(b"credential bytes");
-        let user = PasskeyAccessProfile::user_handle_identifier(b"user handle");
+    fn safe_identifiers_are_stable_and_do_not_embed_source_bytes() -> anyhow::Result<()> {
+        use nook_auth2::{
+            CredentialFingerprint, UserHandleFingerprint, WebAuthnCredentialId, WebAuthnUserHandle,
+        };
 
+        let credential = WebAuthnCredentialId::try_from(b"credential bytes".to_vec())?;
+        let handle = WebAuthnUserHandle::try_from(b"user handle".to_vec())?;
         assert_eq!(
-            credential,
-            PasskeyAccessProfile::credential_identifier(b"credential bytes")
+            CredentialFingerprint::from(&credential).profile_label(),
+            "passkey_5a39daf437736afd"
         );
-        assert!(credential.starts_with("passkey_"));
-        assert!(user.starts_with("user_"));
-        assert!(!credential.contains("credential"));
-        assert_eq!(credential.len(), "passkey_".len() + 16);
+        assert_eq!(
+            CredentialFingerprint::from(b"credential bytes".as_slice()).profile_label(),
+            "passkey_5a39daf437736afd"
+        );
+        assert_eq!(
+            UserHandleFingerprint::from(&handle).profile_label(),
+            "user_2a381069f27cda55"
+        );
+        Ok(())
     }
 
     #[test]

@@ -33,15 +33,13 @@ impl NookVaultLastSync {
         )
     )]
     pub fn synced(at_unix_milliseconds: f64) -> Result<Self, crate::NookRejection> {
-        let at_unix_milliseconds = Self::valid_javascript_milliseconds(at_unix_milliseconds)?;
-        Ok(Self(VaultLastSync::Synced {
-            at_unix_milliseconds: at_unix_milliseconds.into(),
-        }))
+        Self::try_from(at_unix_milliseconds).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter)]
     pub fn state(&self) -> NookVaultLastSyncState {
-        match &self.0 {
+        let Self(state) = self;
+        match state {
             VaultLastSync::NeverSynced => NookVaultLastSyncState::NeverSynced,
             VaultLastSync::Synced { .. } => NookVaultLastSyncState::Synced,
         }
@@ -57,7 +55,8 @@ impl NookVaultLastSync {
         )
     )]
     pub fn synced_at_unix_milliseconds(&self) -> Result<f64, crate::NookRejection> {
-        match &self.0 {
+        let Self(state) = self;
+        match state {
             VaultLastSync::Synced {
                 at_unix_milliseconds,
             } => Ok(u64::from(*at_unix_milliseconds) as f64),
@@ -68,17 +67,29 @@ impl NookVaultLastSync {
     }
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-impl NookVaultLastSync {
-    fn valid_javascript_milliseconds(value: f64) -> Result<u64, NookError> {
-        if !value.is_finite()
-            || value < 0.0
-            || value.fract() != 0.0
-            || value > MAX_SAFE_JAVASCRIPT_INTEGER
-        {
-            return Err(NookError::InvalidSyncTimestamp);
+impl TryFrom<f64> for NookVaultLastSync {
+    type Error = NookError;
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: admits exact JavaScript millisecond timestamps"
+        )
+    )]
+    fn try_from(value: f64) -> Result<Self, Self::Error> {
+        match value {
+            millis
+                if (0.0..=MAX_SAFE_JAVASCRIPT_INTEGER).contains(&millis)
+                    && millis.fract() == 0.0 =>
+            {
+                Ok(Self(VaultLastSync::Synced {
+                    at_unix_milliseconds: (millis as u64).into(),
+                }))
+            }
+            _ => Err(NookError::InvalidSyncTimestamp),
         }
-        Ok(value as u64)
     }
 }
 
@@ -107,7 +118,8 @@ impl NookManualProviderSync {
 
     #[wasm_bindgen(getter)]
     pub fn state(&self) -> NookManualProviderSyncState {
-        match &self.0 {
+        let Self(state) = self;
+        match state {
             ManualProviderSync::Idle => NookManualProviderSyncState::Idle,
             ManualProviderSync::Running { .. } => NookManualProviderSyncState::Running,
         }
@@ -115,7 +127,8 @@ impl NookManualProviderSync {
 
     #[wasm_bindgen(getter, js_name = providerId)]
     pub fn provider_id(&self) -> Result<String, crate::NookRejection> {
-        match &self.0 {
+        let Self(state) = self;
+        match state {
             ManualProviderSync::Running { provider_id } => Ok(provider_id.clone()),
             ManualProviderSync::Idle => {
                 Err(NookError::invariant("manual provider sync is idle").into())
@@ -133,8 +146,8 @@ mod tests {
     #[wasm_bindgen_test]
     fn javascript_timestamp_validation_rejects_lossy_values() {
         assert!(matches!(
-            NookVaultLastSync::valid_javascript_milliseconds(42.0),
-            Ok(42)
+            NookVaultLastSync::try_from(MAX_SAFE_JAVASCRIPT_INTEGER),
+            Ok(NookVaultLastSync(VaultLastSync::Synced { .. }))
         ));
         for invalid in [
             -1.0,
@@ -144,37 +157,29 @@ mod tests {
             MAX_SAFE_JAVASCRIPT_INTEGER + 1.0,
         ] {
             assert!(matches!(
-                NookVaultLastSync::valid_javascript_milliseconds(invalid),
+                NookVaultLastSync::try_from(invalid),
                 Err(NookError::InvalidSyncTimestamp)
             ));
         }
     }
 
-    #[wasm_bindgen_test]
-    fn wasm_states_expose_portable_variant_kinds() {
-        assert_eq!(
-            NookVaultLastSync::never_synced().state(),
-            NookVaultLastSyncState::NeverSynced
-        );
-        assert_eq!(
-            NookManualProviderSync::running("provider-1".to_owned()).state(),
-            NookManualProviderSyncState::Running
-        );
-    }
-
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn sync_state_wrappers_project_values_and_reject_missing_data() {
+    fn sync_state_wrappers_project_values_and_reject_missing_data()
+    -> Result<(), crate::NookRejection> {
         let never = NookVaultLastSync::never_synced();
+        assert_eq!(never.state(), NookVaultLastSyncState::NeverSynced);
         assert!(never.synced_at_unix_milliseconds().is_err());
-        let synced = NookVaultLastSync::synced(42.0).unwrap();
+        let synced = NookVaultLastSync::synced(42.0)?;
         assert_eq!(synced.state(), NookVaultLastSyncState::Synced);
-        assert_eq!(synced.synced_at_unix_milliseconds().unwrap(), 42.0);
+        assert_eq!(synced.synced_at_unix_milliseconds()?, 42.0);
 
         let idle = NookManualProviderSync::idle();
         assert_eq!(idle.state(), NookManualProviderSyncState::Idle);
         assert!(idle.provider_id().is_err());
         let running = NookManualProviderSync::running("provider-1".into());
-        assert_eq!(running.provider_id().unwrap(), "provider-1");
+        assert_eq!(running.state(), NookManualProviderSyncState::Running);
+        assert_eq!(running.provider_id()?, "provider-1");
+        Ok(())
     }
 }

@@ -25,39 +25,60 @@ pub(crate) struct BrowserPasskeyPrfOutput<'a> {
     pub(crate) requirement: PasskeyPrfRequirement,
 }
 
-impl BrowserPasskeyClient {
-    pub(crate) fn prf_output(
-        request: BrowserPasskeyPrfOutput<'_>,
-    ) -> Result<PasskeyPrfEvaluation, NookError> {
+/// Only an admitted extension can supply secret output bytes.
+enum PrfAdmission {
+    Unreported,
+    Readable(js_sys::Object),
+}
+
+impl TryFrom<BrowserPasskeyPrfOutput<'_>> for PrfAdmission {
+    type Error = NookError;
+
+    fn try_from(request: BrowserPasskeyPrfOutput<'_>) -> Result<Self, Self::Error> {
         let BrowserPasskeyPrfOutput {
             credential,
             requirement,
         } = request;
         let extension_results: js_sys::Object = credential.get_client_extension_results().into();
-        let BrowserObjectProperty::Reported(prf) =
+        let property =
             BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
                 target: &extension_results,
                 field: "prf",
-            })?
-        else {
-            if requirement == PasskeyPrfRequirement::Enabled {
-                return Err(NookError::Refusal(nook_core::Refusal::Passkey(
-                    nook_core::PasskeyRefusal::PrfUnavailable,
-                )));
-            }
-            return Ok(PasskeyPrfEvaluation::NotEvaluated);
+            })?;
+        let BrowserObjectProperty::Reported(prf) = property else {
+            return match requirement {
+                PasskeyPrfRequirement::OutputOnly => Ok(Self::Unreported),
+                PasskeyPrfRequirement::Enabled => Err(NookError::Refusal(
+                    nook_core::Refusal::Passkey(nook_core::PasskeyRefusal::PrfUnavailable),
+                )),
+            };
         };
-        if requirement == PasskeyPrfRequirement::Enabled
-            && BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
-                target: &prf,
-                field: "enabled",
-            })? != BrowserBooleanProperty::Enabled
-        {
-            return Err(NookError::Refusal(nook_core::Refusal::Passkey(
-                nook_core::PasskeyRefusal::PrfUnavailable,
-            )));
+        match requirement {
+            PasskeyPrfRequirement::OutputOnly => Ok(Self::Readable(prf)),
+            PasskeyPrfRequirement::Enabled => {
+                match BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
+                    target: &prf,
+                    field: "enabled",
+                })? {
+                    BrowserBooleanProperty::Enabled => Ok(Self::Readable(prf)),
+                    BrowserBooleanProperty::Unreported | BrowserBooleanProperty::Disabled => {
+                        Err(NookError::Refusal(nook_core::Refusal::Passkey(
+                            nook_core::PasskeyRefusal::PrfUnavailable,
+                        )))
+                    }
+                }
+            }
         }
+    }
+}
 
+impl TryFrom<PrfAdmission> for PasskeyPrfEvaluation {
+    type Error = NookError;
+
+    fn try_from(admission: PrfAdmission) -> Result<Self, Self::Error> {
+        let PrfAdmission::Readable(prf) = admission else {
+            return Ok(Self::NotEvaluated);
+        };
         let BrowserObjectProperty::Reported(results) =
             BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
                 target: &prf,
@@ -85,6 +106,12 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
+    pub(crate) fn prf_output(
+        request: BrowserPasskeyPrfOutput<'_>,
+    ) -> Result<PasskeyPrfEvaluation, NookError> {
+        PrfAdmission::try_from(request)?.try_into()
+    }
+
     pub(crate) fn require_prf_output(
         credential: &PublicKeyCredential,
     ) -> Result<WebAuthnPrfOutput, NookError> {

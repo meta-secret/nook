@@ -66,7 +66,7 @@ impl NookDatabase {
             }
         };
         let authorized = wrapped.credential_id().is_ok_and(|bytes| {
-            nook_core::PasskeyAccessProfile::credential_identifier(bytes.as_ref()) == expected
+            nook_auth2::CredentialFingerprint::from(&bytes).profile_label() == expected
         });
         Ok(if authorized {
             StringUpdateResult::Applied

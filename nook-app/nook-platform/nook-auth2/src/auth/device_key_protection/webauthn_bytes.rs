@@ -2,8 +2,76 @@ use super::{
     CREDENTIAL_ID_MAX_LEN, DeviceKeyProtectionError, DeviceKeyProtectionResult, PRF_INPUT_LEN,
     PRF_OUTPUT_LEN, USER_HANDLE_MAX_LEN,
 };
+use sha2::{Digest, Sha256};
 use std::fmt;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
+
+/// The first eight digest bytes, in the stable order used by stored profiles.
+#[derive(Clone, PartialEq, Eq)]
+struct ProfileDigest {
+    bytes: [u8; 8],
+}
+
+impl From<&[u8]> for ProfileDigest {
+    fn from(value: &[u8]) -> Self {
+        let mut bytes = [0; 8];
+        for (slot, byte) in bytes.iter_mut().zip(Sha256::digest(value)) {
+            *slot = byte;
+        }
+        Self { bytes }
+    }
+}
+
+/// Non-authoritative correlation evidence for a passkey credential.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CredentialFingerprint(ProfileDigest);
+
+impl From<&WebAuthnCredentialId> for CredentialFingerprint {
+    fn from(WebAuthnCredentialId(bytes): &WebAuthnCredentialId) -> Self {
+        Self(bytes.as_slice().into())
+    }
+}
+
+impl From<&[u8]> for CredentialFingerprint {
+    /// The unlock browser report only supplies display metadata. It does not
+    /// admit a credential ID for use by a registration or recovery ceremony.
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: hashes the browser WebAuthn rawId ArrayBuffer"
+        )
+    )]
+    fn from(raw_id: &[u8]) -> Self {
+        Self(raw_id.into())
+    }
+}
+
+impl CredentialFingerprint {
+    #[must_use]
+    pub fn profile_label(&self) -> String {
+        let Self(digest) = self;
+        format!("passkey_{}", hex::encode(digest.bytes))
+    }
+}
+
+/// Non-authoritative correlation evidence for an RP-scoped user handle.
+#[derive(Clone, PartialEq, Eq)]
+pub struct UserHandleFingerprint(ProfileDigest);
+
+impl From<&WebAuthnUserHandle> for UserHandleFingerprint {
+    fn from(WebAuthnUserHandle(bytes): &WebAuthnUserHandle) -> Self {
+        Self(bytes.as_slice().into())
+    }
+}
+
+impl UserHandleFingerprint {
+    #[must_use]
+    pub fn profile_label(&self) -> String {
+        let Self(digest) = self;
+        format!("user_{}", hex::encode(digest.bytes))
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebAuthnCredentialId(Vec<u8>);

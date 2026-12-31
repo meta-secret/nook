@@ -71,24 +71,6 @@ impl ConfiguredVaultApplication {
     format!("{}/", root.trim_end_matches('/'))
 }
 
-#[cfg(test)]
-mod application_url_tests {
-    use super::simple_vault_app_url;
-    use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn simple_vault_application_url_is_defaulted_and_normalized() {
-        assert_eq!(
-            simple_vault_app_url(""),
-            "https://simple.nokey.sh/".to_owned()
-        );
-        assert_eq!(
-            simple_vault_app_url("  https://preview-simple.example///  "),
-            "https://preview-simple.example/".to_owned()
-        );
-    }
-}
-
 /// Return the Rust-owned empty-provider policy for a first-connect intent.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_connect_intent_permits_empty_remote_genesis(

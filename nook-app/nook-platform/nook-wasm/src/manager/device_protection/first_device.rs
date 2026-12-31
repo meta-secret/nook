@@ -3,8 +3,8 @@ use super::{
     BrowserPasskeyClient, BrowserPasskeyObservation, NookError, NookVaultManager, device_access,
 };
 use nook_core::{
-    CreationRpId, PasskeyAccessProfile, PasskeyBrowserObservation, PasskeyDeviceIdentityMaterial,
-    PasskeyRecoveryInput, Refusal, WebAuthnCredentialId, WebAuthnUserHandle,
+    CreationRpId, PasskeyBrowserObservation, PasskeyDeviceIdentityMaterial, PasskeyRecoveryInput,
+    Refusal, WebAuthnCredentialId, WebAuthnUserHandle,
 };
 use std::{
     cell::Cell,
@@ -68,9 +68,10 @@ impl NookVaultManager {
         let options = BrowserPasskeyClient::recovery_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&options).await?;
         let id = BrowserPasskeyClient::credential_id(&credential)?;
-        let fingerprint = PasskeyAccessProfile::credential_identifier(&id);
+        let credential_id = WebAuthnCredentialId::try_from(id)?;
+        let fingerprint = nook_auth2::CredentialFingerprint::from(&credential_id).profile_label();
         let input = PasskeyRecoveryInput {
-            credential_id: &WebAuthnCredentialId::try_from(id)?,
+            credential_id: &credential_id,
             user_handle: &WebAuthnUserHandle::try_from(
                 BrowserPasskeyClient::assertion_user_handle(&credential)?,
             )?,
@@ -80,7 +81,7 @@ impl NookVaultManager {
             material: input.protect_invited_device()?,
             rp: BrowserPasskeyClient::ceremony_rp(rp_id),
             fingerprint,
-            observation: BrowserPasskeyObservation::new(&credential).observe_assertion(),
+            observation: BrowserPasskeyObservation::from(&credential).observe_assertion(),
         }))
     }
 

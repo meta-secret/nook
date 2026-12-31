@@ -176,9 +176,10 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
         .resolve()
         .await
         .map_err(|error| anyhow::anyhow!("resolve second keyring snapshot: {error:?}"))?;
-    let second_keyring_id = second_snapshot
+    let second_keyring_id: String = second_snapshot
         .selected_keyring_id()
-        .map_err(|error| anyhow::anyhow!("read second keyring: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("read second keyring: {error:?}"))?
+        .into();
     let second_app_id = manager.device_id();
 
     let observer = NookVaultManager::new();
@@ -332,9 +333,10 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
         .resolve()
         .await
         .map_err(|error| anyhow::anyhow!("resolve first keyring snapshot: {error:?}"))?;
-    let first_keyring_id = first_snapshot
+    let first_keyring_id: String = first_snapshot
         .selected_keyring_id()
-        .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?
+        .into();
 
     manager
         .begin_local_keyring_creation("Work")
@@ -351,9 +353,10 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
         .resolve()
         .await
         .map_err(|error| anyhow::anyhow!("resolve second keyring snapshot: {error:?}"))?;
-    let second_keyring_id = second_snapshot
+    let second_keyring_id: String = second_snapshot
         .selected_keyring_id()
-        .map_err(|error| anyhow::anyhow!("read second keyring: {error:?}"))?;
+        .map_err(|error| anyhow::anyhow!("read second keyring: {error:?}"))?
+        .into();
 
     manager
         .activate_local_keyring(first_keyring_id.clone())

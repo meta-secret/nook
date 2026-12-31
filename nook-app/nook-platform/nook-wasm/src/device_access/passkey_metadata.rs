@@ -10,10 +10,8 @@ pub enum NookPasskeyAttachmentState {
     Platform,
     CrossPlatform,
 }
-impl NookPasskeyAttachmentState {
-    pub(super) fn attachment_state(
-        value: nook_core::PasskeyAuthenticatorAttachment,
-    ) -> NookPasskeyAttachmentState {
+impl From<PasskeyAuthenticatorAttachment> for NookPasskeyAttachmentState {
+    fn from(value: PasskeyAuthenticatorAttachment) -> Self {
         match value {
             PasskeyAuthenticatorAttachment::Unknown => NookPasskeyAttachmentState::Unknown,
             PasskeyAuthenticatorAttachment::Platform => NookPasskeyAttachmentState::Platform,
@@ -31,8 +29,8 @@ pub enum NookPasskeyBackupState {
     Eligible,
     BackedUp,
 }
-impl NookPasskeyBackupState {
-    pub(super) fn backup_state(value: nook_core::PasskeyBackupState) -> NookPasskeyBackupState {
+impl From<PasskeyBackupState> for NookPasskeyBackupState {
+    fn from(value: PasskeyBackupState) -> Self {
         match value {
             PasskeyBackupState::Unknown => NookPasskeyBackupState::Unknown,
             PasskeyBackupState::NotEligible => NookPasskeyBackupState::NotEligible,
@@ -47,20 +45,33 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
     #[wasm_bindgen_test]
     fn attachment_and_backup_observations_cover_every_core_state() {
-        for attachment in [
-            PasskeyAuthenticatorAttachment::Unknown,
-            PasskeyAuthenticatorAttachment::Platform,
-            PasskeyAuthenticatorAttachment::CrossPlatform,
-        ] {
-            let _ = NookPasskeyAttachmentState::attachment_state(attachment);
-        }
-        for backup in [
-            PasskeyBackupState::Unknown,
-            PasskeyBackupState::NotEligible,
-            PasskeyBackupState::Eligible,
-            PasskeyBackupState::BackedUp,
-        ] {
-            let _ = NookPasskeyBackupState::backup_state(backup);
-        }
+        assert_eq!(
+            NookPasskeyAttachmentState::from(PasskeyAuthenticatorAttachment::Unknown),
+            NookPasskeyAttachmentState::Unknown
+        );
+        assert_eq!(
+            NookPasskeyAttachmentState::from(PasskeyAuthenticatorAttachment::Platform),
+            NookPasskeyAttachmentState::Platform
+        );
+        assert_eq!(
+            NookPasskeyAttachmentState::from(PasskeyAuthenticatorAttachment::CrossPlatform),
+            NookPasskeyAttachmentState::CrossPlatform
+        );
+        assert_eq!(
+            NookPasskeyBackupState::from(PasskeyBackupState::Unknown),
+            NookPasskeyBackupState::Unknown
+        );
+        assert_eq!(
+            NookPasskeyBackupState::from(PasskeyBackupState::NotEligible),
+            NookPasskeyBackupState::NotEligible
+        );
+        assert_eq!(
+            NookPasskeyBackupState::from(PasskeyBackupState::Eligible),
+            NookPasskeyBackupState::Eligible
+        );
+        assert_eq!(
+            NookPasskeyBackupState::from(PasskeyBackupState::BackedUp),
+            NookPasskeyBackupState::BackedUp
+        );
     }
 }

@@ -3,7 +3,7 @@
 mod association;
 pub(super) mod device_passphrase;
 pub(super) mod first_device;
-use nook_core::PasskeyAccessProfile;
+use nook_auth2::CredentialFingerprint;
 
 use super::NookVaultManager;
 use crate::BrowserPasskeyClient;
@@ -58,14 +58,14 @@ impl NookVaultManager {
         let request_options = BrowserPasskeyClient::recovery_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
         let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id);
-        let observation = BrowserPasskeyObservation::new(&credential).observe_assertion();
+        let observation = BrowserPasskeyObservation::from(&credential).observe_assertion();
         let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
-        let credential_fingerprint = PasskeyAccessProfile::credential_identifier(&credential_id);
         let user_handle = BrowserPasskeyClient::assertion_user_handle(&credential)?;
-        {
+        let credential_fingerprint = {
             let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
+            let credential_id = WebAuthnCredentialId::try_from(credential_id)?;
             let input = nook_core::PasskeyRecoveryInput {
-                credential_id: &WebAuthnCredentialId::try_from(credential_id)?,
+                credential_id: &credential_id,
                 user_handle: &WebAuthnUserHandle::try_from(user_handle)?,
                 prf_output: &prf_output,
             };
@@ -76,7 +76,8 @@ impl NookVaultManager {
                 }
                 AssertionPurpose::InvitedDevice => self.save_invited_device(&input).await?,
             }
-        }
+            CredentialFingerprint::from(&credential_id).profile_label()
+        };
         self.device.ceremony_rp = ceremony_rp;
         let app_id = self.device.public_app_id();
         drop(
@@ -293,7 +294,7 @@ impl NookVaultManager {
                 })?;
             let credential = BrowserPasskeyClient::create_credential(&creation_options).await?;
             let mut observation =
-                BrowserPasskeyObservation::new(&credential).observe_registration();
+                BrowserPasskeyObservation::from(&credential).observe_registration();
             let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
             let credential_id = WebAuthnCredentialId::try_from(credential_id)?;
             let user_handle = WebAuthnUserHandle::try_from(user_handle)?;
@@ -329,7 +330,7 @@ impl NookVaultManager {
                         })?;
                     let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
                     observation = observation.merge_usage(
-                        BrowserPasskeyObservation::new(&credential).observe_assertion(),
+                        BrowserPasskeyObservation::from(&credential).observe_assertion(),
                     );
                     let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
                     (
@@ -342,7 +343,7 @@ impl NookVaultManager {
             let device_id = self.save_passkey_material(&material).await?;
             self.device.ceremony_rp = ceremony_rp;
             let credential_fingerprint =
-                PasskeyAccessProfile::credential_identifier(credential_id.as_ref());
+                CredentialFingerprint::from(&credential_id).profile_label();
             drop(
                 device_access::AppPasskeyCreation {
                     app_id: &device_id,
@@ -547,9 +548,10 @@ impl NookVaultManager {
         let options = self.passkey_unlock_options().await?;
         let request_options = options.request_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
-        let observation = BrowserPasskeyObservation::new(&credential).observe_assertion();
+        let observation = BrowserPasskeyObservation::from(&credential).observe_assertion();
         let credential_id = BrowserPasskeyClient::credential_id(&credential)?;
-        let credential_fingerprint = PasskeyAccessProfile::credential_identifier(&credential_id);
+        let credential_fingerprint =
+            CredentialFingerprint::from(credential_id.as_slice()).profile_label();
         let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id);
         let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
         self.unlock_with_prf(Ok(prf_output)).await?;

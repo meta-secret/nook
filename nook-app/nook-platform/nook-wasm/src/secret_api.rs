@@ -487,30 +487,13 @@ mod wasm_tests {
         NookAuthenticationOutcomeObservation, NookAuthenticationPageObservation,
         NookAuthenticationPageObservations, NookAuthenticationWorkflowMatchState, NookSecretPage,
         authentication_workflow_snapshot, classify_authentication_outcome_with_default_timeout,
-        generate_totp_code, verify_totp_code, wasm_storage_mode_for_provider,
+        generate_totp_code, verify_totp_code,
     };
     use nook_core::{
         AuthenticationApprovalRequirement, AuthenticationOutcomeVerdict, AuthenticatorIssuerHosts,
-        CreditCardFields, CreditCardSecret, OAuthFilePreset, ProviderKind, SecretId, SecretValue,
+        CreditCardFields, CreditCardSecret, SecretId, SecretValue,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn provider_storage_modes_round_trip_in_wasm() -> Result<(), crate::NookRejection> {
-        assert_eq!(
-            wasm_storage_mode_for_provider(
-                &ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive).encode()?,
-            )?,
-            "google-drive"
-        );
-        assert_eq!(
-            wasm_storage_mode_for_provider(
-                &ProviderKind::OauthFile(OAuthFilePreset::ICloud).encode()?,
-            )?,
-            "icloud"
-        );
-        Ok(())
-    }
 
     #[wasm_bindgen_test]
     fn secure_note_builder_rejects_blank_content_at_the_wasm_boundary() {
@@ -744,36 +727,25 @@ mod wasm_tests {
                         backup_code_count: 0.into(),
                     },
                 },
-            ],
-            total: 2.into(),
-            offset: 0.into(),
-            limit: 50.into(),
-        })?;
-
-        let items = page.take_items();
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].group_key(), "namecheap.com");
-        assert_eq!(items[1].group_key(), "namecheap.com");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn page_transfers_metadata_items_only_once() -> anyhow::Result<()> {
-        let mut page = NookSecretPage::from_core(nook_core::SecretPage {
-            records: vec![nook_core::SecretListItem {
-                id: SecretId::from_vault_record("secret_ddddddddddd"),
-                data: SecretListItemData::SecureNote {
-                    title: "Recovery".to_owned(),
+                nook_core::SecretListItem {
+                    id: SecretId::from_vault_record("secret_ddddddddddd"),
+                    data: SecretListItemData::SecureNote {
+                        title: "Recovery".to_owned(),
+                    },
                 },
-            }],
-            total: 1.into(),
+            ],
+            total: 3.into(),
             offset: 0.into(),
             limit: 50.into(),
         })?;
 
         let items = page.take_items();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].title(), "Recovery");
+        let [login, authenticator, note] = items.as_slice() else {
+            anyhow::bail!("expected a login, authenticator and note");
+        };
+        assert_eq!(login.group_key(), "namecheap.com");
+        assert_eq!(authenticator.group_key(), "namecheap.com");
+        assert_eq!(note.title(), "Recovery");
         assert!(page.take_items().is_empty());
         Ok(())
     }

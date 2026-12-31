@@ -339,6 +339,7 @@ mod browser_tests {
         ReplicationType, SharedGrantProviderOutcome, SharedStorageTargetSelection,
         StorageConnection, StoredGithubRepository, StoredProvider,
     };
+    use secrecy::{ExposeSecret, SecretString};
     use serde::{Serialize, de::DeserializeOwned};
     use serde_wasm_bindgen::Serializer;
     use tsify::{Ts, Tsify};
@@ -445,7 +446,9 @@ mod browser_tests {
         assert!(super::generate_id()?.len() > 10);
         assert!(super::generate_secret_id()?.len() > 10);
         let options = super::default_password_generation_options()?;
-        assert!(!super::generate_password(&options)?.is_empty());
+        let password = SecretString::from(super::generate_password(&options)?);
+        assert_eq!(password.expose_secret().len(), 20);
+        drop(password);
         let code = super::generate_totp_code("JBSWY3DPEHPK3PXP", 59)?;
         assert_eq!(code.len(), 6);
         assert!(super::verify_totp_code("JBSWY3DPEHPK3PXP", &code, 59)?);
