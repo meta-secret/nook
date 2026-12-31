@@ -66,6 +66,7 @@ impl From<PasskeyFailureReport> for PasskeyDisposition {
     }
 }
 
+#[derive(Clone, Copy)]
 enum CeremonySurface {
     Vault,
     Extension,

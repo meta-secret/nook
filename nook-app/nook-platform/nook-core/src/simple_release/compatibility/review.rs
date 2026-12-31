@@ -10,6 +10,7 @@ use crate::VaultGenerationFormat;
 use crate::simple_release::catalog::{RankedArchive, RankedCatalog, ReaderSource};
 use crate::simple_release::{Entry, SimpleReleaseRow};
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::slice;
 
@@ -114,11 +115,10 @@ impl<'a> TryFrom<&RankedArchive<'a>> for ReaderClaim<'a> {
         let ReaderSource::Identified { entry, target } = ReaderSource::from(listing) else {
             return Err(ReaderRefusal::InsufficientEvidence);
         };
-        let profile = SimpleReleaseCapabilities::deserialize(&entry.vault_capabilities)
-            .map_err(|_| ReaderRefusal::InsufficientEvidence)?;
-        if profile != profile.reader_profile.capabilities(target) {
-            return Err(ReaderRefusal::InsufficientEvidence);
-        }
+        let profile = match SimpleReleaseCapabilities::deserialize(&entry.vault_capabilities) {
+            Ok(profile) if profile == profile.reader_profile.capabilities(target) => profile,
+            Ok(_) | Err(_) => return Err(ReaderRefusal::InsufficientEvidence),
+        };
         let digest = ArchiveDigest::deserialize(&entry.source_sha256)
             .map_err(|_| ReaderRefusal::InsufficientEvidence)?;
         Ok(Self {
@@ -147,36 +147,33 @@ impl HistoricalReaders {
             digest,
             profile,
         } = claim;
-        if !entry.vault_capability_evidence.is_null() {
-            let Ok(proof) = PublishedEvidence::deserialize(&entry.vault_capability_evidence) else {
-                return ReaderEvidence::Unverified;
-            };
-            if proof.tag != entry.tag
-                || proof.commit != entry.commit
-                || proof.path != entry.path
-                || proof.source_sha256 != digest
-            {
-                return ReaderEvidence::Unverified;
-            }
+        match &entry.vault_capability_evidence {
+            Value::Null => {}
+            report => match PublishedEvidence::deserialize(report) {
+                Ok(proof)
+                    if proof.tag == entry.tag
+                        && proof.commit == entry.commit
+                        && proof.path == entry.path
+                        && proof.source_sha256 == digest => {}
+                Ok(_) | Err(_) => return ReaderEvidence::Unverified,
+            },
         }
 
         // Original binaries predate embedded reports. Their pinned identities
         // remain authoritative even when a new tag reuses a measured digest.
-        if let Some(original) = self
+        match self
             .readers
             .iter()
             .find(|reader| reader.tag == entry.tag || reader.sources.contains(&digest))
         {
-            if original.tag != entry.tag
-                || original.commit != entry.commit
-                || original.path != entry.path
-                || !original.sources.contains(&digest)
-                || self.vault_capabilities != profile
-            {
-                return ReaderEvidence::Unverified;
-            }
-        } else if entry.vault_capability_evidence.is_null() {
-            return ReaderEvidence::Unverified;
+            Some(original)
+                if original.tag == entry.tag
+                    && original.commit == entry.commit
+                    && original.path == entry.path
+                    && original.sources.contains(&digest)
+                    && self.vault_capabilities == profile => {}
+            None if !entry.vault_capability_evidence.is_null() => {}
+            Some(_) | None => return ReaderEvidence::Unverified,
         }
         ReaderEvidence::Verified(VerifiedReader { profile })
     }
@@ -266,20 +263,18 @@ impl VerifiedReader {
         let (SimpleLocalState::Active | SimpleLocalState::Retained) = generation.state else {
             return Err(ReaderRefusal::InsufficientEvidence);
         };
+        let passkey_v1_reader = match self.profile.reader_profile {
+            BrowserKeyringV1 => VaultGenerationFormat::Baseline,
+            BrowserKeyringV2 => VaultGenerationFormat::Isolated,
+        };
         match generation.contents {
             SimpleLocalContents::Vault if generation.keyring == Absent => {}
             SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring => {
                 match generation.keyring {
                     V2 if self.profile.reader_profile == BrowserKeyringV2 => {}
-                    PasskeyV1 if generation.format == VaultGenerationFormat::Baseline => {
-                        let required = match self.profile.reader_profile {
-                            BrowserKeyringV1 => VaultGenerationFormat::Baseline,
-                            BrowserKeyringV2 => VaultGenerationFormat::Isolated,
-                        };
-                        if self.profile.direct != required {
-                            return Err(ReaderRefusal::Incompatible);
-                        }
-                    }
+                    PasskeyV1
+                        if generation.format == VaultGenerationFormat::Baseline
+                            && self.profile.direct == passkey_v1_reader => {}
                     Absent | Unknown => return Err(ReaderRefusal::InsufficientEvidence),
                     V2 | PasskeyV1 | Other(_) => return Err(ReaderRefusal::Incompatible),
                 }

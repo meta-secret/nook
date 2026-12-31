@@ -36,43 +36,47 @@ impl TryFrom<VaultRegistrationEvidence<'_>> for VerifiedRegistration {
     fn try_from(request: VaultRegistrationEvidence<'_>) -> VaultResult<Self> {
         let VaultRegistrationEvidence { event, log } = request;
         // A registration can carry the member's private naming operation as well.
-        if !event
+        event
             .body
             .operations
             .iter()
-            .any(|operation| matches!(operation, KeyringControlOperation::VaultRegistered { .. }))
-        {
-            return Err(EventError::KeyringControlInvalid(
-                "expected a vault registration".to_owned(),
-            )
-            .into());
-        }
-        if event.body.parents != log.applicable_heads() {
-            return Err(EventError::KeyringControlInvalid(
-                "registration does not extend the current keyring".to_owned(),
-            )
-            .into());
+            .find(|operation| matches!(operation, KeyringControlOperation::VaultRegistered { .. }))
+            .ok_or_else(|| {
+                EventError::KeyringControlInvalid("expected a vault registration".to_owned())
+            })?;
+        match &event.body.parents {
+            parents if parents == &log.applicable_heads() => {}
+            _ => {
+                return Err(EventError::KeyringControlInvalid(
+                    "registration does not extend the current keyring".to_owned(),
+                )
+                .into());
+            }
         }
         let inserted = log
             .clone()
             .insert(event.clone())
             .map_err(|rejected| rejected.cause)?;
-        if inserted.status != KeyringEventInsertStatus::Applied {
-            return Err(EventError::KeyringControlInvalid(
-                "registration must apply to the current keyring".to_owned(),
-            )
-            .into());
+        match inserted.status {
+            KeyringEventInsertStatus::Applied => {}
+            KeyringEventInsertStatus::Pending { .. }
+            | KeyringEventInsertStatus::Quarantined { .. }
+            | KeyringEventInsertStatus::Duplicate => {
+                return Err(EventError::KeyringControlInvalid(
+                    "registration must apply to the current keyring".to_owned(),
+                )
+                .into());
+            }
         }
         let audience = KeyringControlState::project(log)?;
-        if !audience
+        audience
             .app_members()
-            .any(|(app, _)| app.keys.signing_public_key == event.body.actor_signing_public_key)
-        {
-            return Err(EventError::KeyringControlInvalid(
-                "only an active app can register a vault".to_owned(),
-            )
-            .into());
-        }
+            .find(|(app, _)| app.keys.signing_public_key == event.body.actor_signing_public_key)
+            .ok_or_else(|| {
+                EventError::KeyringControlInvalid(
+                    "only an active app can register a vault".to_owned(),
+                )
+            })?;
         Ok(Self { event, audience })
     }
 }
@@ -122,14 +126,15 @@ impl KeyringCreationEvidence<'_> {
                 EventError::KeyringControlInvalid("expected keyring genesis".to_owned()).into(),
             );
         };
-        if !genesis.body.parents.is_empty()
-            || genesis.body.actor_signing_public_key != founder.signing_public_key
-            || self.signer.public_key() != founder.signing_public_key
-        {
-            return Err(EventError::KeyringControlInvalid(
-                "expected the founding signer".to_owned(),
-            )
-            .into());
+        match genesis.body.parents.as_slice() {
+            [] if genesis.body.actor_signing_public_key == founder.signing_public_key
+                && self.signer.public_key() == founder.signing_public_key => {}
+            _ => {
+                return Err(EventError::KeyringControlInvalid(
+                    "expected the founding signer".to_owned(),
+                )
+                .into());
+            }
         }
         genesis.validate_envelope(&genesis.body.keyring_id)?;
         let recipient = PaddedPlatform::try_from(self.platform)?.seal_for(founder)?;
@@ -147,13 +152,21 @@ impl KeyringCreationEvidence<'_> {
 
     /// Seal only to active app members at registration, never recovery keys.
     pub fn register(self, request: VaultRegistrationEvidence<'_>) -> VaultResult<KeyringEvent> {
-        let VerifiedRegistration { event, audience } = VerifiedRegistration::try_from(request)?;
-        if self.signer.public_key() != event.body.actor_signing_public_key {
-            return Err(EventError::KeyringControlInvalid(
-                "registration evidence must come from its author".to_owned(),
-            )
-            .into());
-        }
+        let VerifiedRegistration { event, audience } =
+            match VerifiedRegistration::try_from(request)? {
+                registration
+                    if self.signer.public_key()
+                        == registration.event.body.actor_signing_public_key =>
+                {
+                    registration
+                }
+                _ => {
+                    return Err(EventError::KeyringControlInvalid(
+                        "registration evidence must come from its author".to_owned(),
+                    )
+                    .into());
+                }
+            };
         let observation = PaddedPlatform::try_from(self.platform)?;
         let recipients = audience
             .app_members()

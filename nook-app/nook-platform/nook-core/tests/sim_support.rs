@@ -258,9 +258,9 @@ impl Answer {
 
 impl Transfer {
     fn permutations(steps: &[Self]) -> Vec<Vec<Self>> {
-        if steps.is_empty() {
+        let [_, ..] = steps else {
             return vec![Vec::new()];
-        }
+        };
         let mut out = Vec::new();
         for index in 0..steps.len() {
             let mut rest = steps.to_vec();

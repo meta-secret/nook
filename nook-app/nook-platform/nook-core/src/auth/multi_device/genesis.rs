@@ -7,7 +7,8 @@
 )]
 
 use crate::{
-    KeyringMember, MemberLabel, MemberLabelState, VaultKeys, VaultMetaState, VaultOperation,
+    DeviceSigningPublicKey, KeyringMember, MemberLabel, MemberLabelState, VaultKeys,
+    VaultMetaState, VaultOperation,
 };
 use nook_auth2::{Keyring, KeyringVaultGenesisRecordsRequest, MultiDeviceError};
 
@@ -48,17 +49,20 @@ impl<'a> TryFrom<&'a SimpleKeyringGenesisOperationsInput<'a>> for GenesisRoster<
             .iter()
             .find(|member| &member.app_id == request.current_app_id)
             .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
-        if request.current_signing_public_key.is_empty() {
-            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "the current app is missing its event signing public key".to_owned(),
-            ));
-        }
-        if !current.signing_public_key.is_empty()
-            && &current.signing_public_key != request.current_signing_public_key
-        {
-            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "the current signer does not match the enrolled app".to_owned(),
-            ));
+        match request.current_signing_public_key {
+            DeviceSigningPublicKey::Unavailable => {
+                return Err(MultiDeviceError::InvalidDeviceIdentity(
+                    "the current app is missing its event signing public key".to_owned(),
+                ));
+            }
+            DeviceSigningPublicKey::Ed25519Hex(_)
+                if current.signing_public_key.is_empty()
+                    || &current.signing_public_key == request.current_signing_public_key => {}
+            DeviceSigningPublicKey::Ed25519Hex(_) => {
+                return Err(MultiDeviceError::InvalidDeviceIdentity(
+                    "the current signer does not match the enrolled app".to_owned(),
+                ));
+            }
         }
         // Issuance checks both app and auth ids against every public key.
         let records = Keyring::keyring_vault_genesis_records(KeyringVaultGenesisRecordsRequest {
@@ -121,7 +125,7 @@ impl GenesisRoster<'_> {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, DeviceSigningPublicKey, IsoTimestamp, KeyringMemberSigningUpdate, SigningIdentity,
+        AppKey, IsoTimestamp, KeyringMemberSigningUpdate, SigningIdentity,
         VaultMetaOperationApplier, VaultMetaOperationRequest,
     };
     use std::io;
