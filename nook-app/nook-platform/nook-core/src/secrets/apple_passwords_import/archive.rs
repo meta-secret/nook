@@ -11,31 +11,24 @@ use std::{
     io::{Cursor, Read},
 };
 use zeroize::Zeroizing;
-use zip::ZipArchive;
+use zip::{ZipArchive, result::ZipError};
 pub(super) struct SafariArchive<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
 }
 impl<'a> SafariArchive<'a> {
     pub(super) fn open(bytes: &'a [u8]) -> Result<Self, ApplePasswordsImportError> {
         Ok(Self {
-            archive: ZipArchive::new(Cursor::new(bytes))
-                .map_err(ApplePasswordsImportError::archive)?,
+            archive: ZipArchive::new(Cursor::new(bytes))?,
         })
     }
     fn candidates(mut self) -> Result<SelectedSafariCandidates<'a>, ApplePasswordsImportError> {
         let mut candidates = Vec::new();
         for index in 0..self.archive.len() {
-            let name = self
-                .archive
-                .by_index(index)
-                .map_err(ApplePasswordsImportError::archive)?
-                .name()
-                .map_err(ApplePasswordsImportError::archive)?
-                .into_owned();
+            let name = self.archive.by_index(index)?.name()?.into_owned();
             let entry = SafariEntryName { name: &name };
             if entry.is_csv() {
                 candidates.push(SafariCsvCandidate {
-                    priority: entry.priority(),
+                    priority: SafariCsvPriority::from(&entry),
                     name,
                     index,
                 });
@@ -71,17 +64,14 @@ impl<'a> SafariArchive<'a> {
         mut self,
         candidate: &SafariCsvCandidate,
     ) -> Result<ReadSafariCandidate<'a>, ApplePasswordsImportError> {
-        let file = self
-            .archive
-            .by_index(candidate.index)
-            .map_err(ApplePasswordsImportError::archive)?;
+        let file = self.archive.by_index(candidate.index)?;
         if file.size() > MAX_CSV_BYTES as u64 {
             return Err(ApplePasswordsImportError::CsvTooLarge);
         }
         let mut csv = Zeroizing::new(String::new());
         file.take(MAX_CSV_BYTES as u64 + 1)
             .read_to_string(&mut csv)
-            .map_err(ApplePasswordsImportError::archive)?;
+            .map_err(ZipError::from)?;
         if csv.len() > MAX_CSV_BYTES {
             return Err(ApplePasswordsImportError::CsvTooLarge);
         }
@@ -131,11 +121,14 @@ impl SafariEntryName<'_> {
                 .rsplit_once('.')
                 .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("csv"))
     }
-    fn priority(&self) -> SafariCsvPriority {
-        if self.basename().eq_ignore_ascii_case("passwords.csv") {
-            SafariCsvPriority::Passwords
+}
+
+impl From<&SafariEntryName<'_>> for SafariCsvPriority {
+    fn from(entry: &SafariEntryName<'_>) -> Self {
+        if entry.basename().eq_ignore_ascii_case("passwords.csv") {
+            Self::Passwords
         } else {
-            SafariCsvPriority::Other
+            Self::Other
         }
     }
 }
@@ -175,7 +168,10 @@ mod tests {
         for name in ["nested/Passwords.csv", "nested\\PASSWORDS.CSV"] {
             let entry = SafariEntryName { name };
             assert!(entry.is_csv());
-            assert!(matches!(entry.priority(), SafariCsvPriority::Passwords));
+            assert!(matches!(
+                SafariCsvPriority::from(&entry),
+                SafariCsvPriority::Passwords
+            ));
         }
         for name in ["Passwords.csv/", "Passwords.csv\\", "Passwords.csv.txt"] {
             assert!(!(SafariEntryName { name }).is_csv());
@@ -214,7 +210,8 @@ mod tests {
         .build()?;
         assert!(matches!(
             ApplePasswordsExportInput::from(bytes.as_slice()).plan(),
-            Err(ApplePasswordsImportError::InvalidArchive(_))
+            Err(ApplePasswordsImportError::InvalidArchive(message))
+                if message == "invalid export contents"
         ));
         Ok(())
     }

@@ -9,8 +9,9 @@ mod rows;
 use crate::SecretValue;
 use archive::DashlaneArchive;
 use rows::{DashlaneCsvInput, DashlaneCsvSelection};
-use std::{fmt, str};
+use std::str;
 use thiserror::Error;
+use zip::result::ZipError;
 const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 #[derive(Debug, Error)]
 pub enum DashlaneImportError {
@@ -62,20 +63,9 @@ pub struct DashlaneImportPlan {
 /// let _ = export.plan();
 /// let _ = export.plan();
 /// ```
+#[derive(derive_more::From)]
 pub struct DashlaneExport<'a> {
     bytes: &'a [u8],
-}
-impl<'a> From<&'a [u8]> for DashlaneExport<'a> {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: accepts the original Dashlane ZIP archive bytes"
-        )
-    )]
-    fn from(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
 }
 
 impl<'a> DashlaneExport<'a> {
@@ -104,11 +94,13 @@ impl<'a> DashlaneExport<'a> {
             || self.bytes.starts_with(b"PK\x07\x08")
     }
 }
-impl DashlaneImportError {
-    fn archive(_: impl fmt::Display) -> Self {
+
+impl From<ZipError> for DashlaneImportError {
+    fn from(_: ZipError) -> Self {
         Self::InvalidArchive("invalid export contents".to_owned())
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::archive::tests::{DashlaneZipFixture, ZipFixtureEntry};
@@ -239,7 +231,8 @@ mod tests {
         for magic in [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"] {
             assert!(matches!(
                 DashlaneExport::from(magic.as_slice()).plan(),
-                Err(DashlaneImportError::InvalidArchive(_))
+                Err(DashlaneImportError::InvalidArchive(message))
+                    if message == "invalid export contents"
             ));
         }
     }

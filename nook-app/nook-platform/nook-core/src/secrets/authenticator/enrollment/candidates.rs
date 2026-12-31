@@ -295,29 +295,10 @@ mod tests {
     }
 
     impl RequestFixture<'_> {
-        fn request(
-            &self,
-        ) -> Result<NookAuthenticatorEnrollmentCandidateRequest, AuthenticatorEnrollmentError>
-        {
-            Ok(NookAuthenticatorEnrollmentCandidateRequest {
-                qr_payloads: self
-                    .qr_payloads
-                    .iter()
-                    .map(|payload| EnrollmentQrPayload::try_from((*payload).to_owned()))
-                    .collect::<Result<_, _>>()?,
-                setup_key_texts: self
-                    .setup_key_texts
-                    .iter()
-                    .map(|text| VisibleSetupKeyText::try_from((*text).to_owned()))
-                    .collect::<Result<_, _>>()?,
-                page_origin: self.page_origin.to_owned(),
-            })
-        }
-
         fn resolve(
             &self,
         ) -> Result<NookAuthenticatorEnrollmentCandidates, AuthenticatorEnrollmentError> {
-            self.request()?.resolve()
+            NookAuthenticatorEnrollmentCandidateRequest::try_from(self)?.resolve()
         }
 
         fn candidates(&self) -> anyhow::Result<Vec<ObservedCandidate>> {
@@ -330,6 +311,26 @@ mod tests {
                     otpauth_uri: candidate.otpauth_uri.as_str().to_owned(),
                 })
                 .collect())
+        }
+    }
+
+    impl TryFrom<&RequestFixture<'_>> for NookAuthenticatorEnrollmentCandidateRequest {
+        type Error = AuthenticatorEnrollmentError;
+
+        fn try_from(fixture: &RequestFixture<'_>) -> Result<Self, Self::Error> {
+            Ok(Self {
+                qr_payloads: fixture
+                    .qr_payloads
+                    .iter()
+                    .map(|payload| EnrollmentQrPayload::try_from((*payload).to_owned()))
+                    .collect::<Result<_, _>>()?,
+                setup_key_texts: fixture
+                    .setup_key_texts
+                    .iter()
+                    .map(|text| VisibleSetupKeyText::try_from((*text).to_owned()))
+                    .collect::<Result<_, _>>()?,
+                page_origin: fixture.page_origin.to_owned(),
+            })
         }
     }
 

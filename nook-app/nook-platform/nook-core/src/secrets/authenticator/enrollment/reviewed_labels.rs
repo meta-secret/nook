@@ -125,19 +125,21 @@ mod tests {
     }
 
     impl LabelFixture<'_> {
-        fn labels(&self) -> NookReviewedAuthenticatorLabels {
-            NookReviewedAuthenticatorLabels {
-                reviewed_issuer: self.issuer.to_owned(),
-                reviewed_account: self.account.to_owned(),
-            }
-        }
-
         fn save(&self) -> Result<crate::AuthenticatorSecret, AuthenticatorEnrollmentError> {
             AuthenticatorSecret::try_from(AuthenticatorEnrollmentSave {
                 otpauth_uri: "otpauth://totp/Decoded:decoded?secret=JBSWY3DPEHPK3PXP&issuer=Decoded&algorithm=SHA256&digits=8",
                 page_origin: "https://www.example.com",
-                labels: self.labels(),
+                labels: self.into(),
             })
+        }
+    }
+
+    impl From<&LabelFixture<'_>> for NookReviewedAuthenticatorLabels {
+        fn from(fixture: &LabelFixture<'_>) -> Self {
+            Self {
+                reviewed_issuer: fixture.issuer.to_owned(),
+                reviewed_account: fixture.account.to_owned(),
+            }
         }
     }
 
@@ -159,7 +161,9 @@ mod tests {
             },
         ] {
             assert_eq!(
-                NookReviewedAuthenticatorLabelsVerdict::from(&fixture.labels()),
+                NookReviewedAuthenticatorLabelsVerdict::from(
+                    &NookReviewedAuthenticatorLabels::from(&fixture)
+                ),
                 NookReviewedAuthenticatorLabelsVerdict::Valid
             );
             let item = fixture.save()?;
@@ -223,7 +227,9 @@ mod tests {
             },
         ] {
             assert_eq!(
-                NookReviewedAuthenticatorLabelsVerdict::from(&fixture.labels()),
+                NookReviewedAuthenticatorLabelsVerdict::from(
+                    &NookReviewedAuthenticatorLabels::from(&fixture)
+                ),
                 NookReviewedAuthenticatorLabelsVerdict::Invalid
             );
             assert!(matches!(fixture.save(), Err(error) if &error == expected));

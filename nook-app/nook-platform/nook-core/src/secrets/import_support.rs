@@ -322,13 +322,15 @@ mod tests {
             bytes.extend_from_slice(&[0xff, b',', b'\n']);
             Self { bytes }
         }
+    }
 
-        fn reader(&self) -> CsvImportReader<'_> {
-            CsvImportReader {
+    impl<'a> From<&'a CsvBytesFixture> for CsvImportReader<'a> {
+        fn from(fixture: &'a CsvBytesFixture) -> Self {
+            Self {
                 reader: ReaderBuilder::new()
                     .flexible(true)
                     .trim(Trim::Headers)
-                    .from_reader(self.bytes.as_slice()),
+                    .from_reader(fixture.bytes.as_slice()),
             }
         }
     }
@@ -427,7 +429,7 @@ mod tests {
     fn record_limit_precedes_the_next_csv_error() {
         let fixture = CsvBytesFixture::invalid_record_after(MAX_CSV_RECORDS);
         let calls = Cell::new(0);
-        let result = fixture.reader().collect(CsvImportConversion {
+        let result = CsvImportReader::from(&fixture).collect(CsvImportConversion {
             too_many_records: CsvFixtureError::Limit,
             convert: |_: &StringRecord| {
                 calls.set(calls.get() + 1);
@@ -442,7 +444,7 @@ mod tests {
     fn csv_error_before_the_limit_stops_conversion() {
         let fixture = CsvBytesFixture::invalid_record_after(1);
         let calls = Cell::new(0);
-        let result = fixture.reader().collect(CsvImportConversion {
+        let result = CsvImportReader::from(&fixture).collect(CsvImportConversion {
             too_many_records: CsvFixtureError::Limit,
             convert: |_: &StringRecord| {
                 calls.set(calls.get() + 1);

@@ -9,8 +9,9 @@ mod records;
 use crate::SecretValue;
 use archive::SafariArchive;
 pub use records::ApplePasswordsCsvInput;
-use std::{fmt, str};
+use std::str;
 use thiserror::Error;
+use zip::result::ZipError;
 const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 #[derive(Debug, Error)]
 pub enum ApplePasswordsImportError {
@@ -64,20 +65,9 @@ pub struct ApplePasswordsImportPlan {
 /// let _ = input.plan();
 /// let _ = input.plan();
 /// ```
+#[derive(derive_more::From)]
 pub struct ApplePasswordsExportInput<'a> {
     bytes: &'a [u8],
-}
-impl<'a> From<&'a [u8]> for ApplePasswordsExportInput<'a> {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: accepts the original Apple Passwords ZIP archive bytes"
-        )
-    )]
-    fn from(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
 }
 
 impl<'a> ApplePasswordsExportInput<'a> {
@@ -101,11 +91,13 @@ impl<'a> ApplePasswordsExportInput<'a> {
             || self.bytes.starts_with(b"PK\x07\x08")
     }
 }
-impl ApplePasswordsImportError {
-    fn archive(_: impl fmt::Display) -> Self {
+
+impl From<ZipError> for ApplePasswordsImportError {
+    fn from(_: ZipError) -> Self {
         Self::InvalidArchive("invalid export contents".to_owned())
     }
 }
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::{

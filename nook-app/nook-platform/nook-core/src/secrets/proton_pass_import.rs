@@ -19,8 +19,9 @@ pub use passkey_skips::{
 };
 use protected::PreparedExport;
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
-use std::{fmt, str};
+use std::str;
 use thiserror::Error;
+use zip::result::ZipError;
 const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 #[derive(Debug, Error)]
 pub enum ProtonPassImportError {
@@ -75,20 +76,9 @@ pub struct ProtonPassImportPlan {
 /// let _ = input.plan();
 /// let _ = input.plan();
 /// ```
+#[derive(derive_more::From)]
 pub struct ProtonPassImportInput<'a> {
     bytes: &'a [u8],
-}
-impl<'a> From<&'a [u8]> for ProtonPassImportInput<'a> {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: accepts the original Proton Pass ZIP archive bytes"
-        )
-    )]
-    fn from(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
 }
 
 impl<'a> ProtonPassImportInput<'a> {
@@ -133,7 +123,7 @@ impl<'a> ProtonPassImportInput<'a> {
         if self.bytes.starts_with(PreparedExport::HEADER) {
             return PreparedExport::encrypted(self.bytes, password);
         }
-        let json = str::from_utf8(self.bytes).map_err(ProtonPassImportError::invalid)?;
+        let json = str::from_utf8(self.bytes)?;
         PreparedExport::plain(json)
     }
     fn is_zip(&self) -> bool {
@@ -142,11 +132,19 @@ impl<'a> ProtonPassImportInput<'a> {
             || self.bytes.starts_with(b"PK\x07\x08")
     }
 }
-impl ProtonPassImportError {
-    fn invalid(_: impl fmt::Display) -> Self {
+
+impl From<str::Utf8Error> for ProtonPassImportError {
+    fn from(_: str::Utf8Error) -> Self {
         Self::InvalidExport("invalid export contents".to_owned())
     }
 }
+
+impl From<ZipError> for ProtonPassImportError {
+    fn from(_: ZipError) -> Self {
+        Self::InvalidExport("invalid export contents".to_owned())
+    }
+}
+
 #[cfg(test)]
 pub(super) mod tests {
     use std::io::Write;
