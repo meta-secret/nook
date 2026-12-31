@@ -248,9 +248,7 @@ impl DeviceInventory {
         let managed = format != VaultGenerationFormat::Baseline;
         let version = db.version().map_err(|_| InventoryError::ReadSchema)?;
         let tombstone = managed && version == 2 && names.as_slice() == [CONTROL];
-        let mut expected = VaultGenerationStore::ALL
-            .map(VaultGenerationStore::as_str)
-            .to_vec();
+        let mut expected = VaultGenerationStore::ALL.map(<&str>::from).to_vec();
         if managed {
             expected.push(CONTROL);
         }
@@ -355,7 +353,7 @@ impl DeviceInventory {
         }
         let mut rows = 0_u64;
         for store in VaultGenerationStore::ALL {
-            rows += u64::from(Self::count(&tx, store.as_str(), None).await?);
+            rows += u64::from(Self::count(&tx, <&str>::from(store), None).await?);
         }
         let baseline_locator = if managed {
             false
@@ -530,7 +528,7 @@ mod tests {
         pub(super) async fn db(name: &str, managed: bool) -> anyhow::Result<Rexie> {
             let mut builder = Rexie::builder(name).version(if managed { 1 } else { 2 });
             for store in VaultGenerationStore::ALL {
-                builder = builder.add_object_store(ObjectStore::new(store.as_str()));
+                builder = builder.add_object_store(ObjectStore::new(<&str>::from(store)));
             }
             if managed {
                 builder = builder.add_object_store(ObjectStore::new(CONTROL));

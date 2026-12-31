@@ -9,7 +9,8 @@ use crate::{NookDatabase, NookError};
 use nook_core::{
     EventError, IsoTimestamp, StoreId, VaultError, VaultFormatDocument, VaultMetaGraphProjection,
     VaultMetaOperationApplier, VaultMetaOperationRequest, VaultMetaState, VaultNameRef,
-    VaultProjection, VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
+    VaultProjection, VaultRecordSet, VaultSessionProjection, VaultStoreIdentityRef,
+    VaultVersionWrite,
 };
 mod extension_import;
 pub(in crate::manager) use extension_import::ExtensionImportTargets;
@@ -420,8 +421,8 @@ impl NookVaultManager {
             nook_core::VaultType::Sentinel => membership.materialize(&mut meta)?,
         }
         let configuration = Self::sentinel_policy_from_shares(&meta)?;
-        let records = projection.live_secrets(graph).into_values().collect();
-        VaultUserRecordBatch::new(records).replace(&mut meta);
+        let records: Vec<_> = projection.live_secrets(graph).into_values().collect();
+        VaultUserRecordBatch::from(records).replace(&mut meta);
 
         // A locked session keeps the ciphertext. An unnamed graph leaves the
         // current display name intact. Decryption is the last fallible step.
@@ -501,7 +502,8 @@ impl NookVaultManager {
         &self,
         prior: &str,
     ) -> Result<nook_core::StoredVaultYaml, NookError> {
-        let records = nook_core::VaultRecordSet::new(&self.vault.meta.to_stored_records());
+        let stored = self.vault.meta.to_stored_records();
+        let records = VaultRecordSet::from(stored.as_slice());
         let records = records.replacing(&VaultFormatDocument::from(prior))?;
         let yaml = records.write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),

@@ -75,25 +75,26 @@ pub enum SecretHistoryDevice {
     Unrecorded,
 }
 
-impl SecretHistoryDevice {
-    #[must_use]
-    pub const fn translation_key(&self) -> keys::VaultKey {
-        match self {
-            Self::ThisDevice => keys::VaultKey::FieldsHistoryDeviceThis,
-            Self::Member {
+impl From<&SecretHistoryDevice> for keys::VaultKey {
+    fn from(value: &SecretHistoryDevice) -> Self {
+        match value {
+            SecretHistoryDevice::ThisDevice => Self::FieldsHistoryDeviceThis,
+            SecretHistoryDevice::Member {
                 label: MemberLabelState::Named(_),
                 ..
-            } => keys::VaultKey::FieldsHistoryDeviceNamed,
-            Self::Member {
+            } => Self::FieldsHistoryDeviceNamed,
+            SecretHistoryDevice::Member {
                 label: MemberLabelState::Unnamed,
                 ..
-            } => keys::VaultKey::FieldsHistoryDeviceUnnamed,
-            Self::FormerMember { .. } => keys::VaultKey::FieldsHistoryDeviceRemoved,
-            Self::Unrecorded => keys::VaultKey::FieldsHistoryDeviceUnrecorded,
+            } => Self::FieldsHistoryDeviceUnnamed,
+            SecretHistoryDevice::FormerMember { .. } => Self::FieldsHistoryDeviceRemoved,
+            SecretHistoryDevice::Unrecorded => Self::FieldsHistoryDeviceUnrecorded,
         }
     }
+}
 
-    /// The `{device}` replacement for [`Self::translation_key`].
+impl SecretHistoryDevice {
+    /// The `{device}` replacement in the device history message.
     #[must_use]
     pub fn display_value(&self) -> String {
         match self {
@@ -126,16 +127,17 @@ pub enum SecretHistoryOrigin {
     CarriedForwardSince { at: IsoTimestamp },
 }
 
-impl SecretHistoryOrigin {
-    #[must_use]
-    pub const fn translation_key(&self) -> keys::VaultKey {
-        match self {
-            Self::Created { .. } => keys::VaultKey::FieldsHistoryCreated,
-            Self::Imported { .. } => keys::VaultKey::FieldsHistoryImported,
-            Self::CarriedForwardSince { .. } => keys::VaultKey::FieldsHistoryInVaultSince,
+impl From<&SecretHistoryOrigin> for keys::VaultKey {
+    fn from(value: &SecretHistoryOrigin) -> Self {
+        match value {
+            SecretHistoryOrigin::Created { .. } => Self::FieldsHistoryCreated,
+            SecretHistoryOrigin::Imported { .. } => Self::FieldsHistoryImported,
+            SecretHistoryOrigin::CarriedForwardSince { .. } => Self::FieldsHistoryInVaultSince,
         }
     }
+}
 
+impl SecretHistoryOrigin {
     #[must_use]
     pub fn at(&self) -> &IsoTimestamp {
         match self {
@@ -491,7 +493,7 @@ mod tests {
             }
         );
         assert_eq!(
-            history.origin.translation_key(),
+            keys::VaultKey::from(&history.origin),
             keys::VaultKey::FieldsHistoryCreated
         );
         assert_eq!(
@@ -574,7 +576,7 @@ mod tests {
         );
         assert_eq!(history.origin.device(), None);
         assert_eq!(
-            history.origin.translation_key(),
+            keys::VaultKey::from(&history.origin),
             keys::VaultKey::FieldsHistoryInVaultSince
         );
         assert!(matches!(history.revision, SecretRevision::Revised { .. }));
@@ -608,7 +610,7 @@ mod tests {
             }
         );
         assert_eq!(
-            history.origin.translation_key(),
+            keys::VaultKey::from(&history.origin),
             keys::VaultKey::FieldsHistoryImported
         );
         Ok(())
@@ -689,7 +691,7 @@ mod tests {
             anyhow::bail!("a created item must report its creating device");
         };
         assert_eq!(
-            named.translation_key(),
+            keys::VaultKey::from(&named),
             keys::VaultKey::FieldsHistoryDeviceNamed
         );
         assert_eq!(named.display_value(), "Work laptop");
@@ -703,7 +705,7 @@ mod tests {
             }
         );
         assert_eq!(
-            device.translation_key(),
+            keys::VaultKey::from(&device),
             keys::VaultKey::FieldsHistoryDeviceRemoved
         );
         assert_eq!(device.display_value(), removed_identity.app_id().as_str());
@@ -712,7 +714,7 @@ mod tests {
             label: MemberLabelState::Unnamed,
         };
         assert_eq!(
-            unnamed.translation_key(),
+            keys::VaultKey::from(&unnamed),
             keys::VaultKey::FieldsHistoryDeviceUnnamed
         );
         assert_eq!(unnamed.display_value(), laptop_identity.app_id().as_str());

@@ -18,9 +18,9 @@ pub use display_text::{NookDeviceAccessText, NookDeviceAccessTextKind};
 #[cfg(test)]
 use nook_core::MemberLabelState;
 use nook_core::{
-    AppId, AuthenticatorGuidEvidence, DeviceAccessCredentialKind, DeviceAccessProtectionKind,
-    DeviceCredentialProfile, PasskeyAuthenticatorAttachment, PasskeyBackupState,
-    PersistedDeviceIdentityState, StoreId,
+    AppId, AuthenticatorGuidEvidence, DeviceAccessCredentialKind, DeviceAccessKeyringState,
+    DeviceAccessProtectionKind, DeviceCredentialProfile, PasskeyAuthenticatorAttachment,
+    PasskeyBackupState, PasskeyKeeperKind, PersistedDeviceIdentityState, StoreId,
 };
 pub use passkey_metadata::{NookPasskeyAttachmentState, NookPasskeyBackupState};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -413,17 +413,19 @@ impl NookDeviceAccessSnapshot {
             protected,
         } = request;
         let session_device_id = session_device_id.trim();
-        let keyring_state = nook_core::DeviceAccessKeyringObservation {
-            session_unlocked,
-            session_device_id,
-            persisted_identity: match &protected {
-                ProtectedKeyringLookup::Configured(_) => PersistedDeviceIdentityState::Established,
-                ProtectedKeyringLookup::Unconfigured => {
-                    PersistedDeviceIdentityState::NotEstablished
-                }
-            },
-        }
-        .keyring_state();
+        let keyring_state =
+            DeviceAccessKeyringState::from(nook_core::DeviceAccessKeyringObservation {
+                session_unlocked,
+                session_device_id,
+                persisted_identity: match &protected {
+                    ProtectedKeyringLookup::Configured(_) => {
+                        PersistedDeviceIdentityState::Established
+                    }
+                    ProtectedKeyringLookup::Unconfigured => {
+                        PersistedDeviceIdentityState::NotEstablished
+                    }
+                },
+            });
         let session_uses_companion = !session_device_id.is_empty()
             && match &protected {
                 ProtectedKeyringLookup::Configured(keyring) => {
@@ -436,7 +438,7 @@ impl NookDeviceAccessSnapshot {
         } else {
             match &protected {
                 ProtectedKeyringLookup::Configured(keyring) => {
-                    DeviceAccessProtectionKind::classify(&keyring.wrapped_identity)
+                    DeviceAccessProtectionKind::from(&keyring.wrapped_identity)
                 }
                 ProtectedKeyringLookup::Unconfigured => DeviceAccessProtectionKind::Missing,
             }
@@ -533,7 +535,7 @@ impl NookDeviceAccessSnapshot {
                     NookDeviceAccessText(NookDeviceAccessTextValue::Unknown)
                 }
             },
-            keeper: nook_core::PasskeyKeeperKind::classify(&passkey.observation.aaguid),
+            keeper: PasskeyKeeperKind::from(&passkey.observation.aaguid),
             observed_browser: passkey.observation.browser,
             observed_platform: passkey.observation.platform,
             vaults,
@@ -980,5 +982,5 @@ mod browser_tests {
 pub fn device_access_credential_kind(
     protection: DeviceAccessProtectionKind,
 ) -> DeviceAccessCredentialKind {
-    protection.credential_kind()
+    DeviceAccessCredentialKind::from(protection)
 }

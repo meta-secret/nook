@@ -540,7 +540,7 @@ impl NookKeyringDirectorySnapshot {
         let selected_keyrings = match selected_store_id {
             VaultSnapshotScope::Directory => directory.keyrings().iter().collect(),
             VaultSnapshotScope::Selected(store_id) => {
-                KeyringVaultLinks::new(&KeyringVaultLinksRequest {
+                KeyringVaultLinks::from(KeyringVaultLinksRequest {
                     directory: &directory,
                     store_id,
                 })

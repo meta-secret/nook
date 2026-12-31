@@ -36,9 +36,8 @@ pub struct KeyringAppInventory<'a> {
     members: BTreeMap<AppId, KeyringMember>,
 }
 
-impl<'a> KeyringAppInventory<'a> {
-    #[must_use]
-    pub fn new(keyring: &'a Keyring) -> Self {
+impl<'a> From<&'a Keyring> for KeyringAppInventory<'a> {
+    fn from(keyring: &'a Keyring) -> Self {
         Self {
             keyring,
             members: keyring
@@ -48,7 +47,9 @@ impl<'a> KeyringAppInventory<'a> {
                 .collect(),
         }
     }
+}
 
+impl KeyringAppInventory<'_> {
     /// Include active apps from a linked vault without changing keyring grants.
     #[must_use = "Use the updated app inventory after including this vault"]
     pub fn include_vault(
@@ -70,10 +71,11 @@ impl<'a> KeyringAppInventory<'a> {
         }
         Ok(self)
     }
+}
 
-    #[must_use]
-    pub fn into_members(self) -> Vec<KeyringMember> {
-        self.members.into_values().collect()
+impl From<KeyringAppInventory<'_>> for Vec<KeyringMember> {
+    fn from(inventory: KeyringAppInventory<'_>) -> Self {
+        inventory.members.into_values().collect()
     }
 }
 
@@ -285,7 +287,7 @@ pub mod tests {
         }
 
         fn inventory(&self) -> Result<KeyringAppInventory<'_>, KeyringAppInventoryError> {
-            KeyringAppInventory::new(&self.keyring).include_vault(
+            KeyringAppInventory::from(&self.keyring).include_vault(
                 &KeyringVaultAppInventoryRequest {
                     store_id: &self.store_id,
                     graph: &self.graph,
@@ -301,7 +303,7 @@ pub mod tests {
         let approval = fixture.approval(&fixture.extension)?;
         let fixture = fixture.append(vec![approval])?;
         let before = fixture.keyring.clone();
-        let inventory = fixture.inventory()?.into_members();
+        let inventory = Vec::from(fixture.inventory()?);
         assert_eq!(inventory.len(), 2);
         assert!(inventory.iter().any(|member| {
             member.app_id == *fixture.extension.app_id()
@@ -311,13 +313,14 @@ pub mod tests {
         assert_eq!(fixture.keyring.members.len(), 1);
         assert_eq!(fixture.keyring.vault_deks.len(), 1);
         assert_eq!(
-            fixture
-                .inventory()?
-                .include_vault(&KeyringVaultAppInventoryRequest {
-                    store_id: &fixture.store_id,
-                    graph: &fixture.graph,
-                })?
-                .into_members(),
+            Vec::from(
+                fixture
+                    .inventory()?
+                    .include_vault(&KeyringVaultAppInventoryRequest {
+                        store_id: &fixture.store_id,
+                        graph: &fixture.graph,
+                    })?
+            ),
             inventory
         );
         Ok(())
@@ -333,7 +336,7 @@ pub mod tests {
             label: MemberLabel::from_trusted("Work extension".to_owned()),
         };
         let fixture = fixture.append(vec![approval, rename])?;
-        let inventory = fixture.inventory()?.into_members();
+        let inventory = Vec::from(fixture.inventory()?);
         assert!(inventory.iter().any(|member| {
             member.app_id == *fixture.browser.app_id() && member.label == MemberLabelState::Unnamed
         }));
@@ -345,7 +348,7 @@ pub mod tests {
             device_id: fixture.extension.app_id().clone(),
         };
         let fixture = fixture.append(vec![revoke])?;
-        assert_eq!(fixture.inventory()?.into_members(), fixture.keyring.members);
+        assert_eq!(Vec::from(fixture.inventory()?), fixture.keyring.members);
         Ok(())
     }
 
@@ -359,7 +362,7 @@ pub mod tests {
             label: MemberLabel::from_trusted("Pending extension".to_owned()),
         };
         let fixture = fixture.append(vec![request])?;
-        assert_eq!(fixture.inventory()?.into_members(), fixture.keyring.members);
+        assert_eq!(Vec::from(fixture.inventory()?), fixture.keyring.members);
         Ok(())
     }
 
@@ -370,12 +373,12 @@ pub mod tests {
             Keyring::create_with_app_key("Work", &fixture.extension, MemberLabelState::Unnamed)?
                 .generate_vault_dek(fixture.store_id.clone())
                 .map_err(KeyringRejection::into_cause)?;
-        let inventory = KeyringAppInventory::new(&unrelated.keyring)
-            .include_vault(&KeyringVaultAppInventoryRequest {
+        let inventory = Vec::from(KeyringAppInventory::from(&unrelated.keyring).include_vault(
+            &KeyringVaultAppInventoryRequest {
                 store_id: &fixture.store_id,
                 graph: &fixture.graph,
-            })?
-            .into_members();
+            },
+        )?);
         assert_eq!(inventory, unrelated.keyring.members);
         let other_store = StoreId::generate()?;
         assert!(matches!(
@@ -437,7 +440,7 @@ pub mod tests {
             .generate_vault_dek(other_store.clone())
             .map_err(KeyringRejection::into_cause)?;
         assert!(matches!(
-            KeyringAppInventory::new(&keyring.keyring).include_vault(
+            KeyringAppInventory::from(&keyring.keyring).include_vault(
                 &KeyringVaultAppInventoryRequest {
                     store_id: &other_store,
                     graph: &fixture.graph,

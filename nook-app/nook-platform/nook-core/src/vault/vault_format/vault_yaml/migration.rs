@@ -126,7 +126,7 @@ impl FlatProjection {
         });
         let text = serde_yaml::to_string(&converted).map_err(VaultFormatError::YamlSerialize)?;
         VaultFormatDocument::from(text.as_str()).validate_for_storage()?;
-        Ok(StoredVaultYaml::from_trusted(text))
+        Ok(StoredVaultYaml::from(text))
     }
 }
 
@@ -224,7 +224,7 @@ mod tests {
         let device = crate::AppKey::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = device.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let rows = serde_yaml::to_string(&[AuthYamlRecord::from_stored_record(&auth)?])?;
+        let rows = serde_yaml::to_string(&[AuthYamlRecord::try_from(&auth)?])?;
         let source = format!("{FLAT}auth:\n{rows}");
         let ProjectionMigration::Converted(converted) =
             VaultFormatDocument::from(source.as_str()).migrate_v1(&store)?

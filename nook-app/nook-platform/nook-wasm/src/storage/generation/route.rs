@@ -248,7 +248,7 @@ impl<F: Eq + Copy> GenerationRoute<'_, F> {
     ) -> Result<(), NookError> {
         // All reads and the single publication write are native requests in
         // one transaction over the entire source. No cross-database await.
-        let product_stores = VaultGenerationStore::ALL.map(VaultGenerationStore::as_str);
+        let product_stores = VaultGenerationStore::ALL.map(<&str>::from);
         let stores: &[&str] = if self.managed_source {
             &ALL_STORES
         } else {
@@ -391,7 +391,7 @@ mod tests {
                 }
                 stores.insert(store, rows);
             }
-            VaultGenerationImage::from_stores(stores).map(Some)
+            VaultGenerationImage::try_from(stores).map(Some)
         }
         fn verify<const N: usize>(
             before: &VaultGenerationImage,

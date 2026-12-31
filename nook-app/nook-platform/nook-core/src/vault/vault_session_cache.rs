@@ -25,16 +25,12 @@ pub enum ProjectionCacheScope<'a> {
 }
 
 /// Borrowed projection-cache YAML awaiting a key hydration action.
+#[derive(derive_more::From)]
 pub struct VaultProjectionCache<'a> {
     yaml: &'a str,
 }
 
-impl<'a> VaultProjectionCache<'a> {
-    #[must_use]
-    pub fn new(yaml: &'a str) -> Self {
-        Self { yaml }
-    }
-
+impl VaultProjectionCache<'_> {
     /// Resolve both vault keys for the session's vault. A cache of another
     /// vault fails closed: its keys would decrypt nothing of this one.
     pub fn unlock_for(
@@ -92,7 +88,7 @@ mod tests {
     fn hydrate_keys_from_genesis_projection_yaml() -> VaultResult<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
         let (secrets_key, members_key) =
-            VaultProjectionCache::new(yaml.as_str()).unlock(&identity)?;
+            VaultProjectionCache::from(yaml.as_str()).unlock(&identity)?;
         let matching = secrets_key == keys.secrets_key && members_key == keys.members_key;
         assert!(matching);
         Ok(())
@@ -108,13 +104,13 @@ mod tests {
             VaultStoreIdentity::Assigned(store_id) => StoreId::parse(&store_id)?,
             VaultStoreIdentity::Unassigned => anyhow::bail!("the fixture names its vault"),
         };
-        let own = VaultProjectionCache::new(yaml.as_str())
+        let own = VaultProjectionCache::from(yaml.as_str())
             .unlock_for(&identity, ProjectionCacheScope::Vault(&cached))?;
         let matching = own.0 == keys.secrets_key && own.1 == keys.members_key;
         assert!(matching);
 
         let other = StoreId::generate()?;
-        let refused = VaultProjectionCache::new(yaml.as_str())
+        let refused = VaultProjectionCache::from(yaml.as_str())
             .unlock_for(&identity, ProjectionCacheScope::Vault(&other))
             .err()
             .ok_or_else(|| anyhow::anyhow!("another vault's cache must not unlock this one"))?;
@@ -123,12 +119,12 @@ mod tests {
             VaultError::Session(SessionError::ProjectionCacheOfAnotherVault)
         ));
 
-        let unselected = VaultProjectionCache::new(yaml.as_str())
+        let unselected = VaultProjectionCache::from(yaml.as_str())
             .unlock_for(&identity, ProjectionCacheScope::Unselected)?;
         let same_keys = unselected == own;
         assert!(same_keys);
         assert!(matches!(
-            VaultProjectionCache::new(" ")
+            VaultProjectionCache::from(" ")
                 .unlock_for(&identity, ProjectionCacheScope::Vault(&other)),
             Err(VaultError::Session(SessionError::EmptyProjectionCache))
         ));
@@ -138,8 +134,8 @@ mod tests {
     #[test]
     fn hydrate_fails_on_empty_cache() -> VaultResult<()> {
         let identity = AppKey::generate()?;
-        assert!(VaultProjectionCache::new("").unlock(&identity).is_err());
-        assert!(VaultProjectionCache::new("   ").unlock(&identity).is_err());
+        assert!(VaultProjectionCache::from("").unlock(&identity).is_err());
+        assert!(VaultProjectionCache::from("   ").unlock(&identity).is_err());
         Ok(())
     }
 
@@ -175,7 +171,7 @@ mod tests {
             &architecture,
         )?;
 
-        let err = VaultProjectionCache::new(yaml.as_str())
+        let err = VaultProjectionCache::from(yaml.as_str())
             .unlock(&first)
             .err()
             .ok_or_else(|| {

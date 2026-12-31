@@ -180,9 +180,8 @@ pub struct ImportedSearchCatalogRowSource<'a> {
     pub ciphertext: &'a AgeArmoredCiphertext,
 }
 
-impl ImportedSearchCatalogRow {
-    #[must_use]
-    pub fn from_encrypted_import(source: ImportedSearchCatalogRowSource<'_>) -> Self {
+impl From<ImportedSearchCatalogRowSource<'_>> for ImportedSearchCatalogRow {
+    fn from(source: ImportedSearchCatalogRowSource<'_>) -> Self {
         Self {
             item: source.value.list_item_for_id(source.id),
             payload_digest: SecretSearchCatalogEntry::payload_digest(source.ciphertext.as_str()),
@@ -786,7 +785,7 @@ mod tests {
         let rows = [&id, &removed_id]
             .into_iter()
             .map(|id| {
-                ImportedSearchCatalogRow::from_encrypted_import(ImportedSearchCatalogRowSource {
+                ImportedSearchCatalogRow::from(ImportedSearchCatalogRowSource {
                     id,
                     value: &imported,
                     ciphertext: &ciphertext,

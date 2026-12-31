@@ -4,8 +4,10 @@ use crate::NookError;
 use crate::TypedOutput;
 use nook_core::{
     ManagerStoreScopeRef, ProviderJoinerIdentity, ProviderSyncRevision, ProviderSyncRevisionRef,
-    SentinelConfiguration, SharedReplication, TotpDigits, VaultArchitecture, VaultType,
+    SentinelConfiguration, SentinelPolicy, SharedReplication, TotpDigits, VaultArchitecture,
+    VaultType,
 };
+use nook_i18n::keys;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -211,7 +213,7 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_threshold(&self) -> Result<u8, crate::NookRejection> {
-        Ok(self.0.sentinel.policy()?.threshold.into())
+        Ok(SentinelPolicy::try_from(self.0.sentinel)?.threshold.into())
     }
 
     #[wasm_bindgen(getter, js_name = sentinel_required_participants)]
@@ -223,7 +225,9 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_required_participants(&self) -> Result<u8, crate::NookRejection> {
-        Ok(self.0.sentinel.policy()?.required_participants.into())
+        Ok(SentinelPolicy::try_from(self.0.sentinel)?
+            .required_participants
+            .into())
     }
 
     #[wasm_bindgen(getter, js_name = sentinel_ready_participants)]
@@ -235,7 +239,9 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_ready_participants(&self) -> Result<u8, crate::NookRejection> {
-        Ok(self.0.sentinel.policy()?.ready_participants.into())
+        Ok(SentinelPolicy::try_from(self.0.sentinel)?
+            .ready_participants
+            .into())
     }
 }
 
@@ -276,7 +282,10 @@ impl NookProviderReplicationCapability {
     #[wasm_bindgen(getter, js_name = labelKey)]
     #[must_use]
     pub fn label_key(&self) -> String {
-        self.0.label_translation_key().as_str().to_owned()
+        let Self(capability) = self;
+        keys::ProviderPickerKey::from(capability)
+            .as_str()
+            .to_owned()
     }
 
     /// Whether the provider replicates vaults of `replication`.
@@ -384,7 +393,8 @@ mod tests {
 mod browser_tests {
     use super::*;
     use nook_core::{
-        DeviceMode, OAuthFilePreset, ProviderKind, ReplicationSupport, ReplicationType,
+        DeviceMode, OAuthFilePreset, ProviderKind, ProviderReplicationCapability,
+        ReplicationSupport, ReplicationType,
     };
     use wasm_bindgen_test::*;
 
@@ -428,7 +438,7 @@ mod browser_tests {
     fn the_capability_wrapper_names_its_kind_support_and_joiner() -> Result<(), crate::NookRejection>
     {
         let local = NookProviderReplicationCapability::from_core(
-            ProviderKind::Local.replication_capability(),
+            ProviderReplicationCapability::from(ProviderKind::Local),
         );
         assert_eq!(local.kind()?.to_rust()?, ProviderKind::Local);
         assert_eq!(
@@ -436,9 +446,10 @@ mod browser_tests {
             ReplicationSupport::Unsupported
         );
         assert!(local.shared_joiner_identity().is_err());
-        let drive = NookProviderReplicationCapability::from_core(
-            ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive).replication_capability(),
-        );
+        let drive =
+            NookProviderReplicationCapability::from_core(ProviderReplicationCapability::from(
+                ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive),
+            ));
         assert_eq!(
             drive.supports(ReplicationType::Personal),
             ReplicationSupport::Supported

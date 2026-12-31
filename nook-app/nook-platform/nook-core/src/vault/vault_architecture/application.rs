@@ -61,11 +61,6 @@ pub enum VaultApplication {
 }
 
 impl VaultApplication {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
-
     pub fn parse(value: &str) -> ValidationResult<Self> {
         value
             .parse()
@@ -103,8 +98,8 @@ impl VaultApplication {
             return Ok(());
         }
         Err(ValidationError::VaultApplicationTypeMismatch {
-            application: self.as_str().to_owned(),
-            vault_type: vault_type.as_str().to_owned(),
+            application: <&str>::from(self).to_owned(),
+            vault_type: <&str>::from(vault_type).to_owned(),
         })
     }
 
@@ -125,7 +120,7 @@ impl VaultApplication {
     pub fn validate_extension_keyring_approval(self) -> ValidationResult<()> {
         if self != Self::Simple && self != Self::UnifiedDevelopment {
             return Err(ValidationError::ExtensionApprovalApplicationForbidden {
-                application: self.as_str().to_owned(),
+                application: <&str>::from(self).to_owned(),
             });
         }
         Ok(())

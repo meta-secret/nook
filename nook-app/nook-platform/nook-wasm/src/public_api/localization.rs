@@ -55,7 +55,7 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn device_protection_status_name(status: nook_core::DeviceProtectionStatus) -> String {
-    status.as_str().to_owned()
+    <&str>::from(status).to_owned()
 }
 
 #[wasm_bindgen]

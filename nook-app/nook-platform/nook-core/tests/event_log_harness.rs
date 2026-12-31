@@ -299,7 +299,8 @@ impl EventLogDevice {
     pub fn drop_crypto_simulating_sync(mut self) -> Result<Self, DeviceRejection> {
         let prepared: VaultResult<_> = (|| {
             let (secrets_key, members_key) =
-                VaultProjectionCache::new(&self.projection_cache_yaml).unlock(&self.identity)?;
+                VaultProjectionCache::from(self.projection_cache_yaml.as_str())
+                    .unlock(&self.identity)?;
             let crypto = VaultCrypto::new(&secrets_key)?;
             Ok((secrets_key, members_key, crypto))
         })();

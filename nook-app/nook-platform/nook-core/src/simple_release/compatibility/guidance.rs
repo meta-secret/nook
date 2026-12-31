@@ -187,7 +187,7 @@ impl CopyCandidates<'_> {
         let reader = SimpleReleaseCapabilities::compiled(format);
         match self.generation.classify(Some(&reader), self.observed) {
             SimpleCompatibilityStatus::Migration => SimpleMigrationChoice::Current {
-                version: format.schema_version(),
+                version: Version::from(format),
             },
             SimpleCompatibilityStatus::Direct
             | SimpleCompatibilityStatus::Incompatible
@@ -279,7 +279,7 @@ mod tests {
             SimpleDirectReader::CatalogUnavailable
         ));
         assert!(matches!(&group.guidance.migration,
-            SimpleMigrationChoice::Current { version } if *version == Isolated.schema_version()));
+            SimpleMigrationChoice::Current { version } if *version == Version::from(Isolated)));
         for context in [
             SimpleCompatibilityContext::Simple(Baseline),
             SimpleCompatibilityContext::Archives,

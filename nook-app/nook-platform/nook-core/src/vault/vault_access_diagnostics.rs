@@ -243,7 +243,7 @@ impl EvaluatedVaultAccess<'_> {
                 Some(epoch) => SecretEpochRef::Known(epoch),
                 None => SecretEpochRef::Unknown,
             };
-            let mut status = key_status.record_status();
+            let mut status = VaultRecordDecryptabilityStatus::from(key_status);
             if status == VaultRecordDecryptabilityStatus::Decryptable {
                 status = match (AgeArmoredCiphertext::parse(payload.as_str()), &crypto) {
                     (Ok(armored), DiagnosticCrypto::Ready(crypto))
@@ -405,7 +405,7 @@ impl EvaluatedVaultAccess<'_> {
         };
 
         let auth_key_ids = self.request.auth_key_ids();
-        let epoch_history = self.request.projection.epoch_history();
+        let epoch_history = Vec::from(self.request.projection);
         let secrets = self.secret_records()?;
         let events = self.event_payloads()?;
         Ok(VaultAccessDiagnosticsReport {

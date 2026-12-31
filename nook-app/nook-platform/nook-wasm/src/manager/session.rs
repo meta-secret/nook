@@ -201,7 +201,7 @@ impl VaultSessionState {
             architecture: input.architecture.clone(),
             ..Self::default()
         };
-        VaultUserRecordBatch::new(records).replace(&mut vault.meta);
+        VaultUserRecordBatch::from(records).replace(&mut vault.meta);
         VaultMetaGraphProjection::new(input.graph)
             .materialize_unlocked(&mut vault.meta, input.members_key)?;
         if let SentinelConfiguration::Enabled(policy) =

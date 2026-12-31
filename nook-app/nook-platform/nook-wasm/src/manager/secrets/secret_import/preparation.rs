@@ -95,7 +95,7 @@ impl ImportSearchCatalog {
             return;
         };
         *remaining_bytes = remaining;
-        rows.push(ImportedSearchCatalogRow::from_encrypted_import(source));
+        rows.push(ImportedSearchCatalogRow::from(source));
     }
 }
 

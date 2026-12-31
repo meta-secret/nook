@@ -14,14 +14,14 @@ use nook_core::AppId;
 use nook_core::CheckedSentinelGenesisDelivery;
 use nook_core::CheckedSentinelGenesisResponse;
 use nook_core::SentinelGenesisPublicKeyAnnouncement;
-use nook_core::VaultContent;
 use nook_core::VaultFormatDocument;
 #[cfg(test)]
 use nook_core::{CreateSentinelRootShareRecordsRequest, SentinelShareEnvelope};
 use nook_core::{
-    MultiDeviceError, SentinelConfiguration, SentinelGenesisPhase, SentinelUnlockSigning, StoreId,
-    VaultMetaState, VaultType,
+    MultiDeviceError, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy,
+    SentinelUnlockSigning, StoreId, VaultMetaState, VaultType,
 };
+use nook_core::{VaultContent, VaultContentMetadata};
 use std::mem;
 mod delivery;
 mod genesis_finalization;
@@ -90,7 +90,7 @@ impl NookVaultManager {
         let identity = self.unlocked_app_key()?;
         let signing = self.ensure_signing_identity().await?;
         let session = args.start(&identity, &signing)?;
-        self.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
+        self.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
         self.sentinel_genesis = CeremonyState::Active(session);
         Ok(self.sentinel_genesis_status())
     }
@@ -197,7 +197,7 @@ impl NookVaultManager {
                 (session, Err(error))
             }
         };
-        self.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
+        self.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
         self.sentinel_genesis = CeremonyState::Active(session);
         result?;
         Ok(self.sentinel_genesis_status())
@@ -239,7 +239,7 @@ impl NookVaultManager {
     ) -> Result<NookSentinelUnlockSessionStatus, crate::NookRejection> {
         let identity = self.unlocked_app_key()?;
         let signing = self.ensure_signing_identity().await?;
-        let policy = self.vault.architecture.sentinel.policy()?;
+        let policy = SentinelPolicy::try_from(self.vault.architecture.sentinel)?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
         let records = self.stored_records_snapshot();
         let mut session = signing.start_sentinel_unlock(
@@ -457,7 +457,7 @@ impl NookVaultManager {
         let format = VaultFormatDocument::from(content).detect()?;
         let stored_records = VaultFormatDocument::from(content).deserialize(format)?;
         let meta = VaultMetaState::from_stored_records(&stored_records)?;
-        let metadata = VaultContent::new(content).capture_metadata()?;
+        let metadata = VaultContentMetadata::try_from(VaultContent::from(content))?;
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;
         let mut architecture = metadata.architecture;
@@ -563,7 +563,7 @@ mod tests {
         }
 
         manager.ensure_sentinel_architecture_from_shares()?;
-        let policy = manager.vault.architecture.sentinel.policy()?;
+        let policy = SentinelPolicy::try_from(manager.vault.architecture.sentinel)?;
         assert_eq!(u8::from(policy.threshold), 3);
         assert_eq!(u8::from(policy.required_participants), 5);
         assert_eq!(u8::from(policy.ready_participants), 2);
@@ -830,7 +830,7 @@ mod browser_tests {
             },
         );
         manager.ensure_sentinel_architecture_from_shares()?;
-        let policy = manager.vault.architecture.sentinel.policy()?;
+        let policy = SentinelPolicy::try_from(manager.vault.architecture.sentinel)?;
         assert_eq!(u8::from(policy.threshold), 3);
         assert_eq!(u8::from(policy.required_participants), 5);
         assert_eq!(u8::from(policy.ready_participants), 2);

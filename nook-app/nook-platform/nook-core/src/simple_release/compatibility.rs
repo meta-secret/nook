@@ -18,6 +18,7 @@ use super::{Catalog, Release, SimpleReleaseCatalog, SimpleReleaseRow};
 use crate::{LOCAL_KEY_STORE_VERSION, VaultGenerationFormat, VaultGenerationLineage};
 use nook_app_common::Versioned;
 use nook_auth2::LocalKeyStoreV2;
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tsify::Tsify;
@@ -345,7 +346,7 @@ impl SimpleCompatibilityReport {
                         migration_target: match (status, reader) {
                             (SimpleCompatibilityStatus::Migration, Some(reader)) => {
                                 SimpleMigrationTarget::Available {
-                                    version: reader.direct.schema_version().to_string(),
+                                    version: Version::from(reader.direct).to_string(),
                                 }
                             }
                             _ => SimpleMigrationTarget::Unavailable,

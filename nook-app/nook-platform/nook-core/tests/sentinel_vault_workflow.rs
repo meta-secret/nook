@@ -44,19 +44,19 @@ fn sentinel_threshold_shares_block_single_device_and_unlock_with_quorum() -> any
     )?;
 
     assert!(matches!(
-        VaultContent::new(yaml.as_str()).load(&first),
+        VaultContent::from(yaml.as_str()).load(&first),
         Err(VaultError::MultiDevice(
             MultiDeviceError::SentinelCeremonyRequired
         ))
     ));
     assert!(
-        VaultContent::new(yaml.as_str())
+        VaultContent::from(yaml.as_str())
             .load_sentinel(slice::from_ref(&first))
             .is_err()
     );
 
     let loaded =
-        VaultContent::new(yaml.as_str()).load_sentinel(&[first.clone(), second.clone()])?;
+        VaultContent::from(yaml.as_str()).load_sentinel(&[first.clone(), second.clone()])?;
     assert_eq!(loaded.secrets_key, keys.secrets_key);
     assert_eq!(loaded.members_key, keys.members_key);
     assert_eq!(loaded.meta.sentinel_shares.len(), 3);
@@ -69,7 +69,7 @@ fn sentinel_threshold_shares_block_single_device_and_unlock_with_quorum() -> any
     let from_opened = SentinelKeyReconstruction::from_opened(&shares, &opened).reconstruct()?;
     assert_eq!(from_opened, keys);
 
-    let loaded_opened = VaultContent::new(yaml.as_str()).load_sentinel_from_opened(&opened)?;
+    let loaded_opened = VaultContent::from(yaml.as_str()).load_sentinel_from_opened(&opened)?;
     assert_eq!(loaded_opened.secrets_key, keys.secrets_key);
     assert_eq!(loaded_opened.members_key, keys.members_key);
     Ok(())

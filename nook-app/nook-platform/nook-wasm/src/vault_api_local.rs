@@ -109,7 +109,7 @@ mod application_url_tests {
 /// Validate extension pairing metadata through the Rust capability matrix.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_extension_pairing_vault_type(vault_type: &str) -> Result<(), crate::NookRejection> {
-    let vault_type = VaultType::parse(vault_type)?;
+    let vault_type = VaultType::try_from(vault_type)?;
     let application = ConfiguredVaultApplication::configured_vault_application();
     if application == VaultApplication::Extension {
         application.validate_session_access(vault_type)?;

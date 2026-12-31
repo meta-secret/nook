@@ -92,7 +92,7 @@ mod tests {
                     VaultGenerationValue::Text("unprotected".to_owned()),
                 )],
             );
-            let image = VaultGenerationImage::from_stores(stores)?;
+            let image = VaultGenerationImage::try_from(stores)?;
             assert!(SimpleGeneration::validate_pending_rows(&image).is_err());
         }
         Ok(())

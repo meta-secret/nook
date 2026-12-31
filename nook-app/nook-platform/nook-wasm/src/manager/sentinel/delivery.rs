@@ -8,6 +8,7 @@ use crate::storage::indexed_db::StoredSentinelShareDelivery;
 use nook_core::CheckedSentinelGenesisDelivery;
 use nook_core::{
     SentinelOnboardingIssuance, SentinelOnboardingPackage, SentinelOnboardingRecipient,
+    SentinelPolicy,
 };
 
 use super::super::NookVaultManager;
@@ -314,7 +315,7 @@ mod tests {
         assert_eq!(manager.vault.store_id, delivery.store_id.as_str());
         assert_eq!(manager.vault.architecture.vault_type, VaultType::Sentinel);
         assert_eq!(manager.vault.meta.sentinel_shares.len(), 1);
-        let policy = manager.vault.architecture.sentinel.policy()?;
+        let policy = SentinelPolicy::try_from(manager.vault.architecture.sentinel)?;
         assert_eq!(policy.threshold, delivery.policy.threshold);
         assert_eq!(
             policy.required_participants,

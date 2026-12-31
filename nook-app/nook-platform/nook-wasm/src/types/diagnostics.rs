@@ -316,12 +316,12 @@ impl NookVaultSecretAccessDiagnostic {
 
     #[wasm_bindgen(getter)]
     pub fn status(&self) -> String {
-        self.status.as_str().to_owned()
+        <&str>::from(self.status).to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
     pub fn epoch_status(&self) -> String {
-        self.epoch_status.as_str().to_owned()
+        <&str>::from(self.epoch_status).to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = epochId)]
@@ -364,7 +364,7 @@ impl NookVaultEventAccessDiagnostic {
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
     pub fn epoch_status(&self) -> String {
-        self.epoch_status.as_str().to_owned()
+        <&str>::from(self.epoch_status).to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = encryptedPayloads)]
@@ -399,7 +399,7 @@ impl NookVaultAccessReport {
 
     #[wasm_bindgen(getter, js_name = keyStatus)]
     pub fn key_status(&self) -> String {
-        self.key_status.as_str().to_owned()
+        <&str>::from(self.key_status).to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = keyExplanation)]

@@ -340,7 +340,7 @@ impl NookVaultClientPolicy {
         &self,
         access_status: nook_core::VaultAccessStatus,
     ) -> nook_core::VaultConnectGateDecision {
-        VaultClientPolicy::vault_connect_gate_decision(access_status)
+        access_status.into()
     }
 
     #[wasm_bindgen]

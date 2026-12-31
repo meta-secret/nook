@@ -20,8 +20,10 @@ pub use nook_auth2::{
     SymmetricKey,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
-#[serde(try_from = "String")]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::From,
+)]
+#[serde(from = "String")]
 pub struct StoredVaultYaml(String);
 
 impl StoredVaultYaml {
@@ -33,11 +35,6 @@ impl StoredVaultYaml {
     #[must_use]
     pub fn into_inner(mut self) -> String {
         mem::take(&mut self.0)
-    }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
     }
 }
 
@@ -53,7 +50,9 @@ impl AsRef<str> for StoredVaultYaml {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(
+    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::From,
+)]
 #[serde(from = "String")]
 pub struct SecretPayloadYaml(String);
 
@@ -66,11 +65,6 @@ impl SecretPayloadYaml {
     #[must_use]
     pub fn into_inner(mut self) -> String {
         mem::take(&mut self.0)
-    }
-
-    #[must_use]
-    pub fn from_trusted(value: String) -> Self {
-        Self(value)
     }
 }
 
@@ -119,43 +113,29 @@ impl StoredVaultBlob {
             Self::Yaml(blob) => blob.as_str(),
         }
     }
+}
 
-    #[must_use]
-    pub fn format(&self) -> crate::VaultFormat {
-        match self {
-            Self::Yaml(_) => VaultFormat::Yaml,
+impl From<&StoredVaultBlob> for VaultFormat {
+    fn from(blob: &StoredVaultBlob) -> Self {
+        match blob {
+            StoredVaultBlob::Yaml(_) => Self::Yaml,
         }
-    }
-
-    pub fn parse_auto(raw: &str) -> errors::DatabaseResult<Self> {
-        VaultFormatDocument::from(raw).detect()?;
-        Ok(Self::Yaml(StoredVaultYaml::parse(raw)?))
     }
 }
 
-impl StoredVaultYaml {
-    pub fn parse(raw: &str) -> errors::ValidationResult<Self> {
-        Ok(Self(raw.to_owned()))
+impl TryFrom<&str> for StoredVaultBlob {
+    type Error = errors::DatabaseError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        VaultFormatDocument::from(raw).detect()?;
+        Ok(Self::Yaml(StoredVaultYaml::from(raw.to_owned())))
     }
 }
 
 impl SecretPayloadYaml {
     pub fn parse(secret_type: crate::SecretType, raw: &str) -> errors::SecretPayloadResult<Self> {
         SecretValue::from_yaml_str(secret_type, raw)?;
-        Ok(Self::from_trusted(raw.to_owned()))
-    }
-}
-
-impl TryFrom<String> for StoredVaultYaml {
-    type Error = errors::ValidationError;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value)
-    }
-}
-
-impl From<String> for SecretPayloadYaml {
-    fn from(value: String) -> Self {
-        Self(value)
+        Ok(Self::from(raw.to_owned()))
     }
 }
 
@@ -166,7 +146,7 @@ mod tests {
     #[test]
     fn payload_formatting_redacts_the_yaml_without_changing_serialization() -> anyhow::Result<()> {
         let marker = "private-payload";
-        let payload = SecretPayloadYaml::from_trusted(marker.to_owned());
+        let payload = SecretPayloadYaml::from(marker.to_owned());
         assert!(!format!("{payload} {payload:?}").contains(marker));
         let unchanged = payload.as_str() == marker
             && serde_json::to_string(&payload)? == serde_json::to_string(marker)?;

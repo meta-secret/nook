@@ -18,7 +18,7 @@ use crate::vault_wire::{IsoTimestamp, Sha256Hex};
 use crate::{
     AppendEventInput, CanonicalEventBodyBytes, Database, EventId, EventStorageBytes,
     LocalEventStore, ObservedHeads, SecretEpochReencryption, SigningIdentity, StoredSecretRecord,
-    VaultCrypto, VaultMetaState, VaultOperation, VaultProjection,
+    VaultCrypto, VaultMetaState, VaultOperation, VaultProjection, VaultUserRecordBatch,
 };
 
 /// In-memory event-log session state shared by WASM adapters and integration tests.
@@ -67,10 +67,9 @@ pub struct VaultEventSessionRejection {
     #[source]
     pub cause: VaultError,
 }
-impl VaultEventSessionRejection {
-    #[must_use]
-    pub fn into_cause(self) -> VaultError {
-        self.cause
+impl From<VaultEventSessionRejection> for VaultError {
+    fn from(rejection: VaultEventSessionRejection) -> Self {
+        rejection.cause
     }
 }
 pub struct VaultOutboxFlush<'a> {
@@ -282,7 +281,7 @@ impl VaultEventSession {
         let projection = VaultProjection::from_graph(&graph, &self.store_id)?;
         let live = projection.live_secrets(&graph);
         let user_records: Vec<StoredSecretRecord> = live.into_values().collect();
-        crate::VaultUserRecordBatch::new(user_records).hydrate(crypto, state)
+        VaultUserRecordBatch::from(user_records).hydrate(crypto, state)
     }
 
     pub fn members_checkpoint_hash(

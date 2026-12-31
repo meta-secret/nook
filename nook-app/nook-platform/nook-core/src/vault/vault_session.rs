@@ -169,16 +169,12 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
 }
 
 /// Owned projected user records awaiting replacement or armored hydration.
+#[derive(derive_more::From)]
 pub struct VaultUserRecordBatch {
     records: Vec<StoredSecretRecord>,
 }
 
 impl VaultUserRecordBatch {
-    #[must_use]
-    pub fn new(records: Vec<StoredSecretRecord>) -> Self {
-        Self { records }
-    }
-
     /// Replace only encrypted user records, retaining all metadata buckets.
     pub fn replace(self, state: &mut VaultMetaState) {
         state.secrets.clear();
@@ -274,7 +270,7 @@ mod tests {
             value: StoredRecordPayload::from_age_armored(ciphertext),
         }];
 
-        let db = VaultUserRecordBatch::new(user_records).hydrate(&crypto, &mut state)?;
+        let db = VaultUserRecordBatch::from(user_records).hydrate(&crypto, &mut state)?;
 
         assert!(db.list().iter().any(|record| record.id == new_id));
         assert!(!state.secrets.contains_key(&old_id));

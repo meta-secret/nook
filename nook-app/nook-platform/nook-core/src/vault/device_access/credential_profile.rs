@@ -20,23 +20,33 @@ impl DeviceCredentialProfile {
 #[error("passkey credential metadata is not recorded")]
 pub struct PasskeyMetadataUnrecorded;
 
-impl DeviceAccessProfileV1 {
-    pub fn require_passkey(&self) -> Result<&PasskeyAccessProfile, PasskeyMetadataUnrecorded> {
-        match &self.credential {
+impl<'a> TryFrom<&'a DeviceAccessProfileV1> for &'a PasskeyAccessProfile {
+    type Error = PasskeyMetadataUnrecorded;
+
+    fn try_from(profile: &'a DeviceAccessProfileV1) -> Result<Self, Self::Error> {
+        match &profile.credential {
             DeviceCredentialProfile::Unrecorded => Err(PasskeyMetadataUnrecorded),
             DeviceCredentialProfile::Passkey(passkey) => Ok(passkey),
         }
     }
-    pub fn require_passkey_mut(
-        &mut self,
-    ) -> Result<&mut PasskeyAccessProfile, PasskeyMetadataUnrecorded> {
-        match &mut self.credential {
+}
+
+impl<'a> TryFrom<&'a mut DeviceAccessProfileV1> for &'a mut PasskeyAccessProfile {
+    type Error = PasskeyMetadataUnrecorded;
+
+    fn try_from(profile: &'a mut DeviceAccessProfileV1) -> Result<Self, Self::Error> {
+        match &mut profile.credential {
             DeviceCredentialProfile::Unrecorded => Err(PasskeyMetadataUnrecorded),
             DeviceCredentialProfile::Passkey(passkey) => Ok(passkey),
         }
     }
-    pub fn into_passkey(self) -> Result<PasskeyAccessProfile, PasskeyMetadataUnrecorded> {
-        match self.credential {
+}
+
+impl TryFrom<DeviceAccessProfileV1> for PasskeyAccessProfile {
+    type Error = PasskeyMetadataUnrecorded;
+
+    fn try_from(profile: DeviceAccessProfileV1) -> Result<Self, Self::Error> {
+        match profile.credential {
             DeviceCredentialProfile::Unrecorded => Err(PasskeyMetadataUnrecorded),
             DeviceCredentialProfile::Passkey(passkey) => Ok(passkey),
         }

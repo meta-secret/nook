@@ -5,7 +5,9 @@ use crate::NookVaultMember;
 use crate::types::NookVaultSyncResult;
 use crate::{NookError, NookVaultManager};
 use js_sys::Date;
-use nook_core::{ResolveMemberRosterRequest, SymmetricKey, VaultMember};
+use nook_core::{
+    ResolveMemberRosterRequest, SymmetricKey, UnlockedVaultMaterial, VaultContent, VaultMember,
+};
 
 /// Named values required by `NookVaultSyncResult::sync_result_session`.
 #[derive(Clone, Copy)]
@@ -68,9 +70,7 @@ pub(crate) struct LoadedVaultUnlockRequest<'a> {
 impl LoadedVault {
     pub(crate) fn unlock(request: LoadedVaultUnlockRequest<'_>) -> Result<Self, NookError> {
         let LoadedVaultUnlockRequest { content, identity } = request;
-        let loaded = nook_core::VaultContent::new(content)
-            .unlock(identity)?
-            .into_material();
+        let loaded = UnlockedVaultMaterial::from(VaultContent::from(content).unlock(identity)?);
         Ok(Self {
             meta: loaded.meta,
             secrets_key: loaded.secrets_key,
@@ -155,7 +155,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn conversion_helpers_cover_content_and_empty_projection_paths() {
         assert!(
-            nook_core::VaultContent::new("not yaml")
+            VaultContent::from("not yaml")
                 .requires_genesis(nook_core::VaultGenesisIntent::DetectExisting)
                 .is_err()
         );

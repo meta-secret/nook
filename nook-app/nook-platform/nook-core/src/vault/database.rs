@@ -55,12 +55,12 @@ impl Database {
 
     pub fn from_stored(stored: &StoredVaultBlob, passphrase: &str) -> DatabaseResult<Self> {
         let stored_records =
-            VaultFormatDocument::from(stored.as_str()).deserialize(stored.format())?;
+            VaultFormatDocument::from(stored.as_str()).deserialize(VaultFormat::from(stored))?;
         Self::from_stored_records(&stored_records, passphrase)
     }
 
     pub fn from_stored_auto(stored: &str, passphrase: &str) -> DatabaseResult<Self> {
-        Self::from_stored(&StoredVaultBlob::parse_auto(stored)?, passphrase)
+        Self::from_stored(&StoredVaultBlob::try_from(stored)?, passphrase)
     }
 
     pub fn from_stored_yaml(
@@ -329,8 +329,7 @@ mod tests {
         assert!(yaml.as_str().contains("secrets:"));
         assert!(yaml.as_str().contains('|'));
 
-        let from_yaml =
-            Database::from_stored_yaml(&StoredVaultYaml::from_trusted(yaml.clone()), passphrase)?;
+        let from_yaml = Database::from_stored_yaml(&StoredVaultYaml::from(yaml), passphrase)?;
         let ids: Vec<_> = from_yaml
             .list()
             .into_iter()

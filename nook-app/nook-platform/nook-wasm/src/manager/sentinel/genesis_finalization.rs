@@ -199,7 +199,7 @@ impl NookVaultManager {
             Ok(ready) => ready,
             Err(rejected) => {
                 let (session, error) = rejected.into_parts();
-                self.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
+                self.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
                 self.sentinel_genesis = CeremonyState::Active(session);
                 return Err(error.into());
             }
@@ -337,7 +337,7 @@ mod tests {
             manager.protect_test_identity(&identity).await?;
             let signer = manager.ensure_signing_identity().await?;
             let session = Self::args().start(&identity, &signer)?;
-            manager.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
+            manager.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
             manager.sentinel_genesis = CeremonyState::Active(session);
             manager.assign_vault_name("Genesis fixture");
             Ok(Self { manager, signer })
@@ -398,7 +398,7 @@ mod tests {
                 })
                 .and_then(nook_core::CheckedSentinelGenesisResponse::sign)?;
             let session = session.collect(response)?;
-            self.manager.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
+            self.manager.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
             self.manager.sentinel_genesis = CeremonyState::Active(session);
             Ok(())
         }

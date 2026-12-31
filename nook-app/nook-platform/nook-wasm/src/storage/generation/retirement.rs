@@ -109,7 +109,7 @@ impl GenerationRetirement {
         };
         let mut stores = BTreeMap::new();
         for name in VaultGenerationStore::ALL {
-            let store = tx.object_store(name.as_str()).map_err(Self::error)?;
+            let store = tx.object_store(<&str>::from(name)).map_err(Self::error)?;
             let keys = store
                 .get_all_keys(None, None)
                 .map_err(Self::error)?
@@ -125,7 +125,7 @@ impl GenerationRetirement {
             stores.insert(name, rows);
         }
         let image =
-            VaultGenerationImage::from_stores(stores).map_err(|_| SimpleGeneration::failure())?;
+            VaultGenerationImage::try_from(stores).map_err(|_| SimpleGeneration::failure())?;
         SimpleGeneration::validate_image(&image)?;
         if image.fingerprint() != seal {
             // A pinned release changed the retained copy after cutover. Keep
@@ -136,7 +136,8 @@ impl GenerationRetirement {
         // running app from reacquiring a handle that can write after retirement.
         let db = tx.database();
         for name in VaultGenerationStore::ALL {
-            db.delete_object_store(name.as_str()).map_err(Self::error)?;
+            db.delete_object_store(<&str>::from(name))
+                .map_err(Self::error)?;
         }
         let retired = GenerationState::Retired
             .stored()

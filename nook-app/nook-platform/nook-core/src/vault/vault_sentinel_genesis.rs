@@ -51,32 +51,33 @@ pub enum SentinelGenesisPhase {
     AwaitingCompletionCheck,
 }
 
+impl From<&SentinelGenesisSession> for SentinelGenesisPhase {
+    fn from(session: &SentinelGenesisSession) -> Self {
+        match session.readiness() {
+            SentinelGenesisReadiness::Complete => SentinelGenesisPhase::ReadyToFinalize,
+            SentinelGenesisReadiness::Collecting => SentinelGenesisPhase::CollectingParticipants,
+        }
+    }
+}
+
+impl From<SentinelGenesisPhase> for keys::LoginKey {
+    fn from(phase: SentinelGenesisPhase) -> Self {
+        match phase {
+            SentinelGenesisPhase::Inactive => Self::SentinelGenesisPhaseInactive,
+            SentinelGenesisPhase::CollectingParticipants => {
+                Self::SentinelGenesisPhaseCollectingParticipants
+            }
+            SentinelGenesisPhase::ReadyToFinalize => Self::SentinelGenesisPhaseReadyToFinalize,
+            SentinelGenesisPhase::DeliveringShares => Self::SentinelGenesisPhaseDeliveringShares,
+            SentinelGenesisPhase::Complete => Self::SentinelGenesisPhaseComplete,
+            SentinelGenesisPhase::AwaitingCompletionCheck => {
+                Self::SentinelGenesisPhaseAwaitingCompletionCheck
+            }
+        }
+    }
+}
+
 impl SentinelGenesisPhase {
-    #[must_use]
-    pub fn from_session(session: &SentinelGenesisSession) -> Self {
-        if session.readiness() == SentinelGenesisReadiness::Complete {
-            Self::ReadyToFinalize
-        } else {
-            Self::CollectingParticipants
-        }
-    }
-
-    #[must_use]
-    pub const fn translation_key(self) -> keys::LoginKey {
-        match self {
-            Self::Inactive => keys::LoginKey::SentinelGenesisPhaseInactive,
-            Self::CollectingParticipants => {
-                keys::LoginKey::SentinelGenesisPhaseCollectingParticipants
-            }
-            Self::ReadyToFinalize => keys::LoginKey::SentinelGenesisPhaseReadyToFinalize,
-            Self::DeliveringShares => keys::LoginKey::SentinelGenesisPhaseDeliveringShares,
-            Self::Complete => keys::LoginKey::SentinelGenesisPhaseComplete,
-            Self::AwaitingCompletionCheck => {
-                keys::LoginKey::SentinelGenesisPhaseAwaitingCompletionCheck
-            }
-        }
-    }
-
     pub const fn complete_delivery(self) -> Result<Self, SentinelDeliveryNotPending> {
         if matches!(self, Self::DeliveringShares) {
             Ok(Self::Complete)
@@ -217,7 +218,7 @@ mod tests {
     #[test]
     fn core_finalization_has_no_full_key_envelope() -> crate::VaultResult<()> {
         assert_eq!(
-            SentinelGenesisPhase::CollectingParticipants.translation_key(),
+            keys::LoginKey::from(SentinelGenesisPhase::CollectingParticipants),
             keys::LoginKey::SentinelGenesisPhaseCollectingParticipants
         );
         assert_eq!(
@@ -237,7 +238,7 @@ mod tests {
         }
         .start(&owner, &owner_signing)?;
         assert_eq!(
-            SentinelGenesisPhase::from_session(&session),
+            SentinelGenesisPhase::from(&session),
             SentinelGenesisPhase::CollectingParticipants
         );
         let peer = AppKey::generate()?;
@@ -254,7 +255,7 @@ mod tests {
             .collect(response)
             .map_err(|rejected| rejected.into_parts().1)?;
         assert_eq!(
-            SentinelGenesisPhase::from_session(&session),
+            SentinelGenesisPhase::from(&session),
             SentinelGenesisPhase::ReadyToFinalize
         );
         let output = SentinelGenesisOutput::from_ready(

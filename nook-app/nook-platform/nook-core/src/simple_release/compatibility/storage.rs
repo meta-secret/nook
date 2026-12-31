@@ -5,6 +5,7 @@ use crate::{
 };
 use nook_app_common::{ObjectVersion, Versioned};
 use nook_auth2::LocalKeyStoreV2;
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -168,7 +169,7 @@ impl SimpleLocalContents {
         match self {
             SimpleLocalContents::Vault | SimpleLocalContents::VaultAndKeyring => {
                 SimpleVaultStorage::Observed {
-                    version: format.schema_version().to_string(),
+                    version: Version::from(format).to_string(),
                 }
             }
             SimpleLocalContents::Unknown => SimpleVaultStorage::Unknown,

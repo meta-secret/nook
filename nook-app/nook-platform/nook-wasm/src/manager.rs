@@ -35,7 +35,9 @@ use nook_core::{
     SymmetricKey, VaultKeys, VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef,
     VaultType, VaultVersionWrite,
 };
-use nook_core::{VaultMetaState, VaultOperation};
+use nook_core::{
+    VaultContent, VaultContentMetadata, VaultMetaState, VaultOperation, VaultProjectionCache,
+};
 use secrecy::{ExposeSecret, SecretString};
 use std::mem;
 mod access_check;
@@ -409,7 +411,7 @@ impl NookVaultManager {
         &mut self,
         content: &str,
     ) -> Result<(), NookError> {
-        let metadata = nook_core::VaultContent::new(content).capture_metadata()?;
+        let metadata = VaultContentMetadata::try_from(VaultContent::from(content))?;
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;
         self.vault.store_id = metadata.store_id;
@@ -462,7 +464,7 @@ impl NookVaultManager {
         let identity = self.unlocked_app_key()?;
         if !self.vault.last_synced_content.trim().is_empty() {
             let (secrets_key, members_key) =
-                nook_core::VaultProjectionCache::new(&self.vault.last_synced_content)
+                VaultProjectionCache::from(self.vault.last_synced_content.as_str())
                     .unlock(&identity)?;
             self.apply_vault_keys(VaultKeys {
                 secrets_key,
@@ -483,7 +485,7 @@ impl NookVaultManager {
                 nook_core::ProjectionCacheScope::Vault(&session_store)
             };
             let (secrets_key, members_key) =
-                nook_core::VaultProjectionCache::new(&cache).unlock_for(&identity, scope)?;
+                VaultProjectionCache::from(cache.as_str()).unlock_for(&identity, scope)?;
             self.apply_vault_keys(VaultKeys {
                 secrets_key,
                 members_key,

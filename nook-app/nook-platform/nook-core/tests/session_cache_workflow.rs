@@ -41,7 +41,7 @@ fn session_survives_provider_switch_simulation() -> VaultResult<()> {
 
     // Re-hydrate keys from projection cache (ensure_vault_crypto_from_cache path).
     let (restored_secrets, restored_members) =
-        VaultProjectionCache::new(&yaml).unlock(&identity)?;
+        VaultProjectionCache::from(yaml.as_str()).unlock(&identity)?;
     let restored = restored_secrets == keys.secrets_key && restored_members == keys.members_key;
     assert!(restored);
 

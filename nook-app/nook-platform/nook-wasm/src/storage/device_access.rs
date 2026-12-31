@@ -321,10 +321,11 @@ mod tests {
             PasskeyCreationCeremony::RegistrationOnly,
         );
         assert_eq!(
-            profile.require_passkey()?.last_used_at,
+            <&PasskeyAccessProfile>::try_from(&profile)?.last_used_at,
             PasskeyLastUsedAtEvidence::NotYetObserved
         );
-        profile.require_passkey_mut()?.provider_label = "Bitwarden".to_owned();
+        <&mut PasskeyAccessProfile>::try_from(&mut profile)?.provider_label =
+            "Bitwarden".to_owned();
 
         let mut replacement = BrowserObservationFixture::SAFARI_MACOS.observe();
         replacement.aaguid = AuthenticatorGuidEvidence::Reported("aaguid-two".to_owned());
@@ -336,7 +337,7 @@ mod tests {
             IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationAndAssertion,
         );
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.nook_name, "Replacement credential");
         assert!(passkey.provider_label.is_empty());
         assert_eq!(
@@ -363,7 +364,7 @@ mod tests {
             usage,
             IsoTimestamp::from_trusted("2026-03-01T00:00:00.000Z".to_owned()),
         );
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.observation.transports, [PasskeyTransport::Hybrid]);
         assert_eq!(
             passkey.observation.aaguid,
@@ -396,7 +397,8 @@ mod tests {
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
-        profile.require_passkey_mut()?.provider_label = "Old provider".to_owned();
+        <&mut PasskeyAccessProfile>::try_from(&mut profile)?.provider_label =
+            "Old provider".to_owned();
 
         let recovered_observation = PasskeyBrowserObservation {
             attachment: PasskeyAuthenticatorAttachment::Unknown,
@@ -412,7 +414,7 @@ mod tests {
             IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
         );
 
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.credential_fingerprint, "passkey:recovered");
         assert!(passkey.nook_name.is_empty());
         assert!(passkey.provider_label.is_empty());
@@ -445,10 +447,17 @@ mod tests {
             anyhow::bail!("stale credential must reject");
         };
         let mut profile = rejection.profile;
-        assert!(profile.require_passkey()?.provider_label.is_empty());
+        assert!(
+            <&PasskeyAccessProfile>::try_from(&profile)?
+                .provider_label
+                .is_empty()
+        );
 
         profile = profile.set_passkey_provider_label("passkey:current", "Bitwarden".to_owned())?;
-        assert_eq!(profile.require_passkey()?.provider_label, "Bitwarden");
+        assert_eq!(
+            <&PasskeyAccessProfile>::try_from(&profile)?.provider_label,
+            "Bitwarden"
+        );
         Ok(())
     }
 
@@ -466,7 +475,7 @@ mod tests {
         profile =
             profile.set_passkey_provider_label("passkey:current", "Proton Pass".to_owned())?;
 
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.credential_fingerprint, "passkey:current");
         assert_eq!(passkey.provider_label, "Proton Pass");
         assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
@@ -625,8 +634,7 @@ mod tests {
         .await?;
 
         let profile = DeviceAccessProfileKey::selected().await?.load().await?;
-        let passkey = profile
-            .into_passkey()
+        let passkey = PasskeyAccessProfile::try_from(profile)
             .map_err(|_| NookError::Database("Recovered passkey profile is missing".to_owned()))?;
         assert_eq!(passkey.credential_fingerprint, credential_fingerprint);
         assert_eq!(passkey.provider_label, "Bitwarden");
@@ -682,12 +690,9 @@ mod tests {
         .apply()
         .await?;
 
-        let passkey = DeviceAccessProfileKey::selected()
-            .await?
-            .load()
-            .await?
-            .into_passkey()
-            .map_err(|_| NookError::Database("Passkey profile is missing".to_owned()))?;
+        let passkey =
+            PasskeyAccessProfile::try_from(DeviceAccessProfileKey::selected().await?.load().await?)
+                .map_err(|_| NookError::Database("Passkey profile is missing".to_owned()))?;
         assert_eq!(passkey.credential_fingerprint, current_fingerprint);
         assert_eq!(passkey.nook_name, "Current credential");
         drop(Rexie::delete("nook_db").await);
@@ -772,8 +777,7 @@ mod tests {
             .load()
             .await?;
         assert_eq!(
-            first_profile
-                .into_passkey()
+            PasskeyAccessProfile::try_from(first_profile)
                 .map_err(|_| NookError::Database("First passkey profile is missing".to_owned()))?
                 .nook_name,
             "Personal passkey"

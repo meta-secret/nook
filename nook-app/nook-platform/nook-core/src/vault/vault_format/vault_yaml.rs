@@ -73,14 +73,13 @@ impl From<VaultArchitecture> for ProjectionArchitecture {
     }
 }
 
-impl ProjectionArchitecture {
-    #[must_use]
-    pub(super) fn curr(self) -> VaultArchitecture {
-        VaultArchitecture {
-            device_mode: self.device_mode.curr(),
-            vault_type: self.vault_type.curr(),
-            replication_type: self.replication_type.curr(),
-            sentinel: self.sentinel.curr(),
+impl From<ProjectionArchitecture> for VaultArchitecture {
+    fn from(architecture: ProjectionArchitecture) -> Self {
+        Self {
+            device_mode: architecture.device_mode.curr(),
+            vault_type: architecture.vault_type.curr(),
+            replication_type: architecture.replication_type.curr(),
+            sentinel: architecture.sentinel.curr(),
         }
     }
 }
@@ -166,7 +165,7 @@ impl VersionFamily for StoredVaultYamlVersions {
         let Self::V2(mut vault) = self;
         vault.name = vault.name.curr().into();
         vault.store_id = vault.store_id.curr().into();
-        vault.architecture = vault.architecture.curr().into();
+        vault.architecture = VaultArchitecture::from(vault.architecture).into();
         vault.secrets = Self::current_records(vault.secrets);
         vault.joins = Self::current_records(vault.joins);
         vault.sentinel_shares = Self::current_records(vault.sentinel_shares);
@@ -188,40 +187,46 @@ pub(super) struct ValidatedProjection {
     pub(super) vault_version: u64,
 }
 
-impl StoredVaultYamlV2 {
+impl TryFrom<StoredVaultYamlV2> for ValidatedProjection {
+    type Error = VaultFormatError;
+
     /// Validate every section before exposing even a label or authorizing a rewrite.
-    pub(super) fn admit(self) -> VaultFormatResult<ValidatedProjection> {
-        let store_id = match self.store_id.curr() {
+    fn try_from(vault: StoredVaultYamlV2) -> Result<Self, Self::Error> {
+        let store_id = match vault.store_id.curr() {
             super::VaultStoreIdentity::Assigned(id) => {
                 super::VaultStoreIdentity::Assigned(crate::StoreId::parse(&id)?.to_string())
             }
             super::VaultStoreIdentity::Unassigned => super::VaultStoreIdentity::Unassigned,
         };
-        let mut records = self
+        let mut records = vault
             .secrets
             .into_iter()
             .map(|row| row.into_stored(ProjectionSection::Secret))
             .collect::<VaultFormatResult<Vec<_>>>()?;
         records.extend(
-            self.auth
+            vault
+                .auth
                 .into_iter()
-                .map(AuthYamlRecord::into_stored_record)
+                .map(StoredSecretRecord::try_from)
                 .collect::<VaultFormatResult<Vec<_>>>()?,
         );
         records.extend(
-            self.joins
+            vault
+                .joins
                 .into_iter()
                 .map(|row| row.into_stored(ProjectionSection::Join))
                 .collect::<VaultFormatResult<Vec<_>>>()?,
         );
         records.extend(
-            self.members
+            vault
+                .members
                 .into_iter()
-                .map(MembersYamlRecord::into_stored_record)
+                .map(StoredSecretRecord::try_from)
                 .collect::<VaultFormatResult<Vec<_>>>()?,
         );
         records.extend(
-            self.sentinel_shares
+            vault
+                .sentinel_shares
                 .into_iter()
                 .map(|row| row.into_stored(ProjectionSection::SentinelShare))
                 .collect::<VaultFormatResult<Vec<_>>>()?,
@@ -234,20 +239,22 @@ impl StoredVaultYamlV2 {
                 "browser-local device wrapper in vault projection".to_owned(),
             ));
         }
-        let architecture = self.architecture.curr();
+        let architecture = VaultArchitecture::from(vault.architecture);
         architecture.validate_records(&records)?;
-        Ok(ValidatedProjection {
+        Ok(Self {
             records,
             architecture,
-            name: self.name.curr(),
+            name: vault.name.curr(),
             store_id,
-            vault_version: self.vault_version,
+            vault_version: vault.vault_version,
         })
     }
 }
 
-impl AuthYamlRecord {
-    pub(super) fn from_stored_record(record: &StoredSecretRecord) -> VaultFormatResult<Self> {
+impl TryFrom<&StoredSecretRecord> for AuthYamlRecord {
+    type Error = VaultFormatError;
+
+    fn try_from(record: &StoredSecretRecord) -> Result<Self, Self::Error> {
         let envelopes = crate::AuthEnvelopes::parse(record.value.as_str())
             .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
         Ok(Self {
@@ -256,16 +263,20 @@ impl AuthYamlRecord {
             members_key: envelopes.members_key.as_str().to_owned(),
         })
     }
+}
 
-    pub(super) fn into_stored_record(self) -> VaultFormatResult<StoredSecretRecord> {
-        let pk_id = AuthKeyId::parse(&self.pk_id)?;
-        Ok(StoredSecretRecord {
+impl TryFrom<AuthYamlRecord> for StoredSecretRecord {
+    type Error = VaultFormatError;
+
+    fn try_from(row: AuthYamlRecord) -> Result<Self, Self::Error> {
+        let pk_id = AuthKeyId::parse(&row.pk_id)?;
+        Ok(Self {
             key: SecretId::from_vault_record(pk_id.as_str()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 serde_json::to_string(&AuthEnvelopes {
-                    secrets_key: AgeArmoredCiphertext::try_from(self.secrets_key)?,
-                    members_key: AgeArmoredCiphertext::try_from(self.members_key)?,
+                    secrets_key: AgeArmoredCiphertext::try_from(row.secrets_key)?,
+                    members_key: AgeArmoredCiphertext::try_from(row.members_key)?,
                 })
                 .map_err(VaultFormatError::JsonSerialize)?,
             ),
@@ -273,21 +284,25 @@ impl AuthYamlRecord {
     }
 }
 
-impl MembersYamlRecord {
-    pub(super) fn into_stored_record(self) -> VaultFormatResult<StoredSecretRecord> {
-        let pk_id = AuthKeyId::parse(&self.pk_id)?;
-        Ok(StoredSecretRecord {
+impl TryFrom<MembersYamlRecord> for StoredSecretRecord {
+    type Error = VaultFormatError;
+
+    fn try_from(row: MembersYamlRecord) -> Result<Self, Self::Error> {
+        let pk_id = AuthKeyId::parse(&row.pk_id)?;
+        Ok(Self {
             key: SecretId::from_vault_record(&pk_id.member_record_key()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_age_armored(AgeArmoredCiphertext::try_from(
-                self.ciphertext,
+                row.ciphertext,
             )?),
         })
     }
 }
 
-impl StoredVaultYamlV2 {
-    pub(super) fn from_records(records: &[StoredSecretRecord]) -> VaultFormatResult<Self> {
+impl TryFrom<&[StoredSecretRecord]> for StoredVaultYamlV2 {
+    type Error = VaultFormatError;
+
+    fn try_from(records: &[StoredSecretRecord]) -> Result<Self, Self::Error> {
         let mut vault = Self {
             vault_version: 0,
             store_id: VaultStoreIdentity::Unassigned.into(),
@@ -318,7 +333,7 @@ impl StoredVaultYamlV2 {
                     ciphertext: record.value.as_str().to_owned(),
                 }),
                 VaultMetaRecord::Auth(..) => {
-                    vault.auth.push(AuthYamlRecord::from_stored_record(record)?);
+                    vault.auth.push(AuthYamlRecord::try_from(record)?);
                 }
                 VaultMetaRecord::SentinelShare(..) => {
                     vault.sentinel_shares.push(record.clone().into());
@@ -342,8 +357,7 @@ mod tests {
     use std::slice;
 
     use super::super::{
-        StoredVaultYaml as CurrentVaultYaml, VaultFormatDocument, VaultNameRef, VaultRecordSet,
-        VaultStoreIdentityRef, VaultVersionWrite,
+        VaultFormatDocument, VaultNameRef, VaultRecordSet, VaultStoreIdentityRef, VaultVersionWrite,
     };
     use super::*;
 
@@ -378,16 +392,6 @@ version: V2
 
         fn sid(label: &str) -> SecretId {
             SecretId::from_vault_record(label)
-        }
-
-        fn auth_to_stored_record(record: AuthYamlRecord) -> VaultFormatResult<StoredSecretRecord> {
-            AuthYamlRecord::into_stored_record(record)
-        }
-
-        fn partition_yaml_records(
-            records: &[StoredSecretRecord],
-        ) -> VaultFormatResult<CurrentVaultYaml> {
-            CurrentVaultYaml::from_records(records)
         }
     }
 
@@ -501,20 +505,25 @@ secrets:
                 value: StoredRecordPayload::from_trusted(opaque.to_owned()),
             };
             assert!(matches!(
-                StoredVaultYamlV2::from_records(&[record]),
+                StoredVaultYamlV2::try_from([record].as_slice()),
                 Err(VaultFormatError::InvalidAuthRecord(_))
             ));
         }
         let ordinary = r#"'{"data":"opaque","data":{}}'"#;
         let stored = VaultYamlTestData::MIXED.replace("second-ciphertext", ordinary);
         let records = VaultFormatDocument::from(stored.as_str()).deserialize_yaml()?;
-        assert_eq!(StoredVaultYamlV2::from_records(&records)?.secrets.len(), 2);
+        assert_eq!(
+            StoredVaultYamlV2::try_from(records.as_slice())?
+                .secrets
+                .len(),
+            2
+        );
         Ok(())
     }
 
     #[test]
     fn sentinel_policy_and_full_key_envelopes_are_checked_before_rename() -> anyhow::Result<()> {
-        let mut projection = StoredVaultYamlV2::from_records(&[])?;
+        let mut projection = StoredVaultYamlV2::try_from([].as_slice())?;
         let mut policy = crate::SentinelPolicy {
             threshold: 3.into(),
             required_participants: 2.into(),
@@ -604,7 +613,7 @@ secrets:
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
                 value: StoredRecordPayload::from_trusted("encrypted-user-secret".to_owned()),
             },
-            VaultYamlTestData::auth_to_stored_record(AuthYamlRecord {
+            StoredSecretRecord::try_from(AuthYamlRecord {
                 pk_id: auth_id,
                 secrets_key:
                     "-----BEGIN AGE ENCRYPTED FILE-----\nsecrets\n-----END AGE ENCRYPTED FILE-----"
@@ -676,7 +685,7 @@ secrets:
             value: StoredRecordPayload::from_trusted(r#"{"version":3}"#.to_owned()),
         };
         assert!(matches!(
-            VaultYamlTestData::partition_yaml_records(&[invalid]),
+            StoredVaultYamlV2::try_from([invalid].as_slice()),
             Err(VaultFormatError::InvalidAuthRecord(_))
         ));
     }
@@ -718,7 +727,7 @@ secrets:
         assert_ne!(missing, local_record);
         assert_ne!(numeric, local_record);
         assert!(matches!(
-            VaultYamlTestData::partition_yaml_records(&[invalid_typed]),
+            StoredVaultYamlV2::try_from([invalid_typed].as_slice()),
             Err(VaultFormatError::InvalidAuthRecord(_))
         ));
         let nested = format!("[1,{local_record}]");
@@ -745,7 +754,7 @@ secrets:
         })
         .collect::<Vec<_>>();
         for record in records {
-            assert!(VaultYamlTestData::partition_yaml_records(slice::from_ref(&record)).is_err());
+            assert!(StoredVaultYamlV2::try_from(slice::from_ref(&record)).is_err());
             assert!(VaultRecordSet::serialize_yaml(&[record]).is_err());
         }
         Ok(())
@@ -795,7 +804,7 @@ secrets:
     #[test]
     fn auth_envelopes_roundtrip_through_internal_json() -> anyhow::Result<()> {
         let auth_id = format!("key_{}", "b".repeat(64));
-        let record = VaultYamlTestData::auth_to_stored_record(AuthYamlRecord {
+        let record = StoredSecretRecord::try_from(AuthYamlRecord {
             pk_id: auth_id.clone(),
             secrets_key: "-----BEGIN AGE ENCRYPTED FILE-----\ns\n-----END AGE ENCRYPTED FILE-----"
                 .to_owned(),

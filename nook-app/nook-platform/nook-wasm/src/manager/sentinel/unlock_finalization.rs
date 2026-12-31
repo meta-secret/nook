@@ -8,8 +8,8 @@ use crate::EventDbSaveEventBytes;
 use crate::NookDatabase;
 use crate::NookError;
 use nook_core::{
-    AppKey, MultiDeviceError, SentinelUnlockPolicy, SentinelUnlockQuorum, SentinelUnlockSession,
-    StoreId, VaultMetaState, VaultType,
+    AppKey, MultiDeviceError, SentinelPolicy, SentinelUnlockPolicy, SentinelUnlockQuorum,
+    SentinelUnlockSession, StoreId, VaultMetaState, VaultType,
 };
 #[cfg(test)]
 use std::future;
@@ -78,7 +78,7 @@ impl<'a> PendingUnlockCompletion<'a> {
             return Err(MultiDeviceError::InvalidSentinelUnlockSession.into());
         }
         let store_id = StoreId::parse(&self.manager.vault.store_id)?;
-        let policy = self.manager.vault.architecture.sentinel.policy()?;
+        let policy = SentinelPolicy::try_from(self.manager.vault.architecture.sentinel)?;
         let ready = quorum.check_context(
             &store_id,
             SentinelUnlockPolicy {

@@ -4,7 +4,10 @@ use crate::{NookEnrollmentProvider, NookProviderReplicationCapability, NookVault
 use crate::{TypedInput, TypedOutput};
 use nook_core::{EnrollmentAudience, ProviderEnrollmentRequest, SharedEnrollmentAudience};
 use nook_core::{ICloudShareRole, ICloudSharedTarget, ProviderDraft, VaultArchitecture};
-use nook_core::{ProviderSelectionPolicy, ProviderSelectionRequest};
+use nook_core::{
+    OnboardingType, ProviderReplicationCapability, ProviderSelectionPolicy,
+    ProviderSelectionRequest,
+};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// A Google sign-in applied to the draft being set up.
@@ -114,7 +117,7 @@ pub fn parse_icloud_shared_storage_target(
 ) -> Result<nook_core::OnboardingType, crate::NookRejection> {
     let architecture = architecture.to_core();
     architecture.validate()?;
-    Ok(architecture.onboarding_type())
+    Ok(OnboardingType::from(architecture.replication_type))
 }
 
 #[wasm_bindgen]
@@ -169,7 +172,7 @@ pub fn provider_kind_replication_capability(
 ) -> Result<NookProviderReplicationCapability, crate::NookRejection> {
     let kind = kind.decode()?;
     Ok(NookProviderReplicationCapability::from_core(
-        kind.replication_capability(),
+        ProviderReplicationCapability::from(kind),
     ))
 }
 

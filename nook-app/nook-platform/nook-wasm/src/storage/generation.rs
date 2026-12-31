@@ -188,7 +188,7 @@ impl SimpleGeneration {
         let db = NookDatabase::open_named_database(GenerationDatabase::BaselineInspection).await?;
         let mut names = db.store_names();
         names.sort_unstable();
-        let mut expected = VaultGenerationStore::ALL.map(VaultGenerationStore::as_str);
+        let mut expected = VaultGenerationStore::ALL.map(<&str>::from);
         expected.sort_unstable();
         if names != expected || db.version().map_err(Self::database_error)? > 2 {
             return Err(Self::failure());
@@ -260,7 +260,7 @@ impl SimpleGeneration {
     async fn snapshot(database: &NookDatabase) -> Result<VaultGenerationImage, NookError> {
         let transaction = database
             .transaction(
-                &VaultGenerationStore::ALL.map(VaultGenerationStore::as_str),
+                &VaultGenerationStore::ALL.map(<&str>::from),
                 TransactionMode::ReadOnly,
             )
             .map_err(Self::database_error)?;
@@ -273,7 +273,7 @@ impl SimpleGeneration {
         let mut stores = BTreeMap::new();
         for store in VaultGenerationStore::ALL {
             let records = transaction
-                .store(store.as_str())
+                .store(<&str>::from(store))
                 .map_err(Self::database_error)?;
             let keys = records
                 .get_all_keys(None, None)
@@ -287,7 +287,7 @@ impl SimpleGeneration {
             let rows = Self::decode_rows(keys, &values.into_iter().collect())?;
             stores.insert(store, rows);
         }
-        VaultGenerationImage::from_stores(stores).map_err(|_| Self::failure())
+        VaultGenerationImage::try_from(stores).map_err(|_| Self::failure())
     }
 
     fn decode_rows(
@@ -357,7 +357,7 @@ impl SimpleGeneration {
             GenerationState::Empty => Self::require_empty(tx).await?,
         }
         for name in VaultGenerationStore::ALL {
-            let store = tx.store(name.as_str()).map_err(Self::database_error)?;
+            let store = tx.store(<&str>::from(name)).map_err(Self::database_error)?;
             store.clear().await.map_err(Self::database_error)?;
             for (key, row) in image.rows(name) {
                 let value = match row {
@@ -879,15 +879,15 @@ pub(super) mod browser_tests {
                 ),
             ],
         );
-        let image = VaultGenerationImage::from_stores(stores)?;
+        let image = VaultGenerationImage::try_from(stores)?;
         assert!(SimpleGeneration::durable_state(&db).await? == GenerationState::Empty);
         SimpleGeneration::stage(&db, &image, "fixture").await?;
         image.verify(&SimpleGeneration::snapshot(&db).await?)?;
         let tx = db.transaction(
-            &[VaultGenerationStore::ProviderReceipts.as_str()],
+            &[<&str>::from(VaultGenerationStore::ProviderReceipts)],
             TransactionMode::ReadOnly,
         )?;
-        let store = tx.store(VaultGenerationStore::ProviderReceipts.as_str())?;
+        let store = tx.store(<&str>::from(VaultGenerationStore::ProviderReceipts))?;
         for (key, kind) in [
             ("text", "string"),
             ("bytes", "Uint8Array"),

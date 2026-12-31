@@ -18,7 +18,7 @@ impl NookKeyringSnapshot {
         mut self,
         request: BrowserKeyringVaultAppInventory<'_>,
     ) -> Result<Self, NookError> {
-        let mut inventory = KeyringAppInventory::new(request.keyring);
+        let mut inventory = KeyringAppInventory::from(request.keyring);
         for vault in &request.keyring.vault_deks {
             let store =
                 NookDatabase::load_local_event_store_strict(vault.store_id.as_str()).await?;
@@ -32,8 +32,7 @@ impl NookKeyringSnapshot {
                 })
                 .map_err(NookError::from)?;
         }
-        self.members = inventory
-            .into_members()
+        self.members = Vec::from(inventory)
             .iter()
             .map(|member| {
                 NookKeyringMemberSnapshot::from_member(
