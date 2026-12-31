@@ -6,7 +6,7 @@
 
 use super::{
     AppKey, AuthEnvelopes, DeviceSigningPublicKey, JoinRequest, StoredRecordPayload,
-    StoredSecretRecord, VaultKeys, VaultMetaRecord, VaultMetaState,
+    StoredSecretRecord, VaultKeys, VaultMetaState,
 };
 use crate::RecordTypeDeclarationV1;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
