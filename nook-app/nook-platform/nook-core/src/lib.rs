@@ -490,7 +490,7 @@ pub use sync_provider_store::{
     LocalProviderRowOutcome, LocalProviderRowRequest, LocalProviderSelection, ManagerStoreScopeRef,
     OAuthFileDraft, OAuthFileProvider, ProviderCredentialReadiness, ProviderDraft,
     ProviderDraftGap, ProviderDraftMismatch, ProviderEnrollmentRequest, ProviderEventFlushTarget,
-    ProviderId, ProviderLabelLabels, ProviderReplicationTarget, ProviderRowLookup, ProviderRows,
+    ProviderId, ProviderLabelLabels, ProviderReplicationTarget, ProviderRowNotFound, ProviderRows,
     ProviderSaveOutcome, ProviderSaveRequest, ProviderSaveSetup, ProviderSelection,
     ProviderSelectionPolicy, ProviderSelectionRequest, ProviderSignInUpdate,
     ProviderStorageDetailLabels, ProviderSyncCheckpoint, ProviderSyncRevision,

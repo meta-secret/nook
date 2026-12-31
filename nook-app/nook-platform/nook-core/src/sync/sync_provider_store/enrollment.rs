@@ -13,7 +13,7 @@ use crate::{
     EnrollmentProvider, GithubEnrollmentToken, GithubPat, GithubProvider, GithubRepoName,
     OAuthFileEnrollment, OAuthFilePreset, OAuthFileProvider, OnboardingType,
     PersonalEnrollmentProvider, ProviderCredentialEncoding, ProviderKind, ProviderSecretText,
-    ReplicationType, S3Connection, S3EnrollmentConnection, S3EnrollmentKey,
+    ReplicationType, S3Connection, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
     SharedEnrollmentProvider, SharedGrantProviderOutcome, SharedStorageTargetSelection,
     StorageProvider, StoredProvider, VaultArchitecture,
 };
@@ -54,7 +54,7 @@ impl EnrollmentCredentialChoice {
     /// The key an S3 invite carries for this choice.
     fn s3_key(&self, row: &S3Connection) -> ValidationResult<S3EnrollmentKey> {
         match self {
-            Self::Inviter => Ok(row.enrollment_key()),
+            Self::Inviter => Ok(S3EnrollmentKey::from(row)),
             Self::SavedKey { access_key_id } => row.spare_enrollment_key(access_key_id),
             Self::JoinerProvides => Ok(S3EnrollmentKey::JoinerProvides),
         }
@@ -127,7 +127,7 @@ impl<'a> ProviderEnrollmentRequest<'a> {
     /// credential-free grant. Only the same-browser companion handoff of a
     /// personal-replication vault may transfer this browser's OAuth session.
     fn admit(self) -> ValidationResult<CheckedProviderEnrollment<'a>> {
-        let onboarding = match (&self.audience, self.provider.kind()) {
+        let onboarding = match (&self.audience, ProviderKind::from(self.provider)) {
             (EnrollmentAudience::Personal(_), ProviderKind::OauthFile(_))
                 if self.architecture.replication_type == ReplicationType::Personal =>
             {
@@ -177,7 +177,9 @@ impl SharedGrantProviderSelection<'_> {
                 return false;
             };
             match (target, oauth) {
-                (SharedStorageTargetSelection::Create, oauth) => oauth.preset() == preset,
+                (SharedStorageTargetSelection::Create, oauth) => {
+                    OAuthFilePreset::from(oauth) == preset
+                }
                 (
                     SharedStorageTargetSelection::Existing(target_id),
                     OAuthFileProvider::GoogleDrive(drive),
@@ -208,7 +210,7 @@ impl StorageProvider {
         architecture: &VaultArchitecture,
     ) -> ValidationResult<OnboardingType> {
         architecture.validate()?;
-        let effective_replication = match self.kind() {
+        let effective_replication = match ProviderKind::from(self) {
             ProviderKind::OauthFile(_) => ReplicationType::Shared,
             ProviderKind::Local
             | ProviderKind::LocalFolder
@@ -228,9 +230,8 @@ impl StorageProvider {
 /// Credential-bearing provider variants are restricted to trusted-device
 /// onboarding. Shared-target variants contain no provider credential fields and
 /// always require the joining device to authenticate independently.
-impl OnboardingType {
-    #[must_use]
-    pub const fn from_enrollment(provider: &EnrollmentProvider) -> Self {
+impl From<&EnrollmentProvider> for OnboardingType {
+    fn from(provider: &EnrollmentProvider) -> Self {
         match provider {
             EnrollmentProvider::PersonalCredentialTransfer(_) => {
                 OnboardingType::PersonalCredentialTransfer
@@ -274,7 +275,7 @@ impl CheckedProviderEnrollment<'_> {
             // The location travels with the chosen key, like the GitHub token.
             (StoredProvider::S3(connection), choice) => {
                 PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
-                    location: connection.enrollment_location(),
+                    location: S3EnrollmentLocation::from(connection),
                     key: choice.s3_key(connection)?,
                 })
             }
@@ -354,9 +355,10 @@ mod tests {
         AppKey, EnrollmentProvider, EnrollmentProviderDataRef, GithubEnrollmentToken,
         GithubProvider, OAuthFileEnrollment, OAuthFilePreset, OnboardingType,
         PersonalEnrollmentProvider, PersonalEnrollmentProviderData, ProviderSecretText,
-        ReplicationType, S3EnrollmentConnection, S3EnrollmentKey, S3KeyDraft, S3SpareKeyAddition,
-        S3SpareKeyRequest, SharedEnrollmentProvider, SharedStorageTargetSelection, StorageProvider,
-        StoredProvider, VaultArchitecture, VaultType,
+        ReplicationType, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, S3KeyDraft,
+        S3SpareKeyAddition, S3SpareKeyRequest, SharedEnrollmentProvider,
+        SharedStorageTargetSelection, StorageProvider, StoredProvider, VaultArchitecture,
+        VaultType,
     };
 
     fn inviter() -> EnrollmentAudience<'static> {
@@ -514,8 +516,8 @@ mod tests {
         assert_eq!(
             build(&s3, &personal, inviter())?,
             EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
-                location: connection.enrollment_location(),
-                key: connection.enrollment_key(),
+                location: S3EnrollmentLocation::from(connection),
+                key: S3EnrollmentKey::from(connection),
             }))
         );
         let icloud = row(StoredProvider::icloud_fixture()?);
@@ -562,7 +564,7 @@ mod tests {
         assert_eq!(
             build(&s3, &personal, saved_key(" device-b "))?,
             EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
-                location: connection.enrollment_location(),
+                location: S3EnrollmentLocation::from(connection),
                 key: S3EnrollmentKey::Included {
                     access_key_id: "device-b".to_owned(),
                     secret_access_key: ProviderSecretText::try_from(
@@ -674,7 +676,7 @@ mod tests {
         assert_eq!(
             payload,
             EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
-                location: connection.enrollment_location(),
+                location: S3EnrollmentLocation::from(connection),
                 key: S3EnrollmentKey::JoinerProvides,
             }))
         );

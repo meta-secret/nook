@@ -217,7 +217,7 @@ mod tests {
     use crate::test_fixtures::WasmFixture;
     use crate::{AuthProviderDatabase, NookDatabase, NookError, ProviderDbWriteSnapshotAt};
     use nook_core::{
-        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot,
+        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot, MultiDeviceError,
         ProviderCredentialStorageAdmission, ProviderVaultScope, StorageProvider, StoredProvider,
     };
     use serde_json::Value;
@@ -330,7 +330,7 @@ mod tests {
         fixture.snapshot = fixture
             .snapshot
             .seal_credentials_for(&fixture.identity.public_key())
-            .map_err(|rejection| rejection.into_cause())?;
+            .map_err(MultiDeviceError::from)?;
         let original = fixture.snapshot.clone();
         let prepared = fixture.import().prepare().await?;
         assert_eq!(prepared.snapshot, original);
@@ -442,10 +442,10 @@ mod tests {
         .snapshot()?;
         first_existing = first_existing
             .seal_credentials(&first)
-            .map_err(|rejection| rejection.into_cause())?;
+            .map_err(MultiDeviceError::from)?;
         second_existing = second_existing
             .seal_credentials(&second)
-            .map_err(|rejection| rejection.into_cause())?;
+            .map_err(MultiDeviceError::from)?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(first.app_id()),
             snapshot: &first_existing,
@@ -463,7 +463,7 @@ mod tests {
         .snapshot()?;
         incoming = incoming
             .seal_credentials(&first)
-            .map_err(|rejection| rejection.into_cause())?;
+            .map_err(MultiDeviceError::from)?;
 
         PresealedProviderSnapshotPublication {
             app_id: first.app_id(),
@@ -512,7 +512,7 @@ mod tests {
         incoming.active_vault_store_id = ActiveVaultScope::StoreId("store-incoming".to_owned());
         incoming = incoming
             .seal_credentials(&identity)
-            .map_err(|rejection| rejection.into_cause())?;
+            .map_err(MultiDeviceError::from)?;
         PresealedProviderSnapshotPublication {
             app_id: identity.app_id(),
             snapshot: &incoming,
@@ -564,7 +564,7 @@ mod tests {
         .snapshot()?;
         incoming = incoming
             .seal_credentials(&identity)
-            .map_err(|rejection| rejection.into_cause())?;
+            .map_err(MultiDeviceError::from)?;
         let result = PresealedProviderSnapshotPublication {
             app_id: identity.app_id(),
             snapshot: &incoming,
@@ -663,7 +663,7 @@ mod tests {
                 active_vault_store_id: ActiveVaultScope::StoreId("store-incoming".to_owned()),
             }
             .seal_credentials(identity)
-            .map_err(|rejection| rejection.into_cause().into())
+            .map_err(|rejection| MultiDeviceError::from(rejection).into())
         }
 
         async fn stored(identity: &AppKey) -> anyhow::Result<AuthProvidersSnapshot> {

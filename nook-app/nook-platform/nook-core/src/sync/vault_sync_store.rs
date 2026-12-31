@@ -30,19 +30,20 @@ pub enum StoreRevisionRef<'a> {
     Version(&'a str),
 }
 
-impl StoreRevision {
-    #[must_use]
-    pub fn as_ref(&self) -> StoreRevisionRef<'_> {
-        match self {
-            Self::Unversioned => StoreRevisionRef::Unversioned,
-            Self::Version(revision) => StoreRevisionRef::Version(revision),
+impl<'a> From<&'a StoreRevision> for StoreRevisionRef<'a> {
+    fn from(state: &'a StoreRevision) -> Self {
+        match state {
+            StoreRevision::Unversioned => StoreRevisionRef::Unversioned,
+            StoreRevision::Version(revision) => StoreRevisionRef::Version(revision),
         }
     }
+}
 
+impl StoreRevision {
     /// Advance this revision using the in-memory provider revision format.
     #[must_use]
     pub fn next(&self) -> String {
-        self.as_ref().next()
+        StoreRevisionRef::from(self).next()
     }
 }
 
@@ -75,18 +76,25 @@ pub enum RevisionGuardedWrite {
     AlreadyPresent { revision: StoreRevision },
 }
 
+impl<'a> From<&'a MemoryVaultStore> for StoreRevisionRef<'a> {
+    fn from(store: &'a MemoryVaultStore) -> Self {
+        Self::from(&store.revision)
+    }
+}
+
+impl From<String> for MemoryVaultStore {
+    fn from(blob: String) -> Self {
+        Self {
+            blob,
+            revision: StoreRevision::Unversioned,
+        }
+    }
+}
+
 impl MemoryVaultStore {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    #[must_use]
-    pub fn with_blob(blob: impl Into<String>) -> Self {
-        Self {
-            blob: blob.into(),
-            revision: StoreRevision::Unversioned,
-        }
     }
 
     #[must_use]
@@ -100,11 +108,6 @@ impl MemoryVaultStore {
     #[must_use]
     pub fn blob(&self) -> &str {
         &self.blob
-    }
-
-    #[must_use]
-    pub fn revision(&self) -> StoreRevisionRef<'_> {
-        self.revision.as_ref()
     }
 
     #[must_use]
@@ -145,7 +148,7 @@ impl MemoryVaultStore {
                 store: self,
             });
         }
-        if self.revision.as_ref() != expected_revision {
+        if StoreRevisionRef::from(&self.revision) != expected_revision {
             return Err(RejectedVaultWrite {
                 store: self,
                 cause: VaultSyncError::RemoteChangedDuringWrite,
@@ -373,7 +376,7 @@ mod tests {
     fn reconcile_push_local_copies_blob_and_bumps_revision() -> anyhow::Result<()> {
         let store_id = "store_AAAAAAAAAAA";
         let local_blob = sample_yaml(3, store_id, "local")?;
-        let local = MemoryVaultStore::with_blob(local_blob);
+        let local = MemoryVaultStore::from(local_blob);
         let remote = MemoryVaultStore::with_blob_and_revision("", "rev-0");
 
         let prepared = VaultSyncPair::new(local, remote).prepare()?;
@@ -382,7 +385,10 @@ mod tests {
         let (local, remote) = (next.local, next.remote);
         assert_eq!(next.action, VaultSyncAction::PushLocal);
         assert_eq!(remote.blob(), local.blob());
-        assert_eq!(remote.revision(), StoreRevisionRef::Version("rev-1"));
+        assert_eq!(
+            StoreRevisionRef::from(&remote),
+            StoreRevisionRef::Version("rev-1")
+        );
         Ok(())
     }
 
@@ -390,14 +396,17 @@ mod tests {
     fn reconcile_adopt_remote_updates_local() -> anyhow::Result<()> {
         let store_id = "store_AAAAAAAAAAA";
         let remote_blob = sample_yaml(5, store_id, "remote")?;
-        let local = MemoryVaultStore::with_blob(sample_yaml(2, store_id, "local")?);
+        let local = MemoryVaultStore::from(sample_yaml(2, store_id, "local")?);
         let remote = MemoryVaultStore::with_blob_and_revision(remote_blob.clone(), "rev-9");
 
         let next = VaultSyncPair::new(local, remote).prepare()?.commit();
         let (local, action) = (next.local, next.action);
         assert_eq!(action, VaultSyncAction::AdoptRemote);
         assert_eq!(local.blob(), remote_blob);
-        assert_eq!(local.revision(), StoreRevisionRef::Version("rev-9"));
+        assert_eq!(
+            StoreRevisionRef::from(&local),
+            StoreRevisionRef::Version("rev-9")
+        );
         Ok(())
     }
 
@@ -406,8 +415,8 @@ mod tests {
         let store_id = "store_AAAAAAAAAAA";
         let local_blob = sample_yaml(2, store_id, "a")?;
         let remote_blob = sample_yaml(2, store_id, "b")?;
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remote = MemoryVaultStore::with_blob(remote_blob.clone());
+        let local = MemoryVaultStore::from(local_blob.clone());
+        let remote = MemoryVaultStore::from(remote_blob.clone());
 
         let next = VaultSyncPair::new(local, remote).prepare()?.commit();
         let (local, remote, action) = (next.local, next.remote, next.action);
@@ -424,8 +433,8 @@ mod tests {
         let local_blob = sample_yaml(4, store_id, "local")?;
         let remote_blob = sample_yaml(3, store_id, "remote")?;
         let base_hash = VaultRevision::content_hash(&base_blob);
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remote = MemoryVaultStore::with_blob(remote_blob.clone());
+        let local = MemoryVaultStore::from(local_blob.clone());
+        let remote = MemoryVaultStore::from(remote_blob.clone());
 
         let next = VaultSyncPair::with_common(local, remote, CommonContentHash::Known(&base_hash))
             .prepare()?
@@ -441,16 +450,13 @@ mod tests {
     fn fan_out_pushes_to_multiple_remotes() -> anyhow::Result<()> {
         let store_id = "store_AAAAAAAAAAA";
         let local_blob = sample_yaml(4, store_id, "canonical")?;
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
+        let local = MemoryVaultStore::from(local_blob.clone());
         let remotes = HashMap::from([
             (
                 "github-a".to_owned(),
-                MemoryVaultStore::with_blob(sample_yaml(1, store_id, "stale-a")?),
+                MemoryVaultStore::from(sample_yaml(1, store_id, "stale-a")?),
             ),
-            (
-                "github-b".to_owned(),
-                MemoryVaultStore::with_blob(String::new()),
-            ),
+            ("github-b".to_owned(), MemoryVaultStore::from(String::new())),
         ]);
 
         let completed = VaultSyncFanOut::new(local, remotes).run()?;
@@ -477,8 +483,8 @@ mod tests {
         let store_id = "store_AAAAAAAAAAA";
         let local_blob = sample_yaml(3, store_id, "local")?;
         let remote_blob = sample_yaml(1, store_id, "remote")?;
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remote = MemoryVaultStore::with_blob(remote_blob.clone());
+        let local = MemoryVaultStore::from(local_blob.clone());
+        let remote = MemoryVaultStore::from(remote_blob.clone());
 
         let next = VaultSyncPair::new(local, remote).prepare()?.cancel();
         let (local, remote) = (next.local, next.remote);
@@ -491,8 +497,8 @@ mod tests {
     fn comparison_error_preserves_both_stores() -> anyhow::Result<()> {
         let local_blob = sample_yaml(3, "store_AAAAAAAAAAA", "local")?;
         let remote_blob = sample_yaml(4, "store_BBBBBBBBBBB", "remote")?;
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remote = MemoryVaultStore::with_blob(remote_blob.clone());
+        let local = MemoryVaultStore::from(local_blob.clone());
+        let remote = MemoryVaultStore::from(remote_blob.clone());
 
         let Err(rejected) = VaultSyncPair::new(local, remote).prepare() else {
             return Err(anyhow::anyhow!("different stores must reject"));

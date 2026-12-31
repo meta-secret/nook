@@ -49,7 +49,7 @@ pub use enrollment::{
 };
 pub use keyring_mounts::{
     DeviceJoinReach, KeyringMountCapability, KeyringVaultReach, ProviderReplicationTarget,
-    ProviderRowLookup, ProviderVaultPlacement,
+    ProviderRowNotFound, ProviderVaultPlacement,
 };
 pub use keyring_providers::AppProviderShare;
 pub use persistence::*;
@@ -143,6 +143,12 @@ pub struct AuthProvidersSnapshot {
     pub active_vault_store_id: ActiveVaultScope,
 }
 
+impl From<&StorageProvider> for ProviderKind {
+    fn from(row: &StorageProvider) -> Self {
+        Self::from(&row.provider)
+    }
+}
+
 impl StorageProvider {
     /// A new row of `provider` that has never synced, labeled as its provider
     /// labels itself.
@@ -161,11 +167,6 @@ impl StorageProvider {
             created_at,
             provider,
         }
-    }
-
-    #[must_use]
-    pub const fn kind(&self) -> ProviderKind {
-        self.provider.kind()
     }
 
     /// The same row with each credential replaced by what `transition` makes
@@ -257,7 +258,7 @@ mod tests {
                 },
             })
         );
-        assert_eq!(github.kind(), ProviderKind::Github);
+        assert_eq!(ProviderKind::from(&github), ProviderKind::Github);
         Ok(())
     }
 

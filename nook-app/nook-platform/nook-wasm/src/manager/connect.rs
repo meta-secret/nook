@@ -451,7 +451,7 @@ impl NookVaultManager {
         tracing::info!(
             scope = "wasm-connect",
             status = %status,
-            storage = %connection.mode(),
+            storage = %StorageMode::from(connection),
             "assess_vault_connect"
         );
         Ok(status)
@@ -508,7 +508,7 @@ impl NookVaultManager {
         drop(self.status.tx.send("CONNECT_START".to_owned()));
         tracing::info!(
             scope = "wasm-connect",
-            storage = %connection.mode(),
+            storage = %StorageMode::from(connection),
             force_genesis = matches!(genesis_intent, nook_core::VaultGenesisIntent::ForceFresh),
             "connect started"
         );
@@ -573,7 +573,7 @@ impl NookVaultManager {
         drop(self.status.tx.send("READY".to_owned()));
         tracing::info!(
             scope = "wasm-connect",
-            storage = %connection.mode(),
+            storage = %StorageMode::from(connection),
             genesis = use_genesis,
             secrets = self.vault.meta.secrets.len(),
             "connect complete"

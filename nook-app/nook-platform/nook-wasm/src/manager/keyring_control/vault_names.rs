@@ -8,8 +8,7 @@
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AuthProvidersSnapshot, GrantedVaultEvents, GrantedVaultNameRead, KeyringVaultKeyOpening,
-    KeyringVaultReach, LocalEventWrite, ProviderRowLookup, ProviderRows, StorageConnection,
-    StoreId,
+    KeyringVaultReach, LocalEventWrite, StorageConnection, StoreId,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -30,12 +29,9 @@ impl NookVaultManager {
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
         store_id: &str,
     ) -> Result<tsify::Ts<GrantedVaultNameRead>, crate::NookRejection> {
-        let providers = snapshot.decode()?.providers;
+        let snapshot = snapshot.decode()?;
         let store_id = StoreId::parse(store_id)?;
-        let rows = ProviderRows {
-            providers: &providers,
-        };
-        let ProviderRowLookup::Found(row) = rows.vault_row(&store_id) else {
+        let Ok(row) = snapshot.vault_row(&store_id) else {
             return Ok(GrantedVaultNameRead::NotReplicatedHereYet.encode()?);
         };
         let app_key = self.unlocked_app_key()?;
@@ -46,7 +42,7 @@ impl NookVaultManager {
                 store_id: store_id.clone(),
             })
             .map_err(NookDatabase::map_domain_error)?;
-        let events = match row.keyring_vault_reach() {
+        let events = match KeyringVaultReach::from(row) {
             KeyringVaultReach::Connection(connection) => {
                 Self::vault_events_through(&connection, &store_id).await?
             }

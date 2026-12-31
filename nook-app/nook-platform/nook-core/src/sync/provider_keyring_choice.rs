@@ -68,20 +68,24 @@ pub enum KeyringStanding {
     Unchecked,
 }
 
-impl KeyringStanding {
-    fn passkey_check(&self) -> KeyringPasskeyCheck {
-        match self {
-            Self::NotOpened | Self::Unchecked | Self::JoinDenied => KeyringPasskeyCheck::Available,
-            Self::ThisBrowser
-            | Self::DeviceKeyNotMember
-            | Self::OtherKeyringHere { .. }
-            | Self::OpenedByPasskey { .. }
-            | Self::JoinRequested
-            | Self::JoinApproved
-            | Self::PasskeyInUse => KeyringPasskeyCheck::Unavailable,
+impl From<&KeyringStanding> for KeyringPasskeyCheck {
+    fn from(standing: &KeyringStanding) -> Self {
+        match standing {
+            KeyringStanding::NotOpened
+            | KeyringStanding::Unchecked
+            | KeyringStanding::JoinDenied => KeyringPasskeyCheck::Available,
+            KeyringStanding::ThisBrowser
+            | KeyringStanding::DeviceKeyNotMember
+            | KeyringStanding::OtherKeyringHere { .. }
+            | KeyringStanding::OpenedByPasskey { .. }
+            | KeyringStanding::JoinRequested
+            | KeyringStanding::JoinApproved
+            | KeyringStanding::PasskeyInUse => KeyringPasskeyCheck::Unavailable,
         }
     }
+}
 
+impl KeyringStanding {
     /// The one setup action this standing allows. A member continues; anyone
     /// else asks to join, never adds by another passkey: setup already used
     /// the passkey that made this browser's key. With a keyring in use,
@@ -236,7 +240,7 @@ impl ProviderKeyringChoices<'_> {
         for choice in &mut choices {
             choice.details = self.keyring_details(choice);
             choice.standing = self.standing(choice);
-            choice.passkey_check = choice.standing.passkey_check();
+            choice.passkey_check = KeyringPasskeyCheck::from(&choice.standing);
             choice.setup = choice.standing.setup(self.session);
             choice.recovery = KeyringRecoveryOffer::of(choice.setup, choice.keyring.log);
             choice.decisions = self.decisions(choice);
@@ -385,10 +389,10 @@ impl ProviderKeyringChoices<'_> {
             .iter()
             .find(|listed| listed.keyring.keyring_id == choice.keyring.keyring_id)
         else {
-            return ProviderKeyringDetails::from_namespaces(&choice.vaults);
+            return ProviderKeyringDetails::from(choice.vaults.as_slice());
         };
         match listed.keyring.log {
-            ProviderKeyringLog::Absent => ProviderKeyringDetails::from_namespaces(&choice.vaults),
+            ProviderKeyringLog::Absent => ProviderKeyringDetails::from(choice.vaults.as_slice()),
             ProviderKeyringLog::Read { .. } => listed.after_checks(self.checks),
         }
     }

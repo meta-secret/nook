@@ -10,9 +10,9 @@ use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AuthProvidersSnapshot, EventId, EventLogLocation, KeyEpoch, KeyringControlState,
     KeyringNameStatus, KeyringVaultEpochAction, KeyringVaultEpochStatus, KeyringVaultReach,
-    KeyringVaultRegistration, MultiDeviceError, OpenedVaultDek, ProjectionEpoch, ProviderRows,
-    SecretTypeFilter, StorageConnection, StorageProvider, StoreId, VaultHolderRotation,
-    VaultOperation, VaultProjection, VaultRevocationDue, VaultRevokedHolders, VaultType,
+    KeyringVaultRegistration, MultiDeviceError, OpenedVaultDek, ProjectionEpoch, SecretTypeFilter,
+    StorageConnection, StorageProvider, StoreId, VaultHolderRotation, VaultOperation,
+    VaultProjection, VaultRevocationDue, VaultRevokedHolders, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -130,12 +130,9 @@ impl NookVaultManager {
         snapshot: &tsify::Ts<AuthProvidersSnapshot>,
         store_id: &str,
     ) -> Result<tsify::Ts<StorageProvider>, crate::NookRejection> {
-        let providers = snapshot.decode()?.providers;
+        let snapshot = snapshot.decode()?;
         let store_id = StoreId::parse(store_id)?;
-        let rows = ProviderRows {
-            providers: &providers,
-        };
-        let nook_core::ProviderRowLookup::Found(row) = rows.vault_row(&store_id) else {
+        let Ok(row) = snapshot.vault_row(&store_id) else {
             return Err(
                 NookError::Precondition(nook_core::EnginePrecondition::VaultNotAtProvider).into(),
             );
@@ -184,7 +181,7 @@ impl NookVaultManager {
         store_id: String,
         page_limit: u32,
     ) -> Result<NookSecretPage, crate::NookRejection> {
-        match provider.decode()?.keyring_vault_reach() {
+        match KeyringVaultReach::from(provider.decode()?) {
             KeyringVaultReach::Connection(connection) => {
                 self.open_keyring_vault_through(&connection, &store_id, page_limit)
                     .await

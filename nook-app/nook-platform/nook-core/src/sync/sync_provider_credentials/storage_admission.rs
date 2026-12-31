@@ -65,8 +65,8 @@ impl StorageProvider {
 mod tests {
     use super::ProviderCredentialStorageAdmission;
     use crate::{
-        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot,
-        ProviderCredentialRejection, ProviderSecretText, VaultCrypto, VaultKeys,
+        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot, MultiDeviceError,
+        ProviderSecretText, VaultCrypto, VaultKeys,
     };
 
     #[test]
@@ -90,7 +90,7 @@ mod tests {
         assert!(!serde_json::to_string(&sealed)?.contains("private-token"));
         let opened = sealed
             .open_credentials(&identity)
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         let unchanged = opened == snapshot;
         assert!(unchanged);
         Ok(())
@@ -130,7 +130,7 @@ mod tests {
         }
         let sealed = plain
             .seal_credentials(&identity)
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         assert_eq!(
             sealed.credential_storage_admission(),
             ProviderCredentialStorageAdmission::MarkerCompatible

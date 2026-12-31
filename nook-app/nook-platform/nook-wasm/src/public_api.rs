@@ -416,14 +416,13 @@ mod browser_tests {
             ))
         }
         fn shared_icloud_provider() -> Result<StorageProvider, NookError> {
-            let share = ICloudSharedTarget::new(
+            let share = String::try_from(&ICloudSharedTarget::new(
                 ICloudShareRole::Owner,
                 "zone",
                 "owner-record",
                 "root-record",
                 "target-2",
-            )?
-            .to_storage_id()?;
+            )?)?;
             Ok(Self::row(
                 "icloud-provider",
                 StoredProvider::OauthFile(OAuthFileProvider::ICloud(ICloudProvider {
@@ -560,7 +559,7 @@ mod browser_tests {
         );
         let signed_in = ProviderFixture::decode(super::apply_google_drive_sign_in(
             &ProviderFixture::wire(&GoogleDriveSignInRequest {
-                draft: ProviderDraft::begin(ProviderKind::Github),
+                draft: ProviderDraft::from(ProviderKind::Github),
                 access: GoogleDriveAccess {
                     authorization: ProviderFixture::authorization()?,
                     account: OAuthAccountIdentity::Unknown,
@@ -573,10 +572,10 @@ mod browser_tests {
                 folder_id: GoogleDriveFolderId::parse("folder-1")?,
             })?,
         )?)?;
-        assert!(bound.complete().is_ok());
+        assert!(StoredProvider::try_from(bound).is_ok());
         assert!(
             super::bind_google_drive_folder(&ProviderFixture::wire(&GoogleDriveFolderBinding {
-                draft: ProviderDraft::begin(ProviderKind::S3),
+                draft: ProviderDraft::from(ProviderKind::S3),
                 folder_id: GoogleDriveFolderId::parse("folder-1")?,
             })?)
             .is_err()

@@ -119,7 +119,7 @@ impl NookRemoteSource {
                 share_target,
             } => OpenedLocation::ICloud(ICloudLocation {
                 token,
-                share: Cow::Owned(share_target.target()?),
+                share: Cow::Owned(nook_core::ICloudSharedTarget::try_from(share_target)?),
             }),
             Self::GoogleDrive { access_token } => OpenedLocation::GoogleDrive(DriveVaultListing {
                 token: access_token,
@@ -425,7 +425,7 @@ mod browser_tests {
         )?;
         let source = NookRemoteSource::ICloud {
             token: WasmFixture::secret("test-token")?,
-            share_target: target.to_storage_id()?.try_into()?,
+            share_target: String::try_from(&target)?.try_into()?,
         }
         .encode()?;
         const QUERY: &str = "/shared/records/query";

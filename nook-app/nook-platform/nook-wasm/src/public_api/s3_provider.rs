@@ -167,7 +167,7 @@ mod tests {
                 connection: WasmFixture::s3_connection()?
             }
         );
-        let awaiting = staged_storage_args(&typed(&ProviderDraft::begin(ProviderKind::S3))?)
+        let awaiting = staged_storage_args(&typed(&ProviderDraft::from(ProviderKind::S3))?)
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(awaiting.state(), NookStagedStorageArgsState::Incomplete);
         Ok(())

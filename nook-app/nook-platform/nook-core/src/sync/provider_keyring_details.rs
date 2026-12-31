@@ -302,6 +302,15 @@ impl Default for ProviderKeyringDetails {
     }
 }
 
+impl From<&[ProviderVaultSummary]> for ProviderKeyringDetails {
+    fn from(vaults: &[ProviderVaultSummary]) -> Self {
+        Self {
+            vaults: vaults.iter().map(ProviderKeyringVault::from).collect(),
+            ..Self::default()
+        }
+    }
+}
+
 impl ProviderKeyringDetails {
     pub(crate) fn named(&self, names: &[KnownVaultName]) -> Self {
         let mut details = self.clone();
@@ -309,13 +318,6 @@ impl ProviderKeyringDetails {
             vault.name = ProviderVaultName::of(&vault.store_id, names);
         }
         details
-    }
-
-    pub(crate) fn from_namespaces(vaults: &[ProviderVaultSummary]) -> Self {
-        Self {
-            vaults: vaults.iter().map(ProviderKeyringVault::from).collect(),
-            ..Self::default()
-        }
     }
 }
 

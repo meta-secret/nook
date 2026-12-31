@@ -173,7 +173,7 @@ mod tests {
         CompanionPairingProviderManifestDigest, ExtensionPairingVaultType,
     };
     #[cfg(test)]
-    use nook_core::ProviderCredentialRejection;
+    use nook_core::MultiDeviceError;
     use nook_core::StoreId;
     use nook_core::{ActiveVaultScope, AppKey, ProviderVaultScope};
     use tsify::Tsify;
@@ -217,7 +217,7 @@ mod tests {
                 providers.providers.push(provider);
                 providers = providers
                     .seal_credentials_for(&identity.public_key())
-                    .map_err(ProviderCredentialRejection::into_cause)?;
+                    .map_err(MultiDeviceError::from)?;
                 scopes.push(ExtensionConnectScope::SyncProviderCredentials);
             }
             let request = CompanionPairingRequest {
@@ -499,7 +499,7 @@ mod tests {
             ProviderVaultScope::StoreId(StoreId::before_genesis_placeholder().into_inner());
         replacement = replacement
             .seal_credentials_for(&other.public_key())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         fixture.providers = replacement;
         fixture.refresh_manifest()?;
         assert!(matches!(

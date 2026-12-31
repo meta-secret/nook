@@ -438,7 +438,7 @@ impl NookVaultManager {
         let grant = grant.decode()?;
         match grant {
             InviteGrant::ProviderKey { provider } | InviteGrant::SharedSignIn { provider, .. }
-                if provider == connection.mode() => {}
+                if provider == StorageMode::from(&connection) => {}
             _ => return Err(TypedBoundaryError::Input.into()),
         }
         let payload = match phrase {
@@ -491,10 +491,10 @@ impl NookVaultManager {
         if result.is_err() || original_mode == StorageMode::Local {
             self.storage.provider = original_provider;
         }
-        if result.is_err() || connection.mode() == StorageMode::Local {
+        if result.is_err() || StorageMode::from(&connection) == StorageMode::Local {
             self.sync_outbox = original_outbox;
         }
-        let switch_back = match (original_mode, connection.mode()) {
+        let switch_back = match (original_mode, StorageMode::from(&connection)) {
             (StorageMode::Local, StorageMode::Local) => SwitchBack::NotRequired,
             _ => SwitchBack::Restored,
         };

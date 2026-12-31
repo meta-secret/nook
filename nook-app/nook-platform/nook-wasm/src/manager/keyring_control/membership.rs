@@ -126,7 +126,8 @@ impl NookVaultManager {
         provider: &tsify::Ts<StorageProvider>,
     ) -> Result<bool, crate::NookRejection> {
         let provider = provider.decode()?;
-        let KeyringMountCapability::Mountable(target) = provider.keyring_mount_capability() else {
+        let KeyringMountCapability::Mountable(target) = KeyringMountCapability::from(&provider)
+        else {
             return Ok(false);
         };
         let state = self.current_keyring_state().await?;

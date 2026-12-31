@@ -36,14 +36,6 @@ pub enum CommonContentHash<'a> {
     Known(&'a str),
 }
 
-impl VaultSyncAction {
-    /// Stable tag returned to the web layer after blob reconciliation.
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        self.into()
-    }
-}
-
 /// Parsed revision metadata from an on-disk vault blob.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VaultRevision {
@@ -199,7 +191,7 @@ impl<'a> VaultSyncComparison<'a> {
             scope = "vault-sync",
             local_version = %local_rev.version,
             remote_version = %remote_rev.version,
-            action = action.label(),
+            action = <&str>::from(action),
             "reconciled vault versions"
         );
         Ok(action)
@@ -319,9 +311,9 @@ mod tests {
 
     #[test]
     fn labels_are_stable_for_web_layer() {
-        assert_eq!(VaultSyncAction::Unchanged.label(), "unchanged");
-        assert_eq!(VaultSyncAction::AdoptRemote.label(), "adopt_remote");
-        assert_eq!(VaultSyncAction::PushLocal.label(), "push_local");
-        assert_eq!(VaultSyncAction::Conflict.label(), "conflict");
+        assert_eq!(<&str>::from(VaultSyncAction::Unchanged), "unchanged");
+        assert_eq!(<&str>::from(VaultSyncAction::AdoptRemote), "adopt_remote");
+        assert_eq!(<&str>::from(VaultSyncAction::PushLocal), "push_local");
+        assert_eq!(<&str>::from(VaultSyncAction::Conflict), "conflict");
     }
 }

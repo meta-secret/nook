@@ -173,7 +173,7 @@ impl PreparedProvider {
                 share_target,
             } => RemoteProvider::ICloud(PreparedICloud {
                 token: token.clone(),
-                share: share_target.target()?,
+                share: ICloudSharedTarget::try_from(share_target)?,
                 target: share_target.clone(),
             }),
             StorageConnection::S3 { connection } => RemoteProvider::S3(PreparedS3 {

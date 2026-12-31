@@ -150,10 +150,9 @@ pub struct ICloudShareBinding {
     pub share_target: ICloudShareTargetId,
 }
 
-impl OAuthFileDraft {
+impl From<OAuthFilePreset> for OAuthFileDraft {
     /// A preset's setup before its sign-in and its target.
-    #[must_use]
-    pub const fn begin(preset: OAuthFilePreset) -> Self {
+    fn from(preset: OAuthFilePreset) -> Self {
         match preset {
             OAuthFilePreset::GoogleDrive => Self::GoogleDrive(GoogleDriveDraft {
                 sign_in: GoogleDriveSignIn::AwaitingSignIn,
@@ -165,20 +164,25 @@ impl OAuthFileDraft {
             }),
         }
     }
+}
 
-    #[must_use]
-    pub const fn preset(&self) -> OAuthFilePreset {
-        match self {
-            Self::GoogleDrive(_) => OAuthFilePreset::GoogleDrive,
-            Self::ICloud(_) => OAuthFilePreset::ICloud,
+impl From<&OAuthFileDraft> for OAuthFilePreset {
+    fn from(draft: &OAuthFileDraft) -> Self {
+        match draft {
+            OAuthFileDraft::GoogleDrive(_) => OAuthFilePreset::GoogleDrive,
+            OAuthFileDraft::ICloud(_) => OAuthFilePreset::ICloud,
         }
     }
+}
+
+impl TryFrom<OAuthFileDraft> for OAuthFileProvider {
+    type Error = ProviderDraftGap;
 
     /// The provider a signed-in, bound setup becomes. The sign-in is asked
     /// for first.
-    pub(crate) fn complete(self) -> Result<OAuthFileProvider, ProviderDraftGap> {
-        match self {
-            Self::GoogleDrive(GoogleDriveDraft {
+    fn try_from(draft: OAuthFileDraft) -> Result<Self, Self::Error> {
+        match draft {
+            OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
                 sign_in: GoogleDriveSignIn::SignedIn(access),
                 folder: GoogleDriveFolder::Connected(folder_id),
             }) => Ok(OAuthFileProvider::GoogleDrive(GoogleDriveProvider {
@@ -186,7 +190,7 @@ impl OAuthFileDraft {
                 account: access.account,
                 folder_id,
             })),
-            Self::ICloud(ICloudDraft {
+            OAuthFileDraft::ICloud(ICloudDraft {
                 sign_in: ICloudSignIn::SignedIn(access),
                 share: ICloudShare::Shared(share_target),
             }) => Ok(OAuthFileProvider::ICloud(ICloudProvider {
@@ -194,40 +198,42 @@ impl OAuthFileDraft {
                 account: access.account,
                 share_target,
             })),
-            Self::GoogleDrive(GoogleDriveDraft {
+            OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
                 sign_in: GoogleDriveSignIn::AwaitingSignIn,
                 ..
             })
-            | Self::ICloud(ICloudDraft {
+            | OAuthFileDraft::ICloud(ICloudDraft {
                 sign_in: ICloudSignIn::AwaitingSignIn,
                 ..
             }) => Err(ProviderDraftGap::OAuthSignIn),
-            Self::GoogleDrive(GoogleDriveDraft {
+            OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
                 folder: GoogleDriveFolder::NotConnected,
                 ..
             })
-            | Self::ICloud(ICloudDraft {
+            | OAuthFileDraft::ICloud(ICloudDraft {
                 share: ICloudShare::Unbound,
                 ..
             }) => Err(ProviderDraftGap::SharedTarget),
         }
     }
+}
 
-    pub(crate) const fn credential_readiness(&self) -> ProviderCredentialReadiness {
-        match self {
-            Self::GoogleDrive(GoogleDriveDraft {
+impl From<&OAuthFileDraft> for ProviderCredentialReadiness {
+    fn from(draft: &OAuthFileDraft) -> Self {
+        match draft {
+            OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
                 sign_in: GoogleDriveSignIn::SignedIn(_),
                 ..
             })
-            | Self::ICloud(ICloudDraft {
+            | OAuthFileDraft::ICloud(ICloudDraft {
                 sign_in: ICloudSignIn::SignedIn(_),
                 ..
             }) => ProviderCredentialReadiness::Ready,
-            Self::GoogleDrive(GoogleDriveDraft {
+            OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
                 sign_in: GoogleDriveSignIn::AwaitingSignIn,
                 ..
             })
-            | Self::ICloud(ICloudDraft {
+            | OAuthFileDraft::ICloud(ICloudDraft {
                 sign_in: ICloudSignIn::AwaitingSignIn,
                 ..
             }) => ProviderCredentialReadiness::Required(ProviderDraftGap::OAuthSignIn),
@@ -409,6 +415,7 @@ mod tests {
     use crate::{
         GoogleDriveAuthorization, GoogleDriveFolderId, ICloudShareTargetId, OAuthAccountIdentity,
         OAuthFilePreset, ProviderDraft, ProviderDraftGap, ProviderKind, ProviderSecretText,
+        StoredProvider,
     };
 
     fn email(address: &str) -> OAuthAccountIdentity {
@@ -437,17 +444,23 @@ mod tests {
             ProviderDraft::OauthFile(OAuthFileDraft::GoogleDrive(drive)) => {
                 Ok((&drive.sign_in, &drive.folder))
             }
-            other => anyhow::bail!("expected a Drive draft, got {:?}", other.kind()),
+            other => anyhow::bail!(
+                "expected a Drive draft, got {:?}",
+                ProviderKind::from(other)
+            ),
         }
     }
 
     #[test]
     fn a_drive_sign_in_keeps_the_folder_and_the_known_account() -> anyhow::Result<()> {
         let folder = GoogleDriveFolderId::parse("folder-1")?;
-        let bound = ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
+        let bound = ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
             .with_google_drive_folder(folder.clone())?;
         // A joiner knows the folder before signing in.
-        assert_eq!(bound.clone().complete(), Err(ProviderDraftGap::OAuthSignIn));
+        assert_eq!(
+            StoredProvider::try_from(bound.clone()),
+            Err(ProviderDraftGap::OAuthSignIn)
+        );
         let signed_in =
             bound.with_google_drive_access(drive_access("TEST-ONLY-a", email("a@b.c"))?);
         let (_, kept) = drive(&signed_in)?;
@@ -460,22 +473,25 @@ mod tests {
         };
         assert_eq!(access.account, email("a@b.c"));
         assert_eq!(access.authorization.access_token.expose(), "TEST-ONLY-b");
-        assert!(refreshed.complete().is_ok());
+        assert!(StoredProvider::try_from(refreshed).is_ok());
         Ok(())
     }
 
     #[test]
     fn another_draft_becomes_an_unbound_drive_or_icloud_draft() -> anyhow::Result<()> {
-        let from_github = ProviderDraft::begin(ProviderKind::Github)
+        let from_github = ProviderDraft::from(ProviderKind::Github)
             .with_google_drive_access(drive_access("TEST-ONLY-a", OAuthAccountIdentity::Unknown)?);
         assert_eq!(drive(&from_github)?.1, &GoogleDriveFolder::NotConnected);
-        assert_eq!(from_github.complete(), Err(ProviderDraftGap::SharedTarget));
+        assert_eq!(
+            StoredProvider::try_from(from_github),
+            Err(ProviderDraftGap::SharedTarget)
+        );
 
         let share = ICloudShareTargetId::fixture()?;
-        let icloud = ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::ICloud))
+        let icloud = ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::ICloud))
             .with_icloud_share(share.clone())?
             .with_icloud_access(icloud_access(email("m@icloud.com"))?);
-        assert!(icloud.clone().complete().is_ok());
+        assert!(StoredProvider::try_from(icloud.clone()).is_ok());
         // Switching presets starts over: the share belongs to iCloud.
         let switched = icloud
             .with_google_drive_access(drive_access("TEST-ONLY-a", OAuthAccountIdentity::Unknown)?);
@@ -501,12 +517,12 @@ mod tests {
             ProviderKind::OauthFile(OAuthFilePreset::ICloud),
         ] {
             assert_eq!(
-                ProviderDraft::begin(kind).with_google_drive_folder(folder.clone()),
+                ProviderDraft::from(kind).with_google_drive_folder(folder.clone()),
                 Err(ProviderDraftMismatch)
             );
         }
         assert_eq!(
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
+            ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
                 .with_icloud_share(share),
             Err(ProviderDraftMismatch)
         );

@@ -20,7 +20,7 @@ use rexie::{ObjectStore, Rexie, TransactionMode};
 use serde_json::Value;
 use std::ops::Deref;
 
-use nook_core::{AppKey, AuthProvidersSnapshot, ProviderCredentialRejection};
+use nook_core::{AppKey, AuthProvidersSnapshot, MultiDeviceError};
 
 pub(crate) struct AuthProviderDatabase {
     connection: Rexie,
@@ -87,7 +87,7 @@ impl AuthProviderDatabase {
 
     /// Decode a stored snapshot; anything but the current shape is rejected.
     fn decode_stored_snapshot(raw: Value) -> Result<AuthProvidersSnapshot, NookError> {
-        AuthProvidersSnapshot::from_storage(raw).map_err(|_| {
+        AuthProvidersSnapshot::try_from(raw).map_err(|_| {
             NookError::Serialization("Stored sync providers are unreadable".to_owned())
         })
     }
@@ -162,7 +162,7 @@ impl AuthProviderDatabase {
         let raw = AuthProviderDatabase::read_raw_snapshot_at(&state_key).await?;
         Ok(AuthProviderDatabase::decode_stored_snapshot(raw)?
             .open_credentials(identity)
-            .map_err(ProviderCredentialRejection::into_cause)?)
+            .map_err(MultiDeviceError::from)?)
     }
 }
 

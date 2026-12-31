@@ -29,15 +29,16 @@ pub struct LocalProviderRowRequest<'a> {
     pub created_at: &'a str,
 }
 
+impl From<&StorageProvider> for ProviderTargetKey {
+    fn from(row: &StorageProvider) -> Self {
+        Self::from(&row.provider)
+    }
+}
+
 impl StorageProvider {
     #[must_use]
     pub fn storage_detail(&self, labels: &ProviderStorageDetailLabels) -> String {
         self.provider.storage_detail(labels)
-    }
-
-    #[must_use]
-    pub fn target_key(&self) -> ProviderTargetKey {
-        self.provider.target_key()
     }
 }
 
@@ -85,14 +86,14 @@ impl DuplicateProviderSelection<'_> {
             candidate,
             policy,
         } = self;
-        let candidate_key = candidate.target_key();
+        let candidate_key = ProviderTargetKey::from(candidate);
         match providers.iter().find(|provider| {
             if let DuplicateCandidatePolicy::Exclude(excluded) = &policy
                 && provider.id == excluded.as_str()
             {
                 return false;
             }
-            provider.target_key() == candidate_key
+            ProviderTargetKey::from(*provider) == candidate_key
         }) {
             Some(provider) => DuplicateSyncProvider::Duplicate {
                 provider: Box::new(provider.clone()),

@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::{
-    KeyringMountCapability, ProviderKind, ProviderSecretText, ProviderStorageDetailLabels,
-    ProviderTargetKey, S3Connection, StorageConnection, StoredGithubRepository,
+    KeyringMountCapability, OAuthFilePreset, ProviderKind, ProviderSecretText,
+    ProviderStorageDetailLabels, ProviderTargetKey, S3Connection, StorageConnection,
+    StoredGithubRepository,
 };
 
 mod authorization_freshness;
@@ -73,18 +74,79 @@ impl ProviderKind {
     }
 }
 
-impl StoredProvider {
-    #[must_use]
-    pub const fn kind(&self) -> ProviderKind {
-        match self {
-            Self::Local {} => ProviderKind::Local,
-            Self::LocalFolder(_) => ProviderKind::LocalFolder,
-            Self::Github(_) => ProviderKind::Github,
-            Self::OauthFile(oauth) => ProviderKind::OauthFile(oauth.preset()),
-            Self::S3(_) => ProviderKind::S3,
+impl From<&StoredProvider> for ProviderKind {
+    fn from(provider: &StoredProvider) -> Self {
+        match provider {
+            StoredProvider::Local {} => ProviderKind::Local,
+            StoredProvider::LocalFolder(_) => ProviderKind::LocalFolder,
+            StoredProvider::Github(_) => ProviderKind::Github,
+            StoredProvider::OauthFile(oauth) => {
+                ProviderKind::OauthFile(OAuthFilePreset::from(oauth))
+            }
+            StoredProvider::S3(_) => ProviderKind::S3,
         }
     }
+}
 
+impl From<&StoredProvider> for KeyringMountCapability {
+    /// Every remote provider mounts the keyring; this browser's store
+    /// stays here.
+    fn from(provider: &StoredProvider) -> Self {
+        match provider {
+            StoredProvider::Local {} => KeyringMountCapability::LocalOnly,
+            StoredProvider::LocalFolder(folder) => {
+                KeyringMountCapability::Mountable(KeyringMountTarget::LocalFolder {
+                    directory_name: folder.directory_name.as_str().to_owned(),
+                })
+            }
+            StoredProvider::Github(github) => {
+                KeyringMountCapability::Mountable(KeyringMountTarget::from(github))
+            }
+            StoredProvider::OauthFile(oauth) => {
+                KeyringMountCapability::Mountable(KeyringMountTarget::from(oauth))
+            }
+            // Every device of the keyring reaches the bucket with its own key.
+            StoredProvider::S3(connection) => {
+                KeyringMountCapability::Mountable(KeyringMountTarget::from(connection))
+            }
+        }
+    }
+}
+
+impl From<&StoredProvider> for ProviderTargetKey {
+    /// The duplicate-detection key: rows with the same key reach the same
+    /// storage with the same credential.
+    fn from(provider: &StoredProvider) -> Self {
+        match provider {
+            StoredProvider::Local {} => "local".to_owned().into(),
+            StoredProvider::LocalFolder(folder) => {
+                format!("local-folder:{}", folder.handle_id.as_str()).into()
+            }
+            StoredProvider::Github(github) => ProviderTargetKey::from(github),
+            StoredProvider::OauthFile(oauth) => ProviderTargetKey::from(oauth),
+            StoredProvider::S3(connection) => {
+                format!("s3:{}", connection.location_identity()).into()
+            }
+        }
+    }
+}
+
+impl From<StoredProvider> for StorageConnection {
+    /// Where the manager opens a vault through this provider. A local folder
+    /// syncs beside this browser's store, which the manager opens.
+    fn from(provider: StoredProvider) -> Self {
+        match provider {
+            StoredProvider::Local {} | StoredProvider::LocalFolder(_) => StorageConnection::Local,
+            StoredProvider::Github(github) => Self::from(github),
+            StoredProvider::OauthFile(oauth) => Self::from(oauth),
+            StoredProvider::S3(connection) => StorageConnection::S3 {
+                connection: connection.signing_connection(),
+            },
+        }
+    }
+}
+
+impl StoredProvider {
     /// The label a new row of this provider takes.
     #[must_use]
     pub fn label(&self) -> String {
@@ -92,55 +154,8 @@ impl StoredProvider {
             Self::Local {} => "This device".to_owned(),
             Self::LocalFolder(folder) => folder.directory_name.label(),
             Self::Github(github) => github.repository.label(),
-            Self::OauthFile(oauth) => oauth.preset().provider_label().to_owned(),
+            Self::OauthFile(oauth) => OAuthFilePreset::from(oauth).provider_label().to_owned(),
             Self::S3(connection) => connection.label(),
-        }
-    }
-
-    /// Where the manager opens a vault through this provider. A local folder
-    /// syncs beside this browser's store, which the manager opens.
-    #[must_use]
-    pub fn storage_connection(&self) -> StorageConnection {
-        match self {
-            Self::Local {} | Self::LocalFolder(_) => StorageConnection::Local,
-            Self::Github(github) => github.storage_connection(),
-            Self::OauthFile(oauth) => oauth.storage_connection(),
-            Self::S3(connection) => StorageConnection::S3 {
-                connection: connection.signing_connection(),
-            },
-        }
-    }
-
-    /// Every remote provider mounts the keyring; this browser's store
-    /// stays here.
-    #[must_use]
-    pub fn keyring_mount_capability(&self) -> KeyringMountCapability {
-        match self {
-            Self::Local {} => KeyringMountCapability::LocalOnly,
-            Self::LocalFolder(folder) => {
-                KeyringMountCapability::Mountable(KeyringMountTarget::LocalFolder {
-                    directory_name: folder.directory_name.as_str().to_owned(),
-                })
-            }
-            Self::Github(github) => KeyringMountCapability::Mountable(github.mount_target()),
-            Self::OauthFile(oauth) => KeyringMountCapability::Mountable(oauth.mount_target()),
-            // Every device of the keyring reaches the bucket with its own key.
-            Self::S3(connection) => KeyringMountCapability::Mountable(connection.mount_target()),
-        }
-    }
-
-    /// The duplicate-detection key: rows with the same key reach the same
-    /// storage with the same credential.
-    #[must_use]
-    pub fn target_key(&self) -> ProviderTargetKey {
-        match self {
-            Self::Local {} => "local".to_owned().into(),
-            Self::LocalFolder(folder) => {
-                format!("local-folder:{}", folder.handle_id.as_str()).into()
-            }
-            Self::Github(github) => github.target_key(),
-            Self::OauthFile(oauth) => oauth.target_key(),
-            Self::S3(connection) => format!("s3:{}", connection.location_identity()).into(),
         }
     }
 
@@ -195,7 +210,8 @@ mod tests {
     use super::{GithubProvider, LocalFolderProvider, OAuthFileProvider, StoredProvider};
     use crate::{
         KeyringMountCapability, OAuthAccountIdentity, OAuthFilePreset, ProviderKind,
-        ProviderSecretText, ProviderStorageDetailLabels, S3Connection, StorageConnection,
+        ProviderSecretText, ProviderStorageDetailLabels, ProviderTargetKey, S3Connection,
+        StorageConnection,
     };
     use serde_json::json;
     use std::convert::Infallible;
@@ -258,7 +274,7 @@ mod tests {
             let wire = serde_json::to_value(&provider)?;
             assert_eq!(
                 wire.get("type"),
-                Some(&json!(match provider.kind() {
+                Some(&json!(match ProviderKind::from(&provider) {
                     ProviderKind::Local => "local",
                     ProviderKind::LocalFolder => "local-folder",
                     ProviderKind::Github => "github",
@@ -312,7 +328,7 @@ mod tests {
                     assert!(
                         serde_json::from_value::<StoredProvider>(mixed).is_err(),
                         "{foreign} on {:?}",
-                        provider.kind()
+                        ProviderKind::from(&provider)
                     );
                 }
             }
@@ -350,53 +366,53 @@ mod tests {
             "nook-events · member@icloud.com"
         );
         assert_eq!(
-            drive.kind(),
+            ProviderKind::from(&drive),
             ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive)
         );
         assert_eq!(
-            icloud.kind(),
+            ProviderKind::from(&icloud),
             ProviderKind::OauthFile(OAuthFilePreset::ICloud)
         );
-        for provider in [&local, &folder] {
-            assert_eq!(provider.storage_connection(), StorageConnection::Local);
-        }
-        assert!(matches!(
-            github.storage_connection(),
-            StorageConnection::Github { .. }
-        ));
-        assert!(matches!(
-            drive.storage_connection(),
-            StorageConnection::GoogleDrive { .. }
-        ));
-        assert!(matches!(
-            icloud.storage_connection(),
-            StorageConnection::ICloud { .. }
-        ));
-        assert!(matches!(
-            s3.storage_connection(),
-            StorageConnection::S3 { .. }
-        ));
         assert_eq!(
-            local.keyring_mount_capability(),
+            KeyringMountCapability::from(&local),
             KeyringMountCapability::LocalOnly
         );
         for remote in [&folder, &github, &drive, &icloud, &s3] {
             assert!(matches!(
-                remote.keyring_mount_capability(),
+                KeyringMountCapability::from(remote),
                 KeyringMountCapability::Mountable(_)
             ));
         }
-        assert_eq!(local.target_key(), "local".to_owned().into());
+        assert_eq!(ProviderTargetKey::from(&local), "local".to_owned().into());
         assert_eq!(
-            folder.target_key(),
+            ProviderTargetKey::from(&folder),
             "local-folder:handle-1".to_owned().into()
         );
         assert_eq!(
-            s3.target_key(),
+            ProviderTargetKey::from(&s3),
             "s3:http://127.0.0.1:8333/nook-dev/e2e/run-1"
                 .to_owned()
                 .into()
         );
+        for provider in [local, folder] {
+            assert_eq!(StorageConnection::from(provider), StorageConnection::Local);
+        }
+        assert!(matches!(
+            StorageConnection::from(github),
+            StorageConnection::Github { .. }
+        ));
+        assert!(matches!(
+            StorageConnection::from(drive),
+            StorageConnection::GoogleDrive { .. }
+        ));
+        assert!(matches!(
+            StorageConnection::from(icloud),
+            StorageConnection::ICloud { .. }
+        ));
+        assert!(matches!(
+            StorageConnection::from(s3),
+            StorageConnection::S3 { .. }
+        ));
         Ok(())
     }
 
@@ -440,7 +456,12 @@ mod tests {
             .into_iter()
             .zip([0, 0, 1, 1, 1, 1])
         {
-            assert_eq!(provider.secrets().len(), count, "{:?}", provider.kind());
+            assert_eq!(
+                provider.secrets().len(),
+                count,
+                "{:?}",
+                ProviderKind::from(&provider)
+            );
             let unchanged =
                 provider.transition_secrets(|secret| Ok::<_, Infallible>(secret.clone()));
             assert_eq!(unchanged, Ok(provider.clone()));

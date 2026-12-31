@@ -120,7 +120,7 @@ impl ProviderReplicationCapability {
             ReplicationSupport::Supported => Ok(self),
             ReplicationSupport::Unsupported => {
                 Err(ValidationError::UnsupportedProviderReplication {
-                    provider: self.kind.label().to_owned(),
+                    provider: <&str>::from(self.kind).to_owned(),
                     replication_type: replication.as_str().to_owned(),
                 })
             }

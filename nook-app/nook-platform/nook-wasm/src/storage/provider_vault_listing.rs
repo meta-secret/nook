@@ -278,7 +278,7 @@ pub(crate) trait ProviderLocation {
                 })
             })
             .buffered(FOLDER_CONCURRENCY);
-        let mut inspected = match this_browser.session() {
+        let mut inspected = match KeyringSession::from(this_browser) {
             KeyringSession::NoKeyring => InspectedVaults::NoKeyringInUse,
             KeyringSession::KeyringInUse => InspectedVaults::Checked(BTreeMap::new()),
         };
