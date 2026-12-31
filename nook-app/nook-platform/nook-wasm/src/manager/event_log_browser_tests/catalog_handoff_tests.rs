@@ -345,6 +345,85 @@ async fn two_head_revocation_excludes_removed_grants_from_signed_checkpoint() ->
 }
 
 #[wasm_bindgen_test]
+async fn sole_head_revocation_preserves_a_concurrent_secret_in_the_signed_checkpoint()
+-> anyhow::Result<()> {
+    use nook_core::{EventLookup, SecretId, SecretType};
+
+    let mut owner = NookVaultManager::new();
+    WasmFixture::js(owner.delete_local_browser_data().await)?;
+    let identity = AppKey::generate()?;
+    owner.protect_test_identity(&identity).await?;
+    owner.initialize_genesis_vault(&identity)?;
+    WasmFixture::js(owner.initialize_empty().await)?;
+    let pairing = CatalogPairingFixture::new(&owner).await?;
+    let revoked_id = pairing.device.auth_id();
+    let approval = owner
+        .append_vault_operations(vec![pairing.approval])
+        .await?;
+
+    let mut writer = NookVaultManager::new();
+    writer.set_test_app_key(&identity);
+    WasmFixture::js(writer.begin_vault_session(&owner.vault.store_id))?;
+    writer.apply_vault_keys(owner.vault.crypto.keys()?.clone())?;
+    writer.apply_event_projection_to_session().await?;
+    let id = SecretId::generate()?;
+    WasmFixture::js(
+        writer
+            .add_secret(
+                id.to_string(),
+                SecretType::SecureNote,
+                "title: Concurrent note\nnote: Written in another tab\n".to_owned(),
+            )
+            .await,
+    )?;
+
+    // A head refresh alone leaves the owner's records stale.
+    owner.load_event_heads().await?;
+    let epoch = owner.ensure_key_epoch().await?;
+    let heads = VaultEventPersistence::new(&owner.vault.store_id)
+        .strict_epoch_heads(&epoch)
+        .await?;
+    let [advanced] = heads.as_slice() else {
+        anyhow::bail!("expected a single concurrent write");
+    };
+    assert_ne!(advanced, &approval);
+    assert!(owner.event_log.observes(&heads));
+    assert!(!owner.vault.meta.secrets.contains_key(&id));
+
+    WasmFixture::js(owner.revoke_vault_member(revoked_id.to_string()).await)?;
+    let store = NookDatabase::load_local_event_store_strict(&owner.vault.store_id).await?;
+    let graph = store.load_graph(&owner.vault.store_id)?;
+    let heads = graph.heads();
+    let [head] = heads.as_slice() else {
+        anyhow::bail!("expected one signed checkpoint");
+    };
+    let EventLookup::Recorded(checkpoint) = graph.get(head) else {
+        anyhow::bail!("missing signed checkpoint");
+    };
+    assert_eq!(
+        &checkpoint.validate_envelope(&StoreId::parse(&owner.vault.store_id)?)?,
+        head
+    );
+    let [VaultOperation::EpochCheckpoint { secrets, .. }] = checkpoint.body.operations.as_slice()
+    else {
+        anyhow::bail!("expected a rotated checkpoint");
+    };
+    let [retained] = secrets.as_slice() else {
+        anyhow::bail!("expected the concurrently written secret");
+    };
+    assert_eq!(retained.id, id);
+    let EventLookup::Recorded(trigger) = graph.get(&checkpoint.body.key_epoch) else {
+        anyhow::bail!("missing revocation");
+    };
+    assert_eq!(
+        trigger.body.parents.as_slice(),
+        std::slice::from_ref(advanced)
+    );
+    WasmFixture::js(owner.delete_local_browser_data().await)?;
+    Ok(())
+}
+
+#[wasm_bindgen_test]
 async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocation()
 -> anyhow::Result<()> {
     use crate::TypedOutput;

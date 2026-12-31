@@ -315,23 +315,6 @@ impl NookVaultManager {
         self.persist_built_vault_event(built).await
     }
 
-    /// A security transition must descend from one signed checkpoint.
-    async fn ensure_causal_event_checkpoint(
-        &mut self,
-        expected_epoch: &EventId,
-    ) -> Result<EventId, NookError> {
-        let heads = VaultEventPersistence::new(&self.vault.store_id)
-            .strict_epoch_heads(expected_epoch)
-            .await?;
-        match heads.as_slice() {
-            [] => Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultEventLogRequired,
-            )),
-            [head] => Ok(head.clone()),
-            _ => self.append_observed_operations(Vec::new(), heads).await,
-        }
-    }
-
     pub(super) async fn build_vault_operations_event(
         &mut self,
         operations: Vec<VaultOperation>,
