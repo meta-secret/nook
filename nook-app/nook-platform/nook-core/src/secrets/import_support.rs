@@ -6,10 +6,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use super::proton_pass_import::{CountedPasskeyReport, PasskeyReportTemplate};
 use csv::StringRecord;
-use nook_i18n::{
-    LookupTranslationRequest, TranslationCatalog, TranslationLookup, keys::ImportFeedbackKey,
-};
 
 pub(crate) mod archive;
 pub(crate) mod csv_reader;
@@ -40,17 +38,9 @@ impl SecretImportSourceRecordCount {
 pub struct SecretImportUnsupportedRecordCount(usize);
 
 impl SecretImportUnsupportedRecordCount {
-    pub(crate) fn localize(
-        self,
-        message: LookupTranslationRequest<'_, ImportFeedbackKey>,
-    ) -> TranslationLookup {
+    pub(super) fn fill_report(self, template: PasskeyReportTemplate) -> CountedPasskeyReport {
         let Self(count) = self;
-        match TranslationCatalog::lookup_translation(message) {
-            TranslationLookup::Found(template) => {
-                TranslationLookup::Found(template.replace("{count}", &count.to_string()))
-            }
-            error => error,
-        }
+        template.fill_count(&count.to_string())
     }
     #[must_use]
     pub(crate) fn plus(self, more: Self) -> Self {
