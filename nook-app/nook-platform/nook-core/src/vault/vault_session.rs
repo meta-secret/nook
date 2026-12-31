@@ -60,6 +60,11 @@ struct SelectedPage<'a> {
     limit: crate::SecretPageLimit,
 }
 
+struct SearchPageRequest<'a> {
+    page: SelectedPage<'a>,
+    needle: &'a str,
+}
+
 enum Listing<'a> {
     Page,
     Search(&'a str),
@@ -129,7 +134,7 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
         };
         match Listing::from(query) {
             Listing::Page => self.read_page(page),
-            Listing::Search(needle) => self.search_page(page, needle),
+            Listing::Search(needle) => self.search_page(SearchPageRequest { page, needle }),
         }
     }
 
@@ -158,7 +163,8 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
         })
     }
 
-    fn search_page(&self, page: SelectedPage<'_>, needle: &str) -> VaultResult<SecretPage> {
+    fn search_page(&self, request: SearchPageRequest<'_>) -> VaultResult<SecretPage> {
+        let SearchPageRequest { page, needle } = request;
         let SelectedPage {
             rows,
             offset,
