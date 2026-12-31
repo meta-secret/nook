@@ -3,7 +3,6 @@ use gloo_timers::future;
 use nook_core::{
     AgeArmoredCiphertext, EncodedSearchCatalogHint, ImportedSearchCatalogRow,
     ImportedSearchCatalogRowSource, RecordTypeDeclarationV1, SecretValue, SymmetricKey,
-    VaultOperation,
 };
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -60,17 +59,6 @@ pub(super) enum ImportedSecretChange {
         old_id: nook_core::SecretId,
         new_secret: nook_core::EncryptedSecretPayload,
     },
-}
-
-impl From<ImportedSecretChange> for VaultOperation {
-    fn from(change: ImportedSecretChange) -> Self {
-        match change {
-            ImportedSecretChange::Create { secret } => Self::SecretCreated { secret },
-            ImportedSecretChange::Replace { old_id, new_secret } => {
-                Self::SecretReplaced { old_id, new_secret }
-            }
-        }
-    }
 }
 
 pub(super) struct ImportPreparation<'a> {

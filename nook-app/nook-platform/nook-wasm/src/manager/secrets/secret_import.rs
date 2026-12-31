@@ -25,7 +25,7 @@ mod proton_crypto;
 mod source;
 use preparation::{
     CoalescedSecretImport, ImportPreparation, ImportSearchCatalog, ImportWrites,
-    ImportedSecretBatch, PreparedSecretImport,
+    ImportedSecretBatch, ImportedSecretChange, PreparedSecretImport,
 };
 use proton_crypto::ProtonPassCrypto;
 use source::{ImportedRecords, SecretImportSource, StartedImport};
@@ -114,7 +114,12 @@ impl ImportedSecretBatch {
     async fn publish(self, manager: &mut NookVaultManager) -> Result<(), NookError> {
         let operations: Vec<_> = std::iter::once(self.first)
             .chain(self.remaining)
-            .map(VaultOperation::from)
+            .map(|change| match change {
+                ImportedSecretChange::Create { secret } => VaultOperation::SecretCreated { secret },
+                ImportedSecretChange::Replace { old_id, new_secret } => {
+                    VaultOperation::SecretReplaced { old_id, new_secret }
+                }
+            })
             .collect();
         let committed_event = manager.append_vault_operations(operations).await?;
         match self.catalog {

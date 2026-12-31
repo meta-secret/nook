@@ -1,6 +1,5 @@
 //! Extension-local transfer of encrypted cache entries synthesized during import.
 
-use crate::storage::indexed_db::SeedSecretSearchCatalogRequest;
 use crate::{NookDatabase, NookError, TypedOutput};
 use nook_core::{
     AppId, DevicePublicKey, DeviceSigningPublicKey, EncodedSearchCatalogHint,
@@ -158,6 +157,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::storage::indexed_db::SeedSecretSearchCatalogRequest;
     use nook_core::{SymmetricKey, VaultCrypto};
     use wasm_bindgen_test::wasm_bindgen_test;
 
