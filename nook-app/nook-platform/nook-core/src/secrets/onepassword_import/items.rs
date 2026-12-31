@@ -704,10 +704,13 @@ impl OnePasswordExpiry<'_> {
         (String::new(), String::new())
     }
 }
-impl ExportData {
-    pub(super) fn parse(json: &str) -> Result<Self, OnePasswordImportError> {
+impl TryFrom<&str> for ExportData {
+    type Error = OnePasswordImportError;
+    fn try_from(json: &str) -> Result<Self, OnePasswordImportError> {
         serde_json::from_str(json).map_err(|_| OnePasswordImportError::InvalidData)
     }
+}
+impl ExportData {
     #[must_use]
     pub(super) fn plan(self) -> OnePasswordImportPlan {
         let mut source_count = 0;
@@ -788,7 +791,7 @@ mod tests {
     #[test]
     fn explicit_password_and_designation_preserve_exact_bytes() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"attrs":{"name":"Vault"},"items":[{"categoryUuid":"001","overview":{"title":"Title","url":" https://example.com "},"details":{"password":"  sécret 🔑  ","loginFields":[{"name":"username","value":"fallback"},{"designation":"USERNAME","value":"  alice  "},{"designation":"password","value":"ignored"}],"sections":[{"fields":[{"title":"Password","value":"section"},{"title":"PIN","value":"1234"}]}]}}]}]}]}"#;
-        let plan = ExportData::parse(data)?.plan();
+        let plan = ExportData::try_from(data)?.plan();
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };
@@ -805,7 +808,7 @@ mod tests {
     #[test]
     fn empty_designated_value_uses_section_instead_of_later_login_field() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","details":{"loginFields":[{"designation":"username","value":""},{"name":"username","value":"later"}],"sections":[{"fields":[{"id":"username","value":"section"}]}]}}]}]}]}"#;
-        let plan = ExportData::parse(data)?.plan();
+        let plan = ExportData::try_from(data)?.plan();
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };
@@ -816,7 +819,7 @@ mod tests {
     #[test]
     fn one_login_field_can_supply_both_selected_credentials() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","details":{"loginFields":[{"designation":"username","name":"password","value":"  shared  "}]}}]}]}]}"#;
-        let plan = ExportData::parse(data)?.plan();
+        let plan = ExportData::try_from(data)?.plan();
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
         };

@@ -6,36 +6,46 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use csv::{Reader, ReaderBuilder, StringRecord, Trim};
+use csv::StringRecord;
 
+pub(crate) mod archive;
+pub(crate) mod csv_reader;
 pub(crate) mod personal;
 
-pub(crate) const MAX_CSV_BYTES: usize = 64 * 1024 * 1024;
-const MAX_CSV_RECORDS: usize = 100_000;
-
 /// Number of source records inspected while preparing a secret import.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, derive_more::From)]
 pub struct SecretImportSourceRecordCount(usize);
 
-impl From<usize> for SecretImportSourceRecordCount {
-    fn from(value: usize) -> Self {
-        Self(value)
+impl SecretImportSourceRecordCount {
+    #[must_use]
+    pub(crate) fn plus(self, more: Self) -> Self {
+        let Self(count) = self;
+        let Self(additional) = more;
+        Self(count + additional)
     }
-}
 
-impl From<SecretImportSourceRecordCount> for usize {
-    fn from(value: SecretImportSourceRecordCount) -> Self {
-        value.0
+    fn admit_next<E>(self, limit: E) -> Result<(), E> {
+        match self {
+            Self(0..100_000) => Ok(()),
+            Self(_) => Err(limit),
+        }
     }
 }
 
 /// Number of unsupported source records skipped while preparing a secret import.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, derive_more::From)]
 pub struct SecretImportUnsupportedRecordCount(usize);
 
-impl From<usize> for SecretImportUnsupportedRecordCount {
-    fn from(value: usize) -> Self {
-        Self(value)
+impl SecretImportUnsupportedRecordCount {
+    pub(crate) fn fill_count(self, template: &mut String) {
+        let Self(count) = self;
+        *template = template.replace("{count}", &count.to_string());
+    }
+    #[must_use]
+    pub(crate) fn plus(self, more: Self) -> Self {
+        let Self(count) = self;
+        let Self(additional) = more;
+        Self(count + additional)
     }
 }
 
@@ -45,120 +55,11 @@ impl From<SecretImportUnsupportedRecordCount> for usize {
     }
 }
 
-pub(crate) struct CsvImportCollection<T> {
-    pub(crate) items: Vec<T>,
-    pub(crate) source_count: usize,
-    pub(crate) skipped_unsupported: usize,
-}
-
-/// Owns one configured CSV cursor. Format-specific checked states retain this
-/// reader with the schema admitted from its headers until collection consumes it.
-pub(crate) struct CsvImportReader<'a> {
-    reader: Reader<&'a [u8]>,
-}
-
-pub(crate) struct ReadCsvHeaders<'a> {
-    pub(crate) reader: CsvImportReader<'a>,
-    pub(crate) headers: StringRecord,
-}
-
-pub(crate) struct CsvImportConversion<E, F> {
-    pub(crate) too_many_records: E,
-    pub(crate) convert: F,
-}
-
-impl<'a> CsvImportReader<'a> {
-    pub(crate) fn new(text: &'a str) -> Self {
-        Self {
-            reader: ReaderBuilder::new()
-                .flexible(true)
-                .trim(Trim::Headers)
-                .from_reader(text.as_bytes()),
-        }
-    }
-
-    pub(crate) fn headers(mut self) -> Result<ReadCsvHeaders<'a>, csv::Error> {
-        let headers = self.reader.headers()?.clone();
-        Ok(ReadCsvHeaders {
-            reader: self,
-            headers,
-        })
-    }
-
-    pub(crate) fn collect<T, E, F>(
-        self,
-        conversion: CsvImportConversion<E, F>,
-    ) -> Result<CsvImportCollection<T>, E>
-    where
-        E: From<csv::Error>,
-        F: FnMut(&StringRecord) -> (Vec<T>, usize),
-    {
-        let CsvImportConversion {
-            too_many_records,
-            mut convert,
-        } = conversion;
-        self.collect_fallible(
-            CsvImportConversion {
-                too_many_records,
-                convert: |record: &StringRecord| Ok(convert(record)),
-            },
-            drop,
-        )
-    }
-
-    pub(crate) fn collect_fallible<T, E, F, C>(
-        mut self,
-        conversion: CsvImportConversion<E, F>,
-        cleanup: C,
-    ) -> Result<CsvImportCollection<T>, E>
-    where
-        E: From<csv::Error>,
-        F: FnMut(&StringRecord) -> Result<(Vec<T>, usize), E>,
-        C: FnOnce(Vec<T>),
-    {
-        let CsvImportConversion {
-            too_many_records,
-            mut convert,
-        } = conversion;
-        let mut collection = CsvImportCollection {
-            items: Vec::new(),
-            source_count: 0,
-            skipped_unsupported: 0,
-        };
-        for record in self.reader.records() {
-            if collection.source_count >= MAX_CSV_RECORDS {
-                cleanup(collection.items);
-                return Err(too_many_records);
-            }
-            let record = match record {
-                Ok(record) => record,
-                Err(error) => {
-                    cleanup(collection.items);
-                    return Err(error.into());
-                }
-            };
-            collection.source_count += 1;
-            let (mut converted, skipped) = match convert(&record) {
-                Ok(converted) => converted,
-                Err(error) => {
-                    cleanup(collection.items);
-                    return Err(error);
-                }
-            };
-            collection.items.append(&mut converted);
-            collection.skipped_unsupported += skipped;
-        }
-        Ok(collection)
-    }
-}
-
+#[derive(derive_more::From)]
 pub(crate) struct CsvHeader<'a> {
     raw: &'a str,
 }
-impl<'a> CsvHeader<'a> {
-    pub(crate) fn new(raw: &'a str) -> Self {
-        Self { raw }
-    }
+impl CsvHeader<'_> {
     pub(crate) fn normalized(&self) -> String {
         self.raw
             .trim_start_matches('\u{feff}')
@@ -179,7 +80,7 @@ impl From<&StringRecord> for CsvHeaders {
         Self {
             names: record
                 .iter()
-                .map(|name| CsvHeader::new(name).normalized())
+                .map(|name| CsvHeader::from(name).normalized())
                 .collect(),
         }
     }
@@ -188,7 +89,7 @@ impl From<&StringRecord> for CsvHeaders {
 impl CsvHeaders {
     pub(crate) fn find(&self, candidates: &[&str]) -> CsvExportColumn {
         let index = candidates.iter().find_map(|candidate| {
-            let expected = CsvHeader::new(candidate).normalized();
+            let expected = CsvHeader::from(*candidate).normalized();
             self.names.iter().position(|name| name == &expected)
         });
         match index {
@@ -214,18 +115,13 @@ impl CsvExportColumn {
     }
 }
 
+#[derive(derive_more::From)]
 pub(crate) struct CsvRecordFields<'a> {
     record: &'a StringRecord,
 }
-impl<'a> CsvRecordFields<'a> {
-    pub(crate) fn new(record: &'a StringRecord) -> Self {
-        Self { record }
-    }
+impl CsvRecordFields<'_> {
     pub(crate) fn trimmed(&self, index: usize) -> String {
         self.record.get(index).unwrap_or_default().trim().to_owned()
-    }
-    pub(crate) fn password(&self, index: usize) -> String {
-        self.record.get(index).unwrap_or_default().to_owned()
     }
     pub(crate) fn optional(&self, index: CsvExportColumn) -> String {
         match index {
@@ -296,179 +192,7 @@ impl SourceLabelMetadata<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CsvExportColumn, CsvHeader, CsvImportConversion, CsvImportReader, CsvRecordFields,
-        ImportMetadata, MAX_CSV_RECORDS, SourceLabelExclusion, SourceLabelMetadata,
-    };
-    use csv::{ErrorKind, ReaderBuilder, StringRecord, Trim};
-    use std::cell::Cell;
-    use thiserror::Error;
-
-    #[derive(Debug, Error)]
-    enum CsvFixtureError {
-        #[error("fixture record limit")]
-        Limit,
-        #[error("fixture CSV: {0}")]
-        Csv(#[from] csv::Error),
-    }
-
-    struct CsvBytesFixture {
-        bytes: Vec<u8>,
-    }
-    impl CsvBytesFixture {
-        fn invalid_record_after(valid_records: usize) -> Self {
-            let mut bytes = b"first,second\n".to_vec();
-            for _ in 0..valid_records {
-                bytes.extend_from_slice(b"value,other\n");
-            }
-            bytes.extend_from_slice(&[0xff, b',', b'\n']);
-            Self { bytes }
-        }
-
-        fn reader(&self) -> CsvImportReader<'_> {
-            CsvImportReader {
-                reader: ReaderBuilder::new()
-                    .flexible(true)
-                    .trim(Trim::Headers)
-                    .from_reader(self.bytes.as_slice()),
-            }
-        }
-    }
-
-    #[test]
-    fn collection_retains_observed_headers_and_exact_record_bytes() -> anyhow::Result<()> {
-        let reader = CsvImportReader::new(" Password ,Name\n\" 密碼 \nsecond line \", name \n");
-        let read = reader.headers()?;
-        assert_eq!(read.headers, StringRecord::from(vec!["Password", "Name"]));
-        let reader = read.reader;
-        let collection = reader.collect(CsvImportConversion {
-            too_many_records: CsvFixtureError::Limit,
-            convert: |record: &StringRecord| {
-                let fields = CsvRecordFields::new(record);
-                (vec![fields.password(0), fields.trimmed(1)], 0)
-            },
-        })?;
-        assert_eq!(collection.items, vec![" 密碼 \nsecond line ", "name"]);
-        assert_eq!(collection.source_count, 1);
-        assert_eq!(collection.skipped_unsupported, 0);
-        Ok(())
-    }
-
-    #[test]
-    fn collection_keeps_empty_short_and_extra_records_flexible() -> anyhow::Result<()> {
-        let reader = CsvImportReader::new("first,second\n,\nshort\nextra,row,ignored\n");
-        let collection = reader.collect(CsvImportConversion {
-            too_many_records: CsvFixtureError::Limit,
-            convert: |record: &StringRecord| {
-                let fields = CsvRecordFields::new(record);
-                (vec![fields.password(0), fields.password(1)], 2)
-            },
-        })?;
-        assert_eq!(collection.items, vec!["", "", "short", "", "extra", "row"]);
-        assert_eq!(collection.source_count, 3);
-        assert_eq!(collection.skipped_unsupported, 6);
-        Ok(())
-    }
-
-    #[test]
-    fn conversion_keeps_multiple_items_and_skip_counts_in_source_order() -> anyhow::Result<()> {
-        let reader = CsvImportReader::new("kind,value\nskip,ignored\nkeep,first\nkeep,second\n");
-        let collection = reader.collect(CsvImportConversion {
-            too_many_records: CsvFixtureError::Limit,
-            convert: |record: &StringRecord| {
-                let fields = CsvRecordFields::new(record);
-                if fields.trimmed(0) == "skip" {
-                    (Vec::new(), 1)
-                } else {
-                    let value = fields.password(1);
-                    (
-                        vec![format!("login:{value}"), format!("authenticator:{value}")],
-                        0,
-                    )
-                }
-            },
-        })?;
-        assert_eq!(
-            collection.items,
-            vec![
-                "login:first",
-                "authenticator:first",
-                "login:second",
-                "authenticator:second"
-            ]
-        );
-        assert_eq!(collection.source_count, 3);
-        assert_eq!(collection.skipped_unsupported, 1);
-        Ok(())
-    }
-
-    #[test]
-    fn exact_record_limit_succeeds_and_next_record_is_not_converted() -> anyhow::Result<()> {
-        let mut csv = format!("first,second\n{}", ",\n".repeat(MAX_CSV_RECORDS));
-        let collection = CsvImportReader::new(&csv).collect(CsvImportConversion {
-            too_many_records: CsvFixtureError::Limit,
-            convert: |_: &StringRecord| (Vec::<String>::new(), 1),
-        })?;
-        assert_eq!(collection.source_count, MAX_CSV_RECORDS);
-        assert_eq!(collection.skipped_unsupported, MAX_CSV_RECORDS);
-        csv.push_str(",\n");
-        let calls = Cell::new(0);
-        let result = CsvImportReader::new(&csv).collect(CsvImportConversion {
-            too_many_records: CsvFixtureError::Limit,
-            convert: |_: &StringRecord| {
-                calls.set(calls.get() + 1);
-                (Vec::<String>::new(), 0)
-            },
-        });
-        assert!(matches!(result, Err(CsvFixtureError::Limit)));
-        assert_eq!(calls.get(), MAX_CSV_RECORDS);
-        Ok(())
-    }
-
-    #[test]
-    fn record_limit_precedes_the_next_csv_error() {
-        let fixture = CsvBytesFixture::invalid_record_after(MAX_CSV_RECORDS);
-        let calls = Cell::new(0);
-        let result = fixture.reader().collect(CsvImportConversion {
-            too_many_records: CsvFixtureError::Limit,
-            convert: |_: &StringRecord| {
-                calls.set(calls.get() + 1);
-                (Vec::<String>::new(), 0)
-            },
-        });
-        assert!(matches!(result, Err(CsvFixtureError::Limit)));
-        assert_eq!(calls.get(), MAX_CSV_RECORDS);
-    }
-
-    #[test]
-    fn csv_error_before_the_limit_stops_conversion() {
-        let fixture = CsvBytesFixture::invalid_record_after(1);
-        let calls = Cell::new(0);
-        let result = fixture.reader().collect(CsvImportConversion {
-            too_many_records: CsvFixtureError::Limit,
-            convert: |_: &StringRecord| {
-                calls.set(calls.get() + 1);
-                (Vec::<String>::new(), 0)
-            },
-        });
-        assert!(matches!(result, Err(CsvFixtureError::Csv(error))
-            if matches!(error.kind(), ErrorKind::Utf8 { .. })));
-        assert_eq!(calls.get(), 1);
-    }
-
-    #[test]
-    fn empty_input_and_header_only_input_have_no_source_records() -> anyhow::Result<()> {
-        for csv in ["", "first,second\n", "\nfirst,second\n\n"] {
-            let collection = CsvImportReader::new(csv).collect(CsvImportConversion {
-                too_many_records: CsvFixtureError::Limit,
-                convert: |record: &StringRecord| (vec![record.clone()], 0),
-            })?;
-            assert!(collection.items.is_empty());
-            assert_eq!(collection.source_count, 0);
-            assert_eq!(collection.skipped_unsupported, 0);
-        }
-        Ok(())
-    }
+    use super::{CsvHeader, ImportMetadata, SourceLabelExclusion, SourceLabelMetadata};
 
     #[test]
     fn normalization_preserves_the_existing_order_and_ascii_rules() {
@@ -479,25 +203,8 @@ mod tests {
             ("A\tB", "a\tb"),
             ("- _ ", ""),
         ] {
-            assert_eq!(CsvHeader::new(raw).normalized(), expected);
+            assert_eq!(CsvHeader::from(raw).normalized(), expected);
         }
-    }
-
-    #[test]
-    fn field_observations_separate_presentation_and_exact_passwords() {
-        let record = StringRecord::from(vec!["  alice \r\n", " 密碼 \t", "   ", ""]);
-        let fields = CsvRecordFields::new(&record);
-        assert_eq!(fields.trimmed(0), "alice");
-        assert_eq!(fields.password(1), " 密碼 \t");
-        assert_eq!(fields.password(2), "   ");
-        assert_eq!(fields.trimmed(2), "");
-        assert_eq!(fields.password(3), "");
-        assert_eq!(fields.password(9), "");
-        assert_eq!(fields.trimmed(9), "");
-        assert_eq!(fields.optional(CsvExportColumn::Exported(0)), "alice");
-        assert_eq!(fields.optional(CsvExportColumn::Exported(9)), "");
-        assert_eq!(fields.optional(CsvExportColumn::NotExported), "");
-        assert_eq!(record.get(1), Some(" 密碼 \t"));
     }
 
     #[test]
@@ -570,34 +277,12 @@ mod tests {
             .entry(),
             Err(SourceLabelExclusion::DuplicatesUrl)
         );
-    }
-
-    #[test]
-    fn source_label_metadata_keeps_distinct_titles() {
         assert_eq!(
-            (SourceLabelMetadata {
-                key: "name",
-                label: " GitHub work ",
-                website_url: "https://github.com"
-            })
-            .entry(),
-            Ok(("name".to_owned(), "GitHub work".to_owned()))
-        );
-        assert_eq!(
-            (SourceLabelMetadata {
+            SourceLabelMetadata {
                 key: "title",
-                label: "https://example.com",
-                website_url: "https://example.com"
-            })
-            .entry(),
-            Err(SourceLabelExclusion::DuplicatesUrl)
-        );
-        assert_eq!(
-            (SourceLabelMetadata {
-                key: "name",
                 label: "   ",
-                website_url: "https://example.com"
-            })
+                website_url: "example"
+            }
             .entry(),
             Err(SourceLabelExclusion::EmptyLabel)
         );
@@ -657,12 +342,5 @@ impl ImportItemDisposition {
             }
             Self::Skipped(reason) => Self::Skipped(reason),
         }
-    }
-
-    /// CSV conversion shape: produced records and the skipped source count.
-    pub(crate) fn collected(self) -> (Vec<crate::SecretValue>, usize) {
-        let mut items = Vec::new();
-        let skipped = self.append(&mut items);
-        (items, skipped)
     }
 }

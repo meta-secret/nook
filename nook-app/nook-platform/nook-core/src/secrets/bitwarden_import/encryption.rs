@@ -97,11 +97,14 @@ struct EncStringParts {
     mac: [u8; 32],
 }
 
-impl EncryptedBitwardenExport {
-    pub(super) fn parse(json: &str) -> Result<Self, BitwardenImportError> {
+impl TryFrom<&str> for EncryptedBitwardenExport {
+    type Error = BitwardenImportError;
+    fn try_from(json: &str) -> Result<Self, BitwardenImportError> {
         serde_json::from_str(json)
             .map_err(|_| BitwardenImportError::encrypted("missing or invalid metadata."))
     }
+}
+impl EncryptedBitwardenExport {
     pub(super) fn check(
         self,
         password: BitwardenExportAccess<'_>,
@@ -119,36 +122,23 @@ impl EncryptedBitwardenExport {
         key.decrypt(&self.enc_key_validation)?;
         Ok(CheckedBitwardenDecryption { export: self, key })
     }
-    fn checked_kdf(&self) -> Result<CheckedBitwardenKdf, BitwardenImportError> {
-        match self.kdf_type {
+}
+impl TryFrom<&EncryptedBitwardenExport> for CheckedBitwardenKdf {
+    type Error = BitwardenImportError;
+    fn try_from(export: &EncryptedBitwardenExport) -> Result<Self, Self::Error> {
+        match export.kdf_type {
             BitwardenKdf::Pbkdf2 => {
-                let iterations = BitwardenKdfRange {
-                    name: "PBKDF2 iterations",
-                    minimum: MIN_PBKDF2_ITERATIONS,
-                    maximum: MAX_PBKDF2_ITERATIONS,
-                }
-                .validate(self.kdf_iterations)?;
-                Ok(CheckedBitwardenKdf::Pbkdf2(iterations))
+                let iterations =
+                    BitwardenKdfRange::Pbkdf2Iterations.validate(export.kdf_iterations)?;
+                Ok(Self::Pbkdf2(iterations))
             }
             BitwardenKdf::Argon2 => {
-                let memory_mib = BitwardenKdfRange {
-                    name: "Argon2 memory",
-                    minimum: MIN_ARGON2_MEMORY_MIB,
-                    maximum: MAX_ARGON2_MEMORY_MIB,
-                }
-                .validate(self.kdf_memory.required("Argon2 memory")?)?;
-                let iterations = BitwardenKdfRange {
-                    name: "Argon2 iterations",
-                    minimum: MIN_ARGON2_ITERATIONS,
-                    maximum: MAX_ARGON2_ITERATIONS,
-                }
-                .validate(self.kdf_iterations)?;
-                let parallelism = BitwardenKdfRange {
-                    name: "Argon2 parallelism",
-                    minimum: 1,
-                    maximum: MAX_ARGON2_PARALLELISM,
-                }
-                .validate(self.kdf_parallelism.required("Argon2 parallelism")?)?;
+                let memory_mib = BitwardenKdfRange::ArgonMemory
+                    .validate(export.kdf_memory.required("Argon2 memory")?)?;
+                let iterations =
+                    BitwardenKdfRange::ArgonIterations.validate(export.kdf_iterations)?;
+                let parallelism = BitwardenKdfRange::ArgonParallelism
+                    .validate(export.kdf_parallelism.required("Argon2 parallelism")?)?;
                 let memory_cost_kib = memory_mib.checked_mul(1_024).ok_or_else(|| {
                     BitwardenImportError::encrypted("Argon2 memory is too large.")
                 })?;
@@ -156,16 +146,18 @@ impl EncryptedBitwardenExport {
                     .map_err(|error| {
                         BitwardenImportError::encrypted(format!("invalid Argon2 settings: {error}"))
                     })?;
-                Ok(CheckedBitwardenKdf::Argon2(params))
+                Ok(Self::Argon2(params))
             }
             BitwardenKdf::Unsupported(other) => Err(BitwardenImportError::encrypted(format!(
                 "unsupported KDF type {other}."
             ))),
         }
     }
+}
+impl EncryptedBitwardenExport {
     fn derive_key(&self, password: &str) -> Result<BitwardenEncryptionKey, BitwardenImportError> {
         let mut derived = Zeroizing::new([0_u8; 32]);
-        match self.checked_kdf()? {
+        match CheckedBitwardenKdf::try_from(self)? {
             CheckedBitwardenKdf::Pbkdf2(iterations) => {
                 pbkdf2_hmac::<Pbkdf2Sha256>(
                     password.as_bytes(),
@@ -211,24 +203,43 @@ pub(super) struct CheckedBitwardenDecryption {
 impl CheckedBitwardenDecryption {
     pub(super) fn plan(self) -> Result<BitwardenImportPlan, BitwardenImportError> {
         let decrypted = self.key.decrypt(&self.export.data)?;
-        let items = BitwardenItems::parse(decrypted.as_str())
+        let items = BitwardenItems::try_from(decrypted.as_str())
             .map_err(|_| BitwardenImportError::InvalidPassword)?;
         Ok(items.plan())
     }
 }
-struct BitwardenKdfRange {
-    name: &'static str,
-    minimum: u32,
-    maximum: u32,
+#[derive(Clone, Copy)]
+enum BitwardenKdfRange {
+    Pbkdf2Iterations,
+    ArgonMemory,
+    ArgonIterations,
+    ArgonParallelism,
 }
 impl BitwardenKdfRange {
     fn validate(self, value: u32) -> Result<u32, BitwardenImportError> {
-        if (self.minimum..=self.maximum).contains(&value) {
+        let (name, minimum, maximum) = match self {
+            Self::Pbkdf2Iterations => (
+                "PBKDF2 iterations",
+                MIN_PBKDF2_ITERATIONS,
+                MAX_PBKDF2_ITERATIONS,
+            ),
+            Self::ArgonMemory => (
+                "Argon2 memory",
+                MIN_ARGON2_MEMORY_MIB,
+                MAX_ARGON2_MEMORY_MIB,
+            ),
+            Self::ArgonIterations => (
+                "Argon2 iterations",
+                MIN_ARGON2_ITERATIONS,
+                MAX_ARGON2_ITERATIONS,
+            ),
+            Self::ArgonParallelism => ("Argon2 parallelism", 1, MAX_ARGON2_PARALLELISM),
+        };
+        if (minimum..=maximum).contains(&value) {
             Ok(value)
         } else {
             Err(BitwardenImportError::encrypted(format!(
-                "{} must be between {} and {}.",
-                self.name, self.minimum, self.maximum
+                "{name} must be between {minimum} and {maximum}."
             )))
         }
     }
@@ -378,31 +389,32 @@ mod tests {
 
     #[test]
     fn kdf_ranges_admit_endpoints_and_reject_outside_values() -> anyhow::Result<()> {
-        for (name, minimum, maximum) in [
-            ("PBKDF2 iterations", 5_000, 10_000_000),
-            ("Argon2 memory", 16, 1_024),
-            ("Argon2 iterations", 2, 20),
-            ("Argon2 parallelism", 1, 16),
+        for (range, name, minimum, maximum) in [
+            (
+                BitwardenKdfRange::Pbkdf2Iterations,
+                "PBKDF2 iterations",
+                5_000,
+                10_000_000,
+            ),
+            (BitwardenKdfRange::ArgonMemory, "Argon2 memory", 16, 1_024),
+            (
+                BitwardenKdfRange::ArgonIterations,
+                "Argon2 iterations",
+                2,
+                20,
+            ),
+            (
+                BitwardenKdfRange::ArgonParallelism,
+                "Argon2 parallelism",
+                1,
+                16,
+            ),
         ] {
             for value in [minimum, maximum] {
-                assert_eq!(
-                    BitwardenKdfRange {
-                        name,
-                        minimum,
-                        maximum
-                    }
-                    .validate(value)?,
-                    value
-                );
+                assert_eq!(range.validate(value)?, value);
             }
             for value in [minimum - 1, maximum + 1] {
-                match (BitwardenKdfRange {
-                    name,
-                    minimum,
-                    maximum,
-                })
-                .validate(value)
-                {
+                match range.validate(value) {
                     Err(BitwardenImportError::InvalidEncryptedExport(message)) => {
                         assert_eq!(
                             message,

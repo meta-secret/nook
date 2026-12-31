@@ -35,24 +35,24 @@ impl ProtonPassPasskeySkip {
             TranslationCatalog::lookup_translation(LookupTranslationRequest { catalog_json, key })
         };
         let template = lookup(self.translation_key());
-        let TranslationLookup::Found(text) = template else {
+        let TranslationLookup::Found(mut text) = template else {
             return template;
         };
-        let counted = text.replace("{count}", &usize::from(self.count).to_string());
+        self.count.fill_count(&mut text);
         let ProtonPassPasskeySkipLabel::Detailed { detail, .. } = self.reason.label() else {
-            return TranslationLookup::Found(counted);
+            return TranslationLookup::Found(text);
         };
-        let detail = match detail {
-            ProtonPassPasskeySkipDetail::Identifier(id) => id.as_str().to_owned(),
-            ProtonPassPasskeySkipDetail::Version(version) => u8::from(version).to_string(),
+        match detail {
+            ProtonPassPasskeySkipDetail::Identifier(id) => id.fill_detail(&mut text),
+            ProtonPassPasskeySkipDetail::Version(version) => version.fill_detail(&mut text),
             ProtonPassPasskeySkipDetail::Phrase(key) => match lookup(key) {
-                TranslationLookup::Found(phrase) => phrase,
+                TranslationLookup::Found(phrase) => text = text.replace("{detail}", &phrase),
                 failure @ (TranslationLookup::Missing | TranslationLookup::InvalidCatalog) => {
                     return failure;
                 }
             },
-        };
-        TranslationLookup::Found(counted.replace("{detail}", &detail))
+        }
+        TranslationLookup::Found(text)
     }
 }
 

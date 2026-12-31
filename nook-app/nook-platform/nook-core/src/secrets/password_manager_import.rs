@@ -2,7 +2,7 @@
 mod admission;
 mod database;
 
-use super::import_support::MAX_CSV_BYTES;
+use super::import_support::csv_reader::BoundedCsv;
 use crate::{
     KeePassXcCsvInput, KeePassXcImportError, KeeperCsvInput, KeeperImportError,
     SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount, SecretValue,
@@ -79,42 +79,69 @@ impl PasswordManagerExport<'_> {
             if size > admission::MAX_FILE {
                 return Err(ErrorKind::TooLarge);
             }
-        } else if size > MAX_CSV_BYTES {
+        } else if size > BoundedCsv::MAX_BYTES {
             return Err(ErrorKind::CsvTooLarge);
         }
         Ok(())
     }
 
     pub fn plan(self) -> Result<PasswordManagerImportPlan, ErrorKind> {
-        Self::check_file_size(self.bytes, self.bytes.len())?;
-        if self.bytes.starts_with(&Self::DATABASE_MAGIC) {
-            return AdmittedDatabase::check(self.bytes)?.open(self.password);
+        AdmittedExport::try_from(self)?.plan()
+    }
+}
+
+enum AdmittedExport<'a> {
+    Database {
+        database: AdmittedDatabase<'a>,
+        password: &'a str,
+    },
+    Keeper(KeeperCsvInput<'a>),
+    KeePassXc(KeePassXcCsvInput<'a>),
+}
+impl<'a> TryFrom<PasswordManagerExport<'a>> for AdmittedExport<'a> {
+    type Error = ErrorKind;
+    fn try_from(input: PasswordManagerExport<'a>) -> Result<Self, ErrorKind> {
+        if input
+            .bytes
+            .starts_with(&PasswordManagerExport::DATABASE_MAGIC)
+        {
+            return Ok(Self::Database {
+                database: AdmittedDatabase::try_from(input.bytes)?,
+                password: input.password,
+            });
         }
-        let csv = str::from_utf8(self.bytes).map_err(|_| ErrorKind::Invalid)?;
-        match self.source {
-            PasswordManagerSource::Keeper => {
-                let plan = KeeperCsvInput::new(csv)
-                    .plan()
-                    .map_err(|error| match error {
-                        KeeperImportError::CsvTooLarge | KeeperImportError::TooManyRecords => {
-                            ErrorKind::CsvTooLarge
-                        }
-                        _ => ErrorKind::Invalid,
-                    })?;
+        BoundedCsv::check_size(input.bytes.len()).map_err(|_| ErrorKind::CsvTooLarge)?;
+        let csv = str::from_utf8(input.bytes).map_err(|_| ErrorKind::Invalid)?;
+        Ok(match input.source {
+            PasswordManagerSource::Keeper => Self::Keeper(KeeperCsvInput::from(csv)),
+            PasswordManagerSource::KeePassXc => Self::KeePassXc(KeePassXcCsvInput::from(csv)),
+        })
+    }
+}
+impl AdmittedExport<'_> {
+    fn plan(self) -> Result<PasswordManagerImportPlan, ErrorKind> {
+        match self {
+            Self::Database { database, password } => database.open(password)?.plan(),
+            Self::Keeper(csv) => {
+                let plan = csv.plan().map_err(|error| match error {
+                    KeeperImportError::CsvTooLarge | KeeperImportError::TooManyRecords => {
+                        ErrorKind::CsvTooLarge
+                    }
+                    _ => ErrorKind::Invalid,
+                })?;
                 Ok(PasswordManagerImportPlan {
                     items: plan.items,
                     source_count: plan.source_count,
                     skipped_unsupported: plan.skipped_unsupported,
                 })
             }
-            PasswordManagerSource::KeePassXc => {
-                let plan = KeePassXcCsvInput::new(csv)
-                    .plan()
-                    .map_err(|error| match error {
-                        KeePassXcImportError::CsvTooLarge
-                        | KeePassXcImportError::TooManyRecords => ErrorKind::CsvTooLarge,
-                        _ => ErrorKind::Invalid,
-                    })?;
+            Self::KeePassXc(csv) => {
+                let plan = csv.plan().map_err(|error| match error {
+                    KeePassXcImportError::CsvTooLarge | KeePassXcImportError::TooManyRecords => {
+                        ErrorKind::CsvTooLarge
+                    }
+                    _ => ErrorKind::Invalid,
+                })?;
                 Ok(PasswordManagerImportPlan {
                     items: plan.items,
                     source_count: plan.source_count,
@@ -165,8 +192,8 @@ mod tests {
                     password: PASSWORD,
                 }
                 .plan()?;
-                assert_eq!(usize::from(result.source_count), 2);
-                assert_eq!(usize::from(result.skipped_unsupported), 0);
+                assert_eq!(result.source_count, 2.into());
+                assert_eq!(result.skipped_unsupported, 0.into());
                 assert!(result.items.iter().any(|entry|matches!(entry,SecretValue::Login(login) if login.password=="synthetic-login" && login.username=="demo-user")));
                 assert!(result.items.iter().any(|entry|matches!(entry,SecretValue::SecureNote(note) if note.title=="Migration note")));
             }
@@ -282,8 +309,8 @@ mod tests {
         let mut bytes = Vec::new();
         db.save(&mut bytes, DatabaseKey::new().with_password(PASSWORD))?;
         let result = Fixture::import(&bytes, PASSWORD)?;
-        assert_eq!(usize::from(result.source_count), 1);
-        assert_eq!(usize::from(result.skipped_unsupported), 2);
+        assert_eq!(result.source_count, 1.into());
+        assert_eq!(result.skipped_unsupported, 2.into());
         assert!(
             matches!(result.items.as_slice(), [SecretValue::Login(login)] if login.password=="  synthetic secret  " && !login.notes.contains("private"))
         );
@@ -322,15 +349,15 @@ mod tests {
             Err(ErrorKind::TooLarge)
         );
         assert_eq!(
-            PasswordManagerExport::check_file_size(b"Name", MAX_CSV_BYTES + 1),
+            PasswordManagerExport::check_file_size(b"Name", BoundedCsv::MAX_BYTES + 1),
             Err(ErrorKind::CsvTooLarge)
         );
         assert_eq!(
-            PasswordManagerExport::check_file_size(b"Name", MAX_CSV_BYTES),
+            PasswordManagerExport::check_file_size(b"Name", BoundedCsv::MAX_BYTES),
             Ok(())
         );
         assert_eq!(
-            PasswordManagerExport::check_file_size(&[], MAX_CSV_BYTES),
+            PasswordManagerExport::check_file_size(&[], BoundedCsv::MAX_BYTES),
             Err(ErrorKind::Invalid)
         );
     }

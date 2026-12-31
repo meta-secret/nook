@@ -4,27 +4,18 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Stable Safari CSV candidate ordering and bounded reads.
-use super::super::import_support::MAX_CSV_BYTES;
+use super::super::import_support::{archive::OpenedArchive, csv_reader::BoundedCsv};
 use super::{ApplePasswordsCsvInput, ApplePasswordsImportError, ApplePasswordsImportPlan};
-use std::{
-    cmp::Ordering,
-    io::{Cursor, Read},
-};
+use std::{cmp::Ordering, io::Read};
 use zeroize::Zeroizing;
-use zip::ZipArchive;
+#[derive(derive_more::From)]
 pub(super) struct SafariArchive<'a> {
-    archive: ZipArchive<Cursor<&'a [u8]>>,
+    archive: OpenedArchive<'a>,
 }
 impl<'a> SafariArchive<'a> {
-    pub(super) fn open(bytes: &'a [u8]) -> Result<Self, ApplePasswordsImportError> {
-        Ok(Self {
-            archive: ZipArchive::new(Cursor::new(bytes))
-                .map_err(ApplePasswordsImportError::archive)?,
-        })
-    }
     fn candidates(mut self) -> Result<SelectedSafariCandidates<'a>, ApplePasswordsImportError> {
         let mut candidates = Vec::new();
-        for index in 0..self.archive.len() {
+        for index in self.archive.indices() {
             let name = self
                 .archive
                 .by_index(index)
@@ -57,7 +48,7 @@ impl<'a> SafariArchive<'a> {
             let read = archive.read(&candidate)?;
             archive = read.archive;
             let csv = read.csv;
-            match ApplePasswordsCsvInput::new(&csv).plan() {
+            match ApplePasswordsCsvInput::from(csv.as_str()).plan() {
                 Ok(plan) => return Ok(plan),
                 Err(ApplePasswordsImportError::MissingColumn(column)) => {
                     failure = ApplePasswordsImportError::MissingColumn(column);
@@ -75,14 +66,14 @@ impl<'a> SafariArchive<'a> {
             .archive
             .by_index(candidate.index)
             .map_err(ApplePasswordsImportError::archive)?;
-        if file.size() > MAX_CSV_BYTES as u64 {
+        if file.size() > BoundedCsv::MAX_BYTES as u64 {
             return Err(ApplePasswordsImportError::CsvTooLarge);
         }
         let mut csv = Zeroizing::new(String::new());
-        file.take(MAX_CSV_BYTES as u64 + 1)
+        file.take(BoundedCsv::MAX_BYTES as u64 + 1)
             .read_to_string(&mut csv)
             .map_err(ApplePasswordsImportError::archive)?;
-        if csv.len() > MAX_CSV_BYTES {
+        if csv.len() > BoundedCsv::MAX_BYTES {
             return Err(ApplePasswordsImportError::CsvTooLarge);
         }
         Ok(ReadSafariCandidate { archive: self, csv })
@@ -159,7 +150,7 @@ mod tests {
             ],
         }
         .build()?;
-        let archive = SafariArchive::open(&bytes)?;
+        let archive = SafariArchive::from(super::OpenedArchive::try_from(bytes.as_slice())?);
         let names = archive
             .candidates()?
             .candidates
@@ -190,9 +181,9 @@ mod tests {
             entries: &[("Passwords.csv", empty), ("other.csv", valid)],
         }
         .build()?;
-        let plan = ApplePasswordsExportInput::from_bytes(&bytes).plan()?;
+        let plan = ApplePasswordsExportInput::from(bytes.as_slice()).plan()?;
         assert!(plan.items.is_empty());
-        assert_eq!(usize::from(plan.source_count), 0);
+        assert_eq!(plan.source_count, 0.into());
         Ok(())
     }
 
@@ -203,7 +194,7 @@ mod tests {
             entries: &[("Passwords.csv", b"Other\n"), ("other.csv", valid)],
         }
         .build()?;
-        let plan = ApplePasswordsExportInput::from_bytes(&bytes).plan()?;
+        let plan = ApplePasswordsExportInput::from(bytes.as_slice()).plan()?;
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected later candidate login")
         };
@@ -213,7 +204,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            ApplePasswordsExportInput::from_bytes(&bytes).plan(),
+            ApplePasswordsExportInput::from(bytes.as_slice()).plan(),
             Err(ApplePasswordsImportError::InvalidArchive(_))
         ));
         Ok(())
@@ -226,7 +217,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            ApplePasswordsExportInput::from_bytes(&bytes).plan(),
+            ApplePasswordsExportInput::from(bytes.as_slice()).plan(),
             Err(ApplePasswordsImportError::MissingColumn("Password"))
         ));
         Ok(())

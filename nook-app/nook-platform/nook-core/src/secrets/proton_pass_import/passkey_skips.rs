@@ -56,20 +56,8 @@ pub enum ProtonPassPasskeyField {
 }
 
 /// `SerializedPassKey.v` from proton-pass-common `passkey_handling.rs`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, derive_more::From)]
 pub struct ProtonPassPasskeyFormatVersion(u8);
-
-impl From<u8> for ProtonPassPasskeyFormatVersion {
-    fn from(value: u8) -> Self {
-        Self(value)
-    }
-}
-
-impl From<ProtonPassPasskeyFormatVersion> for u8 {
-    fn from(value: ProtonPassPasskeyFormatVersion) -> Self {
-        value.0
-    }
-}
 
 /// Category of a `MessagePack` decoding failure. No decoded value is retained.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -187,9 +175,15 @@ pub enum ProtonPassPasskeySkipDetail {
 pub struct ProtonPassProtocolIdentifier(&'static str);
 
 impl ProtonPassProtocolIdentifier {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        self.0
+    fn fill_detail(self, template: &mut String) {
+        let Self(name) = self;
+        *template = template.replace("{detail}", name);
+    }
+}
+impl ProtonPassPasskeyFormatVersion {
+    fn fill_detail(self, template: &mut String) {
+        let Self(version) = self;
+        *template = template.replace("{detail}", &version.to_string());
     }
 }
 
@@ -917,16 +911,16 @@ mod tests {
         let second =
             ProtonPassPasskeySkips::default().record(ProtonPassPasskeySkipReason::PrfState);
         let first = first.absorb(second);
-        assert_eq!(usize::from(first.total()), 3);
+        assert_eq!(first.total(), 3.into());
         let counts: Vec<_> = first
             .counts()
-            .map(|skip| (skip.reason, usize::from(skip.count)))
+            .map(|skip| (skip.reason, skip.count))
             .collect();
         assert_eq!(
             counts,
             [
-                (ProtonPassPasskeySkipReason::RpIdMismatch, 1),
-                (ProtonPassPasskeySkipReason::PrfState, 2),
+                (ProtonPassPasskeySkipReason::RpIdMismatch, 1.into()),
+                (ProtonPassPasskeySkipReason::PrfState, 2.into()),
             ]
         );
     }

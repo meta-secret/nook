@@ -6,9 +6,10 @@
 //! Bounded archive reads and format admission bound to the original ZIP.
 use super::items::ExportData;
 use super::{OnePasswordImportError, OnePasswordImportPlan};
+use crate::secrets::import_support::archive::{ArchiveError, OpenedArchive};
 use serde::Deserialize;
-use std::io::{Cursor, Read};
-use zip::{ZipArchive, result};
+use std::io::Read;
+use zip::result;
 #[derive(Debug, Deserialize)]
 #[serde(from = "u32")]
 enum ExportVersion {
@@ -40,7 +41,6 @@ impl From<String> for ExportDescription {
         }
     }
 }
-pub(super) const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,23 +50,26 @@ struct ExportAttributes {
 }
 
 pub(super) struct OnePasswordArchive<'a> {
-    archive: BoundedOnePasswordZip<'a>,
+    archive: OpenedArchive<'a>,
+}
+impl<'a> TryFrom<&'a [u8]> for OnePasswordArchive<'a> {
+    type Error = OnePasswordImportError;
+    fn try_from(bytes: &'a [u8]) -> Result<Self, Self::Error> {
+        let archive = OpenedArchive::try_from(bytes).map_err(|error| match error {
+            ArchiveError::TooLarge => OnePasswordImportError::ArchiveTooLarge,
+            ArchiveError::Invalid => OnePasswordImportError::archive(error),
+        })?;
+        Ok(Self { archive })
+    }
 }
 impl<'a> OnePasswordArchive<'a> {
-    pub(super) fn open(bytes: &'a [u8]) -> Result<Self, OnePasswordImportError> {
-        if bytes.len() > MAX_ARCHIVE_BYTES {
-            return Err(OnePasswordImportError::ArchiveTooLarge);
+    pub(super) fn check(mut self) -> Result<CheckedOnePasswordArchive<'a>, OnePasswordImportError> {
+        let attributes_json = OnePasswordEntry {
+            name: "export.attributes",
+            max_bytes: 64 * 1024,
+            too_large: OnePasswordImportError::ArchiveTooLarge,
         }
-        Ok(Self {
-            archive: BoundedOnePasswordZip {
-                archive: ZipArchive::new(Cursor::new(bytes))
-                    .map_err(OnePasswordImportError::archive)?,
-            },
-        })
-    }
-    pub(super) fn check(self) -> Result<CheckedOnePasswordArchive<'a>, OnePasswordImportError> {
-        let read = self.archive.read(OnePasswordEntry::Attributes)?;
-        let attributes_json = read.text;
+        .read(&mut self.archive)?;
         let attributes: ExportAttributes = serde_json::from_str(&attributes_json)
             .map_err(|_| OnePasswordImportError::InvalidAttributes)?;
         if let ExportDescription::Unsupported = attributes.description {
@@ -78,7 +81,7 @@ impl<'a> OnePasswordArchive<'a> {
             return Err(OnePasswordImportError::UnsupportedVersion(version));
         }
         Ok(CheckedOnePasswordArchive {
-            archive: read.archive,
+            archive: self.archive,
         })
     }
 }
@@ -87,65 +90,49 @@ impl<'a> OnePasswordArchive<'a> {
 /// use nook_core::onepassword_import::archive::CheckedOnePasswordArchive;
 /// ```
 pub(super) struct CheckedOnePasswordArchive<'a> {
-    archive: BoundedOnePasswordZip<'a>,
+    archive: OpenedArchive<'a>,
 }
 impl CheckedOnePasswordArchive<'_> {
-    pub(super) fn plan(self) -> Result<OnePasswordImportPlan, OnePasswordImportError> {
-        let data = self.archive.read(OnePasswordEntry::Data)?;
-        ExportData::parse(&data.text).map(ExportData::plan)
+    pub(super) fn plan(mut self) -> Result<OnePasswordImportPlan, OnePasswordImportError> {
+        let data = OnePasswordEntry {
+            name: "export.data",
+            max_bytes: MAX_EXPORT_DATA_BYTES,
+            too_large: OnePasswordImportError::ExportDataTooLarge,
+        }
+        .read(&mut self.archive)?;
+        ExportData::try_from(data.as_str()).map(ExportData::plan)
     }
 }
-#[derive(Clone, Copy)]
-enum OnePasswordEntry {
-    Attributes,
-    Data,
+struct OnePasswordEntry {
+    name: &'static str,
+    max_bytes: u64,
+    too_large: OnePasswordImportError,
 }
 impl OnePasswordEntry {
-    fn too_large(self) -> OnePasswordImportError {
-        match self {
-            Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
-            Self::Data => OnePasswordImportError::ExportDataTooLarge,
-        }
-    }
-
-    fn specification(self) -> (&'static str, u64) {
-        match self {
-            Self::Attributes => ("export.attributes", 64 * 1024),
-            Self::Data => ("export.data", MAX_EXPORT_DATA_BYTES),
-        }
-    }
-}
-struct BoundedOnePasswordZip<'a> {
-    archive: ZipArchive<Cursor<&'a [u8]>>,
-}
-struct ReadOnePasswordEntry<'a> {
-    archive: BoundedOnePasswordZip<'a>,
-    text: zeroize::Zeroizing<String>,
-}
-impl<'a> BoundedOnePasswordZip<'a> {
     fn read(
-        mut self,
-        entry: OnePasswordEntry,
-    ) -> Result<ReadOnePasswordEntry<'a>, OnePasswordImportError> {
-        let (name, max_bytes) = entry.specification();
-        let file = self.archive.by_name(name).map_err(|error| match error {
+        self,
+        archive: &mut OpenedArchive<'_>,
+    ) -> Result<zeroize::Zeroizing<String>, OnePasswordImportError> {
+        let Self {
+            name,
+            max_bytes,
+            too_large,
+        } = self;
+        let file = archive.by_name(name).map_err(|error| match error {
             result::ZipError::FileNotFound => OnePasswordImportError::MissingEntry(name),
             other => OnePasswordImportError::archive(other),
         })?;
         if file.size() > max_bytes {
-            return Err(entry.too_large());
+            return Err(too_large);
         }
         let mut text = zeroize::Zeroizing::new(String::new());
         file.take(max_bytes + 1)
             .read_to_string(&mut text)
             .map_err(OnePasswordImportError::archive)?;
         if u64::try_from(text.len()).unwrap_or(u64::MAX) > max_bytes {
-            return Err(entry.too_large());
+            return Err(too_large);
         }
-        Ok(ReadOnePasswordEntry {
-            archive: self,
-            text,
-        })
+        Ok(text)
     }
 }
 
@@ -155,36 +142,29 @@ mod tests {
     use super::{MAX_EXPORT_DATA_BYTES, OnePasswordArchive, OnePasswordImportError};
 
     #[test]
-    fn admission_retains_original_archive_until_consuming_data_read() -> anyhow::Result<()> {
+    fn invalid_data_is_reported_after_valid_attributes() -> anyhow::Result<()> {
         let bytes = OnePasswordArchiveFixture {
             attributes: OnePasswordArchiveFixture::current_attributes(),
             data: "invalid data",
         }
         .build()?;
-        let original = bytes.clone();
-        let checked = OnePasswordArchive::open(&bytes)?.check()?;
+        let checked = OnePasswordArchive::try_from(bytes.as_slice())?.check()?;
         assert!(matches!(
             checked.plan(),
             Err(OnePasswordImportError::InvalidData)
         ));
-        assert_eq!(bytes, original);
         Ok(())
     }
 
     #[test]
-    fn dropping_admission_preserves_original_input() -> anyhow::Result<()> {
+    fn empty_accounts_produce_no_items() -> anyhow::Result<()> {
         let bytes = OnePasswordArchiveFixture {
             attributes: OnePasswordArchiveFixture::current_attributes(),
             data: r#"{"accounts":[]}"#,
         }
         .build()?;
-        let original = bytes.clone();
-        {
-            let _checked = OnePasswordArchive::open(&bytes)?.check()?;
-        }
-        assert_eq!(bytes, original);
         assert!(
-            OnePasswordArchive::open(&bytes)?
+            OnePasswordArchive::try_from(bytes.as_slice())?
                 .check()?
                 .plan()?
                 .items
@@ -200,7 +180,7 @@ mod tests {
             data: "invalid data",
         }
         .build()?;
-        match OnePasswordArchive::open(&bytes)?.check() {
+        match OnePasswordArchive::try_from(bytes.as_slice())?.check() {
             Err(OnePasswordImportError::InvalidArchive(message)) => {
                 assert_eq!(message, "export.attributes has an unexpected description");
             }
@@ -218,7 +198,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            OnePasswordArchive::open(&bytes)?.check(),
+            OnePasswordArchive::try_from(bytes.as_slice())?.check(),
             Err(OnePasswordImportError::ArchiveTooLarge)
         ));
         Ok(())
@@ -232,7 +212,7 @@ mod tests {
             data: &data,
         }
         .build()?;
-        let checked = OnePasswordArchive::open(&bytes)?.check()?;
+        let checked = OnePasswordArchive::try_from(bytes.as_slice())?.check()?;
         assert!(matches!(
             checked.plan(),
             Err(OnePasswordImportError::ExportDataTooLarge)

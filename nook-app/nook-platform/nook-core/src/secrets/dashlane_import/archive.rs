@@ -4,27 +4,22 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Archive traversal and per-entry byte bounds for Dashlane exports.
-use super::super::import_support::{CsvHeader, MAX_CSV_BYTES};
+use super::super::import_support::{CsvHeader, archive::OpenedArchive, csv_reader::BoundedCsv};
 use super::rows::{DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection};
 use super::{DashlaneImportError, DashlaneImportPlan};
-use std::io::{Cursor, Read};
-use zip::ZipArchive;
+use std::io::Read;
+#[derive(derive_more::From)]
 pub(super) struct DashlaneArchive<'a> {
-    archive: ZipArchive<Cursor<&'a [u8]>>,
+    archive: OpenedArchive<'a>,
 }
 struct ReadDashlaneEntry<'a> {
     archive: DashlaneArchive<'a>,
     csv: zeroize::Zeroizing<String>,
 }
 impl<'a> DashlaneArchive<'a> {
-    pub(super) fn open(bytes: &'a [u8]) -> Result<Self, DashlaneImportError> {
-        Ok(Self {
-            archive: ZipArchive::new(Cursor::new(bytes)).map_err(DashlaneImportError::archive)?,
-        })
-    }
     pub(super) fn plan(mut self) -> Result<DashlaneImportPlan, DashlaneImportError> {
         let mut selected = Vec::new();
-        for index in 0..self.archive.len() {
+        for index in self.archive.indices() {
             let name = self
                 .archive
                 .by_index(index)
@@ -59,11 +54,10 @@ impl<'a> DashlaneArchive<'a> {
             .check()?
             .collect()?;
             plan.items.extend(collection.items);
-            plan.source_count =
-                (usize::from(plan.source_count) + usize::from(collection.source_count)).into();
-            plan.skipped_unsupported = (usize::from(plan.skipped_unsupported)
-                + usize::from(collection.skipped_unsupported))
-            .into();
+            plan.source_count = plan.source_count.plus(collection.source_count);
+            plan.skipped_unsupported = plan
+                .skipped_unsupported
+                .plus(collection.skipped_unsupported);
         }
         Ok(plan)
     }
@@ -72,14 +66,14 @@ impl<'a> DashlaneArchive<'a> {
             .archive
             .by_index(index)
             .map_err(DashlaneImportError::archive)?;
-        if file.size() > MAX_CSV_BYTES as u64 {
+        if file.size() > BoundedCsv::MAX_BYTES as u64 {
             return Err(DashlaneImportError::CsvTooLarge);
         }
         let mut csv = zeroize::Zeroizing::new(String::new());
-        file.take(MAX_CSV_BYTES as u64 + 1)
+        file.take(BoundedCsv::MAX_BYTES as u64 + 1)
             .read_to_string(&mut csv)
             .map_err(DashlaneImportError::archive)?;
-        if csv.len() > MAX_CSV_BYTES {
+        if csv.len() > BoundedCsv::MAX_BYTES {
             return Err(DashlaneImportError::CsvTooLarge);
         }
         Ok(ReadDashlaneEntry { archive: self, csv })
@@ -105,7 +99,7 @@ impl DashlaneEntryName<'_> {
                 .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("csv"))
     }
     fn normalized(&self) -> String {
-        CsvHeader::new(self.basename().trim_end_matches(".csv")).normalized()
+        CsvHeader::from(self.basename().trim_end_matches(".csv")).normalized()
     }
     fn kind(&self) -> DashlaneEntryKind {
         self.normalized()
@@ -117,7 +111,7 @@ impl DashlaneEntryName<'_> {
 pub(super) mod tests {
     use super::super::DashlaneExport;
     use super::{
-        DashlaneCsvKind, DashlaneEntryKind, DashlaneEntryName, DashlaneImportError, MAX_CSV_BYTES,
+        BoundedCsv, DashlaneCsvKind, DashlaneEntryKind, DashlaneEntryName, DashlaneImportError,
     };
     use crate::SecretValue;
     use std::io::{Cursor, Write};
@@ -201,9 +195,9 @@ pub(super) mod tests {
             ],
         }
         .build()?;
-        let plan = DashlaneExport::from_bytes(&zip).plan()?;
-        assert_eq!(usize::from(plan.source_count), 2);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        let plan = DashlaneExport::from(zip.as_slice()).plan()?;
+        assert_eq!(plan.source_count, 2.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         let [SecretValue::Login(first), SecretValue::Login(second)] = plan.items.as_slice() else {
             anyhow::bail!("both credential entries must be retained")
         };
@@ -222,7 +216,7 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            DashlaneExport::from_bytes(&zip).plan(),
+            DashlaneExport::from(zip.as_slice()).plan(),
             Err(DashlaneImportError::MissingColumn("title"))
         ));
         let malformed = DashlaneZipFixture {
@@ -233,7 +227,7 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            DashlaneExport::from_bytes(&malformed).plan(),
+            DashlaneExport::from(malformed.as_slice()).plan(),
             Err(DashlaneImportError::InvalidArchive(_))
         ));
         Ok(())
@@ -241,7 +235,7 @@ pub(super) mod tests {
 
     #[test]
     fn oversized_selected_entry_is_rejected_before_csv_admission() -> anyhow::Result<()> {
-        let bytes = vec![b'x'; MAX_CSV_BYTES + 1];
+        let bytes = vec![b'x'; BoundedCsv::MAX_BYTES + 1];
         let zip = DashlaneZipFixture {
             entries: &[ZipFixtureEntry {
                 name: "credentials.csv",
@@ -250,7 +244,7 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            DashlaneExport::from_bytes(&zip).plan(),
+            DashlaneExport::from(zip.as_slice()).plan(),
             Err(DashlaneImportError::CsvTooLarge)
         ));
         Ok(())

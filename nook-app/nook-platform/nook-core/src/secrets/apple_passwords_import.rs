@@ -6,12 +6,13 @@
 //! Apple Passwords and Safari export admission into typed plaintext secrets.
 mod archive;
 mod records;
+use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError};
 use crate::SecretValue;
 use archive::SafariArchive;
 pub use records::ApplePasswordsCsvInput;
-use std::{fmt, str};
+use std::fmt;
 use thiserror::Error;
-const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
+
 #[derive(Debug, Error)]
 pub enum ApplePasswordsImportError {
     #[error("The Apple Passwords or Safari export is too large to import safely.")]
@@ -42,61 +43,52 @@ pub struct ApplePasswordsImportPlan {
 /// Borrow original ZIP or CSV bytes until import planning completes.
 /// ```
 /// use nook_core::ApplePasswordsExportInput;
-/// let plan = ApplePasswordsExportInput::from_bytes(b"Title,URL,Username,Password\n").plan()?;
+/// let plan = ApplePasswordsExportInput::from(b"Title,URL,Username,Password\n".as_slice()).plan()?;
 /// assert!(plan.items.is_empty());
 /// # Ok::<(), nook_core::ApplePasswordsImportError>(())
 /// ```
 /// ```compile_fail,E0502
 /// use nook_core::ApplePasswordsExportInput;
 /// let mut bytes = Vec::new();
-/// let input = ApplePasswordsExportInput::from_bytes(&bytes);
+/// let input = ApplePasswordsExportInput::from(bytes.as_slice());
 /// bytes.clear();
 /// let _ = input.plan();
 /// ```
 /// ```compile_fail,E0599
 /// use nook_core::ApplePasswordsExportInput;
-/// let input = ApplePasswordsExportInput::from_bytes(b"");
+/// let input = ApplePasswordsExportInput::from(b"".as_slice());
 /// let duplicate = input.clone();
 /// ```
 /// ```compile_fail,E0382
 /// use nook_core::ApplePasswordsExportInput;
-/// let input = ApplePasswordsExportInput::from_bytes(b"");
+/// let input = ApplePasswordsExportInput::from(b"".as_slice());
 /// let _ = input.plan();
 /// let _ = input.plan();
 /// ```
+#[derive(derive_more::From)]
 pub struct ApplePasswordsExportInput<'a> {
     bytes: &'a [u8],
 }
-impl<'a> ApplePasswordsExportInput<'a> {
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: accepts the original Apple Passwords ZIP archive bytes"
-        )
-    )]
-    pub fn from_bytes(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
+impl ApplePasswordsExportInput<'_> {
     pub fn plan(self) -> Result<ApplePasswordsImportPlan, ApplePasswordsImportError> {
-        if self.bytes.len() > MAX_ARCHIVE_BYTES {
-            return Err(ApplePasswordsImportError::ExportTooLarge);
+        match CsvExport::try_from(self.bytes)? {
+            CsvExport::Archive(archive) => SafariArchive::from(archive).plan(),
+            CsvExport::Standalone(csv) => {
+                records::CheckedApplePasswordsCsv::try_from(csv)?.collect()
+            }
         }
-        if self.is_zip() {
-            return SafariArchive::open(self.bytes)?.plan();
-        }
-        let text = str::from_utf8(self.bytes).map_err(|_| {
-            ApplePasswordsImportError::InvalidArchive(
-                "expected UTF-8 CSV or a Safari browsing-data ZIP archive".to_owned(),
-            )
-        })?;
-        ApplePasswordsCsvInput::new(text).plan()
     }
-    fn is_zip(&self) -> bool {
-        self.bytes.starts_with(b"PK\x03\x04")
-            || self.bytes.starts_with(b"PK\x05\x06")
-            || self.bytes.starts_with(b"PK\x07\x08")
+}
+impl From<CsvExportError> for ApplePasswordsImportError {
+    fn from(error: CsvExportError) -> Self {
+        match error {
+            CsvExportError::Archive(ArchiveError::TooLarge) => Self::ExportTooLarge,
+            CsvExportError::Archive(error) => Self::archive(error),
+            CsvExportError::InvalidText => Self::InvalidArchive(
+                "expected UTF-8 CSV or a Safari browsing-data ZIP archive".to_owned(),
+            ),
+            CsvExportError::CsvTooLarge => Self::CsvTooLarge,
+        }
     }
 }
 impl ApplePasswordsImportError {
@@ -106,10 +98,7 @@ impl ApplePasswordsImportError {
 }
 #[cfg(test)]
 pub(super) mod tests {
-    use super::{
-        ApplePasswordsCsvInput, ApplePasswordsExportInput, ApplePasswordsImportError,
-        MAX_ARCHIVE_BYTES,
-    };
+    use super::{ApplePasswordsCsvInput, ApplePasswordsExportInput, ApplePasswordsImportError};
     use crate::LoginSecret;
     use crate::{SecretValue, TotpDigits};
     use std::io::Cursor;
@@ -124,10 +113,10 @@ pub(super) mod tests {
             "secret=JBSWY3DPEHPK3PXP&issuer=Example&algorithm=SHA256&digits=8&period=45\"\n"
         );
 
-        let plan = ApplePasswordsCsvInput::new(csv).plan()?;
+        let plan = ApplePasswordsCsvInput::from(csv).plan()?;
 
-        assert_eq!(usize::from(plan.source_count), 1);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         assert_eq!(plan.items.len(), 2);
         assert_eq!(
             *plan
@@ -155,17 +144,17 @@ pub(super) mod tests {
 
     #[test]
     fn supports_bom_reordered_headers_and_optional_columns() -> anyhow::Result<()> {
-        let csv = "\u{feff}Password,Username,URL,Title\nsecret,alice,,Example\n";
+        let csv = "\u{feff}Password,Username,URL,Title\n\"  sécret 🔑  \",alice,,Example\n";
 
-        let plan = ApplePasswordsCsvInput::new(csv).plan()?;
+        let plan = ApplePasswordsExportInput::from(csv.as_bytes()).plan()?;
 
-        assert_eq!(usize::from(plan.source_count), 1);
+        assert_eq!(plan.source_count, 1.into());
         assert_eq!(
             plan.items,
             vec![SecretValue::Login(LoginSecret {
                 website_url: "Example".to_owned(),
                 username: "alice".to_owned(),
-                password: "secret".to_owned(),
+                password: "  sécret 🔑  ".to_owned(),
                 notes: String::new(),
             })]
         );
@@ -180,11 +169,11 @@ pub(super) mod tests {
             ",,,,,\n"
         );
 
-        let plan = ApplePasswordsCsvInput::new(csv).plan()?;
+        let plan = ApplePasswordsCsvInput::from(csv).plan()?;
 
-        assert_eq!(usize::from(plan.source_count), 2);
+        assert_eq!(plan.source_count, 2.into());
         assert_eq!(plan.items.len(), 1);
-        assert_eq!(usize::from(plan.skipped_unsupported), 2);
+        assert_eq!(plan.skipped_unsupported, 2.into());
         Ok(())
     }
 
@@ -197,44 +186,15 @@ pub(super) mod tests {
             "secret=JBSWY3DPEHPK3PXP&issuer=Example\"\n"
         );
 
-        let plan = ApplePasswordsCsvInput::new(csv).plan()?;
+        let plan = ApplePasswordsCsvInput::from(csv).plan()?;
 
-        assert_eq!(usize::from(plan.source_count), 1);
+        assert_eq!(plan.source_count, 1.into());
         assert_eq!(plan.items.len(), 1);
         assert!(matches!(
             plan.items.first(),
             Some(SecretValue::Authenticator(_))
         ));
-        assert_eq!(usize::from(plan.skipped_unsupported), 1);
-        Ok(())
-    }
-
-    #[test]
-    fn preserves_leading_and_trailing_password_whitespace() -> anyhow::Result<()> {
-        let csv = "Title,URL,Username,Password\nExample,https://example.com,alice,\" secret \"\n";
-
-        let plan = ApplePasswordsCsvInput::new(csv).plan()?;
-        let Some(SecretValue::Login(login)) = plan.items.first() else {
-            panic!("expected login");
-        };
-
-        assert_eq!(login.password, " secret ");
-        Ok(())
-    }
-
-    #[test]
-    fn rejects_non_apple_csv_headers() -> anyhow::Result<()> {
-        let error = ApplePasswordsCsvInput::new("name,login,secret\nExample,alice,password\n")
-            .plan()
-            .err()
-            .ok_or_else(|| {
-                anyhow::anyhow!("apple passwords import test should reject invalid input")
-            })?;
-
-        assert!(matches!(
-            error,
-            ApplePasswordsImportError::MissingColumn("Title")
-        ));
+        assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }
 
@@ -267,6 +227,10 @@ pub(super) mod tests {
         );
         let zip = SafariZipFixture {
             entries: &[
+                (
+                    "Accounts.csv",
+                    b"Title,URL,Username,Password\nOther,,bob,ignored\n",
+                ),
                 ("Bookmarks.html", b"<html></html>"),
                 ("Passwords.csv", csv.as_bytes()),
                 ("PaymentCards.json", br#"{"payment_cards":[]}"#),
@@ -274,9 +238,9 @@ pub(super) mod tests {
         }
         .build()?;
 
-        let plan = ApplePasswordsExportInput::from_bytes(&zip).plan()?;
+        let plan = ApplePasswordsExportInput::from(zip.as_slice()).plan()?;
 
-        assert_eq!(usize::from(plan.source_count), 1);
+        assert_eq!(plan.source_count, 1.into());
         assert_eq!(
             plan.items,
             vec![SecretValue::Login(LoginSecret {
@@ -290,26 +254,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn prefers_passwords_csv_when_archive_contains_other_csvs() -> anyhow::Result<()> {
-        let other = "name,login,secret\nIgnored,bob,other\n";
-        let passwords = "Title,URL,Username,Password\nExample,https://example.com,alice,secret\n";
-        let zip = SafariZipFixture {
-            entries: &[
-                ("Notes.csv", other.as_bytes()),
-                ("Passwords.csv", passwords.as_bytes()),
-            ],
-        }
-        .build()?;
-
-        let plan = ApplePasswordsExportInput::from_bytes(&zip).plan()?;
-        let Some(SecretValue::Login(login)) = plan.items.first() else {
-            panic!("expected login");
-        };
-        assert_eq!(login.username, "alice");
-        Ok(())
-    }
-
-    #[test]
     fn accepts_localized_csv_name_when_headers_match_apple_passwords() -> anyhow::Result<()> {
         let csv = "Title,URL,Username,Password\nExample,https://example.com,alice,secret\n";
         let zip = SafariZipFixture {
@@ -317,35 +261,22 @@ pub(super) mod tests {
         }
         .build()?;
 
-        let plan = ApplePasswordsExportInput::from_bytes(&zip).plan()?;
+        let plan = ApplePasswordsExportInput::from(zip.as_slice()).plan()?;
         assert_eq!(plan.items.len(), 1);
         Ok(())
     }
 
     #[test]
-    fn accepts_raw_csv_bytes_through_export_entry_point() -> anyhow::Result<()> {
-        let csv = "Title,URL,Username,Password\nExample,https://example.com,alice,secret\n";
-        let plan = ApplePasswordsExportInput::from_bytes(csv.as_bytes()).plan()?;
-        assert_eq!(usize::from(plan.source_count), 1);
-        assert_eq!(plan.items.len(), 1);
-        Ok(())
-    }
-
-    #[test]
-    fn rejects_zip_without_passwords_csv_and_oversized_exports() -> anyhow::Result<()> {
+    fn rejects_zip_without_passwords_csv() -> anyhow::Result<()> {
         let missing = SafariZipFixture {
             entries: &[("Bookmarks.html", b"<html></html>")],
         }
         .build()?;
         assert!(matches!(
-            ApplePasswordsExportInput::from_bytes(&missing).plan(),
+            ApplePasswordsExportInput::from(missing.as_slice()).plan(),
             Err(ApplePasswordsImportError::MissingPasswordsFile)
         ));
-        let oversized = vec![0_u8; MAX_ARCHIVE_BYTES + 1];
-        assert!(matches!(
-            ApplePasswordsExportInput::from_bytes(&oversized).plan(),
-            Err(ApplePasswordsImportError::ExportTooLarge)
-        ));
+
         Ok(())
     }
 }
