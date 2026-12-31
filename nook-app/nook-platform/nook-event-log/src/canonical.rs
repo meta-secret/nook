@@ -30,6 +30,29 @@ const SHA256_BYTES_LEN: usize = 32;
 #[serde(try_from = "String")]
 pub struct EventId(String);
 
+/// The filename used by event-file adapters, including its storage suffix.
+pub struct EventFileName<'a>(&'a EventId);
+
+impl<'a> From<&'a EventId> for EventFileName<'a> {
+    fn from(id: &'a EventId) -> Self {
+        Self(id)
+    }
+}
+
+impl fmt::Display for EventFileName<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let EventId(id) = self.0;
+        let digest = id.strip_prefix(EVENT_ID_PREFIX).unwrap_or(id);
+        write!(formatter, "{digest}.yaml")
+    }
+}
+
+impl Serialize for EventFileName<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
 impl TryFrom<&EventId> for KeyringVaultEventId {
     type Error = ValidationError;
 

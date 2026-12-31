@@ -111,8 +111,14 @@ enum FolderEntryKind {
     Directory,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct LocalFolderEventName(String);
+struct LocalFolderEventName<'a> {
+    file: nook_core::EventFileName<'a>,
+}
+
+struct FileLookup<'a> {
+    dir: &'a Object,
+    lookup: ChildLookup,
+}
 
 enum FolderDirectory {
     Unavailable,
@@ -318,10 +324,16 @@ impl FolderObject<'_> {
     }
 }
 
-impl FolderObject<'_> {
-    async fn child_file(&self, request: ChildLookupRequest<'_>) -> Result<FolderFile, NookError> {
-        let parent = self.object;
-        let ChildLookupRequest { name, lookup } = request;
+impl LocalFolderEventName<'_> {
+    fn creation_failure(&self) -> NookError {
+        NookError::Database(format!("Could not create backup event file: {}", self.file))
+    }
+
+    async fn open_at(&self, request: FileLookup<'_>) -> Result<FolderFile, NookError> {
+        let FileLookup {
+            dir: parent,
+            lookup,
+        } = request;
         let create = matches!(lookup, ChildLookup::Create);
         let options = lookup.options()?;
         let FolderMethod::Callable(function) = FolderObject::new(parent).method("getFileHandle")?
@@ -330,7 +342,9 @@ impl FolderObject<'_> {
                 "Local folder handle cannot open files.".to_owned(),
             ));
         };
-        let call = function.call2(parent, &JsString::from(name), &options);
+        let name = serde_wasm_bindgen::to_value(&self.file)
+            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let call = function.call2(parent, &name, &options);
         match call {
             Ok(promise) => FolderPromise {
                 value: promise.unchecked_into(),
@@ -369,9 +383,11 @@ impl From<&str> for FolderEventName {
     }
 }
 
-impl From<&EventId> for LocalFolderEventName {
-    fn from(event_id: &EventId) -> Self {
-        Self(format!("{}.yaml", event_id.encoded_digest()))
+impl<'a> From<&'a EventId> for LocalFolderEventName<'a> {
+    fn from(event_id: &'a EventId) -> Self {
+        Self {
+            file: event_id.into(),
+        }
     }
 }
 
@@ -604,8 +620,11 @@ mod tests {
     )]
     fn filenames_preserve_digest_and_reject_non_event_entries() -> anyhow::Result<()> {
         let id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-        let LocalFolderEventName(filename) = LocalFolderEventName::from(&id);
-        assert_eq!(filename, format!("{}.yaml", "A".repeat(43)));
+        let filename = format!("{}.yaml", "A".repeat(43));
+        assert_eq!(
+            serde_json::to_value(LocalFolderEventName::from(&id).file)?,
+            filename
+        );
         assert_eq!(
             FolderEventName::from(filename.as_str()),
             FolderEventName::Event(id)
@@ -636,8 +655,8 @@ mod tests {
     async fn entries_and_values_filter_event_files_and_sort_records() -> anyhow::Result<()> {
         let first = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let second = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
-        let LocalFolderEventName(first_name) = LocalFolderEventName::from(&first);
-        let LocalFolderEventName(second_name) = LocalFolderEventName::from(&second);
+        let first_name = format!("{}.yaml", "A".repeat(43));
+        let second_name = "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo.yaml".to_owned();
         for method in ["entries", "values"] {
             let fixture = EventFixture::new(StreamOutcome::Success)?;
             let items = Array::new();

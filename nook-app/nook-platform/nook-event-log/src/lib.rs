@@ -42,7 +42,7 @@ mod signing;
 mod store;
 
 pub use builder::{AppendEventInput, ObservedHeads};
-pub use canonical::{Ed25519Signature, EventId};
+pub use canonical::{Ed25519Signature, EventFileName, EventId};
 pub use epoch::{
     ConcurrentEpochRotations, EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch,
 };

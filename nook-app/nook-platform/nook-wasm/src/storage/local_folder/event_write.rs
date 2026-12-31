@@ -6,8 +6,8 @@
 
 //! Writing event files into a local folder: a stream closes only after its
 //! write succeeded, and an existing event is never overwritten.
-use super::handles::{ChildLookup, ChildLookupRequest, FolderCallArgument, FolderObject};
-use super::{FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
+use super::handles::{ChildLookup, FolderCallArgument, FolderObject};
+use super::{FileLookup, FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
 use crate::NookError;
 use js_sys::{JsString, Object};
 use nook_core::EventId;
@@ -68,10 +68,10 @@ impl LocalFolderEventWrite {
     async fn write_into(&self, dir: &Object) -> Result<(), NookError> {
         let record = self;
         let id = EventId::parse(&record.event_id)?;
-        let LocalFolderEventName(name) = LocalFolderEventName::from(&id);
-        let existing = FolderObject::new(dir)
-            .child_file(ChildLookupRequest {
-                name: &name,
+        let name = LocalFolderEventName::from(&id);
+        let existing = name
+            .open_at(FileLookup {
+                dir,
                 lookup: ChildLookup::Existing,
             })
             .await?;
@@ -85,16 +85,14 @@ impl LocalFolderEventWrite {
             }
             return Ok(());
         }
-        let FolderFile::Opened(file) = FolderObject::new(dir)
-            .child_file(ChildLookupRequest {
-                name: &name,
+        let FolderFile::Opened(file) = name
+            .open_at(FileLookup {
+                dir,
                 lookup: ChildLookup::Create,
             })
             .await?
         else {
-            return Err(NookError::Database(format!(
-                "Could not create backup event file: {name}"
-            )));
+            return Err(name.creation_failure());
         };
         let stream = FolderObject::new(&file).call("createWritable").await?;
         WritableLocalFolderEvent { stream }
