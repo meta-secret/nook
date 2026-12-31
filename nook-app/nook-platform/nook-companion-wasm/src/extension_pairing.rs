@@ -345,12 +345,27 @@ mod tests {
     use nook_companion_core::ExtensionPairingRecord;
     use nook_companion_core::ExtensionPairingVaultType;
     use nook_companion_core::ExtensionSetupAfterRemoval;
+    use nook_companion_core::ExtensionVaultConnection;
     use nook_companion_core::SelectedExtensionPairingGrant;
     use nook_companion_core::StoreId;
+    use nook_companion_core::StoredExtensionKeyring;
 
     struct PairingFixture;
 
     impl PairingFixture {
+        fn joined_keyring() -> StoredExtensionKeyring {
+            StoredExtensionKeyring {
+                keyring_id: "identity-personal".to_owned(),
+                keyring_label: "Personal".to_owned(),
+                device_id: "device-test".to_owned(),
+                device_public_key: "age1test".to_owned(),
+                device_signing_public_key: "signing-test".to_owned(),
+                device_label: "Nook Extension".to_owned(),
+                approved_at: ExtensionPairingApprovalEpochMilliseconds::MINIMUM,
+                scopes: vec![ExtensionConnectScope::VaultAccess],
+            }
+        }
+
         fn approval() -> nook_companion_core::ExtensionPairingGrantApproval {
             nook_companion_core::ExtensionPairingGrantApproval {
                 vault_type: ExtensionPairingVaultType::Simple,
@@ -375,6 +390,37 @@ mod tests {
                 access_granted: true,
             }
         }
+    }
+
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn joined_keyring_round_trips_before_its_first_vault() -> Result<(), JsError> {
+        let joined = PairingFixture::joined_keyring();
+        let state = extension_keyring_storage_items(&joined.into_ts()?)?;
+        let keyrings = extension_pairing_keyrings(&state)?;
+        let [stored] = keyrings.as_slice() else {
+            return Err(JsError::new("Expected one joined keyring."));
+        };
+        assert_eq!(stored.to_rust()?, joined);
+        assert_eq!(
+            extension_vault_connection(&state)?.to_rust()?,
+            ExtensionVaultConnection::KeyringWithoutVault
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    fn keyring_stored_under_another_identity_cannot_establish_a_connection() -> Result<(), JsError>
+    {
+        use nook_companion_core::ExtensionPairingEntry;
+
+        let state = ExtensionPairingState {
+            entries: vec![ExtensionPairingEntry {
+                key: StoredExtensionKeyring::storage_key_for("identity-work"),
+                record: ExtensionPairingRecord::Keyring(PairingFixture::joined_keyring()),
+            }],
+        };
+        assert!(extension_vault_connection(&state.into_ts()?).is_err());
+        Ok(())
     }
 
     #[wasm_bindgen_test::wasm_bindgen_test]
