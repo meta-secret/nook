@@ -61,6 +61,12 @@ struct AdmittedProtection<'a> {
     key_store: LocalKeyStore,
 }
 
+struct NewKeyringProposal<'a> {
+    protection: AdmittedProtection<'a>,
+    label: &'a str,
+    signer: MemberSigner<'a>,
+}
+
 struct SelectedProtection<'a> {
     publication: ProtectedKeyringPublication<'a>,
     key_store: LocalKeyStore,
@@ -105,23 +111,77 @@ impl<'a> ProtectedKeyringPublication<'a> {
     }
 }
 
-impl<'a> AdmittedProtection<'a> {
-    fn select(self, target: ProtectionTarget<'a>) -> Result<SelectedProtection<'a>, NookError> {
-        let Self {
-            mut publication,
+impl NewKeyringScope<'_> {
+    fn admit<'a>(
+        self,
+        proposal: NewKeyringProposal<'a>,
+    ) -> Result<SelectedProtection<'a>, NookError> {
+        let NewKeyringProposal {
+            protection:
+                AdmittedProtection {
+                    mut publication,
+                    key_store,
+                },
+            label,
+            signer,
+        } = proposal;
+        // A second tab may finish setup while the authenticator is open.
+        match self {
+            Self::BesideApplicant(applicant) => {
+                match publication
+                    .directory
+                    .selected()
+                    .map_err(NookDatabase::map_domain_error)?
+                {
+                    selected if selected.has_app_id(applicant) && selected.has_reserved_join() => {}
+                    _ => {
+                        return Err(NookError::Database(
+                            "The pending applicant changed during setup.".to_owned(),
+                        ));
+                    }
+                }
+            }
+            Self::FirstDevice
+                if !publication.directory.keyrings().is_empty()
+                    || !key_store.entries().is_empty() =>
+            {
+                return Err(NookError::Refusal(
+                    nook_core::Refusal::DeviceProtectionAuthorizationRequired,
+                ));
+            }
+            Self::Additional | Self::FirstDevice => {}
+        }
+        let created = publication
+            .directory
+            .create_keyring(KeyringCreation {
+                label,
+                app_key: publication.app_key,
+                member_label: MemberLabelState::Unnamed,
+            })
+            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+        publication.directory = created.directory;
+        Ok(SelectedProtection {
+            publication,
             key_store,
-        } = self;
+            keyring_id: created.keyring_id,
+            signer,
+        })
+    }
+}
+
+impl<'a> AdmittedProtection<'a> {
+    fn select(mut self, target: ProtectionTarget<'a>) -> Result<SelectedProtection<'a>, NookError> {
         let (keyring_id, signer) = match target {
             ProtectionTarget::Existing { label, signer } => {
                 let ensured = NookDatabase::ensure_local_keyring_in_directory(
                     KeyringDbEnsureLocalKeyringInDirectory {
-                        directory: publication.directory,
-                        app_key: publication.app_key,
+                        directory: self.publication.directory,
+                        app_key: self.publication.app_key,
                         label,
-                        bootstrap: LocalKeyringBootstrap::Protecting(&key_store),
+                        bootstrap: LocalKeyringBootstrap::Protecting(&self.key_store),
                     },
                 )?;
-                publication.directory = ensured.directory;
+                self.publication.directory = ensured.directory;
                 (ensured.keyring.keyring_id, signer)
             }
             ProtectionTarget::New {
@@ -129,42 +189,15 @@ impl<'a> AdmittedProtection<'a> {
                 signer,
                 scope,
             } => {
-                // A second tab may finish setup while the authenticator is open.
-                match scope {
-                    NewKeyringScope::BesideApplicant(applicant) => {
-                        let selected = publication
-                            .directory
-                            .selected()
-                            .map_err(NookDatabase::map_domain_error)?;
-                        if !selected.has_app_id(applicant) || !selected.has_reserved_join() {
-                            return Err(NookError::Database(
-                                "The pending applicant changed during setup.".to_owned(),
-                            ));
-                        }
-                    }
-                    NewKeyringScope::FirstDevice
-                        if !publication.directory.keyrings().is_empty()
-                            || !key_store.entries().is_empty() =>
-                    {
-                        return Err(NookError::Refusal(
-                            nook_core::Refusal::DeviceProtectionAuthorizationRequired,
-                        ));
-                    }
-                    NewKeyringScope::Additional | NewKeyringScope::FirstDevice => {}
-                }
-                let created = publication
-                    .directory
-                    .create_keyring(KeyringCreation {
-                        label,
-                        app_key: publication.app_key,
-                        member_label: MemberLabelState::Unnamed,
-                    })
-                    .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
-                publication.directory = created.directory;
-                (created.keyring_id, signer)
+                return scope.admit(NewKeyringProposal {
+                    protection: self,
+                    label,
+                    signer,
+                });
             }
             ProtectionTarget::Added { keyring_id, signer } => {
-                if !publication
+                if !self
+                    .publication
                     .directory
                     .keyrings()
                     .iter()
@@ -176,8 +209,8 @@ impl<'a> AdmittedProtection<'a> {
             }
         };
         Ok(SelectedProtection {
-            publication,
-            key_store,
+            publication: self.publication,
+            key_store: self.key_store,
             keyring_id,
             signer,
         })

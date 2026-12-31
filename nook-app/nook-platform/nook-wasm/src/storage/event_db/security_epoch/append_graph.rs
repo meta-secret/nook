@@ -44,8 +44,7 @@ impl VaultAppendGraph<'_> {
     ) -> Result<(EventGraph, AdmittedEventRows), NookError> {
         let event = request.event();
         let Self { graph, store_id } = self;
-        let event_id = event.id()?;
-        if !graph.contains(&event_id) {
+        if !graph.contains(request.event_id()) {
             let mut current = graph.heads();
             let mut expected = event.body.parents.clone();
             current.sort();
@@ -86,7 +85,7 @@ impl VaultAppendGraph<'_> {
         }) {
             nook_core::VaultProjection::from_graph(&graph, store_id)?;
         }
-        Ok((graph, AdmittedEventRows::Single(request.bind(event_id))))
+        Ok((graph, AdmittedEventRows::Single(request.bind())))
     }
 }
 impl VaultAppendGraph<'_> {
@@ -98,8 +97,10 @@ impl VaultAppendGraph<'_> {
             mut graph,
             store_id,
         } = self;
-        let (trigger_id, trigger) = request.trigger();
-        let (checkpoint_id, checkpoint) = request.checkpoint();
+        let trigger_id = request.trigger().event_id();
+        let checkpoint_id = request.checkpoint().event_id();
+        let trigger = request.trigger().event();
+        let checkpoint = request.checkpoint().event();
         if !graph.contains(trigger_id) {
             let mut current = graph.heads();
             let mut expected = trigger.body.parents.clone();
