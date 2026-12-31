@@ -189,7 +189,8 @@ impl Graph {
         }
         let spelling = json!(format!("ed25519:{}", "aF".repeat(64)));
         let parsed: Ed25519Signature = serde_json::from_value(spelling.clone())?;
-        match serde_json::from_value::<Ed25519Signature>(json!("ed25519:00")) {
+        let non_hex = json!(format!("ed25519:{}", "g0".repeat(64)));
+        match serde_json::from_value::<Ed25519Signature>(non_hex) {
             Err(_) if serde_json::to_value(&parsed)? == spelling => {}
             Ok(_) | Err(_) => return Err(invalid()),
         }
