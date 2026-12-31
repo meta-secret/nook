@@ -333,38 +333,62 @@ impl TryFrom<SourcePair> for CatalogNode {
                 owner,
                 translations: Translations { english, russian },
             }),
-            (SourceNode::Group(english), SourceNode::Group(mut russian)) if !english.is_empty() => {
-                let mut children = BTreeMap::new();
-                for (name, value) in english {
-                    let next = CatalogPrefix(&path).child(&name);
-                    let translated =
-                        russian
-                            .remove(&name)
-                            .ok_or_else(|| CatalogError::MissingRussian {
-                                directory: owner.directory(),
-                                path: next.clone(),
-                            })?;
-                    let pair = SourcePair {
-                        owner,
-                        path: next,
-                        english: value,
-                        russian: translated,
-                    };
-                    children.insert(name, Self::try_from(pair)?);
+            (SourceNode::Group(english), SourceNode::Group(russian)) if !english.is_empty() => {
+                GroupPair {
+                    owner,
+                    path,
+                    english,
+                    russian,
                 }
-                if let Some(name) = russian.keys().next() {
-                    return Err(CatalogError::MissingEnglish {
-                        directory: owner.directory(),
-                        path: CatalogPrefix(&path).child(name),
-                    });
-                }
-                Ok(Self::Group(children))
+                .join()
             }
             _ => Err(CatalogError::MismatchedShape {
                 directory: owner.directory(),
                 path,
             }),
         }
+    }
+}
+
+struct GroupPair {
+    owner: Owner,
+    path: String,
+    english: BTreeMap<String, SourceNode>,
+    russian: BTreeMap<String, SourceNode>,
+}
+
+impl GroupPair {
+    fn join(self) -> Result<CatalogNode, CatalogError> {
+        let Self {
+            owner,
+            path,
+            english,
+            mut russian,
+        } = self;
+        let mut children = BTreeMap::new();
+        for (name, value) in english {
+            let next = CatalogPrefix(&path).child(&name);
+            let translated = russian
+                .remove(&name)
+                .ok_or_else(|| CatalogError::MissingRussian {
+                    directory: owner.directory(),
+                    path: next.clone(),
+                })?;
+            let pair = SourcePair {
+                owner,
+                path: next,
+                english: value,
+                russian: translated,
+            };
+            children.insert(name, CatalogNode::try_from(pair)?);
+        }
+        if let Some(name) = russian.keys().next() {
+            return Err(CatalogError::MissingEnglish {
+                directory: owner.directory(),
+                path: CatalogPrefix(&path).child(name),
+            });
+        }
+        Ok(CatalogNode::Group(children))
     }
 }
 
@@ -419,18 +443,7 @@ impl CatalogNode {
                     Projection::Included(Entry::Message(translations.select(selection.locale)))
                 }
             },
-            Self::Group(children) => {
-                let mut visible = BTreeMap::new();
-                for (name, child) in children {
-                    if let Projection::Included(entry) = child.project(selection) {
-                        visible.insert(name.as_str(), entry);
-                    }
-                }
-                match visible.len() {
-                    0 => Projection::Excluded,
-                    _ => Projection::Included(Entry::Group(visible)),
-                }
-            }
+            Self::Group(children) => selection.project_group(children),
         }
     }
 }
@@ -453,6 +466,21 @@ impl Translations {
 pub struct Selection {
     pub application: Application,
     pub locale: Locale,
+}
+
+impl Selection {
+    fn project_group(self, children: &BTreeMap<String, CatalogNode>) -> Projection<'_> {
+        let mut visible = BTreeMap::new();
+        for (name, child) in children {
+            if let Projection::Included(entry) = child.project(self) {
+                visible.insert(name.as_str(), entry);
+            }
+        }
+        match visible.len() {
+            0 => Projection::Excluded,
+            _ => Projection::Included(Entry::Group(visible)),
+        }
+    }
 }
 
 enum Projection<'a> {
@@ -566,15 +594,12 @@ impl Catalogs {
             .map(|(key, node)| (key.clone(), node))
             .collect();
         while let Some((path, node)) = pending.pop() {
-            match node {
-                CatalogNode::Message { .. } => {
-                    paths.insert(path);
-                }
-                CatalogNode::Group(group) => pending.extend(
-                    group
-                        .iter()
-                        .map(|(name, child)| (CatalogPrefix(&path).child(name), child)),
-                ),
+            let CatalogNode::Group(children) = node else {
+                paths.insert(path);
+                continue;
+            };
+            for (name, child) in children {
+                pending.push((CatalogPrefix(&path).child(name), child));
             }
         }
         paths

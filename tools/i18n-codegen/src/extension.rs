@@ -14,8 +14,8 @@ pub(crate) enum ExtensionError {
     InvalidKey(String),
     #[error("invalid Chrome message identifier {0}")]
     InvalidIdentifier(String),
-    #[error("duplicate Chrome message identifier {0}")]
-    DuplicateIdentifier(String),
+    #[error("duplicate Chrome message identifier {}", .name.identifier)]
+    DuplicateIdentifier { name: ChromeName },
     #[error("missing extension.setup.status_locked message")]
     MissingLockedMessage,
     #[error("cannot encode Chrome messages: {0}")]
@@ -35,9 +35,11 @@ struct ChromeField<'a> {
     key: &'a str,
 }
 
-#[derive(Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
-struct ChromeName(String);
+pub(crate) struct ChromeName {
+    identifier: String,
+}
 
 impl TryFrom<ChromeField<'_>> for ChromeName {
     type Error = ExtensionError;
@@ -56,26 +58,81 @@ impl TryFrom<ChromeField<'_>> for ChromeName {
         if !name.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err(ExtensionError::InvalidIdentifier(name));
         }
-        Ok(Self(name))
+        Ok(Self { identifier: name })
     }
 }
 
 impl ChromeName {
     fn write_binding(&self, source: &mut String) -> std::fmt::Result {
         use std::fmt::Write;
-        let Self(name) = self;
+        let Self { identifier: name } = self;
         writeln!(source, "  {}: '{name}',", pascal_case(name))
     }
 
-    fn duplicate(self) -> ExtensionError {
-        let Self(name) = self;
-        ExtensionError::DuplicateIdentifier(name)
+    fn locked() -> Self {
+        Self {
+            identifier: "widgetVaultLocked".to_owned(),
+        }
     }
 }
 
 #[derive(Serialize)]
 struct ChromeMessage<'a> {
     message: &'a Message,
+}
+
+struct ChromeSection<'a> {
+    branch: &'a BTreeMap<&'a str, Entry<'a>>,
+    section: &'static str,
+    prefix: &'static str,
+}
+
+#[derive(Default)]
+struct ChromeDraft<'a> {
+    entries: BTreeMap<ChromeName, ChromeMessage<'a>>,
+}
+
+impl<'a> ChromeDraft<'a> {
+    fn add(mut self, source: ChromeSection<'a>) -> Result<Self, ExtensionError> {
+        let ChromeSection {
+            branch,
+            section,
+            prefix,
+        } = source;
+        for (&key, value) in branch {
+            let Entry::Message(message) = value else {
+                return Err(ExtensionError::InvalidMessage {
+                    section,
+                    key: key.to_owned(),
+                });
+            };
+            let name = ChromeName::try_from(ChromeField { prefix, key })?;
+            if self
+                .entries
+                .insert(name.clone(), ChromeMessage { message })
+                .is_some()
+            {
+                return Err(ExtensionError::DuplicateIdentifier { name });
+            }
+        }
+        Ok(self)
+    }
+
+    fn finish(mut self, message: &'a Message) -> Result<ChromeMessages<'a>, ExtensionError> {
+        // This public Chrome identifier predates the shared setup message.
+        if self
+            .entries
+            .insert(ChromeName::locked(), ChromeMessage { message })
+            .is_some()
+        {
+            return Err(ExtensionError::DuplicateIdentifier {
+                name: ChromeName::locked(),
+            });
+        }
+        Ok(ChromeMessages {
+            entries: self.entries,
+        })
+    }
 }
 
 /// Chrome and the browser API must be emitted from the same validated names.
@@ -87,41 +144,21 @@ impl<'a> TryFrom<&'a Bundle<'_>> for ChromeMessages<'a> {
     type Error = ExtensionError;
 
     fn try_from(catalog: &'a Bundle<'_>) -> Result<Self, Self::Error> {
-        let mut messages = BTreeMap::new();
+        let mut draft = ChromeDraft::default();
         for (section, prefix) in SECTIONS {
             let Lookup::Group(branch) = catalog.lookup(&format!("extension.{section}")) else {
                 return Err(ExtensionError::MissingGroup(section));
             };
-            for (&key, value) in branch {
-                let Entry::Message(message) = value else {
-                    return Err(ExtensionError::InvalidMessage {
-                        section,
-                        key: key.to_owned(),
-                    });
-                };
-                let name = ChromeName::try_from(ChromeField { prefix, key })?;
-                if messages.contains_key(&name) {
-                    return Err(name.duplicate());
-                }
-                messages.insert(name, ChromeMessage { message });
-            }
+            draft = draft.add(ChromeSection {
+                branch,
+                section,
+                prefix,
+            })?;
         }
-        // The widget's public Chrome identifier predates the shared setup message.
         let Lookup::Message(message) = catalog.lookup("extension.setup.status_locked") else {
             return Err(ExtensionError::MissingLockedMessage);
         };
-        if messages
-            .insert(
-                ChromeName("widgetVaultLocked".into()),
-                ChromeMessage { message },
-            )
-            .is_some()
-        {
-            return Err(ExtensionError::DuplicateIdentifier(
-                "widgetVaultLocked".to_owned(),
-            ));
-        }
-        Ok(Self { entries: messages })
+        draft.finish(message)
     }
 }
 
@@ -186,7 +223,7 @@ mod tests {
         let bundle = catalogs.compose(EXTENSION);
         assert!(matches!(
             ChromeMessages::try_from(&bundle),
-            Err(ExtensionError::DuplicateIdentifier(name)) if name == "widgetVaultLocked"
+            Err(ExtensionError::DuplicateIdentifier { name }) if name == ChromeName::locked()
         ));
         Ok(())
     }

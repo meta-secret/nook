@@ -1,3 +1,4 @@
+use crate::render::Identifiers;
 use regex::Regex;
 use std::{
     collections::BTreeSet,
@@ -100,7 +101,7 @@ impl Checks {
 
 pub(crate) fn source_policy(
     root: &Path,
-    canonical: &BTreeSet<String>,
+    canonical: &Identifiers,
     generated: &BTreeSet<PathBuf>,
 ) -> Result<(), CheckError> {
     let checks = Checks::new()?;
@@ -138,7 +139,7 @@ pub(crate) fn source_policy(
         let path = file.strip_prefix(root)?;
         let is_extension = file.starts_with(&extension) && file != browser_keys;
         for literal in checks.literals(&source).collect::<BTreeSet<_>>() {
-            if canonical.contains(literal) || (is_extension && browser.contains(literal)) {
+            if canonical.recognizes(literal) || (is_extension && browser.contains(literal)) {
                 findings.push(Finding::RawKey {
                     path: path.to_path_buf(),
                     key: literal.to_owned(),
@@ -181,7 +182,7 @@ mod tests {
             &registry,
             "export const KEYS = { Title: 'personalPickerTitle' }",
         )?;
-        let canonical = BTreeSet::from(["example.label".to_owned()]);
+        let canonical = Identifiers::try_from(BTreeSet::from(["example.label".to_owned()]))?;
         let generated = BTreeSet::from([registry.clone()]);
         for ignored in ["__compile-contracts-test", "node_modules"] {
             let transient = parent.join(ignored);
