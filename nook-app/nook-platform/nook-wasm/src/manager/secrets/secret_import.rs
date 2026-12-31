@@ -695,17 +695,20 @@ mod secret_import_browser_tests {
         let before = NookDatabase::load_local_event_store(&store_id)
             .await?
             .event_ids();
-        let loaded = IncomingImport {
-            source: SecretImportSource::Bitwarden,
-            skipped_unsupported: SecretImportUnsupportedRecordCount::default(),
-            items: (0..33)
+        let batch = || {
+            (0..33)
                 .map(|index| {
                     SecretValue::SecureNote(nook_core::SecureNoteSecret {
                         title: format!("Batch note {index}"),
                         note: format!("Batch content {index}"),
                     })
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+        };
+        let loaded = IncomingImport {
+            source: SecretImportSource::Bitwarden,
+            skipped_unsupported: SecretImportUnsupportedRecordCount::default(),
+            items: batch(),
         }
         .load(&mut manager)
         .await?;
@@ -750,26 +753,28 @@ mod secret_import_browser_tests {
             anyhow::bail!("missing import event");
         };
         assert_eq!(event.body.operations.len(), 33);
+        let session = nook_core::VaultSecretSession::new(
+            &manager.vault.meta.secrets,
+            manager.vault.crypto.get()?,
+        );
+        let mut expected = batch();
         for operation in &event.body.operations {
             let nook_core::VaultOperation::SecretCreated { secret } = operation else {
                 anyhow::bail!("new records must produce only create operations");
             };
-            let ciphertext = nook_core::AgeArmoredCiphertext::parse(secret.ciphertext.as_str())?;
-            let mut plaintext = manager.vault.crypto.get()?.decrypt_value(&ciphertext)?;
-            assert!(plaintext.as_str().contains("Batch content"));
-            plaintext.zeroize_plaintext();
+            let mut record = session.decrypt(&secret.id)?;
+            let found = expected.iter().position(|note| note == &record.data);
+            record.zeroize_plaintext();
+            let Some(index) = found else {
+                anyhow::bail!("unexpected or repeated secure note in the import batch");
+            };
+            expected.swap_remove(index).zeroize_plaintext();
         }
+        assert!(expected.is_empty());
         let duplicate = WasmFixture::js(
             manager
                 .commit_secret_import(
-                    (0..33)
-                        .map(|index| {
-                            SecretValue::SecureNote(nook_core::SecureNoteSecret {
-                                title: format!("Batch note {index}"),
-                                note: format!("Batch content {index}"),
-                            })
-                        })
-                        .collect(),
+                    batch(),
                     SecretImportUnsupportedRecordCount::default(),
                     SecretImportSource::Bitwarden,
                 )

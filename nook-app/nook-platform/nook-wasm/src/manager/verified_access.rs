@@ -139,7 +139,7 @@ mod tests {
             return Err(NookError::invariant("Expected one verified vault."));
         };
         assert_eq!(&verified.device_id, identity.app_id());
-        assert_eq!(verified.store_id.as_str(), manager.vault.store_id);
+        assert_eq!(verified.store_id, StoreId::parse(&manager.vault.store_id)?);
         DeviceAccessProfileKey::clear_companion().await?;
         Ok(())
     }

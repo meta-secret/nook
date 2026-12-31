@@ -11,8 +11,8 @@ use crate::storage::indexed_db::SeedSecretSearchCatalogRequest;
 use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    ActiveVaultScope, AppId, CheckedRemoteEvent, DevicePublicKey, DeviceSigningPublicKey,
-    EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventId,
+    ActiveVaultScope, AppId, CheckedRemoteEvent, DeviceAuthorization, DevicePublicKey,
+    DeviceSigningPublicKey, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventId,
     PublishedSearchCatalogHintRequest, SearchCatalogHintAdmitRequest, SearchCatalogHintContext,
     SignedSearchCatalogHint, StoreId, VaultApplication, VaultEvent, VaultMetaGraphProjection,
     VaultMetaState,
@@ -189,27 +189,30 @@ impl CheckedExtensionImport {
         }
         let store = NookDatabase::load_local_event_store(&manager.vault.store_id).await?;
         let graph = store.load_graph(&manager.vault.store_id)?;
-        let has_active_grant =
-            EventGraphDeviceAccess::new(&graph).has_access(&EventGraphDeviceAccessRequest {
+        let authorization = EventGraphDeviceAccess::new(&graph).active_envelopes(
+            &EventGraphDeviceAccessRequest {
                 expected_device_id: &self.target.device_id,
                 expected_public_key: &self.target.device_public_key,
                 expected_signing_public_key: &self.target.device_signing_public_key,
-            })?;
+            },
+        )?;
         // Derive envelopes from the same graph as the grant after quarantine filtering.
         let mut meta = VaultMetaState::default();
         VaultMetaGraphProjection::new(&graph).materialize(&mut meta)?;
         let auth_id = self.target.device_public_key.auth_id()?;
-        if !has_active_grant || !meta.auth.contains_key(&auth_id) {
-            return Ok(MergedExtensionImport::Denied { event_count });
+        match authorization {
+            DeviceAuthorization::Granted(_) if meta.auth.contains_key(&auth_id) => Ok(
+                MergedExtensionImport::Granted(Box::new(GrantedExtensionImport {
+                    target: self.target,
+                    published: self.published,
+                    event_count,
+                    meta,
+                })),
+            ),
+            DeviceAuthorization::Granted(_) | DeviceAuthorization::NotGranted => {
+                Ok(MergedExtensionImport::Denied { event_count })
+            }
         }
-        Ok(MergedExtensionImport::Granted(Box::new(
-            GrantedExtensionImport {
-                target: self.target,
-                published: self.published,
-                event_count,
-                meta,
-            },
-        )))
     }
 }
 
@@ -219,10 +222,13 @@ impl GrantedExtensionImport {
             return Ok(());
         };
         let store_id = &self.target.vault_store_id;
-        if !matches!(StoreId::parse(&manager.vault.store_id), Ok(id) if &id == store_id) {
-            return Err(NookError::Database(
-                "Catalog scope did not match.".to_owned(),
-            ));
+        match StoreId::parse(&manager.vault.store_id) {
+            Ok(id) if &id == store_id => {}
+            Ok(_) | Err(_) => {
+                return Err(NookError::Database(
+                    "Catalog scope did not match.".to_owned(),
+                ));
+            }
         }
         let store = NookDatabase::load_local_event_store(&manager.vault.store_id).await?;
         let graph = store.load_graph(&manager.vault.store_id)?;

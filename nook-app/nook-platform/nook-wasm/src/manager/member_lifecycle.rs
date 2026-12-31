@@ -86,9 +86,9 @@ impl NookVaultManager {
         }
 
         // Reject the last member before a multi-head merge can write anything.
-        if member_count <= 1 {
+        let 2.. = member_count else {
             return Err(MultiDeviceError::CannotRemoveLastAccess.into());
-        }
+        };
         let revocation = EpochRevocation::Member(selected);
         self.ensure_event_log_ready().await?;
         // Leave live metadata intact. A causal merge can refresh it, so the

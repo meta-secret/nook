@@ -53,8 +53,8 @@ impl CatalogPairingFixture {
     async fn fork_labels(
         &self,
         owner: &mut NookVaultManager,
-        owner_id: &nook_core::AppId,
     ) -> anyhow::Result<[nook_core::EventId; 2]> {
+        let identity = owner.device_identity()?;
         let approval = owner
             .append_vault_operations(vec![self.approval.clone()])
             .await?;
@@ -62,7 +62,7 @@ impl CatalogPairingFixture {
         let incoming = owner
             .build_vault_operations_event(
                 vec![VaultOperation::MemberRenamed {
-                    device_id: owner_id.clone(),
+                    device_id: identity.app_id().clone(),
                     label: MemberLabel::from("Merged owner".to_owned()),
                 }],
                 vec![approval],
@@ -83,6 +83,16 @@ impl CatalogPairingFixture {
             .await?;
         assert_eq!(heads.len(), 2);
         Ok([local, remote])
+    }
+
+    async fn revoke(&self, owner: &mut NookVaultManager) -> anyhow::Result<()> {
+        let expected = self.device.auth_id();
+        let auth_id = WasmFixture::js(owner.list_vault_members())?
+            .into_iter()
+            .map(|member| member.auth_id())
+            .find(|input| matches!(nook_core::AuthKeyId::parse(input), Ok(id) if id == expected))
+            .ok_or_else(|| anyhow::anyhow!("missing paired device in the browser roster"))?;
+        WasmFixture::js(owner.revoke_vault_member(auth_id).await)
     }
 
     fn receipt(&self, source: &ImportFixture) -> anyhow::Result<VaultEvent> {
@@ -265,9 +275,9 @@ async fn two_head_revocation_excludes_removed_grants_from_signed_checkpoint() ->
     WasmFixture::js(owner.initialize_empty().await)?;
     let pairing = CatalogPairingFixture::new(&owner).await?;
     let revoked_id = pairing.device.auth_id();
-    let [local, remote] = pairing.fork_labels(&mut owner, identity.app_id()).await?;
+    let [local, remote] = pairing.fork_labels(&mut owner).await?;
 
-    WasmFixture::js(owner.revoke_vault_member(revoked_id.to_string()).await)?;
+    pairing.revoke(&mut owner).await?;
     let store = NookDatabase::load_local_event_store_strict(&owner.vault.store_id).await?;
     let graph = store.load_graph(&owner.vault.store_id)?;
     let heads = graph.heads();
@@ -357,9 +367,8 @@ async fn sole_head_revocation_preserves_a_concurrent_secret_in_the_signed_checkp
     owner.initialize_genesis_vault(&identity)?;
     WasmFixture::js(owner.initialize_empty().await)?;
     let pairing = CatalogPairingFixture::new(&owner).await?;
-    let revoked_id = pairing.device.auth_id();
     let approval = owner
-        .append_vault_operations(vec![pairing.approval])
+        .append_vault_operations(vec![pairing.approval.clone()])
         .await?;
 
     let mut writer = NookVaultManager::new();
@@ -367,11 +376,12 @@ async fn sole_head_revocation_preserves_a_concurrent_secret_in_the_signed_checkp
     WasmFixture::js(writer.begin_vault_session(&owner.vault.store_id))?;
     writer.apply_vault_keys(owner.vault.crypto.keys()?.clone())?;
     writer.apply_event_projection_to_session().await?;
-    let id = SecretId::generate()?;
+    let secret_id = "secret_concurrent1".to_owned();
+    let id = SecretId::parse(&secret_id)?;
     WasmFixture::js(
         writer
             .add_secret(
-                id.to_string(),
+                secret_id,
                 SecretType::SecureNote,
                 "title: Concurrent note\nnote: Written in another tab\n".to_owned(),
             )
@@ -391,7 +401,7 @@ async fn sole_head_revocation_preserves_a_concurrent_secret_in_the_signed_checkp
     assert!(owner.event_log.observes(&heads));
     assert!(!owner.vault.meta.secrets.contains_key(&id));
 
-    WasmFixture::js(owner.revoke_vault_member(revoked_id.to_string()).await)?;
+    pairing.revoke(&mut owner).await?;
     let store = NookDatabase::load_local_event_store_strict(&owner.vault.store_id).await?;
     let graph = store.load_graph(&owner.vault.store_id)?;
     let heads = graph.heads();

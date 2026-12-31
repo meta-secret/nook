@@ -373,10 +373,13 @@ impl SecurityEpochRecoveryPlan {
         let trigger_event = BuiltVaultEvent::try_from(self.trigger_event_yaml)?;
         let trigger_event_id = trigger_event.event.id()?;
         let key_epoch = KeyringVaultEventId::try_from(&trigger_event_id)?;
-        if matches!(publication, EpochPublication::Published(persisted) if persisted != key_epoch) {
-            return Err(NookError::Database(
-                "Persisted security epoch does not match its recovery plan.".to_owned(),
-            ));
+        match publication {
+            EpochPublication::Published(persisted) if persisted != key_epoch => {
+                return Err(NookError::Database(
+                    "Persisted security epoch does not match its recovery plan.".to_owned(),
+                ));
+            }
+            EpochPublication::Unpublished | EpochPublication::Published(_) => {}
         }
         Ok(RecoveredEpochTrigger {
             keys: VaultKeys {
