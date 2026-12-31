@@ -23,6 +23,7 @@ use nook_auth2::{DeviceKeyProtectionError, DevicePassphraseDisplay, StoreId};
 use secrecy::SecretBox;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::mem;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
@@ -149,17 +150,6 @@ pub struct DevicePassphraseSetupResponse {
     words: SessionSecretText,
 }
 
-impl TryFrom<DevicePassphraseSetupResponse> for SessionSecretText {
-    type Error = crate::ExtensionSessionOperationError;
-
-    fn try_from(response: DevicePassphraseSetupResponse) -> Result<Self, Self::Error> {
-        let SessionSecretText(words) = &response.words;
-        (response.ok && !words.trim().is_empty())
-            .then_some(response.words)
-            .ok_or(Self::Error::Rejected)
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum DevicePassphraseDisplayError {
     #[error("Extension session rejected device passphrase setup.")]
@@ -172,12 +162,21 @@ impl TryFrom<DevicePassphraseSetupResponse> for DevicePassphraseDisplay {
     type Error = DevicePassphraseDisplayError;
 
     fn try_from(response: DevicePassphraseSetupResponse) -> Result<Self, Self::Error> {
-        let mut accepted =
-            SessionSecretText::try_from(response).map_err(|_| Self::Error::Rejected)?;
-        // Transfer the accepted allocation directly to the zeroizing word validator.
-        let SessionSecretText(words) = &mut accepted;
-        Self::try_from(SecretBox::new(Box::new(std::mem::take(words))))
-            .map_err(Self::Error::InvalidWords)
+        response.words.validate_setup_display(response.ok)
+    }
+}
+
+impl SessionSecretText {
+    fn validate_setup_display(
+        mut self,
+        session_accepted: bool,
+    ) -> Result<DevicePassphraseDisplay, DevicePassphraseDisplayError> {
+        let Self(words) = &mut self;
+        let true = (session_accepted && !words.trim().is_empty()) else {
+            return Err(DevicePassphraseDisplayError::Rejected);
+        };
+        DevicePassphraseDisplay::try_from(SecretBox::new(Box::new(mem::take(words))))
+            .map_err(DevicePassphraseDisplayError::InvalidWords)
     }
 }
 
@@ -648,9 +647,12 @@ mod tests {
             assert_eq!(payload.pin.as_str(), "one two three four five");
         }
         let response: DevicePassphraseSetupResponse =
-            serde_json::from_str(r#"{"ok":true,"words":"one two three four five"}"#)?;
-        assert!(!format!("{response:?}").contains("one two"));
-        assert!(SessionSecretText::try_from(response).is_ok());
+            serde_json::from_str(r#"{"ok":true,"words":"acorn cabin dawn kitten ocean"}"#)?;
+        assert!(!format!("{response:?}").contains("acorn"));
+        let display = DevicePassphraseDisplay::try_from(response)?;
+        let mut wire = zeroize::Zeroizing::new(Vec::new());
+        serde_json::to_writer(&mut *wire, &display)?;
+        assert!(wire.as_slice() == br#""acorn-cabin-dawn-kitten-ocean""#);
         let malformed: DevicePassphraseSetupResponse =
             serde_json::from_str(r#"{"ok":true,"words":"1"}"#)?;
         assert!(matches!(
