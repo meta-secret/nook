@@ -20,6 +20,12 @@ use nook_companion_core::{
     SiteSecretTitle,
 };
 
+impl From<WebsiteHost> for SiteSecretSavedHost {
+    fn from(WebsiteHost(host): WebsiteHost) -> Self {
+        Self::from(host)
+    }
+}
+
 /// The requesting page origin, parsed once for every site-bound match.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteSecretOrigin {
@@ -162,7 +168,7 @@ impl SiteSecretCandidate<'_> {
                 secret_id: self.item.id.clone(),
                 title: SiteSecretTitle::from(host.as_str().to_owned()),
                 account: SiteSecretAccount::from(secret.account.trim().to_owned()),
-                saved_host: SiteSecretSavedHost::from(String::from(host)),
+                saved_host: SiteSecretSavedHost::from(host),
             }),
             SavedWebsiteMatch::Unmatched => SiteSecretMatch::Unmatched,
         }
@@ -178,7 +184,7 @@ struct SiteAuthenticatorRow<'a> {
 
 /// The saved fields of an authenticator row needed for its display.
 struct SiteAuthenticator<'a> {
-    host: &'a WebsiteHost,
+    host: WebsiteHost,
     issuer: &'a str,
     account: &'a str,
 }
@@ -204,8 +210,8 @@ impl SiteSecretCandidate<'_> {
             return Ok(SiteSecretMatch::Unmatched);
         };
         Ok(match self.saved_host(resolved.as_str()) {
-            SavedWebsiteMatch::Matched(host) => self.authenticator_item(&SiteAuthenticator {
-                host: &host,
+            SavedWebsiteMatch::Matched(host) => self.authenticator_item(SiteAuthenticator {
+                host,
                 issuer: row.issuer,
                 account: row.account,
             }),
@@ -213,7 +219,7 @@ impl SiteSecretCandidate<'_> {
         })
     }
 
-    fn authenticator_item(&self, authenticator: &SiteAuthenticator<'_>) -> SiteSecretMatch {
+    fn authenticator_item(&self, authenticator: SiteAuthenticator<'_>) -> SiteSecretMatch {
         SiteSecretMatch::Matched(SiteSecretItem {
             kind: SiteSecretKind::Authenticator,
             secret_id: self.item.id.clone(),
@@ -225,7 +231,7 @@ impl SiteSecretCandidate<'_> {
                 .chosen(),
             ),
             account: SiteSecretAccount::from(authenticator.account.trim().to_owned()),
-            saved_host: SiteSecretSavedHost::from(authenticator.host.as_str().to_owned()),
+            saved_host: SiteSecretSavedHost::from(authenticator.host),
         })
     }
 
@@ -258,7 +264,7 @@ impl SiteSecretCandidate<'_> {
                 }
                 .chosen(),
             ),
-            saved_host: SiteSecretSavedHost::from(String::from(host)),
+            saved_host: SiteSecretSavedHost::from(host),
         })
     }
 }
@@ -661,7 +667,7 @@ mod tests {
         ];
         let mut stored = HashMap::new();
         for (index, value) in records.iter().enumerate() {
-            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(value)?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(value)?)?;
             stored.insert(
                 SecretId::from_vault_record(&format!("secret_record{index:05}")),
                 (

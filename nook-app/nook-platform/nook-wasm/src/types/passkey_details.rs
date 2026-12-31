@@ -142,10 +142,12 @@ mod tests {
             user_name: "Alice".to_owned(),
             user_display_name: "Alice".to_owned(),
             key: PasskeyCredentialKey::Es256 {
-                private_key_pkcs8: PasskeyPrivateKeyPkcs8::parse(
+                private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from(
                     URL_SAFE_NO_PAD.encode([7_u8; 96]),
                 )?,
-                public_key_cose: PasskeyPublicKeyCose::parse(URL_SAFE_NO_PAD.encode([10_u8; 77]))?,
+                public_key_cose: PasskeyPublicKeyCose::try_from(
+                    URL_SAFE_NO_PAD.encode([10_u8; 77]),
+                )?,
             },
             signature_count: 3.into(),
             discoverable: true,

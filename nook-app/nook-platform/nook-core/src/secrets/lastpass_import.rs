@@ -105,13 +105,11 @@ struct LastPassMetadata<'a> {
 impl LastPassMetadata<'_> {
     fn append_to(&self, notes: &mut String) {
         let mut metadata = Vec::new();
-        if let Ok((key, value)) = (SourceLabelMetadata {
+        if let Ok((key, value)) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "name",
             label: self.name,
             website_url: self.website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push((key, value));
         }
         if !self.grouping.trim().is_empty() {

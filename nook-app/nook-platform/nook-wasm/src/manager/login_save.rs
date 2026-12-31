@@ -284,7 +284,7 @@ mod tests {
                 password: "synthetic-password".to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&login)?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&login)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
                 (SecretType::Login, StoredRecordPayload::from(ciphertext)),
@@ -333,7 +333,7 @@ mod browser_tests {
             password: password.to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
             (SecretType::Login, StoredRecordPayload::from(ciphertext)),

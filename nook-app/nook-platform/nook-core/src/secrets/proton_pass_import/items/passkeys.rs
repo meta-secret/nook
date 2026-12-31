@@ -384,13 +384,15 @@ mod tests {
             for (entry, reason) in cases {
                 let plan = Self::plan(&[entry])?;
                 assert!(plan.items.is_empty(), "{reason:?} imported");
-                assert_eq!(Self::skips(&plan), [(reason, 1)]);
+                assert_eq!(Vec::from(&plan), [(reason, 1)]);
                 assert_eq!(usize::from(plan.skipped_unsupported), 1);
             }
             Ok(())
         }
+    }
 
-        fn skips(plan: &ProtonPassImportPlan) -> Vec<(Reason, usize)> {
+    impl From<&ProtonPassImportPlan> for Vec<(Reason, usize)> {
+        fn from(plan: &ProtonPassImportPlan) -> Self {
             plan.passkey_skips
                 .counts()
                 .map(|skip| (skip.reason, usize::from(skip.count)))
@@ -471,7 +473,7 @@ mod tests {
             assert!(
                 matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]),
                 "{:?}",
-                UpstreamPasskey::skips(&plan)
+                Vec::from(&plan)
             );
         }
         let counted =
@@ -746,7 +748,7 @@ mod tests {
         ])?;
         assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
         assert_eq!(
-            UpstreamPasskey::skips(&plan),
+            Vec::from(&plan),
             [
                 (Reason::MalformedEntry, 1),
                 (Reason::KeyType(KeyType::Okp), 1),
@@ -772,10 +774,7 @@ mod tests {
             anyhow::bail!("expected the login and the supported key")
         };
         assert!(login.notes.contains("otpauth://totp/synthetic"));
-        assert_eq!(
-            UpstreamPasskey::skips(&plan),
-            [(Reason::Algorithm(Algorithm::Es384), 1)]
-        );
+        assert_eq!(Vec::from(&plan), [(Reason::Algorithm(Algorithm::Es384), 1)]);
         Ok(())
     }
 
@@ -783,7 +782,7 @@ mod tests {
     fn malformed_passkey_only_item_is_counted_once() -> anyhow::Result<()> {
         let plan = UpstreamPasskey::plan(&[json!({})])?;
         assert!(plan.items.is_empty());
-        assert_eq!(UpstreamPasskey::skips(&plan), [(Reason::MalformedEntry, 1)]);
+        assert_eq!(Vec::from(&plan), [(Reason::MalformedEntry, 1)]);
         assert_eq!(usize::from(plan.skipped_unsupported), 1);
         Ok(())
     }

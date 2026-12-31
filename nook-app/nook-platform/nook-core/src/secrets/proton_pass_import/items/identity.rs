@@ -129,7 +129,7 @@ mod tests {
             "licenseNumber":"","website":"","company":"","jobTitle":"",
             "workPhoneNumber":"+44 20 7946 0001","secondPhoneNumber":"+44 20 7946 0002",
             "extraSections":[]}}}]}}}"#;
-        let plan = ProtonPassExport::parse(json)?.plan();
+        let plan = ProtonPassExport::try_from(json)?.plan();
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         let [
@@ -160,7 +160,7 @@ mod tests {
         let json = r#"{"vaults":{"a":{"items":[{"data":{"type":"identity",
           "metadata":{"name":"Taxpayer"},"content":{"firstName":"Ada","lastName":"Lovelace",
             "streetAddress":"1 Main St","city":"Springfield","socialSecurityNumber":"912-70-1234"}}}]}}}"#;
-        let plan = ProtonPassExport::parse(json)?.plan();
+        let plan = ProtonPassExport::try_from(json)?.plan();
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         assert!(matches!(
@@ -177,7 +177,7 @@ mod tests {
           {"data":{"type":"identity","metadata":{"name":"Mail"},"content":{"fullName":"Ada Lovelace","streetAddress":"1 Main St"}}},
           {"data":{"type":"identity","metadata":{"name":"Bad"},"content":{"firstName":"Ada","birthdate":"10/12/1815"}}},
           {"data":{"type":"identity","metadata":{"name":"Unissued SSN"},"content":{"socialSecurityNumber":"000-00-0000"}}}]}}}"#;
-        let plan = ProtonPassExport::parse(json)?.plan();
+        let plan = ProtonPassExport::try_from(json)?.plan();
         assert_eq!(usize::from(plan.source_count), 4);
         assert_eq!(usize::from(plan.skipped_unsupported), 3);
         let [SecretValue::Address(address)] = plan.items.as_slice() else {

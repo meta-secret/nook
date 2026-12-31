@@ -54,7 +54,7 @@ impl PreparedExport {
     pub(super) const HEADER: &[u8] = b"-----BEGIN PGP MESSAGE-----";
 
     pub(super) fn plain(json: &str) -> Result<Self, Error> {
-        ProtonPassExport::parse(json)
+        ProtonPassExport::try_from(json)
             .map(ProtonPassExport::plan)
             .map(Self::Plain)
     }
@@ -165,7 +165,7 @@ impl PreparedExport {
             return Err(Error::ExportTooLarge);
         }
         let text = str::from_utf8(&json).map_err(|_| Error::InvalidPassword)?;
-        ProtonPassExport::parse(text)
+        ProtonPassExport::try_from(text)
             .map(ProtonPassExport::plan)
             .map_err(|_| Error::InvalidPassword)
     }

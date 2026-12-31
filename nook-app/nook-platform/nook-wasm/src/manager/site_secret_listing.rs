@@ -59,7 +59,7 @@ mod tests {
             password: "never-projected".to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         manager.vault.meta.secrets.insert(
             SecretId::parse("secret_SMypl8K0w9a")?,
             (

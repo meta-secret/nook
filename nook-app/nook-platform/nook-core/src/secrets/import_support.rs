@@ -278,16 +278,18 @@ pub(crate) struct SourceLabelMetadata<'a> {
     pub(crate) label: &'a str,
     pub(crate) website_url: &'a str,
 }
-impl SourceLabelMetadata<'_> {
-    pub(crate) fn entry(&self) -> Result<(String, String), SourceLabelExclusion> {
-        let label = self.label.trim();
-        let website_url = self.website_url.trim();
+impl TryFrom<SourceLabelMetadata<'_>> for (String, String) {
+    type Error = SourceLabelExclusion;
+
+    fn try_from(source: SourceLabelMetadata<'_>) -> Result<Self, Self::Error> {
+        let label = source.label.trim();
+        let website_url = source.website_url.trim();
         if label.is_empty() {
             Err(SourceLabelExclusion::EmptyLabel)
         } else if label == website_url {
             Err(SourceLabelExclusion::DuplicatesUrl)
         } else {
-            Ok((self.key.to_owned(), label.to_owned()))
+            Ok((source.key.to_owned(), label.to_owned()))
         }
     }
 }
@@ -553,21 +555,19 @@ mod tests {
     #[test]
     fn source_label_comparison_is_trimmed_but_case_and_key_are_exact() {
         assert_eq!(
-            (SourceLabelMetadata {
+            <(String, String)>::try_from(SourceLabelMetadata {
                 key: " title ",
                 label: " EXAMPLE ",
                 website_url: "example",
-            })
-            .entry(),
+            }),
             Ok((" title ".to_owned(), "EXAMPLE".to_owned()))
         );
         assert_eq!(
-            (SourceLabelMetadata {
+            <(String, String)>::try_from(SourceLabelMetadata {
                 key: "title",
                 label: " example ",
                 website_url: " example\n",
-            })
-            .entry(),
+            }),
             Err(SourceLabelExclusion::DuplicatesUrl)
         );
     }
@@ -575,30 +575,27 @@ mod tests {
     #[test]
     fn source_label_metadata_keeps_distinct_titles() {
         assert_eq!(
-            (SourceLabelMetadata {
+            <(String, String)>::try_from(SourceLabelMetadata {
                 key: "name",
                 label: " GitHub work ",
                 website_url: "https://github.com"
-            })
-            .entry(),
+            }),
             Ok(("name".to_owned(), "GitHub work".to_owned()))
         );
         assert_eq!(
-            (SourceLabelMetadata {
+            <(String, String)>::try_from(SourceLabelMetadata {
                 key: "title",
                 label: "https://example.com",
                 website_url: "https://example.com"
-            })
-            .entry(),
+            }),
             Err(SourceLabelExclusion::DuplicatesUrl)
         );
         assert_eq!(
-            (SourceLabelMetadata {
+            <(String, String)>::try_from(SourceLabelMetadata {
                 key: "name",
                 label: "   ",
                 website_url: "https://example.com"
-            })
-            .entry(),
+            }),
             Err(SourceLabelExclusion::EmptyLabel)
         );
     }
@@ -658,11 +655,13 @@ impl ImportItemDisposition {
             Self::Skipped(reason) => Self::Skipped(reason),
         }
     }
+}
 
-    /// CSV conversion shape: produced records and the skipped source count.
-    pub(crate) fn collected(self) -> (Vec<crate::SecretValue>, usize) {
+/// Produced CSV records and the number of skipped source items.
+impl From<ImportItemDisposition> for (Vec<crate::SecretValue>, usize) {
+    fn from(disposition: ImportItemDisposition) -> Self {
         let mut items = Vec::new();
-        let skipped = self.append(&mut items);
+        let skipped = disposition.append(&mut items);
         (items, skipped)
     }
 }

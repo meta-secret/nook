@@ -295,7 +295,7 @@ mod tests {
                 password: password.to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             Ok((
                 id,
                 (SecretType::Login, StoredRecordPayload::from(ciphertext)),
@@ -312,7 +312,7 @@ mod tests {
                 title: title.to_owned(),
                 note: "private note body".to_owned(),
             });
-            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             Ok((
                 id,
                 (

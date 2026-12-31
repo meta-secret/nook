@@ -59,8 +59,7 @@ impl IdColumns {
             "social_security" => IdentityDocumentKind::SocialSecurity,
             "tax_number" => IdentityDocumentKind::TaxId,
             _ => {
-                return ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
-                    .collected();
+                return ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind).into();
             }
         };
         ImportItemDisposition::from(PersonalImportItem {
@@ -74,7 +73,7 @@ impl IdColumns {
                 name_as_printed: &fields.optional(self.name),
             })],
         })
-        .collected()
+        .into()
     }
 }
 
@@ -142,7 +141,7 @@ impl PersonalInfoColumns {
             }),
             _ => PersonalImportPart::Unsupported,
         };
-        ImportItemDisposition::from(PersonalImportItem { parts: vec![part] }).collected()
+        ImportItemDisposition::from(PersonalImportItem { parts: vec![part] }).into()
     }
 }
 
@@ -197,7 +196,7 @@ impl BankPaymentColumns {
         ImportItemDisposition::from(PersonalImportItem {
             parts: PersonalImportPart::banks(&bank),
         })
-        .collected()
+        .into()
     }
 }
 

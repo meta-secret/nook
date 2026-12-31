@@ -352,8 +352,8 @@ mod tests {
                 user_name: "alice@example.com".to_owned(),
                 user_display_name: "Alice".to_owned(),
                 key: PasskeyCredentialKey::Es256 {
-                    private_key_pkcs8: PasskeyPrivateKeyPkcs8::parse(private_key.clone())?,
-                    public_key_cose: PasskeyPublicKeyCose::parse(
+                    private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from(private_key.clone())?,
+                    public_key_cose: PasskeyPublicKeyCose::try_from(
                         URL_SAFE_NO_PAD.encode([10_u8; 77]),
                     )?,
                 },

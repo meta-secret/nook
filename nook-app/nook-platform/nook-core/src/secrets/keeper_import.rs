@@ -94,7 +94,7 @@ impl CheckedKeeperCsv<'_> {
                     record,
                     columns: &self.columns,
                 })
-                .collected()
+                .into()
             },
         })?;
         Ok(KeeperImportPlan {

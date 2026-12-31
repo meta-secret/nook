@@ -130,7 +130,7 @@ impl BitwardenExport<'_> {
             BitwardenEncryption::from(header.encrypted),
             BitwardenEncryption::Plaintext
         ) {
-            return Ok(BitwardenItems::parse(self.json)?.plan());
+            return Ok(BitwardenItems::try_from(self.json)?.plan());
         }
         if matches!(
             BitwardenRestriction::from(header.password_protected),
@@ -138,7 +138,7 @@ impl BitwardenExport<'_> {
         ) {
             return Err(BitwardenImportError::AccountRestrictedExport);
         }
-        EncryptedBitwardenExport::parse(self.json)?
+        EncryptedBitwardenExport::try_from(self.json)?
             .check(self.password)?
             .plan()
     }

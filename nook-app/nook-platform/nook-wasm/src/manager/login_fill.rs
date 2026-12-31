@@ -179,7 +179,7 @@ mod tests {
         fn with_record(mut self, record: &LoginFillVaultRecord) -> anyhow::Result<Self> {
             let ciphertext = self
                 .crypto
-                .encrypt_value(SecretPayloadYaml::try_from(&record.value)?.as_str())?;
+                .encrypt_value(SecretPayloadYaml::try_from(&record.value)?)?;
             self.manager.vault.meta.secrets.insert(
                 SecretId::parse(record.id)?,
                 (
@@ -264,7 +264,7 @@ mod tests {
                 password: "synthetic-password".to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
                 (SecretType::Login, StoredRecordPayload::from(ciphertext)),
@@ -319,7 +319,7 @@ mod tests {
                 password: "synthetic-chase-password".to_owned(),
                 notes: "never-projected".to_owned(),
             });
-            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
                 (SecretType::Login, StoredRecordPayload::from(ciphertext)),
@@ -396,7 +396,7 @@ mod tests {
             password: "selected-password".to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         manager.vault.meta.secrets.insert(
             selected,
             (SecretType::Login, StoredRecordPayload::from(ciphertext)),

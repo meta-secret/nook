@@ -90,14 +90,6 @@ pub(super) enum ImportMetadataPolicy {
     General,
     Login,
 }
-impl ImportMetadataPolicy {
-    fn markers(self) -> &'static [&'static ImportMetadataMarker] {
-        match self {
-            Self::General => &IMPORT_METADATA_MARKERS,
-            Self::Login => &LOGIN_IMPORT_METADATA_MARKERS,
-        }
-    }
-}
 #[derive(derive_more::From)]
 pub(super) struct FingerprintText<'a> {
     value: &'a str,
@@ -148,9 +140,11 @@ pub(super) struct ProviderNotes<'a> {
 impl ProviderNotes<'_> {
     pub(super) fn neutral(&self) -> Zeroizing<String> {
         let normalized = FingerprintText::from(self.text).normalized();
-        let marker_index = self
-            .policy
-            .markers()
+        let markers: &[&ImportMetadataMarker] = match self.policy {
+            ImportMetadataPolicy::General => &IMPORT_METADATA_MARKERS,
+            ImportMetadataPolicy::Login => &LOGIN_IMPORT_METADATA_MARKERS,
+        };
+        let marker_index = markers
             .iter()
             .flat_map(|marker| marker.section_indices(&normalized))
             .min();

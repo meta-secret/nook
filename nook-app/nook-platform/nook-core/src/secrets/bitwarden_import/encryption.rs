@@ -97,12 +97,17 @@ struct EncStringParts {
     mac: [u8; 32],
 }
 
-impl EncryptedBitwardenExport {
-    pub(super) fn parse(json: &str) -> Result<Self, BitwardenImportError> {
+impl TryFrom<&str> for EncryptedBitwardenExport {
+    type Error = BitwardenImportError;
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
         serde_json::from_str(json).map_err(|_| {
             BitwardenImportError::InvalidEncryptedExport("missing or invalid metadata.".to_owned())
         })
     }
+}
+
+impl EncryptedBitwardenExport {
     pub(super) fn check(
         self,
         password: BitwardenExportAccess<'_>,
@@ -226,7 +231,7 @@ pub(super) struct CheckedBitwardenDecryption {
 impl CheckedBitwardenDecryption {
     pub(super) fn plan(self) -> Result<BitwardenImportPlan, BitwardenImportError> {
         let decrypted = self.key.decrypt(&self.export.data)?;
-        let items = BitwardenItems::parse(decrypted.as_str())
+        let items = BitwardenItems::try_from(decrypted.as_str())
             .map_err(|_| BitwardenImportError::InvalidPassword)?;
         Ok(items.plan())
     }
