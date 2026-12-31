@@ -154,14 +154,14 @@ impl JoinRequestApproval<'_> {
             members_key: &keys.members_key,
         })?;
         let members = CheckedMemberRecords::try_from(member_records.as_slice())?;
-        let approved = ApprovedJoin {
+        let publication = ApprovedJoin {
             destination,
             join: self.join,
             auth_id,
             envelopes,
             members,
         };
-        Ok(approved.publish())
+        Ok(publication.publish())
     }
 }
 
