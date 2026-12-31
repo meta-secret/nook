@@ -1,5 +1,5 @@
 //! Published descriptors contain Rust names as well as Serde names. Keep the
-//! exact source paths that changed in the keyring and Auth2 refactors.
+//! exact source paths that changed in the keyring, Auth2 and event refactors.
 //! Other revisions and modules retain their compiler paths.
 use serde_json::{Value, json};
 
@@ -48,6 +48,9 @@ pub(super) fn published_path(path: &str) -> &str {
         }
         "nook_auth2::wire::provider_names::MemberSealedName" => {
             "nook_event_log::identity_control::wire::MemberSealedName"
+        }
+        "nook_event_log::event_bytes::GitObjectId" => {
+            "nook_wasm::storage::github_events::discovery::GitSha"
         }
         "nook_event_log::keyring_control::wire::KeyringControlOperationV1" => {
             "nook_event_log::identity_control::wire::IdentityControlOperationV1"
@@ -242,6 +245,10 @@ mod tests {
         assert_eq!(
             published_path("nook_auth2::wire::provider_names::MemberSealedName"),
             "nook_event_log::identity_control::wire::MemberSealedName"
+        );
+        assert_eq!(
+            published_path("nook_event_log::event_bytes::GitObjectId"),
+            "nook_wasm::storage::github_events::discovery::GitSha"
         );
         for path in [
             "nook_event_log::keyring_control::wire::KeyringEventV3",

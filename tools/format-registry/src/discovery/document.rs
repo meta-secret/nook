@@ -53,6 +53,7 @@ pub(super) struct Graph {
     pub handwritten: BTreeSet<String>,
     pub serializers: BTreeSet<String>,
     pub deserializers: BTreeSet<String>,
+    pub derived_deserializers: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
 }
 
@@ -454,23 +455,30 @@ impl Doc<'_> {
             }
             return Ok(());
         }
-        if matches!(
-            path.as_str(),
-            "serde_core::ser::Serialize" | "serde_core::de::Deserialize"
-        ) {
-            if let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"]) {
+        match path.as_str() {
+            "serde_core::ser::Serialize" | "serde_core::de::Deserialize" => {
+                let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"]) else {
+                    return Ok(());
+                };
                 match path.as_str() {
                     "serde_core::ser::Serialize" => graph.serializers.insert(owner.clone()),
                     _ => graph.deserializers.insert(owner.clone()),
                 };
-                if !array(&item["attrs"])?
+                match array(&item["attrs"])?
                     .iter()
-                    .any(|v| v == "automatically_derived")
+                    .find(|attr| *attr == "automatically_derived")
                 {
-                    graph.handwritten.insert(owner);
+                    Some(_) if path == "serde_core::de::Deserialize" => {
+                        graph.derived_deserializers.insert(owner);
+                    }
+                    Some(_) => {}
+                    None => {
+                        graph.handwritten.insert(owner);
+                    }
                 }
+                return Ok(());
             }
-            return Ok(());
+            _ => {}
         }
         if !matches!(
             path.as_str(),
