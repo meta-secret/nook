@@ -18,6 +18,11 @@ pub struct CalendarMonth {
     month: u8,
 }
 
+enum CalendarMonthPart {
+    Year,
+    Month,
+}
+
 /// The text is not an ISO `YYYY-MM-DD` date that exists in the calendar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("expected a real calendar date written as YYYY-MM-DD")]
@@ -50,15 +55,13 @@ impl CalendarDate {
     /// Four-digit year (`1815`).
     #[must_use]
     pub fn year_text(&self) -> String {
-        let CalendarMonth { year, .. } = self.month;
-        format!("{year:04}")
+        self.month.format_part(CalendarMonthPart::Year)
     }
 
     /// Two-digit month (`01`–`12`).
     #[must_use]
     pub fn month_text(&self) -> String {
-        let CalendarMonth { month, .. } = self.month;
-        format!("{month:02}")
+        self.month.format_part(CalendarMonthPart::Month)
     }
 
     /// Two-digit day of month (`01`–`31`).
@@ -110,6 +113,13 @@ impl TryFrom<&str> for CalendarMonth {
 }
 
 impl CalendarMonth {
+    fn format_part(self, part: CalendarMonthPart) -> String {
+        match part {
+            CalendarMonthPart::Year => format!("{:04}", self.year),
+            CalendarMonthPart::Month => format!("{:02}", self.month),
+        }
+    }
+
     fn last_day(self) -> u8 {
         match self.month {
             4 | 6 | 9 | 11 => 30,
