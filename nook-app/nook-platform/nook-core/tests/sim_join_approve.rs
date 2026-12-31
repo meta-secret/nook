@@ -11,8 +11,8 @@
 #[path = "sim_support.rs"]
 mod sim;
 
-use nook_core::{AppKey, VaultError};
-use sim::{JoinApproval, SimWorld, Timeline};
+use nook_core::{AppKey, EventError, VaultError};
+use sim::{RosterView, SimWorld, Timeline};
 
 /// After the genesis device approves a join and the approval propagates, the peer
 /// must observe the join resolved regardless of the order in which the approval is
@@ -20,35 +20,36 @@ use sim::{JoinApproval, SimWorld, Timeline};
 #[test]
 fn join_approval_converges_across_all_delivery_orders() -> anyhow::Result<()> {
     let joiner = AppKey::generate()?;
-    let joiner_id = joiner.app_id().as_str().to_owned();
+    let joiner_id = joiner.app_id().clone();
 
     // Two order-independent transport steps: genesis pushes its outbox, and the
     // peer pulls the shared bucket. The peer pulling before the push simply sees
     // nothing yet; a second pull is added so every permutation ends with the peer
     // having had a chance to observe the pushed approval.
-    let joiner_for_step = joiner.clone();
     let timeline = Timeline::new()
         .step("genesis: request + approve join", move |world| {
-            let pending = JoinApproval::request(world, 0, &joiner_for_step)?;
-            Ok(pending.approval.approve(pending.world, 0)?.world)
+            let pending = world.request_join(0, &joiner)?;
+            Ok(pending.approve(0)?.world)
         })
         .step("genesis: push outbox", |world| world.push(0))
         .step("peer: pull remote", |world| world.pull(1))
         .step("peer: pull remote again", |world| world.pull(1));
 
-    let joiner_id_for_invariant = joiner_id.clone();
     timeline.run_all_permutations(
         || SimWorld::new(1),
         |world| {
             // The genesis device (which produced both events) must always show
             // the join resolved.
-            let genesis = world
-                .roster_view(0)
+            let genesis = RosterView::try_from(world.genesis())
                 .map_err(|e| format!("genesis roster: {e}"))?;
-            if genesis.has_pending_join(&joiner_id_for_invariant) {
-                return Err("genesis still shows the join as pending".to_owned());
+            genesis
+                .enrolled_devices
+                .get(&joiner_id)
+                .ok_or_else(|| "genesis never enrolled the approved device".to_owned())?;
+            match genesis.pending_joins.get(&joiner_id) {
+                Some(_) => Err("genesis still shows the join as pending".to_owned()),
+                None => Ok(()),
             }
-            Ok(())
         },
     )?;
     Ok(())
@@ -60,34 +61,32 @@ fn join_approval_converges_across_all_delivery_orders() -> anyhow::Result<()> {
 #[test]
 fn peer_converges_after_pull_push_pull() -> anyhow::Result<()> {
     let joiner = AppKey::generate()?;
-    let joiner_id = joiner.app_id().as_str().to_owned();
-
-    let mut world = SimWorld::new(1)?;
+    let joiner_id = joiner.app_id();
 
     // Genesis records and approves the join.
-    let pending = JoinApproval::request(world, 0, &joiner).map_err(VaultError::from)?;
-    let approved = pending
-        .approval
-        .approve(pending.world, 0)
+    let pending = SimWorld::new(1)?
+        .request_join(0, &joiner)
         .map_err(VaultError::from)?;
-    world = approved.world;
-    assert_eq!(approved.approval.device_id(), joiner_id);
+    let approved = pending.approve(0).map_err(VaultError::from)?;
+    assert_eq!(&approved.app_id, joiner_id);
 
     // Peer pulls first — nothing has been pushed yet, so it must see no join at all
     // (the request event lives only in genesis' local log).
-    world = world.pull(1).map_err(VaultError::from)?;
-    let before = world.roster_view(1)?;
+    let world = approved.world.pull(1).map_err(VaultError::from)?;
+    let before = RosterView::try_from(world.device(1))?;
+    assert!(!before.enrolled_devices.contains(joiner_id));
     assert!(
-        !before.has_pending_join(&joiner_id),
+        !before.pending_joins.contains(joiner_id),
         "peer saw a join before genesis pushed anything"
     );
 
     // Genesis pushes, peer pulls again, and now converges to resolved.
-    world = world.push(0).map_err(VaultError::from)?;
-    world = world.pull(1).map_err(VaultError::from)?;
-    let after = world.roster_view(1)?;
+    let world = world.push(0).map_err(VaultError::from)?;
+    let world = world.pull(1).map_err(VaultError::from)?;
+    let after = RosterView::try_from(world.device(1))?;
+    assert!(after.enrolled_devices.contains(joiner_id));
     assert!(
-        !after.has_pending_join(&joiner_id),
+        !after.pending_joins.contains(joiner_id),
         "peer still shows the join pending after pulling the approval"
     );
     Ok(())
@@ -98,29 +97,66 @@ fn peer_converges_after_pull_push_pull() -> anyhow::Result<()> {
 #[test]
 fn join_denial_converges_across_all_delivery_orders() -> anyhow::Result<()> {
     let joiner = AppKey::generate()?;
-    let joiner_id = joiner.app_id().as_str().to_owned();
+    let joiner_id = joiner.app_id().clone();
 
-    let joiner_for_step = joiner.clone();
     let timeline = Timeline::new()
         .step("genesis: request + deny join", move |world| {
-            let pending = JoinApproval::request(world, 0, &joiner_for_step)?;
-            Ok(pending.approval.deny(pending.world, 0)?.world)
+            let pending = world.request_join(0, &joiner)?;
+            pending.deny(0).map_err(Into::into)
         })
         .step("genesis: push outbox", |world| world.push(0))
         .step("peer: pull remote", |world| world.pull(1));
 
-    let joiner_id_for_invariant = joiner_id.clone();
     timeline.run_all_permutations(
         || SimWorld::new(1),
         |world| {
-            let genesis = world
-                .roster_view(0)
+            let genesis = RosterView::try_from(world.genesis())
                 .map_err(|e| format!("genesis roster: {e}"))?;
-            if genesis.has_pending_join(&joiner_id_for_invariant) {
-                return Err("genesis still shows the denied join as pending".to_owned());
+            match genesis
+                .pending_joins
+                .get(&joiner_id)
+                .or_else(|| genesis.enrolled_devices.get(&joiner_id))
+            {
+                Some(_) => Err("genesis still lists the denied device".to_owned()),
+                None => Ok(()),
             }
-            Ok(())
         },
     )?;
+    Ok(())
+}
+
+#[test]
+fn rejected_decisions_preserve_the_request_and_world() -> anyhow::Result<()> {
+    let joiner = AppKey::generate()?;
+    let mut world = SimWorld::new(1)?;
+    // The peer cannot append a signed decision with a malformed epoch.
+    let peer = world
+        .devices
+        .last_mut()
+        .ok_or_else(|| anyhow::anyhow!("missing peer"))?;
+    peer.session.key_epoch.clear();
+
+    let pending = world.request_join(0, &joiner).map_err(VaultError::from)?;
+    let Err(rejected) = pending.approve(1) else {
+        anyhow::bail!("peer approved with an invalid epoch");
+    };
+    assert!(matches!(
+        rejected.cause,
+        VaultError::Event(EventError::EventIdMissingPrefix { .. })
+    ));
+
+    let Err(rejected) = rejected.pending.deny(1) else {
+        anyhow::bail!("peer denied with an invalid epoch");
+    };
+    assert!(matches!(
+        rejected.cause,
+        VaultError::Event(EventError::EventIdMissingPrefix { .. })
+    ));
+
+    let approved = rejected.pending.approve(0).map_err(VaultError::from)?;
+    assert_eq!(&approved.app_id, joiner.app_id());
+    let resolved = RosterView::try_from(approved.world.genesis())?;
+    assert!(resolved.enrolled_devices.contains(joiner.app_id()));
+    assert!(!resolved.pending_joins.contains(joiner.app_id()));
     Ok(())
 }
