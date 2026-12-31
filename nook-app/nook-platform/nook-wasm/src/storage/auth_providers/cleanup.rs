@@ -112,7 +112,7 @@ pub mod tests {
             .map_err(|rejection| rejection.into_cause())?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(kept.app_id()),
-            snapshot: sealed.snapshot(),
+            snapshot: (&sealed).into(),
         })
         .await?;
 

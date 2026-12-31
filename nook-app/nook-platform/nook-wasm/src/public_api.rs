@@ -574,7 +574,7 @@ mod browser_tests {
             })?,
         )?)?;
         assert!(matches!(
-            bound.storage_connection(),
+            DraftStorageConnection::from(bound),
             DraftStorageConnection::Ready {
                 connection: StorageConnection::GoogleDrive { .. }
             }

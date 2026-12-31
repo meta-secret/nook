@@ -21,17 +21,17 @@ use crate::{
 /// cannot accept an S3 key, and neither step can be completed twice.
 ///
 /// ```compile_fail,E0599
-/// use nook_core::{ProviderDraft, S3KeyDraft};
+/// use nook_core::{ProviderDraft, ProviderSetup, S3KeyDraft, StoredGithubRepository};
 /// fn wrong_key(draft: ProviderDraft, key: &S3KeyDraft) -> anyhow::Result<()> {
-///     let invitation = draft.awaiting_github_token()?;
+///     let invitation = ProviderSetup::<StoredGithubRepository>::try_from(draft)?;
 ///     invitation.with_s3_key(key);
 ///     Ok(())
 /// }
 /// ```
 /// ```compile_fail,E0382
-/// use nook_core::{ProviderDraft, S3KeyDraft};
+/// use nook_core::{ProviderDraft, ProviderSetup, S3KeyDraft, S3Location};
 /// fn reuse(draft: ProviderDraft, key: &S3KeyDraft) -> anyhow::Result<()> {
-///     let invitation = draft.awaiting_s3_key()?;
+///     let invitation = ProviderSetup::<S3Location>::try_from(draft)?;
 ///     let first = invitation.with_s3_key(key);
 ///     let second = invitation.with_s3_key(key);
 ///     Ok(())
@@ -41,18 +41,24 @@ pub struct ProviderSetup<State> {
     pub(super) state: State,
 }
 
-impl ProviderDraft {
+impl TryFrom<ProviderDraft> for ProviderSetup<StoredGithubRepository> {
+    type Error = ValidationError;
+
     /// Check the incoming draft before parsing a token, so a stale request
     /// still reports the original credential mismatch.
-    pub fn awaiting_github_token(self) -> ValidationResult<ProviderSetup<StoredGithubRepository>> {
-        let Setup::Pending(PendingSetup::GithubToken(waiting)) = Setup::from(self) else {
+    fn try_from(draft: ProviderDraft) -> ValidationResult<Self> {
+        let Setup::Pending(PendingSetup::GithubToken(waiting)) = Setup::from(draft) else {
             return Err(ValidationError::EnrollmentCredentialMismatch);
         };
         Ok(waiting)
     }
+}
 
-    pub fn awaiting_s3_key(self) -> ValidationResult<ProviderSetup<S3Location>> {
-        let Setup::Pending(PendingSetup::S3Key(waiting)) = Setup::from(self) else {
+impl TryFrom<ProviderDraft> for ProviderSetup<S3Location> {
+    type Error = ValidationError;
+
+    fn try_from(draft: ProviderDraft) -> ValidationResult<Self> {
+        let Setup::Pending(PendingSetup::S3Key(waiting)) = Setup::from(draft) else {
             return Err(ValidationError::S3StorageTargetInvalid);
         };
         Ok(waiting)
@@ -87,7 +93,7 @@ impl From<ProviderDraft> for SignInProjection {
         let ProviderDraft::OauthFile(oauth) = draft else {
             return Self::Unchanged(draft);
         };
-        match oauth.into_bound() {
+        match OAuthFileProvider::try_from(oauth) {
             Ok(provider) => Self::Bound(provider),
             Err(pending) => Self::Unchanged(ProviderDraft::OauthFile(pending.into())),
         }
@@ -119,14 +125,14 @@ pub(in super::super) enum PendingSetup {
     S3Key(ProviderSetup<S3Location>),
 }
 
-impl PendingSetup {
-    pub(in super::super) fn gap(self) -> ProviderDraftGap {
-        match self {
-            Self::LocalFolder => ProviderDraftGap::LocalFolder,
-            Self::GithubToken(_) => ProviderDraftGap::GithubToken,
-            Self::OAuth(pending) => pending.gap(),
-            Self::S3Connection => ProviderDraftGap::S3Connection,
-            Self::S3Key(_) => ProviderDraftGap::S3Key,
+impl From<PendingSetup> for ProviderDraftGap {
+    fn from(pending: PendingSetup) -> Self {
+        match pending {
+            PendingSetup::LocalFolder => Self::LocalFolder,
+            PendingSetup::GithubToken(_) => Self::GithubToken,
+            PendingSetup::OAuth(oauth) => oauth.into(),
+            PendingSetup::S3Connection => Self::S3Connection,
+            PendingSetup::S3Key(_) => Self::S3Key,
         }
     }
 }
@@ -153,7 +159,7 @@ impl From<ProviderDraft> for Setup {
                     state: repository,
                 }));
             }
-            ProviderDraft::OauthFile(oauth) => match oauth.into_bound() {
+            ProviderDraft::OauthFile(oauth) => match OAuthFileProvider::try_from(oauth) {
                 Ok(bound) => RemoteSetup::OAuth(bound),
                 Err(pending) => return Self::Pending(PendingSetup::OAuth(pending)),
             },
@@ -180,26 +186,26 @@ impl From<Mount> for StoredProvider {
     }
 }
 
-impl RemoteSetup {
+impl From<RemoteSetup> for StorageConnection {
     /// Move the exact credential into the transport. Drop unused account
     /// metadata, expiry and spare S3 keys together with the setup.
-    pub(super) fn connect(self) -> StorageConnection {
-        match self {
-            Self::Github(github) => StorageConnection::Github {
+    fn from(remote: RemoteSetup) -> Self {
+        match remote {
+            RemoteSetup::Github(github) => Self::Github {
                 repo: github.repository.name().to_owned(),
                 token: github.token,
             },
-            Self::OAuth(OAuthFileProvider::GoogleDrive(drive)) => StorageConnection::GoogleDrive {
+            RemoteSetup::OAuth(OAuthFileProvider::GoogleDrive(drive)) => Self::GoogleDrive {
                 token: drive.authorization.access_token,
                 folder_id: drive.folder_id,
             },
-            Self::OAuth(OAuthFileProvider::ICloud(icloud)) => StorageConnection::ICloud {
+            RemoteSetup::OAuth(OAuthFileProvider::ICloud(icloud)) => Self::ICloud {
                 token: icloud.web_auth_token,
                 share_target: icloud.share_target,
             },
-            Self::S3(mut connection) => {
+            RemoteSetup::S3(mut connection) => {
                 connection.spare_keys.clear();
-                StorageConnection::S3 { connection }
+                Self::S3 { connection }
             }
         }
     }
@@ -207,12 +213,17 @@ impl RemoteSetup {
 
 #[cfg(test)]
 mod tests {
-    use super::{GithubPat, ProviderDraft, S3Connection, S3Draft, ValidationError};
+    use super::{
+        GithubPat, ProviderDraft, ProviderSetup, S3Connection, S3Draft, S3Location,
+        StoredGithubRepository, ValidationError,
+    };
     use crate::{ProviderKind, StoredProvider};
 
     #[test]
     fn invitation_admission_rejects_stale_or_cross_provider_requests() -> anyhow::Result<()> {
-        let github = ProviderDraft::begin(ProviderKind::Github).awaiting_github_token()?;
+        let github = ProviderSetup::<StoredGithubRepository>::try_from(ProviderDraft::begin(
+            ProviderKind::Github,
+        ))?;
         let entered = github.with_github_token(GithubPat::parse(" github_pat_TEST-ONLY ")?)?;
         assert_eq!(
             entered.token,
@@ -220,12 +231,16 @@ mod tests {
         );
         assert_eq!(GithubPat::parse(" "), Err(ValidationError::GithubPatEmpty));
         assert!(matches!(
-            ProviderDraft::from(StoredProvider::Github(entered)).awaiting_github_token(),
+            ProviderSetup::<StoredGithubRepository>::try_from(ProviderDraft::from(
+                StoredProvider::Github(entered)
+            )),
             Err(ValidationError::EnrollmentCredentialMismatch)
         ));
         let connection = S3Connection::fixture()?;
         assert!(matches!(
-            ProviderDraft::S3(S3Draft::AwaitingKey(connection.location())).awaiting_github_token(),
+            ProviderSetup::<StoredGithubRepository>::try_from(ProviderDraft::S3(
+                S3Draft::AwaitingKey(connection.location())
+            )),
             Err(ValidationError::EnrollmentCredentialMismatch)
         ));
         for draft in [
@@ -234,7 +249,7 @@ mod tests {
             ProviderDraft::begin(ProviderKind::Github),
         ] {
             assert!(matches!(
-                draft.awaiting_s3_key(),
+                ProviderSetup::<S3Location>::try_from(draft),
                 Err(ValidationError::S3StorageTargetInvalid)
             ));
         }

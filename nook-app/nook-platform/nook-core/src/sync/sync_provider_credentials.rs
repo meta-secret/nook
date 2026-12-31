@@ -61,27 +61,26 @@ pub struct AuthenticatedRecipient {
 /// Decrypted, validated credentials for use in the unlocked session.
 pub struct OpenedCredentials;
 
-impl<State> ProviderCredentials<State> {
-    #[must_use]
-    pub const fn snapshot(&self) -> &AuthProvidersSnapshot {
-        &self.snapshot
+impl<'a, State> From<&'a ProviderCredentials<State>> for &'a AuthProvidersSnapshot {
+    fn from(credentials: &'a ProviderCredentials<State>) -> Self {
+        &credentials.snapshot
     }
 }
 
-impl ProviderCredentials<OpenedCredentials> {
-    #[must_use]
-    pub fn into_session(self) -> AuthProvidersSnapshot {
-        self.snapshot
+impl From<ProviderCredentials<OpenedCredentials>> for AuthProvidersSnapshot {
+    fn from(credentials: ProviderCredentials<OpenedCredentials>) -> Self {
+        credentials.snapshot
+    }
+}
+
+impl From<ProviderCredentials<RecipientEnvelopes>> for AuthProvidersSnapshot {
+    /// Hand off the existing wire object. Crossing the wire loses admission.
+    fn from(credentials: ProviderCredentials<RecipientEnvelopes>) -> Self {
+        credentials.snapshot
     }
 }
 
 impl ProviderCredentials<RecipientEnvelopes> {
-    /// Hand off the existing wire object. Crossing the wire loses admission.
-    #[must_use]
-    pub fn into_handoff(self) -> AuthProvidersSnapshot {
-        self.snapshot
-    }
-
     /// Authenticate one field at a time without retaining decrypted credentials.
     pub fn authenticate_for(
         self,
@@ -121,7 +120,7 @@ pub(crate) enum ProviderCredentialEncoding<'a> {
 
 impl<'a> From<&'a ProviderSecretText> for ProviderCredentialEncoding<'a> {
     fn from(secret: &'a ProviderSecretText) -> Self {
-        match secret.recipient_envelope() {
+        match AgeArmoredCiphertext::try_from(secret) {
             Ok(envelope) => Self::RecipientEnvelope(envelope),
             Err(_) => Self::Unsealed(secret),
         }
@@ -210,7 +209,7 @@ impl AuthProvidersSnapshot {
     fn verify_recipient(&self, identity: &AppKey) -> MultiDeviceResult<()> {
         for provider in &self.providers {
             for secret in provider.provider.secrets() {
-                identity.open_utf8(&secret.recipient_envelope()?)?;
+                identity.open_utf8(&AgeArmoredCiphertext::try_from(secret)?)?;
             }
         }
         Ok(())
@@ -229,8 +228,8 @@ mod tests {
     use super::{ProviderCredentialRejection, ProviderCredentials};
     use crate::errors::{MultiDeviceError, ValidationError};
     use crate::{
-        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot, ProviderSecretText,
-        S3AccessKey, S3Connection, StorageProvider, StoredProvider,
+        AGE_ARMOR_MARKER, ActiveVaultScope, AgeArmoredCiphertext, AppKey, AuthProvidersSnapshot,
+        ProviderSecretText, S3AccessKey, S3Connection, StorageProvider, StoredProvider,
     };
 
     impl AuthProvidersSnapshot {
@@ -277,7 +276,7 @@ mod tests {
         let identity = AppKey::generate()?;
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         let sealed = plain.sealed_credentials_projection(&identity.public_key())?;
-        let encrypted = sealed.snapshot();
+        let encrypted: &AuthProvidersSnapshot = (&sealed).into();
         let secrets = encrypted
             .providers
             .iter()
@@ -287,20 +286,19 @@ mod tests {
             assert_eq!(sealed_row.kind(), plain_row.kind());
             assert_eq!(sealed_row.label, plain_row.label);
             for credential in sealed_row.provider.secrets() {
-                credential.recipient_envelope()?;
+                AgeArmoredCiphertext::try_from(credential)?;
             }
         }
         let resealed = encrypted.sealed_credentials_projection(&identity.public_key())?;
         assert_eq!(
-            resealed.snapshot(),
+            <&AuthProvidersSnapshot>::from(&resealed),
             encrypted,
             "preserve existing ciphertext"
         );
-        let opened = sealed
-            .into_handoff()
+        let opened = AuthProvidersSnapshot::from(sealed)
             .open_credentials(&identity)
             .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(opened.into_session(), plain);
+        assert_eq!(AuthProvidersSnapshot::from(opened), plain);
         Ok(())
     }
 
@@ -320,11 +318,11 @@ mod tests {
             rejected.snapshot,
             AuthProvidersSnapshot::credential_fixture()?
         );
-        let sealed = rejected
+        let sealed: AuthProvidersSnapshot = rejected
             .snapshot
             .seal_credentials_for(&other.public_key())
             .map_err(ProviderCredentialRejection::into_cause)?
-            .into_handoff();
+            .into();
         let damaged =
             sealed.with_spare_secret(ProviderSecretText::try_from(AGE_ARMOR_MARKER.to_owned())?)?;
         // The first row fails authentication before the malformed spare is reached.
@@ -351,8 +349,9 @@ mod tests {
         let sealed = AuthProvidersSnapshot::credential_fixture()?
             .seal_credentials_for(&recipient.public_key())
             .map_err(ProviderCredentialRejection::into_cause)?;
-        let digest = sealed.snapshot().companion_pairing_manifest_digest()?;
-        let mut changed = sealed.snapshot().clone();
+        let encrypted: &AuthProvidersSnapshot = (&sealed).into();
+        let digest = encrypted.companion_pairing_manifest_digest()?;
+        let mut changed = encrypted.clone();
         let authenticated = sealed.authenticate_for(&recipient)?;
         assert_eq!(
             authenticated
@@ -384,7 +383,7 @@ mod tests {
         let sealed = AuthProvidersSnapshot::credential_fixture()?
             .sealed_credentials_projection(&recipient.public_key())?;
         let blank = ProviderSecretText::try_from(recipient.seal_utf8("  ")?)?;
-        let encrypted = sealed.into_handoff().with_spare_secret(blank)?;
+        let encrypted = AuthProvidersSnapshot::from(sealed).with_spare_secret(blank)?;
         let authenticated = ProviderCredentials::try_from(encrypted.clone())
             .map_err(|_| anyhow::anyhow!("expected a complete envelope"))?
             .authenticate_for(&recipient)?;
@@ -395,7 +394,10 @@ mod tests {
             rejected.cause,
             MultiDeviceError::Validation(ValidationError::ProviderSecretRequired)
         ));
-        assert_eq!(&rejected.snapshot, authenticated.snapshot());
+        assert_eq!(
+            &rejected.snapshot,
+            <&AuthProvidersSnapshot>::from(&authenticated)
+        );
         Ok(())
     }
 }

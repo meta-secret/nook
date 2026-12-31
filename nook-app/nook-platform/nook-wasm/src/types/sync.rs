@@ -6,8 +6,8 @@ use nook_core::OnboardingType;
 use nook_core::{
     EnrollmentProvider, EnrollmentProviderDataRef, EnrollmentProviders, GithubEnrollmentToken,
     OAuthFileEnrollment, OAuthFilePreset, PersonalEnrollmentProvider,
-    PersonalEnrollmentProviderData, ProviderDraft, ProviderKind, ProviderSecretText,
-    SharedEnrollmentProvider, SharedEnrollmentProviderData,
+    PersonalEnrollmentProviderData, ProviderCredentialReadiness, ProviderDraft, ProviderKind,
+    ProviderSecretText, SharedEnrollmentProvider, SharedEnrollmentProviderData,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -146,7 +146,7 @@ impl NookEnrollmentProvider {
         &self,
     ) -> Result<tsify::Ts<nook_core::ProviderCredentialReadiness>, crate::NookRejection> {
         let draft = ProviderDraft::try_from(&self.0)?;
-        Ok(draft.credential_readiness().encode()?)
+        Ok(ProviderCredentialReadiness::from(draft).encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = oauthPreset)]
@@ -481,7 +481,10 @@ mod tests {
     #[wasm_bindgen_test]
     fn enrollment_provider_projects_personal_and_shared_variants()
     -> Result<(), crate::NookRejection> {
-        use nook_core::{IsoTimestamp, OAuthAccountIdentity};
+        use nook_core::{
+            DraftStorageConnection, IsoTimestamp, OAuthAccountIdentity, ProviderDraftGap,
+            StorageConnection,
+        };
         let local = NookEnrollmentProvider::local();
         assert_eq!(local.provider_type()?.to_rust()?, ProviderKind::Local);
         assert!(!local.is_shared_provider_grant());
@@ -531,9 +534,9 @@ mod tests {
         assert_eq!(oauth.oauth_preset()?, "google-drive");
         assert_eq!(oauth.oauth_access_token()?, "access-token");
         assert!(matches!(
-            oauth.provider_draft()?.to_rust()?.storage_connection(),
-            nook_core::DraftStorageConnection::Ready {
-                connection: nook_core::StorageConnection::GoogleDrive { .. }
+            DraftStorageConnection::from(oauth.provider_draft()?.to_rust()?),
+            DraftStorageConnection::Ready {
+                connection: StorageConnection::GoogleDrive { .. }
             }
         ));
 
@@ -546,9 +549,9 @@ mod tests {
         assert_eq!(drive.shared_storage_target_id()?, "folder-1");
         assert!(drive.oauth_access_token().is_err());
         assert_eq!(
-            drive.provider_draft()?.to_rust()?.storage_connection(),
-            nook_core::DraftStorageConnection::Incomplete {
-                gap: nook_core::ProviderDraftGap::OAuthSignIn
+            DraftStorageConnection::from(drive.provider_draft()?.to_rust()?),
+            DraftStorageConnection::Incomplete {
+                gap: ProviderDraftGap::OAuthSignIn
             }
         );
 

@@ -54,14 +54,13 @@ impl From<ActiveProviderCredentialsRequest> for ActiveCredentials {
     }
 }
 
-impl ActiveProviderCredentialsRequest {
-    #[must_use]
-    pub fn project(self) -> ProviderDraft {
-        match ActiveCredentials::from(self) {
-            ActiveCredentials::Browser => ProviderDraft::Local {},
+impl From<ActiveProviderCredentialsRequest> for ProviderDraft {
+    fn from(request: ActiveProviderCredentialsRequest) -> Self {
+        match ActiveCredentials::from(request) {
+            ActiveCredentials::Browser => Self::Local {},
             ActiveCredentials::Current(draft) => draft,
-            ActiveCredentials::Start(kind) => ProviderDraft::begin(kind),
-            ActiveCredentials::Saved(provider) => ProviderDraft::from(provider),
+            ActiveCredentials::Start(kind) => Self::begin(kind),
+            ActiveCredentials::Saved(provider) => provider.into(),
         }
     }
 }
@@ -93,7 +92,7 @@ mod tests {
         ));
         request.local_vault = LocalVaultPresence::Present;
         request.login_setup = ActiveProviderLoginSetup::Active(ProviderKind::S3);
-        assert_eq!(request.project(), ProviderDraft::Local {});
+        assert_eq!(ProviderDraft::from(request), ProviderDraft::Local {});
         Ok(())
     }
 
@@ -102,7 +101,7 @@ mod tests {
         let github = ProviderDraft::from(StoredProvider::github_fixture()?);
         let mut same = ActiveProviderCredentialsRequest::fixture(github.clone());
         same.login_setup = ActiveProviderLoginSetup::Active(ProviderKind::Github);
-        assert_eq!(same.project(), github);
+        assert_eq!(ProviderDraft::from(same), github);
         let icloud = ProviderKind::OauthFile(OAuthFilePreset::ICloud);
         let mut other = ActiveProviderCredentialsRequest::fixture(github);
         other.login_setup = ActiveProviderLoginSetup::Active(icloud);
@@ -110,7 +109,7 @@ mod tests {
             "s3",
             StoredProvider::s3_fixture()?,
         )];
-        assert_eq!(other.project(), ProviderDraft::begin(icloud));
+        assert_eq!(ProviderDraft::from(other), ProviderDraft::begin(icloud));
         Ok(())
     }
 
@@ -124,11 +123,11 @@ mod tests {
             StorageProvider::fixture("drive", StoredProvider::google_drive_fixture()?),
         ];
         assert_eq!(
-            request.project(),
+            ProviderDraft::from(request),
             ProviderDraft::from(StoredProvider::s3_fixture()?)
         );
         assert_eq!(
-            ActiveProviderCredentialsRequest::fixture(current.clone()).project(),
+            ProviderDraft::from(ActiveProviderCredentialsRequest::fixture(current.clone())),
             current
         );
         Ok(())
@@ -146,7 +145,7 @@ mod tests {
             "current": { "type": "local" },
         }))?;
         assert_eq!(
-            request.project(),
+            ProviderDraft::from(request),
             ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
         );
         assert!(

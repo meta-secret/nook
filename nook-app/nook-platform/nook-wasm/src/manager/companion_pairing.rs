@@ -221,7 +221,7 @@ mod tests {
                 providers = providers
                     .seal_credentials_for(&identity.public_key())
                     .map_err(ProviderCredentialRejection::into_cause)?
-                    .into_handoff();
+                    .into();
                 scopes.push(ExtensionConnectScope::SyncProviderCredentials);
             }
             let request = CompanionPairingRequest {
@@ -343,14 +343,12 @@ mod tests {
                     &(fixture.providers).into_ts()?,
                 )
                 .map_err(|error| anyhow::anyhow!("unexpected rejection: {error:?}"))?;
+            let snapshot: &AuthProvidersSnapshot = (&admitted.providers).into();
             assert_eq!(
-                admitted.providers.snapshot().active_vault_store_id,
+                snapshot.active_vault_store_id,
                 ActiveVaultScope::StoreId(StoreId::before_genesis_placeholder().into_inner())
             );
-            assert_eq!(
-                admitted.providers.snapshot().providers.len(),
-                usize::from(with_provider)
-            );
+            assert_eq!(snapshot.providers.len(), usize::from(with_provider));
         }
         Ok(())
     }
@@ -504,7 +502,7 @@ mod tests {
         replacement = replacement
             .seal_credentials_for(&other.public_key())
             .map_err(ProviderCredentialRejection::into_cause)?
-            .into_handoff();
+            .into();
         fixture.providers = replacement;
         fixture.refresh_manifest()?;
         assert!(matches!(

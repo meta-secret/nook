@@ -29,8 +29,8 @@ use nook_core::ProviderCredentialRejection;
 use nook_core::VaultFormatDocument;
 use nook_core::VaultSyncComparison;
 use nook_core::{
-    ActiveProviderLoginSetup, AppId, DevicePublicKey, ProviderSaveOutcome, ProviderSaveSetup,
-    VaultSyncAction,
+    ActiveProviderLoginSetup, AppId, AuthProvidersSnapshot, DevicePublicKey, ProviderDraft,
+    ProviderSaveOutcome, ProviderSaveSetup, VaultSyncAction,
 };
 use nook_core::{DuplicateCandidatePolicy, DuplicateProviderSelection, LocalProviderRowRequest};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -178,8 +178,7 @@ pub fn active_provider_credentials_projection(
     request: &tsify::Ts<nook_core::ActiveProviderCredentialsRequest>,
 ) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookRejection> {
     let request = request.decode()?;
-    let result = { request.project() };
-    Ok(result.encode()?)
+    Ok(ProviderDraft::from(request).encode()?)
 }
 
 #[wasm_bindgen]
@@ -365,7 +364,7 @@ pub fn seal_auth_providers_for_device_public_key(
     let sealed = snapshot
         .seal_credentials_for(&public_key)
         .map_err(ProviderCredentialRejection::into_cause)?;
-    Ok(sealed.snapshot().encode()?)
+    Ok(<&AuthProvidersSnapshot>::from(&sealed).encode()?)
 }
 
 /// Delete the `nook_auth` `IndexedDB` database (used on full sign-out / reset).

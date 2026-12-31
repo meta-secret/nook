@@ -173,47 +173,52 @@ impl ProviderDraft {
             Self::S3(_) => ProviderKind::S3,
         }
     }
+}
 
+impl From<ProviderDraft> for DraftStorageConnection {
     /// An unchosen folder still opens this browser's store. Only a remote
     /// setup needs a complete credential and target to open a vault.
-    #[must_use]
-    pub fn storage_connection(self) -> DraftStorageConnection {
-        let connection = match Setup::from(self) {
+    fn from(draft: ProviderDraft) -> Self {
+        let connection = match Setup::from(draft) {
             Setup::Browser
             | Setup::Mount(Mount::Folder(_))
             | Setup::Pending(PendingSetup::LocalFolder) => StorageConnection::Local,
-            Setup::Mount(Mount::Remote(remote)) => remote.connect(),
+            Setup::Mount(Mount::Remote(remote)) => remote.into(),
             Setup::Pending(pending) => {
-                return DraftStorageConnection::Incomplete { gap: pending.gap() };
+                return Self::Incomplete {
+                    gap: pending.into(),
+                };
             }
         };
-        DraftStorageConnection::Ready { connection }
+        Self::Ready { connection }
     }
+}
 
+impl From<ProviderDraft> for StagedStorageConnection {
     /// Local and folder setups never stage a remote connection.
-    #[must_use]
-    pub fn staged_connection(self) -> StagedStorageConnection {
-        match Setup::from(self) {
-            Setup::Mount(Mount::Remote(remote)) => StagedStorageConnection::Ready(remote.connect()),
-            Setup::Browser | Setup::Mount(Mount::Folder(_)) | Setup::Pending(_) => {
-                StagedStorageConnection::Incomplete
-            }
+    fn from(draft: ProviderDraft) -> Self {
+        match Setup::from(draft) {
+            Setup::Mount(Mount::Remote(remote)) => Self::Ready(remote.into()),
+            Setup::Browser | Setup::Mount(Mount::Folder(_)) | Setup::Pending(_) => Self::Incomplete,
         }
     }
+}
 
+impl From<ProviderDraft> for ProviderCredentialReadiness {
     /// A signed-in OAuth draft has credentials before it has a target.
-    #[must_use]
-    pub fn credential_readiness(self) -> ProviderCredentialReadiness {
-        match Setup::from(self) {
+    fn from(draft: ProviderDraft) -> Self {
+        match Setup::from(draft) {
             Setup::Browser
             | Setup::Mount(_)
             | Setup::Pending(PendingSetup::OAuth(
                 PendingOAuth::DriveFolder(_) | PendingOAuth::ICloudShare(_),
-            )) => ProviderCredentialReadiness::Ready,
-            Setup::Pending(pending) => ProviderCredentialReadiness::Required(pending.gap()),
+            )) => Self::Ready,
+            Setup::Pending(pending) => Self::Required(pending.into()),
         }
     }
+}
 
+impl ProviderDraft {
     /// The label the setup shows. A local folder and an OAuth draft read as
     /// their provider; an S3 draft names its location once it is ready.
     #[must_use]
@@ -278,7 +283,7 @@ mod tests {
         let local = ProviderDraft::begin(ProviderKind::Local);
         assert_eq!(local.kind(), ProviderKind::Local);
         assert_eq!(
-            local.credential_readiness(),
+            ProviderCredentialReadiness::from(local),
             ProviderCredentialReadiness::Ready
         );
         for (kind, gap) in [
@@ -297,7 +302,7 @@ mod tests {
             let draft = ProviderDraft::begin(kind);
             assert_eq!(draft.kind(), kind);
             assert_eq!(
-                draft.credential_readiness(),
+                ProviderCredentialReadiness::from(draft),
                 ProviderCredentialReadiness::Required(gap)
             );
         }
@@ -309,13 +314,13 @@ mod tests {
             let draft = ProviderDraft::from(provider.clone());
             assert_eq!(draft.kind(), provider.kind());
             assert_eq!(
-                draft.clone().credential_readiness(),
+                ProviderCredentialReadiness::from(draft.clone()),
                 ProviderCredentialReadiness::Ready
             );
             let wire = serde_json::to_value(&draft)?;
             assert_eq!(serde_json::from_value::<ProviderDraft>(wire)?, draft);
             assert_eq!(
-                draft.storage_connection(),
+                DraftStorageConnection::from(draft),
                 DraftStorageConnection::Ready {
                     connection: StorageProvider::fixture("row", provider).storage_connection(),
                 }
@@ -332,13 +337,13 @@ mod tests {
             ProviderDraft::from(StoredProvider::local_folder_fixture()?),
         ] {
             assert_eq!(
-                draft.clone().storage_connection(),
+                DraftStorageConnection::from(draft.clone()),
                 DraftStorageConnection::Ready {
                     connection: StorageConnection::Local
                 }
             );
             assert_eq!(
-                draft.staged_connection(),
+                StagedStorageConnection::from(draft),
                 StagedStorageConnection::Incomplete
             );
         }
@@ -352,17 +357,17 @@ mod tests {
         ] {
             let draft = ProviderDraft::begin(kind);
             assert_eq!(
-                draft.clone().storage_connection(),
+                DraftStorageConnection::from(draft.clone()),
                 DraftStorageConnection::Incomplete { gap }
             );
             assert_eq!(
-                draft.staged_connection(),
+                StagedStorageConnection::from(draft),
                 StagedStorageConnection::Incomplete
             );
         }
         let github = ProviderDraft::from(StoredProvider::github_fixture()?);
         let StagedStorageConnection::Ready(StorageConnection::Github { repo, .. }) =
-            github.staged_connection()
+            StagedStorageConnection::from(github)
         else {
             anyhow::bail!("a complete GitHub draft is staged ready");
         };
@@ -437,11 +442,11 @@ mod tests {
         assert_eq!(draft.kind(), ProviderKind::S3);
         assert_eq!(draft.label(), "S3 · nook-dev/e2e/run-1");
         assert_eq!(
-            draft.clone().credential_readiness(),
+            ProviderCredentialReadiness::from(draft.clone()),
             ProviderCredentialReadiness::Required(ProviderDraftGap::S3Key)
         );
         assert_eq!(
-            draft.clone().storage_connection(),
+            DraftStorageConnection::from(draft.clone()),
             DraftStorageConnection::Incomplete {
                 gap: ProviderDraftGap::S3Key
             }

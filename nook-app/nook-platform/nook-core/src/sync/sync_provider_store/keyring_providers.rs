@@ -52,7 +52,7 @@ impl AuthProvidersSnapshot {
                     remote.sealed_credentials_projection(&member.keys.encryption_public_key)?;
                 Ok(AppProviderShare {
                     app_id: member.keys.app_id.clone(),
-                    providers: sealed.into_handoff().providers,
+                    providers: AuthProvidersSnapshot::from(sealed).providers,
                 })
             })
             .collect::<MultiDeviceResult<_>>()
@@ -194,7 +194,8 @@ mod tests {
             let opened = snapshot(share.providers.clone())
                 .open_credentials(app)
                 .map_err(ProviderCredentialRejection::into_cause)?;
-            assert_eq!(secrets(&opened.snapshot().providers), expected);
+            let opened: &AuthProvidersSnapshot = (&opened).into();
+            assert_eq!(secrets(&opened.providers), expected);
         }
         // Another app's copy does not open with this key.
         let phone_copy = shares
@@ -228,7 +229,7 @@ mod tests {
         let opened = snapshot(share.providers.clone())
             .open_credentials(&extension)
             .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(opened.snapshot().providers, vec![s3]);
+        assert_eq!(AuthProvidersSnapshot::from(opened).providers, vec![s3]);
         Ok(())
     }
 

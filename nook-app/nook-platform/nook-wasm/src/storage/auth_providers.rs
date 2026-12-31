@@ -165,16 +165,16 @@ impl AuthProviderDatabase {
         Ok(AuthProviderDatabase::decode_stored_snapshot(raw)?
             .open_credentials(identity)
             .map_err(ProviderCredentialRejection::into_cause)?
-            .into_session())
+            .into())
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod wasm_idb_tests {
     use nook_core::{
-        ActiveVaultScope, GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider,
-        IsoTimestamp, OAuthAccountIdentity, OAuthFileProvider, ProviderVaultScope, StorageProvider,
-        StoredProvider,
+        ActiveVaultScope, AgeArmoredCiphertext, GoogleDriveAuthorization, GoogleDriveFolderId,
+        GoogleDriveProvider, IsoTimestamp, OAuthAccountIdentity, OAuthFileProvider,
+        ProviderVaultScope, StorageProvider, StoredProvider,
     };
 
     use super::*;
@@ -233,7 +233,7 @@ mod wasm_idb_tests {
         .await?;
         let stored = AuthProviderDatabase::decode_stored_snapshot(raw)?;
         let stored_pat = WasmFixture::first_github_token(&stored)?;
-        stored_pat.recipient_envelope()?;
+        AgeArmoredCiphertext::try_from(stored_pat)?;
         assert!(!stored_pat.expose().contains("WASMtestSECRET"));
         Ok(())
     }
@@ -341,7 +341,7 @@ mod wasm_idb_tests {
                 .pointer(pointer)
                 .and_then(Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("{pointer} should be a string"))?;
-            WasmFixture::secret(sealed)?.recipient_envelope()?;
+            AgeArmoredCiphertext::try_from(&WasmFixture::secret(sealed)?)?;
             assert!(!sealed.contains(plaintext));
         }
 

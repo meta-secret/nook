@@ -123,9 +123,10 @@ mod tests {
         EnrollmentProviders, GoogleDriveDraft, GoogleDriveFolder, GoogleDriveSignIn, ICloudDraft,
         ICloudShare, ICloudSignIn, InviteSigningSeed, KeyringId, KeyringInviteId, OnboardingType,
         PersonalEnrollmentProvider, ProviderCredentialReadiness, ProviderDraftGap,
-        ProviderEnrollmentRequest, ProviderSecretText, ReplicationType, S3EnrollmentConnection,
-        S3EnrollmentLocation, S3KeyDraft, S3KeyPrefix, SharedEnrollmentAudience,
-        SharedEnrollmentProvider, StorageProvider, StoredProvider, VaultArchitecture,
+        ProviderEnrollmentRequest, ProviderSecretText, ProviderSetup, ReplicationType,
+        S3EnrollmentConnection, S3EnrollmentLocation, S3KeyDraft, S3KeyPrefix,
+        SharedEnrollmentAudience, SharedEnrollmentProvider, StagedStorageConnection,
+        StorageProvider, StoredProvider, VaultArchitecture,
     };
 
     const S3_SECRET: &str = "TEST-ONLY-device-a-secret-not-real";
@@ -277,7 +278,7 @@ mod tests {
             secret_access_key: S3_SECRET.to_owned(),
         };
         assert_eq!(
-            draft.awaiting_s3_key()?.with_s3_key(&typed),
+            ProviderSetup::<S3Location>::try_from(draft)?.with_s3_key(&typed),
             crate::S3DraftValidation::Valid {
                 configuration: S3Connection::fixture()?
             }
@@ -320,8 +321,8 @@ mod tests {
         };
         assert_eq!(with_spare.storage_connection(), signing);
         assert_eq!(
-            draft.staged_connection(),
-            crate::StagedStorageConnection::Ready(signing)
+            StagedStorageConnection::from(draft),
+            StagedStorageConnection::Ready(signing)
         );
         let s3 = decrypted_first(invite_with(
             with_spare.provider,
@@ -354,7 +355,7 @@ mod tests {
             }))
         );
         assert_eq!(
-            drive.credential_readiness(),
+            ProviderCredentialReadiness::from(drive),
             ProviderCredentialReadiness::Required(ProviderDraftGap::OAuthSignIn)
         );
         let share = ICloudShareTargetId::fixture()?;

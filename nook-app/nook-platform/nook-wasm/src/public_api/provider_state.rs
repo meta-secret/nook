@@ -5,8 +5,9 @@ use crate::NookError;
 use crate::NookLocalFolderConfig;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
-    DraftStorageConnection, GithubDraft, GithubPat, GithubPatMask, LocalFolderDraft, ProviderDraft,
-    ProviderSelection, S3Draft, StagedStorageConnection, StorageConnection, StoredProvider,
+    DraftStorageConnection, GithubDraft, GithubPat, GithubPatMask, LocalFolderDraft,
+    ProviderCredentialReadiness, ProviderDraft, ProviderSelection, ProviderSetup, S3Draft,
+    S3Location, StagedStorageConnection, StorageConnection, StoredGithubRepository, StoredProvider,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -143,7 +144,7 @@ pub fn draft_storage_args(
     draft: &tsify::Ts<ProviderDraft>,
 ) -> Result<tsify::Ts<DraftStorageConnection>, crate::NookRejection> {
     let draft = draft.decode()?;
-    Ok(draft.storage_connection().encode()?)
+    Ok(DraftStorageConnection::from(draft).encode()?)
 }
 
 /// The kind of provider the draft sets up.
@@ -223,7 +224,7 @@ pub fn staged_storage_args(
     draft: &tsify::Ts<ProviderDraft>,
 ) -> Result<NookStagedStorageArgs, crate::NookRejection> {
     let draft = draft.decode()?;
-    Ok(NookStagedStorageArgs::new(draft.staged_connection()))
+    Ok(NookStagedStorageArgs::new(draft.into()))
 }
 
 /// The label the setup shows for the draft.
@@ -249,7 +250,7 @@ pub fn provider_draft_credential_readiness(
     draft: &tsify::Ts<ProviderDraft>,
 ) -> Result<tsify::Ts<nook_core::ProviderCredentialReadiness>, crate::NookRejection> {
     let draft = draft.decode()?;
-    Ok(draft.credential_readiness().encode()?)
+    Ok(ProviderCredentialReadiness::from(draft).encode()?)
 }
 
 /// A new setup of `kind`, with every dimension still awaiting.
@@ -305,7 +306,8 @@ pub fn s3_draft_with_key(
 ) -> Result<tsify::Ts<nook_core::S3DraftValidation>, crate::NookRejection> {
     let draft = draft.decode()?;
     let key = key.decode()?;
-    Ok(draft.awaiting_s3_key()?.with_s3_key(&key).encode()?)
+    let invitation = ProviderSetup::<S3Location>::try_from(draft)?;
+    Ok(invitation.with_s3_key(&key).encode()?)
 }
 
 /// A GitHub draft an invite left awaiting its token, with the token typed
@@ -320,7 +322,7 @@ pub fn github_draft_with_token(
     token: &str,
 ) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
     let draft = draft.decode()?;
-    let invitation = draft.awaiting_github_token()?;
+    let invitation = ProviderSetup::<StoredGithubRepository>::try_from(draft)?;
     let github = invitation.with_github_token(GithubPat::parse(token)?)?;
     Ok(ProviderDraft::from(StoredProvider::Github(github)).encode()?)
 }

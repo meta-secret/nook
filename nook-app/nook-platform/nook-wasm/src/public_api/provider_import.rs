@@ -11,20 +11,21 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[tsify(type = "unknown")]
 pub struct ExtensionPairingStorageProviderAdmission(StorageProvider);
 
-impl ExtensionPairingStorageProviderAdmission {
-    fn decode(self) -> Result<ExtensionPairingStorageProviderPayload, EnginePrecondition> {
-        let Self(row) = self;
-        let admitted = AdmittedProviderRow::try_from(row)?;
-        Ok(ExtensionPairingStorageProviderPayload(admitted))
-    }
-}
-
 /// Generated provider payload returned to Web after Rust admission.
 #[derive(Serialize, Tsify)]
 #[serde(transparent)]
 pub struct ExtensionPairingStorageProviderPayload(
     #[tsify(type = "StorageProvider")] AdmittedProviderRow,
 );
+
+impl TryFrom<ExtensionPairingStorageProviderAdmission> for ExtensionPairingStorageProviderPayload {
+    type Error = EnginePrecondition;
+
+    fn try_from(admission: ExtensionPairingStorageProviderAdmission) -> Result<Self, Self::Error> {
+        let ExtensionPairingStorageProviderAdmission(row) = admission;
+        AdmittedProviderRow::try_from(row).map(Self)
+    }
+}
 
 /// Decode one extension-pairing provider and reject plaintext credentials.
 #[wasm_bindgen]
@@ -38,7 +39,8 @@ pub fn decode_extension_pairing_storage_provider(
 ) -> Result<tsify::Ts<ExtensionPairingStorageProviderPayload>, crate::NookRejection> {
     let admission = admission.decode()?;
 
-    let result = admission.decode().map_err(NookError::Precondition)?;
+    let result = ExtensionPairingStorageProviderPayload::try_from(admission)
+        .map_err(NookError::Precondition)?;
     Ok(result.encode()?)
 }
 
@@ -181,8 +183,7 @@ mod extension_pairing_provider_tests {
         let admission = serde_json::from_value::<ExtensionPairingStorageProviderAdmission>(
             serde_json::to_value(&row)?,
         )?;
-        let payload = admission
-            .decode()
+        let payload = ExtensionPairingStorageProviderPayload::try_from(admission)
             .map_err(|_| anyhow::anyhow!("armored provider must be admitted"))?;
         let admitted: StorageProvider = serde_json::from_value(serde_json::to_value(payload)?)?;
         assert_eq!(admitted, row);
@@ -210,7 +211,7 @@ mod extension_pairing_provider_tests {
                 &ProviderFixture::json(token),
             )?;
             assert!(matches!(
-                admission.decode(),
+                ExtensionPairingStorageProviderPayload::try_from(admission),
                 Err(EnginePrecondition::ProviderCredentialUnencrypted)
             ));
         }

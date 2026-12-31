@@ -191,8 +191,7 @@ impl ProviderSnapshotStore<'_> {
         let Self { store, state_key } = self;
         let key = serde_wasm_bindgen::to_value(state_key)
             .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth key error", e)))?;
-        let value = credentials
-            .snapshot()
+        let value = <&AuthProvidersSnapshot>::from(credentials)
             .serialize(&Serializer::json_compatible())
             .map_err(|e| {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_auth serialize error", e))
@@ -298,7 +297,10 @@ mod tests {
     async fn dropping_normal_preparation_publishes_no_rows() -> anyhow::Result<()> {
         let fixture = PublicationFixture::new("github_pat_prepare_only").await?;
         let prepared = fixture.publication().prepare().await?;
-        assert_ne!(prepared.credentials.snapshot(), &fixture.snapshot);
+        assert_ne!(
+            <&AuthProvidersSnapshot>::from(&prepared.credentials),
+            &fixture.snapshot
+        );
         assert_eq!(
             prepared.state_key,
             AuthProviderDatabase::state_key_for_app_id(fixture.identity.app_id())
@@ -322,7 +324,7 @@ mod tests {
         let sealed = fixture
             .snapshot
             .sealed_credentials_projection(&fixture.identity.public_key())?;
-        let original = sealed.snapshot().clone();
+        let original = <&AuthProvidersSnapshot>::from(&sealed).clone();
         let prepared = PresealedProviderSnapshotPublication {
             app_id: fixture.identity.app_id(),
             snapshot: sealed,
@@ -330,7 +332,10 @@ mod tests {
         }
         .prepare()
         .await?;
-        assert_eq!(prepared.credentials.snapshot(), &original);
+        assert_eq!(
+            <&AuthProvidersSnapshot>::from(&prepared.credentials),
+            &original
+        );
         drop(prepared);
         fixture.assert_absent().await?;
         Ok(())
@@ -347,7 +352,7 @@ mod tests {
     async fn consumed_preparation_persists_the_admitted_ciphertext() -> anyhow::Result<()> {
         let fixture = PublicationFixture::new("github_pat_prepared_publication").await?;
         let prepared = fixture.publication().prepare().await?;
-        let admitted = prepared.credentials.snapshot().clone();
+        let admitted = <&AuthProvidersSnapshot>::from(&prepared.credentials).clone();
         prepared.persist().await?;
         let raw = fixture.scoped().await?;
         let stored = AuthProviderDatabase::decode_stored_snapshot(raw)?;
@@ -421,12 +426,12 @@ mod tests {
             .map_err(|rejection| rejection.into_cause())?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(first.app_id()),
-            snapshot: first_existing.snapshot(),
+            snapshot: (&first_existing).into(),
         })
         .await?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(second.app_id()),
-            snapshot: second_existing.snapshot(),
+            snapshot: (&second_existing).into(),
         })
         .await?;
         let incoming = GithubSnapshotFixture {
@@ -635,7 +640,7 @@ mod tests {
                 active_vault_store_id: ActiveVaultScope::StoreId("store-incoming".to_owned()),
             }
             .seal_credentials_for(&identity.public_key())
-            .map(ProviderCredentials::into_handoff)
+            .map(AuthProvidersSnapshot::from)
             .map_err(|rejection| rejection.into_cause().into())
         }
 

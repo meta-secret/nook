@@ -97,7 +97,9 @@ impl ProviderSaveRequest {
             ProviderSaveSetup::Existing => BrowserSave::Existing(SignInProjection::from(draft)),
             ProviderSaveSetup::New => match Setup::from(draft) {
                 Setup::Pending(pending) => {
-                    return ProviderSaveOutcome::Incomplete { gap: pending.gap() };
+                    return ProviderSaveOutcome::Incomplete {
+                        gap: pending.into(),
+                    };
                 }
                 Setup::Browser => BrowserSave::Add,
                 Setup::Mount(mount) => {

@@ -9,7 +9,7 @@
 )]
 
 use super::{ProviderCredentials, RecipientEnvelopes};
-use crate::{AuthProvidersSnapshot, EnginePrecondition, StorageProvider};
+use crate::{AgeArmoredCiphertext, AuthProvidersSnapshot, EnginePrecondition, StorageProvider};
 
 /// A structurally checked extension row, with no claim about its recipient.
 #[derive(serde::Serialize)]
@@ -28,8 +28,7 @@ impl TryFrom<StorageProvider> for AdmittedProviderRow {
 impl StorageProvider {
     fn check_credential_envelopes(&self) -> Result<(), EnginePrecondition> {
         for secret in self.provider.secrets() {
-            secret
-                .recipient_envelope()
+            AgeArmoredCiphertext::try_from(secret)
                 .map_err(|_| EnginePrecondition::ProviderCredentialUnencrypted)?;
         }
         Ok(())
@@ -89,18 +88,18 @@ mod tests {
         let snapshot =
             AuthProvidersSnapshot::credential_fixture()?.with_spare_secret(marker.clone())?;
         let sealed = snapshot.sealed_credentials_projection(&identity.public_key())?;
-        let damaged = sealed.snapshot().clone().with_spare_secret(marker)?;
+        let encrypted: &AuthProvidersSnapshot = (&sealed).into();
+        let damaged = encrypted.clone().with_spare_secret(marker)?;
         assert!(matches!(
             ProviderCredentials::try_from(damaged),
             Err(EnginePrecondition::ProviderCredentialUnencrypted)
         ));
-        let wire = serde_json::to_string(sealed.snapshot())?;
+        let wire = serde_json::to_string(encrypted)?;
         assert!(!wire.contains("private-token"));
-        let opened = sealed
-            .into_handoff()
+        let opened = AuthProvidersSnapshot::from(sealed)
             .open_credentials(&identity)
             .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(opened.snapshot(), &snapshot);
+        assert_eq!(<&AuthProvidersSnapshot>::from(&opened), &snapshot);
         Ok(())
     }
 
@@ -110,8 +109,7 @@ mod tests {
         let protected = VaultCrypto::new(&keys.secrets_key)?.encrypt_value("private-token")?;
         let sealed = AuthProvidersSnapshot::credential_fixture()?
             .sealed_credentials_projection(&AppKey::generate()?.public_key())?;
-        let damaged = sealed
-            .into_handoff()
+        let damaged = AuthProvidersSnapshot::from(sealed)
             .with_spare_secret(ProviderSecretText::try_from(protected)?)?;
         assert!(matches!(
             ProviderCredentials::try_from(damaged),
@@ -134,11 +132,12 @@ mod tests {
                 )),
             }
         }
-        let wire = serde_json::to_vec(sealed.snapshot())?;
+        let encrypted: &AuthProvidersSnapshot = (&sealed).into();
+        let wire = serde_json::to_vec(encrypted)?;
         let stored: AuthProvidersSnapshot = serde_json::from_slice(&wire)?;
         let checked = ProviderCredentials::try_from(stored)
             .map_err(|_| anyhow::anyhow!("complete envelopes must be admitted"))?;
-        assert_eq!(checked.snapshot(), sealed.snapshot());
+        assert_eq!(<&AuthProvidersSnapshot>::from(&checked), encrypted);
         let empty = AuthProvidersSnapshot {
             providers: Vec::new(),
             active_vault_store_id: ActiveVaultScope::StoreId("store-1".to_owned()),

@@ -173,20 +173,24 @@ impl OAuthFileDraft {
             Self::ICloud(_) => OAuthFilePreset::ICloud,
         }
     }
+}
+
+impl TryFrom<OAuthFileDraft> for OAuthFileProvider {
+    type Error = PendingOAuth;
 
     /// Admit the two independent dimensions only once. The pending states
     /// preserve the first half for existing setups and invitation handoffs.
-    pub(super) fn into_bound(self) -> Result<OAuthFileProvider, PendingOAuth> {
-        match self {
-            Self::GoogleDrive(GoogleDriveDraft {
+    fn try_from(draft: OAuthFileDraft) -> Result<Self, Self::Error> {
+        match draft {
+            OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
                 sign_in: GoogleDriveSignIn::AwaitingSignIn,
                 folder,
             }) => Err(PendingOAuth::DriveSignIn(folder)),
-            Self::ICloud(ICloudDraft {
+            OAuthFileDraft::ICloud(ICloudDraft {
                 sign_in: ICloudSignIn::AwaitingSignIn,
                 share,
             }) => Err(PendingOAuth::ICloudSignIn(share)),
-            Self::GoogleDrive(GoogleDriveDraft {
+            OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
                 sign_in: GoogleDriveSignIn::SignedIn(access),
                 folder,
             }) => {
@@ -194,11 +198,11 @@ impl OAuthFileDraft {
                 match folder {
                     GoogleDriveFolder::NotConnected => Err(PendingOAuth::DriveFolder(signed_in)),
                     GoogleDriveFolder::Connected(folder_id) => {
-                        Ok(OAuthFileProvider::GoogleDrive(signed_in.bind(folder_id)))
+                        Ok(Self::GoogleDrive(signed_in.bind(folder_id)))
                     }
                 }
             }
-            Self::ICloud(ICloudDraft {
+            OAuthFileDraft::ICloud(ICloudDraft {
                 sign_in: ICloudSignIn::SignedIn(access),
                 share,
             }) => {
@@ -206,7 +210,7 @@ impl OAuthFileDraft {
                 match share {
                     ICloudShare::Unbound => Err(PendingOAuth::ICloudShare(signed_in)),
                     ICloudShare::Shared(share_target) => {
-                        Ok(OAuthFileProvider::ICloud(signed_in.bind(share_target)))
+                        Ok(Self::ICloud(signed_in.bind(share_target)))
                     }
                 }
             }
@@ -214,18 +218,19 @@ impl OAuthFileDraft {
     }
 }
 
-pub(in super::super) enum PendingOAuth {
+/// An incomplete conversion retains the original setup for the next step.
+pub enum PendingOAuth {
     DriveSignIn(GoogleDriveFolder),
     ICloudSignIn(ICloudShare),
     DriveFolder(ProviderSetup<GoogleDriveAccess>),
     ICloudShare(ProviderSetup<ICloudAccess>),
 }
 
-impl PendingOAuth {
-    pub(super) const fn gap(&self) -> ProviderDraftGap {
-        match self {
-            Self::DriveSignIn(_) | Self::ICloudSignIn(_) => ProviderDraftGap::OAuthSignIn,
-            Self::DriveFolder(_) | Self::ICloudShare(_) => ProviderDraftGap::SharedTarget,
+impl From<PendingOAuth> for ProviderDraftGap {
+    fn from(pending: PendingOAuth) -> Self {
+        match pending {
+            PendingOAuth::DriveSignIn(_) | PendingOAuth::ICloudSignIn(_) => Self::OAuthSignIn,
+            PendingOAuth::DriveFolder(_) | PendingOAuth::ICloudShare(_) => Self::SharedTarget,
         }
     }
 }
@@ -485,7 +490,7 @@ mod tests {
         }
         .apply()?;
         assert_eq!(
-            bound.clone().storage_connection(),
+            DraftStorageConnection::from(bound.clone()),
             DraftStorageConnection::Incomplete {
                 gap: ProviderDraftGap::OAuthSignIn
             }
@@ -527,11 +532,11 @@ mod tests {
         }
         .apply();
         assert_eq!(
-            from_github.clone().credential_readiness(),
+            ProviderCredentialReadiness::from(from_github.clone()),
             ProviderCredentialReadiness::Ready
         );
         assert_eq!(
-            from_github.storage_connection(),
+            DraftStorageConnection::from(from_github),
             DraftStorageConnection::Incomplete {
                 gap: ProviderDraftGap::SharedTarget,
             }
@@ -547,11 +552,12 @@ mod tests {
             access: ICloudAccess::fixture(OAuthAccountIdentity::Email("m@icloud.com".to_owned()))?,
         }
         .apply();
-        assert!(
-            matches!(icloud.clone().storage_connection(), DraftStorageConnection::Ready {
-            connection: StorageConnection::ICloud { share_target: actual, .. },
-        } if actual == share_target)
-        );
+        assert!(matches!(
+            DraftStorageConnection::from(icloud.clone()),
+            DraftStorageConnection::Ready {
+                connection: StorageConnection::ICloud { share_target: actual, .. },
+            } if actual == share_target
+        ));
         let switched = GoogleDriveSignInRequest {
             draft: icloud,
             access: GoogleDriveAccess::fixture(OAuthAccountIdentity::Unknown)?,
@@ -590,11 +596,11 @@ mod tests {
         }
         .apply();
         assert_eq!(
-            signed_in.clone().credential_readiness(),
+            ProviderCredentialReadiness::from(signed_in.clone()),
             ProviderCredentialReadiness::Ready
         );
         assert_eq!(
-            signed_in.clone().storage_connection(),
+            DraftStorageConnection::from(signed_in.clone()),
             DraftStorageConnection::Incomplete {
                 gap: ProviderDraftGap::SharedTarget,
             }

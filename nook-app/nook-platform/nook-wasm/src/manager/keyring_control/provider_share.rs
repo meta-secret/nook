@@ -271,7 +271,8 @@ mod browser_tests {
         }
         .open_credentials(&extension)
         .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(token(&opened.snapshot().providers, 0)?, &expected);
+        let opened: &AuthProvidersSnapshot = (&opened).into();
+        assert_eq!(token(&opened.providers, 0)?, &expected);
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
@@ -293,7 +294,7 @@ mod browser_tests {
                 active_vault_store_id: ActiveVaultScope::Unselected,
             }
             .seal_credentials_for(&key.public_key())
-            .map(|sealed| sealed.into_handoff().providers)
+            .map(|sealed| AuthProvidersSnapshot::from(sealed).providers)
             .map_err(ProviderCredentialRejection::into_cause)
         };
         let handed = NookKeyringProviderShares {
