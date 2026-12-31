@@ -70,6 +70,7 @@ pub struct KeyringNaming<'a> {
 
 /// A private name sealed to the current members, optionally including
 /// the member receiving an approval in this same event.
+#[derive(Clone, Copy)]
 pub enum KeyringResealing<'a> {
     Members(&'a SealableKeyringName),
     Joining {

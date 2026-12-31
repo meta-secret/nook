@@ -50,10 +50,6 @@ impl SigningIdentity {
         Ok((Self { signing_key }, seed))
     }
 
-    pub fn from_seed_hex_stored(seed_hex: &str) -> EventResult<Self> {
-        Self::try_from(seed_hex)
-    }
-
     #[must_use]
     pub fn verifying_key(&self) -> VerifyingKey {
         self.signing_key.verifying_key()

@@ -27,7 +27,7 @@ impl CanonicalEventBodyBytes {
         signing_key.sign(&self.0).into()
     }
 
-    pub(crate) fn verify(&self, check: CanonicalVerification<'_>) -> EventResult<()> {
+    pub(crate) fn verify(&self, check: &CanonicalVerification<'_>) -> EventResult<()> {
         check
             .key
             .verify(&self.0, &check.signature)
