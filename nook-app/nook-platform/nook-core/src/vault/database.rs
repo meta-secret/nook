@@ -6,7 +6,7 @@
 //! stay localised.
 
 use crate::RecordTypeDeclarationV1;
-use crate::{AgeArmoredCiphertext, VaultFormat};
+use crate::{AgeArmoredCiphertext, VaultFormat, VaultFormatDocument};
 use crate::{SecretId, multi_device, vault_format};
 
 use crate::errors::{DatabaseError, DatabaseResult, VaultFormatError};
@@ -55,7 +55,7 @@ impl Database {
 
     pub fn from_stored(stored: &StoredVaultBlob, passphrase: &str) -> DatabaseResult<Self> {
         let stored_records =
-            vault_format::VaultFormatDocument::new(stored.as_str()).deserialize(stored.format())?;
+            VaultFormatDocument::from(stored.as_str()).deserialize(stored.format())?;
         Self::from_stored_records(&stored_records, passphrase)
     }
 

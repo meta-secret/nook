@@ -521,7 +521,7 @@ pub fn ensure_local_provider_row(
     )
 )]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn read_vault_version(yaml: &str) -> u64 {
-    VaultFormatDocument::new(yaml)
+    VaultFormatDocument::from(yaml)
         .version()
         .map_or(0, Into::into)
 }

@@ -1,6 +1,6 @@
 //! Typed wire strings for vault storage and auth/key-access exports.
 
-use crate::{SecretValue, VaultFormat};
+use crate::{SecretValue, VaultFormat, VaultFormatDocument};
 
 use std::{fmt, mem};
 
@@ -128,7 +128,7 @@ impl StoredVaultBlob {
     }
 
     pub fn parse_auto(raw: &str) -> errors::DatabaseResult<Self> {
-        crate::VaultFormatDocument::new(raw).detect()?;
+        VaultFormatDocument::from(raw).detect()?;
         Ok(Self::Yaml(StoredVaultYaml::parse(raw)?))
     }
 }

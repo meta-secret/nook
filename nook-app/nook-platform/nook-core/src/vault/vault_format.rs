@@ -37,12 +37,13 @@ pub struct VaultFormatDocument<'a> {
     stored: &'a str,
 }
 
-impl<'a> VaultFormatDocument<'a> {
-    #[must_use]
-    pub const fn new(stored: &'a str) -> Self {
+impl<'a> From<&'a str> for VaultFormatDocument<'a> {
+    fn from(stored: &'a str) -> Self {
         Self { stored }
     }
+}
 
+impl VaultFormatDocument<'_> {
     /// Detect the persisted representation without accepting arbitrary JSON.
     pub fn detect(&self) -> VaultFormatResult<VaultFormat> {
         let trimmed = self.stored.trim();
@@ -425,7 +426,7 @@ mod tests {
         }
 
         fn detect_stored_format(stored: &str) -> VaultFormatResult<VaultFormat> {
-            VaultFormatDocument::new(stored).detect()
+            VaultFormatDocument::from(stored).detect()
         }
 
         fn serialize_stored(
@@ -439,7 +440,7 @@ mod tests {
             stored: &str,
             format: VaultFormat,
         ) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-            VaultFormatDocument::new(stored).deserialize(format)
+            VaultFormatDocument::from(stored).deserialize(format)
         }
 
         fn serialize_stored_yaml(
@@ -482,31 +483,31 @@ mod tests {
         }
 
         fn deserialize_stored_yaml(stored: &str) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-            VaultFormatDocument::new(stored).deserialize_yaml()
+            VaultFormatDocument::from(stored).deserialize_yaml()
         }
 
         fn read_vault_schema_version(stored: &str) -> VaultFormatResult<VaultSchemaVersion> {
-            VaultFormatDocument::new(stored).schema_version()
+            VaultFormatDocument::from(stored).schema_version()
         }
 
         fn read_vault_version(stored: &str) -> VaultFormatResult<crate::VaultVersion> {
-            VaultFormatDocument::new(stored).version()
+            VaultFormatDocument::from(stored).version()
         }
 
         fn read_vault_store_id(stored: &str) -> VaultFormatResult<VaultStoreIdentity> {
-            VaultFormatDocument::new(stored).store_id()
+            VaultFormatDocument::from(stored).store_id()
         }
 
         fn read_vault_architecture(stored: &str) -> VaultFormatResult<VaultArchitecture> {
-            VaultFormatDocument::new(stored).architecture()
+            VaultFormatDocument::from(stored).architecture()
         }
 
         fn read_vault_name(stored: &str) -> VaultFormatResult<VaultName> {
-            VaultFormatDocument::new(stored).name()
+            VaultFormatDocument::from(stored).name()
         }
 
         fn set_vault_name(stored: &str, name: &str) -> VaultFormatResult<VaultYamlBlob> {
-            VaultFormatDocument::new(stored).rename(name)
+            VaultFormatDocument::from(stored).rename(name)
         }
     }
 
@@ -517,7 +518,7 @@ mod tests {
             VaultVersionWrite::Initial,
         )?;
         let source = current.as_str();
-        let writer = VaultRecordSet::new(&[]).replacing(&VaultFormatDocument::new(source))?;
+        let writer = VaultRecordSet::new(&[]).replacing(&VaultFormatDocument::from(source))?;
         assert!(
             writer
                 .write_yaml_with_store(
@@ -527,7 +528,7 @@ mod tests {
                 .is_err()
         );
         assert!(
-            VaultFormatDocument::new(source)
+            VaultFormatDocument::from(source)
                 .rename_in_place(&VaultLabelUpdate {
                     store_id: "store_abcdefghijk",
                     name: "Renamed",
@@ -551,7 +552,7 @@ mod tests {
             "schema_version: 1\nsecrets:\n- id: first\n  type: [1, login]\n  data: opaque\n",
             future_child.as_str(),
         ] {
-            let doc = VaultFormatDocument::new(invalid);
+            let doc = VaultFormatDocument::from(invalid);
             assert!(VaultRecordSet::new(&[]).replacing(&doc).is_err());
             assert!(
                 doc.rename_in_place(&VaultLabelUpdate {
@@ -586,7 +587,7 @@ mod tests {
                 value: StoredRecordPayload::from_trusted(payload.to_owned()),
             }];
             let stored = VaultRecordSet::serialize_yaml(&records)?;
-            let projection = VaultFormatDocument::new(stored.as_str());
+            let projection = VaultFormatDocument::from(stored.as_str());
             assert_eq!(projection.deserialize_yaml()?, records);
         }
         Ok(())
@@ -606,7 +607,7 @@ mod tests {
     #[test]
     fn detect_empty_defaults_to_yaml() -> TestResult {
         assert_eq!(
-            VaultFormatDocument::new("  ").schema_version()?,
+            VaultFormatDocument::from("  ").schema_version()?,
             VaultFormatDocument::current_schema_version()
         );
         assert_eq!(
@@ -847,7 +848,7 @@ mod tests {
     fn unsupported_schema_version_is_rejected() -> TestResult {
         let yaml = VaultRecordSet::new(&[]).write_yaml()?;
         let unsupported = yaml.as_str().replacen("version: V2", "version: V99", 1);
-        let doc = VaultFormatDocument::new(&unsupported);
+        let doc = VaultFormatDocument::from(unsupported.as_str());
         assert!(doc.schema_version().is_err());
         assert!(doc.deserialize_yaml().is_err());
         assert!(doc.rename("Team").is_err());

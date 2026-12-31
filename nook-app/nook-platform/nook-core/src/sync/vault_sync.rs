@@ -78,12 +78,12 @@ impl VaultRevision {
                 store: VaultRevisionStore::EmptyVault,
             });
         }
-        let store_id = match VaultFormatDocument::new(trimmed).store_id()? {
+        let store_id = match VaultFormatDocument::from(trimmed).store_id()? {
             VaultStoreIdentity::Assigned(store_id) => store_id,
             VaultStoreIdentity::Unassigned => return Err(VaultSyncError::MissingStoreId),
         };
         Ok(Self {
-            version: crate::VaultFormatDocument::new(trimmed).version()?,
+            version: VaultFormatDocument::from(trimmed).version()?,
             content_hash: Self::content_hash(trimmed),
             store: VaultRevisionStore::Identified(store_id),
         })

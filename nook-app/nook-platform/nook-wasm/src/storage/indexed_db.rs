@@ -506,6 +506,7 @@ mod unit_tests {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod sentinel_genesis_storage_tests {
+    use nook_core::VaultFormatDocument;
     use rexie::Rexie;
 
     use super::*;
@@ -687,7 +688,7 @@ mod sentinel_genesis_storage_tests {
         else {
             anyhow::bail!("renamed vault missing");
         };
-        let renamed_name = nook_core::VaultFormatDocument::new(&renamed)
+        let renamed_name = VaultFormatDocument::from(renamed.as_str())
             .name()
             .map_err(NookError::from)?;
         assert!(matches!(

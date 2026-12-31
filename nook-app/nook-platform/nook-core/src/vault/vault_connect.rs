@@ -106,8 +106,8 @@ impl<'a> VaultContent<'a> {
         if matches!(intent, VaultGenesisIntent::ForceFresh) || self.content.trim().is_empty() {
             return Ok(true);
         }
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let records = VaultFormatDocument::new(self.content).deserialize(format)?;
+        let format = VaultFormatDocument::from(self.content).detect()?;
+        let records = VaultFormatDocument::from(self.content).deserialize(format)?;
         Ok(!VaultRecordView::new(&records).has_multi_device_records()?)
     }
 
@@ -116,8 +116,8 @@ impl<'a> VaultContent<'a> {
         if self.content.trim().is_empty() {
             return Ok(VaultAccessStatus::NewVault);
         }
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let records = VaultFormatDocument::new(self.content).deserialize(format)?;
+        let format = VaultFormatDocument::from(self.content).detect()?;
+        let records = VaultFormatDocument::from(self.content).deserialize(format)?;
         if !VaultRecordView::new(&records).has_multi_device_records()? {
             return Ok(VaultAccessStatus::NewVault);
         }
@@ -132,18 +132,18 @@ impl<'a> VaultContent<'a> {
 
     /// Read vault metadata without decrypting secrets.
     pub fn capture_metadata(&self) -> VaultResult<VaultContentMetadata> {
-        let store_id = match crate::VaultFormatDocument::new(self.content).store_id()? {
+        let store_id = match VaultFormatDocument::from(self.content).store_id()? {
             VaultStoreIdentity::Assigned(store_id) => store_id,
             VaultStoreIdentity::Unassigned => {
                 return Err(errors::VaultFormatError::YamlMissingSections.into());
             }
         };
-        let vault_name = match crate::VaultFormatDocument::new(self.content).name()? {
+        let vault_name = match VaultFormatDocument::from(self.content).name()? {
             VaultName::Named(name) => name,
             VaultName::Unnamed => crate::VaultStoreIdentity::default_name_for_store_id(&store_id),
         };
-        let version = crate::VaultFormatDocument::new(self.content).version()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
+        let version = VaultFormatDocument::from(self.content).version()?;
+        let architecture = VaultFormatDocument::from(self.content).architecture()?;
         Ok(VaultContentMetadata {
             store_id,
             vault_name,
@@ -154,12 +154,12 @@ impl<'a> VaultContent<'a> {
 
     /// Resolve keys and retain encrypted records without decrypting user items.
     pub fn unlock(self, identity: &AppKey) -> VaultResult<UnlockedVault> {
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
+        let format = VaultFormatDocument::from(self.content).detect()?;
+        let architecture = VaultFormatDocument::from(self.content).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
-        let stored_records = VaultFormatDocument::new(self.content).deserialize(format)?;
+        let stored_records = VaultFormatDocument::from(self.content).deserialize(format)?;
         let record_view = VaultRecordView::new(&stored_records);
         let secrets_key = record_view.secrets_key(identity)?;
         let members_key = record_view.members_key(identity)?;
@@ -210,12 +210,12 @@ impl<'a> VaultContent<'a> {
     }
 
     fn sentinel_records(&self) -> VaultResult<Vec<StoredSecretRecord>> {
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
+        let format = VaultFormatDocument::from(self.content).detect()?;
+        let architecture = VaultFormatDocument::from(self.content).architecture()?;
         if architecture.vault_type != VaultType::Sentinel {
             return Err(MultiDeviceError::InvalidSentinelThreshold.into());
         }
-        let stored_records = VaultFormatDocument::new(self.content).deserialize(format)?;
+        let stored_records = VaultFormatDocument::from(self.content).deserialize(format)?;
         architecture.validate_records(&stored_records)?;
         Ok(stored_records)
     }

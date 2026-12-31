@@ -370,7 +370,7 @@ version: V2
 ";
 
         fn assert_rejected(stored: &str) {
-            let doc = VaultFormatDocument::new(stored);
+            let doc = VaultFormatDocument::from(stored);
             assert!(doc.deserialize_yaml().is_err());
             assert!(doc.name().is_err());
             assert!(doc.rename("Changed").is_err());
@@ -393,10 +393,10 @@ version: V2
 
     #[test]
     fn current_projection_preserves_signed_scalar_rows() -> anyhow::Result<()> {
-        let doc = VaultFormatDocument::new(VaultYamlTestData::MIXED);
+        let doc = VaultFormatDocument::from(VaultYamlTestData::MIXED);
         let records = doc.deserialize_yaml()?;
         let rewritten = doc.rename("Team")?;
-        let current = VaultFormatDocument::new(rewritten.as_str());
+        let current = VaultFormatDocument::from(rewritten.as_str());
         assert_eq!(current.deserialize_yaml()?, records);
         assert_eq!(u64::from(current.version()?), 17);
         assert_eq!(
@@ -507,7 +507,7 @@ secrets:
         }
         let ordinary = r#"'{"data":"opaque","data":{}}'"#;
         let stored = VaultYamlTestData::MIXED.replace("second-ciphertext", ordinary);
-        let records = VaultFormatDocument::new(&stored).deserialize_yaml()?;
+        let records = VaultFormatDocument::from(stored.as_str()).deserialize_yaml()?;
         assert_eq!(StoredVaultYamlV2::from_records(&records)?.secrets.len(), 2);
         Ok(())
     }
@@ -529,7 +529,7 @@ secrets:
             VaultArchitecture::sentinel_personal(DeviceMode::Standard, policy).into();
         let valid = serde_yaml::to_string(&StoredVaultYamlVersions::V2(projection.clone()))?;
         assert!(
-            VaultFormatDocument::new(&valid)
+            VaultFormatDocument::from(valid.as_str())
                 .deserialize_yaml()?
                 .is_empty()
         );
@@ -541,7 +541,7 @@ secrets:
         });
         let invalid = serde_yaml::to_string(&StoredVaultYamlVersions::V2(projection))?;
         assert!(matches!(
-            VaultFormatDocument::new(&invalid).deserialize_yaml(),
+            VaultFormatDocument::from(invalid.as_str()).deserialize_yaml(),
             Err(VaultFormatError::Validation(
                 crate::ValidationError::SentinelVaultHasFullKeyEnvelopes
             ))
@@ -568,7 +568,7 @@ secrets:
             VaultVersionWrite::Version(17.into()),
             &architecture,
         )?;
-        let doc = VaultFormatDocument::new(stored.as_str());
+        let doc = VaultFormatDocument::from(stored.as_str());
         assert_eq!(doc.architecture()?, architecture);
         assert_eq!(doc.deserialize_yaml()?, vec![record]);
         assert_eq!(doc.rename("Team")?.as_str(), stored.as_str());
@@ -632,7 +632,7 @@ secrets:
         assert!(!stored.as_str().contains(device_id));
 
         assert_eq!(
-            VaultFormatDocument::new(stored.as_str())
+            VaultFormatDocument::from(stored.as_str())
                 .deserialize_yaml()?
                 .len(),
             3
@@ -659,7 +659,7 @@ secrets:
         assert!(stored.as_str().contains(&auth_id));
         assert!(!stored.as_str().contains("member:"));
 
-        let parsed = VaultFormatDocument::new(stored.as_str()).deserialize_yaml()?;
+        let parsed = VaultFormatDocument::from(stored.as_str()).deserialize_yaml()?;
         assert_eq!(parsed.len(), 1);
         assert_eq!(
             parsed.first().map(|record| record.key.as_str()),
@@ -781,7 +781,7 @@ secrets:
         assert!(!yaml.as_str().contains("auth:"));
         assert!(yaml.as_str().contains("secrets: []"));
 
-        let parsed = VaultFormatDocument::new(yaml.as_str()).deserialize_yaml()?;
+        let parsed = VaultFormatDocument::from(yaml.as_str()).deserialize_yaml()?;
         assert_eq!(parsed, shares);
         for record in &parsed {
             assert!(matches!(
@@ -809,7 +809,7 @@ secrets:
         assert!(!yaml.as_str().contains("dek:"));
         assert!(!yaml.as_str().contains("mek:"));
 
-        let parsed = VaultFormatDocument::new(yaml.as_str()).deserialize_yaml()?;
+        let parsed = VaultFormatDocument::from(yaml.as_str()).deserialize_yaml()?;
         assert_eq!(parsed.len(), 1);
         assert_eq!(
             parsed.first().map(|record| record.key.as_str()),

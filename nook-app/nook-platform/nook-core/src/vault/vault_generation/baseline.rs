@@ -76,7 +76,7 @@ impl Value {
                     return Ok(Row::Preserve);
                 };
                 let store = StoreId::parse(id).map_err(|_| invalid)?;
-                match VaultFormatDocument::new(self.text()?)
+                match VaultFormatDocument::from(self.text()?)
                     .migrate_v1(&store)
                     .map_err(|_| invalid)?
                 {

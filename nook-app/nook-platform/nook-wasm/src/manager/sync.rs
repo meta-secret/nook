@@ -68,7 +68,7 @@ impl NookVaultManager {
         let VaultSnapshotLookup::Stored(content) = NookDatabase::load_vault_blob(id).await? else {
             return Err(refused().into());
         };
-        let architecture = VaultFormatDocument::new(&content).architecture()?;
+        let architecture = VaultFormatDocument::from(content.as_str()).architecture()?;
         self.application
             .validate_session_access(architecture.vault_type)?;
         if NookDatabase::store_id_from_yaml(&content)? != id

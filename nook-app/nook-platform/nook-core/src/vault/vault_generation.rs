@@ -424,7 +424,7 @@ impl VaultGenerationImage {
                 }
             }
             if let Some(id) = key.strip_prefix("vault:") {
-                let document = VaultFormatDocument::new(value.text()?);
+                let document = VaultFormatDocument::from(value.text()?);
                 if document.store_id().ok() != Some(VaultStoreIdentity::Assigned(id.to_owned())) {
                     return Err(VaultGenerationMigrationError::InvalidRecord);
                 }
