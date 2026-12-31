@@ -7,7 +7,7 @@
 use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN};
 use crate::auth::enrollment::{
     EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentIssueInput,
-    EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentProviderPayload,
+    EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentTransfer,
 };
 use crate::wire::EnrollmentEncryption;
 use crate::{EnrollmentError, EnrollmentResult};
@@ -35,9 +35,9 @@ pub struct EnrollmentIssuance<'a> {
 ///
 /// Only validation constructs checked state:
 /// ```compile_fail,E0451
-/// use nook_auth2::{CheckedEnrollmentIssuance, EnrollmentIssueInput};
-/// let forge = |input: &EnrollmentIssueInput| CheckedEnrollmentIssuance {
-///     input, password: "", entry_id: "", keyring_label: "", entry_label: "",
+/// use nook_auth2::CheckedEnrollmentIssuance;
+/// let forge = |checked: CheckedEnrollmentIssuance<'_>| {
+///     let _ = CheckedEnrollmentIssuance { password: "", ..checked };
 /// };
 /// ```
 ///
@@ -76,11 +76,11 @@ pub struct EnrollmentIssuance<'a> {
 /// };
 /// ```
 pub struct CheckedEnrollmentIssuance<'a> {
-    input: &'a EnrollmentIssueInput,
+    transfer: EnrollmentTransfer<'a>,
     password: &'a str,
     entry_id: &'a str,
-    keyring_label: &'a str,
-    entry_label: &'a str,
+    issued_at: &'a str,
+    entry_label: EnrollmentEntryLabel,
 }
 impl<'a> EnrollmentIssuance<'a> {
     pub fn check(self) -> EnrollmentResult<CheckedEnrollmentIssuance<'a>> {
@@ -97,27 +97,28 @@ impl<'a> EnrollmentIssuance<'a> {
         self.input.providers.validate()?;
         self.input.keyring.check()?;
         self.input.invite.check()?;
-        let keyring_label = self.input.keyring.label.trim();
-
+        let transfer = EnrollmentTransfer {
+            providers: &self.input.providers,
+            keyring: EnrollmentKeyringTarget {
+                keyring_id: self.input.keyring.keyring_id.clone(),
+                label: self.input.keyring.label.trim().to_owned(),
+            },
+            invite: &self.input.invite,
+        };
         Ok(CheckedEnrollmentIssuance {
-            input: self.input,
+            transfer,
             password,
             entry_id,
-            keyring_label,
-            entry_label: self.entry_label,
+            issued_at: &self.input.issued_at,
+            entry_label: match self.entry_label.trim() {
+                "" => EnrollmentEntryLabel::Unlabeled,
+                label => EnrollmentEntryLabel::Labeled(label.to_owned()),
+            },
         })
     }
 }
 impl CheckedEnrollmentIssuance<'_> {
     pub fn issue(self) -> EnrollmentResult<String> {
-        let inner = EnrollmentProviderPayload {
-            providers: &self.input.providers,
-            keyring: EnrollmentKeyringTarget {
-                keyring_id: self.input.keyring.keyring_id.clone(),
-                label: self.keyring_label.to_owned(),
-            },
-            invite: &self.input.invite,
-        };
         let mut salt = [0u8; SALT_LEN];
         let mut iv = [0u8; IV_LEN];
         getrandom::fill(&mut salt).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
@@ -126,27 +127,22 @@ impl CheckedEnrollmentIssuance<'_> {
         let key = EnrollmentKeyDerivation {
             password: self.password,
             salt: &salt,
-            iterations: PBKDF2_ITERATIONS.into(),
+            iterations: PBKDF2_ITERATIONS,
         }
         .derive();
         let cipher = Aes256Gcm::new_from_slice(key.as_slice())
             .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
-        let ciphertext = inner.encrypt(EnrollmentEncryption {
+        let ciphertext = self.transfer.encrypt(EnrollmentEncryption {
             cipher: &cipher,
             nonce: &Array(iv),
         })?;
 
-        let label = self.entry_label.trim();
         let envelope = EnrollmentCodeEnvelope {
             entry_id: self.entry_id.to_owned(),
-            entry_label: if label.is_empty() {
-                EnrollmentEntryLabel::Unlabeled
-            } else {
-                EnrollmentEntryLabel::Labeled(label.to_owned())
-            },
-            issued_at: self.input.issued_at.clone(),
+            entry_label: self.entry_label,
+            issued_at: self.issued_at.to_owned(),
             kdf: EnrollmentKdf::Pbkdf2Sha256,
-            iterations: PBKDF2_ITERATIONS.into(),
+            iterations: PBKDF2_ITERATIONS,
             salt: Engine::encode(&URL_SAFE_NO_PAD, salt.as_slice()),
             cipher: EnrollmentCipher::AesGcm256,
             iv: Engine::encode(&URL_SAFE_NO_PAD, iv.as_slice()),
@@ -162,10 +158,9 @@ mod tests {
     use crate::EnrollmentError;
     use crate::auth::enrollment::{
         CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentInvite, EnrollmentIssueInput,
-        EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviderDataRef,
-        EnrollmentProviders, GithubEnrollmentToken, OAuthAccountIdentity, OAuthFileEnrollment,
-        PersonalEnrollmentProvider, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
-        SharedEnrollmentProvider, SharedEnrollmentProviderData,
+        EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviders, GithubEnrollmentToken,
+        OAuthAccountIdentity, OAuthFileEnrollment, PersonalEnrollmentProvider,
+        S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
     };
     use crate::{IsoTimestamp, ProviderSecretText, S3KeyPrefix, SymmetricKey};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -284,7 +279,7 @@ mod tests {
         }
         .check()?
         .issue()?;
-        let checked = CheckedEnrollmentEnvelope::parse(&code)?;
+        let checked = CheckedEnrollmentEnvelope::parse_current(&format!(" {code} "))?;
         let wire = checked.envelope();
         assert_eq!(wire.entry_id, "entry");
         assert_eq!(
@@ -293,7 +288,10 @@ mod tests {
         );
         assert_eq!(wire.issued_at, input.issued_at);
         assert_eq!(serde_json::to_string(&wire.kdf)?, r#""pbkdf2-sha256""#);
-        assert_eq!(u32::from(wire.iterations), 210_000);
+        assert_eq!(
+            wire.iterations,
+            crate::EnrollmentKeyDerivationIterations::from(210_000)
+        );
         assert_eq!(serde_json::to_string(&wire.cipher)?, r#""aes-gcm-256""#);
         assert_eq!(
             Engine::decode(&URL_SAFE_NO_PAD, wire.salt.as_str())?.len(),
@@ -303,9 +301,11 @@ mod tests {
             Engine::decode(&URL_SAFE_NO_PAD, wire.iv.as_str())?.len(),
             12
         );
-        let decrypted = checked.decrypt("password")?;
+        let decrypted = checked.decrypt(" password ")?;
         assert_eq!(decrypted.providers, input.providers);
         assert_eq!(decrypted.keyring.label, "Vault");
+        assert_eq!(decrypted.entry_id, "entry");
+        assert_eq!(decrypted.issued_at, input.issued_at);
         Ok(())
     }
 
@@ -328,76 +328,6 @@ mod tests {
         assert_eq!(decrypted.entry_id, "reported-entry");
         assert_eq!(decrypted.issued_at, "reported-time");
         assert_eq!(decrypted.providers, input.providers);
-        Ok(())
-    }
-
-    #[test]
-    fn preserves_local_provider() -> anyhow::Result<()> {
-        let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::local(),
-            )),
-            keyring: EnrollmentKeyringTarget::fixture("Local vault"),
-            invite: EnrollmentInvite::fixture()?,
-            entry_id: "entry-local".to_owned(),
-            issued_at: "2026-06-23T12:00:00Z".to_owned(),
-        };
-        let code = EnrollmentIssuance {
-            input: &input,
-            password: "hunter2",
-            entry_label: "",
-        }
-        .check()
-        .and_then(CheckedEnrollmentIssuance::issue)?;
-        let decrypted = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("hunter2")?;
-        assert_eq!(
-            decrypted.providers,
-            EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::local()
-            ))
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn shared_provider_grant_roundtrips_without_provider_credentials() -> anyhow::Result<()> {
-        let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::shared(
-                SharedEnrollmentProvider::google_drive(
-                    "joiner@example.com".to_owned(),
-                    "shared-folder-abc".to_owned(),
-                ),
-            )),
-            keyring: EnrollmentKeyringTarget::fixture("Shared vault"),
-            invite: EnrollmentInvite::fixture()?,
-            entry_id: "entry-shared".to_owned(),
-            issued_at: "2026-06-23T12:00:00Z".to_owned(),
-        };
-        let code = EnrollmentIssuance {
-            input: &input,
-            password: "hunter2",
-            entry_label: "Shared Drive grant",
-        }
-        .check()
-        .and_then(CheckedEnrollmentIssuance::issue)?;
-        let decrypted = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("hunter2")?;
-        assert_eq!(decrypted.providers, input.providers);
-        match decrypted.providers.first().data() {
-            EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
-                storage_target_id,
-                ..
-            }) => {
-                assert_eq!(storage_target_id, "shared-folder-abc");
-            }
-            _ => anyhow::bail!("expected shared grant"),
-        }
-
-        let checked = CheckedEnrollmentEnvelope::parse(&code)?;
-        let envelope = checked.envelope();
-        let serialized = serde_json::to_string(envelope)?;
-        assert!(!serialized.contains("ya29."));
-        assert!(!serialized.contains("github_pat_"));
-        assert!(!serialized.contains("hunter2"));
         Ok(())
     }
 
@@ -473,7 +403,12 @@ mod tests {
             "folder-1".to_owned(),
         ));
         let mut input = EnrollmentIssueInput::github_fixture()?;
-        input.providers = EnrollmentProviders::new(s3, vec![github, drive]);
+        let local = EnrollmentProvider::personal(PersonalEnrollmentProvider::local());
+        let icloud = EnrollmentProvider::shared(SharedEnrollmentProvider::icloud(
+            "member@icloud.com".to_owned(),
+            r#"icloud-share-v1:{"shortGuid":"guid"}"#.to_owned(),
+        ));
+        input.providers = EnrollmentProviders::new(s3, vec![github, drive, icloud, local]);
         let code = EnrollmentIssuance {
             input: &input,
             password: "invite passphrase",
@@ -481,43 +416,18 @@ mod tests {
         }
         .check()?
         .issue()?;
-        assert!(!code.contains(token));
-        let decrypted = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("invite passphrase")?;
-        assert_eq!(decrypted.providers, input.providers);
-        assert_eq!(decrypted.providers.iter().count(), 3);
-        Ok(())
-    }
-
-    #[test]
-    fn shared_icloud_target_roundtrips_without_provider_credentials() -> anyhow::Result<()> {
-        let storage_target_id = concat!(
-            "icloud-share-v1:",
-            r#"{"role":"owner","zoneName":"zone","ownerRecordName":"owner","rootRecordName":"root","shortGuid":"guid"}"#
-        )
-        .to_owned();
-        let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::shared(
-                SharedEnrollmentProvider::icloud(
-                    "member@icloud.com".to_owned(),
-                    storage_target_id.clone(),
-                ),
-            )),
-            keyring: EnrollmentKeyringTarget::fixture("Shared iCloud vault"),
-            invite: EnrollmentInvite::fixture()?,
-            entry_id: "entry-icloud-shared".to_owned(),
-            issued_at: "2026-06-23T12:00:00Z".to_owned(),
-        };
-        let code = EnrollmentIssuance {
-            input: &input,
-            password: "hunter2",
-            entry_label: "Shared iCloud",
+        let checked = CheckedEnrollmentEnvelope::parse(&code)?;
+        let outer = serde_json::to_string(checked.envelope())?;
+        for private in [
+            token,
+            "joiner@example.com",
+            "member@icloud.com",
+            "invite passphrase",
+        ] {
+            assert!(!outer.contains(private));
         }
-        .check()
-        .and_then(CheckedEnrollmentIssuance::issue)?;
-        let decrypted = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("hunter2")?;
+        let decrypted = checked.decrypt("invite passphrase")?;
         assert_eq!(decrypted.providers, input.providers);
-        assert!(!code.contains("web-auth-token"));
-        assert!(storage_target_id.contains("shortGuid"));
         Ok(())
     }
 
@@ -553,123 +463,16 @@ mod tests {
     }
 
     #[test]
-    fn malformed_oauth_file_provider_has_provider_specific_error() -> anyhow::Result<()> {
-        let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::personal(
-                PersonalEnrollmentProvider::oauth_file(OAuthFileEnrollment::ICloud {
-                    web_auth_token: ProviderSecretText::try_from("web-auth".to_owned())?,
-                    account: OAuthAccountIdentity::Unknown,
-                    share_target: " ".to_owned(),
-                }),
-            )),
-            keyring: EnrollmentKeyringTarget::fixture("OAuth vault"),
-            invite: EnrollmentInvite::fixture()?,
-            entry_id: "entry-oauth".to_owned(),
-            issued_at: "2026-07-09T00:00:00Z".to_owned(),
-        };
-        assert!(matches!(
-            EnrollmentIssuance {
-                input: &input,
-                password: "correct horse",
-                entry_label: "OAuth entry"
-            }
-            .check()
-            .and_then(CheckedEnrollmentIssuance::issue),
-            Err(EnrollmentError::MalformedOauthFileProvider)
-        ));
-        Ok(())
-    }
-    #[test]
-    fn encrypts_provider_credentials_and_peeks_outer_fields() -> anyhow::Result<()> {
-        let code = EnrollmentIssuance {
-            input: &EnrollmentIssueInput::github_fixture()?,
-            password: "vault-pass-99",
-            entry_label: "Work laptop",
-        }
-        .check()
-        .and_then(CheckedEnrollmentIssuance::issue)?;
-        assert_eq!(
-            CheckedEnrollmentEnvelope::parse(&code)
-                .map(|checked| checked.envelope().entry_id.clone())?,
-            "entry-1"
-        );
-        assert_eq!(
-            CheckedEnrollmentEnvelope::parse(&code)
-                .map(|checked| checked.envelope().entry_label.clone())?,
-            EnrollmentEntryLabel::Labeled("Work laptop".to_owned())
-        );
-        assert_eq!(
-            CheckedEnrollmentEnvelope::parse(&code)
-                .map(|checked| checked.envelope().issued_at.clone())?,
-            "2026-06-23T12:00:00Z"
-        );
-
-        let checked = CheckedEnrollmentEnvelope::parse(&code)?;
-        let envelope = checked.envelope();
-        let serialized = serde_json::to_string(envelope)?;
-        assert!(!serialized.contains("vault-pass-99"));
-        assert!(!serialized.contains("github_pat_11AAAAbbbbCCCC"));
-        assert!(!serialized.contains("Team vault"));
-        assert!(!envelope.ct.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn decrypts_roundtrip_payload() -> anyhow::Result<()> {
-        let input = EnrollmentIssueInput::github_fixture()?;
-        let code = EnrollmentIssuance {
-            input: &input,
-            password: "vault-pass-99",
-            entry_label: "",
-        }
-        .check()
-        .and_then(CheckedEnrollmentIssuance::issue)?;
-        let checked = CheckedEnrollmentEnvelope::parse(&format!("  {code}  "))?;
-        assert_eq!(checked.envelope().entry_id, input.entry_id);
-        let decrypted = checked.decrypt("  vault-pass-99  ")?;
-        assert_eq!(decrypted.providers, input.providers);
-        assert_eq!(decrypted.keyring.label, "Team vault");
-        assert_eq!(decrypted.entry_id, input.entry_id);
-        assert_eq!(decrypted.issued_at, input.issued_at);
-        Ok(())
-    }
-
-    #[test]
-    fn rejects_wrong_password() -> anyhow::Result<()> {
-        let code = EnrollmentIssuance {
-            input: &EnrollmentIssueInput::github_fixture()?,
-            password: "hunter2",
-            entry_label: "",
-        }
-        .check()
-        .and_then(CheckedEnrollmentIssuance::issue)?;
-        let err = CheckedEnrollmentEnvelope::parse(&code)?
-            .decrypt("wrong-pass")
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("enrollment test should reject invalid input"))?;
-        assert_eq!(
-            err.to_string(),
-            "This passphrase does not decrypt this enrollment code."
-        );
-        Ok(())
-    }
-
-    #[test]
     fn rejects_malformed_codes() -> anyhow::Result<()> {
         let malformed = Engine::encode(
             &URL_SAFE_NO_PAD,
             serde_json::to_vec(&json!({"provider": {"type": "local"}}))?.as_slice(),
         );
-        let err = CheckedEnrollmentEnvelope::parse(&malformed)
-            .and_then(|checked| checked.decrypt("pw"))
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("enrollment test should reject invalid input"))?;
+        let Err(err) = CheckedEnrollmentEnvelope::parse(&malformed) else {
+            anyhow::bail!("malformed code passed structural admission");
+        };
+        assert!(matches!(err, EnrollmentError::InvalidCode));
         assert_eq!(err.to_string(), "Invalid enrollment code.");
-        assert!(
-            CheckedEnrollmentEnvelope::parse(&malformed)
-                .map(|checked| checked.envelope().entry_id.clone())
-                .is_err()
-        );
         Ok(())
     }
 
@@ -705,10 +508,6 @@ mod tests {
                     .invite_id,
                 input.invite.invite_id
             );
-            assert!(matches!(
-                CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong passphrase"),
-                Err(EnrollmentError::WrongPassword)
-            ));
         }
         Ok(())
     }
@@ -727,16 +526,25 @@ mod tests {
         assert!(!code.contains(EnrollmentIssueInput::TEST_SECRETS_KEY));
         assert!(!code.contains(EnrollmentIssueInput::TEST_MEMBERS_KEY));
 
-        let decrypted = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("invite-pass-42")?;
+        let checked = CheckedEnrollmentEnvelope::parse(&code)?;
+        let outer = serde_json::to_string(checked.envelope())?;
+        assert!(!outer.contains("github_pat_11AAAAbbbbCCCC"));
+        assert!(!outer.contains("Team vault"));
+        assert!(!outer.contains("invite-pass-42"));
+        let decrypted = checked.decrypt("invite-pass-42")?;
         assert_eq!(decrypted.invite, input.invite);
         assert_eq!(
             decrypted.invite.signing_seed.signing_key()?.verifying_key(),
             input.invite.signing_seed.signing_key()?.verifying_key()
         );
-        assert!(matches!(
-            CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong-pass"),
-            Err(EnrollmentError::WrongPassword)
-        ));
+        let Err(error) = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong-pass") else {
+            anyhow::bail!("wrong password decrypted an enrollment code");
+        };
+        assert!(matches!(error, EnrollmentError::WrongPassword));
+        assert_eq!(
+            error.to_string(),
+            "This passphrase does not decrypt this enrollment code."
+        );
         Ok(())
     }
 

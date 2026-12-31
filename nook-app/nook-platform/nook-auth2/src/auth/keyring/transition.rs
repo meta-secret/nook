@@ -1,5 +1,5 @@
 //! Inputs and ownership-bearing outcomes of keyring transitions.
-use super::{Keyring, KeyringMember};
+use super::Keyring;
 use crate::{AppId, AppKey, DeviceSigningPublicKey, MultiDeviceError, StoreId, VaultKeys};
 
 #[derive(Debug, thiserror::Error)]
@@ -23,11 +23,6 @@ pub struct KeyringVaultKeys {
 pub struct KeyringVaultKeyOpening<'a> {
     pub app_key: &'a AppKey,
     pub store_id: StoreId,
-}
-
-pub struct KeyringMemberVaultGrant<'a> {
-    pub member: &'a KeyringMember,
-    pub keys_by_store: &'a [(StoreId, VaultKeys)],
 }
 
 pub struct KeyringMemberSigningUpdate<'a> {

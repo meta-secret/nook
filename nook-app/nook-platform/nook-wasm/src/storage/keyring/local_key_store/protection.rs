@@ -114,7 +114,9 @@ impl<'a> ProtectedKeyringPublication<'a> {
                 .directory
                 .selected()
                 .map_err(NookDatabase::map_domain_error)?;
-            if !selected.has_app_id(applicant) || !selected.has_reserved_join() {
+            if !selected.has_app_id(applicant)
+                || matches!(selected.reservations(), nook_auth2::JoinReservations::Clear)
+            {
                 return Err(NookError::Database(
                     "The pending applicant changed during setup.".to_owned(),
                 ));

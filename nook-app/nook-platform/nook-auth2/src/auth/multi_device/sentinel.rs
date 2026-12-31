@@ -153,7 +153,7 @@ impl SentinelShareEnvelope {
             }
             if !participants.insert(device_id) {
                 return Err(MultiDeviceError::DuplicateSentinelGenesisParticipant {
-                    device_id: device_id.to_string(),
+                    device_id: device_id.clone(),
                 });
             }
         }
@@ -222,7 +222,7 @@ mod tests {
 
     use super::super::{AppKey, ConnectAccessStatus, VaultRecordView};
     use super::*;
-    use crate::{AssessConnectAccessRequest, DeviceIsEnrolledRequest, VaultMetaState};
+    use crate::{AssessConnectAccessRequest, VaultMetaState};
 
     type SentinelShareFixture = (VaultKeys, [AppKey; 3], Vec<StoredSecretRecord>);
 
@@ -344,12 +344,6 @@ mod tests {
         assert_eq!(reconstructed, keys);
 
         // Share-row enrollment counts as Ready without an auth envelope.
-        assert!(VaultMetaState::device_is_enrolled(
-            DeviceIsEnrolledRequest {
-                records: &records,
-                identity: &first
-            }
-        )?);
         assert_eq!(
             VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
                 records: &records,

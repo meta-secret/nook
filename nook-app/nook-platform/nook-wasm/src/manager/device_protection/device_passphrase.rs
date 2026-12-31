@@ -138,7 +138,7 @@ impl NookVaultManager {
                 identity
                     .wrapped_identity
                     .unlock_device_passphrase(&DevicePassphraseUnlock {
-                        stored_device_id: identity.app_id.as_str(),
+                        stored_device_id: &identity.app_id,
                         pin: &pin,
                     })?;
             AppKey::from_secret_str(&secret)?

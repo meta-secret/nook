@@ -252,9 +252,7 @@ impl NookVaultManager {
                 }
                 _ => {
                     return Err(NookDatabase::map_domain_error(
-                        MultiDeviceError::KeyringAlreadyInUse {
-                            keyring_id: keyring_id.to_string(),
-                        },
+                        MultiDeviceError::KeyringAlreadyInUse { keyring_id },
                     )
                     .into());
                 }

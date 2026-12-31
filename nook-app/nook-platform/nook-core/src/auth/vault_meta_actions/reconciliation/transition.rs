@@ -42,7 +42,7 @@ impl VerifiedVaultReconciliation<'_> {
             .iter()
             .find(|record| record.keyring_id == keyring_id)
             .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: keyring_id.to_string(),
+                keyring_id: keyring_id.clone(),
             })?;
         let record = self.reconcile_vault_member(record.clone())?;
         let directory = directory

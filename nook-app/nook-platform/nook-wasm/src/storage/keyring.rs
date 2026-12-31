@@ -515,11 +515,9 @@ impl NookDatabase {
             .iter()
             .find(|keyring| keyring.keyring_id == keyring_id)
             .cloned()
-            .ok_or_else(|| {
-                NookError::MultiDevice(MultiDeviceError::KeyringNotFound {
-                    keyring_id: keyring_id.to_string(),
-                })
-            })?;
+            .ok_or(NookError::MultiDevice(MultiDeviceError::KeyringNotFound {
+                keyring_id,
+            }))?;
         Ok(KeyringDirectoryWrite { directory, value })
     }
 }

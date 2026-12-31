@@ -72,11 +72,6 @@ impl From<u32> for EnrollmentKeyDerivationIterations {
         Self(value)
     }
 }
-impl From<EnrollmentKeyDerivationIterations> for u32 {
-    fn from(value: EnrollmentKeyDerivationIterations) -> Self {
-        value.0
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 #[serde(transparent)]

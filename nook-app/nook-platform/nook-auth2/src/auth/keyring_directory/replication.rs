@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use super::{
     AppKeyMembership, KeyringDirectoryRejection, KeyringDirectoryV1, KeyringSelection,
-    LocalKeyringLog,
+    LocalKeyringLog, LocalKeyringState,
 };
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
 use crate::{
@@ -248,7 +248,7 @@ impl KeyringDirectoryV1 {
                 .iter_mut()
                 .find(|record| &record.keyring_id == request.keyring_id)
                 .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.keyring_id.to_string(),
+                    keyring_id: request.keyring_id.clone(),
                 })?;
             record.apply_replicated_membership(&MembershipMirror {
                 request,
@@ -278,7 +278,7 @@ impl KeyringDirectoryV1 {
                 .any(|record| &record.keyring_id == request.replicated_keyring_id)
             {
                 return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: request.replicated_keyring_id.to_string(),
+                    keyring_id: request.replicated_keyring_id.clone(),
                 });
             }
             let record = candidate
@@ -286,14 +286,16 @@ impl KeyringDirectoryV1 {
                 .iter_mut()
                 .find(|record| &record.keyring_id == request.local_keyring_id)
                 .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.local_keyring_id.to_string(),
+                    keyring_id: request.local_keyring_id.clone(),
                 })?;
             // The storage transaction checks the old log. Recheck the
             // directory read in that transaction too, since a vault or a
             // second member may have arrived since the join was planned.
-            if !record.is_fresh_local_keyring(LocalKeyringLog::Empty) {
+            if let LocalKeyringState::Established(keyring_id) =
+                record.local_state(LocalKeyringLog::Empty)
+            {
                 return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: record.keyring_id.to_string(),
+                    keyring_id: keyring_id.clone(),
                 });
             }
             record.reserved_joins.clear();
@@ -345,15 +347,13 @@ impl KeyringDirectoryV1 {
                 .any(|record| &record.keyring_id == membership.keyring_id)
             {
                 return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: membership.keyring_id.to_string(),
+                    keyring_id: membership.keyring_id.clone(),
                 });
             }
             if let AppKeyMembership::Enrolled(keyring_id) =
                 candidate.keyring_for_app_key(membership.app_key)?
             {
-                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: keyring_id.to_string(),
-                });
+                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { keyring_id });
             }
             let label = request.label.trim();
             if label.is_empty() {

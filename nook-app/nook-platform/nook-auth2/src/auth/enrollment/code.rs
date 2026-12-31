@@ -15,7 +15,8 @@ pub use admission::CheckedEnrollmentEnvelope;
 pub use issuance::{CheckedEnrollmentIssuance, EnrollmentIssuance};
 pub use links::EnrollmentLinkInput;
 
-const PBKDF2_ITERATIONS: u32 = 210_000;
+const PBKDF2_ITERATIONS: EnrollmentKeyDerivationIterations =
+    EnrollmentKeyDerivationIterations(210_000);
 const SALT_LEN: usize = 16;
 const IV_LEN: usize = 12;
 const KEY_LEN: usize = 32;
@@ -27,11 +28,12 @@ struct EnrollmentKeyDerivation<'a> {
 }
 impl EnrollmentKeyDerivation<'_> {
     fn derive(self) -> zeroize::Zeroizing<[u8; KEY_LEN]> {
+        let EnrollmentKeyDerivationIterations(iterations) = self.iterations;
         let mut key = zeroize::Zeroizing::new([0u8; KEY_LEN]);
         pbkdf2_hmac::<Sha256>(
             self.password.as_bytes(),
             self.salt,
-            self.iterations.into(),
+            iterations,
             key.as_mut_slice(),
         );
         key

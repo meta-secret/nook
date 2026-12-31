@@ -360,7 +360,7 @@ impl LocalKeyStoreV2 {
                     return Err(LocalKeyStoreRejection {
                         key_store: self,
                         cause: MultiDeviceError::KeyringNotFound {
-                            keyring_id: entry.keyring_id().to_string(),
+                            keyring_id: entry.keyring_id().clone(),
                         },
                     });
                 };
@@ -378,7 +378,7 @@ impl LocalKeyStoreV2 {
             self.entries
                 .get(index)
                 .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: entry.keyring_id().to_string(),
+                    keyring_id: entry.keyring_id().clone(),
                 })?;
         if existing.app_id() != entry.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
@@ -393,7 +393,7 @@ impl LocalKeyStoreV2 {
             .iter()
             .position(|entry| entry.keyring_id() == keyring_id)
             .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: keyring_id.to_string(),
+                keyring_id: keyring_id.clone(),
             })
     }
 
@@ -410,7 +410,7 @@ impl LocalKeyStoreV2 {
                 .any(|entry| entry.keyring_id() == replicated_keyring_id)
             {
                 return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: replicated_keyring_id.to_string(),
+                    keyring_id: replicated_keyring_id.clone(),
                 });
             }
             self.entry_index(local_keyring_id)
@@ -424,7 +424,7 @@ impl LocalKeyStoreV2 {
                 None => Err(LocalKeyStoreRejection {
                     key_store: self,
                     cause: MultiDeviceError::KeyringNotFound {
-                        keyring_id: local_keyring_id.to_string(),
+                        keyring_id: local_keyring_id.clone(),
                     },
                 }),
             },
@@ -648,13 +648,13 @@ mod tests {
         let key = entry.wrapped_app_key();
         assert!(
             key.unlock_passkey(&crate::PasskeyIdentityUnlock {
-                stored_device_id: entry.app_id().as_str(),
+                stored_device_id: entry.app_id(),
                 prf_output: &crate::WebAuthnPrfOutput::try_from(vec![10; 32])?,
             })
             .is_err()
         );
         let secret = key.unlock_passkey(&crate::PasskeyIdentityUnlock {
-            stored_device_id: entry.app_id().as_str(),
+            stored_device_id: entry.app_id(),
             prf_output: &output,
         })?;
         let app_key = AppKey::from_secret_str(&secret)?;

@@ -11,6 +11,7 @@ use crate::{
     NookError,
     device_access::{NookDeviceAccessSnapshot, NookDeviceVaultAccess},
 };
+use nook_auth2::{JoinReservations, LocalKeyringState};
 use nook_core::{
     DeviceAccessProtectionKind, KeyringId, KeyringSelection, KeyringVaultAppGrant,
     KeyringVaultAppGrantKind, KeyringVaultLinks, KeyringVaultLinksRequest,
@@ -194,7 +195,7 @@ impl NookKeyringSnapshot {
         // A named but empty keyring already has a control log. Only check
         // storage for local slots whose shape still allows rebinding.
         if snapshot.local_access != NookKeyringLocalAccessKind::OtherInstallation
-            && record.is_fresh_local_keyring(LocalKeyringLog::Empty)
+            && let LocalKeyringState::Provisional(_) = record.local_state(LocalKeyringLog::Empty)
             && NookDatabase::load_keyring_log(&record.keyring_id)
                 .await?
                 .is_empty()
@@ -216,7 +217,7 @@ impl NookKeyringSnapshot {
             .unwrap_or_default();
         Self {
             setup_state: NookKeyringSetupState::Established,
-            pending_join: record.has_reserved_join(),
+            pending_join: matches!(record.reservations(), JoinReservations::Pending(_)),
             keyring_id: record.keyring_id.as_str().to_owned(),
             label: record.label.clone(),
             control_epoch: record.control_epoch.into(),

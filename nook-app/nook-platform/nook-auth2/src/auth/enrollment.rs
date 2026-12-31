@@ -11,7 +11,6 @@ use crate::{
 };
 use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
-use std::{fmt, marker::PhantomData};
 use strum::{EnumString, IntoStaticStr};
 
 use crate::errors::{EnrollmentError, EnrollmentResult};
@@ -22,29 +21,6 @@ pub use code::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, EnrollmentIssuance, EnrollmentLinkInput,
 };
 pub use providers::EnrollmentProviders;
-
-/// Marker state for enrollment payloads that intentionally transfer the
-/// selected provider credential inside the encrypted enrollment code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PersonalCredentialTransfer;
-
-/// Marker state for enrollment payloads that carry only a shared provider
-/// target. There is deliberately no credential-bearing constructor for this
-/// state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SharedProviderGrant;
-
-mod enrollment_state_sealed {
-    pub trait Sealed {}
-}
-
-/// Sealed mapping from an onboarding typestate to the only provider data shape
-/// legal in that state.
-pub trait EnrollmentState:
-    enrollment_state_sealed::Sealed + fmt::Debug + Clone + PartialEq + Eq
-{
-    type Provider: fmt::Debug + Clone + PartialEq + Eq;
-}
 
 /// The account an OAuth sign-in names. It outlives the sign-in, so a later
 /// sign-in that names none keeps the one known before.
@@ -243,42 +219,26 @@ pub enum SharedEnrollmentProviderData {
     },
 }
 
-impl enrollment_state_sealed::Sealed for PersonalCredentialTransfer {}
-
-impl EnrollmentState for PersonalCredentialTransfer {
-    type Provider = PersonalEnrollmentProviderData;
-}
-
-impl enrollment_state_sealed::Sealed for SharedProviderGrant {}
-
-impl EnrollmentState for SharedProviderGrant {
-    type Provider = SharedEnrollmentProviderData;
-}
-
-/// A provider whose legal fields are selected by the compile-time onboarding
-/// state. The private fields prevent constructing a shared state from personal
-/// provider data (and therefore from OAuth/PAT credentials).
+/// An encrypted handoff can carry provider credentials. A shared handoff
+/// cannot be constructed from this payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-#[serde(bound(
-    serialize = "State::Provider: Serialize",
-    deserialize = "State::Provider: Deserialize<'de>"
-))]
-pub struct TypedEnrollmentProvider<State: EnrollmentState> {
-    provider: State::Provider,
-    #[serde(skip)]
-    state: PhantomData<State>,
+pub struct PersonalEnrollmentProvider {
+    provider: PersonalEnrollmentProviderData,
 }
 
-pub type PersonalEnrollmentProvider = TypedEnrollmentProvider<PersonalCredentialTransfer>;
-pub type SharedEnrollmentProvider = TypedEnrollmentProvider<SharedProviderGrant>;
+/// Only shared destinations and joiner identities are representable here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SharedEnrollmentProvider {
+    provider: SharedEnrollmentProviderData,
+}
 
 impl PersonalEnrollmentProvider {
     #[must_use]
     pub fn local() -> Self {
         Self {
             provider: PersonalEnrollmentProviderData::Local,
-            state: PhantomData,
         }
     }
 
@@ -286,7 +246,6 @@ impl PersonalEnrollmentProvider {
     pub fn github(token: GithubEnrollmentToken, repo: String) -> Self {
         Self {
             provider: PersonalEnrollmentProviderData::Github { token, repo },
-            state: PhantomData,
         }
     }
 
@@ -296,7 +255,6 @@ impl PersonalEnrollmentProvider {
     pub fn s3(connection: S3EnrollmentConnection) -> Self {
         Self {
             provider: PersonalEnrollmentProviderData::S3(connection),
-            state: PhantomData,
         }
     }
 
@@ -306,7 +264,6 @@ impl PersonalEnrollmentProvider {
     pub fn oauth_file(enrollment: OAuthFileEnrollment) -> Self {
         Self {
             provider: PersonalEnrollmentProviderData::OauthFile(enrollment),
-            state: PhantomData,
         }
     }
 
@@ -338,7 +295,6 @@ impl SharedEnrollmentProvider {
                 joiner_identity,
                 storage_target_id,
             },
-            state: PhantomData,
         }
     }
 
@@ -349,7 +305,6 @@ impl SharedEnrollmentProvider {
                 joiner_identity,
                 storage_target_id,
             },
-            state: PhantomData,
         }
     }
 
@@ -359,9 +314,8 @@ impl SharedEnrollmentProvider {
     }
 }
 
-/// Type-erased enrollment provider used at serialization and WASM boundaries.
-/// Each variant contains a provider already proven to be in the corresponding
-/// typestate, so a shared payload cannot contain personal credentials.
+/// The onboarding tag selects the credential-bearing or shared data shape
+/// at both serialization and WASM boundaries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "onboardingType",
@@ -414,11 +368,11 @@ pub struct EnrollmentKeyringTarget {
 
 impl EnrollmentKeyringTarget {
     fn check(&self) -> EnrollmentResult<()> {
-        crate::KeyringId::parse(self.keyring_id.as_str()).map_err(|_| {
-            EnrollmentError::MissingField {
+        self.keyring_id
+            .check_encoding()
+            .map_err(|_| EnrollmentError::MissingField {
                 field: "identity_id",
-            }
-        })?;
+            })?;
         if self.label.trim().is_empty() {
             return Err(EnrollmentError::MissingField {
                 field: "identity_label",
@@ -622,12 +576,21 @@ pub struct EnrollmentCodeEnvelope {
     pub ct: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct EnrollmentProviderPayload<P = EnrollmentProviders, I = EnrollmentInvite> {
-    pub(crate) providers: P,
+/// Incoming plaintext has one fixed shape. Vault keys are never serializable
+/// through it, even inside the crate.
+#[derive(Deserialize)]
+pub(crate) struct EnrollmentProviderPayload {
+    pub(crate) providers: EnrollmentProviders,
     #[serde(rename = "identity")]
     pub(crate) keyring: EnrollmentKeyringTarget,
-    pub(crate) invite: I,
+    pub(crate) invite: EnrollmentInvite,
+}
+
+/// Borrow the checked credentials and keys through the sealing operation.
+pub(crate) struct EnrollmentTransfer<'a> {
+    pub(crate) providers: &'a EnrollmentProviders,
+    pub(crate) keyring: EnrollmentKeyringTarget,
+    pub(crate) invite: &'a EnrollmentInvite,
 }
 
 impl EnrollmentProvider {

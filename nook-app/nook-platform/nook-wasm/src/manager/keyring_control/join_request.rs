@@ -483,6 +483,7 @@ mod browser_tests {
     use crate::public_api::NookRemoteSource;
     use crate::storage::local_folder::LocalFolderHandles;
     use crate::test_fixtures::WasmFixture;
+    use nook_auth2::JoinReservations;
     use nook_core::LocalFolderHandleId;
     use nook_core::{AppKey, EventId, KeyringMemberKeys, MemberLabel, SigningIdentity};
     use wasm_bindgen_test::*;
@@ -649,7 +650,10 @@ mod browser_tests {
             let joined = NookDatabase::load_keyring_directory().await?;
             assert_eq!(joined.keyrings().len(), 2);
             assert_eq!(joined.selected()?.keyring_id, keyring_id);
-            assert!(!joined.selected()?.has_reserved_join());
+            assert!(matches!(
+                joined.selected()?.reservations(),
+                JoinReservations::Clear
+            ));
             assert_eq!(
                 NookDatabase::load_keyring_log(&original)
                     .await?
@@ -718,12 +722,13 @@ mod browser_tests {
         // A pending signed request still reserves its applicant when this
         // browser rediscovers it, even after the local reservation is lost.
         let applicant = manager.unlocked_app_key()?;
-        assert!(
+        assert!(matches!(
             NookDatabase::load_keyring_directory()
                 .await?
                 .selected()?
-                .has_reserved_join()
-        );
+                .reservations(),
+            JoinReservations::Pending(_)
+        ));
         let remote = source.decode()?;
         let events = manager
             .keyring_source(&remote)
@@ -739,12 +744,13 @@ mod browser_tests {
             .ok_or_else(|| anyhow::anyhow!("missing request"))?;
         JoinReservation::publish(applicant.app_id(), &[JoinReservation::ReleaseDenied(first)])
             .await?;
-        assert!(
-            !NookDatabase::load_keyring_directory()
+        assert!(matches!(
+            NookDatabase::load_keyring_directory()
                 .await?
                 .selected()?
-                .has_reserved_join()
-        );
+                .reservations(),
+            JoinReservations::Clear
+        ));
         let location = source.decode()?;
         manager
             .keyring_source(&location)
@@ -752,7 +758,10 @@ mod browser_tests {
             .listing(applicant.app_id().as_str())
             .await?;
         let directory = NookDatabase::load_keyring_directory().await?;
-        assert!(directory.selected()?.has_reserved_join());
+        assert!(matches!(
+            directory.selected()?.reservations(),
+            JoinReservations::Pending(_)
+        ));
         let applicant_id = directory.selected()?.keyring_id.clone();
         assert!(manager.name_fresh_keyring("Mine".to_owned()).await.is_err());
         assert!(manager.ensure_keyring_control_log().await.is_err());

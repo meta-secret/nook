@@ -47,12 +47,19 @@ impl fmt::Debug for RecoverySecret {
     }
 }
 
-/// The sealed plaintext.
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-struct SealedKeys<S = SigningSeedHex> {
+/// Only the sealing operation borrows the signer's existing secret.
+#[derive(Serialize)]
+struct RecoveryKeysToSeal<'a> {
     encryption_secret: DeviceIdentitySecret,
-    signing_seed: S,
+    signing_seed: &'a SigningSeedHex,
+}
+
+/// Decryption must recover both validated key types.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+struct RecoveredKeys {
+    encryption_secret: DeviceIdentitySecret,
+    signing_seed: SigningSeedHex,
 }
 
 /// A recovery member's private keys sealed under its passphrase, as the
@@ -95,7 +102,7 @@ impl RecoverySecret {
         phrase: &RecoveryPhrase,
     ) -> Result<RecoverySealedSecret, RecoveryPassphraseError> {
         let plaintext = Zeroizing::new(
-            serde_json::to_vec(&SealedKeys {
+            serde_json::to_vec(&RecoveryKeysToSeal {
                 encryption_secret: self.app_key.secret_string(),
                 signing_seed: &self.signing_seed,
             })
@@ -164,7 +171,7 @@ impl RecoverySealedSecret {
         reader
             .read_to_end(&mut plaintext)
             .map_err(|error| unreadable(&error))?;
-        let keys: SealedKeys = serde_json::from_slice(&plaintext).map_err(|_| {
+        let keys: RecoveredKeys = serde_json::from_slice(&plaintext).map_err(|_| {
             RecoveryPassphraseError::Unreadable("invalid recovery key payload".to_owned())
         })?;
         let app_key =

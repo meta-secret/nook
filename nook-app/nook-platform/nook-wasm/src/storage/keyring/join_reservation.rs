@@ -3,6 +3,7 @@
 
 use super::{KeyringDbWriteKeyringDirectory, MembershipTransaction};
 use crate::{NookDatabase, NookError};
+use nook_auth2::{Keyring, LocalKeyringState};
 use nook_core::{
     AppId, EventId, KeyringVaultEventId, ListedKeyringLog, ListingKeyring, ListingLocalKeyring,
     LocalKeyringLog, ProviderKeyringJoin, ProviderKeyringLog,
@@ -52,25 +53,31 @@ impl<'a> JoinReservation<'a> {
         let current = directory
             .selected()
             .map_err(NookDatabase::map_domain_error)?;
-        if !current.has_app_id(app_id)
-            || !current.is_fresh_local_keyring(LocalKeyringLog::Empty)
-            || !NookDatabase::read_keyring_index(&tx.events, &current.keyring_id)
-                .await?
-                .is_empty()
-        {
-            return Err(NookError::Database(
+        let changed = || {
+            NookError::Database(
                 "The selected applicant changed while checking this request.".to_owned(),
-            ));
+            )
+        };
+        let LocalKeyringState::Provisional(slot) = current.local_state(LocalKeyringLog::Empty)
+        else {
+            return Err(changed());
+        };
+        let mut applicant = slot.applicant(app_id).map_err(|_| changed())?;
+        if !NookDatabase::read_keyring_index(&tx.events, &current.keyring_id)
+            .await?
+            .is_empty()
+        {
+            return Err(changed());
         }
-        let mut record = current.clone();
         for update in updates {
-            match update {
-                Self::Hold(id) => record.reserve_join(&KeyringVaultEventId::parse(id.as_str())?),
+            applicant = match update {
+                Self::Hold(id) => applicant.reserve_join(KeyringVaultEventId::try_from(*id)?),
                 Self::ReleaseDenied(id) => {
-                    record.release_denied_join(&KeyringVaultEventId::parse(id.as_str())?);
+                    applicant.release_denied_join(&KeyringVaultEventId::try_from(*id)?)
                 }
-            }
+            };
         }
+        let record = Keyring::from(applicant);
         if record == *current {
             return tx.finish(Ok(Vec::new())).await;
         }

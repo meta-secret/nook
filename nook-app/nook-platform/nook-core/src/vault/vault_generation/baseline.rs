@@ -258,7 +258,7 @@ mod tests {
         let material = entry
             .wrapped_app_key()
             .unlock_passkey(&crate::PasskeyIdentityUnlock {
-                stored_device_id: entry.app_id().as_str(),
+                stored_device_id: entry.app_id(),
                 prf_output: &output,
             })?;
         let unlocked = crate::AppKey::from_secret_str(&material)?;

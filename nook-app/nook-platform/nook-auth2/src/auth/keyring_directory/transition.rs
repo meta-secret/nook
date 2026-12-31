@@ -1,9 +1,9 @@
 //! Directory ownership while a keyring record undergoes a consuming transition.
-use super::{KeyringDirectory, KeyringDirectoryV1};
+use super::{KeyringDirectory, KeyringDirectoryV1, KeyringSelection};
 use crate::MemberLabelState;
 use crate::{
-    AppKey, Keyring, KeyringId, KeyringMemberSigningUpdate, KeyringRejection, KeyringVaultKeys,
-    MultiDeviceError, VaultKeys,
+    AppId, AppKey, Keyring, KeyringId, KeyringMemberSigningUpdate, KeyringRejection,
+    KeyringVaultKeys, MultiDeviceError, VaultKeys,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -54,7 +54,7 @@ impl KeyringDirectoryV1 {
             return Err(KeyringDirectoryRejection {
                 directory: self,
                 cause: MultiDeviceError::KeyringNotFound {
-                    keyring_id: keyring_id.to_string(),
+                    keyring_id: keyring_id.clone(),
                 },
             });
         };
@@ -67,7 +67,80 @@ impl KeyringDirectoryV1 {
     }
 }
 
+/// A sole member leaves no record behind. A shared keyring must first
+/// remove the retiring member's two grants from each vault.
+enum Retirement {
+    LastInstallation {
+        remaining: KeyringDirectory,
+        app_id: AppId,
+    },
+    Shared {
+        owner: DetachedKeyring,
+        app_id: AppId,
+    },
+}
+
+impl Retirement {
+    fn commit(self) -> Result<KeyringDirectory, KeyringDirectoryRejection> {
+        match self {
+            Self::LastInstallation {
+                mut remaining,
+                app_id,
+            } => {
+                remaining.selection = remaining
+                    .keyrings
+                    .first()
+                    .map_or(KeyringSelection::Empty, |keyring| {
+                        KeyringSelection::Selected(keyring.keyring_id.clone())
+                    });
+                Ok(remaining.retire_app_id(app_id))
+            }
+            Self::Shared { owner, app_id } => {
+                let remaining = owner.update(|record| record.remove_member(&app_id))?;
+                Ok(remaining.retire_app_id(app_id))
+            }
+        }
+    }
+}
+
 impl DetachedKeyring {
+    pub(super) fn retire(
+        self,
+        app_id: &AppId,
+    ) -> Result<KeyringDirectory, KeyringDirectoryRejection> {
+        let Some(member) = self
+            .record
+            .members
+            .iter()
+            .find(|member| &member.app_id == app_id)
+        else {
+            let Self {
+                mut directory,
+                index,
+                record,
+            } = self;
+            directory.keyrings.insert(index, record);
+            return Err(KeyringDirectoryRejection {
+                directory,
+                cause: MultiDeviceError::InvalidDeviceIdentity(
+                    "retired app key does not belong to the selected keyring".to_owned(),
+                ),
+            });
+        };
+        let app_id = member.app_id.clone();
+        match self.record.members.as_slice() {
+            [_] => Retirement::LastInstallation {
+                remaining: self.directory,
+                app_id,
+            },
+            _ => Retirement::Shared {
+                owner: self,
+                app_id,
+            },
+        }
+        .commit()
+    }
+
     pub(super) fn update<F>(
         self,
         operation: F,
