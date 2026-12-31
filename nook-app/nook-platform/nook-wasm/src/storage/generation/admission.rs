@@ -138,7 +138,8 @@ mod browser_tests {
             let tx = source.transaction(&["projections"], TransactionMode::ReadWrite)?;
             tx.store("projections")?
                 .add(
-                    &JsString::from(stale.fingerprint().as_str()),
+                    &serde_wasm_bindgen::to_value(&stale.fingerprint())
+                        .map_err(|_| SimpleGeneration::failure())?,
                     Some(&JsString::from(COMMITTED_LOCATOR)),
                 )
                 .await?;

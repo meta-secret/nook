@@ -52,9 +52,8 @@ impl GenerationRoute {
         let Some(locator) = self.locator(staged.source).await? else {
             return Ok(None);
         };
-        if Self::stage_origin(staged.target).await? != self.layout.name() {
-            return Err(SimpleGeneration::failure());
-        }
+        self.layout
+            .require_origin(Self::stage_origin(staged.target).await?)?;
         Ok(Some(CommittedGeneration {
             target: staged.target,
             locator,
@@ -80,10 +79,9 @@ impl<'a> VerifiedStage<'a> {
         // All reads and the single publication write are native requests in
         // one transaction over the entire source. No cross-database await.
         let product_stores = VaultGenerationStore::ALL.map(VaultGenerationStore::as_str);
-        let stores: &[&str] = if matches!(layout, SourceLayout::Managed(_)) {
-            &ALL_STORES
-        } else {
-            &product_stores
+        let stores: &[&str] = match layout {
+            SourceLayout::Baseline => &product_stores,
+            SourceLayout::Managed => &ALL_STORES,
         };
         let tx = source
             .transaction(stores, TransactionMode::ReadWrite)
@@ -92,21 +90,25 @@ impl<'a> VerifiedStage<'a> {
             original
                 .verify(&SimpleGeneration::read(&tx).await?)
                 .map_err(|_| SimpleGeneration::failure())?;
-            if matches!(layout, SourceLayout::Managed(_)) {
-                if !matches!(
-                    SimpleGeneration::state(&tx).await?,
-                    GenerationState::Active | GenerationState::Retained(_)
-                ) {
-                    return Err(SimpleGeneration::failure());
+            match layout {
+                SourceLayout::Baseline => {}
+                SourceLayout::Managed => {
+                    match SimpleGeneration::state(&tx).await? {
+                        GenerationState::Active | GenerationState::Retained(_) => {}
+                        GenerationState::Empty
+                        | GenerationState::Staged
+                        | GenerationState::Retired => return Err(SimpleGeneration::failure()),
+                    }
+                    // Managed locators live in CONTROL and do not change the product image.
+                    let retained = GenerationState::Retained(original.fingerprint());
+                    SimpleGeneration::set_state(&tx, &retained).await?;
                 }
-                // Managed locators live in CONTROL and do not change the product image.
-                let retained = GenerationState::Retained(original.fingerprint());
-                SimpleGeneration::set_state(&tx, &retained).await?;
             }
             tx.store(layout.locator_store())
                 .map_err(SimpleGeneration::database_error)?
                 .add(
-                    &JsString::from(locator.as_str()),
+                    &serde_wasm_bindgen::to_value(&locator)
+                        .map_err(|_| SimpleGeneration::failure())?,
                     Some(&JsString::from(locator_key)),
                 )
                 .await

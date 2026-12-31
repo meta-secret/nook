@@ -18,7 +18,7 @@ use append_graph::VaultAppendGraph;
 pub(crate) use inventory::{InventoryCoverage, LocalInventory};
 mod publication;
 mod requests;
-use requests::{CheckedEpochPair, CheckedEventAppend, EpochPairDocuments};
+use requests::{CheckedEpochPair, CheckedEventAppend, EpochPairDocuments, MatchedEventDocument};
 mod transaction;
 pub(crate) use requests::{EpochPairAppend, EventAppend, RemoteEventUnion};
 use transaction::{
@@ -121,16 +121,16 @@ impl<'a> VaultEventPersistence<'a> {
         &self,
         request: EventAppend<'_>,
     ) -> Result<PreparedEventAppend<'a>, NookError> {
-        let request = CheckedEventAppend::try_from(request)?;
+        let document = MatchedEventDocument::try_from(request)?;
         let transaction = EventTransaction::begin(AppendKind::Single).await?;
         let IndexedEvents { ids, local } = TransactionEvents {
             store: &transaction.events,
             vault: *self,
         }
-        .for_append(request.event())
+        .for_append(document.event())
         .await?;
         let graph = VaultAppendGraph::load(&local, self.store_id)?;
-        let (graph, entries) = graph.insert(request)?;
+        let (graph, entries) = graph.insert(CheckedEventAppend::try_from(document)?)?;
         Ok(PreparedEventAppend {
             vault: *self,
             transaction,

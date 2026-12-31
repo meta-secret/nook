@@ -10,23 +10,33 @@ use nook_core::{VaultGenerationMigrationError, VaultMigrationPlan};
 mod cutover;
 pub(super) use cutover::GenerationCopy;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum SourceLayout {
-    Baseline(&'static str),
-    Managed(&'static str),
+    Baseline,
+    Managed,
+}
+
+impl From<VaultGenerationFormat> for SourceLayout {
+    fn from(origin: VaultGenerationFormat) -> Self {
+        match origin {
+            VaultGenerationFormat::Baseline => Self::Baseline,
+            VaultGenerationFormat::Isolated => Self::Managed,
+        }
+    }
 }
 
 impl SourceLayout {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Baseline(name) | Self::Managed(name) => name,
+    fn require_origin(self, origin: VaultGenerationFormat) -> Result<(), NookError> {
+        match Self::from(origin) {
+            layout if layout == self => Ok(()),
+            _ => Err(SimpleGeneration::failure()),
         }
     }
 
     fn locator_store(self) -> &'static str {
         match self {
-            Self::Baseline(_) => "projections",
-            Self::Managed(_) => CONTROL,
+            Self::Baseline => "projections",
+            Self::Managed => CONTROL,
         }
     }
 }
@@ -68,14 +78,7 @@ impl GenerationRoute {
                 .migration_to(target)
                 .map_err(|_| SimpleGeneration::failure())?,
             locator_key: GenerationDatabase::for_format(target).locator_key()?,
-            layout: match source {
-                VaultGenerationFormat::Baseline => {
-                    SourceLayout::Baseline(GenerationDatabase::for_format(source).name())
-                }
-                VaultGenerationFormat::Isolated => {
-                    SourceLayout::Managed(GenerationDatabase::for_format(source).name())
-                }
-            },
+            layout: source.into(),
         })
     }
 
@@ -122,15 +125,13 @@ impl GenerationRoute {
         target: VaultGenerationFormat,
         db: &NookDatabase,
     ) -> Result<StageRecovery, NookError> {
-        Self::recover_bound(db, async move |name| {
+        Self::recover_bound(db, async move |source| {
             let origin = target
                 .lineage()
                 .formats()
                 .iter()
                 .copied()
-                .find(|format| {
-                    *format != target && GenerationDatabase::for_format(*format).name() == name
-                })
+                .find(|format| *format != target && *format == source)
                 .ok_or_else(SimpleGeneration::failure)?;
             let source = match origin {
                 VaultGenerationFormat::Baseline => SimpleGeneration::baseline_reader().await?,
@@ -148,14 +149,14 @@ impl GenerationRoute {
 impl GenerationRoute {
     async fn recover_bound(
         db: &NookDatabase,
-        resolve: impl AsyncFnOnce(String) -> Result<(Self, NookDatabase), NookError>,
+        resolve: impl AsyncFnOnce(VaultGenerationFormat) -> Result<(Self, NookDatabase), NookError>,
     ) -> Result<StageRecovery, NookError> {
-        let name = Self::stage_origin(db).await?;
-        let (route, source) = resolve(name).await?;
+        let origin = Self::stage_origin(db).await?;
+        let (route, source) = resolve(origin).await?;
         route.recover_from(&source, db).await
     }
 
-    async fn stage_origin(db: &NookDatabase) -> Result<String, NookError> {
+    async fn stage_origin(db: &NookDatabase) -> Result<VaultGenerationFormat, NookError> {
         let tx = db
             .transaction(&[CONTROL], TransactionMode::ReadOnly)
             .map_err(SimpleGeneration::database_error)?;
@@ -166,9 +167,16 @@ impl GenerationRoute {
             .await
             .map_err(SimpleGeneration::database_error)?;
         SimpleGeneration::finish(tx).await?;
-        source_name
+        let name = source_name
             .and_then(|value| value.as_string())
-            .ok_or_else(SimpleGeneration::failure)
+            .ok_or_else(SimpleGeneration::failure)?;
+        [
+            VaultGenerationFormat::Baseline,
+            VaultGenerationFormat::Isolated,
+        ]
+        .into_iter()
+        .find(|format| GenerationDatabase::for_format(*format).name() == name)
+        .ok_or_else(SimpleGeneration::failure)
     }
 
     async fn recover_from(
@@ -276,11 +284,11 @@ impl GenerationRoute {
             .plan
             .execute(original)
             .map_err(|_| SimpleGeneration::failure())?;
-        if GenerationDatabase::for_format(converted.destination()).locator_key()?
-            != self.locator_key
-            || GenerationDatabase::for_format(converted.source()).name() != self.layout.name()
-        {
-            return Err(SimpleGeneration::failure());
+        match &converted {
+            candidate if GenerationDatabase::for_format(candidate.destination()).locator_key()? == self.locator_key => {
+                self.layout.require_origin(candidate.source())?;
+            }
+            _ => return Err(SimpleGeneration::failure()),
         }
         SimpleGeneration::stage(copy.target, &converted).await?;
         let reopened = SimpleGeneration::snapshot(copy.target).await?;
@@ -408,12 +416,9 @@ mod tests {
             .publish()
             .await?;
         BrowserFixture::put(&original, "active_vault_id", "B").await?;
-        let resolved = GenerationRoute::recover_bound(&target, async |source_name| {
-            if source_name != GenerationDatabase::for_format(VaultGenerationFormat::Baseline).name()
-            {
-                return Err(SimpleGeneration::failure());
-            }
-            Ok((BrowserFixture::route()?, original.clone()))
+        let resolved = GenerationRoute::recover_bound(&target, async |source| match source {
+            VaultGenerationFormat::Baseline => Ok((BrowserFixture::route()?, original.clone())),
+            VaultGenerationFormat::Isolated => Err(SimpleGeneration::failure()),
         })
         .await?;
         assert!(matches!(resolved, StageRecovery::Activated));

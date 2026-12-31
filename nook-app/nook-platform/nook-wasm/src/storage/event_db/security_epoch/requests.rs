@@ -23,13 +23,13 @@ pub(crate) struct RemoteEventUnion<'a> {
     pub(crate) events: &'a [(EventId, Vec<u8>)],
 }
 
-/// Only matched, storage-ready bytes can enter causal graph admission.
-pub(super) struct CheckedEventAppend<'a> {
+/// Match both supplied values before opening the write transaction.
+pub(super) struct MatchedEventDocument<'a> {
     event: &'a VaultEvent,
     document: EventStorageDocument,
 }
 
-impl<'a> TryFrom<EventAppend<'a>> for CheckedEventAppend<'a> {
+impl<'a> TryFrom<EventAppend<'a>> for MatchedEventDocument<'a> {
     type Error = NookError;
 
     fn try_from(request: EventAppend<'a>) -> Result<Self, Self::Error> {
@@ -47,22 +47,48 @@ impl<'a> TryFrom<EventAppend<'a>> for CheckedEventAppend<'a> {
     }
 }
 
-impl CheckedEventAppend<'_> {
+impl MatchedEventDocument<'_> {
     pub(super) fn event(&self) -> &VaultEvent {
         self.event
     }
+}
 
-    pub(super) fn bind(self, event_id: EventId) -> super::AdmittedEventRow {
+/// Derive the row ID only after loading the live graph. It cannot be replaced
+/// when a validated graph publishes the original storage document.
+pub(super) struct CheckedEventAppend<'a> {
+    matched: MatchedEventDocument<'a>,
+    event_id: EventId,
+}
+
+impl<'a> TryFrom<MatchedEventDocument<'a>> for CheckedEventAppend<'a> {
+    type Error = NookError;
+
+    fn try_from(matched: MatchedEventDocument<'a>) -> Result<Self, Self::Error> {
+        let event_id = matched.event.id()?;
+        Ok(Self { matched, event_id })
+    }
+}
+
+impl CheckedEventAppend<'_> {
+    pub(super) fn event(&self) -> &VaultEvent {
+        self.matched.event
+    }
+
+    pub(super) fn event_id(&self) -> &EventId {
+        &self.event_id
+    }
+
+    pub(super) fn bind(self) -> super::AdmittedEventRow {
         super::AdmittedEventRow {
-            event_id,
-            document: self.document,
+            event_id: self.event_id,
+            document: self.matched.document,
         }
     }
 }
 
 pub(super) struct EpochPairDocuments<'a> {
-    trigger: CheckedEventAppend<'a>,
-    checkpoint: CheckedEventAppend<'a>,
+    trigger: MatchedEventDocument<'a>,
+    checkpoint: MatchedEventDocument<'a>,
 }
 
 impl<'a> TryFrom<EpochPairAppend<'a>> for EpochPairDocuments<'a> {
@@ -79,27 +105,25 @@ impl<'a> TryFrom<EpochPairAppend<'a>> for EpochPairDocuments<'a> {
 /// Both bytes have been checked, and the only admissible transition is a
 /// single revocation directly followed by a single checkpoint for its epoch.
 pub(super) struct CheckedEpochPair<'a> {
-    documents: EpochPairDocuments<'a>,
-    trigger_id: EventId,
-    checkpoint_id: EventId,
+    trigger: CheckedEventAppend<'a>,
+    checkpoint: CheckedEventAppend<'a>,
 }
 
 impl<'a> TryFrom<EpochPairDocuments<'a>> for CheckedEpochPair<'a> {
     type Error = NookError;
 
     fn try_from(documents: EpochPairDocuments<'a>) -> Result<Self, Self::Error> {
-        let trigger = documents.trigger.event();
-        let checkpoint = documents.checkpoint.event();
-        let trigger_id = trigger.id()?;
-        let checkpoint_id = checkpoint.id()?;
-        if checkpoint.body.parents.as_slice() != slice::from_ref(&trigger_id)
-            || checkpoint.body.key_epoch != trigger_id
+        let trigger = CheckedEventAppend::try_from(documents.trigger)?;
+        let checkpoint = CheckedEventAppend::try_from(documents.checkpoint)?;
+        let body = &checkpoint.event().body;
+        if body.parents.as_slice() != slice::from_ref(trigger.event_id())
+            || &body.key_epoch != trigger.event_id()
             || !matches!(
-                trigger.body.operations.as_slice(),
+                trigger.event().body.operations.as_slice(),
                 [VaultOperation::DeviceRevoked { .. }]
             )
             || !matches!(
-                checkpoint.body.operations.as_slice(),
+                body.operations.as_slice(),
                 [VaultOperation::EpochCheckpoint { .. }]
             )
         {
@@ -108,26 +132,22 @@ impl<'a> TryFrom<EpochPairDocuments<'a>> for CheckedEpochPair<'a> {
             ));
         }
         Ok(Self {
-            documents,
-            trigger_id,
-            checkpoint_id,
+            trigger,
+            checkpoint,
         })
     }
 }
 
 impl CheckedEpochPair<'_> {
-    pub(super) fn trigger(&self) -> (&EventId, &VaultEvent) {
-        (&self.trigger_id, self.documents.trigger.event())
+    pub(super) fn trigger(&self) -> &CheckedEventAppend<'_> {
+        &self.trigger
     }
-    pub(super) fn checkpoint(&self) -> (&EventId, &VaultEvent) {
-        (&self.checkpoint_id, self.documents.checkpoint.event())
+    pub(super) fn checkpoint(&self) -> &CheckedEventAppend<'_> {
+        &self.checkpoint
     }
 
     pub(super) fn bind(self) -> super::AdmittedEventRows {
-        super::AdmittedEventRows::EpochPair([
-            self.documents.trigger.bind(self.trigger_id),
-            self.documents.checkpoint.bind(self.checkpoint_id),
-        ])
+        super::AdmittedEventRows::EpochPair([self.trigger.bind(), self.checkpoint.bind()])
     }
 }
 impl RemoteEventUnion<'_> {
