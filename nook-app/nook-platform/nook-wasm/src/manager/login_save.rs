@@ -4,8 +4,9 @@ use crate::TypedInput;
 use super::NookVaultManager;
 use crate::NookError;
 use crate::types::{NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan};
-use nook_companion_core::{LoginSaveEligibility, SubmittedLoginSaveTarget};
+use nook_companion_core::{SubmittedLoginAdmission, SubmittedLoginSaveTarget};
 use nook_core::{LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretType, SecretValue};
+use secrecy::ExposeSecret;
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::{Zeroize, Zeroizing};
@@ -613,26 +614,24 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        let request = request.decode()?;
-        match request.evidence.classify()?.eligibility {
-            LoginSaveEligibility::Eligible => {}
-            LoginSaveEligibility::Waiting
-            | LoginSaveEligibility::Rejected
-            | LoginSaveEligibility::Expired => {
-                return Err(
-                    NookError::invariant("Submitted login is not eligible to save.").into(),
-                );
-            }
-        }
-        let target = match request.target {
+        let SubmittedLoginAdmission::Eligible {
+            origin,
+            username,
+            password,
+            target,
+            ..
+        } = SubmittedLoginAdmission::try_from(request.decode()?)?
+        else {
+            return Err(NookError::invariant("Submitted login is not eligible to save.").into());
+        };
+        let target = match target {
             SubmittedLoginSaveTarget::Create => LoginSaveTarget::Create,
             SubmittedLoginSaveTarget::Replace { secret_id } => LoginSaveTarget::Replace(secret_id),
         };
-        let origin = String::from(request.origin);
         self.commit_matching_login_save(LoginSaveCommitRequest {
-            origin: &origin,
-            username: request.username.as_str(),
-            password: request.password.as_str(),
+            origin: origin.as_str(),
+            username: username.expose_secret(),
+            password: password.expose_secret(),
             target,
         })
         .await

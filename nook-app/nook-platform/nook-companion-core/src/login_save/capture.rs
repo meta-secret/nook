@@ -32,26 +32,28 @@ pub struct LoginSubmissionFieldMetadata {
     pub password_history: LoginPasswordFieldHistory,
 }
 
-impl LoginSubmissionFieldMetadata {
-    fn into_field(self) -> Result<LoginSubmissionField, LoginObservationError> {
-        match self.input_type.len() {
+impl TryFrom<LoginSubmissionFieldMetadata> for LoginSubmissionField {
+    type Error = LoginObservationError;
+
+    fn try_from(metadata: LoginSubmissionFieldMetadata) -> Result<Self, Self::Error> {
+        match metadata.input_type.len() {
             length if length > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES => {
                 return Err(LoginObservationError::FieldMetadataTooLong);
             }
             _ => {}
         }
         Ok(LoginSubmissionField::from(PageInputFieldObservation {
-            input_type: PageInputType::parse(&self.input_type),
-            disabled: self.disabled,
-            read_only: self.read_only,
-            autocomplete_tokens: self.autocomplete_tokens,
-            identity_text: self.identity_text,
-            login_context: self.login_context.into(),
+            input_type: PageInputType::parse(&metadata.input_type),
+            disabled: metadata.disabled,
+            read_only: metadata.read_only,
+            autocomplete_tokens: metadata.autocomplete_tokens,
+            identity_text: metadata.identity_text,
+            login_context: metadata.login_context.into(),
             // Capture metadata carries no entry signals; login save admits only
             // username/current-password submissions, so word evidence alone decides here.
             one_time_code_entry: OneTimeCodeEntryEvidence::Unobserved,
         })
-        .with_password_history(self.password_history))
+        .with_password_history(metadata.password_history))
     }
 }
 
@@ -158,16 +160,10 @@ impl LoginSubmissionCapture {
             }
             _ => {}
         }
-        let true = self
-            .intent
-            .context
-            .authentication_page_observation_facts_is_admissible()
-        else {
-            return Err(LoginCaptureError::InvalidContext);
-        };
-        let mut observation = LoginSubmissionObservation::try_from(self.intent.clone())?;
+        let mut observation = LoginSubmissionObservation::try_from(self.intent.clone())
+            .map_err(|_| LoginCaptureError::InvalidContext)?;
         for metadata in &self.fields {
-            observation = observation.add_field(metadata.clone().into_field()?)?;
+            observation = observation.add_field(metadata.clone().try_into()?)?;
         }
         Ok(observation)
     }

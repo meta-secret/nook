@@ -7,8 +7,9 @@
 use crate::{
     ExtensionConnectScope, ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingVaultType,
 };
-use nook_auth2::StoreId;
+use nook_auth2::{Sha256Hex, StoreId};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use tsify::Tsify;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, strum::EnumDiscriminants)]
@@ -74,36 +75,48 @@ pub struct CompanionPairingEpochMilliseconds(f64);
 
 impl CompanionPairingEpochMilliseconds {
     fn validate(self) -> Result<(), CompanionPairingError> {
-        if !self.0.is_finite()
-            || self.0 <= 0.0
-            || self.0.fract() != 0.0
-            || self.0 > 9_007_199_254_740_991.0
-        {
-            return Err(CompanionPairingError::InvalidValue);
+        let Self(millis) = self;
+        match millis {
+            1.0..=9_007_199_254_740_991.0 if millis.fract() == 0.0 => Ok(()),
+            _ => Err(CompanionPairingError::InvalidValue),
         }
-        Ok(())
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(transparent)]
-pub struct CompanionPairingProviderManifestDigest(String);
+#[serde(try_from = "String")]
+#[tsify(type = "string")]
+pub struct CompanionPairingProviderManifestDigest(Sha256Hex);
 
-impl CompanionPairingProviderManifestDigest {
-    pub fn parse(value: &str) -> Result<Self, CompanionPairingError> {
-        if value.len() != 64
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-        {
-            return Err(CompanionPairingError::InvalidValue);
+impl TryFrom<String> for CompanionPairingProviderManifestDigest {
+    type Error = CompanionPairingError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        // The general digest parser permits surrounding whitespace. Pairing never does.
+        match value.len() {
+            64 => Sha256Hex::try_from(value)
+                .map_err(|_| CompanionPairingError::InvalidValue)?
+                .try_into(),
+            _ => Err(CompanionPairingError::InvalidValue),
         }
-        Ok(Self(value.to_owned()))
     }
+}
 
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
+impl TryFrom<Sha256Hex> for CompanionPairingProviderManifestDigest {
+    type Error = CompanionPairingError;
+
+    fn try_from(value: Sha256Hex) -> Result<Self, Self::Error> {
+        value
+            .require_lowercase()
+            .map_err(|_| CompanionPairingError::InvalidValue)?;
+        Ok(Self(value))
+    }
+}
+
+impl PartialEq<Sha256Hex> for CompanionPairingProviderManifestDigest {
+    fn eq(&self, actual: &Sha256Hex) -> bool {
+        let Self(expected) = self;
+        expected == actual
     }
 }
 
@@ -161,28 +174,17 @@ pub struct CompanionPairingIssue {
 }
 
 impl CompanionPairingIssue {
-    pub fn validate(&self) -> Result<(), CompanionPairingError> {
-        self.issued_at.validate()?;
-        self.expires_at.validate()?;
-        if self.request_id.trim().is_empty()
-            || self.nonce.trim().is_empty()
-            || self.nonce.len() > 128
-            || self.nonce.chars().any(char::is_whitespace)
-            || self.extension_runtime_id.trim().is_empty()
-            || self.installation_label.trim().is_empty()
-            || self.expires_at <= self.issued_at
-        {
-            return Err(CompanionPairingError::InvalidValue);
+    pub fn bind(
+        self,
+        installation: CompanionPairingInstallation,
+    ) -> Result<CompanionExtensionPairingEndpoint, CompanionPairingError> {
+        match self.expires_at {
+            expires if expires <= self.issued_at => {
+                return Err(CompanionPairingError::InvalidValue);
+            }
+            _ => {}
         }
-        if !CompanionPairingRequest::scopes_are_valid(&self.scopes) {
-            return Err(CompanionPairingError::ScopeMismatch);
-        }
-        Ok(())
-    }
-
-    #[must_use]
-    pub fn bind(self, installation: CompanionPairingInstallation) -> CompanionPairingRequest {
-        CompanionPairingRequest {
+        CompanionExtensionPairingEndpoint::issue(CompanionPairingRequest {
             request_id: self.request_id,
             nonce: self.nonce,
             issued_at: self.issued_at,
@@ -194,20 +196,11 @@ impl CompanionPairingIssue {
                 ..installation
             },
             scopes: self.scopes,
-        }
+        })
     }
 }
 
 impl CompanionPairingRequest {
-    fn scopes_are_valid(scopes: &[ExtensionConnectScope]) -> bool {
-        !scopes.is_empty()
-            && scopes.contains(&ExtensionConnectScope::VaultAccess)
-            && !scopes
-                .iter()
-                .enumerate()
-                .any(|(index, scope)| scopes.iter().take(index).any(|prior| prior == scope))
-    }
-
     fn validate_at(
         &self,
         observed_at: CompanionPairingEpochMilliseconds,
@@ -227,8 +220,15 @@ impl CompanionPairingRequest {
         if self.expires_at <= observed_at {
             return Err(CompanionPairingError::RequestExpired);
         }
-        if !Self::scopes_are_valid(&self.scopes) {
-            return Err(CompanionPairingError::ScopeMismatch);
+        let mut scopes = HashSet::with_capacity(self.scopes.len());
+        for scope in &self.scopes {
+            if !scopes.insert(*scope) {
+                return Err(CompanionPairingError::ScopeMismatch);
+            }
+        }
+        match scopes.get(&ExtensionConnectScope::VaultAccess) {
+            Some(_) => {}
+            None => return Err(CompanionPairingError::ScopeMismatch),
         }
         Ok(())
     }
@@ -259,9 +259,26 @@ pub struct CompanionPairingRequestObservation {
     pub observed_at: CompanionPairingEpochMilliseconds,
 }
 
-impl CompanionPairingRequestObservation {
-    fn validate(&self) -> Result<(), CompanionPairingError> {
-        self.request.validate_at(self.observed_at)
+/// A request accepted at the endpoint's own observation, never decoded directly.
+#[derive(Debug)]
+struct LivePairingRequest {
+    request: Box<CompanionPairingRequest>,
+    observed_at: CompanionPairingEpochMilliseconds,
+}
+
+impl TryFrom<CompanionPairingRequestObservation> for LivePairingRequest {
+    type Error = CompanionPairingError;
+
+    fn try_from(observation: CompanionPairingRequestObservation) -> Result<Self, Self::Error> {
+        let CompanionPairingRequestObservation {
+            request,
+            observed_at,
+        } = observation;
+        request.validate_at(observed_at)?;
+        Ok(Self {
+            request: Box::new(request),
+            observed_at,
+        })
     }
 }
 
@@ -282,7 +299,7 @@ impl CompanionPairingWebsiteAuthorization {
     ) -> Result<(), CompanionPairingError> {
         self.request.validate_at(self.observed_at)?;
         expected.validate_binding(&self.request)?;
-        if self.vault_name.trim().is_empty() || self.approved_at.validate().is_err() {
+        if self.vault_name.trim().is_empty() {
             return Err(CompanionPairingError::InvalidValue);
         }
         Ok(())
@@ -311,30 +328,16 @@ pub enum CompanionPairingWebsiteAuthorizationOutcome {
 }
 
 impl CompanionPairingApproval {
-    fn validate_at(
-        &self,
-        observed_at: CompanionPairingEpochMilliseconds,
-    ) -> Result<(), CompanionPairingError> {
-        self.request.validate_at(observed_at)?;
-        Self::validate_manifest_digest(&self.provider_manifest_digest)?;
-        if self.vault_name.trim().is_empty() || self.approved_at.validate().is_err() {
-            return Err(CompanionPairingError::InvalidValue);
-        }
-        Ok(())
-    }
-
-    fn validate_manifest_digest(
-        digest: &CompanionPairingProviderManifestDigest,
-    ) -> Result<(), CompanionPairingError> {
-        CompanionPairingProviderManifestDigest::parse(digest.as_str()).map(|_| ())
-    }
-
     /// Revalidates approval freshness and structure at an effect boundary.
     pub fn revalidate_at(
         &self,
         observed_at: CompanionPairingEpochMilliseconds,
     ) -> Result<(), CompanionPairingError> {
-        self.validate_at(observed_at)
+        self.request.validate_at(observed_at)?;
+        match self.vault_name.trim() {
+            "" => Err(CompanionPairingError::InvalidValue),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -347,31 +350,31 @@ pub struct CompanionPairingApprovalAttempt {
 
 #[derive(Debug)]
 pub struct CompanionWebsitePairingEndpoint {
-    request: Box<CompanionPairingRequest>,
-    admitted_at: CompanionPairingEpochMilliseconds,
+    admitted: LivePairingRequest,
+}
+
+impl TryFrom<CompanionPairingRequestObservation> for CompanionWebsitePairingEndpoint {
+    type Error = CompanionPairingError;
+
+    fn try_from(observation: CompanionPairingRequestObservation) -> Result<Self, Self::Error> {
+        Ok(Self {
+            admitted: LivePairingRequest::try_from(observation)?,
+        })
+    }
 }
 
 impl CompanionWebsitePairingEndpoint {
-    pub fn admit(
-        observation: CompanionPairingRequestObservation,
-    ) -> Result<Self, CompanionPairingError> {
-        observation.validate()?;
-        Ok(Self {
-            request: Box::new(observation.request),
-            admitted_at: observation.observed_at,
-        })
-    }
-
-    pub fn request(&self) -> Result<CompanionPairingRequest, CompanionPairingError> {
-        Ok(self.request.as_ref().clone())
+    #[must_use]
+    pub fn request(&self) -> &CompanionPairingRequest {
+        &self.admitted.request
     }
 
     pub fn authorize(
         self,
         authorization: CompanionPairingWebsiteAuthorization,
     ) -> Result<AuthorizedCompanionWebsitePairing, CompanionPairingError> {
-        let expected = self.request;
-        if authorization.observed_at < self.admitted_at {
+        let expected = self.admitted.request;
+        if authorization.observed_at < self.admitted.observed_at {
             return Err(CompanionPairingError::InvalidValue);
         }
         authorization.validate_for(&expected)?;
@@ -384,30 +387,16 @@ pub struct AuthorizedCompanionWebsitePairing(CompanionPairingWebsiteAuthorizatio
 
 impl AuthorizedCompanionWebsitePairing {
     #[must_use]
-    pub fn request(&self) -> &CompanionPairingRequest {
-        &self.0.request
-    }
-
-    #[must_use]
-    pub fn vault_store_id(&self) -> &StoreId {
-        &self.0.vault_store_id
-    }
-
-    #[must_use]
-    pub fn vault_name(&self) -> &str {
-        &self.0.vault_name
-    }
-
-    #[must_use]
     pub fn approve(
         self,
         provider_manifest_digest: CompanionPairingProviderManifestDigest,
     ) -> CompanionPairingApproval {
+        let Self(authorization) = self;
         CompanionPairingApproval {
-            request: self.0.request,
-            vault_store_id: self.0.vault_store_id,
-            vault_name: self.0.vault_name,
-            approved_at: self.0.approved_at,
+            request: authorization.request,
+            vault_store_id: authorization.vault_store_id,
+            vault_name: authorization.vault_name,
+            approved_at: authorization.approved_at,
             provider_manifest_digest,
         }
     }
@@ -424,41 +413,45 @@ impl AuthorizedCompanionWebsitePairing {
 /// ```
 #[derive(Debug)]
 pub struct CompanionExtensionPairingEndpoint {
-    request: Box<CompanionPairingRequest>,
+    issued: LivePairingRequest,
 }
 
 impl CompanionExtensionPairingEndpoint {
     pub fn issue(request: CompanionPairingRequest) -> Result<Self, CompanionPairingError> {
-        request.validate_at(request.issued_at)?;
-        Ok(Self {
-            request: Box::new(request),
-        })
+        let issued = LivePairingRequest::try_from(CompanionPairingRequestObservation {
+            observed_at: request.issued_at,
+            request,
+        })?;
+        Ok(Self { issued })
     }
 
-    pub fn request(&self) -> Result<CompanionPairingRequest, CompanionPairingError> {
-        Ok(self.request.as_ref().clone())
+    #[must_use]
+    pub fn request(&self) -> &CompanionPairingRequest {
+        &self.issued.request
     }
 
-    pub fn take_authority(
-        self,
-    ) -> Result<ConsumedCompanionPairingAuthority, CompanionPairingError> {
-        Ok(ConsumedCompanionPairingAuthority(self.request))
+    #[must_use]
+    pub fn take_authority(self) -> ConsumedCompanionPairingAuthority {
+        ConsumedCompanionPairingAuthority {
+            issued: self.issued,
+        }
     }
 }
 
 #[derive(Debug)]
-pub struct ConsumedCompanionPairingAuthority(Box<CompanionPairingRequest>);
+pub struct ConsumedCompanionPairingAuthority {
+    issued: LivePairingRequest,
+}
 
 impl ConsumedCompanionPairingAuthority {
     pub fn authorize_approval(
         self,
         attempt: CompanionPairingApprovalAttempt,
     ) -> Result<AuthorizedCompanionPairingApproval, CompanionPairingFailure> {
-        let expected = self.0;
-        if let Err(error) = attempt.approval.validate_at(attempt.observed_at) {
-            return Err(error.into());
-        }
-        expected.validate_binding(&attempt.approval.request)?;
+        attempt.approval.revalidate_at(attempt.observed_at)?;
+        self.issued
+            .request
+            .validate_binding(&attempt.approval.request)?;
         Ok(AuthorizedCompanionPairingApproval(attempt.approval))
     }
 }
@@ -469,19 +462,34 @@ pub struct AuthorizedCompanionPairingApproval(CompanionPairingApproval);
 impl AuthorizedCompanionPairingApproval {
     #[must_use]
     pub fn approval(&self) -> &CompanionPairingApproval {
-        &self.0
+        let Self(approval) = self;
+        approval
     }
 
     #[must_use]
     pub fn admit(self) -> AdmittedCompanionPairingApproval {
-        AdmittedCompanionPairingApproval { _approval: self.0 }
+        let Self(approval) = self;
+        AdmittedCompanionPairingApproval { approval }
     }
 }
 
 /// Opaque proof that one exact pairing approval consumed its request authority.
 #[derive(Debug)]
 pub struct AdmittedCompanionPairingApproval {
-    _approval: CompanionPairingApproval,
+    approval: CompanionPairingApproval,
+}
+
+impl AdmittedCompanionPairingApproval {
+    #[must_use]
+    pub fn approval(&self) -> &CompanionPairingApproval {
+        &self.approval
+    }
+}
+
+impl From<AdmittedCompanionPairingApproval> for CompanionPairingApproval {
+    fn from(admitted: AdmittedCompanionPairingApproval) -> Self {
+        admitted.approval
+    }
 }
 
 #[cfg(test)]
@@ -496,8 +504,8 @@ mod tests {
         }
 
         fn provider_manifest_digest() -> anyhow::Result<CompanionPairingProviderManifestDigest> {
-            Ok(CompanionPairingProviderManifestDigest::parse(
-                &"a".repeat(64),
+            Ok(CompanionPairingProviderManifestDigest::try_from(
+                "a".repeat(64),
             )?)
         }
 
@@ -578,6 +586,31 @@ mod tests {
     }
 
     #[test]
+    fn pairing_manifest_requires_canonical_digest_at_decoding() -> anyhow::Result<()> {
+        let expected = PairingFixture::provider_manifest_digest()?;
+        assert_eq!(
+            serde_json::from_str::<CompanionPairingProviderManifestDigest>(
+                &serde_json::to_string(&expected)?
+            )?,
+            expected
+        );
+        for value in [
+            "A".repeat(64),
+            "a".repeat(63),
+            " ".repeat(64),
+            format!(" {}", "a".repeat(64)),
+        ] {
+            assert!(
+                serde_json::from_str::<CompanionPairingProviderManifestDigest>(
+                    &serde_json::to_string(&value)?
+                )
+                .is_err()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn epoch_wire_values_receive_typed_domain_rejection() -> anyhow::Result<()> {
         PairingFixture::assert_invalid_epoch_domains()
     }
@@ -591,21 +624,23 @@ mod tests {
     fn real_endpoints_compose_without_transport() -> anyhow::Result<()> {
         let request = PairingFixture::request()?;
         let extension = CompanionExtensionPairingEndpoint::issue(request.clone())?;
-        let website = CompanionWebsitePairingEndpoint::admit(CompanionPairingRequestObservation {
-            request,
-            observed_at: PairingFixture::epoch("125")?,
-        })?;
+        let website =
+            CompanionWebsitePairingEndpoint::try_from(CompanionPairingRequestObservation {
+                request,
+                observed_at: PairingFixture::epoch("125")?,
+            })?;
         let approval = website
             .authorize(PairingFixture::authorization()?)?
             .approve(PairingFixture::provider_manifest_digest()?);
-        let authority = extension.take_authority()?;
+        let authority = extension.take_authority();
         let authorized = authority
             .authorize_approval(CompanionPairingApprovalAttempt {
                 approval,
                 observed_at: PairingFixture::epoch("175")?,
             })
             .map_err(|failure| anyhow::anyhow!("{failure:?}"))?;
-        let _admitted = authorized.admit();
+        let admitted = authorized.admit();
+        assert_eq!(admitted.approval(), &PairingFixture::approval()?);
         Ok(())
     }
 
@@ -614,7 +649,7 @@ mod tests {
         let mut malformed = PairingFixture::request()?;
         malformed.scopes.push(ExtensionConnectScope::VaultAccess);
         assert!(matches!(
-            CompanionWebsitePairingEndpoint::admit(CompanionPairingRequestObservation {
+            CompanionWebsitePairingEndpoint::try_from(CompanionPairingRequestObservation {
                 request: malformed,
                 observed_at: PairingFixture::epoch("125")?,
             }),
@@ -623,7 +658,7 @@ mod tests {
         let mut expired = PairingFixture::request()?;
         expired.expires_at = PairingFixture::epoch("125")?;
         assert!(matches!(
-            CompanionWebsitePairingEndpoint::admit(CompanionPairingRequestObservation {
+            CompanionWebsitePairingEndpoint::try_from(CompanionPairingRequestObservation {
                 request: expired,
                 observed_at: PairingFixture::epoch("125")?,
             }),
@@ -642,7 +677,7 @@ mod tests {
             CompanionPairingFailure::ScopeMismatch,
         ] {
             let endpoint = CompanionExtensionPairingEndpoint::issue(PairingFixture::request()?)?;
-            let authority = endpoint.take_authority()?;
+            let authority = endpoint.take_authority();
             // Taking authority consumes the endpoint; replay is a compile-time error.
             let mut attempt = CompanionPairingApprovalAttempt {
                 approval: PairingFixture::approval()?,
@@ -673,18 +708,10 @@ mod tests {
     }
 
     #[test]
-    fn dropped_consumed_authority_cannot_be_recovered() -> anyhow::Result<()> {
-        let endpoint = CompanionExtensionPairingEndpoint::issue(PairingFixture::request()?)?;
-        drop(endpoint.take_authority()?);
-        // Taking authority consumes the endpoint; replay is a compile-time error.
-        Ok(())
-    }
-
-    #[test]
     fn website_authorization_consumes_the_endpoint_on_rejection() -> anyhow::Result<()> {
         let request = PairingFixture::request()?;
         let endpoint =
-            CompanionWebsitePairingEndpoint::admit(CompanionPairingRequestObservation {
+            CompanionWebsitePairingEndpoint::try_from(CompanionPairingRequestObservation {
                 request,
                 observed_at: PairingFixture::epoch("125")?,
             })?;

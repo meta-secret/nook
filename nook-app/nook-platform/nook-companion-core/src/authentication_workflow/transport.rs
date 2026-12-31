@@ -64,19 +64,20 @@ impl AuthenticationRecoveryCopyRequest {
     #[must_use]
     pub fn project(self) -> AuthenticationRecoveryCopyEvidence {
         const MAX_COPY_CHARS: usize = 128;
-        let candidate_presence = if self
-            .texts
-            .iter()
-            .any(|text| BackupCodePageText::new(text).contains_backup_code_candidate())
-        {
-            BackupCodeCandidatePresence::Present
-        } else {
-            BackupCodeCandidatePresence::Absent
-        };
+        let candidate_presence =
+            if self.texts.iter().any(|text| {
+                BackupCodePageText::from(text.as_str()).contains_backup_code_candidate()
+            }) {
+                BackupCodeCandidatePresence::Present
+            } else {
+                BackupCodeCandidatePresence::Absent
+            };
         let safe: Vec<_> = self
             .texts
             .iter()
-            .filter(|text| !BackupCodePageText::new(text).contains_backup_code_candidate())
+            .filter(|text| {
+                !BackupCodePageText::from(text.as_str()).contains_backup_code_candidate()
+            })
             .collect();
         let mut selected: Vec<_> = safe.iter().copied().filter(|text| {
             AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(

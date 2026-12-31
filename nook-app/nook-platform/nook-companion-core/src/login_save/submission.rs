@@ -230,25 +230,85 @@ impl LoginSubmissionObservation {
 
     #[must_use]
     pub fn classify(&self, values: &LoginCapturedValueMatches) -> LoginSubmissionDecision {
-        let LoginSubmissionTrust::Trusted = self.intent.trust else {
+        let Ok(submission) = TrustedSubmission::try_from(self) else {
             return LoginSubmissionDecision::Ignored;
         };
-        let SubmittedLoginControlAdmission::Admitted = self.intent.target_admission() else {
-            return LoginSubmissionDecision::Ignored;
+        submission.classify(values)
+    }
+}
+
+struct TrustedSubmission<'a> {
+    intent: TrustedLoginIntent<'a>,
+    fields: &'a [LoginSubmissionField],
+}
+
+struct TrustedLoginIntent<'a> {
+    details: &'a LoginSubmissionIntent,
+    trigger: SubmissionTrigger<'a>,
+}
+
+enum SubmissionTrigger<'a> {
+    FormSubmit,
+    Enter(LoginCapturedFieldIndex),
+    Click(&'a crate::AuthenticationAdvanceControlObservation),
+}
+
+impl<'a> TryFrom<&'a LoginSubmissionObservation> for TrustedSubmission<'a> {
+    type Error = SubmittedLoginControlAdmission;
+
+    fn try_from(observation: &'a LoginSubmissionObservation) -> Result<Self, Self::Error> {
+        let intent = &observation.intent;
+        let LoginSubmissionTrust::Trusted = intent.trust else {
+            return Err(SubmittedLoginControlAdmission::IncompatibleScope);
         };
-        let true = self
-            .intent
-            .context
-            .authentication_page_observation_facts_is_admissible()
-        else {
-            return LoginSubmissionDecision::Ignored;
+        let trigger = match (intent.event, intent.target) {
+            (LoginSubmissionEvent::FormSubmit, LoginSubmissionTarget::CredentialScope) => {
+                SubmissionTrigger::FormSubmit
+            }
+            (
+                LoginSubmissionEvent::Enter,
+                LoginSubmissionTarget::CredentialField { field_index },
+            ) => SubmissionTrigger::Enter(field_index),
+            (LoginSubmissionEvent::Click, LoginSubmissionTarget::CredentialScope) => {
+                let AuthenticationDetailedAdvanceControlObservation::Observed(controls) =
+                    &intent.context.detailed_advance_control
+                else {
+                    return Err(SubmittedLoginControlAdmission::Absent);
+                };
+                let [control] = controls.as_slice() else {
+                    return Err(SubmittedLoginControlAdmission::Absent);
+                };
+                if !intent.control_label.identifies(control) {
+                    return Err(SubmittedLoginControlAdmission::Absent);
+                }
+                SubmissionTrigger::Click(control)
+            }
+            (
+                LoginSubmissionEvent::FormSubmit | LoginSubmissionEvent::Click,
+                LoginSubmissionTarget::CredentialField { .. }
+                | LoginSubmissionTarget::OutsideCredentialScope,
+            )
+            | (
+                LoginSubmissionEvent::Enter,
+                LoginSubmissionTarget::CredentialScope
+                | LoginSubmissionTarget::OutsideCredentialScope,
+            )
+            | (LoginSubmissionEvent::Other, _) => {
+                return Err(SubmittedLoginControlAdmission::IncompatibleScope);
+            }
         };
-        match self.intent.event {
-            LoginSubmissionEvent::FormSubmit
-            | LoginSubmissionEvent::Enter
-            | LoginSubmissionEvent::Click => {}
-            LoginSubmissionEvent::Other => return LoginSubmissionDecision::Ignored,
-        }
+        Ok(Self {
+            intent: TrustedLoginIntent {
+                details: intent,
+                trigger,
+            },
+            fields: &observation.fields,
+        })
+    }
+}
+
+impl TrustedSubmission<'_> {
+    fn classify(self, values: &LoginCapturedValueMatches) -> LoginSubmissionDecision {
         let mut fields = Vec::with_capacity(self.fields.len());
         for (index, input) in self.fields.iter().enumerate() {
             let Ok(index) = u32::try_from(index) else {
@@ -259,15 +319,16 @@ impl LoginSubmissionObservation {
             }
         }
         let signup = SignupScope {
-            intent: &self.intent,
-            fields: &self.fields,
+            intent: self.intent.details,
+            fields: self.fields,
             observed: &fields,
             values,
         };
         if let SignupSelectionMatch::Selected(selection) = signup.select() {
             return self.classify_signup(&fields, selection);
         }
-        let AuthenticationWorkflowMatch::Matched(workflow) = self.intent.classify_workflow(&fields)
+        let AuthenticationWorkflowMatch::Matched(workflow) =
+            self.intent.details.classify_workflow(&fields)
         else {
             return LoginSubmissionDecision::Ignored;
         };
@@ -281,15 +342,15 @@ impl LoginSubmissionObservation {
         }
         match workflow.kind {
             AuthenticationWorkflowKind::PasswordChange => {
-                return match self.intent.event {
-                    LoginSubmissionEvent::FormSubmit => {
+                return match self.intent.trigger {
+                    SubmissionTrigger::FormSubmit => {
                         LoginSubmissionDecision::ExplicitAuthentication {
                             workflow_kind: workflow.kind,
                         }
                     }
-                    LoginSubmissionEvent::Click
-                    | LoginSubmissionEvent::Enter
-                    | LoginSubmissionEvent::Other => LoginSubmissionDecision::Ignored,
+                    SubmissionTrigger::Click(_) | SubmissionTrigger::Enter(_) => {
+                        LoginSubmissionDecision::Ignored
+                    }
                 };
             }
             AuthenticationWorkflowKind::Login => {}
@@ -302,7 +363,8 @@ impl LoginSubmissionObservation {
         let Ok(plan) = LoginScope::try_from(fields.as_slice()).and_then(LoginScope::plan) else {
             return LoginSubmissionDecision::Ignored;
         };
-        let AuthenticationWorkflowMatch::Matched(_) = self.intent.classify_login_workflow(&plan)
+        let AuthenticationWorkflowMatch::Matched(_) =
+            self.intent.details.classify_login_workflow(&plan)
         else {
             return LoginSubmissionDecision::Ignored;
         };
@@ -328,23 +390,8 @@ impl LoginSubmissionObservation {
         observed: &[Observation],
         intent: SubmittedCredentialIntent,
     ) -> SubmittedLoginControlAdmission {
-        match self.intent.event {
-            LoginSubmissionEvent::FormSubmit | LoginSubmissionEvent::Enter => {
-                return SubmittedLoginControlAdmission::Admitted;
-            }
-            LoginSubmissionEvent::Other => return SubmittedLoginControlAdmission::Absent,
-            LoginSubmissionEvent::Click => {}
-        }
-        let AuthenticationDetailedAdvanceControlObservation::Observed(controls) =
-            &self.intent.context.detailed_advance_control
-        else {
-            return SubmittedLoginControlAdmission::Absent;
-        };
-        let [control] = controls.as_slice() else {
-            return SubmittedLoginControlAdmission::Absent;
-        };
-        let true = control.label == String::from(self.intent.control_label.clone()) else {
-            return SubmittedLoginControlAdmission::Absent;
+        let SubmissionTrigger::Click(control) = self.intent.trigger else {
+            return SubmittedLoginControlAdmission::Admitted;
         };
         let fields = observed.iter().copied().fold(
             AuthenticationFieldObservationFacts::default(),
@@ -372,52 +419,13 @@ struct LoginSelectedFields {
     workflow: AuthenticationWorkflowKind,
 }
 
-impl LoginSubmissionIntent {
-    fn target_admission(&self) -> SubmittedLoginControlAdmission {
-        match (self.event, self.target) {
-            (
-                LoginSubmissionEvent::FormSubmit | LoginSubmissionEvent::Click,
-                LoginSubmissionTarget::CredentialScope,
-            )
-            | (LoginSubmissionEvent::Enter, LoginSubmissionTarget::CredentialField { .. }) => {
-                SubmittedLoginControlAdmission::Admitted
-            }
-            (
-                LoginSubmissionEvent::FormSubmit | LoginSubmissionEvent::Click,
-                LoginSubmissionTarget::CredentialField { .. }
-                | LoginSubmissionTarget::OutsideCredentialScope,
-            )
-            | (
-                LoginSubmissionEvent::Enter,
-                LoginSubmissionTarget::CredentialScope
-                | LoginSubmissionTarget::OutsideCredentialScope,
-            )
-            | (
-                LoginSubmissionEvent::Other,
-                LoginSubmissionTarget::CredentialScope
-                | LoginSubmissionTarget::CredentialField { .. }
-                | LoginSubmissionTarget::OutsideCredentialScope,
-            ) => SubmittedLoginControlAdmission::IncompatibleScope,
-        }
-    }
-
-    fn classify_selected_fields(&self, selected: LoginSelectedFields) -> LoginSubmissionDecision {
-        match self.event {
-            LoginSubmissionEvent::Enter => match self.target {
-                LoginSubmissionTarget::CredentialField { field_index }
-                    if field_index == selected.username || field_index == selected.password => {}
-                LoginSubmissionTarget::CredentialScope
-                | LoginSubmissionTarget::OutsideCredentialScope
-                | LoginSubmissionTarget::CredentialField { .. } => {
-                    return LoginSubmissionDecision::Ignored;
-                }
-            },
-            LoginSubmissionEvent::FormSubmit | LoginSubmissionEvent::Click => {
-                let LoginSubmissionTarget::CredentialScope = self.target else {
-                    return LoginSubmissionDecision::Ignored;
-                };
-            }
-            LoginSubmissionEvent::Other => return LoginSubmissionDecision::Ignored,
+impl TrustedLoginIntent<'_> {
+    fn classify_selected_fields(self, selected: LoginSelectedFields) -> LoginSubmissionDecision {
+        if let SubmissionTrigger::Enter(field_index) = self.trigger
+            && field_index != selected.username
+            && field_index != selected.password
+        {
+            return LoginSubmissionDecision::Ignored;
         }
         LoginSubmissionDecision::Captured {
             username_field_index: selected.username,
@@ -425,7 +433,9 @@ impl LoginSubmissionIntent {
             workflow_kind: selected.workflow,
         }
     }
+}
 
+impl LoginSubmissionIntent {
     fn classify_workflow(&self, observed: &[Observation]) -> AuthenticationWorkflowMatch {
         let mut facts = self.context.clone();
         // Raw control counts are host observations, not canonical field evidence.
@@ -442,24 +452,23 @@ impl LoginSubmissionIntent {
             &self.context.ceremony.authentication_context.form_identity,
         )
         .expand_identity_text();
-        let label = String::from(self.control_label.clone());
-        let label = AuthenticationControlText::new(&label).expand_identity_text();
-        let false = [identity.as_str(), label.as_str()].iter().any(|text| {
-            AuthenticationControlText::new(text).contains_any_word(&[
-                "signup",
-                "sign up",
-                "register",
-                "registration",
-                "create account",
-                "new account",
-                "change password",
-                "reset password",
-                "forgot password",
-                "recover password",
-            ])
-        }) else {
+        let excluded = [
+            "signup",
+            "sign up",
+            "register",
+            "registration",
+            "create account",
+            "new account",
+            "change password",
+            "reset password",
+            "forgot password",
+            "recover password",
+        ];
+        if AuthenticationControlText::new(&identity).contains_any_word(&excluded)
+            || self.control_label.mentions(&excluded)
+        {
             return AuthenticationWorkflowMatch::Rejected;
-        };
+        }
         let mut facts = self.context.clone();
         facts.fields = plan.project_assignments().fold(
             AuthenticationFieldObservationFacts::default(),
@@ -562,7 +571,7 @@ mod tests {
     struct Fixture;
     impl Fixture {
         fn unmatched() -> LoginCapturedValueMatches {
-            LoginCapturedValueMatches::from_values::<&str>(&[])
+            LoginCapturedValueMatches::from(Vec::new())
         }
 
         fn login(

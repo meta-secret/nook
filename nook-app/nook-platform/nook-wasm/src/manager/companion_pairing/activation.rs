@@ -88,7 +88,7 @@ impl NookPrevalidatedCompanionPairingApproval {
         &self,
         records: &NookExternalEventLogRecords,
     ) -> Result<PreparedEventGraph, CompanionPairingPreparationFailure> {
-        let store_id = self.binding.vault_store_id.clone();
+        let store_id = self.binding.approval().vault_store_id.clone();
         let mut unique = BTreeSet::new();
         let mut event_store = LocalEventStore::new();
         for record in &records.0 {
@@ -137,7 +137,7 @@ impl NookPrevalidatedCompanionPairingApproval {
         if !projection.security_conflicts.is_empty() {
             return Err(CompanionPairingPreparationFailure::ProjectionConflict);
         }
-        let installation = &self.binding.request.installation;
+        let installation = &self.binding.approval().request.installation;
         let device_id = AppId::parse(&installation.app_id)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
         let public_key = DevicePublicKey::try_from(installation.encryption_public_key.clone())
@@ -282,8 +282,8 @@ mod tests {
                 vault_store_id: StoreId::parse(&manager.vault.store_id)?,
                 vault_name: "Personal".to_owned(),
                 approved_at: serde_json::from_str("100")?,
-                provider_manifest_digest: CompanionPairingProviderManifestDigest::parse(
-                    providers.companion_pairing_manifest_digest()?.as_str(),
+                provider_manifest_digest: CompanionPairingProviderManifestDigest::try_from(
+                    providers.companion_pairing_manifest_digest()?,
                 )?,
             };
             let endpoint = NookCompanionPairingExtensionEndpoint {

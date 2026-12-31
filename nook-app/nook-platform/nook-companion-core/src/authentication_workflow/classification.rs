@@ -176,7 +176,7 @@ impl AuthenticationWorkflowEvidence {
             | AuthenticationWorkflowProgress::Enrollment(_)
             | AuthenticationWorkflowProgress::Manual => self.passkey_control_present,
         };
-        WebsitePasskeyProposal::propose_website_passkey(WebsitePasskeyEvidence {
+        WebsitePasskeyProposal::from(WebsitePasskeyEvidence {
             workflow_kind: progress.into(),
             manual_checkpoint_present: self.manual_checkpoint_present,
             passkey_control_present,

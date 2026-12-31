@@ -82,8 +82,8 @@ impl TryFrom<LoginSavePlanPayloadWire> for LoginSavePlanPayload {
         }
         match (
             wire.capture.explicit_candidate,
-            wire.username.as_str().is_empty(),
-            wire.password.as_str().is_empty(),
+            wire.username.is_empty(),
+            wire.password.is_empty(),
         ) {
             (LoginExplicitCandidatePresence::Absent, true, true)
             | (LoginExplicitCandidatePresence::Present, false, false) => {}
@@ -292,7 +292,7 @@ mod tests {
     fn secret_text_debug_never_discloses_credentials() -> anyhow::Result<()> {
         let secret: SessionSecretText = serde_json::from_str("\" password \"")?;
         assert_eq!(format!("{secret:?}"), "[REDACTED]");
-        assert_eq!(secret.as_str(), " password ");
+        assert_eq!(serde_json::to_string(&secret)?, r#"" password ""#);
         Ok(())
     }
 
@@ -305,17 +305,13 @@ mod tests {
             anyhow::bail!("plan fixture");
         };
         assert_eq!(
-            payload
-                .captured_values
-                .get(1)
-                .ok_or_else(|| anyhow::anyhow!("password fixture"))?
-                .as_str(),
-            " password "
+            &payload.captured_values,
+            &serde_json::from_str::<Vec<SessionSecretText>>(r#"["user"," password "]"#)?
         );
+
+        let matches = LoginCapturedValueMatches::from(payload.captured_values.as_slice());
         assert!(
-            matches!(payload.capture.clone().classify(&LoginCapturedValueMatches::from_values(
-                &payload.captured_values.iter().map(SessionSecretText::as_str).collect::<Vec<_>>(),
-            ))?, LoginSaveCaptureDecision::SubmittedLogin { username_field_index, password_field_index, baseline }
+            matches!(payload.capture.clone().classify(&matches)?, LoginSaveCaptureDecision::SubmittedLogin { username_field_index, password_field_index, baseline }
             if username_field_index == LoginCapturedFieldIndex::from(Index::ZERO)
                 && password_field_index == LoginCapturedFieldIndex::from(Index::ONE)
                 && baseline.source == LoginSaveCaptureSource::SubmittedLogin)
@@ -376,7 +372,8 @@ mod tests {
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("password fixture"))?
             .autocomplete_tokens = vec!["new-password".to_owned()];
-        let values = LoginCapturedValueMatches::from_values(&["user", "password"]);
+        let values =
+            LoginCapturedValueMatches::from(vec!["user".to_owned(), "password".to_owned()]);
         for candidate in [
             LoginExplicitCandidatePresence::Absent,
             LoginExplicitCandidatePresence::Present,
@@ -410,7 +407,7 @@ mod tests {
         assert!(matches!(
             capture
                 .clone()
-                .classify(&LoginCapturedValueMatches::from_values(&["user"])),
+                .classify(&LoginCapturedValueMatches::from(vec!["user".to_owned()])),
             Err(crate::LoginCaptureError::MismatchedValues)
         ));
         capture.intent.trust = LoginSubmissionTrust::Untrusted;

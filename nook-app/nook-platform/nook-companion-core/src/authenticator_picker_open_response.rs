@@ -55,8 +55,7 @@ pub enum AuthenticatorPickerOpenResponseWire {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(into = "u8")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthenticatorPickerOpenResponseKind {
     Ready,
     Locked,
@@ -64,16 +63,9 @@ pub enum AuthenticatorPickerOpenResponseKind {
     Rejected,
 }
 
-impl From<AuthenticatorPickerOpenResponseKind> for u8 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the authenticator picker opening result tag for JavaScript"
-        )
-    )]
-    fn from(value: AuthenticatorPickerOpenResponseKind) -> Self {
-        value as u8
+impl Serialize for AuthenticatorPickerOpenResponseKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(*self as u8)
     }
 }
 
@@ -108,10 +100,9 @@ pub enum AuthenticatorPickerOpenResponse {
 #[error("authenticator picker-open response is malformed")]
 pub struct AuthenticatorPickerOpenResponseDecodeError;
 
-impl AuthenticatorPickerOpenResponse {
-    pub fn from_wire(
-        wire: AuthenticatorPickerOpenResponseWire,
-    ) -> Result<AuthenticatorPickerOpenResponse, AuthenticatorPickerOpenResponseDecodeError> {
+impl TryFrom<AuthenticatorPickerOpenResponseWire> for AuthenticatorPickerOpenResponse {
+    type Error = AuthenticatorPickerOpenResponseDecodeError;
+    fn try_from(wire: AuthenticatorPickerOpenResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticatorPickerOpenResponseWire::Available(
                 AuthenticatorPickerOpenAvailableWire::Ready {
@@ -163,7 +154,7 @@ mod tests {
             r#"{"ok":false,"reason":"picker-failed"}"#,
         ] {
             let wire = serde_json::from_str::<AuthenticatorPickerOpenResponseWire>(serialized)?;
-            assert!(AuthenticatorPickerOpenResponse::from_wire(wire).is_ok());
+            assert!(AuthenticatorPickerOpenResponse::try_from(wire).is_ok());
         }
         Ok(())
     }
@@ -179,7 +170,7 @@ mod tests {
         ] {
             let decoded = serde_json::from_str::<AuthenticatorPickerOpenResponseWire>(serialized)
                 .map_err(|_| AuthenticatorPickerOpenResponseDecodeError)
-                .and_then(AuthenticatorPickerOpenResponse::from_wire);
+                .and_then(AuthenticatorPickerOpenResponse::try_from);
             assert!(decoded.is_err(), "accepted {serialized}");
         }
     }

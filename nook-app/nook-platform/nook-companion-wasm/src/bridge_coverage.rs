@@ -22,13 +22,19 @@ mod tests {
     fn backup_code_and_vault_host_exports_preserve_core_results() -> Result<(), String> {
         assert!(page_has_backup_code_hint("Save your recovery codes"));
         assert!(contains_backup_code_candidate("A1B2-C3D4-E5F6"));
-        assert_eq!(
-            extract_backup_code_candidates("A1B2-C3D4-E5F6".to_owned()),
-            vec!["A1B2-C3D4-E5F6"]
+        assert!(contains_backup_code_candidate("1234 5678"));
+        let codes =
+            extract_backup_code_candidates("A1B2-C3D4-E5F6\n1234 5678\n- AB12-CD34".to_owned());
+        assert!(
+            serde_json::to_value(&codes).map_err(|error| error.to_string())?
+                == serde_json::json!(["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"])
         );
         assert_eq!(
-            normalize_simple_vault_base_url("https://simple.nokey.sh/root")
-                .map_err(|error| format!("normalization failed: {error:?}"))?,
+            serde_json::to_value(
+                normalize_simple_vault_base_url("https://simple.nokey.sh/root")
+                    .map_err(|error| format!("normalization failed: {error:?}"))?
+            )
+            .map_err(|error| error.to_string())?,
             "https://simple.nokey.sh/root/"
         );
         assert_eq!(
@@ -100,6 +106,11 @@ mod tests {
             OAuthOriginUnsupportedReason::CloudflarePrPreview
         );
         assert!(!preview.is_supported());
+        let preview_host = "PR-42.NOKEY-SIMPLE.PAGES.DEV";
+        assert!(is_cloudflare_pr_preview_host(preview_host));
+        assert!(!is_cloudflare_pr_preview_host(&format!(
+            "{preview_host}.evil.test"
+        )));
         let unavailable = resolve_oauth_origin_support(BrowserOAuthProvider::GoogleDrive, "", "");
         assert!(unavailable.is_supported());
         assert!(!unavailable.is_unsupported());

@@ -290,7 +290,7 @@ impl CurrentActivationBinding<'_> {
             .providers
             .companion_pairing_manifest_digest()
             .map_err(|_| CompanionPairingCandidateFailure::ProviderBinding)?;
-        if digest.as_str() != self.approval.provider_manifest_digest.as_str() {
+        if self.approval.provider_manifest_digest != digest {
             return Err(CompanionPairingCandidateFailure::ProviderBinding);
         }
         Ok(identity)
@@ -325,7 +325,7 @@ impl NookPreparedCompanionPairingActivation {
                 })
             })
             .collect::<Result<Vec<_>, CompanionPairingCandidateFailure>>()?;
-        let approval = self.approval.binding;
+        let approval = CompanionPairingApproval::from(self.approval.binding);
         let admission = PairingActivationStorageAdmission {
             candidate: PairingActivationCandidate {
                 request_id: approval.request.request_id.clone(),

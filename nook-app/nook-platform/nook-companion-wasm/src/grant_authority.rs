@@ -5,26 +5,24 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[derive(Debug, Clone)]
-pub struct NookPairingVaultId(nook_companion_core::StoreId);
-
-impl NookPairingVaultId {
-    fn as_core(&self) -> &nook_companion_core::StoreId {
-        &self.0
-    }
+pub struct NookPairingVaultId {
+    store_id: StoreId,
 }
 
 #[wasm_bindgen]
 impl NookPairingVaultId {
     #[wasm_bindgen(constructor)]
     pub fn new(value: &str) -> Result<Self, JsError> {
-        StoreId::parse(value)
-            .map(Self)
+        StoreId::try_from(value.to_owned())
+            .map(|store_id| Self { store_id })
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
     #[wasm_bindgen(getter)]
-    pub fn value(&self) -> String {
-        self.0.as_str().to_owned()
+    pub fn value(&self) -> Result<tsify::Ts<StoreId>, JsError> {
+        self.store_id
+            .into_ts()
+            .map_err(|_| JsError::new("Typed WASM output could not be encoded."))
     }
 }
 
@@ -42,7 +40,7 @@ pub fn decode_extension_grant_authority_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let result = response
-        .decode(requested.as_core())
+        .decode(&requested.store_id)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -113,7 +111,10 @@ mod tests {
     #[wasm_bindgen_test]
     fn generated_pairing_vault_id_validates_and_projects_its_string_edge() -> Result<(), JsError> {
         let vault_id = NookPairingVaultId::new("store_abcdefghijk")?;
-        assert_eq!(vault_id.value(), "store_abcdefghijk");
+        assert_eq!(
+            vault_id.value()?.js_value(),
+            JsValue::from_str("store_abcdefghijk")
+        );
         assert!(NookPairingVaultId::new("vault").is_err());
         Ok(())
     }
@@ -129,13 +130,6 @@ mod tests {
             .is_err()
         );
         Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn generated_classifier_accepts_pairing_id_and_manager_scope() -> Result<(), JsError> {
-        GrantAuthorityFixture::assert_missing(classify_extension_grant_authority(
-            &GrantAuthorityFixture::active_request()?,
-        )?)
     }
 
     #[wasm_bindgen_test]

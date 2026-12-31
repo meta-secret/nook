@@ -18,7 +18,7 @@ pub enum LoginSaveContextError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "i32", into = "i32")]
+#[serde(try_from = "i32")]
 #[tsify(type = "number")]
 pub struct LoginSaveTabId(i32);
 
@@ -38,15 +38,8 @@ impl TryFrom<i32> for LoginSaveTabId {
         }
     }
 }
-impl From<LoginSaveTabId> for i32 {
-    fn from(id: LoginSaveTabId) -> Self {
-        let LoginSaveTabId(value) = id;
-        value
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "i32", into = "i32")]
+#[serde(try_from = "i32")]
 #[tsify(type = "number")]
 pub struct LoginSaveFrameId(i32);
 
@@ -66,13 +59,6 @@ impl TryFrom<i32> for LoginSaveFrameId {
         }
     }
 }
-impl From<LoginSaveFrameId> for i32 {
-    fn from(id: LoginSaveFrameId) -> Self {
-        let LoginSaveFrameId(value) = id;
-        value
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct LoginSaveSenderContext {
@@ -114,7 +100,7 @@ impl LoginSaveSenderContext {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 #[tsify(type = "string")]
 pub struct LoginSubmissionPageUrl(Url);
 
@@ -137,10 +123,39 @@ impl TryFrom<String> for LoginSubmissionPageUrl {
         Ok(Self(parsed))
     }
 }
-impl From<LoginSubmissionPageUrl> for String {
-    fn from(page: LoginSubmissionPageUrl) -> Self {
-        let LoginSubmissionPageUrl(url) = page;
-        url.into()
+/// Only the eligible branch carries credentials to the vault write.
+pub enum SubmittedLoginAdmission {
+    #[non_exhaustive]
+    Eligible {
+        origin: Url,
+        username: secrecy::SecretBox<String>,
+        password: secrecy::SecretBox<String>,
+        target: crate::SubmittedLoginSaveTarget,
+    },
+    Waiting,
+    Rejected,
+    Expired,
+}
+
+impl TryFrom<crate::SubmittedWebsiteLoginSaveRequest> for SubmittedLoginAdmission {
+    type Error = crate::LoginObservationError;
+
+    fn try_from(request: crate::SubmittedWebsiteLoginSaveRequest) -> Result<Self, Self::Error> {
+        use crate::LoginSaveEligibility;
+        Ok(match request.evidence.classify()?.eligibility {
+            LoginSaveEligibility::Eligible => {
+                let LoginSubmissionPageUrl(origin) = request.origin;
+                Self::Eligible {
+                    origin,
+                    username: request.username.protect(),
+                    password: request.password.protect(),
+                    target: request.target,
+                }
+            }
+            LoginSaveEligibility::Waiting => Self::Waiting,
+            LoginSaveEligibility::Rejected => Self::Rejected,
+            LoginSaveEligibility::Expired => Self::Expired,
+        })
     }
 }
 

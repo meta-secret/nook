@@ -65,23 +65,15 @@ pub enum GeneratedPasswordResponseWire {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(into = "u8")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GeneratedPasswordResponseKind {
     Generated,
     Rejected,
 }
 
-impl From<GeneratedPasswordResponseKind> for u8 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the generated password response tag for JavaScript"
-        )
-    )]
-    fn from(value: GeneratedPasswordResponseKind) -> Self {
-        value as u8
+impl Serialize for GeneratedPasswordResponseKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(*self as u8)
     }
 }
 
@@ -103,10 +95,9 @@ pub enum GeneratedPasswordResponse {
 #[error("generated password response is malformed")]
 pub struct GeneratedPasswordResponseDecodeError;
 
-impl GeneratedPasswordResponse {
-    pub fn from_wire(
-        wire: GeneratedPasswordResponseWire,
-    ) -> Result<Self, GeneratedPasswordResponseDecodeError> {
+impl TryFrom<GeneratedPasswordResponseWire> for GeneratedPasswordResponse {
+    type Error = GeneratedPasswordResponseDecodeError;
+    fn try_from(wire: GeneratedPasswordResponseWire) -> Result<Self, Self::Error> {
         match wire {
             GeneratedPasswordResponseWire::Generated(GeneratedPasswordWire {
                 ok: true,
@@ -149,25 +140,6 @@ mod tests {
     }
 
     #[test]
-    fn decodes_generated_and_rejected_password_outcomes() -> anyhow::Result<()> {
-        let generated = serde_json::from_str::<GeneratedPasswordResponseWire>(
-            r#"{"ok":true,"password":"correct horse battery staple"}"#,
-        )?;
-        assert!(matches!(
-            GeneratedPasswordResponse::from_wire(generated)?,
-            GeneratedPasswordResponse::Generated { .. }
-        ));
-        let rejected = serde_json::from_str::<GeneratedPasswordResponseWire>(
-            r#"{"ok":false,"reason":"authenticator-locked"}"#,
-        )?;
-        assert!(matches!(
-            GeneratedPasswordResponse::from_wire(rejected)?,
-            GeneratedPasswordResponse::Rejected { .. }
-        ));
-        Ok(())
-    }
-
-    #[test]
     fn rejects_blank_contradictory_and_foreign_password_values() -> anyhow::Result<()> {
         for serialized in [
             r#"{"ok":true,"password":""}"#,
@@ -176,7 +148,7 @@ mod tests {
             r#"{"ok":false,"reason":" "}"#,
         ] {
             let wire = serde_json::from_str::<GeneratedPasswordResponseWire>(serialized)?;
-            assert!(GeneratedPasswordResponse::from_wire(wire).is_err());
+            assert!(GeneratedPasswordResponse::try_from(wire).is_err());
         }
         assert!(
             serde_json::from_str::<GeneratedPasswordResponseWire>(
@@ -193,7 +165,7 @@ mod tests {
             let wire = serde_json::from_value::<GeneratedPasswordResponseWire>(
                 serde_json::json!({"ok": true, "password": password}),
             )?;
-            let response = GeneratedPasswordResponse::from_wire(wire)?;
+            let response = GeneratedPasswordResponse::try_from(wire)?;
             let GeneratedPasswordResponse::Generated {
                 password: decoded, ..
             } = response
@@ -218,7 +190,9 @@ mod tests {
                 serde_json::json!({"kind": 1, "reason": "  locked\n"}),
             ),
         ] {
-            let response = GeneratedPasswordResponse::from_wire(serde_json::from_value(wire)?)?;
+            let response = GeneratedPasswordResponse::try_from(serde_json::from_value::<
+                GeneratedPasswordResponseWire,
+            >(wire)?)?;
             assert_eq!(serde_json::to_value(response)?, expected);
         }
         assert_eq!(

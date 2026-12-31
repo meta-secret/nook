@@ -7,19 +7,6 @@ use zeroize::Zeroizing;
 #[serde(transparent)]
 #[tsify(type = "number[]")]
 pub struct PasskeyByteMaterial(Zeroizing<Vec<u8>>);
-impl PasskeyByteMaterial {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: WebAuthn structured-clone byte material uses octets"
-        )
-    )]
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.0
-    }
-}
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct PasskeySetupMaterial {
@@ -67,16 +54,14 @@ mod tests {
             assert!(serde_json::from_str::<PasskeyByteMaterial>(input).is_err());
         }
         let material: PasskeyByteMaterial = serde_json::from_str("[0,255]")?;
-        assert_eq!(material.as_bytes().cmp(&[0, 255]), Ordering::Equal);
         assert!(!format!("{material:?}").contains("255"));
         assert_eq!(
             serde_json::to_string(&material)?.as_str().cmp("[0,255]"),
             Ordering::Equal
         );
-        assert!(
-            serde_json::from_str::<PasskeyByteMaterial>("[]")?
-                .as_bytes()
-                .is_empty()
+        assert_eq!(
+            serde_json::to_string(&serde_json::from_str::<PasskeyByteMaterial>("[]")?)?,
+            "[]"
         );
         Ok(())
     }
@@ -87,7 +72,10 @@ mod tests {
         let PasskeySetupAvailability::Available(setup) = setup.setup else {
             anyhow::bail!("missing setup");
         };
-        assert_eq!(setup.user_handle.as_bytes(), &[1]);
+        assert_eq!(
+            setup.user_handle,
+            serde_json::from_str::<PasskeyByteMaterial>("[1]")?
+        );
         assert!(matches!(
             serde_json::from_str::<PasskeyUnlockMaterialResponse>(
                 r#"{"setup":{"userHandle":[1],"prfInput":[2]}}"#

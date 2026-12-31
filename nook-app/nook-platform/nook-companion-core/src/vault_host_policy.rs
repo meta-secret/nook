@@ -14,9 +14,6 @@ impl<'a> VaultHostPolicy<'a> {
     pub fn new(base_url: &'a str) -> Self {
         Self { base_url }
     }
-    fn as_str(&self) -> &'a str {
-        self.base_url
-    }
 }
 /// Browser URL or hostname evidence classified without retaining browser capabilities.
 pub struct VaultHostObservation<'a> {
@@ -27,17 +24,12 @@ impl<'a> VaultHostObservation<'a> {
     pub fn new(value: &'a str) -> Self {
         Self { value }
     }
-    fn as_str(&self) -> &'a str {
-        self.value
-    }
 }
 use crate::browser_tab_target::WebScheme;
 use thiserror::Error;
 use url::Url;
 
-use crate::simple_vault_target::{
-    KnownSimpleVault, SimpleVaultBaseUrl, SimpleVaultHost, SimpleVaultTarget,
-};
+use crate::simple_vault_target::{KnownSimpleVault, SimpleVaultHost};
 
 /// Default production Simple Vault base URL.
 pub const DEFAULT_SIMPLE_VAULT_URL: &str = KnownSimpleVault::DEFAULT.base_url();
@@ -67,11 +59,32 @@ pub enum VaultHostPolicyError {
     EmbeddedCredentials,
 }
 
-/// Normalize a Simple Vault base URL (trailing slash, no hash/query).
-impl VaultHostPolicy<'_> {
-    pub fn normalize_simple_vault_base_url(&self) -> Result<String, VaultHostPolicyError> {
-        let value = self.as_str();
-        let mut url = Url::parse(value)?;
+/// A parsed Simple URL admitted once for matching, URL composition and
+/// deployment resolution. The browser's candidate URL is never stored here.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, tsify::Tsify)]
+#[serde(transparent)]
+#[tsify(into_wasm_abi, type = "string")]
+pub struct SimpleVaultBaseUrl {
+    normalized: Url,
+}
+
+impl TryFrom<&str> for SimpleVaultBaseUrl {
+    type Error = VaultHostPolicyError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        Url::parse(raw)?.try_into()
+    }
+}
+
+impl TryFrom<Url> for SimpleVaultBaseUrl {
+    type Error = VaultHostPolicyError;
+
+    fn try_from(mut url: Url) -> Result<Self, Self::Error> {
+        // A rejected target may appear in diagnostics. Never echo userinfo,
+        // including when the scheme would also have been rejected.
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(VaultHostPolicyError::EmbeddedCredentials);
+        }
         match url.scheme().parse::<WebScheme>() {
             Ok(WebScheme::Https) => {}
             Ok(WebScheme::Http)
@@ -79,41 +92,43 @@ impl VaultHostPolicy<'_> {
                     || url.host() == Some(url::Host::Ipv4(Ipv4Addr::LOCALHOST)) => {}
             Ok(WebScheme::Http) | Err(_) => return Err(VaultHostPolicyError::InsecureNonLocalhost),
         }
-        match (url.username(), url.password()) {
-            ("", None) => {}
-            _ => return Err(VaultHostPolicyError::EmbeddedCredentials),
-        }
         url.set_fragment(None);
         url.set_query(None);
         let mut path = url.path().trim_end_matches('/').to_owned();
         path.push('/');
         url.set_path(&path);
-        Ok(url.to_string())
+        Ok(Self { normalized: url })
     }
 }
 
-/// Join a path onto a normalized Simple Vault base URL.
+impl SimpleVaultBaseUrl {
+    pub(crate) fn known_deployment(&self) -> Option<KnownSimpleVault> {
+        KnownSimpleVault::ALL
+            .into_iter()
+            .find(|known| self.normalized.as_str() == known.base_url())
+    }
+
+    fn matches(&self, candidate: &Url) -> bool {
+        candidate.origin() == self.normalized.origin()
+            && candidate.path().starts_with(self.normalized.path())
+    }
+
+    fn manifest_pattern(&self) -> String {
+        format!("{}*", self.normalized)
+    }
+}
+
 impl VaultHostPolicy<'_> {
     pub fn simple_vault_url(&self, path: &str) -> Result<String, VaultHostPolicyError> {
-        let base_url = self.as_str();
-        let normalized = VaultHostPolicy::new(base_url).normalize_simple_vault_base_url()?;
-        let base = Url::parse(&normalized)?;
-        let trimmed = path.trim_start_matches('/');
-        Ok(base.join(trimmed)?.to_string())
+        let base = SimpleVaultBaseUrl::try_from(self.base_url)?;
+        Ok(base
+            .normalized
+            .join(path.trim_start_matches('/'))?
+            .to_string())
     }
-}
 
-/// Manifest-style match pattern for a Simple Vault base URL.
-impl VaultHostPolicy<'_> {
     pub fn simple_vault_match_pattern(&self) -> Result<String, VaultHostPolicyError> {
-        let base_url = self.as_str();
-        let normalized = VaultHostPolicy::new(base_url).normalize_simple_vault_base_url()?;
-        let url = Url::parse(&normalized)?;
-        Ok(format!(
-            "{}{}*",
-            url.origin().ascii_serialization(),
-            url.path()
-        ))
+        Ok(SimpleVaultBaseUrl::try_from(self.base_url)?.manifest_pattern())
     }
 }
 
@@ -127,67 +142,68 @@ pub enum VaultAppBaseSelection<'a> {
     KnownNookHosts,
     Configured(&'a str),
 }
-/// Matching Sentinel base URL for a Simple Vault URL, when one can be derived.
-///
-/// A known Simple vault uses its own Sentinel; another base derives one from
-/// its host or path.
 impl VaultHostPolicy<'_> {
     pub fn matching_sentinel_vault_base_url(
         &self,
     ) -> Result<SentinelVaultMatch, VaultHostPolicyError> {
-        match SimpleVaultTarget::from(SimpleVaultBaseUrl::try_from(self.as_str())?) {
-            SimpleVaultTarget::Known(known) => Ok(known.sentinel_vault_match()),
-            SimpleVaultTarget::ExplicitUrl(base_url) => base_url.derived_sentinel_vault_match(),
-        }
+        Ok(SimpleVaultBaseUrl::try_from(self.base_url)?.sentinel_match())
+    }
+
+    pub fn sentinel_vault_match_patterns(&self) -> Result<Vec<String>, VaultHostPolicyError> {
+        Ok(SimpleVaultBaseUrl::try_from(self.base_url)?.sentinel_patterns())
     }
 }
 
-/// Sentinel base URL derived from a Simple host prefix, Pages project, or path.
 impl SimpleVaultBaseUrl {
-    fn derived_sentinel_vault_match(&self) -> Result<SentinelVaultMatch, VaultHostPolicyError> {
-        let url = Url::parse(self.as_str())?;
+    fn sentinel_match(&self) -> SentinelVaultMatch {
+        if let Some(known) = self.known_deployment() {
+            return known.sentinel_vault_match();
+        }
+        let url = &self.normalized;
         let host = url.host_str().unwrap_or_default();
         if let Some(rest) = host.strip_prefix("simple.") {
-            return Ok(SentinelVaultMatch::MatchingBaseUrl(format!(
+            return SentinelVaultMatch::MatchingBaseUrl(format!(
                 "{}://sentinel.{}/",
                 url.scheme(),
                 rest
-            )));
+            ));
         }
         if host.contains(".nokey-simple.pages.dev") {
             let sentinel_host =
                 host.replace(".nokey-simple.pages.dev", ".nokey-sentinel.pages.dev");
-            return Ok(SentinelVaultMatch::MatchingBaseUrl(format!(
+            return SentinelVaultMatch::MatchingBaseUrl(format!(
                 "{}://{}/",
                 url.scheme(),
                 sentinel_host
-            )));
+            ));
         }
         if let Some(prefix) = url.path().strip_suffix("/simple/") {
             let sentinel_path = format!("{prefix}/sentinel/");
-            return Ok(SentinelVaultMatch::MatchingBaseUrl(format!(
+            return SentinelVaultMatch::MatchingBaseUrl(format!(
                 "{}{}",
                 url.origin().ascii_serialization(),
                 sentinel_path
-            )));
+            ));
         }
-        Ok(SentinelVaultMatch::UnsupportedHost)
+        SentinelVaultMatch::UnsupportedHost
     }
 }
 
-/// Sentinel match patterns for a configured Simple Vault base URL.
-impl VaultHostPolicy<'_> {
-    pub fn sentinel_vault_match_patterns(&self) -> Result<Vec<String>, VaultHostPolicyError> {
-        let base_url = self.as_str();
+impl SimpleVaultBaseUrl {
+    fn sentinel_patterns(&self) -> Vec<String> {
         let mut matches = vec!["https://sentinel.nokey.sh/*".to_owned()];
-        if let SentinelVaultMatch::MatchingBaseUrl(matching) =
-            VaultHostPolicy::new(base_url).matching_sentinel_vault_base_url()?
-        {
+        if let SentinelVaultMatch::MatchingBaseUrl(matching) = self.sentinel_match() {
             matches.push(format!("{matching}*"));
         }
         matches.sort();
         matches.dedup();
-        Ok(matches)
+        matches
+    }
+
+    fn matches_sentinel(&self, candidate: &str) -> bool {
+        self.sentinel_patterns()
+            .into_iter()
+            .any(|pattern| candidate.starts_with(pattern.trim_end_matches('*')))
     }
 }
 
@@ -195,7 +211,7 @@ impl VaultHostPolicy<'_> {
 impl VaultHostObservation<'_> {
     #[must_use]
     pub fn is_simple_vault_hostname(&self) -> bool {
-        let hostname = self.as_str();
+        let hostname = self.value;
         let host = hostname.to_ascii_lowercase();
         if host == KnownSimpleVault::Nokey.hostname()
             || host == KnownSimpleVault::MetaSecret.hostname()
@@ -213,7 +229,7 @@ impl VaultHostObservation<'_> {
 impl VaultHostObservation<'_> {
     #[must_use]
     pub fn is_sentinel_vault_hostname(&self) -> bool {
-        let hostname = self.as_str();
+        let hostname = self.value;
         let host = hostname.to_ascii_lowercase();
         if host == "sentinel.nokey.sh" {
             return true;
@@ -237,7 +253,7 @@ pub(crate) enum VaultAppHostname {
 impl VaultHostObservation<'_> {
     #[must_use]
     pub fn simple_vault_host(&self) -> SimpleVaultHost {
-        SimpleVaultHost::for_hostname(self.as_str())
+        SimpleVaultHost::for_hostname(self.value)
     }
 }
 
@@ -246,7 +262,7 @@ impl VaultHostObservation<'_> {
     /// A trailing DNS root dot names the same host, as in Chrome match patterns.
     #[must_use]
     pub(crate) fn vault_app_hostname(&self) -> VaultAppHostname {
-        let hostname = VaultHostObservation::new(self.as_str().trim_end_matches('.'));
+        let hostname = VaultHostObservation::new(self.value.trim_end_matches('.'));
         match (
             hostname.is_simple_vault_hostname(),
             hostname.is_sentinel_vault_hostname(),
@@ -263,13 +279,13 @@ impl VaultHostPolicy<'_> {
     pub fn nook_vault_app_exclude_match_patterns(
         &self,
     ) -> Result<Vec<String>, VaultHostPolicyError> {
-        let base_url = self.as_str();
+        let base = SimpleVaultBaseUrl::try_from(self.base_url)?;
         let mut patterns: Vec<String> = NOOK_VAULT_APP_EXCLUDE_MATCH_PATTERNS
             .iter()
             .map(|pattern| (*pattern).to_owned())
             .collect();
-        patterns.push(VaultHostPolicy::new(base_url).simple_vault_match_pattern()?);
-        patterns.extend(VaultHostPolicy::new(base_url).sentinel_vault_match_patterns()?);
+        patterns.push(base.manifest_pattern());
+        patterns.extend(base.sentinel_patterns());
         patterns.sort();
         patterns.dedup();
         Ok(patterns)
@@ -282,7 +298,7 @@ impl VaultHostObservation<'_> {
         &self,
         base_url: VaultAppBaseSelection<'_>,
     ) -> Result<bool, VaultHostPolicyError> {
-        let candidate_url = self.as_str();
+        let candidate_url = self.value;
         let url = Url::parse(candidate_url)?;
         let host = url.host_str().unwrap_or_default();
         if VaultHostObservation::new(host).is_simple_vault_hostname()
@@ -293,40 +309,25 @@ impl VaultHostObservation<'_> {
         let VaultAppBaseSelection::Configured(base_url) = base_url else {
             return Ok(false);
         };
-        Ok(
-            VaultHostPolicy::new(base_url).belongs_to_simple_vault(candidate_url)?
-                || VaultHostPolicy::new(base_url).belongs_to_sentinel_vault(candidate_url)?,
-        )
+        let base = SimpleVaultBaseUrl::try_from(base_url)?;
+        Ok(base.matches(&url) || base.matches_sentinel(candidate_url))
     }
 }
 
-/// True when `candidate_url` is under the Simple Vault base.
 impl VaultHostPolicy<'_> {
     pub fn belongs_to_simple_vault(
         &self,
         candidate_url: &str,
     ) -> Result<bool, VaultHostPolicyError> {
-        let base_url = self.as_str();
-        let base = Url::parse(&VaultHostPolicy::new(base_url).normalize_simple_vault_base_url()?)?;
-        let candidate = Url::parse(candidate_url)?;
-        Ok(candidate.origin() == base.origin() && candidate.path().starts_with(base.path()))
+        let base = SimpleVaultBaseUrl::try_from(self.base_url)?;
+        Ok(base.matches(&Url::parse(candidate_url)?))
     }
-}
 
-/// True when `candidate_url` matches a Sentinel pattern for the Simple base.
-impl VaultHostPolicy<'_> {
     pub fn belongs_to_sentinel_vault(
         &self,
         candidate_url: &str,
     ) -> Result<bool, VaultHostPolicyError> {
-        let base_url = self.as_str();
-        Ok(VaultHostPolicy::new(base_url)
-            .sentinel_vault_match_patterns()?
-            .into_iter()
-            .any(|pattern| {
-                let prefix = pattern.trim_end_matches('*');
-                candidate_url.starts_with(prefix)
-            }))
+        Ok(SimpleVaultBaseUrl::try_from(self.base_url)?.matches_sentinel(candidate_url))
     }
 }
 
@@ -337,7 +338,7 @@ mod tests {
     #[test]
     fn normalizes_and_matches_simple_and_sentinel_hosts() -> anyhow::Result<()> {
         assert_eq!(
-            VaultHostPolicy::new("https://simple.nokey.sh").normalize_simple_vault_base_url()?,
+            serde_json::to_value(SimpleVaultBaseUrl::try_from("https://simple.nokey.sh")?)?,
             "https://simple.nokey.sh/"
         );
         assert!(VaultHostObservation::new("simple.dev.nokey.sh").is_simple_vault_hostname());
@@ -356,7 +357,7 @@ mod tests {
             )?
         );
         assert!(matches!(
-            VaultHostPolicy::new("http://example.com/").normalize_simple_vault_base_url(),
+            SimpleVaultBaseUrl::try_from("http://example.com/"),
             Err(VaultHostPolicyError::InsecureNonLocalhost)
         ));
         Ok(())
@@ -371,7 +372,7 @@ mod tests {
             "http://u:p@127.0.0.1:5174/",
         ] {
             assert_eq!(
-                VaultHostPolicy::new(base).normalize_simple_vault_base_url(),
+                SimpleVaultBaseUrl::try_from(base),
                 Err(VaultHostPolicyError::EmbeddedCredentials),
                 "{base}"
             );

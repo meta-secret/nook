@@ -34,9 +34,9 @@ impl GrantAuthorityResponseJson {
         self,
         requested: &StoreId,
     ) -> Result<ExtensionGrantAuthority, GrantAuthorityResponseError> {
-        let requested_key = StoredExtensionPairingGrant::storage_key_for(requested);
+        let Self(response) = self;
         let wire: GrantAuthorityResponseWire =
-            serde_json::from_str(&self.0).map_err(|_| GrantAuthorityResponseError)?;
+            serde_json::from_str(&response).map_err(|_| GrantAuthorityResponseError)?;
         let result = match wire {
             GrantAuthorityResponseWire::NoMatchingAuthority {} => {
                 ExtensionGrantAuthority::NoMatchingAuthority
@@ -48,11 +48,10 @@ impl GrantAuthorityResponseJson {
                 ExtensionGrantAuthority::InvalidStoredAuthority
             }
             GrantAuthorityResponseWire::Authorized { grant } => {
-                let result = ExtensionGrantAuthority::from_target_grant(grant, &requested_key);
-                let ExtensionGrantAuthority::Authorized(_) = &result else {
-                    return Err(GrantAuthorityResponseError);
-                };
-                result
+                let verified = grant
+                    .authorize(requested)
+                    .map_err(|_| GrantAuthorityResponseError)?;
+                ExtensionGrantAuthority::Authorized(Box::new(verified))
             }
         };
         Ok(result)

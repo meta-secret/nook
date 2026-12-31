@@ -63,8 +63,7 @@ pub enum LoginPickerOpenResponse {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(into = "u8")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginPickerOpenResponseKind {
     Failed,
     Ready,
@@ -72,16 +71,9 @@ pub enum LoginPickerOpenResponseKind {
     Unavailable,
 }
 
-impl From<LoginPickerOpenResponseKind> for u8 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the login picker opening result tag for JavaScript"
-        )
-    )]
-    fn from(value: LoginPickerOpenResponseKind) -> Self {
-        value as u8
+impl Serialize for LoginPickerOpenResponseKind {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(*self as u8)
     }
 }
 
@@ -89,10 +81,9 @@ impl From<LoginPickerOpenResponseKind> for u8 {
 #[error("login picker open response is malformed")]
 pub struct LoginPickerOpenResponseDecodeError;
 
-impl LoginPickerOpenResponse {
-    pub fn decode_login_picker_open_response(
-        wire: LoginPickerOpenResponseWire,
-    ) -> Result<LoginPickerOpenResponse, LoginPickerOpenResponseDecodeError> {
+impl TryFrom<LoginPickerOpenResponseWire> for LoginPickerOpenResponse {
+    type Error = LoginPickerOpenResponseDecodeError;
+    fn try_from(wire: LoginPickerOpenResponseWire) -> Result<Self, Self::Error> {
         match wire {
             LoginPickerOpenResponseWire::Available(LoginPickerOpenAvailableWire::Ready {
                 ok,
@@ -139,7 +130,7 @@ mod tests {
             r#"{"ok":true,"status":"ready","requestId":"request","expiresAt":42}"#,
         )?;
         assert_eq!(
-            LoginPickerOpenResponse::decode_login_picker_open_response(ready)?,
+            LoginPickerOpenResponse::try_from(ready)?,
             LoginPickerOpenResponse::Ready {
                 kind: LoginPickerOpenResponseKind::Ready,
                 request_id: "request".to_owned(),
@@ -181,10 +172,7 @@ mod tests {
             ),
         ] {
             let wire = serde_json::from_str::<LoginPickerOpenResponseWire>(serialized)?;
-            assert_eq!(
-                LoginPickerOpenResponse::decode_login_picker_open_response(wire)?,
-                expected
-            );
+            assert_eq!(LoginPickerOpenResponse::try_from(wire)?, expected);
         }
 
         for serialized in [
@@ -196,7 +184,7 @@ mod tests {
             r#"{"ok":false,"reason":" "}"#,
         ] {
             let wire = serde_json::from_str::<LoginPickerOpenResponseWire>(serialized)?;
-            assert!(LoginPickerOpenResponse::decode_login_picker_open_response(wire).is_err());
+            assert!(LoginPickerOpenResponse::try_from(wire).is_err());
         }
         Ok(())
     }

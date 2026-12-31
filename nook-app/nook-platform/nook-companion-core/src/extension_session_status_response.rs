@@ -7,8 +7,8 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(try_from = "u32", into = "u32")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "u32")]
 pub enum ExtensionSessionDeviceProtectionStatusWire {
     // Retired protection states leave gaps in the browser wire tags.
     Loading = 0,
@@ -47,16 +47,9 @@ impl TryFrom<u32> for ExtensionSessionDeviceProtectionStatusWire {
     }
 }
 
-impl From<ExtensionSessionDeviceProtectionStatusWire> for u32 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the extension device protection status without reusing retired numeric tags"
-        )
-    )]
-    fn from(value: ExtensionSessionDeviceProtectionStatusWire) -> Self {
-        value as u32
+impl Serialize for ExtensionSessionDeviceProtectionStatusWire {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u32(*self as u32)
     }
 }
 
@@ -97,11 +90,8 @@ pub enum ExtensionSessionStatusAvailability {
     Unlocked,
 }
 
-impl ExtensionSessionStatusAvailability {
-    #[must_use]
-    pub fn decode_extension_session_status_response(
-        response: &ExtensionSessionStatusResponseWire,
-    ) -> ExtensionSessionStatusAvailability {
+impl From<ExtensionSessionStatusResponseWire> for ExtensionSessionStatusAvailability {
+    fn from(response: ExtensionSessionStatusResponseWire) -> Self {
         if !response.ok {
             return ExtensionSessionStatusAvailability::Unavailable;
         }
@@ -199,9 +189,10 @@ pub enum ExtensionSessionOperationError {
     MissingStatus,
 }
 
-impl SessionDeviceReport {
-    fn into_device(self) -> Result<ExtensionSessionDeviceResponse, ExtensionSessionOperationError> {
-        let SessionDeviceReport::Identity(device) = self else {
+impl TryFrom<SessionDeviceReport> for ExtensionSessionDeviceResponse {
+    type Error = ExtensionSessionOperationError;
+    fn try_from(report: SessionDeviceReport) -> Result<Self, Self::Error> {
+        let SessionDeviceReport::Identity(device) = report else {
             return Err(ExtensionSessionOperationError::MissingDevice);
         };
         if device.id.is_empty()
@@ -214,35 +205,66 @@ impl SessionDeviceReport {
     }
 }
 
-impl ExtensionSessionOperationResponseWire {
-    fn require_success(&self) -> Result<(), ExtensionSessionOperationError> {
-        if !self.ok {
+/// Diagnostics are discarded during deserialization. This owner is issued
+/// only for successful operations, before any device or status is consumed.
+struct SuccessfulSessionOperation {
+    device: SessionDeviceReport,
+    status: SessionProtectionReport,
+}
+
+impl TryFrom<ExtensionSessionOperationResponseWire> for SuccessfulSessionOperation {
+    type Error = ExtensionSessionOperationError;
+
+    fn try_from(response: ExtensionSessionOperationResponseWire) -> Result<Self, Self::Error> {
+        if !response.ok {
             return Err(ExtensionSessionOperationError::Rejected);
         }
-        Ok(())
+        Ok(Self {
+            device: response.device,
+            status: response.status,
+        })
     }
+}
 
+impl TryFrom<SuccessfulSessionOperation> for ExtensionSessionStatus {
+    type Error = ExtensionSessionOperationError;
+
+    fn try_from(operation: SuccessfulSessionOperation) -> Result<Self, Self::Error> {
+        use ExtensionSessionDeviceProtectionStatusWire as Protection;
+        match operation.status {
+            SessionProtectionReport::Unreported => {
+                Err(ExtensionSessionOperationError::MissingStatus)
+            }
+            SessionProtectionReport::Reported(Protection::Unlocked) => {
+                let response = ExtensionSessionDeviceResponse::try_from(operation.device)?;
+                Ok(Self::Active {
+                    status: Protection::Unlocked,
+                    device: response.device,
+                })
+            }
+            SessionProtectionReport::Reported(
+                status @ (Protection::Loading
+                | Protection::Missing
+                | Protection::Passkey
+                | Protection::DevicePassphrase
+                | Protection::Error
+                | Protection::Unknown),
+            ) => Ok(Self::Inactive { status }),
+        }
+    }
+}
+
+impl ExtensionSessionOperationResponseWire {
     pub fn into_device(
         self,
     ) -> Result<ExtensionSessionDeviceResponse, ExtensionSessionOperationError> {
-        self.require_success()?;
-        self.device.into_device()
+        SuccessfulSessionOperation::try_from(self)?
+            .device
+            .try_into()
     }
 
     pub fn into_status(self) -> Result<ExtensionSessionStatus, ExtensionSessionOperationError> {
-        self.require_success()?;
-        let SessionProtectionReport::Reported(status) = self.status else {
-            return Err(ExtensionSessionOperationError::MissingStatus);
-        };
-        if status == ExtensionSessionDeviceProtectionStatusWire::Unlocked {
-            let response = self.device.into_device()?;
-            Ok(ExtensionSessionStatus::Active {
-                status,
-                device: response.device,
-            })
-        } else {
-            Ok(ExtensionSessionStatus::Inactive { status })
-        }
+        SuccessfulSessionOperation::try_from(self)?.try_into()
     }
 }
 
@@ -312,7 +334,7 @@ mod tests {
 
     fn decode(json: &str) -> anyhow::Result<ExtensionSessionStatusAvailability> {
         let wire = serde_json::from_str::<ExtensionSessionStatusResponseWire>(json)?;
-        Ok(ExtensionSessionStatusAvailability::decode_extension_session_status_response(&wire))
+        Ok(ExtensionSessionStatusAvailability::from(wire))
     }
 
     #[test]
@@ -323,8 +345,8 @@ mod tests {
             assert!(serde_json::from_str::<ExtensionSessionOperationResponseWire>(&json).is_err());
         }
         assert_eq!(
-            u32::from(ExtensionSessionDeviceProtectionStatusWire::Unlocked),
-            6
+            serde_json::to_string(&ExtensionSessionDeviceProtectionStatusWire::Unlocked)?,
+            "6"
         );
         for unavailable in [
             r#"{"ok":false,"status":3}"#,

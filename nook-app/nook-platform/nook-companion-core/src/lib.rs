@@ -189,9 +189,9 @@ pub use extension_pairing_state::{
     ExtensionPairingState, ExtensionPairingStateError, ExtensionPairingVaultType,
     ExtensionReadySetup, ExtensionReadySetupStatus, ExtensionSetupAfterRemoval,
     ExtensionVaultConnection, GrantAuthorityResponseError, GrantAuthorityResponseJson,
-    ImportedExtensionEventLog, PairingStorageJson, RefreshExtensionPairingGrantInput,
-    SelectedExtensionPairingGrant, StoredExtensionKeyring, StoredExtensionPairingGrant,
-    UnknownExtensionConnectScope, UnknownExtensionPairingVaultType,
+    ImportedExtensionEventLog, PairingDirectory, PairingStorageJson,
+    RefreshExtensionPairingGrantInput, SelectedExtensionPairingGrant, StoredExtensionKeyring,
+    StoredExtensionPairingGrant, UnknownExtensionConnectScope, UnknownExtensionPairingVaultType,
 };
 pub use extension_persistence::{
     ExtensionPersistenceArea, ExtensionPersistenceDatabaseState, ExtensionPersistenceObservation,
@@ -279,7 +279,8 @@ pub use authentication_workflow::{
 
 pub use backup_code_candidates::{
     AuthenticationBackupCodeExtraction, AuthenticationBackupCodeExtractionRequest,
-    AuthenticationBackupCodeText, AuthenticationBackupCodeTextError, BackupCodePageText,
+    AuthenticationBackupCodeText, AuthenticationBackupCodeTextError, BackupCodeCandidates,
+    BackupCodePageText,
 };
 
 pub use vault_host_policy::{
