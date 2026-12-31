@@ -183,9 +183,11 @@ mod tests {
         )?;
         let canonical = BTreeSet::from(["example.label".to_owned()]);
         let generated = BTreeSet::from([registry.clone()]);
-        let transient = parent.join("__compile-contracts-test");
-        fs::create_dir(&transient)?;
-        fs::write(transient.join("test.ts"), "t('example.label')")?;
+        for ignored in ["__compile-contracts-test", "node_modules"] {
+            let transient = parent.join(ignored);
+            fs::create_dir(&transient)?;
+            fs::write(transient.join("test.ts"), "t('example.label')")?;
+        }
         source_policy(root, &canonical, &generated)?;
         fs::write(
             parent.join("bad.ts"),
@@ -204,15 +206,6 @@ mod tests {
         assert!(diagnostic.contains("raw translation key example.label"));
         assert!(diagnostic.contains("bad.ts:2: literal translation lookup"));
         Ok(())
-    }
-
-    #[test]
-    fn scan_includes_authored_sources_and_skips_compile_contract_fixtures() {
-        assert!(Checks::is_source_directory("src"));
-        assert!(!Checks::is_source_directory(
-            "__compile-contracts-lint-contract"
-        ));
-        assert!(!Checks::is_source_directory("node_modules"));
     }
 
     #[test]

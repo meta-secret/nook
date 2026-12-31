@@ -1,12 +1,13 @@
 //! Preserve the released descriptor spelling after checking the actual compiler
 //! types and their wire conversions. No descriptor is read from the archive here.
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::Path};
 
 use nook_auth2::WrappedDeviceIdentityV2;
 use serde_json::{Value, json};
 
 use super::document::{Graph, Shape, ShapeKind, array};
-use super::{DiscoveryError, Result};
+use super::{DiscoveryError, ROOTS, Result, inventory};
+use crate::DiscoveredType;
 
 const PROTECTED: &str = "nook_auth2::auth::device_key_protection::protected_identity";
 const SIGNING_KEY: &str = "nook_auth2::wire::metadata::DeviceSigningPublicKeyV1";
@@ -93,20 +94,45 @@ impl Graph {
         }
         Ok(shape)
     }
+}
 
-    pub(super) fn released_shapes(mut self) -> Result<Self> {
+pub(super) struct ReleasedGraph {
+    graph: Graph,
+}
+
+impl ReleasedGraph {
+    pub(super) fn current_inventory(self, root: &Path) -> Result<Vec<DiscoveredType>> {
+        self.graph.check_object_version_wire()?;
+        let current = self.graph.check_families()?;
+        let mut roots = Vec::with_capacity(ROOTS.len());
+        for &(format, family) in ROOTS {
+            let payload =
+                current
+                    .get(family)
+                    .ok_or_else(|| DiscoveryError::MissingCurrentPayload {
+                        family: family.to_string(),
+                    })?;
+            roots.push((format.into(), *payload));
+        }
+        inventory(root, &self.graph, &roots)
+    }
+}
+
+impl TryFrom<Graph> for ReleasedGraph {
+    type Error = DiscoveryError;
+    fn try_from(mut graph: Graph) -> Result<Self> {
         use Parameter::{DeviceCipher, PasskeyKdf, WrappedDeviceMode};
 
-        self.released_search_cache()?;
-        self.derived(SIGNING_KEY, SIGNING_CODEC, &[STRING])?;
+        graph.released_search_cache()?;
+        graph.derived(SIGNING_KEY, SIGNING_CODEC, &[STRING])?;
         let wrapped = format!("{PROTECTED}::WrappedDeviceIdentityV2");
-        self.derived(
+        graph.derived(
             &wrapped,
             r#"#[serde(tag = "protection", rename_all = "kebab-case")]"#,
             &[],
         )?;
         check_protection_records()?;
-        let Some(Ok(signing)) = self.shapes.get_mut(SIGNING_KEY) else {
+        let Some(Ok(signing)) = graph.shapes.get_mut(SIGNING_KEY) else {
             return Err(DiscoveryError::MissingReleasedKey { path: SIGNING_KEY });
         };
         signing.definition["attrs"] = json!([r#"#[serde(try_from = "String")]"#]);
@@ -119,13 +145,13 @@ impl Graph {
             ),
         ] {
             let path = format!("{PROTECTED}::{name}");
-            self.derived(
+            graph.derived(
                 &path,
                 r#"#[serde(rename_all = "camelCase", deny_unknown_fields)]"#,
                 &[],
             )?;
             for parameter in parameters {
-                let atom = self.derived(&parameter.path(), PARAMETER_CODEC, &[STRING])?;
+                let atom = graph.derived(&parameter.path(), PARAMETER_CODEC, &[STRING])?;
                 let [variant] = array(&atom.definition["variants"])?.as_slice() else {
                     return Err(DiscoveryError::ParameterCount);
                 };
@@ -136,15 +162,16 @@ impl Graph {
                     return Err(DiscoveryError::ParameterShape);
                 }
             }
-            let Some(Ok(shape)) = self.shapes.remove(&path) else {
+            let Some(Ok(shape)) = graph.shapes.remove(&path) else {
                 return Err(DiscoveryError::MissingReleasedRecord {
                     path: path.to_string(),
                 });
             };
-            self.shapes
+            graph
+                .shapes
                 .insert(path, Ok(shape.released_record(parameters)?));
         }
-        Ok(self)
+        Ok(Self { graph })
     }
 }
 
