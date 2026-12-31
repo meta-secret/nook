@@ -11,6 +11,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use crate::GoogleDriveFolderId;
 use crate::errors::{ValidationError, ValidationResult};
 use nook_auth2::EnrollmentEmail;
 use serde::{Deserialize, Serialize};
@@ -79,20 +80,58 @@ pub enum AuthorizedAccountRole {
     Reader,
 }
 
-/// Only the permission list can authorize adding a new address. The
-/// provider receives a scalar email, never a deserializable admission.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct AuthorizedAccountAddition(AuthorizedAccountEmail);
+/// Completed provider observations scoped to their folder. Display lists
+/// decoded from the web or projected from iCloud cannot authorize writes.
+pub struct DriveFolderPermissions {
+    folder: GoogleDriveFolderId,
+    observed: AuthorizedAccountList,
+}
 
-/// A provider handle may be revoked only after excluding its owner.
+impl GoogleDriveFolderId {
+    #[must_use]
+    pub fn permissions(self, rows: &[DrivePermissionObservation]) -> DriveFolderPermissions {
+        DriveFolderPermissions {
+            folder: self,
+            observed: AuthorizedAccountList::from_drive_permissions(rows),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
-pub struct AuthorizedAccountRemoval<'a>(&'a AuthorizedAccount);
+pub struct AuthorizedAccountAddition {
+    folder: GoogleDriveFolderId,
+    email: AuthorizedAccountEmail,
+}
 
-impl AuthorizedAccountRemoval<'_> {
+impl AuthorizedAccountAddition {
+    #[must_use]
+    pub fn folder(&self) -> &GoogleDriveFolderId {
+        &self.folder
+    }
+
+    #[must_use]
+    pub fn email(&self) -> &AuthorizedAccountEmail {
+        &self.email
+    }
+}
+
+/// A provider handle may be revoked only on its observed folder after
+/// excluding the owner.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AuthorizedAccountRemoval {
+    folder: GoogleDriveFolderId,
+    account: AuthorizedAccount,
+}
+
+impl AuthorizedAccountRemoval {
+    #[must_use]
+    pub fn folder(&self) -> &GoogleDriveFolderId {
+        &self.folder
+    }
+
     #[must_use]
     pub fn account(&self) -> &AuthorizedAccount {
-        self.0
+        &self.account
     }
 }
 
@@ -150,26 +189,40 @@ impl AuthorizedAccountList {
             AuthorizedAccountRole::Reader => Err(ValidationError::AuthorizedAccountReadOnly),
         }
     }
+}
+
+impl DriveFolderPermissions {
+    #[must_use]
+    pub fn accounts(&self) -> &AuthorizedAccountList {
+        &self.observed
+    }
 
     /// An existing permission cannot be added again.
-    pub fn addition(&self, email: &str) -> ValidationResult<AuthorizedAccountAddition> {
+    pub fn addition(self, email: &str) -> ValidationResult<AuthorizedAccountAddition> {
         let requested = AuthorizedAccountEmail::try_from(email)?;
         match self
+            .observed
             .accounts
             .iter()
             .find(|account| account.email.same_account(&requested))
         {
             Some(_) => Err(ValidationError::AuthorizedAccountExists),
-            None => Ok(AuthorizedAccountAddition(requested)),
+            None => Ok(AuthorizedAccountAddition {
+                folder: self.folder,
+                email: requested,
+            }),
         }
     }
 
     /// The owner belongs to the target itself and cannot be removed.
-    pub fn removal(&self, email: &str) -> ValidationResult<AuthorizedAccountRemoval<'_>> {
-        let account = self.listed(email)?;
+    pub fn removal(self, email: &str) -> ValidationResult<AuthorizedAccountRemoval> {
+        let account = self.observed.listed(email)?;
         match account.role {
             AuthorizedAccountRole::Reader | AuthorizedAccountRole::Writer => {
-                Ok(AuthorizedAccountRemoval(account))
+                Ok(AuthorizedAccountRemoval {
+                    folder: self.folder,
+                    account: account.clone(),
+                })
             }
             AuthorizedAccountRole::Owner => Err(ValidationError::AuthorizedAccountOwner),
         }
@@ -615,33 +668,40 @@ mod tests {
 
     #[test]
     fn additions_and_removals_respect_the_existing_list() -> anyhow::Result<()> {
-        let list = AuthorizedAccountList::from_drive_permissions(&[
-            drive("o", User, Owner, "owner@example.com"),
-            drive("w", User, Writer, "member@example.com"),
-        ]);
+        let folder = GoogleDriveFolderId::parse("folder-1")?;
+        let list = || {
+            folder.clone().permissions(&[
+                drive("o", User, Owner, "owner@example.com"),
+                drive("w", User, Writer, "member@example.com"),
+            ])
+        };
+        let addition = list().addition(" new@example.com ")?;
+        assert_eq!(addition.folder(), &folder);
         assert_eq!(
-            serde_json::to_value(list.addition(" new@example.com ")?)?,
+            serde_json::to_value(addition.email())?,
             serde_json::json!("new@example.com")
         );
         assert_eq!(
-            list.addition("Member@example.com"),
+            list().addition("Member@example.com"),
             Err(ValidationError::AuthorizedAccountExists)
         );
         assert_eq!(
-            list.addition(""),
+            list().addition(""),
             Err(ValidationError::SharedJoinerIdentityRequired)
         );
         assert_eq!(
-            list.addition("nope"),
+            list().addition("nope"),
             Err(ValidationError::SharedJoinerIdentityInvalid)
         );
-        assert_eq!(list.removal("member@example.com")?.account().access_id, "w");
+        let removal = list().removal("member@example.com")?;
+        assert_eq!(removal.folder(), &folder);
+        assert_eq!(removal.account().access_id, "w");
         assert_eq!(
-            list.removal("owner@example.com"),
+            list().removal("owner@example.com"),
             Err(ValidationError::AuthorizedAccountOwner)
         );
         assert_eq!(
-            list.removal("stranger@example.com"),
+            list().removal("stranger@example.com"),
             Err(ValidationError::AuthorizedAccountMissing)
         );
         Ok(())

@@ -3,9 +3,8 @@
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
-//! Each device publishes one conditional pointer to an immutable, hash-linked chain.
-//! The chain discovers candidate event IDs only. The signed event graph still
-//! determines membership, authorization and the merged state.
+//! Each device conditionally publishes a hash-linked chain of candidate event IDs.
+//! The signed event graph determines membership, authorization and the merged state.
 use bytes::Bytes;
 use http::Request;
 use http::header::{IF_MATCH, IF_NONE_MATCH};
@@ -15,7 +14,8 @@ mod wire;
 pub use directory::{S3ManifestPage, S3ManifestPages};
 use nook_event_log::{ManifestChange, ManifestHead};
 pub use placement::{
-    S3Placement, S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval, S3VerifiedPlacementDelete,
+    S3ConditionalPlacementRead, S3Placement, S3PlacementAnswer, S3PlacementClaim,
+    S3PlacementDelete, S3PlacementRemoval, S3VerifiedPlacementDelete,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -61,8 +61,7 @@ impl S3HeadPayload {
     }
 }
 
-/// The accumulated size comes from the owned buffer. No caller can reset
-/// the budget between chunks or switch the payload type mid-response.
+/// The owned buffer fixes the byte budget and payload type for a whole response.
 pub struct S3HeadBody {
     payload: S3HeadPayload,
     received: Vec<u8>,

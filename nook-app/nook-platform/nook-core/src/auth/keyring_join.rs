@@ -350,7 +350,7 @@ mod tests {
             else {
                 anyhow::bail!("a device outside the keyring must write its request");
             };
-            let event = KeyringEvent::parse_storage_bytes(&write.bytes)?;
+            let event = KeyringEvent::parse_storage_bytes(write.publication().bytes())?;
             self.log = self.log.clone().insert(event)?.log;
             Ok(())
         }

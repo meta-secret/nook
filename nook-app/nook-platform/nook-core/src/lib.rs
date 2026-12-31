@@ -413,17 +413,15 @@ pub use password::{
 pub use authorized_accounts::{
     AuthorizedAccount, AuthorizedAccountAddition, AuthorizedAccountEmail, AuthorizedAccountList,
     AuthorizedAccountRemoval, AuthorizedAccountRole, AuthorizedAccountStatus,
-    DrivePermissionObservation, DrivePermissionRole, DrivePermissionType, ICloudAcceptanceStatus,
-    ICloudParticipantObservation, ICloudParticipantPermission, ICloudParticipantType,
-    ICloudShareObservation, JoinerAccountCheck,
+    DriveFolderPermissions, DrivePermissionObservation, DrivePermissionRole, DrivePermissionType,
+    ICloudAcceptanceStatus, ICloudParticipantObservation, ICloudParticipantPermission,
+    ICloudParticipantType, ICloudShareObservation, JoinerAccountCheck,
 };
 pub use drive_vault_folder::{
     DRIVE_FOLDER_MIME_TYPE, DriveMimeType, DriveVaultFolderLookup, DriveVaultFolderObservation,
     DriveVaultFolderSelection,
 };
-pub use key_in_use_addition::{
-    KeyInUseAddition, KeyInUseMembership, KeyringJoinAdditionWrite, ProviderKeyringKeyInUse,
-};
+pub use key_in_use_addition::{KeyInUseAddition, KeyInUseMembership, ProviderKeyringKeyInUse};
 pub use passkey_keyring_addition::{
     AddedKeyringSelection, PasskeyKeyringAdded, PasskeyKeyringAddition,
 };
@@ -437,11 +435,12 @@ pub use provider_keyring_details::{
     ProviderVaultRegistration,
 };
 pub use provider_keyring_join::{
-    KeyringJoinRequestPlan, KeyringJoinRequestWrite, ProviderKeyringJoinRequest,
+    AppliedKeyringWrite, KeyringJoinRequestPlan, KeyringJoinRequestWrite, PendingKeyringJoin,
+    ProviderKeyringJoinRequest,
 };
 pub use provider_keyring_log::{
-    ListedKeyringLog, ListingAppKey, ListingKeyring, ListingLocalKeyring, ProviderKeyringJoin,
-    ProviderKeyringLog, ProviderKeyringLogEvents, ProviderLogCount,
+    ApplicantReservation, ListedKeyringLog, ListingAppKey, ListingKeyring, ListingLocalKeyring,
+    ProviderKeyringJoin, ProviderKeyringLog, ProviderKeyringLogEvents, ProviderLogCount,
 };
 pub use provider_keyring_recovery::KeyringRecoveryOffer;
 pub use provider_vault_access::{
@@ -457,13 +456,14 @@ pub use provider_vault_listing::{
     ProviderVaultTime,
 };
 pub use s3_protocol::{
-    S3EventAddress, S3ExistingEvent, S3HeadBody, S3HeadMarker, S3HeadNamespace, S3HeadPayload,
-    S3HeadScope, S3HttpRequest, S3KeyringFolder, S3ListObjects, S3ListPage, S3ListedEvent,
-    S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ManifestPage, S3ManifestPages,
-    S3ObjectDeletion, S3ObjectListing, S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3Placement,
-    S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval, S3PreviousSegment, S3PublisherHeads,
-    S3RequestFailure, S3RequestSigner, S3Response, S3Segment, S3SegmentEntry, S3SegmentSize,
-    S3SegmentWrite, S3SigningError, S3VerifiedPlacementDelete,
+    S3ConditionalPlacementRead, S3EventAddress, S3ExistingEvent, S3HeadBody, S3HeadMarker,
+    S3HeadNamespace, S3HeadPayload, S3HeadScope, S3HttpRequest, S3KeyringFolder, S3ListObjects,
+    S3ListPage, S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation,
+    S3ManifestPage, S3ManifestPages, S3ObjectDeletion, S3ObjectListing, S3ObjectRead,
+    S3ObjectUpload, S3ObjectWrite, S3Placement, S3PlacementAnswer, S3PlacementClaim,
+    S3PlacementDelete, S3PlacementRemoval, S3PreviousSegment, S3PublisherHeads, S3RequestFailure,
+    S3RequestSigner, S3Response, S3Segment, S3SegmentEntry, S3SegmentSize, S3SegmentWrite,
+    S3SigningError, S3VerifiedPlacementDelete,
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{

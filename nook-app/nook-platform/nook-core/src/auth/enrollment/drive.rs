@@ -133,14 +133,15 @@ impl DriveInvite {
     /// Return the ciphertext for Drive and a separate, display-only passphrase.
     /// Replace caller-provided metadata so no label or account appears in clear.
     pub fn issue(
-        mut input: EnrollmentIssueInput,
+        input: EnrollmentIssueInput,
         account: &AuthorizedAccountEmail,
         now: &IsoTimestamp,
     ) -> EnrollmentResult<(String, DriveInvitePassphrase)> {
         Self::check_recipient(&input.providers, account)?;
         Self::instant(now.as_str())?;
-        now.as_str().clone_into(&mut input.issued_at);
-        input.entry_id = account.drive_entry_id(now.as_str()).into_inner();
+        let input = input.issued_at(now);
+        let hint = account.drive_entry_id(&input.issued_at);
+        let input = input.with_drive_hint(hint);
         let password = DriveInvitePassphrase::generate()?;
         let code = EnrollmentIssuance {
             input: &input,
@@ -163,7 +164,7 @@ impl DriveInvite {
         let age = Self::instant(now.as_str())? - Self::instant(&envelope.issued_at)?;
         if age.is_negative()
             || envelope.entry_label != EnrollmentEntryLabel::Unlabeled
-            || envelope.entry_id != account.drive_entry_id(&envelope.issued_at).as_str()
+            || !envelope.has_drive_hint(&account.drive_entry_id(&envelope.issued_at))
         {
             return Err(EnrollmentError::InvalidCode);
         }
@@ -314,7 +315,7 @@ mod tests {
         let mut input = DriveInvite::input()?;
         ISSUED.clone_into(&mut input.issued_at);
         let account = AuthorizedAccountEmail::try_from(OWNER)?;
-        input.entry_id = account.drive_entry_id(ISSUED).into_inner();
+        let input = input.with_drive_hint(account.drive_entry_id(ISSUED));
         let original = "one-two-three-four-five-six-seven-eight-nine-ten";
         let file = EnrollmentIssuance {
             input: &input,

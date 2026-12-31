@@ -406,8 +406,6 @@ pub(crate) use storage::github::GitHubStorageClient;
 
 pub(crate) use storage::drive::DriveStorageClient;
 
-pub(crate) use storage::drive_shared::DriveStorageClientShareFolderWithEmail;
-
 pub(crate) use storage::extension_state::{
     ExtensionPairingDatabase, ExtensionPairingReconciliation,
 };

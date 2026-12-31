@@ -167,7 +167,7 @@ pub use wire::{
     AgeArmoredCiphertext, BlankKeyringName, DecryptedPlaintext, DeviceIdentitySecret,
     DevicePublicKey, DeviceSigningPublicKey, DeviceSigningPublicKeyV1,
     DeviceSigningPublicKeyVersions, EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId,
-    MemberLabel, OpaqueCiphertext, PasskeyObservedPlatform, ProviderSecretText,
+    MemberLabel, OpaqueCiphertext, PasskeyObservedPlatform, ProviderDisplayName, ProviderSecretText,
     SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
 };
 

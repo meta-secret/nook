@@ -29,6 +29,13 @@ const WORD_INDEX_MASK: u64 = (1 << BITS_PER_WORD) - 1;
 #[tsify(type = "string[]")]
 pub struct KeyringWords(Vec<String>);
 
+impl From<KeyringWords> for nook_auth2::ProviderDisplayName {
+    fn from(words: KeyringWords) -> Self {
+        let KeyringWords(words) = words;
+        Self::from(words.join(" ").as_str())
+    }
+}
+
 impl KeyringWords {
     /// The words for one keyring: the leading 33 bits of the id's SHA-256,
     /// eleven bits per word.

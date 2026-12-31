@@ -39,7 +39,6 @@ use crate::storage::keyring::{
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::storage::keyring_log::KeyringLogWrite;
 use crate::storage::opened_location::OpenedLocation;
-use crate::storage::provider_vault_listing::KeyringEventPut;
 use crate::{
     BrowserPasskeyClient, BrowserPasskeyRequestOptions, KeyringDbEnsureLocalKeyringForAppKey,
     NookDatabase, NookError,
@@ -227,26 +226,12 @@ impl NookVaultManager {
         .plan()?;
         // A lost provider response does not mean the signed write failed.
         // Reserve before upload. Already-pending requests reuse their event ID.
-        let event_id = match &plan {
-            KeyringJoinRequestPlan::Write(write) => &write.event_id,
-            KeyringJoinRequestPlan::AlreadyPending { event_id, .. } => event_id,
-        };
-        JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(event_id)]).await?;
-        let requested_at = match plan {
-            KeyringJoinRequestPlan::Write(write) => {
-                location
-                    .put_keyring_event(KeyringEventPut {
-                        keyring_id: &keyring_id,
-                        publisher: app_key.app_id(),
-                        approved: &write.approved,
-                        event_id: &write.event_id,
-                        bytes: &write.bytes,
-                    })
-                    .await?;
-                write.requested_at
-            }
-            KeyringJoinRequestPlan::AlreadyPending { requested_at, .. } => requested_at,
-        };
+        JoinReservation::publish(plan.applicant(), &[JoinReservation::Hold(plan.event_id())])
+            .await?;
+        let requested_at = plan.requested_at().clone();
+        if let KeyringJoinRequestPlan::Write(write) = plan {
+            location.publish_join(write.into()).await?;
+        }
         let requested = NookKeyringJoinRequested {
             keyring_id: keyring_id.as_str().to_owned(),
             app_id: app_key.app_id().as_str().to_owned(),
@@ -399,7 +384,7 @@ impl NookVaultManager {
             signing: &key_in_use_signing,
             created_at: &Self::keyring_event_time()?,
         })?;
-        events.push(write.bytes.clone());
+        events.push(write.bytes().clone());
         let keyring_logs = [ProviderKeyringLogEvents {
             keyring_id: keyring_id.clone(),
             events,
@@ -414,15 +399,7 @@ impl NookVaultManager {
             directory: &NookDatabase::load_keyring_directory().await?,
         }
         .add()?;
-        location
-            .put_keyring_event(KeyringEventPut {
-                keyring_id: &keyring_id,
-                publisher: key_in_use.app_id(),
-                approved: &write.approved,
-                event_id: &write.event_id,
-                bytes: &write.bytes,
-            })
-            .await?;
+        location.publish_join(write).await?;
         let selection =
             NookDatabase::save_added_passkey_keyring(LocalKeyStoreDbSaveAddedPasskeyKeyring {
                 app_key: &new_key,
@@ -541,7 +518,10 @@ mod browser_tests {
         };
         NookDatabase::save_keyring_events(KeyringLogWrite {
             keyring_id,
-            events: &[(write.event_id, write.bytes)],
+            events: &[(
+                write.publication().event_id().clone(),
+                write.publication().bytes().clone(),
+            )],
         })
         .await?;
         Ok(app.app_id().clone())

@@ -5,8 +5,8 @@ use super::{KeyringDbWriteKeyringDirectory, MembershipTransaction};
 use crate::{NookDatabase, NookError};
 use nook_auth2::{Keyring, LocalKeyringState};
 use nook_core::{
-    AppId, EventId, KeyringVaultEventId, ListedKeyringLog, ListingKeyring, ListingLocalKeyring,
-    LocalKeyringLog, ProviderKeyringJoin, ProviderKeyringLog,
+    AppId, ApplicantReservation, EventId, KeyringVaultEventId, ListedKeyringLog, ListingKeyring,
+    ListingLocalKeyring, LocalKeyringLog,
 };
 
 pub(crate) enum JoinReservation<'a> {
@@ -14,21 +14,16 @@ pub(crate) enum JoinReservation<'a> {
     ReleaseDenied(&'a EventId),
 }
 
-impl<'a> JoinReservation<'a> {
-    fn observed(row: &'a ListedKeyringLog) -> impl Iterator<Item = Self> {
-        row.request_events.iter().filter_map(|id| match row.log {
-            ProviderKeyringLog::Read {
-                join: ProviderKeyringJoin::Requested | ProviderKeyringJoin::Approved,
-                ..
-            } => Some(Self::Hold(id)),
-            ProviderKeyringLog::Read {
-                join: ProviderKeyringJoin::Denied,
-                ..
-            } => Some(Self::ReleaseDenied(id)),
-            _ => None,
-        })
+impl<'a> From<ApplicantReservation<'a>> for JoinReservation<'a> {
+    fn from(update: ApplicantReservation<'a>) -> Self {
+        match update {
+            ApplicantReservation::Hold(id) => Self::Hold(id),
+            ApplicantReservation::ReleaseDenied(id) => Self::ReleaseDenied(id),
+        }
     }
+}
 
+impl<'a> JoinReservation<'a> {
     pub(crate) async fn reconcile(
         keyring: &ListingKeyring,
         logs: &'a [ListedKeyringLog],
@@ -39,7 +34,11 @@ impl<'a> JoinReservation<'a> {
         if key.local != ListingLocalKeyring::Fresh {
             return Ok(());
         }
-        let updates: Vec<_> = logs.iter().flat_map(Self::observed).collect();
+        let updates: Vec<_> = logs
+            .iter()
+            .flat_map(|row| row.reservations_for(key))
+            .map(Self::from)
+            .collect();
         if !updates.is_empty() {
             Self::publish(&key.app_id, &updates).await?;
         }

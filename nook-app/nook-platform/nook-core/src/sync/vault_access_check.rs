@@ -17,14 +17,14 @@ use std::iter::once;
 use tsify::Tsify;
 
 use crate::errors::VaultResult;
-use crate::provider_keyring_details::{MemberAccess, VerifiedKeyring};
+use crate::provider_keyring_details::{MemberAccess, OpeningMember, VerifiedKeyring};
 use crate::{
-    AgeArmoredCiphertext, AppKey, EventGraph, KeyringControlLog, KeyringId, KeyringPublicName,
-    KeyringVaultDekLookup, KeyringWords, LocalEventStore, LocalEventWrite, ProjectedVaultName,
-    ProviderKeyringDevices, ProviderKeyringLogEvents, ProviderVaultName, ProviderVaultSummary,
-    StoreId, SymmetricKey, VaultCrypto, VaultMetaGraphProjection, VaultMetaState, VaultProjection,
-    VaultRecordView,
+    AppKey, EventGraph, KeyringControlLog, KeyringId, KeyringPublicName, KeyringVaultDekLookup,
+    KeyringWords, LocalEventStore, LocalEventWrite, ProjectedVaultName, ProviderKeyringDevices,
+    ProviderKeyringLogEvents, ProviderVaultName, ProviderVaultSummary, StoreId, SymmetricKey,
+    VaultCrypto, VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultRecordView,
 };
+use nook_auth2::ProviderDisplayName;
 
 /// One vault a check covers, with the keyring whose folder files it and
 /// the events its own log holds.
@@ -187,24 +187,8 @@ impl<'a> AssertionKeys<'a> {
             let MemberAccess::Granted(member) = self.opening_member(&verified) else {
                 continue;
             };
-            let state = member.state();
-            let app_key = member.app_key();
-            let app_id = app_key.app_id();
-            let name = match &state.public_name {
-                KeyringPublicName::Published(name) => ProviderVaultName::from(name.as_str()),
-                KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                    Some(sealed) => ProviderVaultName::from(app_key.open_utf8(sealed)?.as_str()),
-                    None => ProviderVaultName::Unknown,
-                },
-            };
-            for vault in &state.vaults {
-                if let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(app_id) {
-                    keys.push(CheckedGrant {
-                        store_id: vault.store_id.clone(),
-                        key: app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
-                    });
-                }
-            }
+            let name = member.display_name()?;
+            keys.extend(member.vault_grants()?);
             members.push(CheckedMembership {
                 keyring_id: listed.keyring_id.clone(),
                 name,
@@ -218,6 +202,33 @@ impl<'a> AssertionKeys<'a> {
             }
         }
         Ok(KeyringGrants { members, keys })
+    }
+}
+
+impl OpeningMember<'_> {
+    fn display_name(&self) -> VaultResult<ProviderVaultName> {
+        let state = self.state();
+        if let KeyringPublicName::Published(name) = &state.public_name {
+            return Ok(ProviderDisplayName::from(name).into());
+        }
+        Ok(match state.sealed_name_for(self.app_key().app_id()) {
+            Some(sealed) => self.app_key().open_keyring_name(sealed)?.into(),
+            None => ProviderVaultName::Unknown,
+        })
+    }
+
+    fn vault_grants(&self) -> VaultResult<Vec<CheckedGrant>> {
+        let mut keys = Vec::new();
+        let app_key = self.app_key();
+        for vault in &self.state().vaults {
+            if let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(app_key.app_id()) {
+                keys.push(CheckedGrant {
+                    store_id: vault.store_id.clone(),
+                    key: app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
+                });
+            }
+        }
+        Ok(keys)
     }
 }
 
@@ -433,11 +444,7 @@ impl CheckedVaultSource {
         let crypto = VaultCrypto::new(secrets_key)?;
         Ok(match &self.projection.vault_name {
             ProjectedVaultName::Unnamed => ProviderVaultName::Unknown,
-            ProjectedVaultName::Named(ciphertext) => {
-                let armored =
-                    AgeArmoredCiphertext::from_trusted_armored(ciphertext.as_str().to_owned());
-                ProviderVaultName::from(crypto.decrypt_value(&armored)?.as_str())
-            }
+            ProjectedVaultName::Named(ciphertext) => crypto.decrypt_vault_name(ciphertext)?.into(),
         })
     }
 }

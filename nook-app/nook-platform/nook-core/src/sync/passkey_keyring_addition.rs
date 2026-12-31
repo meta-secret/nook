@@ -20,11 +20,12 @@ use tsify::Tsify;
 use crate::errors::{VaultError, VaultResult};
 use crate::{
     AppKey, DeviceSigningPublicKey, EventError, KeyringControlLog, KeyringControlState,
-    KeyringDirectory, KeyringDirectoryRejection, KeyringId, KeyringPublicName, KeyringSelection,
-    KeyringWords, MultiDeviceError, ProviderKeyringLogEvents, ReplicatedKeyringAddition,
-    ReplicatedKeyringMembership, ReplicatedKeyringStanding, ReplicatedMembershipRequest,
-    SigningSeedHex, StoreId,
+    KeyringDirectory, KeyringDirectoryRejection, KeyringId, KeyringMemberKind, KeyringPublicName,
+    KeyringSelection, KeyringWords, MultiDeviceError, ProviderKeyringLogEvents,
+    ReplicatedKeyringAddition, ReplicatedKeyringMembership, ReplicatedKeyringStanding,
+    ReplicatedMembershipRequest, SigningSeedHex, StoreId,
 };
+use nook_auth2::ProviderDisplayName;
 
 /// A checked passkey's app key and signer, one keyring a source holds, and
 /// this browser's directory.
@@ -115,6 +116,14 @@ impl<'a> TryFrom<PasskeyKeyringAddition<'a>> for RestorableKeyring<'a> {
             }
             .into());
         }
+        if !matches!(member.kind, KeyringMemberKind::App { .. })
+            || member.keys.encryption_public_key != request.app_key.public_key()
+        {
+            return Err(MultiDeviceError::AppKeyNotKeyringMember {
+                keyring_id: request.keyring_id.to_string(),
+            }
+            .into());
+        }
         Ok(Self {
             directory: request.directory,
             app_key: request.app_key,
@@ -134,15 +143,15 @@ impl RestorableKeyring<'_> {
         } = self;
         let app_id = app_key.app_id();
         let name = match &state.public_name {
-            KeyringPublicName::Published(name) => name.as_str().to_owned(),
+            KeyringPublicName::Published(name) => ProviderDisplayName::from(name),
             KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                Some(sealed) => app_key.open_utf8(sealed)?.as_str().trim().to_owned(),
-                None => String::new(),
+                Some(sealed) => app_key.open_keyring_name(sealed)?,
+                None => ProviderDisplayName::default(),
             },
         };
-        let label = match name.as_str() {
-            "" => KeyringWords::of(log.keyring_id()).words().join(" "),
-            _ => name,
+        let label = match name {
+            blank if blank.is_blank() => KeyringWords::of(log.keyring_id()).into(),
+            name => name,
         };
         let projection = ReplicatedMembershipRequest {
             state: &state,
@@ -157,7 +166,7 @@ impl RestorableKeyring<'_> {
         let directory = existing
             .clone()
             .add_replicated_keyring(&ReplicatedKeyringAddition {
-                label: &label,
+                label,
                 membership: ReplicatedKeyringMembership {
                     public_name: &state.public_name,
                     keyring_id: log.keyring_id(),

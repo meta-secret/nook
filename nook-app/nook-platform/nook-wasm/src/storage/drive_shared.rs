@@ -9,7 +9,10 @@
 
 use crate::DriveStorageClient;
 use crate::storage::provider_request::ProviderRequestExt;
-use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
+use nook_core::{
+    AnswerDefect, AuthorizedAccountList, DriveFolderPermissions, DriveRequest, GoogleDriveFolderId,
+    ProtocolViolation,
+};
 
 use super::drive::wire::{DriveCreatedFolder, DrivePageRequest, PageAfter, PageCompletion};
 use super::omittable_list::OmittableList;
@@ -29,7 +32,7 @@ struct DriveFolderPermissionRequest<'a> {
     #[serde(rename = "type")]
     permission_type: nook_core::DrivePermissionType,
     role: nook_core::DrivePermissionRole,
-    email_address: &'a nook_core::AuthorizedAccountAddition,
+    email_address: &'a nook_core::AuthorizedAccountEmail,
 }
 
 #[derive(Deserialize)]
@@ -48,9 +51,11 @@ pub(crate) struct DriveVaultFolderConnection {
     pub(crate) origin: NookDriveRootOrigin,
 }
 
-pub(crate) struct DriveStorageClientShareFolderWithEmail<'a> {
-    pub(crate) folder_id: &'a str,
-    pub(crate) email: &'a nook_core::AuthorizedAccountAddition,
+/// Only a completed permissions read can create this handle. It owns the
+/// credential-bound client which must publish the next operation.
+pub(crate) struct ListedDriveFolder<'a> {
+    client: DriveStorageClient<'a>,
+    permissions: DriveFolderPermissions,
 }
 
 impl DriveStorageClient<'_> {
@@ -168,21 +173,18 @@ impl DriveStorageClient<'_> {
 }
 
 /// Grant writer access on the vault folder to one more authorized account.
-impl DriveStorageClient<'_> {
-    pub(crate) async fn share_folder_with_email(
-        &self,
-        request: DriveStorageClientShareFolderWithEmail<'_>,
-    ) -> Result<(), NookError> {
-        let DriveStorageClientShareFolderWithEmail { folder_id, email } = request;
-        let token = self.as_str();
-        let folder_id = folder_id.trim();
-        if folder_id.is_empty() {
-            return Err(DriveRequest::PermissionCreate.protocol(ProtocolViolation::InvalidTarget));
-        }
-        let client = &self.client;
+impl ListedDriveFolder<'_> {
+    pub(crate) fn accounts(&self) -> &AuthorizedAccountList {
+        self.permissions.accounts()
+    }
+
+    pub(crate) async fn share_folder_with_email(self, email: &str) -> Result<Self, NookError> {
+        let addition = self.permissions.addition(email)?;
+        let token = self.client.as_str();
+        let client = &self.client.client;
         let url = format!(
             "https://www.googleapis.com/drive/v3/files/{}/permissions",
-            urlencoding::encode(folder_id)
+            urlencoding::encode(addition.folder().as_str())
         );
         DriveRequest::PermissionCreate
             .successful(
@@ -197,11 +199,13 @@ impl DriveStorageClient<'_> {
                     .json(&DriveFolderPermissionRequest {
                         permission_type: nook_core::DrivePermissionType::User,
                         role: nook_core::DrivePermissionRole::Writer,
-                        email_address: email,
+                        email_address: addition.email(),
                     }),
             )
             .await?;
-        Ok(())
+        self.client
+            .read_permissions(addition.folder().clone())
+            .await
     }
 }
 
@@ -214,13 +218,20 @@ struct DrivePermissionListResponse {
 
 /// Read and revoke the vault folder's Drive permissions: its authorized
 /// accounts. Requires `drive.file` on a folder this app created.
-impl DriveStorageClient<'_> {
+impl<'a> DriveStorageClient<'a> {
     pub(crate) async fn list_folder_permissions(
-        &self,
+        self,
         folder_id: &str,
-    ) -> Result<Vec<nook_core::DrivePermissionObservation>, NookError> {
+    ) -> Result<ListedDriveFolder<'a>, NookError> {
+        self.read_permissions(GoogleDriveFolderId::parse(folder_id)?)
+            .await
+    }
+
+    async fn read_permissions(
+        self,
+        folder_id: GoogleDriveFolderId,
+    ) -> Result<ListedDriveFolder<'a>, NookError> {
         let token = self.as_str();
-        let folder_id = nook_core::GoogleDriveFolderId::parse(folder_id)?;
         let url = format!(
             "https://www.googleapis.com/drive/v3/files/{}/permissions",
             urlencoding::encode(folder_id.as_str())
@@ -252,16 +263,17 @@ impl DriveStorageClient<'_> {
                 PageAfter::Done => break,
             };
         }
-        Ok(permissions)
+        Ok(ListedDriveFolder {
+            client: self,
+            permissions: folder_id.permissions(&permissions),
+        })
     }
+}
 
-    pub(crate) async fn delete_folder_permission(
-        &self,
-        folder_id: &str,
-        removal: nook_core::AuthorizedAccountRemoval<'_>,
-    ) -> Result<(), NookError> {
-        let token = self.as_str();
-        let folder_id = nook_core::GoogleDriveFolderId::parse(folder_id)?;
+impl ListedDriveFolder<'_> {
+    pub(crate) async fn delete_folder_permission(self, email: &str) -> Result<Self, NookError> {
+        let removal = self.permissions.removal(email)?;
+        let token = self.client.as_str();
         let permission_id = removal.account().access_id.trim();
         if permission_id.is_empty() {
             return Err(
@@ -270,18 +282,19 @@ impl DriveStorageClient<'_> {
         }
         let url = format!(
             "https://www.googleapis.com/drive/v3/files/{}/permissions/{}",
-            urlencoding::encode(folder_id.as_str()),
+            urlencoding::encode(removal.folder().as_str()),
             urlencoding::encode(permission_id)
         );
         DriveRequest::PermissionDelete
             .successful(
                 self.client
+                    .client
                     .delete(&url)
                     .query(&[("supportsAllDrives", "true")])
                     .bearer_auth(token),
             )
             .await?;
-        Ok(())
+        self.client.read_permissions(removal.folder().clone()).await
     }
 }
 
@@ -346,11 +359,7 @@ mod browser_tests {
         let token = WasmFixture::secret("ya29.test")?;
         assert!(
             DriveStorageClient::new(&token)
-                .share_folder_with_email(DriveStorageClientShareFolderWithEmail {
-                    folder_id: "",
-                    email: &nook_core::AuthorizedAccountList::default()
-                        .addition("joiner@example.test")?
-                })
+                .list_folder_permissions("")
                 .await
                 .is_err()
         );
