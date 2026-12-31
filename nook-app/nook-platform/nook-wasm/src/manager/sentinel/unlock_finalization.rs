@@ -143,6 +143,7 @@ enum CompletionStep {
 #[cfg(test)]
 enum CompletionCheckpoint {
     Live,
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     FailAt(CompletionStep),
     PendingAt(CompletionStep),
 }
@@ -163,6 +164,7 @@ impl CompletionCheckpoint {
             assert!(!manager.vault.last_synced_content.is_empty());
         }
         match self {
+            #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
             Self::FailAt(target) if *target == step => Err(NookError::Database(
                 "injected Sentinel completion failure".to_owned(),
             )),
