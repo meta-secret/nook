@@ -1,9 +1,19 @@
-use crate::NookError;
+use super::NookVaultManager;
+use crate::manager::search_catalog::extension_hint::{
+    ImportedSearchCatalogHintSource, NookEncryptedSearchCatalogHint,
+};
+use crate::{NookError, NookImportResult};
+use nook_core::{SecretImportUnsupportedRecordCount, VaultOperation, VaultType};
+
+#[path = "source.rs"]
+mod source;
 use gloo_timers::future;
 use nook_core::{
     AgeArmoredCiphertext, EncodedSearchCatalogHint, ImportedSearchCatalogRow,
     ImportedSearchCatalogRowSource, RecordTypeDeclarationV1, SecretValue, SymmetricKey,
 };
+pub(super) use source::SecretImportSource;
+use source::{ImportedRecords, StartedImport};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -29,29 +39,28 @@ type ImportDedupState = Vec<(
     nook_core::SecretFingerprint,
 )>;
 
-pub(super) struct CoalescedSecretImport<'a> {
+struct CoalescedSecretImport {
     items: Vec<SecretValue>,
     duplicates: usize,
-    secrets_key: &'a SymmetricKey,
 }
 
-pub(super) struct PreparedSecretImport {
-    pub(super) writes: ImportWrites,
-    pub(super) skipped_duplicates: usize,
+struct ReconciledImport {
+    writes: ImportWrites,
+    skipped_duplicates: usize,
 }
 
-pub(super) enum ImportWrites {
+enum ImportWrites {
     Unchanged,
     Changes(Box<ImportedSecretBatch>),
 }
 
-pub(super) struct ImportedSecretBatch {
-    pub(super) first: ImportedSecretChange,
-    pub(super) remaining: Vec<ImportedSecretChange>,
-    pub(super) catalog: ImportSearchCatalog,
+struct ImportedSecretBatch {
+    first: ImportedSecretChange,
+    remaining: Vec<ImportedSecretChange>,
+    catalog: ImportSearchCatalog,
 }
 
-pub(super) enum ImportedSecretChange {
+enum ImportedSecretChange {
     Create {
         secret: nook_core::EncryptedSecretPayload,
     },
@@ -61,10 +70,11 @@ pub(super) enum ImportedSecretChange {
     },
 }
 
-pub(super) struct ImportPreparation<'a> {
-    pub(super) dedup_state: ImportDedupState,
-    pub(super) crypto: &'a nook_core::VaultCrypto,
-    pub(super) catalog: ImportSearchCatalog,
+struct ImportPreparation<'a> {
+    secrets_key: &'a SymmetricKey,
+    dedup_state: ImportDedupState,
+    crypto: &'a nook_core::VaultCrypto,
+    catalog: ImportSearchCatalog,
 }
 
 struct ImportItemReconciliation<'a> {
@@ -76,7 +86,7 @@ struct ImportItemReconciliation<'a> {
     catalog: &'a mut ImportSearchCatalog,
 }
 
-pub(super) enum ImportSearchCatalog {
+enum ImportSearchCatalog {
     Disabled,
     Collecting {
         rows: Vec<ImportedSearchCatalogRow>,
@@ -85,7 +95,7 @@ pub(super) enum ImportSearchCatalog {
 }
 
 impl ImportSearchCatalog {
-    pub(super) const fn collecting() -> Self {
+    const fn collecting() -> Self {
         Self::Collecting {
             rows: Vec::new(),
             remaining_bytes: EncodedSearchCatalogHint::MAX_BYTES,
@@ -118,7 +128,7 @@ impl ImportSearchCatalog {
     }
 }
 
-impl CoalescedSecretImport<'_> {
+impl CoalescedSecretImport {
     fn group_import_fingerprints(
         dedup_state: Vec<(
             nook_core::StoredSecretRecord,
@@ -143,10 +153,10 @@ enum ImportItemOutcome {
     Operation(ImportedSecretChange),
 }
 
-impl<'a> CoalescedSecretImport<'a> {
-    pub(super) fn new(
+impl CoalescedSecretImport {
+    fn new(
         items: Vec<nook_core::SecretValue>,
-        secrets_key: &'a SymmetricKey,
+        secrets_key: &SymmetricKey,
     ) -> Result<Self, NookError> {
         let mut coalesced: Vec<nook_core::SecretValue> = Vec::with_capacity(items.len());
         let mut indexes: HashMap<nook_core::SecretFingerprint, usize> =
@@ -173,7 +183,6 @@ impl<'a> CoalescedSecretImport<'a> {
         Ok(Self {
             items: coalesced,
             duplicates,
-            secrets_key,
         })
     }
 
@@ -279,11 +288,9 @@ impl<'a> CoalescedSecretImport<'a> {
         }))
     }
 
-    pub(super) async fn prepare(
-        self,
-        request: ImportPreparation<'_>,
-    ) -> Result<PreparedSecretImport, NookError> {
+    async fn prepare(self, request: ImportPreparation<'_>) -> Result<ReconciledImport, NookError> {
         let ImportPreparation {
+            secrets_key,
             dedup_state,
             crypto,
             mut catalog,
@@ -306,7 +313,7 @@ impl<'a> CoalescedSecretImport<'a> {
                 existing_by_identity: &existing_by_identity,
                 seen_versions: &mut seen_versions,
                 crypto,
-                secrets_key: self.secrets_key,
+                secrets_key,
                 catalog: &mut catalog,
             })? {
                 ImportItemOutcome::Duplicate => skipped_duplicates += 1,
@@ -323,10 +330,132 @@ impl<'a> CoalescedSecretImport<'a> {
                 catalog,
             })),
         };
-        Ok(PreparedSecretImport {
+        Ok(ReconciledImport {
             writes,
             skipped_duplicates,
         })
+    }
+}
+
+pub(super) struct IncomingImport {
+    pub(super) items: Vec<SecretValue>,
+    pub(super) source: SecretImportSource,
+    pub(super) skipped_unsupported: SecretImportUnsupportedRecordCount,
+}
+
+pub(super) struct LoadedImport<'a> {
+    started: StartedImport<'a>,
+    skipped_unsupported: SecretImportUnsupportedRecordCount,
+    coalesced: CoalescedSecretImport,
+    dedup_state: ImportDedupState,
+}
+
+pub(super) struct PreparedSecretImport<'a> {
+    started: StartedImport<'a>,
+    skipped_unsupported: SecretImportUnsupportedRecordCount,
+    reconciled: ReconciledImport,
+}
+
+impl IncomingImport {
+    pub(super) async fn load(
+        self,
+        manager: &mut NookVaultManager,
+    ) -> Result<LoadedImport<'_>, NookError> {
+        let started = self.source.start(manager);
+        started.manager.ensure_vault_crypto_from_cache().await?;
+        if !started
+            .manager
+            .vault
+            .architecture
+            .can_create_secret_with_records(&started.manager.stored_records_snapshot())
+        {
+            return Err(NookError::Database(
+                "Sentinel vault is not ready for secret import.".to_owned(),
+            ));
+        }
+        let coalesced = CoalescedSecretImport::new(
+            self.items,
+            &started.manager.vault.crypto.keys()?.secrets_key,
+        )?;
+        let dedup_state = started.manager.live_secret_dedup_state().await?;
+        Ok(LoadedImport {
+            started,
+            skipped_unsupported: self.skipped_unsupported,
+            coalesced,
+            dedup_state,
+        })
+    }
+}
+
+impl<'a> LoadedImport<'a> {
+    pub(super) async fn prepare(self) -> Result<PreparedSecretImport<'a>, NookError> {
+        let manager = &*self.started.manager;
+        let crypto = manager.vault.crypto.get()?;
+        let catalog = if manager.application.is_simple()
+            && manager.vault.architecture.vault_type == VaultType::Simple
+        {
+            ImportSearchCatalog::collecting()
+        } else {
+            ImportSearchCatalog::Disabled
+        };
+        let reconciled = self
+            .coalesced
+            .prepare(ImportPreparation {
+                dedup_state: self.dedup_state,
+                secrets_key: &manager.vault.crypto.keys()?.secrets_key,
+                crypto,
+                catalog,
+            })
+            .await?;
+        Ok(PreparedSecretImport {
+            started: self.started,
+            skipped_unsupported: self.skipped_unsupported,
+            reconciled,
+        })
+    }
+}
+
+impl PreparedSecretImport<'_> {
+    pub(super) async fn commit(self) -> Result<NookImportResult, NookError> {
+        let imported = match self.reconciled.writes {
+            ImportWrites::Unchanged => 0,
+            ImportWrites::Changes(batch) => {
+                let operations: Vec<_> = std::iter::once(batch.first)
+                    .chain(batch.remaining)
+                    .map(|change| match change {
+                        ImportedSecretChange::Create { secret } => {
+                            VaultOperation::SecretCreated { secret }
+                        }
+                        ImportedSecretChange::Replace { old_id, new_secret } => {
+                            VaultOperation::SecretReplaced { old_id, new_secret }
+                        }
+                    })
+                    .collect();
+                let count = operations.len();
+                let manager = &mut *self.started.manager;
+                let committed_event = manager.append_vault_operations(operations).await?;
+                match batch.catalog {
+                    ImportSearchCatalog::Collecting { rows, .. } => {
+                        manager
+                            .create_imported_search_catalog_hint(ImportedSearchCatalogHintSource {
+                                committed_event,
+                                rows,
+                            })
+                            .await;
+                    }
+                    ImportSearchCatalog::Disabled => {
+                        manager.vault.encrypted_search_catalog_hint =
+                            NookEncryptedSearchCatalogHint::Absent;
+                    }
+                }
+                count
+            }
+        };
+        Ok(self.started.finish(ImportedRecords {
+            imported,
+            skipped_unsupported: self.skipped_unsupported,
+            skipped_duplicates: self.reconciled.skipped_duplicates,
+        }))
     }
 }
 
@@ -384,14 +513,14 @@ mod tests {
             })
         }
 
-        async fn prepare(&self, note: &str) -> Result<PreparedSecretImport, NookError> {
+        async fn prepare(&self, note: &str) -> Result<ReconciledImport, NookError> {
             self.prepare_values(vec![Self::value(note)]).await
         }
 
         async fn prepare_values(
             &self,
             values: Vec<SecretValue>,
-        ) -> Result<PreparedSecretImport, NookError> {
+        ) -> Result<ReconciledImport, NookError> {
             CoalescedSecretImport::new(values, &self.key)?
                 .prepare(ImportPreparation {
                     dedup_state: vec![(
@@ -399,6 +528,7 @@ mod tests {
                         self.identity.clone(),
                         self.version.clone(),
                     )],
+                    secrets_key: &self.key,
                     crypto: &self.crypto,
                     catalog: ImportSearchCatalog::collecting(),
                 })
@@ -517,6 +647,7 @@ mod tests {
                     (first.record, first.identity, first.version),
                     (second.record, second.identity, second.version),
                 ],
+                secrets_key: &first.key,
                 crypto: &first.crypto,
                 catalog: ImportSearchCatalog::collecting(),
             })
@@ -544,6 +675,7 @@ mod tests {
         let prepared = CoalescedSecretImport::new(vec![value], &key)?
             .prepare(ImportPreparation {
                 dedup_state: Vec::new(),
+                secrets_key: &key,
                 crypto: &crypto,
                 catalog: ImportSearchCatalog::collecting(),
             })
@@ -706,9 +838,7 @@ mod tests {
         ];
 
         let key = SymmetricKey::parse(&"ab".repeat(32))?;
-        let CoalescedSecretImport {
-            items, duplicates, ..
-        } = CoalescedSecretImport::new(items, &key)?;
+        let CoalescedSecretImport { items, duplicates } = CoalescedSecretImport::new(items, &key)?;
         assert_eq!(duplicates, 1);
         assert_eq!(items.len(), 1);
         let Some(SecretValue::SecureNote(note)) = items.first() else {

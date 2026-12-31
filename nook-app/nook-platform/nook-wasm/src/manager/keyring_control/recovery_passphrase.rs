@@ -212,7 +212,8 @@ impl NookVaultManager {
                 adder: &app_key,
             }),
             (Err(error), _) | (Ok(_), Err(error)) => {
-                self.recovery_passphrase = RecoveryEnrollment::from(PendingRecoveryPassphrase::from(confirmed));
+                self.recovery_passphrase =
+                    RecoveryEnrollment::from(PendingRecoveryPassphrase::from(confirmed));
                 return Err(error.into());
             }
         };
@@ -221,7 +222,8 @@ impl NookVaultManager {
             Err(error) => Err(error.into()),
         };
         if let Err(error) = result {
-            self.recovery_passphrase = RecoveryEnrollment::from(PendingRecoveryPassphrase::from(write.retry));
+            self.recovery_passphrase =
+                RecoveryEnrollment::from(PendingRecoveryPassphrase::from(write.retry));
             return Err(error.into());
         }
         Ok(NookRecoveryWordsCheck::Accepted.encode()?)

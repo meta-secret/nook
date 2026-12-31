@@ -402,10 +402,7 @@ struct AdmittedRotationEvent<'a> {
 }
 
 impl<'a> RotationHistory<'a> {
-    fn admit(
-        self,
-        signed: SignedVaultEvent,
-    ) -> VaultResult<AdmittedRotationEvent<'a>> {
+    fn admit(self, signed: SignedVaultEvent) -> VaultResult<AdmittedRotationEvent<'a>> {
         let Self { session, graph } = self;
         let bytes = EventStorageBytes::try_from(&signed)?;
         let event_id = signed.id()?;

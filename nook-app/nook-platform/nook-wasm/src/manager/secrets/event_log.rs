@@ -186,10 +186,11 @@ impl NookVaultManager {
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
         let graph = store.load_graph(&self.vault.store_id)?;
         let projection = nook_core::VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        Ok(NookReplacementConflict::replacement_conflicts_to_vec(
+        NookReplacementConflict::replacement_conflicts_to_vec(
             &graph.heads(),
             projection.replacement_conflicts,
-        ))
+        )
+        .map_err(Into::into)
     }
 
     #[wasm_bindgen]

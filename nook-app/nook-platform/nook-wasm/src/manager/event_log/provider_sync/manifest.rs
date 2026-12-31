@@ -113,7 +113,7 @@ impl NookVaultManager {
         let publisher = self.unlocked_app_key()?;
         let signing_key = self.ensure_signing_identity().await?.public_key();
         let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
-        if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(epoch)) if epoch.as_str() == self.event_log.key_epoch)
+        if !matches!((&projection.epoch, &self.event_log.key_epoch), (ProjectionEpoch::Current(KeyEpoch(epoch)), crate::storage::event_db::StoredKeyEpoch::Recorded(current)) if epoch == current)
             || graph
                 .authorized_roster()?
                 .revoked
@@ -333,7 +333,7 @@ mod tests {
             .merge_provider_inventory(&listed, PullPurpose::Sync)
             .await?;
         assert!(matches!(outcome, VaultPull::ManifestRepair));
-        manager.event_log.key_epoch.clear();
+        manager.event_log.key_epoch = crate::storage::event_db::StoredKeyEpoch::NotRecorded;
         assert!(manager.authorize_manifest_writer(&graph).await.is_err());
         manager.clear_vault_keys();
         assert!(matches!(

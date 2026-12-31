@@ -143,7 +143,7 @@ impl NookVaultManager {
         // Drop the prior catalog before it can be used with different vault keys.
         self.vault.reset();
         self.event_log.observe_graph(graph);
-        self.event_log.key_epoch.clear();
+        self.event_log.key_epoch = crate::storage::event_db::StoredKeyEpoch::NotRecorded;
         self.vault = vault;
         Ok(())
     }

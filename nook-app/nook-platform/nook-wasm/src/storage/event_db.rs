@@ -3,7 +3,9 @@
 use crate::StoredStringRecord;
 
 use crate::{NookDatabase, NookError};
+mod cleanup;
 mod indexed_events;
+pub(crate) use cleanup::LocalEventRows;
 mod outbox;
 mod security_epoch;
 mod witness;
@@ -57,10 +59,17 @@ pub(crate) struct EventDbVaultPut<'a> {
 }
 
 /// Named values required by `NookDatabase::store_put`.
-pub(crate) struct EventDbStorePut<'a> {
-    pub(crate) store_name: &'a str,
-    pub(crate) key: &'a str,
-    pub(crate) value: &'a str,
+struct EventDbStorePut<'a> {
+    store_name: &'a str,
+    key: &'a str,
+    value: EventDbValue<'a>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum EventDbValue<'a> {
+    Text(&'a str),
+    KeyEpoch(&'a EventId),
 }
 
 /// Named values required by `NookDatabase::store_delete`.
@@ -85,7 +94,7 @@ pub(crate) struct EventDbSaveHeads<'a> {
 /// Named values required by `NookDatabase::save_key_epoch`.
 pub(crate) struct EventDbSaveKeyEpoch<'a> {
     pub(crate) store_id: &'a str,
-    pub(crate) epoch: &'a str,
+    pub(crate) epoch: &'a EventId,
 }
 
 /// Named values required by `NookDatabase::load_local_event_store_from_store`.
@@ -122,10 +131,11 @@ pub(crate) struct EventDbRemoveOutboxEntry<'a> {
     pub(crate) event_id: &'a str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) enum StoredKeyEpoch {
+    #[default]
     NotRecorded,
-    Recorded(String),
+    Recorded(EventId),
 }
 
 impl NookDatabase {
@@ -193,7 +203,7 @@ impl NookDatabase {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_VAULT,
             key,
-            value,
+            value: EventDbValue::Text(value),
         })
         .await
     }
@@ -218,7 +228,7 @@ impl NookDatabase {
             .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
         let js_key = serde_wasm_bindgen::to_value(key)
             .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
-        let js_value = serde_wasm_bindgen::to_value(value)
+        let js_value = serde_wasm_bindgen::to_value(&value)
             .map_err(|_| NookError::IndexedDb("Stored string encode error".to_owned()))?;
         store
             .put(&js_value, Some(&js_key))
@@ -331,7 +341,7 @@ impl NookDatabase {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_PROJECTIONS,
             key: &NookDatabase::heads_key(store_id),
-            value: &json,
+            value: EventDbValue::Text(&json),
         })
         .await
     }
@@ -348,7 +358,9 @@ impl NookDatabase {
             .await?
             {
                 StoredStringRecord::MissingKey => StoredKeyEpoch::NotRecorded,
-                StoredStringRecord::Stored(epoch) => StoredKeyEpoch::Recorded(epoch),
+                StoredStringRecord::Stored(epoch) => {
+                    StoredKeyEpoch::Recorded(EventId::try_from(epoch)?)
+                }
             },
         )
     }
@@ -360,7 +372,7 @@ impl NookDatabase {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_PROJECTIONS,
             key: &NookDatabase::epoch_key(store_id),
-            value: epoch,
+            value: EventDbValue::KeyEpoch(epoch),
         })
         .await
     }
@@ -412,64 +424,6 @@ impl NookDatabase {
             }
         }
         Ok(local)
-    }
-}
-
-/// Drop a vault's local event-log projection (events, heads, epoch).
-///
-/// Used when an extension pairing import rejects access so a poisoned or
-/// quarantined partial import cannot permanently block later approvals.
-impl NookDatabase {
-    pub(super) async fn clear_event_rows(
-        store: &rexie::Store,
-        store_id: &str,
-    ) -> Result<(), NookError> {
-        let index_key = format!("event_index:{store_id}");
-        let event_prefix = format!("event:{store_id}:");
-        for key in store
-            .get_all_keys(None, None)
-            .await
-            .map_err(|error| NookError::IndexedDb(format!("Event cleanup scan error: {error:?}")))?
-        {
-            let raw: String = serde_wasm_bindgen::from_value(key.clone()).map_err(|error| {
-                NookError::IndexedDb(format!("Event cleanup key decode error: {error:?}"))
-            })?;
-            if raw == index_key || raw.starts_with(&event_prefix) {
-                store.delete(key).await.map_err(|error| {
-                    NookError::IndexedDb(format!("Event cleanup delete error: {error:?}"))
-                })?;
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn clear_local_event_store(store_id: &str) -> Result<(), NookError> {
-        let rexie = NookDatabase::open_nook_database().await?;
-        let transaction = rexie
-            .transaction(&[STORE_EVENTS], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Event cleanup error: {error:?}")))?;
-        let store = transaction.store(STORE_EVENTS).map_err(|error| {
-            NookError::IndexedDb(format!("Event cleanup store error: {error:?}"))
-        })?;
-        Self::clear_event_rows(&store, store_id).await?;
-        transaction
-            .done()
-            .await
-            .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Event cleanup completion error: {error:?}"))
-            })?;
-        NookDatabase::store_delete(EventDbStoreDelete {
-            store_name: STORE_PROJECTIONS,
-            key: &NookDatabase::heads_key(store_id),
-        })
-        .await?;
-        NookDatabase::store_delete(EventDbStoreDelete {
-            store_name: STORE_PROJECTIONS,
-            key: &NookDatabase::epoch_key(store_id),
-        })
-        .await?;
-        Ok(())
     }
 }
 
@@ -587,8 +541,10 @@ mod tests {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &index_key,
-            value: &serde_json::to_string(&vec![event_id])
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            value: EventDbValue::Text(
+                &serde_json::to_string(&vec![event_id])
+                    .map_err(|error| NookError::Serialization(error.to_string()))?,
+            ),
         })
         .await?;
 
@@ -630,7 +586,7 @@ mod tests {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &index_key,
-            value: "[\"not-an-event-id\"]",
+            value: EventDbValue::Text("[\"not-an-event-id\"]"),
         })
         .await?;
         NookDatabase::store_put(EventDbStorePut {
@@ -639,7 +595,7 @@ mod tests {
                 store_id,
                 event_id: "not-an-event-id",
             }),
-            value: "event bytes",
+            value: EventDbValue::Text("event bytes"),
         })
         .await?;
 
@@ -663,7 +619,7 @@ mod tests {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &row_key,
-            value: "event bytes",
+            value: EventDbValue::Text("event bytes"),
         })
         .await?;
 
@@ -709,13 +665,13 @@ mod tests {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &row_key,
-            value: "event bytes",
+            value: EventDbValue::Text("event bytes"),
         })
         .await?;
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &index_key,
-            value: "not-json",
+            value: EventDbValue::Text("not-json"),
         })
         .await?;
 
@@ -750,7 +706,7 @@ mod tests {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &index_key,
-            value: "not-json",
+            value: EventDbValue::Text("not-json"),
         })
         .await?;
 
@@ -801,15 +757,19 @@ mod tests {
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &index_key,
-            value: &serde_json::to_string(&vec![indexed_id])
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            value: EventDbValue::Text(
+                &serde_json::to_string(&vec![indexed_id])
+                    .map_err(|error| NookError::Serialization(error.to_string()))?,
+            ),
         })
         .await?;
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &row_key,
-            value: &String::from_utf8(event_bytes.into())
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            value: EventDbValue::Text(
+                &String::from_utf8(event_bytes.into())
+                    .map_err(|error| NookError::Serialization(error.to_string()))?,
+            ),
         })
         .await?;
 

@@ -19,9 +19,7 @@ use crate::storage::icloud::{
 use crate::storage::remote_event::RemoteEventRead;
 use crate::storage::s3::{S3Discovery, S3EventStore, S3Storage, SegmentCache};
 use nook_core::AppKey;
-use nook_core::{
-    EventId, EventLogLocation, PlacedNamespace, ProviderSecretText, Sha256Hex, VaultPlacement,
-};
+use nook_core::{CredentialGeneration, EventId, EventLogLocation, PlacedNamespace, VaultPlacement};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
@@ -44,16 +42,7 @@ struct LogInventories {
     feeds: BTreeMap<ProviderCacheRef, AuthorizedScope>,
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct InventoryGeneration(Sha256Hex);
-
-impl From<&ProviderSecretText> for InventoryGeneration {
-    fn from(token: &ProviderSecretText) -> Self {
-        Self(Sha256Hex::from_bytes(token.expose().as_bytes()))
-    }
-}
-
-impl TryFrom<&RemoteProvider> for InventoryGeneration {
+impl TryFrom<&RemoteProvider> for CredentialGeneration {
     type Error = NookError;
 
     fn try_from(provider: &RemoteProvider) -> Result<Self, Self::Error> {
@@ -69,7 +58,7 @@ impl TryFrom<&RemoteProvider> for InventoryGeneration {
 // Each provider key has one authenticated cursor. Replacing the credential
 // discards that cursor. Reading or checkpointing never creates a fresh one.
 struct AuthorizedScope {
-    generation: InventoryGeneration,
+    generation: CredentialGeneration,
     cursor: InventoryCursor,
 }
 
@@ -94,7 +83,7 @@ impl TryFrom<&RemoteProvider> for InventoryCursor {
 
 impl LogInventories {
     fn scoped(&mut self, remote: &PreparedRemote) -> Result<&mut InventoryCursor, NookError> {
-        let generation = InventoryGeneration::try_from(&remote.provider)?;
+        let generation = CredentialGeneration::try_from(&remote.provider)?;
         let scope = match self.feeds.entry(remote.cache_ref()) {
             Entry::Occupied(entry) => {
                 let scope = entry.into_mut();
@@ -115,7 +104,7 @@ impl LogInventories {
     }
 
     fn current(&self, remote: &PreparedRemote) -> Result<&InventoryCursor, NookError> {
-        let generation = InventoryGeneration::try_from(&remote.provider)?;
+        let generation = CredentialGeneration::try_from(&remote.provider)?;
         self.feeds
             .get(&remote.cache_ref())
             .filter(|entry| entry.generation == generation)

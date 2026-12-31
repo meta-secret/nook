@@ -4,7 +4,7 @@ use super::{
     Admission, EventId, LocalEventBytes, NookDatabase, NookError, NookVaultManager, StoreId,
     VaultSnapshotLookup,
 };
-use crate::storage::event_db::{InventoryCoverage, LocalInventory};
+use crate::storage::event_db::{InventoryCoverage, LocalInventory, StoredKeyEpoch};
 use crate::storage::indexed_db::StoredStringRecord;
 use nook_core::{AppId, LocalEventStore, Sha256Hex, StorageMode};
 use std::collections::BTreeMap;
@@ -24,7 +24,7 @@ pub(in crate::manager) enum PullCheckpoint {
         bodies: BTreeMap<EventId, Sha256Hex>,
         coverage: Coverage,
         heads: Vec<EventId>,
-        epoch: String,
+        epoch: StoredKeyEpoch,
         projection: Sha256Hex,
     },
 }

@@ -278,7 +278,7 @@ impl NookVaultManager {
             actor_signing_public_key: signing_public_key.clone(),
             parents: Vec::new(),
             created_at: created_at.clone(),
-            key_epoch: EventId::parse(&key_epoch)?,
+            key_epoch,
             operations,
         };
         let bytes = if let GenesisContext::Pending(pending) = pending {
@@ -367,7 +367,7 @@ impl NookVaultManager {
             actor_signing_public_key: signing.public_key(),
             parents: Vec::new(),
             created_at: IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?,
-            key_epoch: EventId::parse(&key_epoch)?,
+            key_epoch,
             operations,
         };
         let genesis = VaultEvent::sign(body, signing.signing_key())?;

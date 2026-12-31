@@ -89,9 +89,15 @@ pub struct VaultRegistry {
 
 /// Named values required by `NookDatabase::secret_search_bucket_key`.
 #[derive(Clone, Copy)]
-pub(crate) struct SecretSearchBucketKeyRequest<'a> {
-    pub(crate) store_id: &'a str,
-    pub(crate) bucket: u8,
+pub(crate) enum SecretSearchBucketKeyRequest<'a> {
+    Existing {
+        store_id: &'a str,
+        bucket: u8,
+    },
+    Write {
+        store_id: &'a nook_core::StoreId,
+        bucket: u8,
+    },
 }
 
 /// Named values required by `NookDatabase::clear_vault_store`.
@@ -137,8 +143,14 @@ impl NookDatabase {
 
 impl NookDatabase {
     fn secret_search_bucket_key(request: SecretSearchBucketKeyRequest<'_>) -> String {
-        let SecretSearchBucketKeyRequest { store_id, bucket } = request;
-        format!("secret_search_v2:{store_id}:{bucket:02}")
+        match request {
+            SecretSearchBucketKeyRequest::Existing { store_id, bucket } => {
+                format!("secret_search_v2:{store_id}:{bucket:02}")
+            }
+            SecretSearchBucketKeyRequest::Write { store_id, bucket } => {
+                format!("secret_search_v2:{store_id}:{bucket:02}")
+            }
+        }
     }
 }
 
@@ -352,7 +364,7 @@ mod unit_tests {
     fn storage_keys_keep_each_namespace_and_bucket_shape() {
         assert_eq!(NookDatabase::vault_blob_key("store-a"), "vault:store-a");
         assert_eq!(
-            NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest {
+            NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest::Existing {
                 store_id: "store-a",
                 bucket: 3
             }),
@@ -556,40 +568,46 @@ mod sentinel_genesis_storage_tests {
     async fn secret_search_buckets_round_trip_and_reject_out_of_range_writes()
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let store_id = "store_search01";
+        let store_id = "store_abcdefghijk";
+        let destination = nook_core::StoreId::parse(store_id)?;
+        let key = nook_core::AppKey::generate()?;
+        let first = key.public_key().seal_bytes(b"first")?;
+        let third = key.public_key().seal_bytes(b"third")?;
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id,
+            store_id: &destination,
             writes: &[
                 SecretSearchBucketMutation::Write {
                     bucket: 0,
-                    ciphertext: "first".to_owned(),
+                    ciphertext: first.clone(),
                 },
                 SecretSearchBucketMutation::Write {
                     bucket: 2,
-                    ciphertext: "third".to_owned(),
+                    ciphertext: third.clone(),
                 },
             ],
         })
         .await?;
         assert_eq!(
-            NookDatabase::load_secret_search_catalog_buckets(store_id).await?,
-            vec![(0, "first".to_owned()), (2, "third".to_owned())]
+            serde_json::to_value(NookDatabase::load_secret_search_catalog_buckets(store_id).await?)
+                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            serde_json::json!([[0, first], [2, third]])
         );
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id,
+            store_id: &destination,
             writes: &[SecretSearchBucketMutation::Delete { bucket: 0 }],
         })
         .await?;
         assert_eq!(
-            NookDatabase::load_secret_search_catalog_buckets(store_id).await?,
-            vec![(2, "third".to_owned())]
+            serde_json::to_value(NookDatabase::load_secret_search_catalog_buckets(store_id).await?)
+                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            serde_json::json!([[2, third]])
         );
         let error = NookDatabase::save_secret_search_catalog_buckets(
             SaveSecretSearchCatalogBucketsRequest {
-                store_id,
+                store_id: &destination,
                 writes: &[SecretSearchBucketMutation::Write {
                     bucket: nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT,
-                    ciphertext: "bad".to_owned(),
+                    ciphertext: first.clone(),
                 }],
             },
         )

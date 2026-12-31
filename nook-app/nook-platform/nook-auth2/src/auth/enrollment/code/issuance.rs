@@ -6,11 +6,13 @@
 //! Checked enrollment issuance retains the exact provider input until encryption.
 use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN};
 use crate::auth::enrollment::{
-    EnrollmentCipher, EnrollmentEntryLabel, EnrollmentInvite,
-    EnrollmentIssueInput, EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentProviders,
+    EnrollmentCipher, EnrollmentEntryLabel, EnrollmentInvite, EnrollmentIssueInput, EnrollmentKdf,
+    EnrollmentKeyringTarget, EnrollmentProviders,
 };
 use crate::wire::EnrollmentEncryption;
-use crate::{DriveEnrollmentHint, EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentResult};
+use crate::{
+    DriveEnrollmentHint, EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentResult,
+};
 use aes_gcm::aead::array::Array;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;

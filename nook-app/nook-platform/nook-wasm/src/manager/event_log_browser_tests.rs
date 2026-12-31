@@ -566,7 +566,9 @@ async fn replacement_manager(
     replacement.apply_vault_keys(nook_core::VaultKeys::generate()?)?;
     replacement.event_log.signing_public_key =
         nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
-    replacement.event_log.key_epoch = "previous-key-epoch".to_owned();
+    replacement.event_log.key_epoch = crate::storage::event_db::StoredKeyEpoch::Recorded(
+        nook_core::EventId::from_sha256_hex(&"ab".repeat(32))?,
+    );
     replacement.sync_outbox = SyncOutbox::Bound(OutboxTarget {
         provider: ProviderCacheRef::fixture("previous-provider"),
         connection: WasmFixture::github_connection("previous-access-token", "previous/repository")?,
@@ -585,7 +587,12 @@ async fn assert_rollback(
         manager.event_log.signing_public_key.as_str(),
         "ab".repeat(32)
     );
-    assert_eq!(manager.event_log.key_epoch, "previous-key-epoch");
+    assert_eq!(
+        manager.event_log.key_epoch,
+        crate::storage::event_db::StoredKeyEpoch::Recorded(nook_core::EventId::from_sha256_hex(
+            &"ab".repeat(32)
+        )?)
+    );
     let SyncOutbox::Bound(target) = &manager.sync_outbox else {
         anyhow::bail!("the rollback keeps the previous outbox");
     };
