@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use super::state::CheckedMemberRecords;
 use super::{
     AppKey, AuthEnvelopes, DeviceSigningPublicKey, JoinRequest, StoredRecordPayload,
     StoredSecretRecord, VaultKeys, VaultMetaState,
@@ -96,18 +97,27 @@ impl<'a> From<&'a JoinedVault<'_>> for &'a AuthEnvelopes {
     }
 }
 
+struct JoinDestination<'a> {
+    state: &'a mut VaultMetaState,
+    label: MemberLabel,
+}
+
 /// Only roster admission below constructs this one-use grant. The destination
 /// is exclusively borrowed through publication, including every failure path.
 struct ApprovedJoin<'a> {
-    state: &'a mut VaultMetaState,
+    destination: JoinDestination<'a>,
     join: JoinRequest,
     auth_id: AuthKeyId,
     envelopes: AuthEnvelopes,
-    member_records: Vec<StoredSecretRecord>,
+    members: CheckedMemberRecords,
 }
 
 impl JoinRequestApproval<'_> {
-    fn authorize(self, state: &mut VaultMetaState) -> MultiDeviceResult<ApprovedJoin<'_>> {
+    fn authorize_and_publish(
+        self,
+        destination: JoinDestination<'_>,
+    ) -> MultiDeviceResult<JoinedVault<'_>> {
+        let state = &*destination.state;
         let member = VaultMember::try_from(self.join.clone())?;
         let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &state.to_stored_records(),
@@ -143,33 +153,33 @@ impl JoinRequestApproval<'_> {
             roster,
             members_key: &keys.members_key,
         })?;
-        Ok(ApprovedJoin {
-            state,
+        let members = CheckedMemberRecords::try_from(member_records.as_slice())?;
+        let approved = ApprovedJoin {
+            destination,
             join: self.join,
             auth_id,
             envelopes,
-            member_records,
-        })
+            members,
+        };
+        Ok(approved.publish())
     }
 }
 
 impl<'a> ApprovedJoin<'a> {
-    fn publish(self, label: MemberLabel) -> MultiDeviceResult<JoinedVault<'a>> {
-        // Replacement validates every row before installing the roster.
-        // Everything after that commit is infallible, as in JoinApproved replay.
-        self.state.replace_member_records(&self.member_records)?;
-        self.state.joins.remove(&self.join.device_id);
-        let envelopes = self
-            .state
+    fn publish(self) -> JoinedVault<'a> {
+        let JoinDestination { state, label } = self.destination;
+        self.members.install(state);
+        state.joins.remove(&self.join.device_id);
+        let envelopes = state
             .auth
             .entry(self.auth_id)
             .insert_entry(self.envelopes)
             .into_mut();
-        Ok(JoinedVault {
+        JoinedVault {
             request: self.join,
             label,
             envelopes,
-        })
+        }
     }
 }
 
@@ -180,9 +190,12 @@ impl VaultMetaState {
         approval: JoinRequestApproval<'_>,
     ) -> MultiDeviceResult<JoinedVault<'_>> {
         match self.joins.get(&approval.join.device_id) {
-            Some(current) if current == &approval.join => approval
-                .authorize(self)?
-                .publish(MemberLabel::from(String::new())),
+            Some(current) if current == &approval.join => {
+                approval.authorize_and_publish(JoinDestination {
+                    state: self,
+                    label: MemberLabel::from(String::new()),
+                })
+            }
             Some(_) | None => Err(MultiDeviceError::DeviceNotFound),
         }
     }
@@ -198,7 +211,10 @@ impl VaultMetaState {
             Some(_) => Err(MultiDeviceError::InvalidMemberId),
             None => match self.auth.get(&join.public_key.auth_id()?) {
                 Some(_) => Err(MultiDeviceError::InvalidMemberId),
-                None => extension.approval.authorize(self)?.publish(extension.label),
+                None => extension.approval.authorize_and_publish(JoinDestination {
+                    state: self,
+                    label: extension.label,
+                }),
             },
         }
     }
