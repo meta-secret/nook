@@ -654,7 +654,7 @@ pub async fn set_device_access_passkey_provider_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AppKey, IsoTimestamp, Keyring};
+    use nook_core::{AppKey, IsoTimestamp, Keyring, MultiDeviceError};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn vault_row(store_id: &nook_core::StoreId, label: &str) -> NookDeviceVaultAccess {
@@ -679,11 +679,13 @@ mod tests {
             Keyring::create_with_app_key("Work", &companion_key, MemberLabelState::Unnamed)?;
         let opened_keyring = current
             .generate_vault_dek(current_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         current = opened_keyring.keyring;
         let opened_keyring = companion
             .generate_vault_dek(companion_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         companion = opened_keyring.keyring;
         let vaults = vec![
             vault_row(&current_store, "Personal vault"),
@@ -719,11 +721,13 @@ mod tests {
         let mut work = Keyring::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
         let opened_keyring = personal
             .generate_vault_dek(personal_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         personal = opened_keyring.keyring;
         let opened_keyring = work
             .generate_vault_dek(work_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         work = opened_keyring.keyring;
         let mut personal_profile = DeviceAccessProfile::default();
         personal_profile = personal_profile.record_verified_vault_access(

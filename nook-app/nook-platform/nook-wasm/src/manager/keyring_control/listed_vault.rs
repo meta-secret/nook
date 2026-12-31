@@ -216,7 +216,7 @@ impl NookVaultManager {
         page_limit: u32,
     ) -> Result<NookSecretPage, NookError> {
         let store_id = self.vault.store_id.clone();
-        let (heads, (projection, self_enroll, page)) = VaultEventPersistence::new(&store_id)
+        let (heads, (projection, self_enroll, page)) = VaultEventPersistence::from(store_id.as_str())
             .union_for_vault_open(RemoteEventUnion { events }, |graph| {
                 let projection = VaultProjection::from_graph(graph, &store_id)?;
                 let direct = device.device_grant(graph)?;

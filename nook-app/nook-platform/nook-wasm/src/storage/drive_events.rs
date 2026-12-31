@@ -212,8 +212,8 @@ impl DriveEventStore<'_> {
 /// Accept Drive list rows only when the filename digest matches Nook's
 /// `appProperties.event_id`. Name-only `{digest}.yaml` junk is ignored so assess
 /// / sync do not download leftover non-event files.
-impl DriveEventStore<'_> {
-    fn drive_listed_event_id(file: &DriveEventFile) -> ListedEvent {
+impl From<&DriveEventFile> for ListedEvent {
+    fn from(file: &DriveEventFile) -> Self {
         let EventAttestation::Declared(id) = &file.app_properties else {
             return ListedEvent::Unrelated;
         };
@@ -221,7 +221,7 @@ impl DriveEventStore<'_> {
         let Some(digest) = name.strip_suffix(".yaml") else {
             return ListedEvent::Unrelated;
         };
-        if !Self::is_sha256_base64url_digest(digest) {
+        if !DriveEventStore::is_sha256_base64url_digest(digest) {
             return ListedEvent::Unrelated;
         }
         let expected = format!("sha256u:{digest}");
@@ -231,6 +231,8 @@ impl DriveEventStore<'_> {
             ListedEvent::Unrelated
         }
     }
+}
+impl DriveEventStore<'_> {
     /// The admitted event files of one page's rows; the event id is parsed
     /// here, once.
     fn listed_events_from_rows(
@@ -238,7 +240,7 @@ impl DriveEventStore<'_> {
     ) -> Result<Vec<ListedDriveEvent>, NookError> {
         let mut events = Vec::new();
         for file in rows {
-            if let ListedEvent::Event(event_id) = Self::drive_listed_event_id(&file) {
+            if let ListedEvent::Event(event_id) = ListedEvent::from(&file) {
                 events.push(ListedDriveEvent {
                     event_id: EventId::parse(&event_id)?,
                     created: file.created_time,
@@ -368,7 +370,7 @@ impl DriveEventStore<'_> {
             if incomplete_search {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::IncompleteListing));
             }
-            event_ids.extend(Self::listed_events_from_rows(files.into_rows())?);
+            event_ids.extend(Self::listed_events_from_rows(Vec::from(files))?);
             if let PageCompletion::Continue(token) = &next_page_token
                 && (token.trim().is_empty() || !seen.insert(token.clone()))
             {
@@ -376,7 +378,7 @@ impl DriveEventStore<'_> {
                     DriveRequest::EventList.protocol(ProtocolViolation::InvalidContinuation)
                 );
             }
-            page_token = match DrivePageRequest::after(next_page_token) {
+            page_token = match PageAfter::from(next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => break,
             };
@@ -767,13 +769,16 @@ mod tests {
         })
     }
 
-    fn listed(page: DriveEventListResponse) -> anyhow::Result<Vec<String>> {
-        Ok(
-            DriveEventStore::listed_events_from_rows(page.files.into_rows())?
-                .into_iter()
-                .map(|listed| listed.event_id.to_string())
-                .collect(),
-        )
+    impl TryFrom<DriveEventListResponse> for Vec<String> {
+        type Error = NookError;
+        fn try_from(page: DriveEventListResponse) -> Result<Self, Self::Error> {
+            Ok(
+                DriveEventStore::listed_events_from_rows(Vec::from(page.files))?
+                    .into_iter()
+                    .map(|listed| listed.event_id.to_string())
+                    .collect(),
+            )
+        }
     }
 
     #[wasm_bindgen_test]
@@ -809,7 +814,7 @@ mod tests {
             page.next_page_token,
             PageCompletion::Continue("next".to_owned())
         );
-        assert_eq!(listed(page)?, [format!("sha256u:{FIRST}")]);
+        assert_eq!(Vec::<String>::try_from(page)?, [format!("sha256u:{FIRST}")]);
         for invalid in [
             no_time,
             row("   ", FIRST),
@@ -833,7 +838,7 @@ mod tests {
     fn a_last_page_may_omit_its_files_and_its_token() -> anyhow::Result<()> {
         let page: DriveEventListResponse = serde_json::from_str("{}")?;
         assert_eq!(page.next_page_token, PageCompletion::Complete);
-        assert!(listed(page)?.is_empty());
+        assert!(Vec::<String>::try_from(page)?.is_empty());
         assert!(serde_json::from_str::<DriveEventListResponse>(r#"{"nextPageToken":2}"#).is_err());
         Ok(())
     }
@@ -851,7 +856,7 @@ mod tests {
             "files": [row("file-a", FIRST), row("file-b", SECOND), row("file-a-copy", FIRST)],
         }))?;
         let files = DriveEventStore::files_by_event(DriveEventStore::listed_events_from_rows(
-            page.files.into_rows(),
+            Vec::from(page.files),
         )?);
         assert_eq!(files.len(), 2);
         let Some(first) = files.get(&EventId::parse(&format!("sha256u:{FIRST}"))?) else {

@@ -202,7 +202,7 @@ mod tests {
     async fn completion_preserves_changed_targets_and_clears_only_the_matching_marker()
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let recovery = LocalKeyringRecovery {
             retired_app_id: RetiredInstallation::App(app_key.app_id().clone()),
             has_remaining_local_keyrings: true,
@@ -271,7 +271,7 @@ mod tests {
     )]
     async fn pending_marker_round_trips_and_rejects_non_text_rows() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let recovery = LocalKeyringRecovery {
             retired_app_id: RetiredInstallation::App(app_key.app_id().clone()),
             has_remaining_local_keyrings: false,

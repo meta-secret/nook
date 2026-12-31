@@ -81,7 +81,7 @@ impl ICloudEventStore<'_> {
                 ICloudQueryResult::Page(page) => page,
                 ICloudQueryResult::Refused { code } => return Err(operation.violation(code.into())),
             };
-            records.extend(parsed.records.into_rows());
+            records.extend(Vec::from(parsed.records));
             pages = match parsed.continuation_marker {
                 QueryCompletion::Complete => break,
                 QueryCompletion::Continue(marker) => pages.advance(marker)?,
@@ -165,7 +165,7 @@ impl ICloudEventStore<'_> {
         if matches!(current.placement, VaultPlacement::Filed(ref placed) if placed != self.placed) {
             return Err(NookError::CloudInventoryConflict);
         }
-        let namespace = self.namespace();
+        let namespace = self.placed.cloudkit_tag();
         let names = current
             .ids
             .iter()

@@ -185,7 +185,7 @@ mod tests {
             scope: Scope::new(&repo, placed.location())?,
             commit: GitSha("a".repeat(40)),
             tree: GitSha("b".repeat(40)),
-            inventory: Inventory::empty(placed.location()),
+            inventory: Inventory::from(placed.location()),
         };
         let head = GitSha("c".repeat(40));
         let id = EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?;
@@ -246,7 +246,7 @@ mod tests {
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let original = EventId::from_sha256_hex(&"ca".repeat(32))?;
         let peer = EventId::from_sha256_hex(&"db".repeat(32))?;
-        let mut inventory = Inventory::empty(placed.location());
+        let mut inventory = Inventory::from(placed.location());
         inventory
             .blobs
             .insert(original.clone(), GitSha("e".repeat(40)));

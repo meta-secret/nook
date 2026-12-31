@@ -31,9 +31,7 @@ impl NookVaultManager {
         let label = PublicKeyringLabel::parse(label).map_err(NookError::from)?;
         let key = self.unlocked_app_key()?;
         let directory = NookDatabase::load_keyring_directory().await?;
-        let record = directory
-            .selected()
-            .map_err(NookDatabase::map_domain_error)?;
+        let record = directory.selected().map_err(NookError::from)?;
         if !record.has_app_id(key.app_id()) {
             return Err(NookError::invariant("The selected keyring changed during setup.").into());
         }

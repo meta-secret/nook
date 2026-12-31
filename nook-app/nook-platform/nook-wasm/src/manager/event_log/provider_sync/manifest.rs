@@ -41,7 +41,7 @@ impl NookVaultManager {
         location: &EventLogLocation,
     ) -> Result<(), NookError> {
         let remote = self.discover_provider_event_ids_at(location).await?;
-        let inventory = super::VaultEventPersistence::new(&self.vault.store_id)
+        let inventory = super::VaultEventPersistence::from(self.vault.store_id.as_str())
             .inventory()
             .await?;
         if !remote.is_subset(&inventory.available()) {

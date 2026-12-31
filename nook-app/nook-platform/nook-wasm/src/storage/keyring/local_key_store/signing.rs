@@ -235,7 +235,7 @@ mod tests {
     use super::*;
     #[test]
     fn existing_keyring_cannot_replace_a_missing_protected_signer() -> Result<(), NookError> {
-        let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+        let app_key = AppKey::generate()?;
         let (signer, _) = SigningIdentity::generate()?;
         for (established, vaults) in [
             (signer.public_key(), KeyringVaultEvidence::Empty),

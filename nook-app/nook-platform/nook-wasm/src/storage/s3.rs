@@ -322,17 +322,15 @@ mod browser_tests {
                 event: EventFixture::new()?,
             })
         }
+    }
 
-        fn body(&self) -> anyhow::Result<&str> {
-            Ok(str::from_utf8(&self.event.bytes)?)
-        }
-
-        fn store(&self) -> S3EventStore<'_> {
-            S3EventStore {
+    impl<'a> From<&'a Fixture> for S3EventStore<'a> {
+        fn from(fixture: &'a Fixture) -> Self {
+            Self {
                 storage: S3Storage {
-                    connection: &self.connection,
+                    connection: &fixture.connection,
                 },
-                placed: &self.vault,
+                placed: &fixture.vault,
             }
         }
     }
@@ -371,7 +369,7 @@ mod browser_tests {
             answer("GET", "continuation-token=b", 200, &page("a")),
         ])
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let result = fixture.store().delete_events().await;
+        let result = S3EventStore::from(&fixture).delete_events().await;
         assert!(matches!(
             result,
             Err(NookError::S3Request {
@@ -419,12 +417,11 @@ mod browser_tests {
             ),
         ])
         .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let vaults = S3Storage {
-            connection: &fixture.connection,
-        }
-        .namespaces(EventLogNamespaceKind::Vault)
-        .await
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let vaults = S3EventStore::from(&fixture)
+            .storage
+            .namespaces(EventLogNamespaceKind::Vault)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
         assert_eq!(
             vaults,
             vec![PlacedNamespace::vault(
@@ -493,19 +490,20 @@ mod browser_tests {
                 body: body.to_owned().into(),
             }
         }
-
-        pub(super) fn routes(&self) -> [FetchRoute; 3] {
+    }
+    impl From<&Published> for [FetchRoute; 3] {
+        fn from(value: &Published) -> Self {
             [
-                FetchRoute::ok("GET", LIST, &self.page),
-                FetchRoute::ok("GET", &self.marker_path, &self.pointer),
-                FetchRoute::ok("GET", &self.path, &self.segment),
+                FetchRoute::ok("GET", LIST, &value.page),
+                FetchRoute::ok("GET", &value.marker_path, &value.pointer),
+                FetchRoute::ok("GET", &value.path, &value.segment),
             ]
         }
     }
 
     impl Fixture {
         fn placement(&self) -> anyhow::Result<FetchRoute> {
-            let store = self.store();
+            let store = S3EventStore::from(self);
             let nook_core::S3Placement::Vault(claim) =
                 nook_core::S3Placement::from(S3HeadNamespace::from(&store))
             else {
@@ -519,7 +517,7 @@ mod browser_tests {
             ))
         }
         fn published(&self) -> anyhow::Result<Published> {
-            let store = self.store();
+            let store = S3EventStore::from(self);
             Published::new(
                 &store,
                 &Published::marker(&store, EMPTY)?.first(&self.event.event_id)?,
@@ -534,7 +532,7 @@ mod browser_tests {
                     request: S3Request::ObjectWrite,
                     failure: S3RequestFailure::MalformedResponse,
                 })?;
-            self.store()
+            S3EventStore::from(self)
                 .publish_events(S3Publication {
                     publisher: &AppId::parse(DEVICE)?,
                     events: &[event],
@@ -556,9 +554,9 @@ mod browser_tests {
     async fn warm_discovery_uses_only_the_manifest_list_and_rejects_disappearing_history()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let store = fixture.store();
+        let store = S3EventStore::from(&fixture);
         let first = fixture.published()?;
-        let mut routes = Vec::from(first.routes());
+        let mut routes = Vec::from(<[FetchRoute; 3]>::from(&first));
         routes.extend([
             FetchRoute::ok("GET", LIST, &first.page),
             FetchRoute::ok("GET", LIST, &first.page),
@@ -619,10 +617,10 @@ mod browser_tests {
             FetchRoute::failing("PUT", "/manifests/", 503),
             FetchRoute::ok("PUT", "/placements/", ""),
         ];
-        routes.extend(first.routes());
+        routes.extend(<[FetchRoute; 3]>::from(&first));
         routes.extend([
             FetchRoute::failing("PUT", "/events/", 412),
-            FetchRoute::ok("GET", "/events/", fixture.body()?),
+            FetchRoute::ok("GET", "/events/", str::from_utf8(&fixture.event.bytes)?),
         ]);
         let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
         assert!(fixture.publish().await.is_err());
@@ -664,7 +662,7 @@ mod browser_tests {
         if fixture.event.event_id > rival.event_id {
             mem::swap(&mut fixture.event, &mut rival);
         }
-        let store = fixture.store();
+        let store = S3EventStore::from(&fixture);
         let first = Published::new(
             &store,
             &Published::marker(&store, EMPTY)?.first(&rival.event_id)?,
@@ -683,7 +681,7 @@ mod browser_tests {
             FetchRoute::failing("GET", "/placements/", 404),
             fixture.placement()?,
         ];
-        routes.extend(first.routes());
+        routes.extend(<[FetchRoute; 3]>::from(&first));
         routes.extend([
             FetchRoute::failing("PUT", &rebased.path, 412),
             FetchRoute::ok("GET", &rebased.path, &rebased.segment),
@@ -738,7 +736,7 @@ mod browser_tests {
     async fn a_competing_unknown_event_requires_manager_readmission_before_retry()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let store = fixture.store();
+        let store = S3EventStore::from(&fixture);
         let other = EventFixture::new()?;
         let first = Published::new(
             &store,
@@ -753,7 +751,7 @@ mod browser_tests {
             FetchRoute::failing("GET", "/placements/", 404),
             fixture.placement()?,
         ];
-        routes.extend(first.routes());
+        routes.extend(<[FetchRoute; 3]>::from(&first));
         let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
         assert!(matches!(
             fixture.publish().await,
@@ -796,7 +794,8 @@ mod browser_tests {
                 failure: S3RequestFailure::EventContentDiverged { .. }
             })
         ));
-        assert!(fixture.store().read(&fixture.event.event_id).await.is_err());
+        let store = S3EventStore::from(&fixture);
+        assert!(store.read(&fixture.event.event_id).await.is_err());
         assert_eq!(stub.calls().len(), 8);
         Ok(())
     }
@@ -810,7 +809,7 @@ mod browser_tests {
     )]
     async fn admin_removal_checks_current_placement_before_any_deletion() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let store = fixture.store();
+        let store = S3EventStore::from(&fixture);
         let nook_core::S3Placement::Vault(claim) =
             nook_core::S3Placement::from(S3HeadNamespace::from(&store))
         else {
@@ -877,10 +876,10 @@ mod browser_tests {
     async fn admitted_placement_and_listing_are_reused_once_even_when_the_upload_fails()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let store = fixture.store();
+        let store = S3EventStore::from(&fixture);
         let first = fixture.published()?;
         let mut routes = vec![fixture.placement()?];
-        routes.extend(first.routes());
+        routes.extend(<[FetchRoute; 3]>::from(&first));
         routes.extend([
             FetchRoute::failing("PUT", "/events/", 403),
             FetchRoute::failing("GET", "/placements/", 403),
@@ -930,7 +929,7 @@ mod browser_tests {
     async fn automerge_replays_only_new_suffixes_and_merges_overlapping_publishers()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let store = fixture.store();
+        let store = S3EventStore::from(&fixture);
         let a = fixture.published()?;
         let next = EventFixture::new()?;
         let peer = EventFixture::new()?;
@@ -948,7 +947,7 @@ mod browser_tests {
             &b2.page
                 .replace("<ListBucketResult><IsTruncated>false</IsTruncated>", ""),
         );
-        let mut routes = Vec::from(a.routes());
+        let mut routes = Vec::from(<[FetchRoute; 3]>::from(&a));
         routes.extend([
             FetchRoute::ok("GET", LIST, &merged),
             FetchRoute::ok("GET", &a2.marker_path, &a2.pointer),

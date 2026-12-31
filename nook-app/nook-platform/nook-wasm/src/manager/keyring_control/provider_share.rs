@@ -23,7 +23,7 @@ use crate::storage::auth_providers::{
     PresealedProviderMerge, PresealedProviderSnapshotPublication,
 };
 use crate::storage::keyring::StoredKeyringProtection;
-use crate::{AuthProviderDatabase, NookDatabase};
+use crate::{AuthProviderDatabase, NookDatabase, NookError};
 
 /// The keyring's remote providers sealed to one of its apps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -60,7 +60,7 @@ impl NookVaultManager {
         let membership = NookDatabase::load_keyring_directory()
             .await?
             .keyring_for_app_key(&app_key)
-            .map_err(NookDatabase::map_domain_error)?;
+            .map_err(NookError::from)?;
         let mut apps = Vec::new();
         if let AppKeyMembership::Enrolled(keyring_id) = membership {
             let log = NookDatabase::load_keyring_log(&keyring_id).await?;
@@ -141,7 +141,7 @@ impl NookVaultManager {
         let entry = key_store
             .entry(&keyring_id)
             .require_protected()
-            .map_err(NookDatabase::map_domain_error)?;
+            .map_err(NookError::from)?;
         let public_key = NookDatabase::load_keyring_directory()
             .await?
             .keyrings()

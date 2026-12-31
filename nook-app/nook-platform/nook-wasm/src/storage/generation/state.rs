@@ -47,11 +47,9 @@ mod tests {
     #[test]
     fn only_known_control_rows_are_admitted() -> anyhow::Result<()> {
         for marker in ["staged", "active", "retired"] {
-            assert_eq!(
-                GenerationState::decode(marker)?.stored().as_deref(),
-                Some(marker)
-            );
+            assert_eq!(String::try_from(&GenerationState::decode(marker)?)?, marker);
         }
+        assert!(String::try_from(&GenerationState::Empty).is_err());
         for invalid in [
             "",
             "empty",

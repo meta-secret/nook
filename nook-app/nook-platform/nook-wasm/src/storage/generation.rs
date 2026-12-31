@@ -43,14 +43,16 @@ pub(super) enum GenerationDatabase {
     IsolatedV2,
 }
 
-impl GenerationDatabase {
-    pub(super) fn for_format(format: VaultGenerationFormat) -> Self {
+impl From<VaultGenerationFormat> for GenerationDatabase {
+    fn from(format: VaultGenerationFormat) -> Self {
         match format {
             VaultGenerationFormat::Baseline => Self::BaselineInspection,
             VaultGenerationFormat::Isolated => Self::IsolatedV2,
         }
     }
+}
 
+impl GenerationDatabase {
     fn locator_key(self) -> Result<&'static str, NookError> {
         match self {
             Self::Baseline | Self::BaselineInspection => Err(SimpleGeneration::failure()),
@@ -84,15 +86,17 @@ impl Versioned for GenerationStateV2 {
     const VERSION: ObjectVersion = ObjectVersion::new(2);
 }
 
-impl GenerationStateV2 {
-    /// Existing `IndexedDB` rows store plain strings. An empty generation has no row.
-    fn stored(&self) -> Option<String> {
-        match self {
-            Self::Empty => None,
-            Self::Staged => Some("staged".to_owned()),
-            Self::Active => Some("active".to_owned()),
-            Self::Retained(seal) => Some(format!("retained:{seal}")),
-            Self::Retired => Some("retired".to_owned()),
+impl TryFrom<&GenerationStateV2> for String {
+    type Error = NookError;
+
+    /// An empty generation has no control row and cannot be persisted as a marker.
+    fn try_from(state: &GenerationStateV2) -> Result<Self, Self::Error> {
+        match state {
+            GenerationStateV2::Empty => Err(SimpleGeneration::failure()),
+            GenerationStateV2::Staged => Ok("staged".to_owned()),
+            GenerationStateV2::Active => Ok("active".to_owned()),
+            GenerationStateV2::Retained(seal) => Ok(format!("retained:{seal}")),
+            GenerationStateV2::Retired => Ok("retired".to_owned()),
         }
     }
 }
@@ -169,10 +173,9 @@ impl SimpleGeneration {
     }
 
     pub(super) async fn open_active() -> Result<NookDatabase, NookError> {
-        let database = NookDatabase::open_named_database(GenerationDatabase::for_format(
-            Self::native_format(),
-        ))
-        .await?;
+        let database =
+            NookDatabase::open_named_database(GenerationDatabase::from(Self::native_format()))
+                .await?;
         if !matches!(
             Self::durable_state(&database).await?,
             GenerationState::Active | GenerationState::Retained(_)
@@ -218,10 +221,9 @@ impl SimpleGeneration {
     async fn open_or_migrate(
         choice: MigrationChoice,
     ) -> Result<SimpleVaultMigrationStatus, NookError> {
-        let target = NookDatabase::open_named_database(GenerationDatabase::for_format(
-            Self::native_format(),
-        ))
-        .await?;
+        let target =
+            NookDatabase::open_named_database(GenerationDatabase::from(Self::native_format()))
+                .await?;
         let state = Self::durable_state(&target).await?;
         match state {
             GenerationState::Active | GenerationState::Retained(_) => {
@@ -412,7 +414,7 @@ impl SimpleGeneration {
         transaction: &Transaction,
         state: &GenerationState,
     ) -> Result<(), NookError> {
-        let stored = state.stored().ok_or_else(Self::failure)?;
+        let stored = String::try_from(state)?;
         transaction
             .store(CONTROL)
             .map_err(Self::database_error)?
@@ -463,8 +465,7 @@ impl SimpleGeneration {
         for &format in history.formats() {
             if format != VaultGenerationFormat::Baseline && format != Self::native_format() {
                 older.push(
-                    NookDatabase::open_named_database(GenerationDatabase::for_format(format))
-                        .await?,
+                    NookDatabase::open_named_database(GenerationDatabase::from(format)).await?,
                 );
             }
         }
@@ -518,7 +519,7 @@ impl SimpleGeneration {
         let names = history
             .formats()
             .iter()
-            .map(|format| GenerationDatabase::for_format(*format).name());
+            .map(|format| GenerationDatabase::from(*format).name());
         Self::delete_all(names).await
     }
 

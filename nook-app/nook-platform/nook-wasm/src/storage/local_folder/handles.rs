@@ -49,13 +49,9 @@ struct FolderRegistration<'a> {
 }
 
 /// An observed browser object, without a permission or authenticity claim.
+#[derive(derive_more::From)]
 pub(super) struct FolderObject<'a> {
     pub(super) object: &'a Object,
-}
-impl<'a> FolderObject<'a> {
-    pub(super) fn new(object: &'a Object) -> Self {
-        Self { object }
-    }
 }
 #[derive(Clone, Copy)]
 pub(super) struct FolderCallArgument<'a> {
@@ -65,13 +61,9 @@ pub(super) struct FolderCallArgument<'a> {
 pub(super) struct FolderPromise {
     pub(super) value: Object,
 }
+#[derive(derive_more::From)]
 pub(super) struct FolderFailure<'a> {
     value: &'a Object,
-}
-impl<'a> FolderFailure<'a> {
-    pub(super) fn new(value: &'a Object) -> Self {
-        Self { value }
-    }
 }
 #[derive(Clone, Copy)]
 pub(super) enum ChildLookup {
@@ -104,7 +96,7 @@ impl FolderObject<'_> {
         Reflect::get(target, &JsString::from(property))
             .map(JsCast::unchecked_into)
             .map_err(|e| {
-                FolderFailure::new(&e.unchecked_into())
+                FolderFailure::from(e.unchecked_ref::<Object>())
                     .into_error(&format!("Could not read {property}"))
             })
     }
@@ -113,7 +105,7 @@ impl FolderObject<'_> {
 impl FolderObject<'_> {
     pub(super) fn method(&self, name: &str) -> Result<FolderMethod, NookError> {
         let target = self.object;
-        let value = FolderObject::new(target).property(name)?;
+        let value = FolderObject::from(target).property(name)?;
         if value.is_undefined() || value.is_null() {
             return Ok(FolderMethod::Unsupported);
         }
@@ -131,21 +123,22 @@ impl FolderPromise {
         JsFuture::from(promise)
             .await
             .map(JsCast::unchecked_into)
-            .map_err(|e| FolderFailure::new(&e.unchecked_into()).into_error(context))
+            .map_err(|e| FolderFailure::from(e.unchecked_ref::<Object>()).into_error(context))
     }
 }
 
 impl FolderObject<'_> {
     pub(super) async fn call(&self, name: &str) -> Result<Object, NookError> {
         let target = self.object;
-        let FolderMethod::Callable(function) = FolderObject::new(target).method(name)? else {
+        let FolderMethod::Callable(function) = FolderObject::from(target).method(name)? else {
             return Err(NookError::Database(format!("{name} is missing.")));
         };
         let promise = function
             .call0(target)
             .map(JsCast::unchecked_into)
             .map_err(|e| {
-                FolderFailure::new(&e.unchecked_into()).into_error(&format!("{name} call failed"))
+                FolderFailure::from(e.unchecked_ref::<Object>())
+                    .into_error(&format!("{name} call failed"))
             })?;
         FolderPromise { value: promise }
             .resolve(&format!("{name} failed"))
@@ -163,14 +156,15 @@ impl FolderObject<'_> {
             name,
             argument: arg,
         } = call;
-        let FolderMethod::Callable(function) = FolderObject::new(target).method(name)? else {
+        let FolderMethod::Callable(function) = FolderObject::from(target).method(name)? else {
             return Err(NookError::Database(format!("{name} is missing.")));
         };
         let promise = function
             .call1(target, arg)
             .map(JsCast::unchecked_into)
             .map_err(|e| {
-                FolderFailure::new(&e.unchecked_into()).into_error(&format!("{name} call failed"))
+                FolderFailure::from(e.unchecked_ref::<Object>())
+                    .into_error(&format!("{name} call failed"))
             })?;
         FolderPromise { value: promise }
             .resolve(&format!("{name} failed"))
@@ -178,13 +172,16 @@ impl FolderObject<'_> {
     }
 }
 
-impl ChildLookup {
-    pub(super) fn options(self) -> Result<Object, NookError> {
+impl TryFrom<ChildLookup> for Object {
+    type Error = NookError;
+
+    fn try_from(lookup: ChildLookup) -> Result<Self, Self::Error> {
         let name = "create";
-        let value = matches!(self, Self::Create);
+        let value = matches!(lookup, ChildLookup::Create);
         let object = Object::new();
         Reflect::set(&object, &JsString::from(name), &Boolean::from(value)).map_err(|e| {
-            FolderFailure::new(&e.unchecked_into()).into_error("Could not build options object")
+            FolderFailure::from(e.unchecked_ref::<Object>())
+                .into_error("Could not build options object")
         })?;
         Ok(object)
     }
@@ -199,7 +196,7 @@ impl FolderObject<'_> {
             &JsString::from("readwrite"),
         )
         .map_err(|e| {
-            FolderFailure::new(&e.unchecked_into())
+            FolderFailure::from(e.unchecked_ref::<Object>())
                 .into_error("Could not build permission descriptor")
         })?;
         Ok(object)
@@ -255,10 +252,11 @@ impl LocalFolderHandles {
             .map_err(|e| NookError::IndexedDb(format!("Local folder store error: {e:?}")))?;
         let row = Object::new();
         Reflect::set(&row, &JsString::from("id"), &JsString::from(handle_id)).map_err(|e| {
-            FolderFailure::new(&e.unchecked_into()).into_error("Could not store local folder id")
+            FolderFailure::from(e.unchecked_ref::<Object>())
+                .into_error("Could not store local folder id")
         })?;
         Reflect::set(&row, &JsString::from("handle"), &handle).map_err(|e| {
-            FolderFailure::new(&e.unchecked_into())
+            FolderFailure::from(e.unchecked_ref::<Object>())
                 .into_error("Could not store local folder handle")
         })?;
         store
@@ -305,7 +303,7 @@ impl LocalFolderHandles {
             return Ok(SavedFolderHandle::Unregistered);
         };
         let row: Object = row.unchecked_into();
-        let handle = FolderObject::new(&row).property("handle")?;
+        let handle = FolderObject::from(&row).property("handle")?;
         if handle.is_undefined() || handle.is_null() {
             return Ok(SavedFolderHandle::Unregistered);
         }
@@ -351,7 +349,7 @@ impl NookLocalFolderConfig {
     pub(crate) fn is_supported() -> bool {
         web_sys::window().is_some_and(|window| {
             matches!(
-                FolderObject::new(&window.into()).method("showDirectoryPicker"),
+                FolderObject::from(&Object::from(window)).method("showDirectoryPicker"),
                 Ok(FolderMethod::Callable(_))
             )
         })
@@ -370,7 +368,7 @@ impl FolderObject<'_> {
     pub(super) async fn observe_write_permission(&self) -> Result<(), NookError> {
         let handle = self.object;
         let descriptor = Self::permission_descriptor()?;
-        let FolderMethod::Callable(query) = FolderObject::new(handle).method("queryPermission")?
+        let FolderMethod::Callable(query) = FolderObject::from(handle).method("queryPermission")?
         else {
             return Ok(());
         };
@@ -379,7 +377,7 @@ impl FolderObject<'_> {
                 .call1(handle, &descriptor)
                 .map(JsCast::unchecked_into)
                 .map_err(|e| {
-                    FolderFailure::new(&e.unchecked_into())
+                    FolderFailure::from(e.unchecked_ref::<Object>())
                         .into_error("queryPermission call failed")
                 })?,
         }
@@ -394,7 +392,7 @@ impl FolderObject<'_> {
         }
 
         let FolderMethod::Callable(request) =
-            FolderObject::new(handle).method("requestPermission")?
+            FolderObject::from(handle).method("requestPermission")?
         else {
             return Err(NookError::Database(
                 "Folder permission was not granted.".to_owned(),
@@ -405,7 +403,7 @@ impl FolderObject<'_> {
                 .call1(handle, &descriptor)
                 .map(JsCast::unchecked_into)
                 .map_err(|e| {
-                    FolderFailure::new(&e.unchecked_into())
+                    FolderFailure::from(e.unchecked_ref::<Object>())
                         .into_error("requestPermission call failed")
                 })?,
         }
@@ -453,7 +451,7 @@ impl NookLocalFolderConfig {
         let navigator = window.navigator();
         let window: Object = window.into();
         let FolderMethod::Callable(picker) =
-            FolderObject::new(&window).method("showDirectoryPicker")?
+            FolderObject::from(&window).method("showDirectoryPicker")?
         else {
             return Err(NookError::Browser(BrowserFailure::LocalFolderUnsupported));
         };
@@ -464,7 +462,7 @@ impl NookLocalFolderConfig {
             &JsString::from("nook-local-backup"),
         )
         .map_err(|e| {
-            FolderFailure::new(&e.unchecked_into())
+            FolderFailure::from(e.unchecked_ref::<Object>())
                 .into_error("Could not build directory picker options")
         })?;
         Reflect::set(
@@ -473,7 +471,7 @@ impl NookLocalFolderConfig {
             &JsString::from("readwrite"),
         )
         .map_err(|e| {
-            FolderFailure::new(&e.unchecked_into())
+            FolderFailure::from(e.unchecked_ref::<Object>())
                 .into_error("Could not build directory picker options")
         })?;
         let selected = picker
@@ -483,10 +481,10 @@ impl NookLocalFolderConfig {
             .await
             .map(JsCast::unchecked_into)
             .map_err(|_| Self::picker_failure(&navigator))?;
-        FolderObject::new(&handle)
+        FolderObject::from(&handle)
             .observe_write_permission()
             .await?;
-        let directory_name = FolderObject::new(&handle)
+        let directory_name = FolderObject::from(&handle)
             .property("name")?
             .as_string()
             .unwrap_or_default();
@@ -519,7 +517,7 @@ impl LocalFolderHandles {
                 "Reconnect this local backup folder before syncing.".to_owned(),
             ));
         };
-        FolderObject::new(&handle)
+        FolderObject::from(&handle)
             .observe_write_permission()
             .await?;
         Ok(OpenedLocalFolder { root: handle })
@@ -643,7 +641,10 @@ mod tests {
                 Promise::resolve(&value).unchecked_into::<Promise>()
             });
             Reflect::set(&self.handle, &JsString::from(method), callback.as_ref()).map_err(
-                |error| FolderFailure::new(&error.unchecked_into()).into_error("fixture method"),
+                |error| {
+                    FolderFailure::from(error.unchecked_ref::<Object>())
+                        .into_error("fixture method")
+                },
             )?;
             self.callbacks.push(callback);
             Ok(())
@@ -661,7 +662,7 @@ mod tests {
     async fn permission_observations_preserve_missing_non_string_and_request_behavior()
     -> anyhow::Result<()> {
         let missing = PermissionFixture::new();
-        FolderObject::new(&missing.handle)
+        FolderObject::from(&missing.handle)
             .observe_write_permission()
             .await?;
         for value in [Object::new(), JsString::from("granted").unchecked_into()] {
@@ -670,7 +671,7 @@ mod tests {
                 method: "queryPermission",
                 value,
             })?;
-            FolderObject::new(&fixture.handle)
+            FolderObject::from(&fixture.handle)
                 .observe_write_permission()
                 .await?;
             assert_eq!(*fixture.calls.borrow(), ["queryPermission"]);
@@ -680,7 +681,7 @@ mod tests {
             method: "queryPermission",
             value: JsString::from("prompt").unchecked_into(),
         })?;
-        match FolderObject::new(&fixture.handle)
+        match FolderObject::from(&fixture.handle)
             .observe_write_permission()
             .await
         {
@@ -695,7 +696,7 @@ mod tests {
             method: "requestPermission",
             value: JsString::from("granted").unchecked_into(),
         })?;
-        FolderObject::new(&fixture.handle)
+        FolderObject::from(&fixture.handle)
             .observe_write_permission()
             .await?;
         assert_eq!(
@@ -721,7 +722,7 @@ mod tests {
                 value: JsString::from("denied").unchecked_into(),
             })?;
         }
-        match FolderObject::new(&fixture.handle)
+        match FolderObject::from(&fixture.handle)
             .observe_write_permission()
             .await
         {
@@ -736,8 +737,10 @@ mod tests {
             &JsString::from("queryPermission"),
             &JsString::from("not callable"),
         )
-        .map_err(|error| FolderFailure::new(&error.unchecked_into()).into_error("fixture query"))?;
-        match FolderObject::new(&fixture.handle)
+        .map_err(|error| {
+            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture query")
+        })?;
+        match FolderObject::from(&fixture.handle)
             .observe_write_permission()
             .await
         {
@@ -793,7 +796,9 @@ mod tests {
             &JsString::from("name"),
             &JsString::from("original"),
         )
-        .map_err(|error| FolderFailure::new(&error.unchecked_into()).into_error("fixture name"))?;
+        .map_err(|error| {
+            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture name")
+        })?;
         registry
             .store(FolderRegistration {
                 handle_id,
@@ -827,7 +832,7 @@ mod tests {
             ));
             let reopened = current.open_folder(handle_id).await?;
             assert_eq!(
-                FolderObject::new(&reopened.root)
+                FolderObject::from(&reopened.root)
                     .property("name")?
                     .as_string()
                     .as_deref(),
@@ -869,7 +874,7 @@ mod tests {
         ));
         let string_error = JsString::from("permission denied");
         assert_eq!(
-            FolderFailure::new(&string_error.unchecked_into())
+            FolderFailure::from(string_error.unchecked_ref::<Object>())
                 .into_error("query failed")
                 .to_string(),
             "Database error: query failed: permission denied"
@@ -880,18 +885,20 @@ mod tests {
             &JsString::from("message"),
             &JsString::from("bad handle"),
         )
-        .map_err(|error| FolderFailure::new(&error.unchecked_into()).into_error("fixture"))?;
+        .map_err(|error| {
+            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture")
+        })?;
         assert_eq!(
-            FolderFailure::new(&object).into_error("open").to_string(),
+            FolderFailure::from(&object).into_error("open").to_string(),
             "Database error: open: bad handle"
         );
 
         for (lookup, expected) in [(ChildLookup::Existing, false), (ChildLookup::Create, true)] {
-            let options = lookup.options()?;
+            let options = Object::try_from(lookup)?;
             assert_eq!(
                 Reflect::get(&options, &JsString::from("create"))
                     .map_err(|error| {
-                        FolderFailure::new(&error.unchecked_into())
+                        FolderFailure::from(error.unchecked_ref::<Object>())
                             .into_error("Could not read options object")
                     })?
                     .as_bool()
@@ -913,7 +920,7 @@ mod tests {
     fn folder_method_rejects_missing_and_non_callable_properties() -> anyhow::Result<()> {
         let object = Object::new();
         assert!(matches!(
-            FolderObject::new(&object).method("missing"),
+            FolderObject::from(&object).method("missing"),
             Ok(FolderMethod::Unsupported)
         ));
         Reflect::set(
@@ -921,9 +928,11 @@ mod tests {
             &JsString::from("not_callable"),
             &JsString::from("value"),
         )
-        .map_err(|error| FolderFailure::new(&error.unchecked_into()).into_error("fixture"))?;
+        .map_err(|error| {
+            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture")
+        })?;
         assert!(matches!(
-            FolderObject::new(&object).method("not_callable"),
+            FolderObject::from(&object).method("not_callable"),
             Err(NookError::Database(message)) if message == "not_callable is not a function."
         ));
         Ok(())

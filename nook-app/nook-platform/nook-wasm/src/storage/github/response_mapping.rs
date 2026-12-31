@@ -81,10 +81,12 @@ struct GitHubUserResponse {
     node_id: String,
 }
 
-impl GitHubApiResponses {
-    pub(super) fn github_username_response(
+impl TryFrom<GitHubStorageClientGithubUsernameResponse<'_>> for GitHubOwner {
+    type Error = NookError;
+
+    fn try_from(
         request: GitHubStorageClientGithubUsernameResponse<'_>,
-    ) -> Result<GitHubOwner, NookError> {
+    ) -> Result<Self, Self::Error> {
         let GitHubStorageClientGithubUsernameResponse { status, text } = request;
         match status {
             success if success.is_success() => {}
@@ -121,10 +123,12 @@ impl GitHubApiResponses {
             other => Err(Operation::RepositoryCreate.answered(other)),
         }
     }
+}
 
-    pub(super) fn github_repo_check_result(
-        status: StatusCode,
-    ) -> Result<RepositoryLookup, NookError> {
+impl TryFrom<StatusCode> for RepositoryLookup {
+    type Error = NookError;
+
+    fn try_from(status: StatusCode) -> Result<Self, Self::Error> {
         match status {
             StatusCode::NOT_FOUND => Ok(RepositoryLookup::Missing),
             success if success.is_success() => Ok(RepositoryLookup::Exists),
@@ -133,10 +137,12 @@ impl GitHubApiResponses {
     }
 }
 
-impl GitHubApiResponses {
-    pub(super) fn github_directory_listing(
+impl TryFrom<GitHubStorageClientGithubDirectoryListing<'_>> for GitHubDirectoryListing {
+    type Error = NookError;
+
+    fn try_from(
         request: GitHubStorageClientGithubDirectoryListing<'_>,
-    ) -> Result<GitHubDirectoryListing, NookError> {
+    ) -> Result<Self, Self::Error> {
         let GitHubStorageClientGithubDirectoryListing { status, text, path } = request;
         match status {
             StatusCode::NOT_FOUND => return Ok(GitHubDirectoryListing::DirectoryUnavailable),
@@ -159,10 +165,10 @@ impl GitHubApiResponses {
     }
 }
 
-impl GitHubApiResponses {
-    pub(super) fn github_file_response(
-        request: GitHubStorageClientGithubFileResponse<'_>,
-    ) -> Result<GitHubVaultDiscovery, NookError> {
+impl TryFrom<GitHubStorageClientGithubFileResponse<'_>> for GitHubVaultDiscovery {
+    type Error = NookError;
+
+    fn try_from(request: GitHubStorageClientGithubFileResponse<'_>) -> Result<Self, Self::Error> {
         let GitHubStorageClientGithubFileResponse { status, text } = request;
         match status {
             StatusCode::NOT_FOUND => return Ok(GitHubVaultDiscovery::FileMissing),
@@ -239,7 +245,7 @@ mod tests {
                 login: "nook_company".into(),
                 node_id: node_id.into(),
             };
-            Ok(GitHubApiResponses::github_username_response(
+            Ok(GitHubOwner::try_from(
                 GitHubStorageClientGithubUsernameResponse {
                     status: StatusCode::OK,
                     text: &serde_json::to_string(&user)?,
@@ -254,12 +260,10 @@ mod tests {
     #[wasm_bindgen_test]
     fn github_username_response_covers_auth_statuses_and_payloads() -> anyhow::Result<()> {
         for status in [StatusCode::UNAUTHORIZED, StatusCode::BAD_GATEWAY] {
-            let Err(rejection) = GitHubApiResponses::github_username_response(
-                GitHubStorageClientGithubUsernameResponse {
-                    status,
-                    text: "private account data",
-                },
-            ) else {
+            let Err(rejection) = GitHubOwner::try_from(GitHubStorageClientGithubUsernameResponse {
+                status,
+                text: "private account data",
+            }) else {
                 anyhow::bail!("expected a rejected user request")
             };
             assert_eq!(
@@ -272,21 +276,17 @@ mod tests {
             assert!(!rejection.to_string().contains("private account data"));
         }
         assert_eq!(
-            GitHubApiResponses::github_username_response(
-                GitHubStorageClientGithubUsernameResponse {
-                    status: StatusCode::OK,
-                    text: r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#
-                }
-            )?
+            GitHubOwner::try_from(GitHubStorageClientGithubUsernameResponse {
+                status: StatusCode::OK,
+                text: r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#
+            })?
             .login,
             "nook"
         );
-        let Err(malformed) = GitHubApiResponses::github_username_response(
-            GitHubStorageClientGithubUsernameResponse {
-                status: StatusCode::OK,
-                text: "not-json",
-            },
-        ) else {
+        let Err(malformed) = GitHubOwner::try_from(GitHubStorageClientGithubUsernameResponse {
+            status: StatusCode::OK,
+            text: "not-json",
+        }) else {
             anyhow::bail!("malformed user JSON must fail closed");
         };
         assert!(matches!(
@@ -319,15 +319,14 @@ mod tests {
     #[wasm_bindgen_test]
     fn github_repo_check_result_distinguishes_existing_missing_and_failure() -> anyhow::Result<()> {
         assert_eq!(
-            GitHubApiResponses::github_repo_check_result(StatusCode::OK)?,
+            RepositoryLookup::try_from(StatusCode::OK)?,
             RepositoryLookup::Exists
         );
         assert_eq!(
-            GitHubApiResponses::github_repo_check_result(StatusCode::NOT_FOUND)?,
+            RepositoryLookup::try_from(StatusCode::NOT_FOUND)?,
             RepositoryLookup::Missing
         );
-        let Err(rejection) = GitHubApiResponses::github_repo_check_result(StatusCode::FORBIDDEN)
-        else {
+        let Err(rejection) = RepositoryLookup::try_from(StatusCode::FORBIDDEN) else {
             anyhow::bail!("expected a rejected request")
         };
         assert_eq!(
@@ -343,23 +342,21 @@ mod tests {
     #[wasm_bindgen_test]
     fn github_directory_listing_covers_missing_errors_and_file_matching() -> anyhow::Result<()> {
         assert_eq!(
-            GitHubApiResponses::github_directory_listing(
-                GitHubStorageClientGithubDirectoryListing {
-                    status: StatusCode::NOT_FOUND,
-                    text: "",
-                    path: "vault.yaml"
-                }
-            )?,
+            GitHubDirectoryListing::try_from(GitHubStorageClientGithubDirectoryListing {
+                status: StatusCode::NOT_FOUND,
+                text: "",
+                path: "vault.yaml"
+            })?,
             GitHubDirectoryListing::DirectoryUnavailable
         );
 
-        let Err(unavailable) = GitHubApiResponses::github_directory_listing(
-            GitHubStorageClientGithubDirectoryListing {
+        let Err(unavailable) =
+            GitHubDirectoryListing::try_from(GitHubStorageClientGithubDirectoryListing {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 text: "",
                 path: "vault.yaml",
-            },
-        ) else {
+            })
+        else {
             anyhow::bail!("directory status failures must fail closed");
         };
         assert_eq!(
@@ -370,13 +367,13 @@ mod tests {
             })
         );
 
-        let Err(malformed) = GitHubApiResponses::github_directory_listing(
-            GitHubStorageClientGithubDirectoryListing {
+        let Err(malformed) =
+            GitHubDirectoryListing::try_from(GitHubStorageClientGithubDirectoryListing {
                 status: StatusCode::OK,
                 text: "not-json",
                 path: "vault.yaml",
-            },
-        ) else {
+            })
+        else {
             anyhow::bail!("malformed directory JSON must fail closed");
         };
         assert!(matches!(
@@ -392,23 +389,19 @@ mod tests {
             {"name":"events","type":"dir"}
         ]"#;
         assert_eq!(
-            GitHubApiResponses::github_directory_listing(
-                GitHubStorageClientGithubDirectoryListing {
-                    status: StatusCode::OK,
-                    text: listing,
-                    path: "vault.yaml"
-                }
-            )?,
+            GitHubDirectoryListing::try_from(GitHubStorageClientGithubDirectoryListing {
+                status: StatusCode::OK,
+                text: listing,
+                path: "vault.yaml"
+            })?,
             GitHubDirectoryListing::FileListed
         );
         assert_eq!(
-            GitHubApiResponses::github_directory_listing(
-                GitHubStorageClientGithubDirectoryListing {
-                    status: StatusCode::OK,
-                    text: listing,
-                    path: "missing.yaml"
-                }
-            )?,
+            GitHubDirectoryListing::try_from(GitHubStorageClientGithubDirectoryListing {
+                status: StatusCode::OK,
+                text: listing,
+                path: "missing.yaml"
+            })?,
             GitHubDirectoryListing::FileUnlisted
         );
         Ok(())
@@ -417,18 +410,17 @@ mod tests {
     #[wasm_bindgen_test]
     fn github_file_response_covers_missing_protocol_decode_and_utf8_errors() -> anyhow::Result<()> {
         assert!(matches!(
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
+            GitHubVaultDiscovery::try_from(GitHubStorageClientGithubFileResponse {
                 status: StatusCode::NOT_FOUND,
                 text: "",
             })?,
             GitHubVaultDiscovery::FileMissing
         ));
 
-        let unavailable =
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
-                status: StatusCode::SERVICE_UNAVAILABLE,
-                text: "",
-            });
+        let unavailable = GitHubVaultDiscovery::try_from(GitHubStorageClientGithubFileResponse {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            text: "",
+        });
         let Err(rejection) = unavailable else {
             anyhow::bail!("expected a rejected request")
         };
@@ -440,11 +432,10 @@ mod tests {
             })
         );
 
-        let malformed =
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
-                status: StatusCode::OK,
-                text: "not-json",
-            });
+        let malformed = GitHubVaultDiscovery::try_from(GitHubStorageClientGithubFileResponse {
+            status: StatusCode::OK,
+            text: "not-json",
+        });
         assert!(matches!(
             malformed,
             Err(NookError::Provider(ProviderFailure {
@@ -453,11 +444,10 @@ mod tests {
             }))
         ));
 
-        let invalid_utf8 =
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
-                status: StatusCode::OK,
-                text: r#"{"content":"/w=="}"#,
-            });
+        let invalid_utf8 = GitHubVaultDiscovery::try_from(GitHubStorageClientGithubFileResponse {
+            status: StatusCode::OK,
+            text: r#"{"content":"/w=="}"#,
+        });
         assert!(matches!(
             invalid_utf8,
             Err(NookError::Provider(ProviderFailure {
@@ -467,7 +457,7 @@ mod tests {
         ));
 
         let GitHubVaultDiscovery::FileLoaded(file) =
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
+            GitHubVaultDiscovery::try_from(GitHubStorageClientGithubFileResponse {
                 status: StatusCode::OK,
                 text: r#"{"content":" b m 9 v a w = =\n"}"#,
             })?

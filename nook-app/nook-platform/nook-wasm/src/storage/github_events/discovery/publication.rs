@@ -33,8 +33,8 @@ enum CommitBoundary {
     WithParent,
 }
 
-impl CommitBoundary {
-    fn of(event: &CheckedEventWrite<'_>) -> Self {
+impl From<&CheckedEventWrite<'_>> for CommitBoundary {
+    fn from(event: &CheckedEventWrite<'_>) -> Self {
         match event.parsed() {
             ParsedLogEvent::Vault(vault)
                 if vault
@@ -45,7 +45,7 @@ impl CommitBoundary {
             {
                 Self::WithParent
             }
-            _ => Self::Independent,
+            ParsedLogEvent::Vault(_) | ParsedLogEvent::Keyring(_) => Self::Independent,
         }
     }
 }
@@ -366,7 +366,7 @@ impl GitHubEventStore<'_> {
                 additions.push(Addition {
                     path,
                     contents: STANDARD.encode(event.bytes()),
-                    boundary: CommitBoundary::of(event),
+                    boundary: CommitBoundary::from(event),
                 });
             }
         }
@@ -381,7 +381,7 @@ impl GitHubEventStore<'_> {
             &GitHubRepository::prepared(self.token, self.repo),
             self.placed.location(),
         )?;
-        let empty = Inventory::empty(&scope.location);
+        let empty = Inventory::from(&scope.location);
         let (inventory, head) = match &*request.discovery {
             GitHubDiscovery::Complete(old) if old.scope == scope => (
                 &old.inventory,

@@ -133,8 +133,8 @@ impl DriveStorageClient<'_> {
             let parsed: DriveVaultFolderListResponse =
                 DriveRequest::VaultFolderList.json(request).await?;
 
-            folders.extend(parsed.files.into_rows());
-            page_token = match DrivePageRequest::after(parsed.next_page_token) {
+            folders.extend(Vec::from(parsed.files));
+            page_token = match PageAfter::from(parsed.next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => return Ok(folders),
             };
@@ -250,8 +250,8 @@ impl DriveStorageClient<'_> {
             let parsed: DrivePermissionListResponse =
                 DriveRequest::PermissionList.json(request).await?;
 
-            permissions.extend(parsed.permissions.into_rows());
-            page_token = match DrivePageRequest::after(parsed.next_page_token) {
+            permissions.extend(Vec::from(parsed.permissions));
+            page_token = match PageAfter::from(parsed.next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => break,
             };
@@ -303,13 +303,13 @@ mod tests {
             listed.next_page_token,
             PageCompletion::Continue("next".to_owned())
         );
-        assert_eq!(listed.files.into_rows().len(), 1);
+        assert_eq!(Vec::from(listed.files).len(), 1);
         // The last page may omit both; files.list does not promise the array.
         let empty: DriveVaultFolderListResponse = serde_json::from_str("{}")?;
         assert_eq!(empty.next_page_token, PageCompletion::Complete);
-        assert!(empty.files.into_rows().is_empty());
+        assert!(Vec::from(empty.files).is_empty());
         let permissions: DrivePermissionListResponse = serde_json::from_str("{}")?;
-        assert!(permissions.permissions.into_rows().is_empty());
+        assert!(Vec::from(permissions.permissions).is_empty());
         // A created root needs a non-blank id and name; nothing stands in.
         let created = DriveStorageClient::created_root(serde_json::from_str(
             r#"{"id":"folder-1","name":"Shared"}"#,

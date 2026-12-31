@@ -56,18 +56,20 @@ pub(crate) struct KeyringLogWrite<'a> {
     pub(crate) events: &'a [(EventId, EventStorageBytes)],
 }
 
-/// Named values required by `NookDatabase::keyring_event_key`.
+/// An event row in one local keyring.
 #[derive(Clone, Copy)]
 pub(super) struct KeyringEventKey<'a> {
     pub(super) keyring_id: &'a KeyringId,
     pub(super) event_id: &'a str,
 }
 
-impl NookDatabase {
-    pub(super) fn keyring_event_key(request: KeyringEventKey<'_>) -> String {
+impl From<KeyringEventKey<'_>> for String {
+    fn from(request: KeyringEventKey<'_>) -> Self {
         format!("identity_event:{}:{}", request.keyring_id, request.event_id)
     }
+}
 
+impl NookDatabase {
     fn keyring_event_index_key(keyring_id: &KeyringId) -> String {
         format!("identity_event_index:{keyring_id}")
     }
@@ -131,7 +133,7 @@ impl NookDatabase {
         let KeyringLogRead { store, keyring_id } = request;
         let mut stored = Vec::new();
         for raw_id in Self::read_keyring_index(store, keyring_id).await? {
-            let key = Self::keyring_event_key(KeyringEventKey {
+            let key = String::from(KeyringEventKey {
                 keyring_id,
                 event_id: &raw_id,
             });
@@ -218,13 +220,11 @@ impl NookDatabase {
                 ));
             }
             if let KeyringLogOrigin::ExplicitName { app_key, label } = origin {
-                let fresh_id = directory
-                    .fresh_keyring_for_naming(&FreshKeyringNaming {
-                        app_key,
-                        label: label.as_str(),
-                        local_log: LocalKeyringLog::Empty,
-                    })
-                    .map_err(Self::map_domain_error)?;
+                let fresh_id = directory.fresh_keyring_for_naming(&FreshKeyringNaming {
+                    app_key,
+                    label: label.as_str(),
+                    local_log: LocalKeyringLog::Empty,
+                })?;
                 if fresh_id != keyring_id {
                     return Err(NookError::Database(
                         "The fresh keyring changed while it was being named.".to_owned(),
@@ -259,7 +259,7 @@ impl NookDatabase {
             let text = str::from_utf8(bytes.as_ref()).map_err(|error| {
                 NookError::Serialization(format!("Keyring event bytes are not UTF-8: {error}"))
             })?;
-            let key = Self::keyring_event_key(KeyringEventKey {
+            let key = String::from(KeyringEventKey {
                 keyring_id,
                 event_id: event_id.as_str(),
             });

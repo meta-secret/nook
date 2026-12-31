@@ -17,8 +17,8 @@ use crate::storage::keyring::{
 };
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    AppKey, EnginePrecondition, EventId, KeyringDirectory, KeyringVaultEventId, StoreId,
-    VaultReconciliation, VaultReconciliationCommit, VaultReconciliationRequest,
+    AppKey, EnginePrecondition, EventId, KeyringDirectory, KeyringVaultEventId, MultiDeviceError,
+    StoreId, VaultReconciliation, VaultReconciliationCommit, VaultReconciliationRequest,
     VerifiedVaultReconciliation,
 };
 
@@ -174,7 +174,7 @@ impl<'a> ConnectedVaultReconciliation<'a> {
             VaultReconciliation::Verified(proof) => {
                 proof
                     .import_into_directory(current)
-                    .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?
+                    .map_err(MultiDeviceError::from)?
                     .directory
             }
         };
@@ -194,7 +194,7 @@ impl<'a> ConnectedVaultReconciliation<'a> {
     ) -> Result<ReconciliationJournal, NookError> {
         let stored = NookDatabase::read_string_record(ReadStringRecordRequest {
             store: &transaction.vault,
-            key: &KeyringReconciliationStore::new(self.store_id).key(),
+            key: &String::from(&KeyringReconciliationStore::from(self.store_id)),
             context: "Keyring reconciliation",
         })
         .await?;
@@ -279,7 +279,7 @@ impl<'a> ResolvedKeyringPersistence<'a> {
 impl PersistedKeyringReconciliation<'_> {
     async fn complete(self) -> Result<(), NookError> {
         if let ReconciliationCleanup::ConsumeExact { store_id, marker } = self.cleanup {
-            KeyringReconciliationStore::new(store_id)
+            KeyringReconciliationStore::from(store_id)
                 .clear_consumed(&marker)
                 .await?;
         }
@@ -290,7 +290,10 @@ impl PersistedKeyringReconciliation<'_> {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod browser_tests {
     use super::super::fixture::{SignedFrontier, SignedVault};
-    use super::super::{PendingKeyringReconciliation, PendingKeyringReconciliationProgress};
+    use super::super::{
+        KeyringReconciliationStore, PendingKeyringReconciliation,
+        PendingKeyringReconciliationProgress,
+    };
     use super::{Checkpoint, ReconciliationAdmission, ResolvedKeyringPersistence};
     use crate::storage::keyring::KEYRING_DIRECTORY_KEY;
     use crate::{IdbPutStringRequest, NookDatabase, NookError, StoredStringRecord};
@@ -341,7 +344,7 @@ mod browser_tests {
 
         async fn replace_marker(&self, marker: &str) -> Result<(), NookError> {
             NookDatabase::idb_put_string(IdbPutStringRequest {
-                key: &self.vault.journal().key(),
+                key: &String::from(&KeyringReconciliationStore::from(&self.vault.store_id)),
                 value: marker,
             })
             .await
@@ -498,8 +501,7 @@ mod browser_tests {
         let vault = SignedVault::new().await?;
         let stale = vault.genesis().await?;
         let current = vault.rotate(&stale).await?;
-        let persistence =
-            crate::storage::event_db::VaultEventPersistence::new((&vault.store_id).into());
+        let persistence = crate::storage::event_db::VaultEventPersistence::from(&vault.store_id);
         assert!(
             persistence
                 .strict_epoch_heads(&stale.key_epoch)

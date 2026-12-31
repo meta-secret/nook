@@ -105,13 +105,15 @@ pub(super) enum ReconciliationUpdate {
         checkpoint: KeyringVaultEventId,
     },
 }
-impl ReconciliationUpdate {
-    pub(super) fn stage(&self) -> &'static str {
-        match self {
-            Self::Epoch { .. } => "epoch",
-            Self::Checkpoint { .. } => "checkpoint",
+impl From<&ReconciliationUpdate> for &'static str {
+    fn from(update: &ReconciliationUpdate) -> Self {
+        match update {
+            ReconciliationUpdate::Epoch { .. } => "epoch",
+            ReconciliationUpdate::Checkpoint { .. } => "checkpoint",
         }
     }
+}
+impl ReconciliationUpdate {
     pub(super) fn apply(
         self,
         mut pending: PendingKeyringReconciliation,
@@ -200,12 +202,14 @@ mod tests {
                 checkpoint: ProgressFixture::event_id('d')?,
             },
         };
-        let store = KeyringReconciliationStore::new(&marker.store_id);
+        let store = KeyringReconciliationStore::from(&marker.store_id);
         assert_eq!(
-            store.key(),
+            String::from(&store),
             "pending_identity_reconciliation_v2:store_abcdefghijk"
         );
-        assert!(KeyringReconciliationStore::matches_key(&store.key()));
+        assert!(KeyringReconciliationStore::matches_key(&String::from(
+            &store
+        )));
         assert!(!KeyringReconciliationStore::matches_key(
             "vault:store_abcdefghijk"
         ));

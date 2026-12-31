@@ -532,7 +532,7 @@ impl NookVaultManager {
         let use_genesis = matches!(genesis_intent, nook_core::VaultGenesisIntent::ForceFresh)
             || (!has_content && !self.event_log_has_events().await?);
         let completed_genesis = if use_genesis {
-            SimpleGenesisProgress::pending(self.bootstrap_genesis_connect(&identity).await?)
+            SimpleGenesisProgress::from(self.bootstrap_genesis_connect(&identity).await?)
         } else {
             self.connect_current_event_log(&identity).await?;
             SimpleGenesisProgress::NotPending

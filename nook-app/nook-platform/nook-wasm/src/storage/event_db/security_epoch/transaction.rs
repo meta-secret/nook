@@ -147,12 +147,8 @@ impl EventString<'_> {
 impl TransactionEvents<'_> {
     pub(super) async fn delete(&self, event_id: &str) -> Result<(), NookError> {
         let events = self.store;
-        let store_id = self.vault.store_id;
-        let key =
-            serde_wasm_bindgen::to_value(&VaultEventPersistence::new(store_id).event_key(event_id))
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("Remote event key error: {error:?}"))
-                })?;
+        let key = serde_wasm_bindgen::to_value(&self.vault.event_key(event_id))
+            .map_err(|error| NookError::IndexedDb(format!("Remote event key error: {error:?}")))?;
         events.delete(key).await.map_err(|error| {
             NookError::IndexedDb(format!("Remote event delete error: {error:?}"))
         })?;
@@ -196,10 +192,9 @@ impl TransactionEvents<'_> {
 
     pub(super) async fn load(&self) -> Result<IndexedEvents, NookError> {
         let events = self.store;
-        let store_id = self.vault.store_id;
         let mut ids: Vec<String> = match (EventString {
             store: events,
-            key: &VaultEventPersistence::new(store_id).index_key(),
+            key: &self.vault.index_key(),
             context: "Epoch index",
         })
         .read()
@@ -214,7 +209,7 @@ impl TransactionEvents<'_> {
         for raw_id in &ids {
             if let StoredStringRecord::Stored(bytes) = (EventString {
                 store: events,
-                key: &VaultEventPersistence::new(store_id).event_key(raw_id),
+                key: &self.vault.event_key(raw_id),
                 context: "Epoch event",
             })
             .read()

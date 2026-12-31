@@ -183,10 +183,9 @@ impl LocalCoverage<'_> {
                     Err(error @ NookError::IndexedDb(_)) => {
                         // A missing indexed body requires ordinary authenticated
                         // repair. Never restore a cursor over a partial log.
-                        let inventory =
-                            crate::storage::event_db::VaultEventPersistence::new(id.as_str())
-                                .inventory()
-                                .await?;
+                        let inventory = crate::storage::event_db::VaultEventPersistence::from(id)
+                            .inventory()
+                            .await?;
                         if !self.ids.is_subset(&inventory.available()) {
                             return Ok(false);
                         }

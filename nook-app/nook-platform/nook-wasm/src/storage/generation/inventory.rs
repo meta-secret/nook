@@ -94,7 +94,7 @@ impl DeviceInventory {
             return SimpleLocalInventory::Unavailable;
         }
         Self::inspect_names(
-            Self::FORMATS.map(|format| GenerationDatabase::for_format(format).name()),
+            Self::FORMATS.map(|format| GenerationDatabase::from(format).name()),
             Self::names().await,
         )
         .await

@@ -64,8 +64,7 @@ impl NookVaultManager {
     ) -> Result<KeyringId, NookError> {
         match NookDatabase::load_keyring_directory()
             .await?
-            .keyring_for_app_key(app_key)
-            .map_err(NookDatabase::map_domain_error)?
+            .keyring_for_app_key(app_key)?
         {
             AppKeyMembership::Enrolled(keyring_id) => Ok(keyring_id),
             AppKeyMembership::Unenrolled => Err(NookError::Precondition(
