@@ -15,6 +15,7 @@ use nook_core::{
 
 use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudEventStore, ICloudPublication};
 use crate::NookError;
+use crate::storage::checked_event_write::EventWriteProvider;
 use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
@@ -43,8 +44,7 @@ impl ICloudLocation<'_> {
 
 impl ProviderLocation for ICloudLocation<'_> {
     type Namespace = PlacedNamespace;
-    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
-        crate::storage::checked_event_write::EventWriteProvider::CloudKit;
+    const PROVIDER: EventWriteProvider = EventWriteProvider::CloudKit;
 
     async fn namespaces(
         &self,
