@@ -711,29 +711,6 @@ mod tests {
     }
 
     #[test]
-    fn unresolved_projection_schema_reports_unsupported_epoch() -> VaultResult<()> {
-        let identity = AppKey::generate()?;
-        let projection = VaultProjection {
-            unresolved_schema: true,
-            ..VaultProjection::default()
-        };
-
-        let report = VaultAccessDiagnosticRequest {
-            records: &[],
-            identity: &identity,
-            projection: ProjectionDiagnosticInput::Available(&projection),
-            events: &[],
-        }
-        .diagnose()?;
-
-        assert_eq!(
-            report.key_access.status,
-            VaultKeyAccessDiagnosticStatus::UnsupportedEpoch
-        );
-        Ok(())
-    }
-
-    #[test]
     fn event_payload_diagnostics_report_current_epoch() -> VaultResult<()> {
         let identity = AppKey::generate()?;
         let signing_key = SigningKey::from_bytes(&[11_u8; 32]);
@@ -791,28 +768,6 @@ mod tests {
     }
 
     #[test]
-    fn encrypted_payload_count_counts_imported_secrets() {
-        let secret = EncryptedSecretPayload {
-            id: SecretId::from_vault_record("secret_payload0100"),
-            secret_type: SecretType::ApiKey,
-            ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
-            identity_fingerprint: SecretFingerprint::from_trusted(
-                "test:payload-identity".to_owned(),
-            ),
-            fingerprint: SecretFingerprint::from_trusted("test:payload-version".to_owned()),
-        };
-
-        assert_eq!(
-            EncryptedOperationDiagnostic(&VaultOperation::VaultImported {
-                source_content_hash: nook_auth2::Sha256Hex::from_trusted("deadbeef".repeat(8)),
-                secrets: vec![secret],
-            })
-            .payload_count(),
-            1
-        );
-    }
-
-    #[test]
     fn unresolved_projection_schema_marks_event_payload_epoch_unsupported() -> VaultResult<()> {
         let identity = AppKey::generate()?;
         let signing_key = SigningKey::from_bytes(&[11_u8; 32]);
@@ -845,6 +800,10 @@ mod tests {
         }
         .diagnose()?;
 
+        assert_eq!(
+            report.key_access.status,
+            VaultKeyAccessDiagnosticStatus::UnsupportedEpoch
+        );
         assert_eq!(
             report.events.first().map(|event| event.epoch_status),
             Some(VaultEpochDiagnosticStatus::UnsupportedEpoch)

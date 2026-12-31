@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {
-        let architecture = nook_core::VaultFormatDocument::new(content).architecture()?;
+        let architecture = nook_core::VaultFormatDocument::from(content).architecture()?;
         ConfiguredVaultApplication::configured_vault_application()
             .validate_session_access(architecture.vault_type)?;
         Ok(())
@@ -127,7 +127,7 @@ impl ConfiguredVaultApplication {
         else {
             return Ok(false);
         };
-        let architecture = nook_core::VaultFormatDocument::new(&content).architecture()?;
+        let architecture = nook_core::VaultFormatDocument::from(content.as_str()).architecture()?;
         Ok(ConfiguredVaultApplication::configured_vault_application()
             .permits_vault_type(architecture.vault_type))
     }

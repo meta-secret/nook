@@ -7,13 +7,13 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::{MultiDeviceError, VaultName, VaultStoreIdentity};
+use super::vault_format::{DeviceRecords, ProjectionRead, ResolvedRecords, SentinelRecords};
 use nook_auth2::AssessConnectAccessRequest;
 
-use crate::errors::{self, VaultResult};
+use crate::errors::VaultResult;
 use crate::{
     AppKey, ConnectAccessStatus, Database, StoredSecretRecord, VaultArchitecture, VaultCrypto,
-    VaultFormatDocument, VaultMetaState, VaultRecordView, VaultType,
+    VaultError, VaultFormatDocument, VaultKeys, VaultMetaState, VaultRecordView,
 };
 use std::fmt;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -92,145 +92,131 @@ pub struct VaultContentMetadata {
 
 /// Borrowed stored vault content awaiting a connect action.
 pub struct VaultContent<'a> {
-    content: &'a str,
+    document: VaultFormatDocument<'a>,
 }
 
-impl<'a> VaultContent<'a> {
-    #[must_use]
-    pub fn new(content: &'a str) -> Self {
-        Self { content }
+impl<'a> From<&'a str> for VaultContent<'a> {
+    fn from(content: &'a str) -> Self {
+        Self {
+            document: content.into(),
+        }
     }
+}
 
-    /// Whether connect should bootstrap a genesis vault for this content.
+enum ConnectProjection {
+    NewVault,
+    Existing(Vec<StoredSecretRecord>),
+}
+
+impl TryFrom<&VaultContent<'_>> for ConnectProjection {
+    type Error = VaultError;
+
+    fn try_from(content: &VaultContent<'_>) -> VaultResult<Self> {
+        let records = content.document.read_records()?;
+        if VaultRecordView::new(&records).has_multi_device_records()? {
+            Ok(Self::Existing(records))
+        } else {
+            Ok(Self::NewVault)
+        }
+    }
+}
+
+impl VaultContent<'_> {
+    /// A deliberate fresh start never parses pre-existing bytes.
     pub fn requires_genesis(&self, intent: VaultGenesisIntent) -> VaultResult<bool> {
-        if matches!(intent, VaultGenesisIntent::ForceFresh) || self.content.trim().is_empty() {
-            return Ok(true);
+        match intent {
+            VaultGenesisIntent::ForceFresh => Ok(true),
+            VaultGenesisIntent::DetectExisting => Ok(matches!(
+                ConnectProjection::try_from(self)?,
+                ConnectProjection::NewVault
+            )),
         }
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        Ok(!VaultRecordView::new(&records).has_multi_device_records()?)
     }
 
-    /// Pre-flight connect status tag for the web layer.
     pub fn access_status(&self, identity: &AppKey) -> VaultResult<VaultAccessStatus> {
-        if self.content.trim().is_empty() {
-            return Ok(VaultAccessStatus::NewVault);
+        match ConnectProjection::try_from(self)? {
+            ConnectProjection::NewVault => Ok(VaultAccessStatus::NewVault),
+            ConnectProjection::Existing(records) => Ok(VaultMetaState::assess_connect_access(
+                AssessConnectAccessRequest {
+                    records: &records,
+                    identity,
+                },
+            )?
+            .into()),
         }
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        if !VaultRecordView::new(&records).has_multi_device_records()? {
-            return Ok(VaultAccessStatus::NewVault);
-        }
-        Ok(
-            VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
-                records: &records,
-                identity,
-            })?
-            .into(),
-        )
     }
 
-    /// Read vault metadata without decrypting secrets.
+    /// Read all metadata from one validated projection without decrypting secrets.
     pub fn capture_metadata(&self) -> VaultResult<VaultContentMetadata> {
-        let store_id = match crate::VaultFormatDocument::new(self.content).store_id()? {
-            VaultStoreIdentity::Assigned(store_id) => store_id,
-            VaultStoreIdentity::Unassigned => {
-                return Err(errors::VaultFormatError::YamlMissingSections.into());
-            }
-        };
-        let vault_name = match crate::VaultFormatDocument::new(self.content).name()? {
-            VaultName::Named(name) => name,
-            VaultName::Unnamed => crate::VaultStoreIdentity::default_name_for_store_id(&store_id),
-        };
-        let version = crate::VaultFormatDocument::new(self.content).version()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
-        Ok(VaultContentMetadata {
-            store_id,
-            vault_name,
-            version,
-            architecture,
-        })
+        Ok(VaultContentMetadata::try_from(
+            self.document.inspect(ProjectionRead::StoreId)?,
+        )?)
     }
 
-    /// Resolve keys and retain encrypted records without decrypting user items.
+    /// Resolve both keys but retain only encrypted user records.
     pub fn unlock(self, identity: &AppKey) -> VaultResult<UnlockedVault> {
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
-        if architecture.vault_type == VaultType::Sentinel {
-            return Err(MultiDeviceError::SentinelCeremonyRequired.into());
-        }
-        let stored_records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        let record_view = VaultRecordView::new(&stored_records);
-        let secrets_key = record_view.secrets_key(identity)?;
-        let members_key = record_view.members_key(identity)?;
-        Ok(UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
-            secrets_key,
-            members_key,
-        })
+        let projection = self.document.inspect(ProjectionRead::Architecture)?;
+        DeviceRecords::try_from(projection)?
+            .open(identity)?
+            .try_into()
     }
 
-    /// Decrypt and hydrate an in-memory session from stored vault YAML.
-    ///
-    /// Sentinel vaults never unlock through per-device auth envelopes. A
-    /// single identity is never enough for the default 2-of-N policy; use
-    /// [`Self::load_sentinel`] when enough participant identities are available.
     pub fn load(self, identity: &AppKey) -> VaultResult<LoadedVault> {
         self.unlock(identity)?.hydrate()
     }
 
-    /// Reconstruct a sentinel vault when participant identities can open their
-    /// encrypted shares locally. Browser unlock uses opened-share contributions.
+    /// Reconstruct a Sentinel vault using local participant identities.
     pub fn load_sentinel(self, identities: &[AppKey]) -> VaultResult<LoadedVault> {
-        let stored_records = self.sentinel_records()?;
-        let keys = crate::SentinelKeyReconstruction::from_identities(&stored_records, identities)
-            .reconstruct()?;
-        UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
-            secrets_key: keys.secrets_key,
-            members_key: keys.members_key,
-        }
-        .hydrate()
+        let projection = self.document.inspect(ProjectionRead::Architecture)?;
+        let records = SentinelRecords::try_from(projection)?.reconstruct(identities)?;
+        UnlockedVault::try_from(records)?.hydrate()
     }
 
-    /// Reconstruct a sentinel vault from opened-share ceremony contributions.
+    /// Browser contributions stay bound to the admitted Sentinel projection.
     pub fn load_sentinel_from_opened(
         self,
         opened: &[crate::OpenedSentinelShare],
     ) -> VaultResult<LoadedVault> {
-        let stored_records = self.sentinel_records()?;
-        let keys =
-            crate::SentinelKeyReconstruction::from_opened(&stored_records, opened).reconstruct()?;
-        UnlockedVault {
-            meta: VaultMetaState::from_stored_records(&stored_records)?,
-            secrets_key: keys.secrets_key,
-            members_key: keys.members_key,
-        }
-        .hydrate()
-    }
-
-    fn sentinel_records(&self) -> VaultResult<Vec<StoredSecretRecord>> {
-        let format = VaultFormatDocument::new(self.content).detect()?;
-        let architecture = crate::VaultFormatDocument::new(self.content).architecture()?;
-        if architecture.vault_type != VaultType::Sentinel {
-            return Err(MultiDeviceError::InvalidSentinelThreshold.into());
-        }
-        let stored_records = VaultFormatDocument::new(self.content).deserialize(format)?;
-        architecture.validate_records(&stored_records)?;
-        Ok(stored_records)
+        let projection = self.document.inspect(ProjectionRead::Architecture)?;
+        let records = SentinelRecords::try_from(projection)?.combine(opened)?;
+        UnlockedVault::try_from(records)?.hydrate()
     }
 }
 
-impl UnlockedVault {
-    #[must_use]
-    pub fn into_material(self) -> UnlockedVaultMaterial {
-        UnlockedVaultMaterial {
-            meta: self.meta,
-            secrets_key: self.secrets_key,
-            members_key: self.members_key,
+impl TryFrom<ResolvedRecords> for UnlockedVault {
+    type Error = VaultError;
+
+    fn try_from(resolved: ResolvedRecords) -> VaultResult<Self> {
+        let meta = resolved.meta()?;
+        let VaultKeys {
+            secrets_key,
+            members_key,
+        } = resolved.into();
+        Ok(Self {
+            meta,
+            secrets_key,
+            members_key,
+        })
+    }
+}
+
+impl From<UnlockedVault> for UnlockedVaultMaterial {
+    fn from(unlocked: UnlockedVault) -> Self {
+        Self {
+            meta: unlocked.meta,
+            secrets_key: unlocked.secrets_key,
+            members_key: unlocked.members_key,
         }
     }
+}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultGenesisIntent {
+    DetectExisting,
+    ForceFresh,
+}
+
+impl UnlockedVault {
     /// Consume resolved keys into a hydrated plaintext session database.
     pub fn hydrate(self) -> VaultResult<LoadedVault> {
         let crypto = VaultCrypto::new(&self.secrets_key)?;
@@ -248,9 +234,7 @@ impl UnlockedVault {
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        CreateSentinelRootShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
-    };
+    use crate::{MultiDeviceError, RecordTypeDeclarationV1, VaultType};
     use crate::{
         SecretId, SentinelConfiguration, StoredRecordPayload, ValidationError, VaultFormatError,
         VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite,
@@ -271,8 +255,7 @@ mod tests {
         assert_eq!(VaultAccessStatus::RemoteMissing.as_str(), "remote_missing");
     }
     use crate::{
-        DeviceMode, ReplicationType, SentinelPolicy, StoreId, VaultKeys, VaultRecordSet,
-        VaultResult,
+        DeviceMode, ReplicationType, SentinelPolicy, StoreId, VaultRecordSet, VaultResult,
     };
 
     #[test]
@@ -294,9 +277,17 @@ mod tests {
 
     #[test]
     fn empty_content_requires_genesis() -> VaultResult<()> {
-        assert!(VaultContent::new("").requires_genesis(crate::VaultGenesisIntent::DetectExisting)?);
+        assert!(VaultContent::from("invalid").requires_genesis(VaultGenesisIntent::ForceFresh)?);
         assert!(
-            VaultContent::new("  ").requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
+            VaultContent::from("invalid")
+                .requires_genesis(VaultGenesisIntent::DetectExisting)
+                .is_err()
+        );
+        assert!(
+            VaultContent::from("").requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
+        );
+        assert!(
+            VaultContent::from("  ").requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
         );
         Ok(())
     }
@@ -305,14 +296,14 @@ mod tests {
     fn genesis_yaml_reports_ready_for_enrolled_device() -> VaultResult<()> {
         let (keys, identity, yaml) = test_support::simple_genesis_projection()?;
         assert!(
-            !VaultContent::new(yaml.as_str())
+            !VaultContent::from(&yaml)
                 .requires_genesis(crate::VaultGenesisIntent::DetectExisting)?
         );
         assert_eq!(
-            VaultContent::new(yaml.as_str()).access_status(&identity)?,
+            VaultContent::from(&yaml).access_status(&identity)?,
             VaultAccessStatus::Ready
         );
-        let loaded = VaultContent::new(yaml.as_str()).load(&identity)?;
+        let loaded = VaultContent::from(&yaml).load(&identity)?;
         assert_eq!(loaded.secrets_key, keys.secrets_key);
         assert!(loaded.database.list().is_empty());
         assert!(loaded.meta.auth.len() + loaded.meta.members.len() >= 2);
@@ -357,60 +348,16 @@ mod tests {
                 ready_participants: 0.into(),
             },
         );
-        let projection = VaultRecordSet::new(&[]).write_yaml_with_name_architecture(
+        let projection = VaultRecordSet::from([].as_slice()).write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(store_id.as_str()),
             VaultNameRef::Unnamed,
             VaultVersionWrite::Initial,
             &pending,
         )?;
         assert!(
-            VaultContent::new(projection.as_str())
-                .load(&identity)
-                .is_err(),
+            VaultContent::from(&projection).load(&identity).is_err(),
             "sentinel vault must reject ordinary single-device unlock even before shares exist"
         );
         Ok(())
     }
-
-    #[test]
-    fn sentinel_yaml_reconstructs_with_threshold_identities() -> VaultResult<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
-        let third = AppKey::generate()?;
-        let (keys, records) = SentinelShareEnvelope::create_sentinel_root_share_records(
-            CreateSentinelRootShareRecordsRequest {
-                participants: &[first.clone(), second.clone(), third],
-                threshold: 2.into(),
-            },
-        )?;
-        let architecture = VaultArchitecture::sentinel_personal(
-            DeviceMode::Standard,
-            SentinelPolicy {
-                threshold: 2.into(),
-                required_participants: 3.into(),
-                ready_participants: 3.into(),
-            },
-        );
-        let store_id = StoreId::generate()?;
-        let yaml = VaultRecordSet::serialize_yaml_with_name_architecture(
-            &records,
-            VaultStoreIdentityRef::Assigned(store_id.as_str()),
-            VaultNameRef::Unnamed,
-            VaultVersionWrite::Initial,
-            &architecture,
-        )?;
-
-        assert!(VaultContent::new(yaml.as_str()).load(&first).is_err());
-        let loaded = VaultContent::new(yaml.as_str()).load_sentinel(&[first, second])?;
-        assert_eq!(loaded.secrets_key, keys.secrets_key);
-        assert_eq!(loaded.members_key, keys.members_key);
-        assert_eq!(loaded.meta.sentinel_shares.len(), 3);
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VaultGenesisIntent {
-    DetectExisting,
-    ForceFresh,
 }

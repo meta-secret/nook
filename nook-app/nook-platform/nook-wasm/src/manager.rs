@@ -409,7 +409,7 @@ impl NookVaultManager {
         &mut self,
         content: &str,
     ) -> Result<(), NookError> {
-        let metadata = nook_core::VaultContent::new(content).capture_metadata()?;
+        let metadata = nook_core::VaultContent::from(content).capture_metadata()?;
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;
         self.vault.store_id = metadata.store_id;
@@ -460,21 +460,7 @@ impl NookVaultManager {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
         let identity = self.unlocked_app_key()?;
-        if !self.vault.last_synced_content.trim().is_empty() {
-            let (secrets_key, members_key) =
-                nook_core::VaultProjectionCache::new(&self.vault.last_synced_content)
-                    .unlock(&identity)?;
-            self.apply_vault_keys(VaultKeys {
-                secrets_key,
-                members_key,
-            })?;
-            return Ok(());
-        }
-        // The stored cache is the active local vault's, which need not be the
-        // vault this session reads: only that vault's own cache unlocks it.
-        if let VaultSnapshotLookup::Stored(cache) = NookDatabase::load_from_indexed_db().await?
-            && !cache.trim().is_empty()
-        {
+        let restore = |cache: &str| -> Result<VaultKeys, NookError> {
             let session_store;
             let scope = if self.vault.store_id.trim().is_empty() {
                 nook_core::ProjectionCacheScope::Unselected
@@ -482,12 +468,22 @@ impl NookVaultManager {
                 session_store = nook_core::StoreId::parse(self.vault.store_id.trim())?;
                 nook_core::ProjectionCacheScope::Vault(&session_store)
             };
-            let (secrets_key, members_key) =
-                nook_core::VaultProjectionCache::new(&cache).unlock_for(&identity, scope)?;
-            self.apply_vault_keys(VaultKeys {
-                secrets_key,
-                members_key,
-            })?;
+            Ok(nook_core::VaultProjectionCache::from(cache)
+                .bind(scope)?
+                .unlock(&identity)?)
+        };
+        if !self.vault.last_synced_content.trim().is_empty() {
+            let keys = restore(&self.vault.last_synced_content)?;
+            self.apply_vault_keys(keys)?;
+            return Ok(());
+        }
+        // The stored cache is the active local vault's, which need not be the
+        // vault this session reads: only that vault's own cache unlocks it.
+        if let VaultSnapshotLookup::Stored(cache) = NookDatabase::load_from_indexed_db().await?
+            && !cache.trim().is_empty()
+        {
+            let keys = restore(&cache)?;
+            self.apply_vault_keys(keys)?;
             self.vault.last_synced_content = cache;
             return Ok(());
         }

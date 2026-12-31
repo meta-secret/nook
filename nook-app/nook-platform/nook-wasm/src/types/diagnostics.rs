@@ -188,7 +188,7 @@ pub struct NookKeyringHealth(nook_core::KeyringHealth);
 impl NookKeyringHealth {
     #[wasm_bindgen(getter)]
     pub fn stage(&self) -> NookKeyringHealthStage {
-        match self.0.stage {
+        match self.0.stage() {
             nook_core::KeyringHealthStage::LocalOnly => NookKeyringHealthStage::LocalOnly,
             nook_core::KeyringHealthStage::CopyKept => NookKeyringHealthStage::CopyKept,
             nook_core::KeyringHealthStage::MultiDevice => NookKeyringHealthStage::MultiDevice,
@@ -197,7 +197,7 @@ impl NookKeyringHealth {
 
     #[wasm_bindgen(getter, js_name = nextStep)]
     pub fn next_step(&self) -> NookKeyringNextStep {
-        NookKeyringNextStep::from_core(self.0.next_step)
+        NookKeyringNextStep::from_core(self.0.next_step())
     }
 
     /// Both protection tasks in order, then the browser extension where the
@@ -205,7 +205,7 @@ impl NookKeyringHealth {
     #[wasm_bindgen(getter)]
     pub fn checklist(&self) -> Vec<NookKeyringProtectionStep> {
         self.0
-            .checklist
+            .checklist()
             .steps()
             .map(NookKeyringProtectionStep)
             .collect()
@@ -214,7 +214,7 @@ impl NookKeyringHealth {
     /// Finished checklist rows out of every row, assessed by `nook-core`.
     #[wasm_bindgen(getter)]
     pub fn progress(&self) -> NookKeyringProtectionProgress {
-        NookKeyringProtectionProgress(self.0.checklist.progress())
+        NookKeyringProtectionProgress(self.0.checklist().progress())
     }
 
     /// Every protection task is done.
@@ -231,7 +231,7 @@ impl NookKeyringHealth {
 
     #[wasm_bindgen(getter)]
     pub fn nudge(&self) -> NookKeyringNudge {
-        match self.0.nudge {
+        match self.0.nudge() {
             nook_core::KeyringNudge::Quiet => NookKeyringNudge::Quiet,
             nook_core::KeyringNudge::Suggest => NookKeyringNudge::Suggest,
             nook_core::KeyringNudge::Urge => NookKeyringNudge::Urge,
@@ -583,15 +583,11 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn diagnostic_projection_getters_cover_known_and_unknown_epochs() {
-        let health = NookKeyringHealth::from_core(nook_core::KeyringHealth {
-            stage: nook_core::KeyringHealthStage::CopyKept,
-            next_step: nook_core::KeyringNextStep::AddCloudProvider,
-            nudge: nook_core::KeyringNudge::Urge,
-            checklist: assessed([1, 0, 1, 10]).0.checklist,
-        });
+        let health = assessed([1, 0, 1, 10]);
         assert_eq!(health.stage(), NookKeyringHealthStage::CopyKept);
         assert_eq!(health.next_step(), NookKeyringNextStep::AddCloudProvider);
-        assert_eq!(health.nudge(), NookKeyringNudge::Urge);
+        assert_eq!(health.nudge(), NookKeyringNudge::Suggest);
+        assert_eq!(assessed([0, 0, 1, 10]).nudge(), NookKeyringNudge::Urge);
 
         let history = NookVaultEpochHistoryDiagnostic {
             epoch_id: "epoch-1".into(),

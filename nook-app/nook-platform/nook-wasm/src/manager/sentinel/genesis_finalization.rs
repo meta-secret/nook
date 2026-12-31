@@ -62,7 +62,7 @@ impl PendingSentinelGenesisFinalization {
     pub(crate) fn validate_for_storage(json: &str) -> Result<(), NookError> {
         let pending: Self = serde_json::from_str(json)
             .map_err(|_| NookError::invariant("Invalid Sentinel finalization."))?;
-        let document = nook_core::VaultFormatDocument::new(&pending.yaml);
+        let document = nook_core::VaultFormatDocument::from(pending.yaml.as_str());
         document.validate_for_storage()?;
         let request = &pending.request;
         request.policy.validate()?;
@@ -231,8 +231,7 @@ impl NookVaultManager {
         &mut self,
         pending: PendingSentinelGenesisFinalization,
     ) -> Result<NookSentinelGenesisFinalizeResult, NookError> {
-        let format = nook_core::VaultFormatDocument::new(&pending.yaml).detect()?;
-        let records = nook_core::VaultFormatDocument::new(&pending.yaml).deserialize(format)?;
+        let records = nook_core::VaultFormatDocument::from(pending.yaml.as_str()).read_records()?;
         pending.architecture.validate_records(&records)?;
         let meta = VaultMetaState::from_stored_records(&records)?;
 
@@ -584,8 +583,8 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("durable genesis completion failed"))?;
         assert_eq!(result.store_id(), pending.store_id);
         assert_eq!(fixture.manager.vault.store_id, pending.store_id);
-        let expected = nook_core::VaultFormatDocument::new(&pending.yaml)
-            .deserialize(nook_core::VaultFormatDocument::new(&pending.yaml).detect()?)?;
+        let expected =
+            nook_core::VaultFormatDocument::from(pending.yaml.as_str()).read_records()?;
         let actual = fixture.manager.stored_records_snapshot();
         assert_eq!(actual.len(), expected.len());
         assert!(expected.iter().all(|record| actual.contains(record)));

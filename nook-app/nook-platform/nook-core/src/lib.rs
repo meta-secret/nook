@@ -97,12 +97,12 @@ pub use vault::secret_history::{
     SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
 pub use vault::vault_generation::{
-    SimpleVaultSchema, VaultGenerationFormat, VaultGenerationFormatV1,
+    SimpleVaultSchema, VaultGenerationChange, VaultGenerationFormat, VaultGenerationFormatV1,
     VaultGenerationFormatVersions, VaultGenerationImage, VaultGenerationLineage,
     VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
     VaultGenerationStore, VaultGenerationStoreV1, VaultGenerationStoreVersions,
     VaultGenerationValue, VaultGenerationValueV1, VaultGenerationValueVersions, VaultMigrationPlan,
-    VaultMigrationStep,
+    VaultMigrationStep, VerifiedVaultGeneration,
 };
 pub(crate) use vault::{
     database, device_access, keyring_health, vault_access_diagnostics, vault_architecture,
@@ -583,7 +583,7 @@ pub use vault_session::{
     DEFAULT_SECRET_PAGE_SIZE, MAX_SECRET_PAGE_SIZE, SecretPage, SecretTypeFilter,
     VaultSecretSession, VaultUserRecordBatch,
 };
-pub use vault_session_cache::{ProjectionCacheScope, VaultProjectionCache};
+pub use vault_session_cache::{BoundProjectionCache, ProjectionCacheScope, VaultProjectionCache};
 pub use vault_sync::{
     CommonContentHash, VaultRevision, VaultRevisionStore, VaultSyncAction, VaultSyncComparison,
 };

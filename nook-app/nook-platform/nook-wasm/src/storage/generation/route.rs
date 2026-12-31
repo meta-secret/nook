@@ -231,7 +231,7 @@ impl<F: Eq + Copy> GenerationRoute<'_, F> {
             .plan
             .execute(original)
             .map_err(|_| SimpleGeneration::failure())?;
-        let candidate = converted.as_ref().unwrap_or(original);
+        let candidate = converted.candidate();
         SimpleGeneration::stage(target, candidate, self.source_database).await?;
         let reopened = SimpleGeneration::snapshot(target).await?;
         candidate
@@ -292,7 +292,8 @@ mod tests {
     use super::*;
     use crate::storage::generation::browser_tests::BrowserFixture;
     use nook_core::{
-        VaultGenerationMigrationError as Error, VaultGenerationValue, VaultMigrationStep,
+        VaultGenerationChange, VaultGenerationMigrationError as Error, VaultGenerationValue,
+        VaultMigrationStep,
     };
     use std::collections::BTreeMap;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -378,7 +379,7 @@ mod tests {
         }
         fn append<const N: usize>(
             image: &VaultGenerationImage,
-        ) -> Result<Option<VaultGenerationImage>, Error> {
+        ) -> Result<VaultGenerationChange, Error> {
             let mut stores = BTreeMap::new();
             for store in VaultGenerationStore::ALL {
                 let mut rows: Vec<_> = image
@@ -391,7 +392,7 @@ mod tests {
                 }
                 stores.insert(store, rows);
             }
-            VaultGenerationImage::from_stores(stores).map(Some)
+            VaultGenerationImage::from_stores(stores).map(VaultGenerationChange::Converted)
         }
         fn verify<const N: usize>(
             before: &VaultGenerationImage,

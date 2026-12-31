@@ -9,8 +9,7 @@ use std::io;
 
 use nook_core::{
     ApiKeySecret, AppKey, Database, JoinRequestApproval, JoinRequestIssuance, SecretId,
-    SecretValue, VaultCrypto, VaultFormat, VaultFormatDocument, VaultKeys, VaultRecordSet,
-    VaultRecordView,
+    SecretValue, VaultCrypto, VaultFormatDocument, VaultKeys, VaultRecordSet, VaultRecordView,
 };
 
 fn sid(label: &str) -> SecretId {
@@ -112,7 +111,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         member_records,
     })?;
 
-    let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&records)?;
     let yaml_str = yaml.as_str();
     assert!(yaml_str.contains("auth:"));
     assert!(yaml_str.contains("members:"));
@@ -123,7 +122,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
     assert!(yaml_str.contains("secrets:"));
     assert!(!yaml_str.contains("age1"));
 
-    let loaded = VaultFormatDocument::new(yaml_str).deserialize(VaultFormat::Yaml)?;
+    let loaded = VaultFormatDocument::from(yaml_str).deserialize_yaml()?;
 
     for device in [&genesis, &device_two, &device_three] {
         let resolved_secrets = VaultRecordView::new(&loaded).secrets_key(device)?;
@@ -167,8 +166,8 @@ fn yaml_roundtrip_preserves_secrets_and_members_key_resolution() -> anyhow::Resu
     let keys = VaultKeys::generate()?;
     let (genesis, records) = genesis_vault(&keys)?;
 
-    let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
-    let loaded = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&records)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize_yaml()?;
 
     assert_eq!(
         VaultRecordView::new(&loaded).secrets_key(&genesis)?,
@@ -257,9 +256,9 @@ fn rename_member_label_survives_yaml_roundtrip() -> anyhow::Result<()> {
         member_records,
     })?;
 
-    let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&records)?;
     assert!(!yaml.as_str().contains("Kitchen iPad"));
-    let loaded = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize_yaml()?;
     let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
         records: &loaded,
         members_key: &keys.members_key,
@@ -313,8 +312,8 @@ fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<(
         members_key: &keys.members_key,
         auth_id: &joiner.auth_id(),
     })?;
-    let yaml = VaultRecordSet::serialize(&revoked, VaultFormat::Yaml)?;
-    let loaded = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&revoked)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize_yaml()?;
 
     assert!(VaultRecordView::new(&loaded).secrets_key(&joiner).is_err());
     assert_eq!(

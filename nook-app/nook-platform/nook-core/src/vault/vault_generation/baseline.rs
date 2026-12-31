@@ -5,7 +5,7 @@ use super::{
     VaultGenerationImage as Image, VaultGenerationMigrationError as Error,
     VaultGenerationStoreV1 as Store, VaultGenerationValueV1 as Value,
 };
-use crate::ProjectionMigration;
+use crate::{ProjectionMigration, VaultGenerationChange};
 use nook_auth2::{LocalKeyStore, LocalKeyStoreVersions};
 use nook_event_log::KeyringEventMigration;
 use serde::Deserialize;
@@ -31,22 +31,26 @@ enum Header {
 }
 
 impl Image {
-    pub(super) fn isolate_baseline(&self) -> Result<Option<Self>, Error> {
-        let mut candidate = None;
+    pub(super) fn isolate_baseline(&self) -> Result<VaultGenerationChange, Error> {
+        let mut candidate = VaultGenerationChange::Preserved;
         for store in [Store::Vault, Store::Events] {
             for (key, value) in self.rows(store) {
                 if let Row::Replace(new) = value.isolate_row(store, key)? {
                     // Keep the original for publication. Clone at most once,
                     // and only when historical bytes actually need conversion.
-                    let image = candidate.get_or_insert_with(|| Self {
-                        stores: self.stores.clone(),
-                    });
+                    let mut image = match candidate {
+                        VaultGenerationChange::Converted(image) => image,
+                        VaultGenerationChange::Preserved => Self {
+                            stores: self.stores.clone(),
+                        },
+                    };
                     let existing = image
                         .stores
                         .get_mut(&store)
                         .and_then(|rows| rows.get_mut(key))
                         .ok_or(Error::ImageMismatch)?;
                     *existing = new;
+                    candidate = VaultGenerationChange::Converted(image);
                 }
             }
         }
@@ -76,14 +80,12 @@ impl Value {
                     return Ok(Row::Preserve);
                 };
                 let store = StoreId::parse(id).map_err(|_| invalid)?;
-                match VaultFormatDocument::new(self.text()?)
+                match VaultFormatDocument::from(self.text()?)
                     .migrate_v1(&store)
                     .map_err(|_| invalid)?
                 {
                     ProjectionMigration::Current => Ok(Row::Preserve),
-                    ProjectionMigration::Converted(document) => {
-                        Ok(Row::Replace(Self::Text(document.into_inner())))
-                    }
+                    ProjectionMigration::Converted(document) => Ok(Row::Replace(document.into())),
                 }
             }
             Store::Events => {
@@ -114,6 +116,7 @@ mod tests {
     use nook_app_common::ObjectVersion;
     use serde::Serialize;
     use std::collections::BTreeMap;
+    use std::ptr;
 
     #[derive(Serialize)]
     struct HistoricalStore {
@@ -183,19 +186,20 @@ mod tests {
         let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
         assert!(source.validate_migration().is_err());
         plan.validate_source(&source)?;
-        let candidate = plan.execute(&source)?.ok_or(Error::ImageMismatch)?;
+        let isolated = plan.execute(&source)?;
+        let candidate = isolated.candidate();
         candidate.validate_migration()?;
-        assert!(plan.execute(&candidate)?.is_none());
+        assert!(ptr::eq(plan.execute(candidate)?.candidate(), candidate));
         for (store, key, original) in [
             (Store::Vault, Baseline::DOCUMENT, Baseline::YAML),
             (Store::Events, Baseline::EVENT, Baseline::SIGNED),
         ] {
             let source_unchanged = Baseline::get(&source, store, key)?.text()? == original;
             assert!(source_unchanged);
-            let candidate_changed = Baseline::get(&candidate, store, key)?.text()? != original;
+            let candidate_changed = Baseline::get(candidate, store, key)?.text()? != original;
             assert!(candidate_changed);
         }
-        let receipt = Baseline::get(&candidate, Store::ProviderReceipts, "floor")?;
+        let receipt = Baseline::get(candidate, Store::ProviderReceipts, "floor")?;
         let receipt_preserved = receipt == &Value::Bytes(vec![7, 9]);
         assert!(receipt_preserved);
         Ok(())
@@ -245,13 +249,14 @@ mod tests {
         ])?;
         let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
         plan.validate_source(&source)?;
-        let candidate = plan.execute(&source)?.ok_or(Error::ImageMismatch)?;
+        let isolated = plan.execute(&source)?;
+        let candidate = isolated.candidate();
         assert!(
             Baseline::get(&source, Store::Vault, Baseline::STORE)?
                 .read_key_store()
                 .is_err()
         );
-        let current = Baseline::get(&candidate, Store::Vault, Baseline::STORE)?.read_key_store()?;
+        let current = Baseline::get(candidate, Store::Vault, Baseline::STORE)?.read_key_store()?;
         let [entry] = current.entries() else {
             anyhow::bail!("expected one migrated entry");
         };

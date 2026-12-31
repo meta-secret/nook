@@ -7,17 +7,23 @@
 )]
 
 use crate::errors::{VaultFormatError, VaultFormatResult};
-use crate::vault_wire::{StoredVaultBlob, StoredVaultYaml as VaultYamlBlob};
+use crate::vault_wire::StoredVaultYaml as VaultYamlBlob;
 use crate::{StoredSecretRecord, VaultArchitecture, VaultSchemaVersion};
 
+mod access;
+mod inspection;
 mod model;
+pub(super) use access::{DeviceRecords, ResolvedRecords, SentinelRecords};
+use inspection::Inspection;
+pub(super) use inspection::{Projection, ProjectionRead};
 mod projection;
 mod vault_yaml;
 
 pub use model::*;
 use nook_app_common::{Current, VersionFamily};
 pub use vault_yaml::ProjectionMigration;
-use vault_yaml::{StoredVaultYamlVersions, ValidatedProjection};
+pub(super) use vault_yaml::StoredVaultYamlVersions;
+use vault_yaml::ValidatedProjection;
 
 pub(crate) type StoredVaultYaml = Current<StoredVaultYamlVersions>;
 
@@ -33,43 +39,15 @@ pub struct VaultLabelUpdate<'a> {
 }
 
 /// Borrowed persisted vault content with owned format transitions.
+#[derive(derive_more::From)]
 pub struct VaultFormatDocument<'a> {
     stored: &'a str,
 }
 
-impl<'a> VaultFormatDocument<'a> {
-    #[must_use]
-    pub const fn new(stored: &'a str) -> Self {
-        Self { stored }
-    }
-
-    /// Detect the persisted representation without accepting arbitrary JSON.
+impl VaultFormatDocument<'_> {
+    /// Recognition does not establish that the schema or records are supported.
     pub fn detect(&self) -> VaultFormatResult<VaultFormat> {
-        let trimmed = self.stored.trim();
-        if trimmed.is_empty() {
-            return Ok(VaultFormat::Yaml);
-        }
-
-        let first_line = trimmed
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("");
-
-        if first_line.starts_with("version:")
-            || first_line.starts_with("data:")
-            || first_line.starts_with("---")
-            || first_line.starts_with("%YAML")
-            || (first_line.starts_with('{')
-                && serde_yaml::from_str::<serde_yaml::Mapping>(trimmed)
-                    .is_ok_and(|root| root.contains_key("version") && root.contains_key("data")))
-        {
-            return Ok(VaultFormat::Yaml);
-        }
-
-        Err(VaultFormatError::UnrecognizedFormat {
-            first_line: first_line.to_owned(),
-        })
+        Inspection::try_from(self).map(VaultFormat::from)
     }
 
     /// Maximum projection YAML schema this build reads and writes.
@@ -78,44 +56,17 @@ impl<'a> VaultFormatDocument<'a> {
         VaultSchemaVersion::CURRENT
     }
 
-    /// Validate the root and its typed children before use.
-    fn read_projection(
-        &self,
-        parse_error: fn(serde_yaml::Error) -> VaultFormatError,
-    ) -> VaultFormatResult<ValidatedProjection> {
-        // A final YAML block scalar can own the document’s trailing newline.
-        StoredVaultYamlVersions::decode(self.stored, parse_error)?
-            .curr()
-            .admit()
-    }
-
     /// Return the revision of a recognized projection.
     pub fn schema_version(&self) -> VaultFormatResult<VaultSchemaVersion> {
-        let trimmed = self.stored.trim();
-        if trimmed.is_empty() {
-            // With no stored discriminator, report the schema of the first write.
-            return Ok(Self::current_schema_version());
-        }
-        self.detect()?;
-        Ok(
-            StoredVaultYamlVersions::decode(self.stored, VaultFormatError::YamlParseVersion)?
-                .version()
-                .into(),
-        )
+        Inspection::try_from(self)?.try_into()
     }
 
     /// Read the human-readable vault label from on-disk YAML.
     pub fn name(&self) -> VaultFormatResult<VaultName> {
-        let trimmed = self.stored.trim();
-        if trimmed.is_empty() {
-            return Ok(VaultName::Unnamed);
+        match self.inspect(ProjectionRead::Name)? {
+            Projection::Empty => Ok(VaultName::Unnamed),
+            Projection::Stored(vault) => Ok(vault.name),
         }
-        self.detect()?;
-        let vault = self.read_projection(VaultFormatError::YamlParseName)?;
-        Ok(match vault.name {
-            VaultName::Named(name) => VaultName::from_named(&name),
-            VaultName::Unnamed => VaultName::Unnamed,
-        })
     }
 
     /// Replace the human-readable vault label without decrypting records.
@@ -138,108 +89,91 @@ impl<'a> VaultFormatDocument<'a> {
         name: &str,
         writer: ProjectionWriter,
     ) -> VaultFormatResult<VaultYamlBlob> {
-        let trimmed = self.stored.trim();
-        if trimmed.is_empty() {
+        let Projection::Stored(vault) = self.inspect(ProjectionRead::Name)? else {
             return Err(VaultFormatError::YamlMissingSections);
-        }
-        self.detect()?;
-        let vault = self.read_projection(VaultFormatError::YamlParseName)?;
+        };
         let store_id = match &vault.store_id {
             VaultStoreIdentity::Assigned(id) => VaultStoreIdentityRef::Assigned(id),
             VaultStoreIdentity::Unassigned => VaultStoreIdentityRef::Unassigned,
         };
         VaultRecordSet {
-            records: vault.records,
+            records: &vault.records,
             writer,
         }
         .write_yaml_with_name_architecture(
             store_id,
             VaultNameRef::Named(name),
-            VaultVersionWrite::Version(vault.vault_version.into()),
+            VaultVersionWrite::Version(vault.vault_version),
             &vault.architecture,
         )
     }
 
     /// Read the monotonic revision counter from on-disk YAML.
     pub fn version(&self) -> VaultFormatResult<crate::VaultVersion> {
-        let trimmed = self.stored.trim();
-        if trimmed.is_empty() {
-            return Ok(0.into());
+        match self.inspect(ProjectionRead::Version)? {
+            Projection::Empty => Ok(0.into()),
+            Projection::Stored(vault) => Ok(vault.vault_version),
         }
-        self.detect()?;
-        let vault = self.read_projection(VaultFormatError::YamlParseVersion)?;
-        Ok(vault.vault_version.into())
     }
 
     /// Read the logical secret-store id from on-disk YAML.
     pub fn store_id(&self) -> VaultFormatResult<VaultStoreIdentity> {
-        let trimmed = self.stored.trim();
-        if trimmed.is_empty() {
-            return Ok(VaultStoreIdentity::Unassigned);
+        match self.inspect(ProjectionRead::StoreId)? {
+            Projection::Empty => Ok(VaultStoreIdentity::Unassigned),
+            Projection::Stored(vault) => Ok(vault.store_id),
         }
-        self.detect()?;
-        let vault = self.read_projection(VaultFormatError::YamlParseStoreId)?;
-        Ok(vault.store_id)
     }
 
     /// Read grouped architecture metadata from on-disk YAML.
     pub fn architecture(&self) -> VaultFormatResult<VaultArchitecture> {
-        let trimmed = self.stored.trim();
-        if trimmed.is_empty() {
-            return Ok(VaultArchitecture::default());
-        }
-        self.detect()?;
-        let vault = self.read_projection(VaultFormatError::YamlParseArchitecture)?;
-        Ok(vault.architecture)
-    }
-
-    /// Deserialize records using the selected persisted format.
-    pub fn deserialize(&self, format: VaultFormat) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-        match format {
-            VaultFormat::Yaml => self.deserialize_yaml(),
+        match self.inspect(ProjectionRead::Architecture)? {
+            Projection::Empty => Ok(VaultArchitecture::default()),
+            Projection::Stored(vault) => Ok(vault.architecture),
         }
     }
 
-    /// Deserialize records from YAML.
+    /// Detect a stored projection, then decode and admit its records.
+    pub fn read_records(&self) -> VaultFormatResult<Vec<StoredSecretRecord>> {
+        match self.inspect(ProjectionRead::Records)? {
+            Projection::Empty => Ok(Vec::new()),
+            Projection::Stored(vault) => Ok(vault.records),
+        }
+    }
+
+    /// An explicit YAML input goes directly through the strict storage codec.
     pub fn deserialize_yaml(&self) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-        let trimmed = self.stored.trim();
-        if trimmed.is_empty() {
+        if self.stored.trim().is_empty() {
             return Ok(Vec::new());
         }
-
-        let vault = self.read_projection(|_| VaultFormatError::YamlMissingSections)?;
-        Ok(vault.records)
+        let schema = StoredVaultYamlVersions::decode(self.stored, |_| {
+            VaultFormatError::YamlMissingSections
+        })?;
+        Ok(ValidatedProjection::try_from(schema.curr())?.records)
     }
 }
 
 /// Record collection that owns serialization options at the format boundary.
-pub struct VaultRecordSet {
-    records: Vec<StoredSecretRecord>,
+pub struct VaultRecordSet<'a> {
+    records: &'a [StoredSecretRecord],
     writer: ProjectionWriter,
 }
 
-impl VaultRecordSet {
-    #[must_use]
-    pub fn new(records: &[StoredSecretRecord]) -> Self {
+impl<'a> From<&'a [StoredSecretRecord]> for VaultRecordSet<'a> {
+    fn from(records: &'a [StoredSecretRecord]) -> Self {
         Self {
-            records: records.to_vec(),
+            records,
             writer: ProjectionWriter::Current,
         }
     }
+}
 
+impl VaultRecordSet<'_> {
     /// Bind the replacement to the verified destination, if present.
     pub fn replacing(mut self, prior: &VaultFormatDocument<'_>) -> VaultFormatResult<Self> {
         if !prior.stored.trim().is_empty() {
             self.writer = ProjectionWriter::CurrentForStore(prior.store_id()?);
         }
         Ok(self)
-    }
-
-    /// Serialize records using the selected persisted format.
-    pub fn write(&self, format: VaultFormat) -> VaultFormatResult<StoredVaultBlob> {
-        match format {
-            VaultFormat::Yaml => self.write_yaml().map(StoredVaultBlob::Yaml),
-        }
     }
 
     pub fn write_yaml(&self) -> VaultFormatResult<VaultYamlBlob> {
@@ -278,48 +212,28 @@ impl VaultRecordSet {
         vault_version: VaultVersionWrite,
         architecture: &VaultArchitecture,
     ) -> VaultFormatResult<VaultYamlBlob> {
-        architecture.validate_records(&self.records)?;
+        architecture.validate_records(self.records)?;
         let version = match vault_version {
             VaultVersionWrite::Initial => 0,
             VaultVersionWrite::Version(version) => version.into(),
         };
-        let identity = Self::resolve_store_id(store_id)?;
-        let name = VaultName::from_ref(vault_name);
+        let identity = VaultStoreIdentity::try_from(store_id)?;
+        let name = VaultName::from(vault_name);
         if let ProjectionWriter::CurrentForStore(expected) = &self.writer
             && expected != &identity
         {
             return Err(crate::ValidationError::StoreIdInvalid.into());
         }
-        let mut vault = StoredVaultYaml::from_records(&self.records)?;
+        let mut vault = StoredVaultYaml::try_from(self.records)?;
         vault.vault_version = version;
         vault.store_id = identity.into();
         vault.name = name.into();
         vault.architecture = architecture.clone().into();
-        serde_yaml::to_string(&StoredVaultYamlVersions::V2(vault))
-            .map(VaultYamlBlob::from_trusted)
-            .map_err(VaultFormatError::YamlSerialize)
-    }
-
-    fn resolve_store_id(
-        store_id: VaultStoreIdentityRef<'_>,
-    ) -> VaultFormatResult<VaultStoreIdentity> {
-        match store_id {
-            VaultStoreIdentityRef::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
-                crate::StoreId::parse(id)?.to_string(),
-            )),
-            VaultStoreIdentityRef::Unassigned => Ok(VaultStoreIdentity::Unassigned),
-        }
-    }
-
-    pub fn serialize(
-        records: &[StoredSecretRecord],
-        format: VaultFormat,
-    ) -> VaultFormatResult<StoredVaultBlob> {
-        Self::new(records).write(format)
+        StoredVaultYamlVersions::V2(vault).try_into()
     }
 
     pub fn serialize_yaml(records: &[StoredSecretRecord]) -> VaultFormatResult<VaultYamlBlob> {
-        Self::new(records).write_yaml()
+        VaultRecordSet::from(records).write_yaml()
     }
 
     pub fn serialize_yaml_with_store(
@@ -327,7 +241,7 @@ impl VaultRecordSet {
         store_id: VaultStoreIdentityRef<'_>,
         vault_version: VaultVersionWrite,
     ) -> VaultFormatResult<VaultYamlBlob> {
-        Self::new(records).write_yaml_with_store(store_id, vault_version)
+        VaultRecordSet::from(records).write_yaml_with_store(store_id, vault_version)
     }
 
     pub fn serialize_yaml_with_name(
@@ -336,7 +250,7 @@ impl VaultRecordSet {
         vault_name: VaultNameRef<'_>,
         vault_version: VaultVersionWrite,
     ) -> VaultFormatResult<VaultYamlBlob> {
-        Self::new(records).write_yaml_with_name(store_id, vault_name, vault_version)
+        VaultRecordSet::from(records).write_yaml_with_name(store_id, vault_name, vault_version)
     }
 
     pub fn serialize_yaml_with_name_architecture(
@@ -346,12 +260,24 @@ impl VaultRecordSet {
         vault_version: VaultVersionWrite,
         architecture: &VaultArchitecture,
     ) -> VaultFormatResult<VaultYamlBlob> {
-        Self::new(records).write_yaml_with_name_architecture(
+        VaultRecordSet::from(records).write_yaml_with_name_architecture(
             store_id,
             vault_name,
             vault_version,
             architecture,
         )
+    }
+}
+
+impl TryFrom<VaultStoreIdentityRef<'_>> for VaultStoreIdentityV1 {
+    type Error = VaultFormatError;
+    fn try_from(store_id: VaultStoreIdentityRef<'_>) -> VaultFormatResult<VaultStoreIdentity> {
+        match store_id {
+            VaultStoreIdentityRef::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
+                crate::StoreId::parse(id)?.to_string(),
+            )),
+            VaultStoreIdentityRef::Unassigned => Ok(VaultStoreIdentity::Unassigned),
+        }
     }
 }
 
@@ -367,17 +293,19 @@ impl VaultStoreIdentityV1 {
     }
 }
 
-impl VaultNameV1 {
-    fn from_named(value: &str) -> Self {
+impl From<&str> for VaultNameV1 {
+    fn from(value: &str) -> Self {
         match value.trim() {
-            value if !value.is_empty() => Self::Named(value.to_owned()),
-            _ => Self::Unnamed,
+            "" => Self::Unnamed,
+            name => Self::Named(name.to_owned()),
         }
     }
+}
 
-    fn from_ref(value: VaultNameRef<'_>) -> Self {
+impl From<VaultNameRef<'_>> for VaultNameV1 {
+    fn from(value: VaultNameRef<'_>) -> Self {
         match value {
-            VaultNameRef::Named(value) => Self::from_named(value),
+            VaultNameRef::Named(value) => Self::from(value),
             VaultNameRef::Unnamed => Self::Unnamed,
         }
     }
@@ -425,21 +353,7 @@ mod tests {
         }
 
         fn detect_stored_format(stored: &str) -> VaultFormatResult<VaultFormat> {
-            VaultFormatDocument::new(stored).detect()
-        }
-
-        fn serialize_stored(
-            records: &[StoredSecretRecord],
-            format: VaultFormat,
-        ) -> VaultFormatResult<StoredVaultBlob> {
-            VaultRecordSet::serialize(records, format)
-        }
-
-        fn deserialize_stored(
-            stored: &str,
-            format: VaultFormat,
-        ) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-            VaultFormatDocument::new(stored).deserialize(format)
+            VaultFormatDocument::from(stored).detect()
         }
 
         fn serialize_stored_yaml(
@@ -482,42 +396,43 @@ mod tests {
         }
 
         fn deserialize_stored_yaml(stored: &str) -> VaultFormatResult<Vec<StoredSecretRecord>> {
-            VaultFormatDocument::new(stored).deserialize_yaml()
+            VaultFormatDocument::from(stored).deserialize_yaml()
         }
 
         fn read_vault_schema_version(stored: &str) -> VaultFormatResult<VaultSchemaVersion> {
-            VaultFormatDocument::new(stored).schema_version()
+            VaultFormatDocument::from(stored).schema_version()
         }
 
         fn read_vault_version(stored: &str) -> VaultFormatResult<crate::VaultVersion> {
-            VaultFormatDocument::new(stored).version()
+            VaultFormatDocument::from(stored).version()
         }
 
         fn read_vault_store_id(stored: &str) -> VaultFormatResult<VaultStoreIdentity> {
-            VaultFormatDocument::new(stored).store_id()
+            VaultFormatDocument::from(stored).store_id()
         }
 
         fn read_vault_architecture(stored: &str) -> VaultFormatResult<VaultArchitecture> {
-            VaultFormatDocument::new(stored).architecture()
+            VaultFormatDocument::from(stored).architecture()
         }
 
         fn read_vault_name(stored: &str) -> VaultFormatResult<VaultName> {
-            VaultFormatDocument::new(stored).name()
+            VaultFormatDocument::from(stored).name()
         }
 
         fn set_vault_name(stored: &str, name: &str) -> VaultFormatResult<VaultYamlBlob> {
-            VaultFormatDocument::new(stored).rename(name)
+            VaultFormatDocument::from(stored).rename(name)
         }
     }
 
     #[test]
     fn writer_rejects_other_stores_and_invalid_projection_sources() -> TestResult {
-        let current = VaultRecordSet::new(&[]).write_yaml_with_store(
+        let current = VaultRecordSet::from([].as_slice()).write_yaml_with_store(
             VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
             VaultVersionWrite::Initial,
         )?;
         let source = current.as_str();
-        let writer = VaultRecordSet::new(&[]).replacing(&VaultFormatDocument::new(source))?;
+        let writer =
+            VaultRecordSet::from([].as_slice()).replacing(&VaultFormatDocument::from(source))?;
         assert!(
             writer
                 .write_yaml_with_store(
@@ -527,7 +442,7 @@ mod tests {
                 .is_err()
         );
         assert!(
-            VaultFormatDocument::new(source)
+            VaultFormatDocument::from(source)
                 .rename_in_place(&VaultLabelUpdate {
                     store_id: "store_abcdefghijk",
                     name: "Renamed",
@@ -551,8 +466,8 @@ mod tests {
             "schema_version: 1\nsecrets:\n- id: first\n  type: [1, login]\n  data: opaque\n",
             future_child.as_str(),
         ] {
-            let doc = VaultFormatDocument::new(invalid);
-            assert!(VaultRecordSet::new(&[]).replacing(&doc).is_err());
+            let doc = VaultFormatDocument::from(invalid);
+            assert!(VaultRecordSet::from([].as_slice()).replacing(&doc).is_err());
             assert!(
                 doc.rename_in_place(&VaultLabelUpdate {
                     store_id: "store_SMypl8K0w9Y",
@@ -572,6 +487,8 @@ mod tests {
         assert!(stored.as_str().contains('|'));
         assert!(!stored.as_str().contains("\\n"));
 
+        assert!(!stored.as_str().contains("unlock:"));
+        assert!(!stored.as_str().contains("envelope:"));
         let parsed = VaultFormatTestData::deserialize_stored_yaml(stored.as_str())?;
         assert_eq!(parsed, records);
         Ok(())
@@ -586,7 +503,7 @@ mod tests {
                 value: StoredRecordPayload::from_trusted(payload.to_owned()),
             }];
             let stored = VaultRecordSet::serialize_yaml(&records)?;
-            let projection = VaultFormatDocument::new(stored.as_str());
+            let projection = VaultFormatDocument::from(&stored);
             assert_eq!(projection.deserialize_yaml()?, records);
         }
         Ok(())
@@ -600,13 +517,19 @@ mod tests {
             VaultFormat::Yaml
         );
         assert!(VaultFormatTestData::detect_stored_format("secrets: []").is_err());
+        assert!(matches!(
+            VaultFormatTestData::detect_stored_format("not a vault file"),
+            Err(VaultFormatError::UnrecognizedFormat { .. })
+        ));
         Ok(())
     }
 
     #[test]
     fn detect_empty_defaults_to_yaml() -> TestResult {
+        assert!(VaultFormatTestData::deserialize_stored_yaml("")?.is_empty());
+        assert!(VaultFormatTestData::deserialize_stored_yaml("  \n")?.is_empty());
         assert_eq!(
-            VaultFormatDocument::new("  ").schema_version()?,
+            VaultFormatDocument::from("  ").schema_version()?,
             VaultFormatDocument::current_schema_version()
         );
         assert_eq!(
@@ -630,64 +553,6 @@ mod tests {
     }
 
     #[test]
-    fn detect_unrecognized_format_fails() -> TestResult {
-        assert!(VaultFormatTestData::detect_stored_format("not a vault file").is_err());
-        assert!(VaultFormatTestData::detect_stored_format("key: value").is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn empty_stored_records_roundtrip_yaml() -> TestResult {
-        let stored = VaultFormatTestData::serialize_stored(&[], VaultFormat::Yaml)?;
-        let parsed = VaultFormatTestData::deserialize_stored(stored.as_str(), VaultFormat::Yaml)?;
-        assert!(parsed.is_empty());
-        assert!(VaultFormatTestData::deserialize_stored_yaml("")?.is_empty());
-        assert!(VaultFormatTestData::deserialize_stored_yaml("  \n")?.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn yaml_requires_secrets_auth_joins_sections() -> TestResult {
-        let records = VaultFormatTestData::sample_records();
-        let wrapped = VaultFormatTestData::serialize_stored_yaml(&records)?;
-        assert_eq!(
-            VaultFormatTestData::deserialize_stored_yaml(wrapped.as_str())?,
-            records
-        );
-
-        let root = serde_yaml::to_string(&records)?;
-        assert!(VaultFormatTestData::deserialize_stored_yaml(&root).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn serialize_stored_matches_format_specific_helpers() -> TestResult {
-        let records = VaultFormatTestData::sample_records();
-        assert_eq!(
-            VaultFormatTestData::serialize_stored(&records, VaultFormat::Yaml)?.as_str(),
-            VaultFormatTestData::serialize_stored_yaml(&records)?.as_str()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn yaml_preserves_multiline_armored_value_exactly() -> TestResult {
-        let records = VaultFormatTestData::sample_records();
-        let stored = VaultFormatTestData::serialize_stored_yaml(&records)?;
-        let parsed = VaultFormatTestData::deserialize_stored_yaml(stored.as_str())?;
-
-        let parsed_record = parsed
-            .first()
-            .unwrap_or_else(|| panic!("parsed fixture must contain one record"));
-        let source_record = records
-            .first()
-            .unwrap_or_else(|| panic!("source fixture must contain one record"));
-        assert_eq!(parsed_record.value, source_record.value);
-        assert!(parsed_record.value.as_str().contains('\n'));
-        Ok(())
-    }
-
-    #[test]
     fn yaml_rejects_root_sequences() -> TestResult {
         assert!(VaultFormatTestData::detect_stored_format("- key: a\n  value: b\n").is_err());
         assert!(VaultFormatTestData::deserialize_stored_yaml("- key: a\n  value: b\n").is_err());
@@ -700,20 +565,6 @@ mod tests {
         assert!(stored.as_str().contains("secrets:"));
         assert!(!stored.as_str().contains("auth:"));
         assert!(VaultFormatTestData::deserialize_stored_yaml(stored.as_str())?.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn yaml_carries_only_device_key_access() -> TestResult {
-        let records = VaultFormatTestData::sample_records();
-        let yaml = VaultFormatTestData::serialize_stored_yaml(&records)?;
-        assert!(!yaml.as_str().contains("unlock:"));
-        assert!(!yaml.as_str().contains("envelope:"));
-
-        assert_eq!(
-            VaultFormatTestData::deserialize_stored_yaml(yaml.as_str())?,
-            records
-        );
         Ok(())
     }
 
@@ -774,7 +625,7 @@ mod tests {
 
     #[test]
     fn invalid_architecture_metadata_is_rejected() -> TestResult {
-        let yaml = VaultRecordSet::new(&[]).write_yaml()?;
+        let yaml = VaultRecordSet::from([].as_slice()).write_yaml()?;
         let invalid = &yaml.as_str().replace("state: disabled", "state: enabled");
         assert_ne!(invalid.as_str(), yaml.as_str());
         assert!(VaultFormatTestData::read_vault_architecture(invalid).is_err());
@@ -785,7 +636,7 @@ mod tests {
     fn unknown_architecture_mode_reports_stable_validation_key() -> TestResult {
         use error::Error;
 
-        let yaml = VaultRecordSet::new(&[]).write_yaml()?;
+        let yaml = VaultRecordSet::from([].as_slice()).write_yaml()?;
         let invalid = &yaml
             .as_str()
             .replace("data: standard", "data: future-device-mode");
@@ -845,9 +696,9 @@ mod tests {
 
     #[test]
     fn unsupported_schema_version_is_rejected() -> TestResult {
-        let yaml = VaultRecordSet::new(&[]).write_yaml()?;
+        let yaml = VaultRecordSet::from([].as_slice()).write_yaml()?;
         let unsupported = yaml.as_str().replacen("version: V2", "version: V99", 1);
-        let doc = VaultFormatDocument::new(&unsupported);
+        let doc = VaultFormatDocument::from(unsupported.as_str());
         assert!(doc.schema_version().is_err());
         assert!(doc.deserialize_yaml().is_err());
         assert!(doc.rename("Team").is_err());

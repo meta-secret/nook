@@ -38,7 +38,7 @@ pub enum EventPublicationDestination<'a> {
 }
 
 pub struct VaultSecurityEpochRotationInput<'a> {
-    pub trigger: VaultOperation,
+    pub revoked: crate::AppId,
     pub new_keys: &'a crate::VaultKeys,
     pub user_records: &'a [StoredSecretRecord],
     pub old_secrets_key: &'a crate::SymmetricKey,
@@ -334,11 +334,97 @@ impl VaultEventSession {
         reason = "rejections retain the owned session so callers can recover it"
     )]
     pub fn rotate_security_epoch(
-        mut self,
+        self,
         input: VaultSecurityEpochRotationInput<'_>,
     ) -> Result<VaultEpochRotated<'_>, VaultEventSessionRejection> {
+        match input
+            .reencrypt()
+            .and_then(|epoch| self.prepare_rotation(epoch))
+        {
+            Ok(rotation) => Ok(rotation.publish(self)),
+            Err(cause) => Err(VaultEventSessionRejection {
+                session: self,
+                cause,
+            }),
+        }
+    }
+
+    fn prepare_rotation<'a>(
+        &self,
+        epoch: ReencryptedEpoch<'a>,
+    ) -> VaultResult<PreparedRotation<'a>> {
+        let ReencryptedEpoch {
+            revoked,
+            checkpoint,
+            keys,
+            created_at,
+            destination,
+        } = epoch;
+        let store_id = StoreId::parse(&self.store_id)?;
+        let actor_id = self.actor_id()?;
+        let key_epoch = EventId::parse(&self.key_epoch)?;
+        let created_at = IsoTimestamp::parse(created_at)?;
+        let first = AppendEventInput::build(AppendEventInput {
+            store_id: &store_id,
+            actor_id: &actor_id,
+            signing_identity: &self.signing,
+            parents: ObservedHeads::parse(&self.heads)?.as_parents(),
+            key_epoch: &key_epoch,
+            created_at: &created_at,
+            operations: vec![VaultOperation::DeviceRevoked { device_id: revoked }],
+        })?;
+        let trigger_id = first.0.id()?;
+        let second = AppendEventInput::build(AppendEventInput {
+            store_id: &store_id,
+            actor_id: &actor_id,
+            signing_identity: &self.signing,
+            parents: vec![trigger_id.clone()],
+            key_epoch: &trigger_id,
+            created_at: &created_at,
+            operations: vec![checkpoint.into()],
+        })?;
+        let publication = self.prepare_publication(vec![first, second])?;
+        Ok(PreparedRotation {
+            publication,
+            trigger_id,
+            keys,
+            destination,
+        })
+    }
+}
+
+/// Both the secrets and the projected name have been re-encrypted. The
+/// checkpoint commits to the roster opened under these same replacement keys.
+struct ReencryptedEpoch<'a> {
+    revoked: crate::AppId,
+    checkpoint: RotationCheckpoint,
+    keys: &'a crate::VaultKeys,
+    created_at: &'a str,
+    destination: EventPublicationDestination<'a>,
+}
+
+struct RotationCheckpoint {
+    secrets: Vec<crate::EncryptedSecretPayload>,
+    members_checkpoint_hash: Sha256Hex,
+    rotated_meta_records: EpochMetadataState,
+    vault_name: crate::EpochVaultName,
+}
+
+impl From<RotationCheckpoint> for VaultOperation {
+    fn from(checkpoint: RotationCheckpoint) -> Self {
+        Self::EpochCheckpoint {
+            secrets: checkpoint.secrets,
+            members_checkpoint_hash: checkpoint.members_checkpoint_hash,
+            rotated_meta_records: checkpoint.rotated_meta_records,
+            vault_name: checkpoint.vault_name,
+        }
+    }
+}
+
+impl<'a> VaultSecurityEpochRotationInput<'a> {
+    fn reencrypt(self) -> VaultResult<ReencryptedEpoch<'a>> {
         let VaultSecurityEpochRotationInput {
-            trigger,
+            revoked,
             new_keys,
             user_records,
             old_secrets_key,
@@ -347,64 +433,50 @@ impl VaultEventSession {
             vault_name,
             created_at,
             destination,
-        } = input;
-        let prepared: VaultResult<_> = (|| {
-            let secrets =
-                SecretEpochReencryption::new(user_records, old_secrets_key, &new_keys.secrets_key)
-                    .reencrypt()?;
-            let vault_name = crate::VaultNameEpochReencryption::new(
-                vault_name,
-                old_secrets_key,
-                &new_keys.secrets_key,
-            )
-            .reencrypt()?;
-            let members_checkpoint_hash =
-                Self::members_checkpoint_hash(members_records, &new_keys.members_key)?;
-            let checkpoint = VaultOperation::EpochCheckpoint {
-                secrets,
-                members_checkpoint_hash,
-                rotated_meta_records: EpochMetadataState::from(rotated_meta_records),
-                vault_name,
-            };
-            let store_id = StoreId::parse(&self.store_id)?;
-            let actor_id = self.actor_id()?;
-            let key_epoch = EventId::parse(&self.key_epoch)?;
-            let created_at = IsoTimestamp::parse(created_at)?;
-            let first = AppendEventInput::build(AppendEventInput {
-                store_id: &store_id,
-                actor_id: &actor_id,
-                signing_identity: &self.signing,
-                parents: ObservedHeads::parse(&self.heads)?.as_parents(),
-                key_epoch: &key_epoch,
-                created_at: &created_at,
-                operations: vec![trigger],
-            })?;
-            let trigger_id = first.0.id()?;
-            let second = AppendEventInput::build(AppendEventInput {
-                store_id: &store_id,
-                actor_id: &actor_id,
-                signing_identity: &self.signing,
-                parents: vec![trigger_id.clone()],
-                key_epoch: &trigger_id,
-                created_at: &created_at,
-                operations: vec![checkpoint],
-            })?;
-            Ok((self.prepare_publication(vec![first, second])?, trigger_id))
-        })();
-        let (prepared, trigger_id) = match prepared {
-            Ok(prepared) => prepared,
-            Err(cause) => {
-                return Err(VaultEventSessionRejection {
-                    session: self,
-                    cause,
-                });
-            }
+        } = self;
+        let secrets =
+            SecretEpochReencryption::new(user_records, old_secrets_key, &new_keys.secrets_key)
+                .reencrypt()?;
+        let vault_name = crate::VaultNameEpochReencryption::new(
+            vault_name,
+            old_secrets_key,
+            &new_keys.secrets_key,
+        )
+        .reencrypt()?;
+        let members_checkpoint_hash =
+            VaultEventSession::members_checkpoint_hash(members_records, &new_keys.members_key)?;
+        let checkpoint = RotationCheckpoint {
+            secrets,
+            members_checkpoint_hash,
+            rotated_meta_records: EpochMetadataState::from(rotated_meta_records),
+            vault_name,
         };
-        self = self.publish(prepared, destination);
-        self.key_epoch = trigger_id.to_string();
-        Ok(VaultEpochRotated {
-            session: self,
+        Ok(ReencryptedEpoch {
+            revoked,
+            checkpoint,
             keys: new_keys,
+            created_at,
+            destination,
         })
+    }
+}
+
+/// The trigger and checkpoint have both passed candidate graph insertion.
+/// Only this transition updates the live epoch and releases the new keys.
+struct PreparedRotation<'a> {
+    publication: PreparedSessionPublication,
+    trigger_id: EventId,
+    keys: &'a crate::VaultKeys,
+    destination: EventPublicationDestination<'a>,
+}
+
+impl<'a> PreparedRotation<'a> {
+    fn publish(self, session: VaultEventSession) -> VaultEpochRotated<'a> {
+        let mut session = session.publish(self.publication, self.destination);
+        session.key_epoch = self.trigger_id.to_string();
+        VaultEpochRotated {
+            session,
+            keys: self.keys,
+        }
     }
 }

@@ -271,55 +271,84 @@ impl fmt::Display for DeviceAccessProfileRejection {
 }
 impl error::Error for DeviceAccessProfileRejection {}
 
+/// The target credential is either already recorded and matched, or was
+/// initialized for the requested fingerprint. Edits cannot retarget a passkey.
+struct EditablePasskey {
+    version: DeviceAccessProfileVersion,
+    passkey: PasskeyAccessProfile,
+    verified_vaults: Vec<VerifiedVaultAccess>,
+}
+
+enum PasskeyEdit {
+    Name(String),
+    ProviderLabel(String),
+}
+
+impl EditablePasskey {
+    fn apply(mut self, edit: PasskeyEdit) -> DeviceAccessProfile {
+        match edit {
+            PasskeyEdit::Name(name) => self.passkey.nook_name = name,
+            PasskeyEdit::ProviderLabel(label) => self.passkey.provider_label = label,
+        }
+        DeviceAccessProfile {
+            version: self.version,
+            credential: DeviceCredentialProfile::Passkey(self.passkey),
+            verified_vaults: self.verified_vaults,
+        }
+    }
+}
+
 impl DeviceAccessProfileV1 {
+    #[expect(
+        clippy::result_large_err,
+        reason = "rejection returns the original profile unchanged"
+    )]
+    fn bind_passkey(
+        self,
+        fingerprint: &str,
+    ) -> Result<EditablePasskey, DeviceAccessProfileRejection> {
+        let passkey = match self.credential {
+            DeviceCredentialProfile::Unrecorded => PasskeyAccessProfile {
+                credential_fingerprint: fingerprint.to_owned(),
+                ..PasskeyAccessProfile::default()
+            },
+            DeviceCredentialProfile::Passkey(passkey)
+                if passkey.credential_fingerprint == fingerprint =>
+            {
+                passkey
+            }
+            DeviceCredentialProfile::Passkey(_) => {
+                return Err(DeviceAccessProfileRejection {
+                    profile: self,
+                    cause: DeviceAccessProfileTransitionError::CredentialChanged,
+                });
+            }
+        };
+        Ok(EditablePasskey {
+            version: self.version,
+            passkey,
+            verified_vaults: self.verified_vaults,
+        })
+    }
+
     #[allow(clippy::result_large_err)]
     pub fn set_passkey_name(
-        mut self,
+        self,
         credential_fingerprint: &str,
         name: String,
     ) -> Result<Self, DeviceAccessProfileRejection> {
-        if matches!(&self.credential, DeviceCredentialProfile::Passkey(passkey) if passkey.credential_fingerprint != credential_fingerprint)
-        {
-            return Err(DeviceAccessProfileRejection {
-                profile: self,
-                cause: DeviceAccessProfileTransitionError::CredentialChanged,
-            });
-        }
-        if let DeviceCredentialProfile::Passkey(passkey) = &mut self.credential {
-            passkey.nook_name = name;
-            return Ok(self);
-        }
-        self.credential = DeviceCredentialProfile::Passkey(PasskeyAccessProfile {
-            credential_fingerprint: credential_fingerprint.to_owned(),
-            nook_name: name,
-            ..PasskeyAccessProfile::default()
-        });
-        Ok(self)
+        self.bind_passkey(credential_fingerprint)
+            .map(|passkey| passkey.apply(PasskeyEdit::Name(name)))
     }
 
     #[allow(clippy::result_large_err)]
     pub fn set_passkey_provider_label(
-        mut self,
+        self,
         credential_fingerprint: &str,
         provider_label: String,
     ) -> Result<Self, DeviceAccessProfileRejection> {
-        if matches!(&self.credential, DeviceCredentialProfile::Passkey(passkey) if passkey.credential_fingerprint != credential_fingerprint)
-        {
-            return Err(DeviceAccessProfileRejection {
-                profile: self,
-                cause: DeviceAccessProfileTransitionError::CredentialChanged,
-            });
-        }
-        if let DeviceCredentialProfile::Passkey(passkey) = &mut self.credential {
-            passkey.provider_label = provider_label;
-            return Ok(self);
-        }
-        self.credential = DeviceCredentialProfile::Passkey(PasskeyAccessProfile {
-            credential_fingerprint: credential_fingerprint.to_owned(),
-            provider_label,
-            ..PasskeyAccessProfile::default()
-        });
-        Ok(self)
+        self.bind_passkey(credential_fingerprint)
+            .map(|passkey| passkey.apply(PasskeyEdit::ProviderLabel(provider_label)))
     }
 
     #[must_use]
@@ -458,14 +487,14 @@ mod tests {
     }
 
     #[test]
-    fn selected_vault_grants_a_member_with_both_dek_envelopes() -> anyhow::Result<()> {
+    fn selected_vault_does_not_grant_a_member_after_its_envelopes_are_revoked() -> anyhow::Result<()>
+    {
         let app_key = AppKey::generate()?;
         let store_id = StoreId::generate()?;
         let mut keyring =
             Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let opened_keyring = keyring.generate_vault_dek(store_id.clone())?;
         keyring = opened_keyring.keyring;
-
         assert_eq!(
             KeyringVaultAppGrant {
                 keyring: &keyring,
@@ -475,18 +504,6 @@ mod tests {
             .classify(),
             KeyringVaultAppGrantKind::Granted
         );
-        Ok(())
-    }
-
-    #[test]
-    fn selected_vault_does_not_grant_a_member_after_its_envelopes_are_revoked() -> anyhow::Result<()>
-    {
-        let app_key = AppKey::generate()?;
-        let store_id = StoreId::generate()?;
-        let mut keyring =
-            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let opened_keyring = keyring.generate_vault_dek(store_id.clone())?;
-        keyring = opened_keyring.keyring;
         let vault = keyring
             .vault_deks
             .iter_mut()
@@ -538,10 +555,6 @@ mod tests {
             Some(PasskeyDeviceProtectionMode::AntiHacker)
         );
 
-        assert_eq!(
-            DeviceAccessProtectionKind::Missing,
-            DeviceAccessProtectionKind::Missing
-        );
         assert_eq!(
             DeviceAccessProtectionKind::classify(&standard),
             DeviceAccessProtectionKind::PasskeyStandard
@@ -683,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn passkey_name_transition_rejects_a_changed_credential_without_mutation() {
+    fn metadata_edits_reject_a_changed_credential_without_mutation() {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
             "passkey:first",
@@ -698,6 +711,17 @@ mod tests {
 
         let Err(rejection) = result else {
             panic!("changed credential must reject");
+        };
+        assert_eq!(
+            rejection.cause,
+            DeviceAccessProfileTransitionError::CredentialChanged
+        );
+        assert_eq!(rejection.profile, original);
+        let Err(rejection) = rejection
+            .profile
+            .set_passkey_provider_label("passkey:other", "Bitwarden".to_owned())
+        else {
+            panic!("changed credential must reject the provider edit");
         };
         assert_eq!(
             rejection.cause,
@@ -867,31 +891,6 @@ mod tests {
                 timestamp: timestamp("2026-01-01T00:00:00.000Z")
             }
         );
-        Ok(())
-    }
-
-    #[test]
-    fn provider_label_transition_rejects_a_replaced_credential() -> anyhow::Result<()> {
-        let mut profile = DeviceAccessProfile::default();
-        profile = profile.record_passkey_created(
-            "passkey:current",
-            "Current credential",
-            observation(),
-            timestamp("2026-01-01T00:00:00.000Z"),
-            PasskeyCreationCeremony::RegistrationOnly,
-        );
-
-        let Err(rejection) =
-            profile.set_passkey_provider_label("passkey:stale", "Bitwarden".to_owned())
-        else {
-            return Err(anyhow::anyhow!("stale credential must reject"));
-        };
-        assert_eq!(
-            rejection.cause,
-            DeviceAccessProfileTransitionError::CredentialChanged
-        );
-        let profile = rejection.profile;
-        assert!(profile.require_passkey()?.provider_label.is_empty());
         Ok(())
     }
 

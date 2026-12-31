@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_core::{
     ApiKeySecret, Database, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeyUser,
     PasswordGenerationOptions, PlaintextSecretSession, ReplaceSecretInput, SecretId, SecretType,
-    SecretValue, StoredRecordPayload, SymmetricKey, VaultCrypto, VaultFormat, VaultFormatDocument,
+    SecretValue, StoredRecordPayload, SymmetricKey, VaultCrypto, VaultFormatDocument,
     VaultMetaState, VaultRecordSet,
 };
 use std::collections::HashMap;
@@ -96,7 +96,7 @@ fn save_armored_cache(armored: &HashMap<SecretId, String>) -> anyhow::Result<Str
         .map(|key| (key.clone(), SecretType::ApiKey))
         .collect();
     let records = Database::stored_records_from_armored(armored, &secret_types);
-    Ok(VaultRecordSet::serialize(&records, VaultFormat::Yaml)?
+    Ok(VaultRecordSet::serialize_yaml(&records)?
         .as_str()
         .to_owned())
 }
@@ -105,7 +105,7 @@ fn load_vault(
     yaml: &str,
     crypto: &VaultCrypto,
 ) -> anyhow::Result<(Database, HashMap<SecretId, String>)> {
-    let records = VaultFormatDocument::new(yaml).deserialize(VaultFormat::Yaml)?;
+    let records = VaultFormatDocument::from(yaml).deserialize_yaml()?;
     let mut armored = HashMap::with_capacity(records.len());
     for record in &records {
         armored.insert(record.key.clone(), record.value.as_str().to_owned());
@@ -135,8 +135,8 @@ fn passkey_round_trips_through_encrypted_vault_storage() -> anyhow::Result<()> {
     assert!(!stored_record.value.as_str().contains("alice@example.com"));
     assert!(!stored_record.value.as_str().contains("login.example.com"));
 
-    let yaml = VaultRecordSet::serialize(&stored, VaultFormat::Yaml)?;
-    let parsed = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&stored)?;
+    let parsed = VaultFormatDocument::from(&yaml).deserialize_yaml()?;
     let restored = Database::from_stored_records_with_crypto(&parsed, &crypto)?;
 
     assert_eq!(
@@ -477,6 +477,7 @@ fn stored_records_from_armored_matches_serialize_order() -> anyhow::Result<()> {
         .unwrap_or_else(|| panic!("record fixture must contain second record"));
     assert_eq!(first.key, sid("github.com"));
     assert_eq!(second.key, sid("work-vpn"));
+    assert_ne!(first.value, second.value);
     assert!(first.value.as_str().contains("BEGIN AGE ENCRYPTED FILE"));
     Ok(())
 }

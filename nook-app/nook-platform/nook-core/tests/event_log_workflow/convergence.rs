@@ -217,9 +217,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
         .into_values()
         .collect();
 
-    let trigger = VaultOperation::DeviceRevoked {
-        device_id: AppId::parse("abcd1234ef567890")?,
-    };
+    let revoked = AppId::parse("abcd1234ef567890")?;
     let new_keys = nook_core::VaultKeys::generate()?;
     let before_events = device.session.store.event_ids();
     let before_outbox = device.session.store.pending_outbox("github");
@@ -229,7 +227,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
             .session
             .rotate_security_epoch(VaultSecurityEpochRotationInput {
                 vault_name: &nook_core::ProjectedVaultName::Unnamed,
-                trigger: trigger.clone(),
+                revoked: revoked.clone(),
                 new_keys: &new_keys,
                 user_records: &user_records,
                 old_secrets_key: &wrong_old_keys.secrets_key,
@@ -255,7 +253,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
         .session
         .rotate_security_epoch(VaultSecurityEpochRotationInput {
             vault_name: &nook_core::ProjectedVaultName::Unnamed,
-            trigger,
+            revoked,
             new_keys: &new_keys,
             user_records: &user_records,
             old_secrets_key: &device.secrets_key,

@@ -373,9 +373,6 @@ mod tests {
     }
 
     #[test]
-    fn provider_connect_and_sync_guards_are_portable() {}
-
-    #[test]
     fn login_picker_is_only_for_explicitly_locked_multi_vault_sessions() {
         assert!(VaultClientPolicy::should_show_login_vault_picker(
             crate::ShouldShowLoginVaultPickerRequest {

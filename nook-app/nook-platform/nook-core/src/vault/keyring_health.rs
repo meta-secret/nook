@@ -239,122 +239,229 @@ pub struct KeyringHealthAssessment {
     pub extension_membership: BrowserExtensionMembership,
 }
 
-/// Where a keyring stands and what to ask for next.
+/// The two protection decisions depend only on copies and devices.
+/// Extension installation cannot authorize a device or change the nudge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Protection {
+    MissingCopy {
+        devices: Devices,
+        nudge: KeyringNudge,
+    },
+    MissingDevice {
+        copy: CopyLocation,
+        reminder: DeviceReminder,
+    },
+    Protected,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Devices {
+    Single,
+    Multiple,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CopyLocation {
+    Local,
+    Cloud,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeviceReminder {
+    Quiet,
+    Suggest,
+}
+
+impl Protection {
+    const fn assess(observations: CopyObservations) -> Self {
+        let CopyObservations {
+            copies,
+            joinable,
+            devices,
+            items,
+        } = observations;
+        match (copies.is_zero(), devices.is_at_most_one()) {
+            (true, single) => Self::MissingCopy {
+                devices: if single {
+                    Devices::Single
+                } else {
+                    Devices::Multiple
+                },
+                nudge: match items {
+                    count if count.is_zero() => KeyringNudge::Quiet,
+                    count if count.is_at_least(URGE_AT_STORED_ITEMS) => KeyringNudge::Urge,
+                    _ => KeyringNudge::Suggest,
+                },
+            },
+            (false, true) => Self::MissingDevice {
+                copy: if joinable.is_zero() {
+                    CopyLocation::Local
+                } else {
+                    CopyLocation::Cloud
+                },
+                reminder: if items.is_zero() {
+                    DeviceReminder::Quiet
+                } else {
+                    DeviceReminder::Suggest
+                },
+            },
+            (false, false) => Self::Protected,
+        }
+    }
+
+    const fn next_step(self) -> KeyringNextStep {
+        match self {
+            Self::MissingCopy { .. } => KeyringNextStep::AddSyncProvider,
+            Self::MissingDevice {
+                copy: CopyLocation::Local,
+                ..
+            } => KeyringNextStep::AddCloudProvider,
+            Self::MissingDevice {
+                copy: CopyLocation::Cloud,
+                ..
+            } => KeyringNextStep::AddDevice,
+            Self::Protected => KeyringNextStep::Done,
+        }
+    }
+
+    const fn steps(self) -> [KeyringProtectionStep; 2] {
+        let copy = KeyringProtectionStep {
+            task: KeyringProtectionTask::CopyOutsideBrowser,
+            state: match self {
+                Self::MissingCopy { .. } => KeyringProtectionTaskState::Open,
+                Self::MissingDevice { .. } | Self::Protected => KeyringProtectionTaskState::Done,
+            },
+            action: match self {
+                Self::MissingCopy { .. }
+                | Self::MissingDevice {
+                    copy: CopyLocation::Cloud,
+                    ..
+                } => KeyringNextStep::AddSyncProvider,
+                Self::MissingDevice {
+                    copy: CopyLocation::Local,
+                    ..
+                }
+                | Self::Protected => KeyringNextStep::Done,
+            },
+        };
+        let device = match self {
+            Self::Protected
+            | Self::MissingCopy {
+                devices: Devices::Multiple,
+                ..
+            } => KeyringProtectionStep {
+                task: KeyringProtectionTask::SecondDevice,
+                state: KeyringProtectionTaskState::Done,
+                action: KeyringNextStep::Done,
+            },
+            Self::MissingCopy {
+                devices: Devices::Single,
+                ..
+            } => KeyringProtectionStep {
+                task: KeyringProtectionTask::SecondDevice,
+                state: KeyringProtectionTaskState::Blocked,
+                action: self.next_step(),
+            },
+            Self::MissingDevice { .. } => KeyringProtectionStep {
+                task: KeyringProtectionTask::SecondDevice,
+                state: KeyringProtectionTaskState::Open,
+                action: self.next_step(),
+            },
+        };
+        [copy, device]
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CopyObservations {
+    copies: crate::VaultSyncProviderCount,
+    joinable: crate::VaultSyncProviderCount,
+    devices: crate::EnrolledDeviceCount,
+    items: crate::SecretRecordCount,
+}
+
+/// The stage, nudge, next action and checklist are views of one assessment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyringHealth {
-    pub stage: KeyringHealthStage,
-    pub next_step: KeyringNextStep,
-    pub nudge: KeyringNudge,
-    pub checklist: KeyringProtectionChecklist,
+    protection: Protection,
+    extension: KeyringExtensionStep,
 }
 
 impl KeyringHealth {
     #[must_use]
     pub const fn assess(request: KeyringHealthAssessment) -> Self {
-        let KeyringHealthAssessment {
-            copy_provider_count,
-            device_join_provider_count,
-            device_count,
-            stored_item_count,
-            extension_installation,
-            extension_membership,
-        } = request;
-        let stage = if copy_provider_count.is_zero() {
-            KeyringHealthStage::LocalOnly
-        } else if device_count.is_at_most_one() {
-            KeyringHealthStage::CopyKept
-        } else {
-            KeyringHealthStage::MultiDevice
-        };
-        let next_step = match stage {
-            KeyringHealthStage::LocalOnly => KeyringNextStep::AddSyncProvider,
-            KeyringHealthStage::CopyKept if device_join_provider_count.is_zero() => {
-                KeyringNextStep::AddCloudProvider
-            }
-            KeyringHealthStage::CopyKept => KeyringNextStep::AddDevice,
-            KeyringHealthStage::MultiDevice => KeyringNextStep::Done,
-        };
-        let nudge = match (next_step, stage) {
-            (KeyringNextStep::Done, _) => KeyringNudge::Quiet,
-            _ if stored_item_count.is_zero() => KeyringNudge::Quiet,
-            (_, KeyringHealthStage::LocalOnly)
-                if stored_item_count.is_at_least(URGE_AT_STORED_ITEMS) =>
-            {
-                KeyringNudge::Urge
-            }
-            _ => KeyringNudge::Suggest,
-        };
-        let copy = if copy_provider_count.is_zero() {
-            KeyringProtectionStep {
-                task: KeyringProtectionTask::CopyOutsideBrowser,
-                state: KeyringProtectionTaskState::Open,
-                action: KeyringNextStep::AddSyncProvider,
-            }
-        } else if device_count.is_at_most_one() && !device_join_provider_count.is_zero() {
-            KeyringProtectionStep {
-                task: KeyringProtectionTask::CopyOutsideBrowser,
-                state: KeyringProtectionTaskState::Done,
-                action: KeyringNextStep::AddSyncProvider,
-            }
-        } else {
-            KeyringProtectionStep {
-                task: KeyringProtectionTask::CopyOutsideBrowser,
-                state: KeyringProtectionTaskState::Done,
-                action: KeyringNextStep::Done,
-            }
-        };
-        let second_device = if !device_count.is_at_most_one() {
-            KeyringProtectionStep {
-                task: KeyringProtectionTask::SecondDevice,
-                state: KeyringProtectionTaskState::Done,
-                action: KeyringNextStep::Done,
-            }
-        } else if copy_provider_count.is_zero() {
-            KeyringProtectionStep {
-                task: KeyringProtectionTask::SecondDevice,
-                state: KeyringProtectionTaskState::Blocked,
-                action: KeyringNextStep::AddSyncProvider,
-            }
-        } else if device_join_provider_count.is_zero() {
-            KeyringProtectionStep {
-                task: KeyringProtectionTask::SecondDevice,
-                state: KeyringProtectionTaskState::Open,
-                action: KeyringNextStep::AddCloudProvider,
-            }
-        } else {
-            KeyringProtectionStep {
-                task: KeyringProtectionTask::SecondDevice,
-                state: KeyringProtectionTaskState::Open,
-                action: KeyringNextStep::AddDevice,
-            }
-        };
-        let extension = KeyringExtensionStep::assess(extension_installation, extension_membership);
+        let protection = Protection::assess(CopyObservations {
+            copies: request.copy_provider_count,
+            joinable: request.device_join_provider_count,
+            devices: request.device_count,
+            items: request.stored_item_count,
+        });
+        let extension = KeyringExtensionStep::assess(
+            request.extension_installation,
+            request.extension_membership,
+        );
         Self {
-            stage,
-            next_step,
-            nudge,
-            checklist: KeyringProtectionChecklist {
-                protections: [copy, second_device],
-                extension,
-            },
+            protection,
+            extension,
         }
     }
 
-    /// Both protections are done: the keyring survives both losses.
     #[must_use]
-    pub fn is_protected(&self) -> bool {
-        self.checklist
-            .protections
-            .iter()
-            .all(|step| step.state == KeyringProtectionTaskState::Done)
+    pub const fn stage(self) -> KeyringHealthStage {
+        match self.protection {
+            Protection::MissingCopy { .. } => KeyringHealthStage::LocalOnly,
+            Protection::MissingDevice { .. } => KeyringHealthStage::CopyKept,
+            Protection::Protected => KeyringHealthStage::MultiDevice,
+        }
+    }
+
+    #[must_use]
+    pub const fn next_step(self) -> KeyringNextStep {
+        self.protection.next_step()
+    }
+
+    #[must_use]
+    pub const fn nudge(self) -> KeyringNudge {
+        match self.protection {
+            Protection::MissingCopy { nudge, .. } => nudge,
+            Protection::MissingDevice {
+                reminder: DeviceReminder::Suggest,
+                ..
+            } => KeyringNudge::Suggest,
+            Protection::MissingDevice {
+                reminder: DeviceReminder::Quiet,
+                ..
+            }
+            | Protection::Protected => KeyringNudge::Quiet,
+        }
+    }
+
+    #[must_use]
+    pub const fn checklist(self) -> KeyringProtectionChecklist {
+        KeyringProtectionChecklist {
+            protections: self.protection.steps(),
+            extension: self.extension,
+        }
+    }
+
+    /// Both protections are done, regardless of extension status.
+    #[must_use]
+    pub const fn is_protected(self) -> bool {
+        matches!(self.protection, Protection::Protected)
     }
 
     /// Every row of the checklist is done, the extension's included.
     #[must_use]
-    pub fn is_complete(&self) -> bool {
-        self.checklist
-            .steps()
-            .all(|step| step.state == KeyringProtectionTaskState::Done)
+    pub const fn is_complete(self) -> bool {
+        self.is_protected()
+            && matches!(
+                self.extension,
+                KeyringExtensionStep::NotOffered
+                    | KeyringExtensionStep::Offered(KeyringProtectionStep {
+                        state: KeyringProtectionTaskState::Done,
+                        ..
+                    })
+            )
     }
 }
 
@@ -387,61 +494,9 @@ mod tests {
     }
 
     #[test]
-    fn a_browser_only_keyring_asks_for_a_copy_first() {
-        let health = assess(0, 0, 1, 3);
-
-        assert_eq!(health.stage, KeyringHealthStage::LocalOnly);
-        assert_eq!(health.next_step, KeyringNextStep::AddSyncProvider);
-        assert_eq!(health.nudge, KeyringNudge::Suggest);
-    }
-
-    #[test]
-    fn stays_quiet_while_nothing_is_stored() {
-        let health = assess(0, 0, 1, 0);
-
-        assert_eq!(health.next_step, KeyringNextStep::AddSyncProvider);
-        assert_eq!(health.nudge, KeyringNudge::Quiet);
-    }
-
-    #[test]
     fn urges_a_copy_once_many_items_live_only_here() {
-        assert_eq!(assess(0, 0, 1, 9).nudge, KeyringNudge::Suggest);
-        assert_eq!(assess(0, 0, 1, 10).nudge, KeyringNudge::Urge);
-    }
-
-    #[test]
-    fn a_local_copy_still_needs_a_cloud_provider_before_devices_can_join() {
-        let health = assess(1, 0, 1, 25);
-
-        assert_eq!(health.stage, KeyringHealthStage::CopyKept);
-        assert_eq!(health.next_step, KeyringNextStep::AddCloudProvider);
-        assert_eq!(health.nudge, KeyringNudge::Suggest);
-    }
-
-    #[test]
-    fn a_cloud_copy_asks_for_a_second_device() {
-        let health = assess(1, 1, 1, 25);
-
-        assert_eq!(health.stage, KeyringHealthStage::CopyKept);
-        assert_eq!(health.next_step, KeyringNextStep::AddDevice);
-    }
-
-    #[test]
-    fn two_apps_and_a_copy_need_nothing_more() {
-        let health = assess(2, 1, 2, 40);
-
-        assert_eq!(health.stage, KeyringHealthStage::MultiDevice);
-        assert_eq!(health.next_step, KeyringNextStep::Done);
-        assert_eq!(health.nudge, KeyringNudge::Quiet);
-    }
-
-    #[test]
-    fn losing_every_provider_falls_back_to_keeping_a_copy() {
-        let health = assess(0, 0, 2, 40);
-
-        assert_eq!(health.stage, KeyringHealthStage::LocalOnly);
-        assert_eq!(health.next_step, KeyringNextStep::AddSyncProvider);
-        assert_eq!(health.nudge, KeyringNudge::Urge);
+        assert_eq!(assess(0, 0, 1, 9).nudge(), KeyringNudge::Suggest);
+        assert_eq!(assess(0, 0, 1, 10).nudge(), KeyringNudge::Urge);
     }
 
     fn step(
@@ -459,9 +514,13 @@ mod tests {
     #[test]
     fn a_new_keyring_lists_both_protections_with_the_device_waiting_on_the_copy() {
         let health = assess(0, 0, 1, 0);
+        assert_eq!(health.stage(), KeyringHealthStage::LocalOnly);
+        assert_eq!(health.next_step(), KeyringNextStep::AddSyncProvider);
+        assert_eq!(health.nudge(), KeyringNudge::Quiet);
+        assert_eq!(progress(&health), (0, 2));
 
         assert_eq!(
-            health.checklist.protections,
+            health.checklist().protections,
             [
                 step(
                     KeyringProtectionTask::CopyOutsideBrowser,
@@ -480,10 +539,13 @@ mod tests {
 
     #[test]
     fn a_local_copy_checks_off_the_copy_and_asks_for_a_cloud_provider_to_add_a_device() {
-        let health = assess(1, 0, 1, 5);
+        let health = assess(1, 0, 1, 25);
+        assert_eq!(health.stage(), KeyringHealthStage::CopyKept);
+        assert_eq!(health.nudge(), KeyringNudge::Suggest);
+        assert_eq!(health.next_step(), KeyringNextStep::AddCloudProvider);
 
         assert_eq!(
-            health.checklist.protections,
+            health.checklist().protections,
             [
                 step(
                     KeyringProtectionTask::CopyOutsideBrowser,
@@ -502,9 +564,12 @@ mod tests {
     #[test]
     fn a_cloud_copy_leaves_only_the_second_device_open() {
         let health = assess(1, 1, 1, 5);
+        assert_eq!(health.stage(), KeyringHealthStage::CopyKept);
+        assert_eq!(health.next_step(), KeyringNextStep::AddDevice);
+        assert_eq!(progress(&health), (1, 2));
 
         assert_eq!(
-            health.checklist.protections[0],
+            health.checklist().protections[0],
             step(
                 KeyringProtectionTask::CopyOutsideBrowser,
                 KeyringProtectionTaskState::Done,
@@ -513,7 +578,7 @@ mod tests {
             "until a second device joins, the kept copy offers another provider"
         );
         assert_eq!(
-            health.checklist.protections[1],
+            health.checklist().protections[1],
             step(
                 KeyringProtectionTask::SecondDevice,
                 KeyringProtectionTaskState::Open,
@@ -526,11 +591,19 @@ mod tests {
     #[test]
     fn a_copy_and_a_second_device_complete_the_checklist() {
         let health = assess(1, 1, 2, 5);
+        assert_eq!(health.stage(), KeyringHealthStage::MultiDevice);
+        assert_eq!(health.nudge(), KeyringNudge::Quiet);
+        assert_eq!(
+            health.checklist().extension,
+            KeyringExtensionStep::NotOffered
+        );
+        assert!(health.is_complete());
+        assert_eq!(progress(&health), (2, 2));
 
         assert!(health.is_protected());
-        assert_eq!(health.next_step, KeyringNextStep::Done);
+        assert_eq!(health.next_step(), KeyringNextStep::Done);
         assert_eq!(
-            health.checklist.protections[0].action,
+            health.checklist().protections[0].action,
             KeyringNextStep::Done,
             "a second device ends the offer of another provider"
         );
@@ -538,26 +611,21 @@ mod tests {
 
     #[test]
     fn removing_the_last_provider_reopens_only_the_copy() {
-        let health = assess(0, 0, 2, 5);
+        let health = assess(0, 0, 2, 40);
+        assert_eq!(health.stage(), KeyringHealthStage::LocalOnly);
+        assert_eq!(health.next_step(), KeyringNextStep::AddSyncProvider);
+        assert_eq!(health.nudge(), KeyringNudge::Urge);
+        assert_eq!(progress(&health), (1, 2));
 
         assert_eq!(
-            health.checklist.protections[0].state,
+            health.checklist().protections[0].state,
             KeyringProtectionTaskState::Open
         );
         assert_eq!(
-            health.checklist.protections[1].state,
+            health.checklist().protections[1].state,
             KeyringProtectionTaskState::Done
         );
         assert!(!health.is_protected());
-    }
-
-    #[test]
-    fn an_app_without_the_extension_lists_only_the_protections() {
-        let health = assess(1, 1, 2, 5);
-
-        assert_eq!(health.checklist.extension, KeyringExtensionStep::NotOffered);
-        assert_eq!(health.checklist.steps().count(), 2);
-        assert!(health.is_complete());
     }
 
     #[test]
@@ -568,7 +636,7 @@ mod tests {
             BrowserExtensionMembership::NotJoined,
         );
 
-        let tasks: Vec<_> = health.checklist.steps().map(|step| step.task).collect();
+        let tasks: Vec<_> = health.checklist().steps().map(|step| step.task).collect();
         assert_eq!(
             tasks,
             [
@@ -578,46 +646,13 @@ mod tests {
             ]
         );
         assert_eq!(
-            health.checklist.extension,
+            health.checklist().extension,
             KeyringExtensionStep::Offered(step(
                 KeyringProtectionTask::BrowserExtension,
                 KeyringProtectionTaskState::Open,
                 KeyringNextStep::InstallExtension,
             ))
         );
-    }
-
-    #[test]
-    fn an_installed_extension_that_has_not_joined_is_asked_to_connect() {
-        let health = with_extension(
-            [0, 0, 1, 0],
-            BrowserExtensionInstallation::Installed,
-            BrowserExtensionMembership::NotJoined,
-        );
-
-        assert_eq!(
-            health.checklist.extension,
-            KeyringExtensionStep::Offered(step(
-                KeyringProtectionTask::BrowserExtension,
-                KeyringProtectionTaskState::Open,
-                KeyringNextStep::ConnectExtension,
-            ))
-        );
-    }
-
-    #[test]
-    fn the_extension_never_changes_how_the_keyring_is_protected() {
-        let without = assess(0, 0, 1, 12);
-        let with = with_extension(
-            [0, 0, 1, 12],
-            BrowserExtensionInstallation::NotInstalled,
-            BrowserExtensionMembership::NotJoined,
-        );
-
-        assert_eq!(with.stage, without.stage);
-        assert_eq!(with.next_step, KeyringNextStep::AddSyncProvider);
-        assert_eq!(with.nudge, without.nudge);
-        assert_eq!(with.checklist.protections, without.checklist.protections);
     }
 
     #[test]
@@ -628,6 +663,14 @@ mod tests {
             BrowserExtensionMembership::NotJoined,
         );
         assert!(waiting.is_protected());
+        assert!(matches!(
+            waiting.checklist().extension,
+            KeyringExtensionStep::Offered(KeyringProtectionStep {
+                state: KeyringProtectionTaskState::Open,
+                action: KeyringNextStep::ConnectExtension,
+                ..
+            })
+        ));
         assert!(!waiting.is_complete());
 
         let joined = with_extension(
@@ -636,23 +679,12 @@ mod tests {
             BrowserExtensionMembership::Joined,
         );
         assert!(joined.is_complete());
+        assert_eq!(progress(&joined), (3, 3));
     }
 
     fn progress(health: &KeyringHealth) -> (usize, usize) {
-        let progress = health.checklist.progress();
+        let progress = health.checklist().progress();
         (progress.done().into(), progress.total().into())
-    }
-
-    #[test]
-    fn progress_counts_only_the_protections_where_the_extension_is_not_offered() {
-        assert_eq!(progress(&assess(0, 0, 1, 0)), (0, 2));
-        assert_eq!(
-            progress(&assess(1, 1, 1, 5)),
-            (1, 2),
-            "a kept copy counts once, whatever it still offers"
-        );
-        assert_eq!(progress(&assess(0, 0, 2, 5)), (1, 2));
-        assert_eq!(progress(&assess(1, 1, 2, 5)), (2, 2));
     }
 
     #[test]
@@ -677,17 +709,6 @@ mod tests {
     }
 
     #[test]
-    fn a_complete_checklist_reports_every_step_done() {
-        let complete = with_extension(
-            [1, 1, 2, 5],
-            BrowserExtensionInstallation::Installed,
-            BrowserExtensionMembership::Joined,
-        );
-        assert!(complete.is_complete());
-        assert_eq!(progress(&complete), (3, 3));
-    }
-
-    #[test]
     fn a_joined_extension_that_was_removed_from_this_browser_asks_to_install_again() {
         let health = with_extension(
             [1, 1, 2, 5],
@@ -696,7 +717,7 @@ mod tests {
         );
 
         assert_eq!(
-            health.checklist.extension,
+            health.checklist().extension,
             KeyringExtensionStep::Offered(step(
                 KeyringProtectionTask::BrowserExtension,
                 KeyringProtectionTaskState::Open,

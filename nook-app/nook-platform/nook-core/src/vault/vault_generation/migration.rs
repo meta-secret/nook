@@ -6,17 +6,81 @@ use super::{
 
 type Image = VaultGenerationImage;
 type Admission = fn(&Image) -> Result<(), Error>;
-type Transform = fn(&Image) -> Result<Option<Image>, Error>;
+type Transform = fn(&Image) -> Result<VaultGenerationChange, Error>;
 type Verify = fn(&Image, &Image) -> Result<(), Error>;
 
-/// A transition may preserve the input representation (None) or produce a new
-/// owned image. The verifier receives both sides, including for an identity edge.
+/// A transform proposes a replacement or keeps the exact incoming image.
+/// Neither outcome is eligible for publication before verification.
+pub enum VaultGenerationChange {
+    Preserved,
+    Converted(Image),
+}
+
+#[derive(Clone, Copy)]
+enum Transition {
+    Preserve,
+    Transform(Transform),
+}
+
 pub struct VaultMigrationStep<F> {
     from: F,
     to: F,
     admit: Admission,
-    apply: Option<Transform>,
+    transition: Transition,
     verify: Verify,
+}
+
+/// The original image remains borrowed throughout. A preserving edge following
+/// a conversion keeps that conversion rather than reverting to the original.
+enum MigrationSource<'a> {
+    Original(&'a Image),
+    Converted(Image),
+}
+
+impl MigrationSource<'_> {
+    fn image(&self) -> &Image {
+        match self {
+            Self::Original(image) => image,
+            Self::Converted(image) => image,
+        }
+    }
+}
+
+struct AdmittedTransition<'a> {
+    source: MigrationSource<'a>,
+    transition: Transition,
+    verify: Verify,
+}
+
+impl<'a> AdmittedTransition<'a> {
+    fn execute(self) -> Result<MigrationSource<'a>, Error> {
+        let before = self.source.image();
+        let proposal = match self.transition {
+            Transition::Preserve => VaultGenerationChange::Preserved,
+            Transition::Transform(transform) => transform(before)?,
+        };
+        match proposal {
+            VaultGenerationChange::Preserved => {
+                (self.verify)(before, before)?;
+                Ok(self.source)
+            }
+            VaultGenerationChange::Converted(after) => {
+                (self.verify)(before, &after)?;
+                Ok(MigrationSource::Converted(after))
+            }
+        }
+    }
+}
+
+/// Only execution of the entire checked path produces this staging input.
+/// Callers cannot substitute a different source when the path preserves bytes.
+pub struct VerifiedVaultGeneration<'a>(MigrationSource<'a>);
+
+impl VerifiedVaultGeneration<'_> {
+    #[must_use]
+    pub fn candidate(&self) -> &VaultGenerationImage {
+        self.0.image()
+    }
 }
 
 impl<F> VaultMigrationStep<F> {
@@ -25,16 +89,18 @@ impl<F> VaultMigrationStep<F> {
             from,
             to,
             admit,
-            apply: Some(apply),
+            transition: Transition::Transform(apply),
             verify,
         }
     }
 
-    fn prepare(&self, before: &Image) -> Result<Option<Image>, Error> {
-        (self.admit)(before)?;
-        let after = self.apply.map_or(Ok(None), |transform| transform(before))?;
-        (self.verify)(before, after.as_ref().unwrap_or(before))?;
-        Ok(after)
+    fn admit<'a>(&self, source: MigrationSource<'a>) -> Result<AdmittedTransition<'a>, Error> {
+        (self.admit)(source.image())?;
+        Ok(AdmittedTransition {
+            source,
+            transition: self.transition,
+            verify: self.verify,
+        })
     }
 
     /// Change physical namespace while keeping the historical reader's bytes.
@@ -43,7 +109,7 @@ impl<F> VaultMigrationStep<F> {
             from,
             to,
             admit,
-            apply: None,
+            transition: Transition::Preserve,
             verify,
         }
     }
@@ -95,24 +161,27 @@ impl<'a, F: Copy + Eq> VaultMigrationPlan<'a, F> {
 
     /// Dry-run the first transition in memory. Consent requires an admissible target.
     pub fn validate_source(&self, source: &Image) -> Result<(), Error> {
-        self.steps
-            .first()
-            .map_or(Ok(()), |step| step.prepare(source).map(drop))
+        match self.steps.first() {
+            Some(step) => step
+                .admit(MigrationSource::Original(source))?
+                .execute()
+                .map(drop),
+            None => Ok(()),
+        }
     }
 
     /// Intermediate images never become writable. The caller retains the
     /// original for its publication-time compare-and-swap. An unchanged path
     /// borrows the original without cloning the encrypted vault.
-    pub fn execute(&self, original: &Image) -> Result<Option<Image>, Error> {
-        let mut candidate = None;
+    pub fn execute<'source>(
+        &self,
+        original: &'source Image,
+    ) -> Result<VerifiedVaultGeneration<'source>, Error> {
+        let mut candidate = MigrationSource::Original(original);
         for step in &self.steps {
-            let before = candidate.as_ref().unwrap_or(original);
-            let after = step.prepare(before)?;
-            if after.is_some() {
-                candidate = after;
-            }
+            candidate = step.admit(candidate)?.execute()?;
         }
-        Ok(candidate)
+        Ok(VerifiedVaultGeneration(candidate))
     }
 }
 
@@ -153,6 +222,7 @@ mod tests {
     use super::*;
     use crate::{VaultGenerationStore, VaultGenerationValue};
     use std::collections::BTreeMap;
+    use std::ptr;
 
     #[derive(Copy, Clone, PartialEq, Eq)]
     enum Format {
@@ -216,13 +286,13 @@ mod tests {
                 _ => Err(Error::InvalidRecord),
             }
         }
-        fn append<const N: u8>(image: &Image) -> Result<Option<Image>, Error> {
+        fn append<const N: u8>(image: &Image) -> Result<VaultGenerationChange, Error> {
             let mut bytes = Self::bytes(image)?.to_vec();
             if bytes.len() + 1 != usize::from(N) {
                 return Err(Error::InvalidRecord);
             }
             bytes.push(N);
-            Self::image(bytes).map(Some)
+            Self::image(bytes).map(VaultGenerationChange::Converted)
         }
         fn verify<const N: u8>(before: &Image, after: &Image) -> Result<(), Error> {
             if Self::bytes(after)?.split_last() != Some((&N, Self::bytes(before)?)) {
@@ -230,8 +300,8 @@ mod tests {
             }
             Ok(())
         }
-        fn corrupt(_: &Image) -> Result<Option<Image>, Error> {
-            Self::image(vec![99]).map(Some)
+        fn corrupt(_: &Image) -> Result<VaultGenerationChange, Error> {
+            Self::image(vec![99]).map(VaultGenerationChange::Converted)
         }
     }
 
@@ -240,25 +310,21 @@ mod tests {
         let source = Fixture::image(vec![])?;
         let steps = Fixture::STEPS;
         let sequence = VaultMigrationPlan::new(&Fixture::HISTORY, &steps, A, E)?;
-        let upgraded = sequence.execute(&source)?.ok_or(Error::InvalidRecord)?;
-        assert_eq!(Fixture::bytes(&upgraded)?, &[1, 2, 3, 4]);
+        let upgraded = sequence.execute(&source)?;
+        assert_eq!(Fixture::bytes(upgraded.candidate())?, &[1, 2, 3, 4]);
         assert!(Fixture::bytes(&source)?.is_empty());
         let later = Fixture::image(vec![1, 2])?;
-        let remaining = VaultMigrationPlan::new(&Fixture::HISTORY, &steps, C, E)?
-            .execute(&later)?
-            .ok_or(Error::InvalidRecord)?;
-        upgraded.verify(&remaining)?;
-        assert!(
-            VaultMigrationPlan::new(&Fixture::HISTORY, &steps, C, C)?
-                .execute(&later)?
-                .is_none()
-        );
+        let remaining =
+            VaultMigrationPlan::new(&Fixture::HISTORY, &steps, C, E)?.execute(&later)?;
+        upgraded.candidate().verify(remaining.candidate())?;
+        let identity = VaultMigrationPlan::new(&Fixture::HISTORY, &steps, C, C)?.execute(&later)?;
+        assert!(ptr::eq(identity.candidate(), &raw const later));
         assert!(matches!(
             sequence.execute(&later),
             Err(Error::InvalidRecord)
         ));
         let mut corrupt = Fixture::STEPS;
-        corrupt[1].apply = Some(Fixture::corrupt);
+        corrupt[1].transition = Transition::Transform(Fixture::corrupt);
         assert!(matches!(
             VaultMigrationPlan::new(&Fixture::HISTORY, &corrupt, A, E)?.execute(&source),
             Err(Error::ImageMismatch)

@@ -427,7 +427,7 @@ impl NookVaultManager {
         content: &str,
         identity: &nook_core::AppKey,
     ) -> Result<LoadedVault, NookError> {
-        let architecture = VaultFormatDocument::new(content).architecture()?;
+        let architecture = VaultFormatDocument::from(content).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
             let keys = self
                 .vault
@@ -436,8 +436,8 @@ impl NookVaultManager {
                 .map_err(|_| MultiDeviceError::SentinelCeremonyRequired)?;
             // Session already holds reconstructed keys — hydrate records without
             // resolving auth envelopes.
-            let format = VaultFormatDocument::new(content).detect()?;
-            let stored_records = VaultFormatDocument::new(content).deserialize(format)?;
+
+            let stored_records = VaultFormatDocument::from(content).read_records()?;
             let meta = VaultMetaState::from_stored_records(&stored_records)?;
             return Ok(LoadedVault {
                 meta,
@@ -454,10 +454,9 @@ impl NookVaultManager {
         &mut self,
         content: &str,
     ) -> Result<(), NookError> {
-        let format = VaultFormatDocument::new(content).detect()?;
-        let stored_records = VaultFormatDocument::new(content).deserialize(format)?;
+        let stored_records = VaultFormatDocument::from(content).read_records()?;
         let meta = VaultMetaState::from_stored_records(&stored_records)?;
-        let metadata = VaultContent::new(content).capture_metadata()?;
+        let metadata = VaultContent::from(content).capture_metadata()?;
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;
         let mut architecture = metadata.architecture;

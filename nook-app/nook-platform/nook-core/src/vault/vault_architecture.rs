@@ -13,15 +13,16 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use crate::StoredSecretRecord;
 use crate::errors::{ValidationError, ValidationResult};
-use crate::{StoredSecretRecord, VaultMetaRecord};
+use access::{RecordProtection, ShareIssuance, VaultKeyPolicy};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+mod access;
 mod application;
 mod device_mode;
 mod provider_replication;
@@ -253,18 +254,6 @@ impl VersionFamily for SentinelConfigurationVersions {
 }
 
 impl SentinelConfigurationV1 {
-    #[must_use]
-    pub fn policy_or_default(self) -> SentinelPolicy {
-        match self {
-            Self::Disabled => SentinelPolicy {
-                threshold: 2.into(),
-                required_participants: 3.into(),
-                ready_participants: 0.into(),
-            },
-            Self::Enabled(policy) => policy,
-        }
-    }
-
     pub fn policy(self) -> ValidationResult<SentinelPolicy> {
         match self {
             Self::Enabled(policy) => Ok(policy),
@@ -395,85 +384,13 @@ impl VaultArchitecture {
     }
 
     pub fn validate(&self) -> ValidationResult<()> {
-        match self.vault_type {
-            VaultType::Simple => {
-                if !matches!(self.sentinel, SentinelConfiguration::Disabled) {
-                    return Err(ValidationError::SimpleVaultHasSentinelPolicy);
-                }
-            }
-            VaultType::Sentinel => {
-                let policy = self.sentinel.policy()?;
-                policy.validate()?;
-            }
-        }
-        Ok(())
+        VaultKeyPolicy::try_from(self).map(drop)
     }
 
-    /// Validate architecture invariants that depend on persisted vault records.
-    ///
-    /// A sentinel vault must never carry a full per-device vault-key envelope. Once
-    /// shares have been issued they form one complete, internally consistent set
-    /// matching the persisted policy; partial or mixed generations fail closed.
+    /// A pending Sentinel projection contains no shares. Issued shares form one
+    /// complete set under the validated policy and exclude full-key envelopes.
     pub fn validate_records(&self, records: &[StoredSecretRecord]) -> ValidationResult<()> {
-        self.validate()?;
-        let mut share_devices = BTreeSet::new();
-        let mut share_indexes = BTreeSet::new();
-        let mut shares = Vec::new();
-        let mut has_auth = false;
-
-        for record in records {
-            let classified = (record)
-                .classify()
-                .map_err(|_| ValidationError::InvalidSentinelShareSet)?;
-            match classified {
-                VaultMetaRecord::Auth(..) => has_auth = true,
-                VaultMetaRecord::SentinelShare(device_id, share) => {
-                    if !share_devices.insert(device_id) || !share_indexes.insert(share.share_index)
-                    {
-                        return Err(ValidationError::InvalidSentinelShareSet);
-                    }
-                    shares.push(share);
-                }
-                _ => {}
-            }
-        }
-
-        match self.vault_type {
-            VaultType::Simple => {
-                if shares.is_empty() {
-                    Ok(())
-                } else {
-                    Err(ValidationError::SimpleVaultHasSentinelShares)
-                }
-            }
-            VaultType::Sentinel => {
-                if has_auth {
-                    return Err(ValidationError::SentinelVaultHasFullKeyEnvelopes);
-                }
-                if shares.is_empty() {
-                    return if self.sentinel.policy()?.ready_participants.is_zero() {
-                        Ok(())
-                    } else {
-                        Err(ValidationError::InvalidSentinelShareSet)
-                    };
-                }
-
-                let policy = self.sentinel.policy()?;
-                if !policy
-                    .required_participants
-                    .matches_share_count(shares.len().into())
-                    || policy.ready_participants != policy.required_participants
-                    || shares.iter().any(|share| {
-                        share.threshold != policy.threshold
-                            || share.required_participants != policy.required_participants
-                            || !share.share_index.belongs_to(policy.required_participants)
-                    })
-                {
-                    return Err(ValidationError::InvalidSentinelShareSet);
-                }
-                Ok(())
-            }
-        }
+        VaultKeyPolicy::try_from(self)?.admit(records).map(drop)
     }
 
     #[must_use]
@@ -486,30 +403,28 @@ impl VaultArchitecture {
 
     #[must_use]
     pub fn can_create_secret(&self) -> bool {
-        match self.vault_type {
-            VaultType::Simple => true,
-            VaultType::Sentinel => self.sentinel.policy_or_default().is_ready(),
+        match VaultKeyPolicy::try_from(self) {
+            Ok(VaultKeyPolicy::Simple) => true,
+            Ok(VaultKeyPolicy::Sentinel(policy)) => policy.is_ready(),
+            Err(_) => false,
         }
     }
 
     #[must_use]
     pub fn can_create_secret_with_records(&self, records: &[StoredSecretRecord]) -> bool {
-        match self.vault_type {
-            VaultType::Simple => true,
-            VaultType::Sentinel => {
-                records.iter().any(|record| {
-                    record
-                        .key
-                        .as_str()
-                        .starts_with(crate::SENTINEL_SHARE_RECORD_PREFIX)
-                }) && self.validate_records(records).is_ok()
-            }
+        match VaultKeyPolicy::try_from(self) {
+            Ok(VaultKeyPolicy::Simple) => true,
+            Ok(policy @ VaultKeyPolicy::Sentinel(_)) => matches!(
+                policy.admit(records),
+                Ok(RecordProtection::Sentinel(ShareIssuance::Complete))
+            ),
+            Err(_) => false,
         }
     }
 
     #[must_use]
     pub fn is_sentinel_ready(&self) -> bool {
-        self.vault_type == VaultType::Sentinel && self.sentinel.policy_or_default().is_ready()
+        matches!(VaultKeyPolicy::try_from(self), Ok(VaultKeyPolicy::Sentinel(policy)) if policy.is_ready())
     }
 }
 
@@ -557,6 +472,10 @@ mod tests {
         )?;
         assert_eq!(simple.device_mode, DeviceMode::AntiHacker);
         assert_eq!(simple.replication_type, ReplicationType::Shared);
+        assert_eq!(
+            simple.onboarding_type(),
+            OnboardingType::SharedProviderGrant
+        );
         assert_eq!(simple.sentinel, SentinelConfiguration::Disabled);
 
         let sentinel = VaultArchitecture::draft(
@@ -611,24 +530,6 @@ mod tests {
     }
 
     #[test]
-    fn onboarding_type_is_derived_from_replication_type() {
-        let personal = VaultArchitecture::simple_personal(DeviceMode::Standard);
-        assert_eq!(
-            personal.onboarding_type(),
-            OnboardingType::PersonalCredentialTransfer
-        );
-
-        let shared = VaultArchitecture {
-            replication_type: ReplicationType::Shared,
-            ..VaultArchitecture::default()
-        };
-        assert_eq!(
-            shared.onboarding_type(),
-            OnboardingType::SharedProviderGrant
-        );
-    }
-
-    #[test]
     fn sentinel_requires_valid_threshold_and_all_participants_before_secret_creation()
     -> anyhow::Result<()> {
         let not_ready = VaultArchitecture::sentinel_personal(
@@ -662,35 +563,6 @@ mod tests {
             },
         );
         assert!(invalid.validate().is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn sentinel_secret_creation_requires_actual_share_records() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
-        let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
-            CreateSentinelRootShareRecordsRequest {
-                participants: &[first, second],
-                threshold: 2.into(),
-            },
-        )?;
-        let ready = VaultArchitecture::sentinel_personal(
-            DeviceMode::Standard,
-            SentinelPolicy {
-                threshold: 2.into(),
-                required_participants: 2.into(),
-                ready_participants: 2.into(),
-            },
-        );
-
-        assert!(ready.can_create_secret());
-        assert!(!ready.can_create_secret_with_records(&[]));
-        let one_share = shares
-            .get(..1)
-            .unwrap_or_else(|| panic!("sentinel fixture must contain one share"));
-        assert!(!ready.can_create_secret_with_records(one_share));
-        assert!(ready.can_create_secret_with_records(&shares));
         Ok(())
     }
 

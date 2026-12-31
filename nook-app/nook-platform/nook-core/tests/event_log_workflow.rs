@@ -72,8 +72,9 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     let (signing, _) = SigningIdentity::generate()?;
     device.session.signing = signing;
     let before = device.session.clone();
+    let revoked = AppId::parse("abcd1234ef567890")?;
     let trigger = VaultOperation::DeviceRevoked {
-        device_id: AppId::parse("abcd1234ef567890")?,
+        device_id: revoked.clone(),
     };
     let store_id = StoreId::parse(device.store_id())?;
     let (event, _) = nook_core::AppendEventInput::build(AppendEventInput {
@@ -89,7 +90,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     let result = match device
         .session
         .append_operations(nook_core::VaultEventAppend {
-            operations: vec![trigger.clone()],
+            operations: vec![trigger],
             created_at: TS,
             destination: EventPublicationDestination::Provider("github"),
         }) {
@@ -109,7 +110,7 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
         .session
         .rotate_security_epoch(VaultSecurityEpochRotationInput {
             vault_name: &nook_core::ProjectedVaultName::Unnamed,
-            trigger,
+            revoked,
             new_keys: &new_keys,
             user_records: &[],
             old_secrets_key: &device.secrets_key,

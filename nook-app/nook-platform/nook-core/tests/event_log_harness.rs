@@ -12,7 +12,7 @@ use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::RecordTypeDeclarationV1;
 use nook_core::{
-    AgeArmoredCiphertext, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultFormat,
+    AgeArmoredCiphertext, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError,
     VaultStoreIdentityRef, VaultSyncError, VaultVersionWrite,
 };
 
@@ -298,8 +298,14 @@ impl EventLogDevice {
 
     pub fn drop_crypto_simulating_sync(mut self) -> Result<Self, DeviceRejection> {
         let prepared: VaultResult<_> = (|| {
-            let (secrets_key, members_key) =
-                VaultProjectionCache::new(&self.projection_cache_yaml).unlock(&self.identity)?;
+            let VaultKeys {
+                secrets_key,
+                members_key,
+            } = VaultProjectionCache::from(self.projection_cache_yaml.as_str())
+                .bind(nook_core::ProjectionCacheScope::Vault(&StoreId::parse(
+                    self.store_id(),
+                )?))?
+                .unlock(&self.identity)?;
             let crypto = VaultCrypto::new(&secrets_key)?;
             Ok((secrets_key, members_key, crypto))
         })();
@@ -501,9 +507,7 @@ pub fn sample_stored_vault_yaml(crypto: &VaultCrypto) -> VaultResult<String> {
         }),
     );
     let records = db.to_stored_records_with_crypto(crypto)?;
-    Ok(
-        nook_core::VaultRecordSet::serialize(&records, VaultFormat::Yaml)?
-            .as_str()
-            .to_owned(),
-    )
+    Ok(nook_core::VaultRecordSet::serialize_yaml(&records)?
+        .as_str()
+        .to_owned())
 }
