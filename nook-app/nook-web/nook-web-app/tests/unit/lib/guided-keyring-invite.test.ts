@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { ok } from 'neverthrow'
 import initNookWasm, {
@@ -162,8 +163,8 @@ test('selecting a configured cloud preserves a browser row with its ID and the a
   expect((await saveCurrentKeyringCloud(selected))._unsafeUnwrap()).toBe(
     savedCloud.id,
   )
-  expect(read()).toEqual(before)
-  expect(persist).toHaveBeenCalledOnce()
+  expect(isDeepStrictEqual(read(), before)).toBe(true)
+  expect(persist.mock.calls.length).toBe(1)
   expect(vault.activeVault).toEqual({ kind: 'open', storeId: 'original-store' })
 })
 
@@ -175,14 +176,12 @@ test('a second mount with the selected cloud ID blocks the invite before saving 
   const { actions, vault, persist, publish, read } = keyring(rows)
   const before = read()
   await actions.begin(selectedMember())
-  expect(vault.guidedKeyringInvite).toHaveProperty(
-    'phase',
-    GuidedKeyringInvitePhase.Failed,
-  )
-  expect(persist).not.toHaveBeenCalled()
-  expect(publish).not.toHaveBeenCalled()
-  expect(read()).toEqual(before)
-  expect(vault.providers).toEqual(rows)
+  const invite = vault.guidedKeyringInvite
+  expect(invite && invite.phase).toBe(GuidedKeyringInvitePhase.Failed)
+  expect(persist.mock.calls.length).toBe(0)
+  expect(publish.mock.calls.length).toBe(0)
+  expect(isDeepStrictEqual(read(), before)).toBe(true)
+  expect(isDeepStrictEqual(vault.providers, rows)).toBe(true)
 })
 
 test('leaving Step 02 during the native read discards the selected cloud and the delayed transition', async () => {

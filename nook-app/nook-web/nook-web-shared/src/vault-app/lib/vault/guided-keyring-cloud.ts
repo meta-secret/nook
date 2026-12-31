@@ -3,8 +3,8 @@ import {
   bind_google_drive_folder,
   apply_provider_save_policy,
   new_provider_save_setup,
-  find_duplicate_sync_provider,
   NookProviderSaveOutcomeState,
+  type GuidedInviteSnapshot,
   type ProviderSaveRequest,
   existing_google_drive_vault_folder_id,
   type NookRemoteSource,
@@ -109,39 +109,32 @@ export async function saveCurrentKeyringCloud({
     };
     const outcome = apply_provider_save_policy(request);
     try {
-      if (outcome.state === NookProviderSaveOutcomeState.Incomplete)
-        return err(new ProviderDraftIncompleteFailure(outcome.gap));
-      const row = outcome.snapshot.providers.find(
-        (provider) => provider.id === request.newProviderId,
-      );
-      if (!row) return err(changed());
-      let mountId = row.id;
-      const saved = await vault.updateStoredProviders(({ snapshot }) => {
-        if (!current()) return err(changed());
-        const existing = find_duplicate_sync_provider(snapshot, row);
-        switch (existing.state) {
-          case "unique":
-            break;
-          case "duplicate":
-            mountId = existing.provider.id;
-            break;
-        }
-        const merge: ProviderSaveRequest = {
-          ...request,
-          snapshot,
-          duplicates: "keepExisting",
-        };
-        const merged = apply_provider_save_policy(merge);
-        try {
-          return ok(merged.snapshot_for_invite(mountId));
-        } finally {
-          merged.free();
-        }
-      });
-      return saved.map(() => mountId);
+      switch (outcome.state) {
+        case NookProviderSaveOutcomeState.Incomplete:
+          return err(new ProviderDraftIncompleteFailure(outcome.gap));
+        case NookProviderSaveOutcomeState.Duplicate:
+          return err(
+            new VaultStorageFailure(VaultStorageFailureKind.DuplicateProvider),
+          );
+        case NookProviderSaveOutcomeState.Saved:
+          break;
+      }
     } finally {
       outcome.free();
     }
+    let mountId: GuidedInviteSnapshot["mountId"];
+    const saved = await vault.updateStoredProviders(({ snapshot }) => {
+      if (!current()) return err(changed());
+      const merge: ProviderSaveRequest = {
+        ...request,
+        snapshot,
+        duplicates: "keepExisting",
+      };
+      const invite = apply_provider_save_policy(merge).into_invite();
+      mountId = invite.mountId;
+      return ok(invite.snapshot);
+    });
+    return saved.map(() => mountId);
   } catch (failure) {
     return err(new NativeVaultStorageFailure(failure));
   }
