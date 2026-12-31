@@ -63,18 +63,18 @@ impl EnrollmentCredentialChoice {
     /// A joiner can use a sealed row's location without reading its secrets.
     fn check_row_credentials(&self, provider: &StoredProvider) -> ValidationResult<()> {
         match self {
-            Self::JoinerProvides => Ok(()),
-            Self::Inviter | Self::SavedKey { .. } => {
-                provider.secrets().into_iter().try_for_each(|secret| {
-                    match ProviderCredentialEncoding::from(secret) {
-                        ProviderCredentialEncoding::Unsealed(_) => Ok(()),
-                        ProviderCredentialEncoding::RecipientEnvelope(_) => {
-                            Err(ValidationError::ProviderCredentialSealed)
-                        }
-                    }
-                })
+            Self::JoinerProvides => return Ok(()),
+            Self::Inviter | Self::SavedKey { .. } => {}
+        }
+        for secret in provider.secrets() {
+            match ProviderCredentialEncoding::from(secret) {
+                ProviderCredentialEncoding::Unsealed(_) => {}
+                ProviderCredentialEncoding::RecipientEnvelope(_) => {
+                    return Err(ValidationError::ProviderCredentialSealed);
+                }
             }
         }
+        Ok(())
     }
 }
 
