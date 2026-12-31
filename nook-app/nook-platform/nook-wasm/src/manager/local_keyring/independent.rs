@@ -8,7 +8,7 @@ use crate::storage::keyring::MemberSigner;
 use crate::{BrowserPasskeyClient, NookPasskeyUnlockOptions};
 use nook_core::{
     AppKey, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock, PasskeyRegistration,
-    PasskeyRegistrationInput, PublicKeyringLabel,
+    PasskeyRegistrationInput, PublicKeyringLabel, WebAuthnPrfOutput,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -75,7 +75,7 @@ impl NookVaultManager {
         let options = NookPasskeyUnlockOptions::from_core(&record)?.request_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&options).await?;
         let material = {
-            let prf = BrowserPasskeyClient::require_prf_output(&credential)?;
+            let prf = WebAuthnPrfOutput::try_from(&credential)?;
             let _verified = record.unlock_passkey(&PasskeyIdentityUnlock {
                 stored_device_id: key.app_id(),
                 prf_output: &prf,

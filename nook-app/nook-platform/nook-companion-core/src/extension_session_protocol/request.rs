@@ -19,7 +19,7 @@ use super::queue::{
 use super::vault_event_log::ExportVaultEventLogPayload;
 use crate::ExtensionVaultEventPayload;
 use crate::credential_fill::CredentialKind;
-use nook_auth2::StoreId;
+use nook_auth2::{DeviceKeyProtectionError, DevicePassphraseDisplay, StoreId};
 use secrecy::SecretBox;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
@@ -90,13 +90,6 @@ impl SessionSecretText {
     pub(crate) fn is_empty(&self) -> bool {
         let Self(value) = self;
         value.is_empty()
-    }
-
-    /// Transfer the existing allocation to a zeroizing owner without
-    /// duplicating or resizing the credential buffer.
-    pub(super) fn protect(mut self) -> SecretBox<String> {
-        let Self(value) = &mut self;
-        SecretBox::new(Box::new(mem::take(value)))
     }
 }
 
@@ -202,11 +195,35 @@ pub struct DevicePassphraseSetupResponse {
     words: SessionSecretText,
 }
 
-impl DevicePassphraseSetupResponse {
-    #[must_use]
-    pub fn into_words(self) -> Option<SecretBox<String>> {
-        let SessionSecretText(words) = &self.words;
-        (self.ok && !words.trim().is_empty()).then(|| self.words.protect())
+impl TryFrom<DevicePassphraseSetupResponse> for SessionSecretText {
+    type Error = crate::ExtensionSessionOperationError;
+
+    fn try_from(response: DevicePassphraseSetupResponse) -> Result<Self, Self::Error> {
+        let SessionSecretText(words) = &response.words;
+        (response.ok && !words.trim().is_empty())
+            .then_some(response.words)
+            .ok_or(Self::Error::Rejected)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DevicePassphraseDisplayError {
+    #[error("Extension session rejected device passphrase setup.")]
+    Rejected,
+    #[error(transparent)]
+    InvalidWords(DeviceKeyProtectionError),
+}
+
+impl TryFrom<DevicePassphraseSetupResponse> for DevicePassphraseDisplay {
+    type Error = DevicePassphraseDisplayError;
+
+    fn try_from(response: DevicePassphraseSetupResponse) -> Result<Self, Self::Error> {
+        let mut accepted =
+            SessionSecretText::try_from(response).map_err(|_| Self::Error::Rejected)?;
+        // Transfer the accepted allocation directly to the zeroizing word validator.
+        let SessionSecretText(words) = &mut accepted;
+        Self::try_from(SecretBox::new(Box::new(mem::take(words))))
+            .map_err(Self::Error::InvalidWords)
     }
 }
 
@@ -668,13 +685,24 @@ mod tests {
         let response: DevicePassphraseSetupResponse =
             serde_json::from_str(r#"{"ok":true,"words":"one two three four five"}"#)?;
         assert!(!format!("{response:?}").contains("one two"));
-        assert!(response.into_words().is_some());
+        assert!(SessionSecretText::try_from(response).is_ok());
+        let malformed: DevicePassphraseSetupResponse =
+            serde_json::from_str(r#"{"ok":true,"words":"1"}"#)?;
+        assert!(matches!(
+            DevicePassphraseDisplay::try_from(malformed),
+            Err(DevicePassphraseDisplayError::InvalidWords(
+                DeviceKeyProtectionError::Decrypt
+            ))
+        ));
         for invalid in [
             r#"{"ok":false,"words":"one two three four five"}"#,
             r#"{"ok":true,"words":" "}"#,
         ] {
             let rejected: DevicePassphraseSetupResponse = serde_json::from_str(invalid)?;
-            assert!(rejected.into_words().is_none());
+            assert!(matches!(
+                DevicePassphraseDisplay::try_from(rejected),
+                Err(DevicePassphraseDisplayError::Rejected)
+            ));
         }
         assert!(serde_json::from_str::<DevicePassphraseSetupResponse>(r#"{"ok":true}"#).is_err());
         Ok(())

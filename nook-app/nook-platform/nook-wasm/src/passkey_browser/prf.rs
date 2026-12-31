@@ -105,10 +105,10 @@ impl TryFrom<RegistrationCredential> for PasskeyRegistrationPrfOutput {
     }
 }
 
-impl BrowserPasskeyClient {
-    pub(crate) fn require_prf_output(
-        credential: &AssertionCredential,
-    ) -> Result<WebAuthnPrfOutput, NookError> {
+impl TryFrom<&AssertionCredential> for WebAuthnPrfOutput {
+    type Error = NookError;
+
+    fn try_from(credential: &AssertionCredential) -> Result<Self, Self::Error> {
         match PasskeyPrfEvaluation::try_from(PrfAdmission::try_from(credential)?)? {
             PasskeyPrfEvaluation::Evaluated(output) => Ok(output),
             PasskeyPrfEvaluation::NotEvaluated => Err(NookError::Refusal(Refusal::Passkey(
@@ -183,7 +183,7 @@ mod tests {
         Reflect::set(&results, &JsString::from("first"), &malformed)
             .map_err(|_| NookError::invariant("failed to set malformed PRF output"))?;
         assert!(matches!(
-            BrowserPasskeyClient::require_prf_output(&assertion),
+            WebAuthnPrfOutput::try_from(&assertion),
             Err(NookError::DeviceKeyProtection(
                 DeviceKeyProtectionError::PrfOutputInvalid
             ))
@@ -212,7 +212,7 @@ mod tests {
             )))
         ));
         assert_eq!(
-            BrowserPasskeyClient::require_prf_output(&assertion)?,
+            WebAuthnPrfOutput::try_from(&assertion)?,
             WebAuthnPrfOutput::try_from(vec![37; 32])?
         );
         drop(callback);

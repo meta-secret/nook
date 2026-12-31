@@ -3,7 +3,7 @@ use super::{BrowserPasskeyClient, NookError, NookVaultManager, device_access};
 use crate::passkey_browser::{ReportedCredentialId, ReportedUserHandle};
 use nook_core::{
     CreationRpId, PasskeyBrowserObservation, PasskeyDeviceIdentityMaterial, PasskeyRecoveryInput,
-    Refusal, WebAuthnCredentialId, WebAuthnUserHandle,
+    Refusal, WebAuthnCredentialId, WebAuthnPrfOutput, WebAuthnUserHandle,
 };
 use std::{
     cell::Cell,
@@ -72,7 +72,7 @@ impl NookVaultManager {
         let input = PasskeyRecoveryInput {
             credential_id: &credential_id,
             user_handle: &WebAuthnUserHandle::try_from(ReportedUserHandle::try_from(&credential)?)?,
-            prf_output: &BrowserPasskeyClient::require_prf_output(&credential)?,
+            prf_output: &WebAuthnPrfOutput::try_from(&credential)?,
         };
         Ok(self.first_device.stage(FirstDevice {
             material: input.protect_invited_device()?,
@@ -110,7 +110,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_core::{DeviceProtectionStatus, WebAuthnPrfOutput};
+    use nook_core::DeviceProtectionStatus;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn stage(manager: &mut NookVaultManager) -> Result<NookPendingFirstDevice, NookError> {

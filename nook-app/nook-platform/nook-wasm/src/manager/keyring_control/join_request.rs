@@ -22,6 +22,7 @@ use nook_core::{
     KeyringJoinRequestPlan, KeyringMemberKeys, PasskeyDeviceProtectionMode, PasskeyKeyringAddition,
     PasskeyRegistration, PasskeyRegistrationInput, ProviderKeyringJoinRequest,
     ProviderKeyringKeyInUse, ProviderKeyringLogEvents, SigningIdentity, WebAuthnPrfInput,
+    WebAuthnPrfOutput,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -364,7 +365,7 @@ impl NookVaultManager {
                 prf_input: prf_input.as_ref(),
             })?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
-        let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
+        let prf_output = WebAuthnPrfOutput::try_from(&credential)?;
         let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,

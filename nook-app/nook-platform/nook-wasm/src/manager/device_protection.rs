@@ -61,7 +61,7 @@ impl NookVaultManager {
         let credential_id = ReportedCredentialId::try_from(&credential)?;
         let user_handle = ReportedUserHandle::try_from(&credential)?;
         let credential_fingerprint = {
-            let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
+            let prf_output = WebAuthnPrfOutput::try_from(&credential)?;
             let credential_id = WebAuthnCredentialId::try_from(credential_id)?;
             let input = nook_core::PasskeyRecoveryInput {
                 credential_id: &credential_id,
@@ -316,7 +316,7 @@ impl NookVaultManager {
                     let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
                     observation =
                         observation.merge_usage(PasskeyBrowserObservation::from(&credential));
-                    let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
+                    let prf_output = WebAuthnPrfOutput::try_from(&credential)?;
                     (
                         pending.complete(&prf_output)?,
                         PasskeyCreationCeremony::RegistrationAndAssertion,
@@ -537,7 +537,7 @@ impl NookVaultManager {
         let credential_fingerprint =
             CredentialLabel::from(CredentialFingerprint::from(credential_id));
         let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id);
-        let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
+        let prf_output = WebAuthnPrfOutput::try_from(&credential)?;
         self.unlock_with_prf(Ok(prf_output)).await?;
         self.device.ceremony_rp = ceremony_rp;
         let app_id = self.device.public_app_id();
