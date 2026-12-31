@@ -8,9 +8,7 @@ mod fingerprint;
 mod local_key_store;
 mod migration;
 mod vault_key;
-pub use migration::{
-    VaultGenerationChange, VaultMigrationPlan, VaultMigrationStep, VerifiedVaultGeneration,
-};
+pub use migration::{VaultMigrationPlan, VerifiedVaultGeneration};
 
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,

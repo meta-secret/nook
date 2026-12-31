@@ -280,32 +280,30 @@ impl Protection {
             devices,
             items,
         } = observations;
-        match (copies.is_zero(), devices.is_at_most_one()) {
-            (true, single) => Self::MissingCopy {
-                devices: if single {
-                    Devices::Single
-                } else {
-                    Devices::Multiple
-                },
+        let devices = match devices {
+            count if count.is_at_most_one() => Devices::Single,
+            _ => Devices::Multiple,
+        };
+        match (copies, devices) {
+            (count, devices) if count.is_zero() => Self::MissingCopy {
+                devices,
                 nudge: match items {
                     count if count.is_zero() => KeyringNudge::Quiet,
                     count if count.is_at_least(URGE_AT_STORED_ITEMS) => KeyringNudge::Urge,
                     _ => KeyringNudge::Suggest,
                 },
             },
-            (false, true) => Self::MissingDevice {
-                copy: if joinable.is_zero() {
-                    CopyLocation::Local
-                } else {
-                    CopyLocation::Cloud
+            (_, Devices::Single) => Self::MissingDevice {
+                copy: match joinable {
+                    count if count.is_zero() => CopyLocation::Local,
+                    _ => CopyLocation::Cloud,
                 },
-                reminder: if items.is_zero() {
-                    DeviceReminder::Quiet
-                } else {
-                    DeviceReminder::Suggest
+                reminder: match items {
+                    count if count.is_zero() => DeviceReminder::Quiet,
+                    _ => DeviceReminder::Suggest,
                 },
             },
-            (false, false) => Self::Protected,
+            (_, Devices::Multiple) => Self::Protected,
         }
     }
 
@@ -652,6 +650,23 @@ mod tests {
                 KeyringProtectionTaskState::Open,
                 KeyringNextStep::InstallExtension,
             ))
+        );
+    }
+
+    #[test]
+    fn the_extension_never_changes_how_the_keyring_is_protected() {
+        let without = assess(0, 0, 1, 12);
+        let with = with_extension(
+            [0, 0, 1, 12],
+            BrowserExtensionInstallation::NotInstalled,
+            BrowserExtensionMembership::NotJoined,
+        );
+        assert_eq!(with.stage(), without.stage());
+        assert_eq!(with.next_step(), without.next_step());
+        assert_eq!(with.nudge(), without.nudge());
+        assert_eq!(
+            with.checklist().protections,
+            without.checklist().protections
         );
     }
 

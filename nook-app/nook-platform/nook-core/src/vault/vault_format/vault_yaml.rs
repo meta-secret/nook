@@ -194,7 +194,8 @@ impl TryFrom<StoredVaultYamlV2> for ValidatedProjection {
     fn try_from(projection: StoredVaultYamlV2) -> VaultFormatResult<Self> {
         let store_id = match projection.store_id.curr() {
             super::VaultStoreIdentity::Assigned(id) => {
-                super::VaultStoreIdentity::Assigned(crate::StoreId::parse(&id)?.to_string())
+                crate::StoreId::parse(&id)?;
+                super::VaultStoreIdentity::Assigned(id)
             }
             super::VaultStoreIdentity::Unassigned => super::VaultStoreIdentity::Unassigned,
         };

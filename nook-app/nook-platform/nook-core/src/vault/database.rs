@@ -215,19 +215,15 @@ impl Database {
     /// Build sorted stored records from an armored-value cache (no encryption).
     #[must_use]
     pub fn stored_records_from_armored(
-        armored: &HashMap<SecretId, String>,
-        secret_types: &HashMap<SecretId, SecretType>,
+        armored: &HashMap<SecretId, (SecretType, AgeArmoredCiphertext)>,
     ) -> Vec<StoredSecretRecord> {
         let mut rows: Vec<_> = armored.iter().collect();
         rows.sort_by_key(|(key, _)| *key);
         rows.into_iter()
-            .map(|(key, ciphertext)| StoredSecretRecord {
+            .map(|(key, (kind, ciphertext))| StoredSecretRecord {
                 key: key.clone(),
-                secret_type: secret_types.get(key).copied().map_or(
-                    RecordTypeDeclarationV1::Undeclared,
-                    RecordTypeDeclarationV1::Secret,
-                ),
-                value: StoredRecordPayload::from_trusted(ciphertext.clone()),
+                secret_type: RecordTypeDeclarationV1::Secret(*kind),
+                value: StoredRecordPayload::from_age_armored(ciphertext.clone()),
             })
             .collect()
     }
@@ -439,7 +435,7 @@ mod tests {
     fn stored_records_from_armored_empty() -> anyhow::Result<()> {
         use std::collections::HashMap;
 
-        assert!(Database::stored_records_from_armored(&HashMap::new(), &HashMap::new()).is_empty());
+        assert!(Database::stored_records_from_armored(&HashMap::new()).is_empty());
         Ok(())
     }
 

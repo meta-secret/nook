@@ -113,10 +113,10 @@ impl TryFrom<&VaultContent<'_>> for ConnectProjection {
 
     fn try_from(content: &VaultContent<'_>) -> VaultResult<Self> {
         let records = content.document.read_records()?;
-        if VaultRecordView::new(&records).has_multi_device_records()? {
-            Ok(Self::Existing(records))
-        } else {
-            Ok(Self::NewVault)
+        match VaultRecordView::new(&records).has_multi_device_records() {
+            Ok(true) => Ok(Self::Existing(records)),
+            Ok(false) => Ok(Self::NewVault),
+            Err(cause) => Err(cause.into()),
         }
     }
 }

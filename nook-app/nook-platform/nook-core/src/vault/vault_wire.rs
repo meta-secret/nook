@@ -37,9 +37,10 @@ impl TryFrom<StoredVaultYamlVersions> for StoredVaultYaml {
     }
 }
 
-impl From<StoredVaultYaml> for crate::VaultGenerationValueV1 {
-    fn from(StoredVaultYaml(text): StoredVaultYaml) -> Self {
-        Self::Text(text)
+impl StoredVaultYaml {
+    /// Replace only the physical row selected by the baseline migration.
+    pub(in crate::vault) fn replace_projection(self, row: &mut crate::VaultGenerationValueV1) {
+        *row = crate::VaultGenerationValueV1::Text(self.0);
     }
 }
 

@@ -65,11 +65,11 @@ impl Projection {
         let Self::Stored(vault) = &self else {
             return Err(SessionError::EmptyProjectionCache.into());
         };
-        if let ProjectionCacheScope::Vault(expected) = scope {
-            let VaultStoreIdentity::Assigned(cached) = &vault.store_id else {
-                return Err(SessionError::ProjectionCacheOfAnotherVault.into());
-            };
-            if StoreId::parse(cached)? != *expected {
+        match (scope, &vault.store_id) {
+            (ProjectionCacheScope::Unselected, _) => {}
+            (ProjectionCacheScope::Vault(expected), VaultStoreIdentity::Assigned(cached))
+                if StoreId::parse(cached)? == *expected => {}
+            (ProjectionCacheScope::Vault(_), _) => {
                 return Err(SessionError::ProjectionCacheOfAnotherVault.into());
             }
         }

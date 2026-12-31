@@ -41,9 +41,7 @@ impl<'a> TryFrom<&VaultFormatDocument<'a>> for Inspection<'a> {
             {
                 Ok(Self::Yaml(RecognizedYaml { stored }))
             }
-            _ => Err(VaultFormatError::UnrecognizedFormat {
-                first_line: first_line.to_owned(),
-            }),
+            _ => Err(VaultFormatError::UnrecognizedFormat),
         }
     }
 }

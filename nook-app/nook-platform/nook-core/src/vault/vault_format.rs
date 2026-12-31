@@ -80,7 +80,7 @@ impl VaultFormatDocument<'_> {
         update: &VaultLabelUpdate<'_>,
     ) -> VaultFormatResult<VaultYamlBlob> {
         let expected =
-            VaultStoreIdentity::Assigned(crate::StoreId::parse(update.store_id)?.to_string());
+            VaultStoreIdentity::try_from(VaultStoreIdentityRef::Assigned(update.store_id))?;
         self.rename_with_writer(update.name, ProjectionWriter::CurrentForStore(expected))
     }
 
@@ -273,9 +273,10 @@ impl TryFrom<VaultStoreIdentityRef<'_>> for VaultStoreIdentityV1 {
     type Error = VaultFormatError;
     fn try_from(store_id: VaultStoreIdentityRef<'_>) -> VaultFormatResult<VaultStoreIdentity> {
         match store_id {
-            VaultStoreIdentityRef::Assigned(id) => Ok(VaultStoreIdentity::Assigned(
-                crate::StoreId::parse(id)?.to_string(),
-            )),
+            VaultStoreIdentityRef::Assigned(id) => {
+                crate::StoreId::parse(id)?;
+                Ok(VaultStoreIdentity::Assigned(id.to_owned()))
+            }
             VaultStoreIdentityRef::Unassigned => Ok(VaultStoreIdentity::Unassigned),
         }
     }
@@ -517,10 +518,12 @@ mod tests {
             VaultFormat::Yaml
         );
         assert!(VaultFormatTestData::detect_stored_format("secrets: []").is_err());
-        assert!(matches!(
-            VaultFormatTestData::detect_stored_format("not a vault file"),
-            Err(VaultFormatError::UnrecognizedFormat { .. })
-        ));
+        let Err(error @ VaultFormatError::UnrecognizedFormat) =
+            VaultFormatTestData::detect_stored_format("sensitive-input-marker")
+        else {
+            panic!("unknown documents must fail recognition");
+        };
+        assert!(!format!("{error} {error:?}").contains("sensitive-input-marker"));
         Ok(())
     }
 

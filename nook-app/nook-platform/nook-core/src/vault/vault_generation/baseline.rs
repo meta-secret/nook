@@ -1,18 +1,24 @@
 //! Readers used only on the baseline → isolated transition. Format dispatch
 //! happens before decoding. A rejected record never selects another reader.
+use super::migration::VaultGenerationChange;
 use super::{
     EventStorageBytes, KeyringEvent, KeyringId, StoreId, VaultFormatDocument,
     VaultGenerationImage as Image, VaultGenerationMigrationError as Error,
     VaultGenerationStoreV1 as Store, VaultGenerationValueV1 as Value,
 };
-use crate::{ProjectionMigration, VaultGenerationChange};
+use crate::{ProjectionMigration, StoredVaultYaml};
 use nook_auth2::{LocalKeyStore, LocalKeyStoreVersions};
 use nook_event_log::KeyringEventMigration;
 use serde::Deserialize;
 
 enum Row {
     Preserve,
-    Replace(Value),
+    Replace(Replacement),
+}
+
+enum Replacement {
+    Record(Value),
+    Projection(StoredVaultYaml),
 }
 
 // Dispatch on wire type only. The owning decoder checks the actual version,
@@ -49,7 +55,10 @@ impl Image {
                         .get_mut(&store)
                         .and_then(|rows| rows.get_mut(key))
                         .ok_or(Error::ImageMismatch)?;
-                    *existing = new;
+                    match new {
+                        Replacement::Record(value) => *existing = value,
+                        Replacement::Projection(document) => document.replace_projection(existing),
+                    }
                     candidate = VaultGenerationChange::Converted(image);
                 }
             }
@@ -71,7 +80,7 @@ impl Value {
                         let store = LocalKeyStore::migrate_v3_6_0(raw).map_err(|_| invalid)?;
                         let tagged = serde_json::to_string(&LocalKeyStoreVersions::from(store))
                             .map_err(|_| invalid)?;
-                        Ok(Row::Replace(Self::Text(tagged)))
+                        Ok(Row::Replace(Replacement::Record(Self::Text(tagged))))
                     }
                 }
             }
@@ -85,7 +94,9 @@ impl Value {
                     .map_err(|_| invalid)?
                 {
                     ProjectionMigration::Current => Ok(Row::Preserve),
-                    ProjectionMigration::Converted(document) => Ok(Row::Replace(document.into())),
+                    ProjectionMigration::Converted(document) => {
+                        Ok(Row::Replace(Replacement::Projection(document)))
+                    }
                 }
             }
             Store::Events => {
@@ -100,7 +111,7 @@ impl Value {
                     KeyringEventMigration::Migrated(event) => {
                         let bytes = event.serialize_storage_yaml().map_err(|_| invalid)?;
                         let yaml = String::from_utf8(bytes.into()).map_err(|_| invalid)?;
-                        Ok(Row::Replace(Self::Text(yaml)))
+                        Ok(Row::Replace(Replacement::Record(Self::Text(yaml))))
                     }
                 }
             }

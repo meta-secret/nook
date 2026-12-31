@@ -97,12 +97,12 @@ pub use vault::secret_history::{
     SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
 };
 pub use vault::vault_generation::{
-    SimpleVaultSchema, VaultGenerationChange, VaultGenerationFormat, VaultGenerationFormatV1,
+    SimpleVaultSchema, VaultGenerationFormat, VaultGenerationFormatV1,
     VaultGenerationFormatVersions, VaultGenerationImage, VaultGenerationLineage,
     VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
     VaultGenerationStore, VaultGenerationStoreV1, VaultGenerationStoreVersions,
     VaultGenerationValue, VaultGenerationValueV1, VaultGenerationValueVersions, VaultMigrationPlan,
-    VaultMigrationStep, VerifiedVaultGeneration,
+    VerifiedVaultGeneration,
 };
 pub(crate) use vault::{
     database, device_access, keyring_health, vault_access_diagnostics, vault_architecture,

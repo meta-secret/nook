@@ -129,14 +129,13 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
                 total
             }
             Listing::Search(needle) => {
+                let window = offset..offset.saturating_add(limit);
                 let mut total = 0;
                 for row in selected {
-                    let record = Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)?;
-                    if !record.matches_search(needle) {
-                        continue;
-                    }
-                    if total >= offset && records.len() < limit {
-                        records.push(record.list_item());
+                    match Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)? {
+                        record if !record.matches_search(needle) => continue,
+                        record if window.contains(&total) => records.push(record.list_item()),
+                        _ => {}
                     }
                     total += 1;
                 }
@@ -338,14 +337,14 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut secrets = HashMap::new();
+        let other = VaultCrypto::new(&VaultKeys::generate()?.secrets_key)?;
         secrets.extend([
-            (
-                SecretId::from_vault_record("secret_c0000000000"),
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_trusted("malformed-off-page".to_owned()),
-                ),
-            ),
+            VaultSessionTestData::encrypted_record(
+                &other,
+                "secret_c0000000000",
+                "carol",
+                "off-page-key",
+            )?,
             VaultSessionTestData::encrypted_record(&crypto, "secret_a0000000000", "alice", "pw-a")?,
             VaultSessionTestData::encrypted_record(
                 &crypto,

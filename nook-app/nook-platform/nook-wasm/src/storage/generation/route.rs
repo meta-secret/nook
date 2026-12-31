@@ -7,14 +7,14 @@ use super::{
 };
 use nook_core::{VaultGenerationMigrationError, VaultMigrationPlan};
 
-pub(super) struct GenerationRoute<'a, F> {
-    plan: VaultMigrationPlan<'a, F>,
+pub(super) struct GenerationRoute {
+    plan: VaultMigrationPlan,
     locator_key: &'static str,
     source_database: &'static str,
     managed_source: bool,
 }
 
-impl GenerationRoute<'static, VaultGenerationFormat> {
+impl GenerationRoute {
     pub(super) fn between(
         source: VaultGenerationFormat,
         target: VaultGenerationFormat,
@@ -90,7 +90,7 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
     }
 }
 
-impl<F: Eq + Copy> GenerationRoute<'_, F> {
+impl GenerationRoute {
     async fn recover_bound(
         db: &NookDatabase,
         resolve: impl AsyncFnOnce(String) -> Result<(Self, NookDatabase), NookError>,
@@ -231,10 +231,16 @@ impl<F: Eq + Copy> GenerationRoute<'_, F> {
             .plan
             .execute(original)
             .map_err(|_| SimpleGeneration::failure())?;
-        let candidate = converted.candidate();
-        SimpleGeneration::stage(target, candidate, self.source_database).await?;
+        if GenerationDatabase::for_format(converted.destination()).locator_key()?
+            != self.locator_key
+            || GenerationDatabase::for_format(converted.source()).name() != self.source_database
+        {
+            return Err(SimpleGeneration::failure());
+        }
+        SimpleGeneration::stage(target, &converted).await?;
         let reopened = SimpleGeneration::snapshot(target).await?;
-        candidate
+        converted
+            .candidate()
             .verify(&reopened)
             .map_err(|_| SimpleGeneration::failure())?;
         Ok(reopened.fingerprint())
@@ -291,140 +297,29 @@ impl<F: Eq + Copy> GenerationRoute<'_, F> {
 mod tests {
     use super::*;
     use crate::storage::generation::browser_tests::BrowserFixture;
-    use nook_core::{
-        VaultGenerationChange, VaultGenerationMigrationError as Error, VaultGenerationValue,
-        VaultMigrationStep,
-    };
-    use std::collections::BTreeMap;
+    use nook_core::{VaultGenerationMigrationError as Error, VaultGenerationValue};
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[derive(Copy, Clone, PartialEq, Eq)]
-    enum Format {
-        One,
-        Two,
-        Three,
-        Four,
-        Five,
-    }
-    use Format::{Five, Four, One, Three, Two};
 
     struct Fixture;
 
     impl Fixture {
-        const HISTORY: [Format; 5] = [One, Two, Three, Four, Five];
-        const STEPS: [VaultMigrationStep<Format>; 4] = [
-            VaultMigrationStep::new(
-                One,
-                Two,
-                Self::admit::<1>,
-                Self::append::<1>,
-                Self::verify::<1>,
-            ),
-            VaultMigrationStep::new(
-                Two,
-                Three,
-                Self::admit::<2>,
-                Self::append::<2>,
-                Self::verify::<2>,
-            ),
-            VaultMigrationStep::new(
-                Three,
-                Four,
-                Self::admit::<3>,
-                Self::append::<3>,
-                Self::verify::<3>,
-            ),
-            VaultMigrationStep::new(
-                Four,
-                Five,
-                Self::admit::<4>,
-                Self::append::<4>,
-                Self::verify::<4>,
-            ),
-        ];
-
-        fn route(
-            steps: &[VaultMigrationStep<Format>],
-            source: Format,
-            target: Format,
-        ) -> Result<GenerationRoute<'_, Format>, NookError> {
-            Ok(GenerationRoute {
-                plan: VaultMigrationPlan::new(&Self::HISTORY, steps, source, target)
-                    .map_err(|_| SimpleGeneration::failure())?,
-                source_database: if source == One {
-                    "fixture-one"
-                } else {
-                    "fixture-managed"
-                },
-                managed_source: source != One,
-                locator_key: if target == Five {
-                    "fixture-five-commit"
-                } else {
-                    "fixture-two-commit"
-                },
-            })
-        }
         fn text(image: &VaultGenerationImage) -> Result<&str, Error> {
             match image.rows(VaultGenerationStore::Vault).next() {
                 Some(("active_vault_id", VaultGenerationValue::Text(text))) => Ok(text),
                 _ => Err(Error::InvalidRecord),
             }
         }
-        fn admit<const N: usize>(image: &VaultGenerationImage) -> Result<(), Error> {
-            if Self::text(image)?.len() == N {
-                Ok(())
-            } else {
-                Err(Error::InvalidRecord)
-            }
-        }
-        fn append<const N: usize>(
-            image: &VaultGenerationImage,
-        ) -> Result<VaultGenerationChange, Error> {
-            let mut stores = BTreeMap::new();
-            for store in VaultGenerationStore::ALL {
-                let mut rows: Vec<_> = image
-                    .rows(store)
-                    .map(|(k, v)| (k.to_owned(), v.clone()))
-                    .collect();
-                if store == VaultGenerationStore::Vault {
-                    let (_, value) = rows.first_mut().ok_or(Error::InvalidRecord)?;
-                    *value = VaultGenerationValue::Text(format!("{}{N}", Self::text(image)?));
-                }
-                stores.insert(store, rows);
-            }
-            VaultGenerationImage::from_stores(stores).map(VaultGenerationChange::Converted)
-        }
-        fn verify<const N: usize>(
-            before: &VaultGenerationImage,
-            after: &VaultGenerationImage,
-        ) -> Result<(), Error> {
-            if format!("{}{N}", Self::text(before)?) == Self::text(after)? {
-                Ok(())
-            } else {
-                Err(Error::ImageMismatch)
-            }
-        }
-        fn reject(
-            _before: &VaultGenerationImage,
-            _after: &VaultGenerationImage,
-        ) -> Result<(), Error> {
-            Err(Error::ImageMismatch)
-        }
     }
 
     #[wasm_bindgen_test]
     async fn stage_without_recorded_source_is_not_recovered() -> anyhow::Result<()> {
         let target = BrowserFixture::database().await?;
-        assert!(
-            GenerationRoute::<Format>::stage_origin(&target)
-                .await
-                .is_err()
-        );
+        assert!(GenerationRoute::stage_origin(&target).await.is_err());
         Ok(())
     }
 
     #[wasm_bindgen_test]
-    async fn four_edges_one_consent_only_activates_verified_final_image() -> anyhow::Result<()> {
+    async fn only_a_valid_baseline_can_stage_its_signed_history() -> anyhow::Result<()> {
         let source = BrowserFixture::database().await?;
         let target = BrowserFixture::database().await?;
         BrowserFixture::put(&source, "active_vault_id", "A").await?;
@@ -438,30 +333,14 @@ mod tests {
             .add(&JsString::from(SIGNED), Some(&JsString::from(EVENT)))
             .await?;
         SimpleGeneration::finish(write).await?;
-        let steps = Fixture::STEPS;
-        let route = Fixture::route(&steps, One, Five)?;
+        let route = BrowserFixture::route()?;
+        const VAULT: &str = "vault:store_SMypl8K0w9Y";
+        const FLAT: &str =
+            include_str!("../../../../nook-core/fixtures/generation/v3.6.0-projection.yaml");
+        BrowserFixture::put(&source, VAULT, "unsupported projection").await?;
+        let unsupported = SimpleGeneration::snapshot(&source).await?;
         assert!(
             route
-                .decide(
-                    &source,
-                    &target,
-                    GenerationState::Empty,
-                    MigrationChoice::Inspect
-                )
-                .await?
-                == SimpleVaultMigrationStatus::MigrationRequired
-        );
-        assert!(SimpleGeneration::durable_state(&target).await? == GenerationState::Empty);
-        let mut rejected = Fixture::STEPS;
-        rejected[2] = VaultMigrationStep::new(
-            Three,
-            Four,
-            Fixture::admit::<3>,
-            Fixture::append::<3>,
-            Fixture::reject,
-        );
-        assert!(
-            Fixture::route(&rejected, One, Five)?
                 .decide(
                     &source,
                     &target,
@@ -473,11 +352,22 @@ mod tests {
         );
         assert!(SimpleGeneration::durable_state(&target).await? == GenerationState::Empty);
         assert!(route.locator(&source).await?.is_none());
+        unsupported.verify(&SimpleGeneration::snapshot(&source).await?)?;
+
+        BrowserFixture::put(&source, VAULT, FLAT).await?;
         assert_eq!(
-            Fixture::text(&SimpleGeneration::snapshot(&source).await?)?,
-            "A"
+            route
+                .decide(
+                    &source,
+                    &target,
+                    GenerationState::Empty,
+                    MigrationChoice::Inspect
+                )
+                .await?,
+            SimpleVaultMigrationStatus::MigrationRequired
         );
-        assert!(
+        assert!(SimpleGeneration::durable_state(&target).await? == GenerationState::Empty);
+        assert_eq!(
             route
                 .decide(
                     &source,
@@ -485,83 +375,52 @@ mod tests {
                     GenerationState::Empty,
                     MigrationChoice::Upgrade
                 )
-                .await?
-                == SimpleVaultMigrationStatus::Ready
+                .await?,
+            SimpleVaultMigrationStatus::Ready
         );
-        assert_eq!(
-            Fixture::text(&SimpleGeneration::snapshot(&target).await?)?,
-            "A1234"
+        let original = SimpleGeneration::snapshot(&source).await?;
+        let migrated = SimpleGeneration::snapshot(&target).await?;
+        assert!(
+            original
+                .rows(VaultGenerationStore::Vault)
+                .any(|(key, row)| key == VAULT
+                    && matches!(row, VaultGenerationValue::Text(value) if value == FLAT))
         );
-        assert_eq!(
-            Fixture::text(&SimpleGeneration::snapshot(&source).await?)?,
-            "A"
-        );
-        for db in [&source, &target] {
-            let image = SimpleGeneration::snapshot(db).await?;
-            image.validate_migration()?; // Verifies the archived writer's event signature and ID.
+        migrated.validate_migration()?;
+        for image in [&original, &migrated] {
             assert!(matches!(image.rows(VaultGenerationStore::Events).next(),
                 Some((EVENT, VaultGenerationValue::Text(value))) if value == SIGNED));
         }
+        assert_eq!(route.locator(&source).await?, Some(migrated.fingerprint()));
         Ok(())
     }
 
     #[wasm_bindgen_test]
-    async fn committed_four_edge_stage_recovers_from_its_original_after_intermediate_becomes_active()
-    -> anyhow::Result<()> {
+    async fn recovery_uses_the_committed_source_even_after_later_edits() -> anyhow::Result<()> {
         let original = BrowserFixture::database().await?;
-        let intermediate = BrowserFixture::database().await?;
-        let final_db = BrowserFixture::database().await?;
+        let target = BrowserFixture::database().await?;
         BrowserFixture::put(&original, "active_vault_id", "A").await?;
-        let steps = Fixture::STEPS;
-        let route = Fixture::route(&steps, One, Five)?;
-        let source_image = SimpleGeneration::snapshot(&original).await?;
-        let locator = route.seal(&final_db, &source_image).await?;
-        route
-            .publish_source(&original, &source_image, &locator)
-            .await?;
-        // Another release creates its own valid writable intermediate, with different data.
+        let route = BrowserFixture::route()?;
+        let snapshot = SimpleGeneration::snapshot(&original).await?;
+        let locator = route.seal(&target, &snapshot).await?;
+        route.publish_source(&original, &snapshot, &locator).await?;
         BrowserFixture::put(&original, "active_vault_id", "B").await?;
-        Fixture::route(&steps, One, Two)?
-            .transfer(
-                &original,
-                &intermediate,
-                &SimpleGeneration::snapshot(&original).await?,
-            )
-            .await?;
-        assert_eq!(
-            Fixture::text(&SimpleGeneration::snapshot(&intermediate).await?)?,
-            "B1"
-        );
-        let resolved = GenerationRoute::recover_bound(&final_db, async |source_name| {
-            if source_name == "fixture-one" {
-                Ok((Fixture::route(&steps, One, Five)?, original.clone()))
-            } else {
-                Ok((Fixture::route(&steps, Two, Five)?, intermediate.clone()))
+        let resolved = GenerationRoute::recover_bound(&target, async |source_name| {
+            if source_name != GenerationDatabase::for_format(VaultGenerationFormat::Baseline).name()
+            {
+                return Err(SimpleGeneration::failure());
             }
+            Ok((BrowserFixture::route()?, original.clone()))
         })
         .await?;
         assert!(resolved);
         assert_eq!(
-            Fixture::text(&SimpleGeneration::snapshot(&final_db).await?)?,
-            "A1234"
+            Fixture::text(&SimpleGeneration::snapshot(&target).await?)?,
+            "A"
         );
         assert_eq!(
             Fixture::text(&SimpleGeneration::snapshot(&original).await?)?,
             "B"
-        );
-        // A later independent upgrade from the intermediate seals its own retained image.
-        let later = BrowserFixture::database().await?;
-        let intermediate_image = SimpleGeneration::snapshot(&intermediate).await?;
-        Fixture::route(&steps, Two, Five)?
-            .transfer(&intermediate, &later, &intermediate_image)
-            .await?;
-        assert!(
-            SimpleGeneration::durable_state(&intermediate).await?
-                == GenerationState::Retained(intermediate_image.fingerprint())
-        );
-        assert_eq!(
-            Fixture::text(&SimpleGeneration::snapshot(&later).await?)?,
-            "B1234"
         );
         Ok(())
     }
