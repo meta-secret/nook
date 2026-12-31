@@ -130,7 +130,7 @@ impl ICloudEventStore<'_> {
 impl ICloudEventStore<'_> {
     async fn lookup_record(&self, id: &EventId) -> Result<RecordLookup, NookError> {
         let target = self.target;
-        let web_auth_token = self.web_auth_token.expose();
+        let web_auth_token = self.web_auth_token;
         let record_name = Self::icloud_event_record_name(&self.namespace(), id);
         const PATH: &str = "records/lookup";
         let client = Client::new();
@@ -142,12 +142,10 @@ impl ICloudEventStore<'_> {
             },
             target,
         );
-        let mut request = client
+        let request = client
             .post(Self::icloud_database_url(target, PATH))
-            .header("Content-Type", "application/json");
-        for (name, value) in Self::icloud_auth_query(web_auth_token) {
-            request = request.query(&[(name, value)]);
-        }
+            .header("Content-Type", "application/json")
+            .query(&Self::icloud_auth_query(web_auth_token));
         let operation = ICloudRequest::RecordLookup;
         let reply: ICloudRecordsResponse = operation.json(request.json(&body)).await?;
         reply
@@ -158,7 +156,6 @@ impl ICloudEventStore<'_> {
     async fn list_icloud_event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let web_auth_token = self.web_auth_token;
         let target = self.target;
-        let token = web_auth_token.expose();
         let namespace = self.namespace();
         let client = Client::new();
         let mut event_ids = BTreeSet::new();
@@ -185,12 +182,10 @@ impl ICloudEventStore<'_> {
                 target,
             );
 
-            let mut request = client
+            let request = client
                 .post(Self::icloud_database_url(target, PATH))
-                .header("Content-Type", "application/json");
-            for (name, value) in Self::icloud_auth_query(token) {
-                request = request.query(&[(name, value)]);
-            }
+                .header("Content-Type", "application/json")
+                .query(&Self::icloud_auth_query(web_auth_token));
             let operation = ICloudRequest::RecordQuery;
             let reply: ICloudQueryResult = operation.json(request.json(&body)).await?;
             let ICloudQueryResponse {
@@ -395,9 +390,21 @@ mod tests {
         );
         assert_eq!(zoned.zone, zone);
 
-        let query = ICloudEventStore::icloud_auth_query("  web-token  ");
-        assert_eq!(query[0].0, "ckAPIToken");
-        assert_eq!(query[1].1, "web-token");
+        let token = ProviderSecretText::try_from("  web-token  ".to_owned())?;
+        let request = Client::new()
+            .get("https://api.apple-cloudkit.com/")
+            .query(&ICloudEventStore::icloud_auth_query(&token))
+            .build()?;
+        let mut query = request.url().query_pairs();
+        assert_eq!(
+            query.next().map(|(name, _)| name),
+            Some("ckAPIToken".into())
+        );
+        assert_eq!(
+            query.next(),
+            Some(("ckWebAuthToken".into(), "web-token".into()))
+        );
+        assert_eq!(query.next(), None);
 
         let event_id = EventId::parse(&format!("sha256u:{digest}"))?;
         // The same event in two logs gets two records.

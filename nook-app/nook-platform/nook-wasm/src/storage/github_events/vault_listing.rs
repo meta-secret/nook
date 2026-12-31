@@ -106,20 +106,20 @@ impl ProviderLocation for GitHubRepository<'_> {
         let mut discovery = GitHubDiscovery::default();
         let listing = self
             .discover(GitHubDiscoveryRequest {
-                location: write.namespace.location(),
+                location: write.namespace().location(),
                 discovery: &mut discovery,
             })
             .await?;
-        let floor = self.floor(write.namespace);
+        let floor = self.floor(write.namespace());
         floor.check(&listing.ids).await?;
-        let mut confirmed = write.approved.clone();
-        confirmed.insert(write.event.event_id().clone());
-        if &listing.ids != write.approved && listing.ids != confirmed {
+        let mut confirmed = write.approved().clone();
+        confirmed.insert(write.event().event_id().clone());
+        if &listing.ids != write.approved() && listing.ids != confirmed {
             return Err(NookError::CloudInventoryConflict);
         }
-        self.store(write.namespace)
+        self.store(write.namespace())
             .publish_events(GitHubPublication {
-                events: slice::from_ref(&write.event),
+                events: slice::from_ref(write.event()),
                 approved: &listing.ids,
                 discovery: &mut discovery,
             })

@@ -115,7 +115,7 @@ impl CloudKitWrite<'_> {
                 "records/modify",
             ))
             .query(&ICloudEventStore::icloud_auth_query(
-                self.store.web_auth_token.expose(),
+                self.store.web_auth_token,
             ))
             .json(&self.create_body()?);
         let response = operation.send(request).await?;
@@ -158,6 +158,8 @@ mod tests {
 
     #[derive(Deserialize)]
     struct CreateOperation {
+        #[serde(rename = "operationType")]
+        operation: String,
         record: CreateRecord,
     }
 
@@ -208,11 +210,11 @@ mod tests {
         let zone = body.zone;
         assert_eq!(zone.zone_name, "shared-zone");
         assert_eq!(zone.owner_record_name, "owner-record");
-        let record = &body
-            .operations
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("shared event operation must be present"))?
-            .record;
+        let [operation] = body.operations.as_slice() else {
+            anyhow::bail!("expected a single shared event operation")
+        };
+        assert_eq!(operation.operation, "create");
+        let record = &operation.record;
         let parent = &record.parent;
         assert_eq!(parent.record_name, "shared-root");
         assert_eq!(

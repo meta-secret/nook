@@ -165,7 +165,7 @@ pub use records::{
     StoredSecretRecord,
 };
 pub use wire::{
-    AgeArmoredCiphertext, BlankKeyringName, DecryptedPlaintext, DeviceIdentitySecret,
+    AgeArmoredCiphertext, BlankKeyringName, CloudKitWebAuthToken, CredentialGeneration, DecryptedPlaintext, DeviceIdentitySecret,
     DevicePublicKey, DeviceSigningPublicKey, DeviceSigningPublicKeyV1,
     DeviceSigningPublicKeyVersions, EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId,
     MemberLabel, OpaqueCiphertext, PasskeyObservedPlatform, ProviderDisplayName,

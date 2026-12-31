@@ -59,7 +59,9 @@ pub use event::{
     VaultEventVersions, VaultOperation, VaultOperationV2, VaultOperationVersions,
 };
 pub use event_bytes::{
-    CanonicalEventBodyBytes, EventStorageBytes, EventStorageDocument, EventStorageText,
+    Base64EventDocument, CanonicalEventBodyBytes, EventStorageBytes, EventStorageDocument,
+    EventStorageText, GitBlobChecksum, GitObjectId, GitObjectReference, InvalidGitObjectId,
+    MultipartEvent,
 };
 pub use fingerprint::{SecretFingerprint, SecretFingerprintError};
 pub use graph::{

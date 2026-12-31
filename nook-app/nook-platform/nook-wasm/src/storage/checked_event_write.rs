@@ -33,6 +33,22 @@ impl ParsedLogEvent {
         }
     }
 
+    fn require_location(&self, location: &EventLogLocation) -> Result<(), NookError> {
+        match (self, location) {
+            (Self::Vault(event), EventLogLocation::Vault(store))
+                if &event.body.store_id == store =>
+            {
+                Ok(())
+            }
+            (Self::Keyring(event), EventLogLocation::Keyring(keyring))
+                if &event.body.keyring_id == keyring =>
+            {
+                Ok(())
+            }
+            _ => Err(NookError::CloudInventoryConflict),
+        }
+    }
+
     pub(super) fn id(&self) -> Result<EventId, NookError> {
         match self {
             Self::Vault(event) => event.id(),
@@ -50,6 +66,13 @@ pub(super) struct LogDocument<'a> {
 
 impl LogDocument<'_> {
     pub(super) fn current(self) -> Result<ParsedLogEvent, NookError> {
+        let location = self.location;
+        let event = self.decode_current()?;
+        event.require_location(location)?;
+        Ok(event)
+    }
+
+    fn decode_current(self) -> Result<ParsedLogEvent, NookError> {
         match self.location {
             EventLogLocation::Keyring(_) => {
                 KeyringEvent::parse_storage_bytes(self.bytes).map(ParsedLogEvent::Keyring)
@@ -127,23 +150,25 @@ impl<'a> TryFrom<CheckedEventWriteRequest<'a>> for CheckedEventWrite<'a> {
             bytes: &bytes,
             location,
         }
-        .current()
+        .decode_current()
         .map_err(|e| NookError::Serialization(format!("{provider} event parse: {e}")))?;
         match &event {
             ParsedLogEvent::Vault(value) => value.validate_encrypted_payloads()?,
             ParsedLogEvent::Keyring(value) => value.validate_encrypted_payloads()?,
         }
-        match event.id()? {
-            actual if actual == *event_id => Ok(Self {
-                event_id,
-                bytes,
-                location,
-                event,
-            }),
-            actual => Err(NookError::Serialization(format!(
+        let actual = event.id()?;
+        if actual != *event_id {
+            return Err(NookError::Serialization(format!(
                 "{provider} event id mismatch: expected {event_id}, got {actual}"
-            ))),
+            )));
         }
+        event.require_location(location)?;
+        Ok(Self {
+            event_id,
+            bytes,
+            location,
+            event,
+        })
     }
 }
 
@@ -245,8 +270,7 @@ pub(super) mod tests {
     )]
     fn checked_write_preserves_bytes_and_compares_the_complete_event() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let location =
-            nook_core::EventLogLocation::Vault(nook_core::StoreId::parse("store_abcdefghijk")?);
+        let location = EventLogLocation::Vault(fixture.event.body.store_id.clone());
         let checked = fixture.checked(&location)?;
         assert_eq!(checked.event_id(), &fixture.event_id);
         assert_eq!(
@@ -298,6 +322,13 @@ pub(super) mod tests {
         );
 
         let fixture = EventFixture::new()?;
+        let misplaced = CheckedEventWrite::try_from(CheckedEventWriteRequest {
+            bytes: Cow::Owned(fixture.bytes.clone().into()),
+            event_id: &fixture.event_id,
+            location: &location,
+            provider: EventWriteProvider::Drive,
+        });
+        assert!(matches!(misplaced, Err(NookError::CloudInventoryConflict)));
         let misaddressed = CheckedEventWrite::try_from(CheckedEventWriteRequest {
             bytes: Cow::Owned(fixture.bytes.into()),
             event_id: &event_id,

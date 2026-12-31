@@ -8,7 +8,7 @@ use std::future::{self, Future};
 
 use nook_core::{EventId, EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace};
 
-use super::{LocalFolderEventWrite, OpenedLocalFolder};
+use super::OpenedLocalFolder;
 use crate::NookError;
 use crate::storage::provider_vault_listing::{
     CheckedKeyringWrite, CountedVaultNamespace, ListedVault, ObservedVault, ProviderLocation,
@@ -73,13 +73,6 @@ impl ProviderLocation for LocalFolderLocation {
     }
 
     async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
-        let mut record = LocalFolderEventWrite {
-            event_id: write.event.event_id().to_string(),
-            content: String::new(),
-        };
-        nook_core::EventStorageText::try_from(write.event.storage())
-            .map_err(|error| NookError::Serialization(error.to_string()))?
-            .write_document(&mut record.content);
-        self.folder.write_events(write.namespace, &[record]).await
+        self.folder.write_checked_keyring(write).await
     }
 }

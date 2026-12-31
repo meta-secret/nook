@@ -69,7 +69,7 @@ impl ICloudLocation<'_> {
         let request = request.fetch_cache_no_store();
         let operation = ICloudRequest::AuthenticationCheck;
         let response = operation
-            .send(request.query(&ICloudEventStore::icloud_auth_query(self.token.expose())))
+            .send(request.query(&ICloudEventStore::icloud_auth_query(self.token)))
             .await?;
         match response.status() {
             StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => {

@@ -19,8 +19,10 @@ use crate::{NookDatabase, NookError};
 use compare::ComparisonResult;
 use futures_util::{StreamExt, TryStreamExt, stream};
 use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
+use nook_core::{
+    CredentialGeneration, GitBlobChecksum, GitHubObject, GitObjectId as GitSha, LocalEventBytes,
+};
 use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex, VaultPlacement};
-use nook_core::{GitBlobChecksum, GitObjectId as GitSha, LocalEventBytes};
 use nook_core::{GithubRepoName, LocalEventWrite};
 pub(crate) use publication::GitHubPublication;
 use reqwest::Response;
@@ -55,7 +57,7 @@ pub(crate) enum GitHubDiscovery {
 pub(crate) struct Scope {
     repository: Url,
     location: EventLogLocation,
-    generation: Sha256Hex,
+    generation: CredentialGeneration,
 }
 
 impl Scope {
@@ -81,7 +83,7 @@ impl Scope {
         Ok(Self {
             repository: url,
             location: location.clone(),
-            generation: Sha256Hex::from_bytes(repository.token.expose().as_bytes()),
+            generation: CredentialGeneration::from(repository.token),
         })
     }
 }
@@ -282,11 +284,13 @@ impl GitHubRepository<'_> {
     }
 
     async fn pinned(&self, scope: &Scope, tree: &GitSha) -> Result<Inventory, NookError> {
-        let url = format!("{}/git/trees/{}?recursive=1", scope.repository, tree);
+        let url = GitHubObject::RecursiveTree(tree)
+            .endpoint(&scope.repository)
+            .map_err(|_| NookError::CloudInventoryConflict)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,
-                url: &url,
+                url: url.as_str(),
             })
             .send()
             .await
@@ -528,7 +532,9 @@ mod tests {
             fn route(&self, reply: &PinnedTree) -> anyhow::Result<FetchRoute> {
                 Ok(FetchRoute::ok(
                     "GET",
-                    &format!("/git/trees/{}?recursive=1", self.sha),
+                    GitHubObject::RecursiveTree(&self.sha)
+                        .endpoint(&Url::parse("https://api.github.com/repos/owner/repo")?)?
+                        .as_str(),
                     &serde_json::to_string(reply)?,
                 ))
             }

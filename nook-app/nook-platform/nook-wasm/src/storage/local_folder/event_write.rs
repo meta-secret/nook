@@ -9,8 +9,9 @@
 use super::handles::{ChildLookup, ChildLookupRequest, FolderCallArgument, FolderObject};
 use super::{FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
 use crate::NookError;
+use crate::storage::provider_vault_listing::CheckedKeyringWrite;
 use js_sys::{JsString, Object};
-use nook_core::EventId;
+use nook_core::{EventId, EventStorageText};
 use wasm_bindgen::JsCast;
 
 pub(crate) struct LocalFolderEventWrite {
@@ -27,8 +28,8 @@ struct WrittenLocalFolderEvent {
     stream: Object,
 }
 impl WritableLocalFolderEvent {
-    async fn write(self, content: &str) -> Result<WrittenLocalFolderEvent, NookError> {
-        let content: Object = JsString::from(content).unchecked_into();
+    async fn write(self, content: JsString) -> Result<WrittenLocalFolderEvent, NookError> {
+        let content: Object = content.unchecked_into();
         FolderObject::new(&self.stream)
             .call_with(FolderCallArgument {
                 name: "write",
@@ -47,6 +48,31 @@ impl WrittenLocalFolderEvent {
     }
 }
 impl OpenedLocalFolder {
+    /// A checked keyring event is serialized directly into the browser's
+    /// write argument. Its assigned namespace cannot be replaced by a caller.
+    pub(super) async fn write_checked_keyring(
+        &self,
+        write: CheckedKeyringWrite<'_>,
+    ) -> Result<(), NookError> {
+        let document = EventStorageText::try_from(write.event().storage())
+            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let content = serde_wasm_bindgen::to_value(&document)
+            .map_err(|error| NookError::Serialization(error.to_string()))?
+            .unchecked_into::<JsString>();
+        let FolderDirectory::Opened(dir) = FolderObject::new(&self.root)
+            .event_directory(write.namespace(), ChildLookup::Create)
+            .await?
+        else {
+            return Ok(());
+        };
+        BrowserEventWrite {
+            id: write.event().event_id(),
+            content,
+        }
+        .write_into(&dir)
+        .await
+    }
+
     pub(crate) async fn write_events(
         &self,
         placed: &nook_core::PlacedNamespace,
@@ -66,9 +92,24 @@ impl OpenedLocalFolder {
 }
 impl LocalFolderEventWrite {
     async fn write_into(&self, dir: &Object) -> Result<(), NookError> {
-        let record = self;
-        let id = EventId::parse(&record.event_id)?;
-        let LocalFolderEventName(name) = LocalFolderEventName::from(&id);
+        let id = EventId::parse(&self.event_id)?;
+        BrowserEventWrite {
+            id: &id,
+            content: JsString::from(self.content.as_str()),
+        }
+        .write_into(dir)
+        .await
+    }
+}
+
+struct BrowserEventWrite<'a> {
+    id: &'a EventId,
+    content: JsString,
+}
+
+impl BrowserEventWrite<'_> {
+    async fn write_into(self, dir: &Object) -> Result<(), NookError> {
+        let LocalFolderEventName(name) = LocalFolderEventName::from(self.id);
         let existing = FolderObject::new(dir)
             .child_file(ChildLookupRequest {
                 name: &name,
@@ -77,10 +118,10 @@ impl LocalFolderEventWrite {
             .await?;
         if let FolderFile::Opened(existing) = existing {
             let current = FolderObject::new(&existing).read_text().await?;
-            if current != record.content {
+            if JsString::from(current.as_str()) != self.content {
                 return Err(NookError::Database(format!(
                     "Backup event {} already exists with different content.",
-                    record.event_id
+                    self.id
                 )));
             }
             return Ok(());
@@ -98,7 +139,7 @@ impl LocalFolderEventWrite {
         };
         let stream = FolderObject::new(&file).call("createWritable").await?;
         WritableLocalFolderEvent { stream }
-            .write(&record.content)
+            .write(self.content)
             .await?
             .close()
             .await?;
@@ -404,7 +445,7 @@ pub(super) mod tests {
         let completion = WritableLocalFolderEvent {
             stream: fixture.stream.clone(),
         }
-        .write("first")
+        .write(JsString::from("first"))
         .now_or_never();
         assert!(completion.is_none());
         assert_eq!(*fixture.calls.borrow(), ["write"]);

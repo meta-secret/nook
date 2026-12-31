@@ -560,6 +560,33 @@ impl TryFrom<String> for DeviceIdentitySecret {
 #[serde(try_from = "String")]
 pub struct ProviderSecretText(String);
 
+/// Identifies the credential behind a provider cursor without retaining its plaintext.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CredentialGeneration(Sha256Hex);
+
+impl From<&ProviderSecretText> for CredentialGeneration {
+    fn from(ProviderSecretText(secret): &ProviderSecretText) -> Self {
+        Self(Sha256Hex::from_bytes(secret.as_bytes()))
+    }
+}
+
+/// CloudKit sends the current web credential trimmed as a query field.
+/// The stored provider credential retains its original spelling.
+pub struct CloudKitWebAuthToken<'a>(&'a ProviderSecretText);
+
+impl<'a> From<&'a ProviderSecretText> for CloudKitWebAuthToken<'a> {
+    fn from(secret: &'a ProviderSecretText) -> Self {
+        Self(secret)
+    }
+}
+
+impl Serialize for CloudKitWebAuthToken<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(ProviderSecretText(secret)) = self;
+        serializer.serialize_str(secret.trim())
+    }
+}
+
 impl ProviderSecretText {
     /// The text, for sealing, request signing, and the provider adapters.
     #[must_use]

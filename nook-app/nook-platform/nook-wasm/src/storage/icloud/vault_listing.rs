@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::future::{self, Future};
+use std::slice;
 
 use nook_core::{
     EventLogNamespaceKind, ICloudSharedTarget, KeyringId, LocalEventWrite, PlacedNamespace,
@@ -116,12 +117,12 @@ impl ProviderLocation for ICloudLocation<'_> {
     }
 
     async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
-        let floor = CloudFloor::new(&self.floor_ref()?, write.namespace);
-        floor.check(write.approved).await?;
-        self.store(write.namespace)
+        let floor = CloudFloor::new(&self.floor_ref()?, write.namespace());
+        floor.check(write.approved()).await?;
+        self.store(write.namespace())
             .publish_events(ICloudPublication {
-                events: &[write.event],
-                approved: write.approved,
+                events: slice::from_ref(write.event()),
+                approved: write.approved(),
                 discovery: &mut ICloudDiscovery::transient(),
             })
             .await?

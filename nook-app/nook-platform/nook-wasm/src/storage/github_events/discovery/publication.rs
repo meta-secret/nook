@@ -11,10 +11,13 @@ use crate::storage::remote_event::{ConfirmedHistory, PublicationObservation};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_core::VaultOperation;
 use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
-use nook_core::{EventId, EventStorageBytes, GitBlobChecksum, VaultPlacement};
-use reqwest::{Method, StatusCode};
+use nook_core::{
+    Base64EventDocument, EventId, EventStorageBytes, GitBlobChecksum, GitHubObject, VaultPlacement,
+};
+use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::io::{self, Write};
 
 pub(crate) struct GitHubPublication<'a> {
     pub(crate) events: &'a [CheckedEventWrite<'a>],
@@ -25,7 +28,7 @@ pub(crate) struct GitHubPublication<'a> {
 #[derive(Serialize)]
 struct Addition {
     path: String,
-    contents: String,
+    contents: Base64EventDocument,
     #[serde(skip)]
     boundary: CommitBoundary,
 }
@@ -50,6 +53,21 @@ impl From<&CheckedEventWrite<'_>> for CommitBoundary {
         }
     }
 }
+/// Count the serialized field without retaining another copy of an attachment.
+#[derive(Default)]
+struct CommitSize(usize);
+
+impl Write for CommitSize {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0 += data.len();
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 struct CommitBatch<'a> {
     additions: &'a [Addition],
     remaining: &'a [Addition],
@@ -61,15 +79,18 @@ impl<'a> TryFrom<&'a [Addition]> for CommitBatch<'a> {
     // Native publication places a checkpoint directly after its trigger.
     // Never expose an intermediate commit with only the revocation.
     fn try_from(pending: &'a [Addition]) -> Result<Self, Self::Error> {
-        let mut size = 0;
-        let mut count = pending
-            .iter()
-            .take(200)
-            .take_while(|file| {
-                size += file.contents.len() + file.path.len() + 64;
-                size <= 16 * 1024 * 1024
-            })
-            .count();
+        let mut size = CommitSize::default();
+        let mut count = 0;
+        for file in pending.iter().take(200) {
+            // The two JSON quotes count towards the existing 64-byte overhead.
+            serde_json::to_writer(&mut size, &file.contents)
+                .map_err(|error| NookError::Serialization(error.to_string()))?;
+            size.0 += file.path.len() + 62;
+            if size.0 > 16 * 1024 * 1024 {
+                break;
+            }
+            count += 1;
+        }
         while count > 0
             && pending
                 .get(count)
@@ -138,7 +159,7 @@ impl BranchBase {
 #[derive(Serialize)]
 struct Bootstrap<'a> {
     message: &'static str,
-    content: &'a str,
+    content: &'a Base64EventDocument,
 }
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
@@ -410,11 +431,9 @@ impl GitHubEventStore<'_> {
                     return Err(NookError::CloudInventoryConflict);
                 }
             } else {
-                let mut contents = String::new();
-                event.storage().write_base64(&mut contents);
                 additions.push(Addition {
                     path,
-                    contents,
+                    contents: event.storage().into(),
                     boundary: event.into(),
                 });
             }
@@ -516,14 +535,17 @@ impl GitHubEventStore<'_> {
         Ok(confirmed)
     }
     pub(super) async fn blob(&self, sha: &GitSha) -> Result<EventStorageBytes, NookError> {
-        let url = format!(
-            "https://api.github.com/repos/{}/git/blobs/{}",
-            self.repo, sha
-        );
+        let repository = Url::parse(&format!("https://api.github.com/repos/{}", self.repo))
+            .map_err(|_| {
+                Operation::RepositoryCheck.protocol(ProtocolViolation::InvalidRepository)
+            })?;
+        let url = GitHubObject::Blob(sha)
+            .endpoint(&repository)
+            .map_err(|_| NookError::CloudInventoryConflict)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,
-                url: &url,
+                url: url.as_str(),
             })
             .send()
             .await
@@ -615,7 +637,9 @@ mod tests {
         let route = |bytes: &[u8]| -> anyhow::Result<FetchRoute> {
             Ok(FetchRoute::ok(
                 "GET",
-                &format!("/git/blobs/{}", sha),
+                GitHubObject::Blob(&sha)
+                    .endpoint(&Url::parse("https://api.github.com")?)?
+                    .path(),
                 &serde_json::to_string(&Blob {
                     sha: sha.clone(),
                     encoding: BlobEncoding::Base64,
@@ -712,7 +736,7 @@ mod tests {
         let mut changes = (0..201)
             .map(|i| Addition {
                 path: i.to_string(),
-                contents: String::new(),
+                contents: Base64EventDocument::from(&EventStorageBytes::from(Vec::new())),
                 boundary: CommitBoundary::Independent,
             })
             .collect::<Vec<_>>();
