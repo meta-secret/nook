@@ -94,7 +94,7 @@ pub fn decode_extension_session_device_response(
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value.into_device()?;
+    let result = nook_companion_core::ExtensionSessionDeviceResponse::try_from(value)?;
     Ok(result.encode()?)
 }
 #[wasm_bindgen]
@@ -108,7 +108,7 @@ pub fn decode_extension_session_status_details(
     let value = value.decode()?;
 
     let ExtensionSessionOperationAdmission(value) = value;
-    let result = value.into_status()?;
+    let result = nook_companion_core::ExtensionSessionStatus::try_from(value)?;
     Ok(result.encode()?)
 }
 
@@ -215,7 +215,7 @@ mod tests {
             r#"{"ok":true,"status":1}"#,
         )?;
         assert!(matches!(
-            status.0.into_status()?,
+            ExtensionSessionStatus::try_from(status.0)?,
             ExtensionSessionStatus::Inactive { .. }
         ));
         Ok(())

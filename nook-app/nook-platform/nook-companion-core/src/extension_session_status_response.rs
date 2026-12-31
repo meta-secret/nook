@@ -254,17 +254,21 @@ impl TryFrom<SuccessfulSessionOperation> for ExtensionSessionStatus {
     }
 }
 
-impl ExtensionSessionOperationResponseWire {
-    pub fn into_device(
-        self,
-    ) -> Result<ExtensionSessionDeviceResponse, ExtensionSessionOperationError> {
-        SuccessfulSessionOperation::try_from(self)?
+impl TryFrom<ExtensionSessionOperationResponseWire> for ExtensionSessionDeviceResponse {
+    type Error = ExtensionSessionOperationError;
+
+    fn try_from(response: ExtensionSessionOperationResponseWire) -> Result<Self, Self::Error> {
+        SuccessfulSessionOperation::try_from(response)?
             .device
             .try_into()
     }
+}
 
-    pub fn into_status(self) -> Result<ExtensionSessionStatus, ExtensionSessionOperationError> {
-        SuccessfulSessionOperation::try_from(self)?.try_into()
+impl TryFrom<ExtensionSessionOperationResponseWire> for ExtensionSessionStatus {
+    type Error = ExtensionSessionOperationError;
+
+    fn try_from(response: ExtensionSessionOperationResponseWire) -> Result<Self, Self::Error> {
+        SuccessfulSessionOperation::try_from(response)?.try_into()
     }
 }
 
@@ -281,14 +285,14 @@ mod tests {
             r#"{"ok":false}"#,
         ] {
             let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(input)?;
-            let Err(failure) = response.into_device() else {
+            let Err(failure) = ExtensionSessionDeviceResponse::try_from(response) else {
                 anyhow::bail!("rejected browser response yielded a device")
             };
             assert_eq!(failure, ExtensionSessionOperationError::Rejected);
             assert_eq!(failure.to_string(), "Extension session operation failed.");
             let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(input)?;
             assert!(matches!(
-                response.into_status(),
+                ExtensionSessionStatus::try_from(response),
                 Err(ExtensionSessionOperationError::Rejected)
             ));
         }
@@ -312,21 +316,21 @@ mod tests {
         let response =
             serde_json::from_str::<ExtensionSessionOperationResponseWire>(r#"{"ok":true}"#)?;
         assert!(matches!(
-            response.into_status(),
+            ExtensionSessionStatus::try_from(response),
             Err(ExtensionSessionOperationError::MissingStatus)
         ));
         let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(
             r#"{"ok":true,"status":6}"#,
         )?;
         assert!(matches!(
-            response.into_status(),
+            ExtensionSessionStatus::try_from(response),
             Err(ExtensionSessionOperationError::MissingDevice)
         ));
         let response = serde_json::from_str::<ExtensionSessionOperationResponseWire>(
             r#"{"ok":true,"device":{"deviceId":"","devicePublicKey":"public","deviceSigningPublicKey":"signing"}}"#,
         )?;
         assert!(matches!(
-            response.into_device(),
+            ExtensionSessionDeviceResponse::try_from(response),
             Err(ExtensionSessionOperationError::InvalidDevice)
         ));
         Ok(())
