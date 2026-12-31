@@ -8,14 +8,14 @@
 
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvRow, CsvRowPolicy, CsvSchema, LoginFields, OptionalLogin,
-    OptionalPassword, OptionalPasswordColumn,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, LoginFields,
+    LoginIdentity, OptionalLogin, OptionalPassword, OptionalPasswordColumn,
 };
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use csv::StringRecord;
 use thiserror::Error;
 
-use super::import_support::{CsvHeaders, CsvRecordFields, ImportMetadata, SourceLabelMetadata};
+use super::import_support::{CsvHeaders, ImportMetadata, SourceLabelMetadata};
 use crate::{
     AuthenticatorIssuerHostsError, AuthenticatorSecret, SecretValue, SecureNoteSecret,
     ValidationError,
@@ -144,14 +144,16 @@ struct KeePassXcTotp<'a> {
 impl KeePassXcTotp<'_> {
     fn convert(&self) -> Result<KeePassXcTotpDisposition, KeePassXcImportError> {
         let totp = self.text.trim();
-        if totp.is_empty() || !totp.to_ascii_lowercase().starts_with("otpauth://") {
-            return Ok(KeePassXcTotpDisposition::NotAnOtpUri);
+        match totp.get(.."otpauth://".len()) {
+            Some(prefix) if prefix.eq_ignore_ascii_case("otpauth://") => (),
+            _ => return Ok(KeePassXcTotpDisposition::NotAnOtpUri),
         }
         match AuthenticatorSecret::from_otpauth_uri(totp) {
             Ok(mut authenticator) => {
-                if authenticator.website_url.trim().is_empty()
-                    && !self.website_url.trim().is_empty()
-                {
+                if let ("", [_, ..]) = (
+                    authenticator.website_url.trim(),
+                    self.website_url.trim().as_bytes(),
+                ) {
                     self.website_url.clone_into(&mut authenticator.website_url);
                 }
                 let authenticator = authenticator.apply_inferred_website_url_if_empty()?;
@@ -172,41 +174,36 @@ impl CsvSchema for KeePassXcColumns {
     type Selection = ();
     const ROWS: CsvRowPolicy<Self::Error> =
         CsvRowPolicy::CountAll(KeePassXcImportError::TooManyRecords);
-    fn admit(headers: &StringRecord, (): ()) -> Result<Self, Self::Error> {
-        Self::try_from(headers)
+    fn admit(source: CsvAdmission<'_, Self>) -> Result<Self, Self::Error> {
+        Self::try_from(source.headers)
     }
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, KeePassXcImportError> {
-        let csv_fields = CsvRecordFields::from(record);
-        let group = csv_fields.trimmed(self.group);
-        let title = csv_fields.trimmed(self.title);
-        let username = csv_fields.trimmed(self.username);
-        let password = self.password.read(record);
-        let url = csv_fields.trimmed(self.url);
-        let notes = csv_fields.trimmed(self.notes);
-        let totp = csv_fields.optional(self.totp);
-
+        let trimmed = |index| record.get(index).unwrap_or_default().trim();
         KeePassFields {
-            group,
-            title,
-            username,
-            password,
-            url,
-            notes,
-            totp,
+            group: trimmed(self.group),
+            title: trimmed(self.title),
+            username: trimmed(self.username),
+            password: self.password.read(record),
+            url: trimmed(self.url),
+            notes: trimmed(self.notes),
+            totp: match self.totp {
+                CsvExportColumn::NotExported => "",
+                CsvExportColumn::Exported(index) => trimmed(index),
+            },
         }
         .convert()
     }
 }
 
-/// Common entry mapping after the CSV or encrypted database has been admitted.
+/// Both the CSV row and authenticated database keep ownership through OTP validation.
 pub(super) struct KeePassFields<'a> {
-    pub(super) group: String,
-    pub(super) title: String,
-    pub(super) username: String,
+    pub(super) group: &'a str,
+    pub(super) title: &'a str,
+    pub(super) username: &'a str,
     pub(super) password: OptionalPassword<'a>,
-    pub(super) url: String,
-    pub(super) notes: String,
-    pub(super) totp: String,
+    pub(super) url: &'a str,
+    pub(super) notes: &'a str,
+    pub(super) totp: &'a str,
 }
 
 impl KeePassFields<'_> {
@@ -217,67 +214,64 @@ impl KeePassFields<'_> {
             username,
             password,
             url,
-            mut notes,
+            notes,
             totp,
         } = self;
-
-        let mut items = Vec::new();
-        let mut skipped_unsupported = 0;
-        if let OptionalLogin::Login(password) = password.keepass(&username, &url) {
-            let website_url = if url.is_empty() { title.clone() } else { url };
-            let authenticator = KeePassXcTotp {
-                text: &totp,
-                website_url: &website_url,
+        let login = password.keepass(LoginIdentity {
+            username,
+            website_url: url,
+        });
+        let website_url = match &login {
+            OptionalLogin::Login(_) => match url {
+                "" => title,
+                _ => url,
+            },
+            OptionalLogin::Note => {
+                if let ("", "") = (title, notes) {
+                    return Ok(
+                        ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord).into(),
+                    );
+                }
+                ""
             }
-            .convert()?;
-            skipped_unsupported += authenticator.skipped_count();
-            let totp_for_notes = authenticator.notes_text(&totp);
-            KeePassXcMetadata {
-                title: &title,
-                website_url: &website_url,
-                group: &group,
-                totp: totp_for_notes,
-            }
-            .append_to(&mut notes);
-            items.push(password.login(LoginFields {
-                website_url: website_url.clone(),
-                username,
-                notes,
-            }));
-            authenticator.append(&mut items);
-            return Ok(CsvRow {
-                items,
-                skipped: skipped_unsupported.into(),
-            });
-        }
-
-        if title.is_empty() && notes.is_empty() {
-            return Ok(ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord).into());
-        }
-
+        };
         let authenticator = KeePassXcTotp {
-            text: &totp,
-            website_url: "",
+            text: totp,
+            website_url,
         }
         .convert()?;
-        skipped_unsupported += authenticator.skipped_count();
-        let totp_for_notes = authenticator.notes_text(&totp);
-        KeePassXcMetadata {
-            title: "",
-            website_url: "",
-            group: &group,
-            totp: totp_for_notes,
-        }
-        .append_to(&mut notes);
-        items.push(SecretValue::SecureNote(SecureNoteSecret {
-            title,
-            note: notes,
-        }));
+        let metadata = KeePassXcMetadata {
+            title: match &login {
+                OptionalLogin::Login(_) => title,
+                OptionalLogin::Note => "",
+            },
+            website_url,
+            group,
+            totp: authenticator.notes_text(totp),
+        };
+        let primary = match login {
+            OptionalLogin::Login(password) => {
+                let mut fields = LoginFields {
+                    website_url: website_url.to_owned(),
+                    username: username.to_owned(),
+                    notes: notes.to_owned(),
+                };
+                metadata.append_to(&mut fields.notes);
+                password.login(fields)
+            }
+            OptionalLogin::Note => {
+                let mut note = SecureNoteSecret {
+                    title: title.to_owned(),
+                    note: notes.to_owned(),
+                };
+                metadata.append_to(&mut note.note);
+                SecretValue::SecureNote(note)
+            }
+        };
+        let mut items = vec![primary];
+        let skipped = authenticator.skipped_count().into();
         authenticator.append(&mut items);
-        Ok(CsvRow {
-            items,
-            skipped: skipped_unsupported.into(),
-        })
+        Ok(CsvRow { items, skipped })
     }
 }
 

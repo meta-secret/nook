@@ -19,9 +19,9 @@ pub use passkey_skips::{
     ProtonPassPasskeyKeyType, ProtonPassPasskeyMember, ProtonPassPasskeySkip,
     ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason, ProtonPassPasskeySkips,
 };
-use protected::PreparedExport;
+pub(super) use protected::{ArmoredProtonExport, PreparedExport};
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
-use std::{fmt, str};
+use std::fmt;
 use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum ProtonPassImportError {
@@ -117,18 +117,12 @@ impl ProtonPassImportInput<'_> {
             ExportRoute::Archive(archive) => ProtonPassArchive::from(archive)
                 .select_data()?
                 .prepare(password),
-            ExportRoute::Standalone(_) if self.bytes.starts_with(PreparedExport::HEADER) => {
-                PreparedExport::encrypted(self.bytes, password)
-            }
-            ExportRoute::Standalone(_) => {
-                let json = str::from_utf8(self.bytes).map_err(ProtonPassImportError::invalid)?;
-                PreparedExport::plain(json)
-            }
+            ExportRoute::Standalone(export) => export.prepare_proton(password),
         }
     }
 }
 impl ProtonPassImportError {
-    fn invalid(_: impl fmt::Display) -> Self {
+    pub(super) fn invalid(_: impl fmt::Display) -> Self {
         Self::InvalidExport("invalid export contents".to_owned())
     }
 }
@@ -138,9 +132,9 @@ pub(super) mod tests {
 
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-    use super::archive::DATA_FILE;
+    use super::archive::ProtonPassArchive;
     use super::{ProtonPassImportError, ProtonPassImportInput};
-    use crate::secrets::import_support::archive::MAX_ARCHIVE_BYTES;
+    use crate::secrets::import_support::archive::BoundedExport;
     use crate::{LoginSecret, ProtonPassImportRefusal, SecretValue, SecureNoteSecret};
     use nook_i18n::keys::PasswordImportKey;
     use std::io::Cursor;
@@ -221,7 +215,7 @@ pub(super) mod tests {
     fn converts_zip_logins_and_notes_and_counts_unsupported_items() -> anyhow::Result<()> {
         let plan = ProtonPassImportInput::from(
             ProtonPassZipFixture {
-                name: DATA_FILE,
+                name: ProtonPassArchive::DATA_FILE,
                 data: ProtonPassZipFixture::export_json().as_bytes(),
             }
             .build()?
@@ -299,9 +293,9 @@ pub(super) mod tests {
 
     #[test]
     fn file_size_preflight_accepts_the_limit_and_rejects_larger_files() {
-        assert!(ProtonPassImportInput::check_file_size(MAX_ARCHIVE_BYTES).is_ok());
+        assert!(ProtonPassImportInput::check_file_size(BoundedExport::MAX_ARCHIVE_BYTES).is_ok());
         assert!(matches!(
-            ProtonPassImportInput::check_file_size(MAX_ARCHIVE_BYTES + 1),
+            ProtonPassImportInput::check_file_size(BoundedExport::MAX_ARCHIVE_BYTES + 1),
             Err(ProtonPassImportError::ExportTooLarge)
         ));
     }

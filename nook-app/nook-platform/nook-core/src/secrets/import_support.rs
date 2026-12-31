@@ -38,7 +38,10 @@ impl SecretImportSourceRecordCount {
 pub struct SecretImportUnsupportedRecordCount(usize);
 
 impl SecretImportUnsupportedRecordCount {
-    pub(super) fn fill_report(self, template: PasskeyReportTemplate) -> CountedPasskeyReport {
+    pub(super) fn fill_report(
+        self,
+        template: PasskeyReportTemplate<'_>,
+    ) -> CountedPasskeyReport<'_> {
         let Self(count) = self;
         template.fill_count(&count.to_string())
     }

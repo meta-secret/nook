@@ -4,11 +4,15 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Unique selected data is read only after checking for ambiguous entries.
-use super::{PreparedExport, ProtonPassImportError};
-pub(super) use crate::secrets::import_support::archive::MAX_EXPORT_DATA_BYTES;
-use crate::secrets::import_support::archive::{ArchiveEntry, EntryError, OpenedArchive};
+use super::{ArmoredProtonExport, PreparedExport, ProtonPassImportError};
+use crate::secrets::import_support::archive::{
+    ArchiveEntry, ArchiveIndex, EntryError, OpenedArchive,
+};
 use zeroize::Zeroizing;
-pub(super) const DATA_FILE: &str = "Proton Pass/data.json";
+struct ProtonDataMember {
+    index: ArchiveIndex,
+    format: DataFormat,
+}
 enum DataFormat {
     Json,
     Pgp,
@@ -18,6 +22,7 @@ pub(super) struct ProtonPassArchive<'a> {
     archive: OpenedArchive<'a>,
 }
 impl ProtonPassArchive<'_> {
+    pub(super) const DATA_FILE: &'static str = "Proton Pass/data.json";
     pub(super) fn select_data(mut self) -> Result<SelectedProtonPassData, ProtonPassImportError> {
         let mut selected = None;
         for index in self.archive.indices() {
@@ -26,24 +31,27 @@ impl ProtonPassArchive<'_> {
                 .name(index)
                 .map_err(ProtonPassImportError::invalid)?;
             let format = match name.as_str() {
-                DATA_FILE => DataFormat::Json,
+                Self::DATA_FILE => DataFormat::Json,
                 "data.pgp" => DataFormat::Pgp,
                 _ if name.ends_with("/data.pgp") => DataFormat::Pgp,
                 _ => continue,
             };
-            if selected.replace((index, format)).is_some() {
+            if let Some(_previous) = selected.replace(ProtonDataMember { index, format }) {
                 return Err(ProtonPassImportError::InvalidExport(
                     "ambiguous data files".to_owned(),
                 ));
             }
         }
-        let (index, format) = selected.ok_or(ProtonPassImportError::MissingDataFile)?;
+        let ProtonDataMember { index, format } =
+            selected.ok_or(ProtonPassImportError::MissingDataFile)?;
         let text =
             self.archive
                 .read(ArchiveEntry::ProtonData(index))
                 .map_err(|error| match error {
                     EntryError::TooLarge => ProtonPassImportError::ExportTooLarge,
-                    other => ProtonPassImportError::invalid(other),
+                    other @ (EntryError::Invalid | EntryError::Missing(_)) => {
+                        ProtonPassImportError::invalid(other)
+                    }
                 })?;
         Ok(SelectedProtonPassData(match format {
             DataFormat::Json => SelectedContent::Json(text),
@@ -68,7 +76,10 @@ impl SelectedProtonPassData {
     ) -> Result<PreparedExport<'_>, ProtonPassImportError> {
         match self.0 {
             SelectedContent::Json(json) => PreparedExport::plain(&json),
-            SelectedContent::Pgp(armor) => PreparedExport::encrypted(armor.as_bytes(), password),
+            SelectedContent::Pgp(armor) => PreparedExport::encrypted(ArmoredProtonExport {
+                armor: armor.as_bytes(),
+                password,
+            }),
         }
     }
 }
@@ -77,21 +88,29 @@ impl SelectedProtonPassData {
 mod tests {
     use super::super::tests::ProtonPassZipFixture;
     use super::super::{ProtonPassImportError, ProtonPassImportInput};
-    use super::{DATA_FILE, MAX_EXPORT_DATA_BYTES};
+    use super::{ArchiveEntry, ProtonPassArchive};
     use std::io::{Cursor, Write};
     use zip::{ZipWriter, write::SimpleFileOptions};
 
     #[test]
     fn mixed_plain_and_encrypted_data_is_rejected_in_both_orders() -> anyhow::Result<()> {
-        for names in [["data.pgp", DATA_FILE], [DATA_FILE, "nested/data.pgp"]] {
+        let json = ProtonPassZipFixture {
+            name: ProtonPassArchive::DATA_FILE,
+            data: br#"{"vaults":{}}"#,
+        };
+        let armor = ProtonPassZipFixture {
+            name: "data.pgp",
+            data: b"encrypted",
+        };
+        let nested = ProtonPassZipFixture {
+            name: "nested/data.pgp",
+            data: b"encrypted",
+        };
+        for files in [[&armor, &json], [&json, &nested]] {
             let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-            for name in names {
-                writer.start_file(name, SimpleFileOptions::default())?;
-                writer.write_all(if name == DATA_FILE {
-                    br#"{"vaults":{}}"#
-                } else {
-                    b"encrypted"
-                })?;
+            for file in files {
+                writer.start_file(file.name, SimpleFileOptions::default())?;
+                writer.write_all(file.data)?;
             }
             let bytes = writer.finish()?.into_inner();
             for password in ["", "nook-synthetic"] {
@@ -107,7 +126,7 @@ mod tests {
     #[test]
     fn invalid_utf8_selected_data_preserves_archive_error() -> anyhow::Result<()> {
         let bytes = ProtonPassZipFixture {
-            name: DATA_FILE,
+            name: ProtonPassArchive::DATA_FILE,
             data: &[0xff],
         }
         .build()?;
@@ -146,7 +165,7 @@ mod tests {
 
     #[test]
     fn zip_limit_does_not_reduce_plain_json_allowance() -> anyhow::Result<()> {
-        let mut json = " ".repeat(usize::try_from(MAX_EXPORT_DATA_BYTES)?);
+        let mut json = " ".repeat(usize::try_from(ArchiveEntry::MAX_EXPORT_DATA_BYTES)?);
         json.push_str(r#"{"vaults":{}}"#);
         assert!(
             ProtonPassImportInput::from(json.as_bytes())
@@ -155,7 +174,7 @@ mod tests {
                 .is_empty()
         );
         let bytes = ProtonPassZipFixture {
-            name: DATA_FILE,
+            name: ProtonPassArchive::DATA_FILE,
             data: json.as_bytes(),
         }
         .build()?;

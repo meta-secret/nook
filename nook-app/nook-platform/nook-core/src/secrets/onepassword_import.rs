@@ -90,7 +90,7 @@ pub(super) mod tests {
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
     use super::{OnePasswordExport, OnePasswordImportError};
-    use crate::secrets::import_support::archive::MAX_ARCHIVE_BYTES;
+    use crate::secrets::import_support::archive::BoundedExport;
     use crate::{SecretValue, SecureNoteSecret};
     use std::io::Cursor;
 
@@ -279,7 +279,7 @@ pub(super) mod tests {
 
     #[test]
     fn rejects_oversized_archives_before_parsing() {
-        let archive = vec![0_u8; MAX_ARCHIVE_BYTES + 1];
+        let archive = vec![0_u8; BoundedExport::MAX_ARCHIVE_BYTES + 1];
         assert!(matches!(
             OnePasswordExport::from(archive.as_slice()).plan(),
             Err(OnePasswordImportError::ArchiveTooLarge)

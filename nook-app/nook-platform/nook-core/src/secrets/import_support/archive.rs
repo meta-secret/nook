@@ -1,5 +1,8 @@
 //! The archive owner enforces byte budgets before opening and while expanding entries.
 use super::csv_reader::BoundedCsv;
+use crate::secrets::proton_pass_import::{
+    ArmoredProtonExport, PreparedExport, ProtonPassImportError,
+};
 use std::{
     borrow::Cow,
     cmp::Ordering,
@@ -9,9 +12,6 @@ use std::{
 use thiserror::Error;
 use zeroize::Zeroizing;
 use zip::{ZipArchive, result::ZipError};
-
-pub(crate) const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
-pub(crate) const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub(crate) enum ArchiveError {
@@ -30,9 +30,10 @@ impl<'a> TryFrom<&'a [u8]> for BoundedExport<'a> {
     }
 }
 impl<'a> BoundedExport<'a> {
+    pub(crate) const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
     pub(crate) fn check_size(bytes: usize) -> Result<(), ArchiveError> {
         match bytes {
-            0..=MAX_ARCHIVE_BYTES => Ok(()),
+            0..=Self::MAX_ARCHIVE_BYTES => Ok(()),
             _ => Err(ArchiveError::TooLarge),
         }
     }
@@ -44,6 +45,23 @@ impl<'a> BoundedExport<'a> {
             _ => Ok(ExportRoute::Standalone(self)),
         }
     }
+    pub(in crate::secrets) fn prepare_proton(
+        self,
+        password: &str,
+    ) -> Result<PreparedExport<'_>, ProtonPassImportError> {
+        let Self(bytes) = self;
+        // The armor path checks the password before decoding any untrusted text.
+        match bytes.strip_prefix(PreparedExport::HEADER) {
+            Some(_) => PreparedExport::encrypted(ArmoredProtonExport {
+                armor: bytes,
+                password,
+            }),
+            None => PreparedExport::plain(
+                str::from_utf8(bytes).map_err(ProtonPassImportError::invalid)?,
+            ),
+        }
+    }
+
     pub(crate) fn open(self) -> Result<OpenedArchive<'a>, ArchiveError> {
         let Self(bytes) = self;
         let archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| ArchiveError::Invalid)?;
@@ -68,6 +86,42 @@ pub(crate) enum ArchiveEntry {
     Csv(ArchiveIndex),
     ProtonData(ArchiveIndex),
     OnePassword(OnePasswordEntry),
+}
+
+impl ArchiveEntry {
+    pub(crate) const MAX_EXPORT_DATA_BYTES: u64 = 64 * 1024 * 1024;
+    const MAX_ATTRIBUTES_BYTES: u64 = 64 * 1024;
+}
+
+enum EntryAddress {
+    Index(ArchiveIndex),
+    Name(&'static str),
+}
+struct EntrySpecification {
+    address: EntryAddress,
+    limit: u64,
+}
+impl From<ArchiveEntry> for EntrySpecification {
+    fn from(entry: ArchiveEntry) -> Self {
+        match entry {
+            ArchiveEntry::Csv(index) => Self {
+                address: EntryAddress::Index(index),
+                limit: BoundedCsv::MAX_BYTES as u64,
+            },
+            ArchiveEntry::ProtonData(index) => Self {
+                address: EntryAddress::Index(index),
+                limit: ArchiveEntry::MAX_EXPORT_DATA_BYTES,
+            },
+            ArchiveEntry::OnePassword(OnePasswordEntry::Attributes) => Self {
+                address: EntryAddress::Name("export.attributes"),
+                limit: ArchiveEntry::MAX_ATTRIBUTES_BYTES,
+            },
+            ArchiveEntry::OnePassword(OnePasswordEntry::Data) => Self {
+                address: EntryAddress::Name("export.data"),
+                limit: ArchiveEntry::MAX_EXPORT_DATA_BYTES,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Error)]
@@ -99,30 +153,17 @@ impl OpenedArchive<'_> {
     }
     /// A caller selects a member, never a byte budget or an unrestricted stream.
     pub(crate) fn read(&mut self, entry: ArchiveEntry) -> Result<Zeroizing<String>, EntryError> {
-        let (file, limit) = match entry {
-            ArchiveEntry::Csv(ArchiveIndex(index)) => (
-                self.archive
-                    .by_index(index)
-                    .map_err(|_| EntryError::Invalid)?,
-                BoundedCsv::MAX_BYTES as u64,
-            ),
-            ArchiveEntry::ProtonData(ArchiveIndex(index)) => (
-                self.archive
-                    .by_index(index)
-                    .map_err(|_| EntryError::Invalid)?,
-                MAX_EXPORT_DATA_BYTES,
-            ),
-            ArchiveEntry::OnePassword(member) => {
-                let (name, limit) = match member {
-                    OnePasswordEntry::Attributes => ("export.attributes", 64 * 1024),
-                    OnePasswordEntry::Data => ("export.data", MAX_EXPORT_DATA_BYTES),
-                };
-                let file = self.archive.by_name(name).map_err(|error| match error {
-                    ZipError::FileNotFound => EntryError::Missing(name),
-                    _ => EntryError::Invalid,
-                })?;
-                (file, limit)
-            }
+        let EntrySpecification { address, limit } = entry.into();
+        let file = match address {
+            EntryAddress::Index(ArchiveIndex(index)) => self
+                .archive
+                .by_index(index)
+                .map_err(|_| EntryError::Invalid)?,
+            EntryAddress::Name(name) => match self.archive.by_name(name) {
+                Ok(file) => file,
+                Err(ZipError::FileNotFound) => return Err(EntryError::Missing(name)),
+                Err(_) => return Err(EntryError::Invalid),
+            },
         };
         if let Ordering::Greater = file.size().cmp(&limit) {
             return Err(EntryError::TooLarge);

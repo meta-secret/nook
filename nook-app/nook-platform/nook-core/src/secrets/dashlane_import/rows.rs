@@ -13,8 +13,8 @@ use super::{DashlaneImportError, DashlaneImportPlan};
 use crate::CreditCardFields;
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema, ExportedOtp, LoginFields,
-    RequiredPasswordColumn, RequiredPasswordHeader,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema,
+    ExportedOtp, LoginFields, RequiredPasswordColumn, RequiredPasswordHeader,
 };
 use crate::{AuthenticatorSecret, CreditCardSecret, SecretValue, SecureNoteSecret};
 use csv::StringRecord;
@@ -85,8 +85,9 @@ impl CsvSchema for DashlaneColumns {
     type Selection = DashlaneCsvSelection;
     const ROWS: CsvRowPolicy<Self::Error> =
         CsvRowPolicy::CountAll(DashlaneImportError::TooManyRecords);
-    fn admit(record: &StringRecord, selection: Self::Selection) -> Result<Self, Self::Error> {
-        let headers = CsvHeaders::from(record);
+    fn admit(source: CsvAdmission<'_, Self>) -> Result<Self, Self::Error> {
+        let CsvAdmission { headers, selection } = source;
+        let headers = CsvHeaders::from(headers);
         let kind = match selection {
             DashlaneCsvSelection::Detect => DashlaneCsvKind::try_from(&headers)?,
             DashlaneCsvSelection::Archive(kind) => kind,
@@ -228,43 +229,41 @@ impl CredentialColumns {
         {
             metadata.push(entry);
         }
-        if !category.trim().is_empty() {
-            metadata.push(("category".to_owned(), category.trim().to_owned()));
-        }
-        if !username2.trim().is_empty() && username2.trim() != fields.username.trim() {
-            metadata.push(("username2".to_owned(), username2.trim().to_owned()));
-        }
-        if !username3.trim().is_empty() && username3.trim() != fields.username.trim() {
-            metadata.push(("username3".to_owned(), username3.trim().to_owned()));
+        // ImportMetadata drops empty values and wipes each consumed value.
+        metadata.push(("category".to_owned(), category.trim().to_owned()));
+        for (key, alternate) in [
+            ("username2", username2.trim()),
+            ("username3", username3.trim()),
+        ] {
+            match alternate {
+                repeated if repeated == fields.username.trim() => (),
+                username => metadata.push((key.to_owned(), username.to_owned())),
+            }
         }
         DashlaneNotes {
             notes: &mut fields.notes,
         }
         .append(metadata);
 
-        let otp_value = if otp_url.is_empty() {
-            otp_secret
-        } else {
-            otp_url
+        let otp_value = match otp_url.as_str() {
+            "" => otp_secret.as_str(),
+            url => url,
         };
-        let otp = if otp_value.is_empty() {
-            ExportedOtp::Absent
-        } else {
-            let authenticator = if otp_value.trim().starts_with("otpauth://") {
-                AuthenticatorSecret::from_otpauth_uri(&otp_value)
-            } else {
-                AuthenticatorSecret::from_form_fields(
-                    &title,
-                    &fields.username,
-                    &otp_value,
-                    "SHA1",
-                    "6",
-                    "30",
-                    "",
-                    &fields.website_url,
-                )
-            };
-            ExportedOtp::try_from(authenticator)?
+        let otp = match otp_value {
+            "" => ExportedOtp::Absent,
+            uri if uri.starts_with("otpauth://") => {
+                ExportedOtp::try_from(AuthenticatorSecret::from_otpauth_uri(uri))?
+            }
+            secret => ExportedOtp::try_from(AuthenticatorSecret::from_form_fields(
+                &title,
+                &fields.username,
+                secret,
+                "SHA1",
+                "6",
+                "30",
+                "",
+                &fields.website_url,
+            ))?,
         };
         CsvCredential { fields, password }
             .with_otp(otp)
@@ -283,15 +282,24 @@ impl SecureNoteColumns {
         })
     }
     fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
-        let csv_fields = CsvRecordFields::from(record);
-        let title = csv_fields.trimmed(self.title);
-        let note = csv_fields.trimmed(self.note);
-        if title.is_empty() {
-            return ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload);
+        match record.get(self.title).unwrap_or_default().trim() {
+            "" => ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload),
+            title => ImportItemDisposition::Imported(SecretValue::SecureNote(SecureNoteSecret {
+                title: title.to_owned(),
+                note: record.get(self.note).unwrap_or_default().trim().to_owned(),
+            })),
         }
-        ImportItemDisposition::Imported(SecretValue::SecureNote(SecureNoteSecret { title, note }))
     }
 }
+#[derive(strum::EnumString)]
+#[strum(ascii_case_insensitive)]
+enum DashlanePaymentKind {
+    #[strum(serialize = "credit_card")]
+    CreditCard,
+    #[strum(serialize = "bank")]
+    Bank,
+}
+
 impl PaymentColumns {
     fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
         Ok(PaymentColumns {
@@ -308,47 +316,43 @@ impl PaymentColumns {
         })
     }
     fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
-        let csv_fields = CsvRecordFields::from(record);
-        let kind = csv_fields.trimmed(self.kind);
-        if kind.trim().eq_ignore_ascii_case("credit_card") {
-            let account_name = csv_fields.optional(self.account_name);
-            let account_holder = csv_fields.optional(self.account_holder);
-            let number = csv_fields.optional(self.cc_number);
-            let code = csv_fields.optional(self.code);
-            let expiration_month = csv_fields.optional(self.expiration_month);
-            let expiration_year = csv_fields.optional(self.expiration_year);
-            let title = if account_name.is_empty() {
-                "Credit card".to_owned()
-            } else {
-                account_name.clone()
-            };
-            let cardholder = if account_holder.is_empty() {
-                account_name
-            } else {
-                account_holder
-            };
-            match CreditCardSecret::from_fields(CreditCardFields {
-                title: &title,
-                cardholder_name: &cardholder,
-                number: &number,
-                expiration_month: &expiration_month,
-                expiration_year: &expiration_year,
-                cvv: &code,
-                notes: "",
-            }) {
-                Ok(mut card) => {
-                    DashlaneNotes {
-                        notes: &mut card.notes,
-                    }
-                    .append([("type".to_owned(), kind)]);
-                    ImportItemDisposition::Imported(SecretValue::CreditCard(card))
+        let kind = record.get(self.kind).unwrap_or_default().trim();
+        match kind.parse::<DashlanePaymentKind>() {
+            Ok(DashlanePaymentKind::Bank) => return self.bank.convert(record),
+            Err(_) => return ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind),
+            Ok(DashlanePaymentKind::CreditCard) => (),
+        }
+        // Card fields stay borrowed from the export until the card is validated.
+        let field = |column| match column {
+            CsvExportColumn::NotExported => "",
+            CsvExportColumn::Exported(index) => record.get(index).unwrap_or_default().trim(),
+        };
+        let account_name = field(self.account_name);
+        let title = match account_name {
+            "" => "Credit card",
+            name => name,
+        };
+        let cardholder_name = match field(self.account_holder) {
+            "" => account_name,
+            holder => holder,
+        };
+        match CreditCardSecret::from_fields(CreditCardFields {
+            title,
+            cardholder_name,
+            number: field(self.cc_number),
+            expiration_month: field(self.expiration_month),
+            expiration_year: field(self.expiration_year),
+            cvv: field(self.code),
+            notes: "",
+        }) {
+            Ok(mut card) => {
+                DashlaneNotes {
+                    notes: &mut card.notes,
                 }
-                Err(_) => ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
+                .append([("type".to_owned(), kind.to_owned())]);
+                ImportItemDisposition::Imported(SecretValue::CreditCard(card))
             }
-        } else if kind.trim().eq_ignore_ascii_case("bank") {
-            self.bank.convert(record)
-        } else {
-            ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
+            Err(_) => ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
         }
     }
 }

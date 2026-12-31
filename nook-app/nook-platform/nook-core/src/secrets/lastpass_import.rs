@@ -11,12 +11,12 @@ mod personal;
 use super::import_support::{ImportMetadata, SourceLabelMetadata};
 use crate::secrets::import_support::csv_reader::{LoginFields, OptionalPasswordColumn};
 use crate::secrets::import_support::{CsvExportColumn, ImportItemDisposition};
-use personal::LastPassTypedNote;
+use personal::{LastPassNoteDisposition, LastPassTypedNote};
 
 use std::collections::HashMap;
 
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvRow, CsvRowPolicy, CsvSchema,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema,
 };
 use csv::StringRecord;
 use thiserror::Error;
@@ -172,22 +172,27 @@ impl LastPassMetadata<'_> {
     }
 }
 
-struct LastPassUrl<'a> {
-    url: &'a str,
+enum LastPassUrl<'a> {
+    SecureNote,
+    Login(&'a str),
 }
-impl LastPassUrl<'_> {
-    fn is_secure_note(&self) -> bool {
-        self.url
-            .trim()
-            .trim_end_matches('/')
-            .eq_ignore_ascii_case("http://sn")
+impl<'a> From<&'a str> for LastPassUrl<'a> {
+    fn from(raw: &'a str) -> Self {
+        let url = raw.trim();
+        match url.trim_end_matches('/') {
+            marker if marker.eq_ignore_ascii_case("http://sn") => Self::SecureNote,
+            _ => Self::Login(url),
+        }
     }
 }
 
 impl LastPassRecord<'_> {
     /// The whole secure note, with its original text and `LastPass` metadata.
     fn secure_note(&self, name: &str) -> SecretValue {
-        let mut note = self.field(self.columns.extra).to_owned();
+        let mut note = SecureNoteSecret {
+            title: name.to_owned(),
+            note: self.field(self.columns.extra).to_owned(),
+        };
         LastPassMetadata {
             name: "",
             website_url: "",
@@ -195,47 +200,46 @@ impl LastPassRecord<'_> {
             favorite: self.field(self.columns.favorite),
             totp: self.totp(),
         }
-        .append_to(&mut note);
-        SecretValue::SecureNote(SecureNoteSecret {
-            title: name.to_owned(),
-            note,
-        })
+        .append_to(&mut note.note);
+        SecretValue::SecureNote(note)
+    }
+
+    fn note_disposition(&self, name: &str) -> ImportItemDisposition {
+        let Some(note) = LastPassTypedNote::parse(self.field(self.columns.extra)) else {
+            return ImportItemDisposition::Imported(self.secure_note(name));
+        };
+        match note.disposition(name) {
+            LastPassNoteDisposition::MappedAndOriginal(records) => {
+                records.with_record(self.secure_note(name))
+            }
+            LastPassNoteDisposition::Mapped(records) => records,
+            LastPassNoteDisposition::Original => {
+                ImportItemDisposition::Imported(self.secure_note(name))
+            }
+        }
     }
 
     fn convert(&self) -> ImportItemDisposition {
-        let url = self.field(self.columns.url).trim();
         let name = self.field(self.columns.name).trim();
-        let mut notes = self.field(self.columns.extra).to_owned();
-
-        if (LastPassUrl { url }).is_secure_note() {
-            let typed = LastPassTypedNote::parse(&notes)
-                .and_then(|note| note.disposition(name).map(|records| (note, records)));
-            return match typed {
-                Some((note, records)) if note.has_unmapped_values() => {
-                    records.with_record(self.secure_note(name))
-                }
-                Some((_, records)) => records,
-                None => ImportItemDisposition::Imported(self.secure_note(name)),
-            };
-        }
-
-        let website_url = if url.is_empty() { name } else { url }.to_owned();
+        let url = match LastPassUrl::from(self.field(self.columns.url)) {
+            LastPassUrl::SecureNote => return self.note_disposition(name),
+            LastPassUrl::Login("") => name,
+            LastPassUrl::Login(url) => url,
+        };
+        let mut fields = LoginFields {
+            website_url: url.to_owned(),
+            username: self.field(self.columns.username).to_owned(),
+            notes: self.field(self.columns.extra).to_owned(),
+        };
         LastPassMetadata {
             name,
-            website_url: &website_url,
+            website_url: url,
             grouping: self.field(self.columns.grouping),
             favorite: self.field(self.columns.favorite),
             totp: self.totp(),
         }
-        .append_to(&mut notes);
-
-        ImportItemDisposition::Imported(self.columns.password.read(self.record).login(
-            LoginFields {
-                website_url,
-                username: self.field(self.columns.username).to_owned(),
-                notes,
-            },
-        ))
+        .append_to(&mut fields.notes);
+        ImportItemDisposition::Imported(self.columns.password.read(self.record).login(fields))
     }
 }
 
@@ -315,8 +319,8 @@ impl CsvSchema for LastPassColumns {
     type Error = LastPassImportError;
     type Selection = ();
     const ROWS: CsvRowPolicy<Self::Error> = CsvRowPolicy::LastPass;
-    fn admit(headers: &StringRecord, (): ()) -> Result<Self, Self::Error> {
-        Self::try_from(headers)
+    fn admit(source: CsvAdmission<'_, Self>) -> Result<Self, Self::Error> {
+        Self::try_from(source.headers)
     }
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, Self::Error> {
         Ok(LastPassRecord {

@@ -10,9 +10,12 @@ use super::super::import_support::{ImportMetadata, SourceLabelMetadata};
 use super::{BitwardenImportError, BitwardenImportPlan};
 use crate::CreditCardFields;
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
-use crate::{CreditCardSecret, LoginSecret, SecretValue, SecureNoteSecret};
+use crate::{
+    CreditCardSecret, LoginSecret, SecretImportUnsupportedRecordCount, SecretValue,
+    SecureNoteSecret,
+};
 use identity::BitwardenIdentityPayload;
-use passkeys::BitwardenPasskeys;
+use passkeys::{BitwardenPasskeys, ConvertedCredentials};
 use serde::Deserialize;
 use std::mem;
 use zeroize::Zeroizing;
@@ -159,14 +162,22 @@ struct BitwardenDescription {
     fields: Vec<BitwardenField>,
 }
 
+struct BitwardenLoginRecord {
+    description: BitwardenDescription,
+    login: BitwardenLogin,
+}
+
 /// The wire declaration is the only place where the discriminant and
 /// payload can disagree. No downstream branch accepts unrelated fields.
 #[derive(Deserialize)]
 #[serde(from = "BitwardenWireItem")]
 enum BitwardenItem {
-    Login(BitwardenDescription, BitwardenLogin),
+    Login(BitwardenLoginRecord),
     Note(BitwardenDescription),
-    Card(BitwardenDescription, BitwardenCard),
+    Card {
+        description: BitwardenDescription,
+        card: BitwardenCard,
+    },
     Identity {
         name: Zeroizing<String>,
         identity: Box<identity::BitwardenIdentity>,
@@ -192,14 +203,16 @@ impl From<BitwardenWireItem> for BitwardenItem {
         };
         match item_type {
             BitwardenItemKind::Login => match login {
-                BitwardenLoginPayload::Login(login) => Self::Login(description, login),
+                BitwardenLoginPayload::Login(login) => {
+                    Self::Login(BitwardenLoginRecord { description, login })
+                }
                 BitwardenLoginPayload::Undeclared(()) => {
                     Self::Skipped(ImportSkipReason::IncompletePayload)
                 }
             },
             BitwardenItemKind::Note => Self::Note(description),
             BitwardenItemKind::Card => match card {
-                BitwardenCardPayload::Card(card) => Self::Card(description, card),
+                BitwardenCardPayload::Card(card) => Self::Card { description, card },
                 BitwardenCardPayload::Undeclared(()) => {
                     Self::Skipped(ImportSkipReason::IncompletePayload)
                 }
@@ -241,21 +254,15 @@ impl BitwardenItems {
         let source_count = self.items.len();
         let mut converted = Vec::new();
         let mut skipped_unsupported = 0;
-        let mut skipped_passkeys = 0;
+        let mut skipped_passkeys = SecretImportUnsupportedRecordCount::default();
         for item in self.items {
             let disposition = match item {
-                BitwardenItem::Login(description, mut login) => {
-                    let credentials = mem::take(&mut login.passkeys).convert(&login.username);
-                    skipped_passkeys += credentials.skipped;
-                    if let BitwardenLoginDisposition::Independent(login) =
-                        description.classify(login, &credentials)
-                    {
-                        converted.push(SecretValue::Login(login));
-                    }
-                    converted.extend(credentials.records);
+                BitwardenItem::Login(login) => {
+                    skipped_passkeys =
+                        skipped_passkeys.plus(login.classify().append(&mut converted));
                     continue;
                 }
-                BitwardenItem::Card(description, card) => description.card(card),
+                BitwardenItem::Card { description, card } => description.card(card),
                 BitwardenItem::Note(description) => {
                     ImportItemDisposition::Imported(description.note())
                 }
@@ -264,7 +271,6 @@ impl BitwardenItems {
             };
             skipped_unsupported += disposition.append(&mut converted);
         }
-        let skipped_passkeys = skipped_passkeys.into();
         BitwardenImportPlan {
             items: converted,
             source_count: source_count.into(),
@@ -278,64 +284,68 @@ impl BitwardenItems {
 }
 
 enum BitwardenLoginDisposition {
-    Independent(LoginSecret),
-    PasskeysOnly,
+    Independent {
+        login: LoginSecret,
+        credentials: ConvertedCredentials,
+    },
+    PasskeysOnly(ConvertedCredentials),
 }
-
-impl BitwardenDescription {
-    fn classify(
-        self,
-        login: BitwardenLogin,
-        credentials: &passkeys::ConvertedCredentials,
-    ) -> BitwardenLoginDisposition {
-        // Only omit a login when a passkey is present and the account and
-        // site are the only information repeated from that passkey.
-        let passkeys = match (credentials.records.as_slice(), credentials.skipped) {
-            ([], 0) => return BitwardenLoginDisposition::Independent(self.login(login)),
-            (records, _) => records,
+impl BitwardenLoginDisposition {
+    #[must_use]
+    fn append(self, items: &mut Vec<SecretValue>) -> SecretImportUnsupportedRecordCount {
+        let credentials = match self {
+            Self::Independent { login, credentials } => {
+                items.push(SecretValue::Login(login));
+                credentials
+            }
+            Self::PasskeysOnly(credentials) => credentials,
         };
+        items.extend(credentials.records.into_iter().map(SecretValue::Passkey));
+        credentials.skipped.into()
+    }
+}
+impl BitwardenLoginRecord {
+    fn classify(self) -> BitwardenLoginDisposition {
+        let Self {
+            mut description,
+            mut login,
+        } = self;
+        let credentials = login.passkeys.convert(&login.username);
         let mut sites = login
             .uris
             .iter()
             .map(|entry| entry.uri.trim())
-            .filter(|site| !site.is_empty());
-        let extra_field = self
+            .filter(|site| !site.is_empty())
+            .peekable();
+        let website_url = sites.next().unwrap_or_else(|| description.name.trim());
+        let extra_field = description
             .fields
             .iter()
             .find(|field| !field.value.trim().is_empty());
-        if let ("", "", "", None, None) = (
-            login.password.as_str(),
-            login.totp.trim(),
-            self.notes.trim(),
-            sites.nth(1),
-            extra_field,
-        ) {
-            let repeated = passkeys.iter().find_map(|value| match value {
-                SecretValue::Passkey(key) if key.user_name == *login.username => Some(key),
-                _ => None,
-            });
-            if let ("", _) | (_, Some(_)) = (login.username.trim(), repeated) {
-                return BitwardenLoginDisposition::PasskeysOnly;
-            }
+        let repeated = credentials
+            .records
+            .iter()
+            .find(|key| key.user_name == *login.username);
+        // Without a credential declaration even an empty login remains a
+        // login. A passkey may repeat its account and the first site.
+        if let ([_, ..], _) | ([], 1..) = (credentials.records.as_slice(), credentials.skipped)
+            && let ("", "", "", None, None) = (
+                login.password.as_str(),
+                login.totp.trim(),
+                description.notes.trim(),
+                sites.peek(),
+                extra_field,
+            )
+            && let ("", _) | (_, Some(_)) = (login.username.trim(), repeated)
+        {
+            return BitwardenLoginDisposition::PasskeysOnly(credentials);
         }
-        BitwardenLoginDisposition::Independent(self.login(login))
-    }
-    fn login(mut self, mut login: BitwardenLogin) -> LoginSecret {
-        let uris = login
-            .uris
-            .into_iter()
-            .map(|entry| entry.uri.trim().to_owned())
-            .filter(|uri| !uri.is_empty())
-            .collect::<Vec<_>>();
-        let website_url = uris
-            .first()
-            .cloned()
-            .unwrap_or_else(|| self.name.trim().to_owned());
+
         let mut metadata = Vec::new();
         if let Ok(name) = (SourceLabelMetadata {
             key: "name",
-            label: &self.name,
-            website_url: &website_url,
+            label: &description.name,
+            website_url,
         })
         .entry()
         {
@@ -343,28 +353,30 @@ impl BitwardenDescription {
         }
         metadata.push(("totp".to_owned(), mem::take(&mut *login.totp)));
         metadata.extend(
-            uris.into_iter()
-                .skip(1)
+            sites
                 .enumerate()
-                .map(|(index, uri)| (format!("uri[{}]", index + 2), uri)),
+                .map(|(index, uri)| (format!("uri[{}]", index + 2), uri.to_owned())),
         );
         metadata.extend(
             BitwardenFields {
-                fields: self.fields,
+                fields: description.fields,
             }
             .metadata(),
         );
-        let mut notes = mem::take(&mut *self.notes);
-        BitwardenNotes { notes: &mut notes }.append(metadata);
-
-        LoginSecret {
-            website_url: website_url.trim().to_owned(),
+        let mut login = LoginSecret {
+            website_url: website_url.to_owned(),
             username: mem::take(&mut *login.username),
             password: mem::take(&mut *login.password),
-            notes,
+            notes: mem::take(&mut *description.notes),
+        };
+        BitwardenNotes {
+            notes: &mut login.notes,
         }
+        .append(metadata);
+        BitwardenLoginDisposition::Independent { login, credentials }
     }
-
+}
+impl BitwardenDescription {
     fn note(mut self) -> SecretValue {
         BitwardenNotes {
             notes: &mut self.notes,

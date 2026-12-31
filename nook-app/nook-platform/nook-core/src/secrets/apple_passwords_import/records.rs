@@ -14,8 +14,8 @@ use csv::StringRecord;
 use zeroize::Zeroizing;
 
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema, ExportedOtp, LoginFields,
-    RequiredPasswordColumn, RequiredPasswordHeader,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema,
+    ExportedOtp, LoginFields, RequiredPasswordColumn, RequiredPasswordHeader,
 };
 #[derive(Clone, Copy)]
 struct ApplePasswordColumns {
@@ -138,8 +138,8 @@ impl CsvSchema for ApplePasswordColumns {
     type Selection = ();
     const ROWS: CsvRowPolicy<Self::Error> =
         CsvRowPolicy::CountAll(ApplePasswordsImportError::TooManyRecords);
-    fn admit(headers: &StringRecord, (): ()) -> Result<Self, Self::Error> {
-        Self::try_from(headers)
+    fn admit(source: CsvAdmission<'_, Self>) -> Result<Self, Self::Error> {
+        Self::try_from(source.headers)
     }
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, ApplePasswordsImportError> {
         let csv_fields = CsvRecordFields::from(record);
@@ -161,10 +161,9 @@ impl CsvSchema for ApplePasswordColumns {
         }
         .append_to(&mut fields.notes);
 
-        let otp = if otp_auth.is_empty() {
-            ExportedOtp::Absent
-        } else {
-            ExportedOtp::try_from(AuthenticatorSecret::from_otpauth_uri(&otp_auth))?
+        let otp = match otp_auth.as_str() {
+            "" => ExportedOtp::Absent,
+            uri => ExportedOtp::try_from(AuthenticatorSecret::from_otpauth_uri(uri))?,
         };
         CsvCredential { fields, password }
             .with_otp(otp)

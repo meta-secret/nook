@@ -17,14 +17,6 @@ use sha2::{Digest, Sha256};
 use std::str;
 use zeroize::Zeroizing;
 
-const MIN_PBKDF2_ITERATIONS: u32 = 5_000;
-const MAX_PBKDF2_ITERATIONS: u32 = 10_000_000;
-const MIN_ARGON2_MEMORY_MIB: u32 = 16;
-const MAX_ARGON2_MEMORY_MIB: u32 = 1_024;
-const MIN_ARGON2_ITERATIONS: u32 = 2;
-const MAX_ARGON2_ITERATIONS: u32 = 20;
-const MAX_ARGON2_PARALLELISM: u32 = 16;
-
 // Raw Argon2-only declarations are admitted after export restriction and password checks.
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
@@ -215,32 +207,49 @@ enum BitwardenKdfRange {
     ArgonIterations,
     ArgonParallelism,
 }
+struct BitwardenKdfLimits {
+    name: &'static str,
+    minimum: u32,
+    maximum: u32,
+}
+impl From<BitwardenKdfRange> for BitwardenKdfLimits {
+    fn from(range: BitwardenKdfRange) -> Self {
+        match range {
+            BitwardenKdfRange::Pbkdf2Iterations => Self {
+                name: "PBKDF2 iterations",
+                minimum: 5_000,
+                maximum: 10_000_000,
+            },
+            BitwardenKdfRange::ArgonMemory => Self {
+                name: "Argon2 memory",
+                minimum: 16,
+                maximum: 1_024,
+            },
+            BitwardenKdfRange::ArgonIterations => Self {
+                name: "Argon2 iterations",
+                minimum: 2,
+                maximum: 20,
+            },
+            BitwardenKdfRange::ArgonParallelism => Self {
+                name: "Argon2 parallelism",
+                minimum: 1,
+                maximum: 16,
+            },
+        }
+    }
+}
 impl BitwardenKdfRange {
     fn validate(self, value: u32) -> Result<u32, BitwardenImportError> {
-        let (name, minimum, maximum) = match self {
-            Self::Pbkdf2Iterations => (
-                "PBKDF2 iterations",
-                MIN_PBKDF2_ITERATIONS,
-                MAX_PBKDF2_ITERATIONS,
-            ),
-            Self::ArgonMemory => (
-                "Argon2 memory",
-                MIN_ARGON2_MEMORY_MIB,
-                MAX_ARGON2_MEMORY_MIB,
-            ),
-            Self::ArgonIterations => (
-                "Argon2 iterations",
-                MIN_ARGON2_ITERATIONS,
-                MAX_ARGON2_ITERATIONS,
-            ),
-            Self::ArgonParallelism => ("Argon2 parallelism", 1, MAX_ARGON2_PARALLELISM),
-        };
-        if (minimum..=maximum).contains(&value) {
-            Ok(value)
-        } else {
-            Err(BitwardenImportError::encrypted(format!(
+        let BitwardenKdfLimits {
+            name,
+            minimum,
+            maximum,
+        } = self.into();
+        match value {
+            admitted if (minimum..=maximum).contains(&admitted) => Ok(admitted),
+            _ => Err(BitwardenImportError::encrypted(format!(
                 "{name} must be between {minimum} and {maximum}."
-            )))
+            ))),
         }
     }
 }
@@ -387,43 +396,65 @@ mod tests {
         }
     }
 
+    struct KdfRangeCase {
+        range: BitwardenKdfRange,
+        name: &'static str,
+        minimum: u32,
+        maximum: u32,
+    }
+    impl KdfRangeCase {
+        fn check(self) -> anyhow::Result<()> {
+            let Self {
+                range,
+                name,
+                minimum,
+                maximum,
+            } = self;
+            assert_eq!(range.validate(minimum)?, minimum);
+            assert_eq!(range.validate(maximum)?, maximum);
+            for value in [minimum - 1, maximum + 1] {
+                let Err(BitwardenImportError::InvalidEncryptedExport(message)) =
+                    range.validate(value)
+                else {
+                    anyhow::bail!("outside KDF range must reject");
+                };
+                assert_eq!(
+                    message,
+                    format!("{name} must be between {minimum} and {maximum}.")
+                );
+            }
+            Ok(())
+        }
+    }
     #[test]
     fn kdf_ranges_admit_endpoints_and_reject_outside_values() -> anyhow::Result<()> {
-        for (range, name, minimum, maximum) in [
-            (
-                BitwardenKdfRange::Pbkdf2Iterations,
-                "PBKDF2 iterations",
-                5_000,
-                10_000_000,
-            ),
-            (BitwardenKdfRange::ArgonMemory, "Argon2 memory", 16, 1_024),
-            (
-                BitwardenKdfRange::ArgonIterations,
-                "Argon2 iterations",
-                2,
-                20,
-            ),
-            (
-                BitwardenKdfRange::ArgonParallelism,
-                "Argon2 parallelism",
-                1,
-                16,
-            ),
+        for case in [
+            KdfRangeCase {
+                range: BitwardenKdfRange::Pbkdf2Iterations,
+                name: "PBKDF2 iterations",
+                minimum: 5_000,
+                maximum: 10_000_000,
+            },
+            KdfRangeCase {
+                range: BitwardenKdfRange::ArgonMemory,
+                name: "Argon2 memory",
+                minimum: 16,
+                maximum: 1_024,
+            },
+            KdfRangeCase {
+                range: BitwardenKdfRange::ArgonIterations,
+                name: "Argon2 iterations",
+                minimum: 2,
+                maximum: 20,
+            },
+            KdfRangeCase {
+                range: BitwardenKdfRange::ArgonParallelism,
+                name: "Argon2 parallelism",
+                minimum: 1,
+                maximum: 16,
+            },
         ] {
-            for value in [minimum, maximum] {
-                assert_eq!(range.validate(value)?, value);
-            }
-            for value in [minimum - 1, maximum + 1] {
-                match range.validate(value) {
-                    Err(BitwardenImportError::InvalidEncryptedExport(message)) => {
-                        assert_eq!(
-                            message,
-                            format!("{name} must be between {minimum} and {maximum}.")
-                        );
-                    }
-                    _ => anyhow::bail!("outside KDF range must reject"),
-                }
-            }
+            case.check()?;
         }
         Ok(())
     }
