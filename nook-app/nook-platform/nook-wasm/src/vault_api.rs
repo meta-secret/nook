@@ -25,7 +25,7 @@ use nook_core::ActiveVaultScope;
 use nook_core::CompactToken;
 use nook_core::LocalProviderRowChange;
 use nook_core::LocalVaultPresence;
-use nook_core::ProviderCredentialRejection;
+use nook_core::MultiDeviceError;
 use nook_core::VaultFormatDocument;
 use nook_core::VaultSyncComparison;
 use nook_core::{
@@ -350,7 +350,7 @@ let mut snapshot = snapshot.decode()?;
     let public_key = DevicePublicKey::try_from(device_public_key.to_owned())?;
     snapshot = snapshot
         .seal_credentials_for(&public_key)
-        .map_err(ProviderCredentialRejection::into_cause)?;
+        .map_err(MultiDeviceError::from)?;
 let result = Ok::<_, crate::NookError>(snapshot)?;
 Ok(result.encode()?)
 }
@@ -818,7 +818,7 @@ mod projection_tests {
             with_local
                 .providers
                 .iter()
-                .map(StorageProvider::kind)
+                .map(ProviderKind::from)
                 .collect::<Vec<_>>(),
             vec![ProviderKind::Local]
         );

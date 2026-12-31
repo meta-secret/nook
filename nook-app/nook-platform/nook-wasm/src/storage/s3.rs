@@ -28,8 +28,9 @@ use js_sys::Date;
 use nook_core::{
     EventId, EventLogNamespaceKind, EventStorageBytes, PlacedNamespace, S3Connection,
     S3EventAddress, S3ExistingEvent, S3KeyringFolder, S3ListObjects, S3ListPage, S3ListedEvent,
-    S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectListing, S3ObjectRead,
-    S3ObjectUpload, S3ObjectWrite, S3Request, S3RequestFailure, S3RequestSigner, S3Response,
+    S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectDeletion, S3ObjectListing,
+    S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3Request, S3RequestFailure, S3RequestSigner,
+    S3Response,
 };
 use reqwest::StatusCode;
 
@@ -76,14 +77,14 @@ impl S3Storage<'_> {
             page: S3ListPage::First,
         };
         loop {
-            let answer = self
-                .signer()
-                .list_objects(&listing)
-                .signed_for(S3Request::ObjectList)?
-                .send()
-                .await?
-                .into_listing()
-                .at(S3Request::ObjectList)?;
+            let answer = S3ObjectListing::try_from(
+                self.signer()
+                    .list_objects(&listing)
+                    .signed_for(S3Request::ObjectList)?
+                    .send()
+                    .await?,
+            )
+            .at(S3Request::ObjectList)?;
             visit(&answer);
             match answer.continuation {
                 S3ListingContinuation::Complete => return Ok(()),
@@ -195,18 +196,18 @@ impl S3EventStore<'_> {
             if reply.status == StatusCode::CONFLICT {
                 continue;
             }
-            return match reply.into_object_write().at(S3Request::ObjectWrite)? {
+            return match S3ObjectWrite::try_from(reply).at(S3Request::ObjectWrite)? {
                 S3ObjectWrite::Created => Ok(()),
                 S3ObjectWrite::AlreadyExists => {
-                    let stored = self
-                        .storage
-                        .signer()
-                        .get_object(event)
-                        .signed_for(S3Request::ObjectRead)?
-                        .send()
-                        .await?
-                        .into_object_read()
-                        .at(S3Request::ObjectRead)?;
+                    let stored = S3ObjectRead::try_from(
+                        self.storage
+                            .signer()
+                            .get_object(event)
+                            .signed_for(S3Request::ObjectRead)?
+                            .send()
+                            .await?,
+                    )
+                    .at(S3Request::ObjectRead)?;
                     S3ExistingEvent {
                         event_id,
                         requested: &requested,
@@ -235,11 +236,7 @@ impl EventStore for S3EventStore<'_> {
             event_id,
         });
         Ok(
-            match request
-                .signed_for(S3Request::ObjectRead)?
-                .send()
-                .await?
-                .into_object_read()
+            match S3ObjectRead::try_from(request.signed_for(S3Request::ObjectRead)?.send().await?)
                 .at(S3Request::ObjectRead)?
             {
                 S3ObjectRead::Found(bytes) => RemoteEventRead::Retrieved(bytes),
@@ -265,20 +262,17 @@ impl EventStore for S3EventStore<'_> {
                 placed: self.placed,
                 event_id: &event_id,
             });
-            request
-                .signed_for(S3Request::ObjectDelete)?
-                .head_status()
-                .await?
-                .into_object_deletion()
-                .at(S3Request::ObjectDelete)?;
+            S3ObjectDeletion::try_from(
+                request
+                    .signed_for(S3Request::ObjectDelete)?
+                    .head_status()
+                    .await?,
+            )
+            .at(S3Request::ObjectDelete)?;
         }
         self.require_removed().await?;
         if let placement::PlacementRemoval::Vault(delete) = placement {
-            delete
-                .head_status()
-                .await?
-                .into_object_deletion()
-                .at(S3Request::ObjectDelete)?;
+            S3ObjectDeletion::try_from(delete.head_status().await?).at(S3Request::ObjectDelete)?;
         }
         SegmentCache::retire(self, pins).await
     }
@@ -295,7 +289,8 @@ mod browser_tests {
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         AppId, EventLogNamespaceKind, KeyringId, PlacedNamespace, S3Connection, S3HeadMarker,
-        S3ManifestPage, S3Request, S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
+        S3HeadNamespace, S3ListObjects, S3ManifestPage, S3ManifestPages, S3Request,
+        S3RequestFailure, S3Response, S3SegmentWrite, StoreId,
     };
     use std::{collections::BTreeSet, mem, str};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -483,8 +478,9 @@ mod browser_tests {
             page: &str,
             device: &str,
         ) -> anyhow::Result<S3HeadMarker> {
-            let namespace = store.head_namespace();
-            let S3ManifestPage::Complete(heads) = namespace.pages().accept(Self::response(page))?
+            let namespace = S3HeadNamespace::from(store);
+            let S3ManifestPage::Complete(heads) =
+                S3ManifestPages::from(namespace).accept(Self::response(page))?
             else {
                 anyhow::bail!("test listing incomplete")
             };
@@ -510,7 +506,9 @@ mod browser_tests {
     impl Fixture {
         fn placement(&self) -> anyhow::Result<FetchRoute> {
             let store = self.store();
-            let nook_core::S3Placement::Vault(claim) = store.head_namespace().placement() else {
+            let nook_core::S3Placement::Vault(claim) =
+                nook_core::S3Placement::from(S3HeadNamespace::from(&store))
+            else {
                 anyhow::bail!("expected vault placement")
             };
             let body = claim.create(store.storage.signer())?;
@@ -813,10 +811,12 @@ mod browser_tests {
     async fn admin_removal_checks_current_placement_before_any_deletion() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let store = fixture.store();
-        let nook_core::S3Placement::Vault(claim) = store.head_namespace().placement() else {
+        let nook_core::S3Placement::Vault(claim) =
+            nook_core::S3Placement::from(S3HeadNamespace::from(&store))
+        else {
             anyhow::bail!("expected vault")
         };
-        let key = claim.listing().prefix;
+        let key = S3ListObjects::from(&claim).prefix;
         let listing = format!(
             "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>{key}</Key><ETag>&quot;owner&quot;</ETag></Contents></ListBucketResult>"
         );
@@ -942,7 +942,7 @@ mod browser_tests {
         let other = Published::publisher(&store, EMPTY, "fedcba9876543210")?;
         let base = other.first(&fixture.event.event_id)?;
         let b = Published::new(&store, &base)?;
-        let b2 = Published::new(&store, &other.append(&base.segment(), &peer.event_id)?)?;
+        let b2 = Published::new(&store, &other.append(base.segment(), &peer.event_id)?)?;
         let merged = a2.page.replace("quot;v1", "quot;v2").replace(
             "</ListBucketResult>",
             &b2.page

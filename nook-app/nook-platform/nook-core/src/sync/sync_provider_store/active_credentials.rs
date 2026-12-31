@@ -37,10 +37,10 @@ impl ActiveProviderCredentialsRequest {
         match (self.local_vault, self.login_setup) {
             (LocalVaultPresence::Present, _) => ProviderDraft::Local {},
             (LocalVaultPresence::Absent, ActiveProviderLoginSetup::Active(kind)) => {
-                if self.current.kind() == kind {
+                if ProviderKind::from(&self.current) == kind {
                     self.current
                 } else {
-                    ProviderDraft::begin(kind)
+                    ProviderDraft::from(kind)
                 }
             }
             (LocalVaultPresence::Absent, ActiveProviderLoginSetup::Inactive) => {
@@ -93,14 +93,14 @@ mod tests {
         let icloud = ProviderKind::OauthFile(OAuthFilePreset::ICloud);
         let mut other = ActiveProviderCredentialsRequest::fixture(github);
         other.login_setup = ActiveProviderLoginSetup::Active(icloud);
-        assert_eq!(other.project(), ProviderDraft::begin(icloud));
+        assert_eq!(other.project(), ProviderDraft::from(icloud));
         Ok(())
     }
 
     #[test]
     fn the_first_sync_provider_becomes_the_draft_and_none_keeps_the_current() -> anyhow::Result<()>
     {
-        let current = ProviderDraft::begin(ProviderKind::Github);
+        let current = ProviderDraft::from(ProviderKind::Github);
         let mut request = ActiveProviderCredentialsRequest::fixture(current.clone());
         request.sync_providers = vec![
             StorageProvider::fixture("s3", StoredProvider::s3_fixture()?),
@@ -130,7 +130,7 @@ mod tests {
         }))?;
         assert_eq!(
             request.project(),
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
+            ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
         );
         assert!(
             serde_json::from_value::<ActiveProviderCredentialsRequest>(json!({

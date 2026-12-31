@@ -75,7 +75,7 @@ impl ProviderSaveRequest {
     /// then refreshes the saved row it reaches.
     #[must_use]
     pub fn apply(self) -> ProviderSaveOutcome {
-        let kind = self.draft.kind();
+        let kind = ProviderKind::from(&self.draft);
         let (providers, merge_target) = match (self.setup, kind) {
             (ProviderSaveSetup::New, ProviderKind::Local) | (ProviderSaveSetup::Existing, _) => {
                 (self.seeded_local_rows(), ProviderSelection::Unavailable)
@@ -96,7 +96,7 @@ impl ProviderSaveRequest {
     }
 
     fn add_new_provider(&self) -> NewProviderStep {
-        let provider = match self.draft.clone().complete() {
+        let provider = match StoredProvider::try_from(self.draft.clone()) {
             Ok(provider) => provider,
             Err(gap) => return NewProviderStep::Stopped(ProviderSaveOutcome::Incomplete { gap }),
         };
@@ -156,7 +156,7 @@ impl ProviderSaveRequest {
         let mut providers = self.snapshot.providers.clone();
         match (
             self.setup,
-            self.draft.kind(),
+            ProviderKind::from(&self.draft),
             local,
             &self.provider_store_id,
         ) {
@@ -201,7 +201,8 @@ impl ProviderSaveRequest {
         mut providers: Vec<StorageProvider>,
         merge_target: ProviderSelection,
     ) -> (Vec<StorageProvider>, ProviderDraft) {
-        let Ok(StoredProvider::OauthFile(fresh)) = self.draft.clone().complete() else {
+        let Ok(StoredProvider::OauthFile(fresh)) = StoredProvider::try_from(self.draft.clone())
+        else {
             return (providers, self.draft.clone());
         };
         let target = match merge_target {
@@ -289,7 +290,7 @@ mod tests {
 
     fn drive_draft(token: &str, account: OAuthAccountIdentity) -> anyhow::Result<ProviderDraft> {
         Ok(
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
+            ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
                 .with_google_drive_access(GoogleDriveAccess {
                     authorization: GoogleDriveAuthorization::fixture(token)?,
                     account,
@@ -333,7 +334,7 @@ mod tests {
             (ProviderKind::S3, ProviderDraftGap::S3Connection),
         ] {
             assert_eq!(
-                ProviderSaveRequest::fixture(ProviderDraft::begin(kind)).apply(),
+                ProviderSaveRequest::fixture(ProviderDraft::from(kind)).apply(),
                 ProviderSaveOutcome::Incomplete { gap }
             );
         }
@@ -410,7 +411,7 @@ mod tests {
         assert_eq!(oauth.token().expose(), "TEST-ONLY-new");
         assert_eq!(draft, ProviderDraft::from(row.provider.clone()));
         // A draft that is not signed in merges nothing and comes back as sent.
-        let unsigned = ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive));
+        let unsigned = ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive));
         let mut pending = ProviderSaveRequest::fixture(unsigned.clone());
         pending.setup = ProviderSaveSetup::Existing;
         pending.snapshot = first;

@@ -140,13 +140,12 @@ pub enum ListingKeyring {
     InUse(ListingAppKey),
 }
 
-impl ListingKeyring {
+impl From<&ListingKeyring> for KeyringSession {
     /// Whether a keyring is in use on this browser.
-    #[must_use]
-    pub fn session(&self) -> KeyringSession {
-        match self {
-            Self::NoKeyringInUse => KeyringSession::NoKeyring,
-            Self::InUse(_) => KeyringSession::KeyringInUse,
+    fn from(keyring: &ListingKeyring) -> Self {
+        match keyring {
+            ListingKeyring::NoKeyringInUse => KeyringSession::NoKeyring,
+            ListingKeyring::InUse(_) => KeyringSession::KeyringInUse,
         }
     }
 }

@@ -131,7 +131,7 @@ impl NookVaultClientPolicy {
         &self,
         request: &tsify::Ts<nook_core::JoinConnectRequest>,
     ) -> Result<tsify::Ts<nook_core::JoinConnectSource>, crate::NookRejection> {
-        Ok(request.decode()?.source().encode()?)
+        Ok(nook_core::JoinConnectSource::from(request.decode()?).encode()?)
     }
 
     #[wasm_bindgen]

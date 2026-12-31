@@ -28,12 +28,11 @@ pub struct ProviderCredentialRejection {
     pub cause: MultiDeviceError,
 }
 
-impl ProviderCredentialRejection {
+impl From<ProviderCredentialRejection> for MultiDeviceError {
     /// Discard an admitted snapshot at a failed I/O boundary. Dropping it
     /// wipes its credentials.
-    #[must_use]
-    pub fn into_cause(self) -> MultiDeviceError {
-        self.cause
+    fn from(rejection: ProviderCredentialRejection) -> Self {
+        rejection.cause
     }
 }
 
@@ -142,11 +141,11 @@ impl AuthProvidersSnapshot {
 
 #[cfg(test)]
 mod tests {
-    use super::{AGE_ARMOR_MARKER, ProviderCredentialRejection};
+    use super::AGE_ARMOR_MARKER;
     use crate::errors::MultiDeviceError;
     use crate::{
-        ActiveVaultScope, AppKey, AuthProvidersSnapshot, ProviderSecretText, StorageProvider,
-        StoredProvider,
+        ActiveVaultScope, AppKey, AuthProvidersSnapshot, ProviderKind, ProviderSecretText,
+        StorageProvider, StoredProvider,
     };
 
     impl AuthProvidersSnapshot {
@@ -180,13 +179,16 @@ mod tests {
         let sealed = plain
             .clone()
             .seal_credentials(&identity)
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         assert_eq!(sealed.secret_texts().len(), 4);
         for text in sealed.secret_texts() {
             assert!(text.contains(AGE_ARMOR_MARKER));
         }
         for (sealed_row, plain_row) in sealed.providers.iter().zip(&plain.providers) {
-            assert_eq!(sealed_row.kind(), plain_row.kind());
+            assert_eq!(
+                ProviderKind::from(sealed_row),
+                ProviderKind::from(plain_row)
+            );
             assert_eq!(sealed_row.label, plain_row.label);
         }
         assert_eq!(
@@ -196,7 +198,7 @@ mod tests {
         );
         let opened = sealed
             .open_credentials(&identity)
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         assert_eq!(opened, plain);
         Ok(())
     }
@@ -216,7 +218,7 @@ mod tests {
         assert_eq!(rejected.snapshot, plain);
         let sealed = plain
             .seal_credentials_for(&other.public_key())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         assert!(sealed.clone().open_credentials(&identity).is_err());
         // A damaged last credential leaves every row as it was.
         let mut damaged = sealed.clone();
@@ -240,7 +242,7 @@ mod tests {
         assert!(plain.authenticate_credentials_for(&recipient).is_err());
         let mut sealed = plain
             .seal_credentials_for(&recipient.public_key())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         let digest = sealed.companion_pairing_manifest_digest()?;
         sealed.authenticate_credentials_for(&recipient)?;
         assert!(sealed.authenticate_credentials_for(&other).is_err());

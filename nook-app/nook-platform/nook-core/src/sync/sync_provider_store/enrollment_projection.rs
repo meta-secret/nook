@@ -191,7 +191,7 @@ mod tests {
             let decrypted =
                 CheckedEnrollmentEnvelope::parse(&code)?.decrypt("invite passphrase")?;
             let draft = ProviderDraft::try_from(decrypted.providers.first())?;
-            assert_eq!(draft.complete(), Ok(provider));
+            assert_eq!(StoredProvider::try_from(draft), Ok(provider));
         }
         Ok(())
     }
@@ -200,7 +200,7 @@ mod tests {
     fn an_s3_invite_hands_the_joiner_the_inviters_connection_and_key() -> anyhow::Result<()> {
         let provider = companion(StoredProvider::s3_fixture()?)?;
         assert_eq!(
-            OnboardingType::from_enrollment(&provider),
+            OnboardingType::from(&provider),
             OnboardingType::PersonalCredentialTransfer
         );
         let code = issue(provider)?;
@@ -267,13 +267,16 @@ mod tests {
             StoredProvider::s3_fixture()?,
             EnrollmentCredentialChoice::JoinerProvides,
         )?)?;
-        let location = S3Connection::fixture()?.location();
+        let location = S3Location::from(S3Connection::fixture()?);
         let draft = ProviderDraft::try_from(&s3)?;
         assert_eq!(
             draft,
             ProviderDraft::S3(S3Draft::AwaitingKey(location.clone()))
         );
-        assert_eq!(draft.clone().complete(), Err(ProviderDraftGap::S3Key));
+        assert_eq!(
+            StoredProvider::try_from(draft.clone()),
+            Err(ProviderDraftGap::S3Key)
+        );
         // The invite gives no connection until the joiner adds its key.
         assert_eq!(
             S3Connection::try_from(&s3),
@@ -326,12 +329,17 @@ mod tests {
                 access_key_id: "device-b".to_owned(),
             },
         )?)?;
-        let Ok(StoredProvider::S3(connection)) = ProviderDraft::try_from(&s3)?.complete() else {
+        let Ok(StoredProvider::S3(connection)) =
+            StoredProvider::try_from(ProviderDraft::try_from(&s3)?)
+        else {
             anyhow::bail!("an S3 invite with a key completes as S3");
         };
         assert_eq!(connection.storage_detail(), "127.0.0.1:8333 · device-b");
-        assert_eq!(connection.location(), S3Connection::fixture()?.location());
         assert!(!format!("{connection:?}").contains("TEST-ONLY-device-b-secret"));
+        assert_eq!(
+            S3Location::from(connection),
+            S3Location::from(S3Connection::fixture()?)
+        );
         Ok(())
     }
 
@@ -350,7 +358,10 @@ mod tests {
                 folder: GoogleDriveFolder::Connected(GoogleDriveFolderId::parse("folder-1")?),
             }))
         );
-        assert_eq!(drive.complete(), Err(ProviderDraftGap::OAuthSignIn));
+        assert_eq!(
+            StoredProvider::try_from(drive),
+            Err(ProviderDraftGap::OAuthSignIn)
+        );
         let share = ICloudShareTargetId::fixture()?;
         let icloud =
             ProviderDraft::try_from(&EnrollmentProvider::from(SharedEnrollmentProvider::icloud(

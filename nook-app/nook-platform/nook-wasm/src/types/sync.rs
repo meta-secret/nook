@@ -96,7 +96,8 @@ impl NookEnrollmentProvider {
     #[wasm_bindgen(getter, js_name = onboardingType)]
     #[must_use]
     pub fn onboarding_type(&self) -> nook_core::OnboardingType {
-        OnboardingType::from_enrollment(&self.0)
+        let Self(provider) = self;
+        OnboardingType::from(provider)
     }
 
     #[wasm_bindgen(getter, js_name = githubPat)]
@@ -148,7 +149,7 @@ impl NookEnrollmentProvider {
         &self,
     ) -> Result<tsify::Ts<nook_core::ProviderCredentialReadiness>, crate::NookRejection> {
         let draft = ProviderDraft::try_from(&self.0)?;
-        Ok(draft.credential_readiness().encode()?)
+        Ok(nook_core::ProviderCredentialReadiness::from(&draft).encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = oauthPreset)]
@@ -160,12 +161,12 @@ impl NookEnrollmentProvider {
             ))
             | EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 ..
-            }) => Ok(OAuthFilePreset::GoogleDrive.as_str().to_owned()),
+            }) => Ok(<&str>::from(OAuthFilePreset::GoogleDrive).to_owned()),
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::OauthFile(
                 OAuthFileEnrollment::ICloud { .. },
             ))
             | EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::ICloud { .. }) => {
-                Ok(OAuthFilePreset::ICloud.as_str().to_owned())
+                Ok(<&str>::from(OAuthFilePreset::ICloud).to_owned())
             }
             EnrollmentProviderDataRef::Personal(
                 PersonalEnrollmentProviderData::Local
@@ -537,7 +538,7 @@ mod tests {
         );
         assert_eq!(oauth.oauth_preset()?, "google-drive");
         assert_eq!(oauth.oauth_access_token()?, "access-token");
-        assert!(oauth.provider_draft()?.to_rust()?.complete().is_ok());
+        assert!(nook_core::StoredProvider::try_from(oauth.provider_draft()?.to_rust()?).is_ok());
 
         let drive =
             NookEnrollmentProvider::shared_provider_grant("joiner".into(), "folder-1".into());
@@ -547,7 +548,7 @@ mod tests {
         assert_eq!(drive.shared_joiner_identity()?, "joiner");
         assert_eq!(drive.shared_storage_target_id()?, "folder-1");
         assert!(drive.oauth_access_token().is_err());
-        assert!(drive.provider_draft()?.to_rust()?.complete().is_err());
+        assert!(nook_core::StoredProvider::try_from(drive.provider_draft()?.to_rust()?).is_err());
 
         let icloud =
             NookEnrollmentProvider::icloud_shared("member@icloud.com".into(), "share-1".into());

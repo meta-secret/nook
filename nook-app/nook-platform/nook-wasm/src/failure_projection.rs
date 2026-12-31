@@ -318,7 +318,7 @@ pub fn github_repository_outcome(
 pub fn provider_storage_mode(
     kind: &Ts<nook_core::ProviderKind>,
 ) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
-    Ok(kind.decode()?.storage_mode().encode()?)
+    Ok(nook_core::StorageMode::from(kind.decode()?).encode()?)
 }
 
 /// Classify a browser HTTP response with the provider's exact status.
@@ -365,7 +365,7 @@ pub fn passkey_failure_report(
 pub fn connection_storage_mode(
     connection: &Ts<crate::NookStorageConnection>,
 ) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
-    Ok(connection.decode()?.mode().encode()?)
+    Ok(nook_core::StorageMode::from(&connection.decode()?).encode()?)
 }
 
 /// Decode a browser ceremony rejected by the extension's credentials API.

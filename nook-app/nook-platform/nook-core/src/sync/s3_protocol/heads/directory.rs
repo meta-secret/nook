@@ -8,6 +8,7 @@ use super::{
     DigestKey, S3HeadNamespace, S3HeadPayload, S3ListObjects, S3ListPage, S3PublisherHeads,
     S3RequestFailure, S3Response, Validator,
 };
+use bytes::Bytes;
 use quick_xml::de;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,12 +44,12 @@ pub enum S3ManifestPage {
 
 impl S3ManifestPages {
     #[must_use]
-    pub fn listing(&self) -> S3ListObjects {
-        self.listing.clone()
+    pub const fn listing(&self) -> &S3ListObjects {
+        &self.listing
     }
 
     pub fn accept(mut self, response: S3Response) -> Result<S3ManifestPage, S3RequestFailure> {
-        let body = response.successful_body()?;
+        let body = Bytes::try_from(response)?;
         S3HeadPayload::Listing.check_chunk(&[], &body)?;
         let page: Listing =
             de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
@@ -90,14 +91,13 @@ impl S3ManifestPages {
     }
 }
 
-impl S3HeadNamespace<'_> {
-    #[must_use]
-    pub fn pages(self) -> S3ManifestPages {
+impl From<S3HeadNamespace<'_>> for S3ManifestPages {
+    fn from(namespace: S3HeadNamespace<'_>) -> Self {
         S3ManifestPages {
-            listing: self.listing(),
+            listing: namespace.listing(),
             seen: BTreeSet::new(),
             inventory: S3PublisherHeads {
-                scope: self.scope(),
+                scope: namespace.scope(),
                 validators: BTreeMap::new(),
             },
         }
@@ -121,7 +121,7 @@ mod tests {
         };
         let known = AppId::parse("0123456789abcdef")?;
         let unknown = AppId::parse("fedcba9876543210")?;
-        let mut full = scope.pages().inventory;
+        let mut full = S3ManifestPages::from(scope).inventory;
         let publisher = scope.publisher(&full, &known)?.address.publisher;
         full.validators
             .insert(publisher, Validator::try_from("\"known\"".to_owned())?);
@@ -153,7 +153,7 @@ mod tests {
             body:format!("<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>{token}</NextContinuationToken></ListBucketResult>").into(),
         }
         };
-        let S3ManifestPage::More(next) = scope.pages().accept(page("one"))? else {
+        let S3ManifestPage::More(next) = S3ManifestPages::from(scope).accept(page("one"))? else {
             anyhow::bail!("missing continuation")
         };
         let S3ManifestPage::More(last) = next.accept(page("two"))? else {

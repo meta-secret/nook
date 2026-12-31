@@ -2,8 +2,9 @@
 //! avoids rereading an unchanged chain. Durable pins reject lost history.
 use nook_core::{
     AppId, EventId, ManifestChange, ManifestDocument, S3HeadMarker, S3HeadNamespace, S3HeadPayload,
-    S3HeadScope, S3ManifestPage, S3ObjectWrite, S3PreviousSegment, S3PublisherHeads, S3Request,
-    S3RequestFailure, S3Segment, S3SegmentWrite, StoreId, VaultPlacement,
+    S3HeadScope, S3ManifestPage, S3ManifestPages, S3ObjectDeletion, S3ObjectWrite,
+    S3PreviousSegment, S3PublisherHeads, S3Request, S3RequestFailure, S3Segment, S3SegmentWrite,
+    StoreId, VaultPlacement,
 };
 use reqwest::StatusCode;
 use std::{cell::Cell, collections::BTreeSet, iter, rc::Rc};
@@ -97,7 +98,7 @@ impl S3Discovery {
             return None;
         };
         let snapshot = self.snapshot.as_ref()?;
-        if scope != store.head_namespace().scope()
+        if scope != S3HeadNamespace::from(store).scope()
             || !self.matches_scope(store)
             || snapshot.ids != *approved
         {
@@ -118,7 +119,7 @@ impl S3Discovery {
             })?;
         snapshot.pin(store).await?;
         if let Claim::Discovered(scope) = claim
-            && scope == store.head_namespace().scope()
+            && scope == S3HeadNamespace::from(store).scope()
         {
             self.claim.set(Claim::Admitted(scope));
         }
@@ -128,7 +129,7 @@ impl S3Discovery {
     pub(crate) fn matches_scope(&self, store: &S3EventStore<'_>) -> bool {
         self.snapshot
             .as_ref()
-            .is_some_and(|snapshot| store.head_namespace().matches_scope(&snapshot.heads))
+            .is_some_and(|snapshot| S3HeadNamespace::from(store).matches_scope(&snapshot.heads))
     }
 
     pub(crate) async fn unchanged(&self, store: &S3EventStore<'_>) -> Result<bool, NookError> {
@@ -196,21 +197,23 @@ impl Snapshot {
     }
 }
 
-impl S3EventStore<'_> {
-    pub(super) fn head_namespace(&self) -> S3HeadNamespace<'_> {
+impl<'a> From<&S3EventStore<'a>> for S3HeadNamespace<'a> {
+    fn from(store: &S3EventStore<'a>) -> Self {
         S3HeadNamespace {
-            connection: self.storage.connection,
-            placed: self.placed,
+            connection: store.storage.connection,
+            placed: store.placed,
         }
     }
+}
 
+impl S3EventStore<'_> {
     async fn list_heads(&self) -> Result<S3PublisherHeads, NookError> {
-        let mut pages = self.head_namespace().pages();
+        let mut pages = S3ManifestPages::from(S3HeadNamespace::from(self));
         loop {
             let request = self
                 .storage
                 .signer()
-                .list_objects(&pages.listing())
+                .list_objects(pages.listing())
                 .signed_for(S3Request::ObjectList)?;
             let response = request.receive_head(S3HeadPayload::Listing).await?;
             match pages.accept(response).at(S3Request::ObjectList)? {
@@ -303,8 +306,7 @@ impl S3EventStore<'_> {
             snapshot.check(self).await?;
             return Ok(Attempt::Complete(Rc::clone(snapshot)));
         }
-        let markers = self
-            .head_namespace()
+        let markers = S3HeadNamespace::from(self)
             .manifests(&heads)
             .at(S3Request::HeadRead)?;
         if previous.is_some_and(|old| {
@@ -361,7 +363,7 @@ impl S3EventStore<'_> {
             if let Attempt::Complete(snapshot) = self.refresh(discovery).await? {
                 let ids = snapshot.ids.clone();
                 if let Claim::Resolved(scope) = claim
-                    && scope == self.head_namespace().scope()
+                    && scope == S3HeadNamespace::from(self).scope()
                 {
                     discovery.claim.set(Claim::Discovered(scope));
                 }
@@ -383,7 +385,8 @@ impl S3EventStore<'_> {
         if response.status == StatusCode::CONFLICT {
             return Ok(Attempt::Contended);
         }
-        if response.into_object_write().at(S3Request::SegmentWrite)? == S3ObjectWrite::AlreadyExists
+        if S3ObjectWrite::try_from(response).at(S3Request::SegmentWrite)?
+            == S3ObjectWrite::AlreadyExists
         {
             let request = write
                 .segment()
@@ -393,7 +396,7 @@ impl S3EventStore<'_> {
                 .verify(request.receive_head(S3HeadPayload::Segment).await?)
                 .at(S3Request::SegmentRead)?;
         }
-        SegmentCache::remember(&write.segment(), &request.http).await?;
+        SegmentCache::remember(write.segment(), &request.http).await?;
         Ok(Attempt::Complete(()))
     }
 
@@ -460,8 +463,7 @@ impl S3EventStore<'_> {
                     self.upload_event(event).await?;
                 }
             }
-            let marker = self
-                .head_namespace()
+            let marker = S3HeadNamespace::from(self)
                 .publisher(&snapshot.heads, publisher)
                 .at(S3Request::HeadPublish)?;
             if let Attempt::Complete(()) = self.append_events(&snapshot, marker, &uploaded).await? {
@@ -506,8 +508,8 @@ impl S3EventStore<'_> {
             if let Attempt::Contended = self.create_segment(&write).await? {
                 return Ok(Attempt::Contended);
             }
-            changes.push(write.change());
-            suffix.push(write.segment());
+            changes.push(write.change().clone());
+            suffix.push(write.segment().clone());
             last = Some(write);
         }
         let Some(write) = last else {
@@ -526,12 +528,10 @@ impl S3EventStore<'_> {
         ) {
             return Ok(Attempt::Contended);
         }
-        response
-            .into_head_publication()
-            .at(S3Request::HeadPublish)?;
+        <()>::try_from(response).at(S3Request::HeadPublish)?;
         // Keep the session's pre-write validators. A subsequent read must
         // independently observe this tip (or a descendant) before skipping it.
-        let tip = write.segment();
+        let tip = S3Segment::from(write);
         let tips = snapshot
             .chains
             .iter()
@@ -564,7 +564,7 @@ impl S3EventStore<'_> {
     }
 
     pub(super) async fn remove_heads(&self) -> Result<(), NookError> {
-        let namespace = self.head_namespace();
+        let namespace = S3HeadNamespace::from(self);
         let heads = self.list_heads().await?;
         let mut keys = BTreeSet::new();
         self.storage
@@ -582,22 +582,14 @@ impl S3EventStore<'_> {
             let request = marker
                 .delete(self.storage.signer())
                 .signed_for(S3Request::ObjectDelete)?;
-            request
-                .head_status()
-                .await?
-                .into_object_deletion()
-                .at(S3Request::ObjectDelete)?;
+            S3ObjectDeletion::try_from(request.head_status().await?).at(S3Request::ObjectDelete)?;
         }
         self.require_removed().await?;
         for key in keys {
             let request = namespace
                 .delete_segment(self.storage.signer(), &key)
                 .signed_for(S3Request::ObjectDelete)?;
-            request
-                .head_status()
-                .await?
-                .into_object_deletion()
-                .at(S3Request::ObjectDelete)?;
+            S3ObjectDeletion::try_from(request.head_status().await?).at(S3Request::ObjectDelete)?;
         }
         Ok(())
     }

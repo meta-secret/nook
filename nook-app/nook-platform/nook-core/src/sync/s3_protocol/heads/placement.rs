@@ -66,20 +66,28 @@ struct Entry {
     tag: String,
 }
 
-impl S3HeadNamespace<'_> {
-    #[must_use]
-    pub fn placement(self) -> S3Placement {
-        match self.placed.location() {
+impl From<S3HeadNamespace<'_>> for S3Placement {
+    fn from(namespace: S3HeadNamespace<'_>) -> Self {
+        match namespace.placed.location() {
             EventLogLocation::Keyring(_) => S3Placement::Keyring,
             EventLogLocation::Vault(store) => S3Placement::Vault(S3PlacementClaim {
-                provider: Address::provider(self.connection),
-                key: S3PlacementClaim::key(self.connection, store),
+                provider: Address::provider(namespace.connection),
+                key: S3PlacementClaim::key(namespace.connection, store),
                 record: Record {
                     version: Version::V1,
                     store: store.clone(),
-                    keyring: self.placed.keyring().clone(),
+                    keyring: namespace.placed.keyring().clone(),
                 },
             }),
+        }
+    }
+}
+
+impl From<&S3PlacementClaim> for S3ListObjects {
+    fn from(claim: &S3PlacementClaim) -> Self {
+        S3ListObjects {
+            prefix: claim.key.clone(),
+            page: S3ListPage::First,
         }
     }
 }
@@ -116,7 +124,7 @@ impl S3PlacementClaim {
         if response.status.as_u16() == 404 {
             return Ok(VaultPlacement::Unfiled);
         }
-        let body = response.successful_body()?;
+        let body = Bytes::try_from(response)?;
         S3HeadPayload::Marker.check_chunk(&[], &body)?;
         let record: Record =
             serde_json::from_slice(&body).map_err(|_| S3RequestFailure::MalformedResponse)?;
@@ -154,16 +162,8 @@ impl S3PlacementClaim {
         }
     }
 
-    #[must_use]
-    pub fn listing(&self) -> S3ListObjects {
-        S3ListObjects {
-            prefix: self.key.clone(),
-            page: S3ListPage::First,
-        }
-    }
-
     pub fn removal(self, response: S3Response) -> Result<S3PlacementRemoval, S3RequestFailure> {
-        let body = response.successful_body()?;
+        let body = Bytes::try_from(response)?;
         S3HeadPayload::Listing.check_chunk(&[], &body)?;
         let mut listing: Listing =
             de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
@@ -234,7 +234,7 @@ mod tests {
                 connection: &self.connection,
                 placed: &self.placement,
             };
-            match namespace.placement() {
+            match S3Placement::from(namespace) {
                 S3Placement::Vault(claim) => Ok(claim),
                 S3Placement::Keyring => anyhow::bail!("missing vault claim"),
             }
@@ -264,7 +264,7 @@ mod tests {
         }
         fn removal(&self) -> anyhow::Result<S3PlacementDelete> {
             let claim = self.claim()?;
-            let listing = Self::listing(&claim.listing().prefix);
+            let listing = Self::listing(&S3ListObjects::from(&claim).prefix);
             match claim.removal(listing)? {
                 S3PlacementRemoval::Absent => anyhow::bail!("missing claim"),
                 S3PlacementRemoval::Present(delete) => Ok(delete),

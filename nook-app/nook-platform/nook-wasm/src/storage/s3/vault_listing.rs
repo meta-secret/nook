@@ -203,7 +203,7 @@ mod browser_tests {
     use nook_core::{
         AppId, AppKey, EventId, EventStorageBytes, IsoTimestamp, KeyringEvent, KeyringEventSigning,
         KeyringGenesisRequest, KeyringId, KeyringMemberKeys, MemberLabel, PlacedNamespace,
-        S3Connection, S3Placement, SigningIdentity, StoreId,
+        S3Connection, S3HeadNamespace, S3Placement, SigningIdentity, StoreId,
     };
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -323,7 +323,7 @@ mod browser_tests {
         let marker = Published::marker(&store, &page(&[], &[]))?;
         let first = marker.first(&EventId::parse(&format!("sha256u:{DIGEST}"))?)?;
         let published = Published::new(&store, &first)?;
-        let S3Placement::Vault(claim) = store.head_namespace().placement() else {
+        let S3Placement::Vault(claim) = S3Placement::from(S3HeadNamespace::from(&store)) else {
             anyhow::bail!("missing vault claim")
         };
         let body = claim.create(store.storage.signer())?;

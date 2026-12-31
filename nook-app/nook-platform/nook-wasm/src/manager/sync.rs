@@ -102,7 +102,7 @@ impl NookVaultManager {
         connection: &tsify::Ts<NookStorageConnection>,
     ) -> Result<NookVaultSyncResult, crate::NookRejection> {
         let connection = connection.decode()?;
-        let storage_mode = connection.mode();
+        let storage_mode = StorageMode::from(&connection);
         tracing::debug!(
             scope = "wasm-sync",
             storage = %storage_mode,

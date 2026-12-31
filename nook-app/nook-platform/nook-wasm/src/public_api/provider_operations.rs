@@ -16,7 +16,7 @@ pub fn provider_wasm_args(
 ) -> Result<tsify::Ts<NookStorageConnection>, crate::NookRejection> {
     let provider = provider.decode()?;
 
-    Ok(provider.storage_connection().encode()?)
+    Ok(nook_core::StorageConnection::from(provider).encode()?)
 }
 
 #[wasm_bindgen]

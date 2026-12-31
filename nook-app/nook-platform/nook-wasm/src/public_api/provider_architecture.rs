@@ -74,14 +74,13 @@ pub fn bind_icloud_share(
     let role = role
         .parse::<ICloudShareRole>()
         .map_err(|_| NookError::invariant(&format!("Unknown iCloud share role: {role}")))?;
-    Ok(ICloudSharedTarget::new(
+    Ok(String::try_from(&ICloudSharedTarget::new(
         role,
         zone_name,
         owner_record_name,
         root_record_name,
         short_guid,
-    )?
-    .to_storage_id()?)
+    )?)?)
 }
 
 #[wasm_bindgen]
@@ -92,8 +91,7 @@ pub fn bind_icloud_share(
 pub fn parse_icloud_shared_storage_target(
     storage_target_id: &str,
 ) -> Result<tsify::Ts<nook_core::ICloudSharedTarget>, crate::NookRejection> {
-    let result =
-        Ok::<_, crate::NookError>(ICloudSharedTarget::from_storage_id(storage_target_id)?)?;
+    let result = Ok::<_, crate::NookError>(ICloudSharedTarget::try_from(storage_target_id)?)?;
     Ok(result.encode()?)
 }
 
@@ -157,7 +155,7 @@ pub fn provider_replication_capability(
     let provider = provider.decode()?;
 
     Ok(NookProviderReplicationCapability::from_core(
-        provider.replication_capability(),
+        nook_core::ProviderReplicationCapability::from(&provider),
     ))
 }
 
@@ -204,7 +202,7 @@ pub fn provider_carries_device_join(
 ) -> Result<bool, crate::NookRejection> {
     let provider = provider.decode()?;
 
-    Ok(provider.device_join_reach() == nook_core::DeviceJoinReach::OtherDevices)
+    Ok(nook_core::DeviceJoinReach::from(&provider) == nook_core::DeviceJoinReach::OtherDevices)
 }
 
 #[wasm_bindgen]

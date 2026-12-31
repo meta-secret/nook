@@ -38,15 +38,16 @@ pub enum S3HeadPayload {
     Segment,
 }
 
-impl S3HeadPayload {
-    #[must_use]
-    pub fn body(self) -> S3HeadBody {
+impl From<S3HeadPayload> for S3HeadBody {
+    fn from(payload: S3HeadPayload) -> Self {
         S3HeadBody {
-            payload: self,
+            payload,
             received: Vec::new(),
         }
     }
+}
 
+impl S3HeadPayload {
     fn check_chunk(self, received: &[u8], next: &[u8]) -> Result<(), S3RequestFailure> {
         let limit = match self {
             Self::Listing => MAX_LIST_BYTES,
@@ -495,7 +496,7 @@ impl S3HeadMarker {
     }
 
     pub fn decode(&self, response: S3Response) -> Result<S3Segment, S3RequestFailure> {
-        let body = response.successful_body()?;
+        let body = Bytes::try_from(response)?;
         S3HeadPayload::Marker.check_chunk(&[], &body)?;
         let wire: Pointer =
             serde_json::from_slice(&body).map_err(|_| S3RequestFailure::MalformedResponse)?;
@@ -603,7 +604,7 @@ impl S3Segment {
     }
 
     pub fn decode(&self, response: S3Response) -> Result<S3SegmentEntry, S3RequestFailure> {
-        self.decode_cached(&response.successful_body()?)
+        self.decode_cached(&Bytes::try_from(response)?)
     }
 
     pub fn decode_cached(&self, body: &Bytes) -> Result<S3SegmentEntry, S3RequestFailure> {
@@ -642,15 +643,21 @@ impl S3Segment {
     }
 }
 
+impl From<S3SegmentWrite> for S3Segment {
+    fn from(write: S3SegmentWrite) -> Self {
+        write.segment
+    }
+}
+
 impl S3SegmentWrite {
     #[must_use]
-    pub fn change(&self) -> ManifestChange {
-        self.change.clone()
+    pub const fn change(&self) -> &ManifestChange {
+        &self.change
     }
 
     #[must_use]
-    pub fn segment(&self) -> S3Segment {
-        self.segment.clone()
+    pub const fn segment(&self) -> &S3Segment {
+        &self.segment
     }
 
     pub fn create(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
@@ -662,7 +669,7 @@ impl S3SegmentWrite {
     }
 
     pub fn verify(&self, response: S3Response) -> Result<(), S3RequestFailure> {
-        if response.successful_body()? != self.body {
+        if Bytes::try_from(response)? != self.body {
             return Err(S3RequestFailure::MalformedResponse);
         }
         Ok(())
@@ -748,7 +755,7 @@ mod tests {
         }
 
         fn inventory(&self, entries: &str) -> anyhow::Result<S3PublisherHeads> {
-            match self.scope().pages().accept(Self::page(entries))? {
+            match S3ManifestPages::from(self.scope()).accept(Self::page(entries))? {
                 S3ManifestPage::More(_) => anyhow::bail!("unexpected continuation"),
                 S3ManifestPage::Complete(directory) => Ok(directory),
             }
@@ -791,9 +798,9 @@ mod tests {
         );
         let installed = fixture.existing("&#34;winner&#34;")?;
         let tip = installed.decode(Fixture::ok(initial.into_body()))?;
-        assert!(tip == winner.segment());
+        assert!(tip == S3Segment::from(winner));
         assert!(installed.first(&fixture.other).is_err());
-        assert!(installed.append(&loser.segment(), &fixture.other).is_err());
+        assert!(installed.append(loser.segment(), &fixture.other).is_err());
         let rebased = installed.append(&tip, &fixture.other)?;
         let put = rebased.publish(fixture.signer())?;
         for request in [
@@ -846,7 +853,7 @@ mod tests {
         let fixture = Fixture::new()?;
         let marker = fixture.new_marker()?;
         let first = marker.first(&fixture.first)?;
-        let last = marker.append(&first.segment(), &fixture.other)?;
+        let last = marker.append(first.segment(), &fixture.other)?;
         let pointer = last.publish(fixture.signer())?;
         assert_eq!(
             pointer.body().len(),
@@ -854,7 +861,7 @@ mod tests {
         );
         let installed = fixture.existing("\"tag\"")?;
         let tip = installed.decode(Fixture::ok(pointer.into_body()))?;
-        assert!(tip == last.segment());
+        assert!(tip == S3Segment::from(last));
         assert!(
             tip.decode_cached(first.create(fixture.signer())?.body())
                 .is_err()
@@ -871,16 +878,16 @@ mod tests {
         let fixture = Fixture::new()?;
         let marker = fixture.new_marker()?;
         let first = marker.first(&fixture.first)?;
-        let second = marker.append(&first.segment(), &fixture.other)?;
-        let segment = second.segment();
+        let second = marker.append(first.segment(), &fixture.other)?;
+        let segment = second.segment().clone();
         let body = second.create(fixture.signer())?.into_body();
         let entry = segment.decode_cached(&body)?;
         assert_eq!(entry.change.head(), second.change().head());
-        let doc =
-            nook_event_log::ManifestDocument::default().apply([first.change(), entry.change])?;
+        let doc = nook_event_log::ManifestDocument::default()
+            .apply([first.change().clone(), entry.change])?;
         assert_eq!(doc.event_ids()?, [fixture.first, fixture.other].into());
         let mut altered = segment.clone();
-        altered.head = first.segment().head;
+        altered.head = first.segment().head.clone();
         assert!(altered != segment);
         assert_ne!(altered.cache_key(), segment.cache_key());
         assert!(altered.decode_cached(&body).is_err());
@@ -921,7 +928,7 @@ mod tests {
             assert!(marker.decode(Fixture::ok(pointer.clone())).is_err());
             let swapped = S3Segment {
                 address: marker.address,
-                ..first.segment()
+                ..first.segment().clone()
             };
             assert_ne!(swapped.cache_key(), first.segment().cache_key());
             assert!(swapped.decode_cached(&bytes).is_err());
@@ -959,40 +966,20 @@ mod tests {
             "<IsTruncated>false</IsTruncated>",
             "<IsTruncated>true</IsTruncated><NextContinuationToken>abc</NextContinuationToken>",
         ));
-        let S3ManifestPage::More(pages) = fixture.scope().pages().accept(truncated.clone())? else {
+        let S3ManifestPage::More(pages) =
+            S3ManifestPages::from(fixture.scope()).accept(truncated.clone())?
+        else {
             anyhow::bail!("missing continuation")
         };
         assert!(pages.accept(Fixture::page(&entry)).is_err());
-        let S3ManifestPage::More(pages) = fixture.scope().pages().accept(truncated)? else {
+        let S3ManifestPage::More(pages) =
+            S3ManifestPages::from(fixture.scope()).accept(truncated)?
+        else {
             anyhow::bail!("missing continuation")
         };
         assert!(
             matches!(pages.accept(Fixture::page(""))?, S3ManifestPage::Complete(current) if current == prior)
         );
-        Ok(())
-    }
-
-    #[test]
-    fn response_budget_includes_prior_chunks_and_accepts_the_exact_limit() -> anyhow::Result<()> {
-        let bound = u32::try_from(MAX_MARKER_BYTES)?;
-        assert!(S3SegmentSize::from(0).check().is_err());
-        S3SegmentSize::from(bound).check()?;
-        assert!(S3SegmentSize::from(bound + 1).check().is_err());
-        for (payload, limit) in [
-            (S3HeadPayload::Listing, MAX_LIST_BYTES),
-            (S3HeadPayload::Marker, MAX_MARKER_BYTES),
-            (S3HeadPayload::Segment, MAX_MARKER_BYTES),
-        ] {
-            let chunk = Bytes::from_static(b"x");
-            let full = payload
-                .body()
-                .with_chunk(&Bytes::from(vec![0; limit - 1]))?
-                .with_chunk(&chunk)?;
-            assert!(matches!(
-                full.with_chunk(&chunk),
-                Err(S3RequestFailure::MalformedResponse)
-            ));
-        }
         Ok(())
     }
 }

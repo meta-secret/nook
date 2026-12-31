@@ -246,7 +246,7 @@ impl KeyringMountView {
             provider,
             target,
             connected_here: providers.iter().any(|provider| {
-                provider.keyring_mount_capability()
+                KeyringMountCapability::from(provider)
                     == KeyringMountCapability::Mountable(mount.target.clone())
             }),
         }
@@ -383,7 +383,8 @@ mod tests {
 
     use super::{KeyringMountProvider, KeyringMountView};
     use crate::{
-        KeyringProviderMount, ProviderMountId, S3Connection, StorageProvider, StoredProvider,
+        KeyringMountTarget, KeyringProviderMount, ProviderMountId, S3Connection, StorageProvider,
+        StoredProvider,
     };
 
     #[test]
@@ -392,7 +393,7 @@ mod tests {
         let mount = KeyringProviderMount {
             mount_id: ProviderMountId::generate()?,
             label: "S3 · nook-dev/e2e/run-1".to_owned(),
-            target: config.mount_target(),
+            target: KeyringMountTarget::from(&config),
         };
         let mut row = StorageProvider::fixture("s3", StoredProvider::S3(config));
         let view = KeyringMountView::from_mount(&mount, slice::from_ref(&row));

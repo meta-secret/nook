@@ -12,7 +12,7 @@ use std::mem;
 
 use nook_core::{
     ActiveVaultScope, AppId, AppKeyMembership, AuthProvidersSnapshot, KeyringControlState,
-    KeyringId, ProviderCredentialRejection, StorageProvider,
+    KeyringId, MultiDeviceError, StorageProvider,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -69,7 +69,7 @@ impl NookVaultManager {
                 let shares = AuthProviderDatabase::load_auth_providers(&app_key)
                     .await?
                     .shares_for_keyring_apps(&state, app_key.app_id())
-                    .map_err(ProviderCredentialRejection::into_cause)?;
+                    .map_err(MultiDeviceError::from)?;
                 apps = shares
                     .into_iter()
                     .map(|share| NookAppProviderShare {
@@ -159,7 +159,7 @@ impl NookVaultManager {
             })?;
         let sealed = snapshot
             .seal_credentials_for(&public_key)
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         PresealedProviderSnapshotPublication {
             app_id: entry.app_id(),
             snapshot: &sealed,
@@ -268,7 +268,7 @@ mod browser_tests {
             active_vault_store_id: ActiveVaultScope::Unselected,
         }
         .open_credentials(&extension)
-        .map_err(ProviderCredentialRejection::into_cause)?;
+        .map_err(MultiDeviceError::from)?;
         assert_eq!(token(&opened.providers, 0)?, "github_pat_11SHARE");
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
@@ -292,7 +292,7 @@ mod browser_tests {
             }
             .seal_credentials_for(&key.public_key())
             .map(|sealed| sealed.providers)
-            .map_err(ProviderCredentialRejection::into_cause)
+            .map_err(MultiDeviceError::from)
         };
         let handed = NookKeyringProviderShares {
             apps: vec![
