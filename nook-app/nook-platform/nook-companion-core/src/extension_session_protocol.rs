@@ -12,3 +12,8 @@ mod vault_event_log;
 pub use login_picker::*;
 pub use request::*;
 pub use vault_event_log::*;
+
+pub(crate) enum SessionSecretPresence {
+    Empty,
+    Populated,
+}

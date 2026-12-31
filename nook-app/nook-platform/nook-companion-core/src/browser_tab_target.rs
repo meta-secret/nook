@@ -133,14 +133,6 @@ impl From<WebTabAddress> for BrowserTabTarget {
     }
 }
 
-impl WebTabTarget {
-    #[must_use]
-    pub fn matches_origin(&self, expected: &str) -> bool {
-        let WebTabOrigin(origin) = &self.origin;
-        origin == expected
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

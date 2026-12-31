@@ -85,17 +85,16 @@ impl TryFrom<Url> for SimpleVaultBaseUrl {
     type Error = VaultHostPolicyError;
 
     fn try_from(mut url: Url) -> Result<Self, Self::Error> {
-        // A rejected target may appear in diagnostics. Never echo userinfo,
-        // including when the scheme would also have been rejected.
-        if !url.username().is_empty() || url.password().is_some() {
-            return Err(VaultHostPolicyError::EmbeddedCredentials);
-        }
         match url.scheme().parse::<WebScheme>() {
             Ok(WebScheme::Https) => {}
             Ok(WebScheme::Http)
                 if url.host_str() == Some(KnownSimpleVault::Localhost.hostname())
                     || url.host() == Some(url::Host::Ipv4(Ipv4Addr::LOCALHOST)) => {}
             Ok(WebScheme::Http) | Err(_) => return Err(VaultHostPolicyError::InsecureNonLocalhost),
+        }
+        match (url.username(), url.password()) {
+            ("", None) => {}
+            _ => return Err(VaultHostPolicyError::EmbeddedCredentials),
         }
         url.set_fragment(None);
         url.set_query(None);
@@ -106,6 +105,11 @@ impl TryFrom<Url> for SimpleVaultBaseUrl {
     }
 }
 
+enum VaultUrlMatch {
+    Matched,
+    Unrelated,
+}
+
 impl SimpleVaultBaseUrl {
     pub(crate) fn known_deployment(&self) -> Option<KnownSimpleVault> {
         KnownSimpleVault::ALL
@@ -113,9 +117,14 @@ impl SimpleVaultBaseUrl {
             .find(|known| self.normalized.as_str() == known.base_url())
     }
 
-    fn matches(&self, candidate: &Url) -> bool {
-        candidate.origin() == self.normalized.origin()
+    fn simple_url_match(&self, candidate: &Url) -> VaultUrlMatch {
+        if candidate.origin() == self.normalized.origin()
             && candidate.path().starts_with(self.normalized.path())
+        {
+            VaultUrlMatch::Matched
+        } else {
+            VaultUrlMatch::Unrelated
+        }
     }
 
     fn manifest_pattern(&self) -> String {
@@ -205,10 +214,16 @@ impl SimpleVaultBaseUrl {
         matches
     }
 
-    fn matches_sentinel(&self, candidate: &str) -> bool {
-        self.sentinel_patterns()
+    fn sentinel_url_match(&self, candidate: &str) -> VaultUrlMatch {
+        if self
+            .sentinel_patterns()
             .into_iter()
             .any(|pattern| candidate.starts_with(pattern.trim_end_matches('*')))
+        {
+            VaultUrlMatch::Matched
+        } else {
+            VaultUrlMatch::Unrelated
+        }
     }
 }
 
@@ -315,7 +330,13 @@ impl VaultHostObservation<'_> {
             return Ok(false);
         };
         let base = SimpleVaultBaseUrl::try_from(base_url)?;
-        Ok(base.matches(&url) || base.matches_sentinel(candidate_url))
+        Ok(match base.simple_url_match(&url) {
+            VaultUrlMatch::Matched => true,
+            VaultUrlMatch::Unrelated => matches!(
+                base.sentinel_url_match(candidate_url),
+                VaultUrlMatch::Matched
+            ),
+        })
     }
 }
 
@@ -325,14 +346,20 @@ impl VaultHostPolicy<'_> {
         candidate_url: &str,
     ) -> Result<bool, VaultHostPolicyError> {
         let base = SimpleVaultBaseUrl::try_from(self.base_url)?;
-        Ok(base.matches(&Url::parse(candidate_url)?))
+        Ok(matches!(
+            base.simple_url_match(&Url::parse(candidate_url)?),
+            VaultUrlMatch::Matched
+        ))
     }
 
     pub fn belongs_to_sentinel_vault(
         &self,
         candidate_url: &str,
     ) -> Result<bool, VaultHostPolicyError> {
-        Ok(SimpleVaultBaseUrl::try_from(self.base_url)?.matches_sentinel(candidate_url))
+        Ok(matches!(
+            SimpleVaultBaseUrl::try_from(self.base_url)?.sentinel_url_match(candidate_url),
+            VaultUrlMatch::Matched
+        ))
     }
 }
 
@@ -370,6 +397,10 @@ mod tests {
 
     #[test]
     fn simple_vault_base_urls_with_userinfo_are_rejected() {
+        assert_eq!(
+            SimpleVaultBaseUrl::try_from("http://private:marker@example.test/"),
+            Err(VaultHostPolicyError::InsecureNonLocalhost)
+        );
         for base in [
             "https://u:p@simple.meta-secret.io/",
             "https://u@simple.nokey.sh/",

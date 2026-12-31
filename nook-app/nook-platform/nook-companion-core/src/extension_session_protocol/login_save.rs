@@ -89,6 +89,8 @@ pub enum LoginSavePlanIngressError {
 impl TryFrom<LoginSavePlanPayloadWire> for LoginSavePlanPayload {
     type Error = LoginSavePlanIngressError;
     fn try_from(wire: LoginSavePlanPayloadWire) -> Result<Self, Self::Error> {
+        use super::SessionSecretPresence::{self, Empty, Populated};
+
         wire.capture.validate()?;
         match (wire.captured_values.len(), wire.capture.fields.len()) {
             (values, fields)
@@ -98,15 +100,15 @@ impl TryFrom<LoginSavePlanPayloadWire> for LoginSavePlanPayload {
         }
         match (
             wire.capture.explicit_candidate,
-            wire.username.is_empty(),
-            wire.password.is_empty(),
+            SessionSecretPresence::from(&wire.username),
+            SessionSecretPresence::from(&wire.password),
         ) {
-            (LoginExplicitCandidatePresence::Absent, true, true)
-            | (LoginExplicitCandidatePresence::Present, false, false) => {}
-            (LoginExplicitCandidatePresence::Absent, false, _)
-            | (LoginExplicitCandidatePresence::Absent, true, false)
-            | (LoginExplicitCandidatePresence::Present, true, _)
-            | (LoginExplicitCandidatePresence::Present, false, true) => {
+            (LoginExplicitCandidatePresence::Absent, Empty, Empty)
+            | (LoginExplicitCandidatePresence::Present, Populated, Populated) => {}
+            (LoginExplicitCandidatePresence::Absent, Populated, Empty | Populated)
+            | (LoginExplicitCandidatePresence::Absent, Empty, Populated)
+            | (LoginExplicitCandidatePresence::Present, Empty, Empty | Populated)
+            | (LoginExplicitCandidatePresence::Present, Populated, Empty) => {
                 return Err(LoginSavePlanIngressError::InvalidCandidate);
             }
         }

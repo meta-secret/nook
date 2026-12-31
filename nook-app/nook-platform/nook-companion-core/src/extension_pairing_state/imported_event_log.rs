@@ -64,12 +64,27 @@ impl TryFrom<ExtensionEventLogProjection> for ImportedExtensionEventLogReceipt {
     }
 }
 
+enum ImportedExtensionAccess {
+    Denied,
+    Granted,
+}
+
+impl TryFrom<&ImportedExtensionEventLog> for ImportedExtensionAccess {
+    type Error = ImportedExtensionEventLogError;
+
+    fn try_from(wire: &ImportedExtensionEventLog) -> Result<Self, Self::Error> {
+        if !wire.access_granted {
+            return Ok(Self::Denied);
+        }
+        wire.event_count.check_granted_heads(wire.heads.len())?;
+        Ok(Self::Granted)
+    }
+}
+
 impl ImportedExtensionEventLog {
     /// The status wire also reports denied imports, including empty ones.
     pub fn admit(self) -> Result<Self, ImportedExtensionEventLogError> {
-        if self.access_granted {
-            self.event_count.check_granted_heads(self.heads.len())?;
-        }
+        ImportedExtensionAccess::try_from(&self)?;
         Ok(self)
     }
 
@@ -77,16 +92,17 @@ impl ImportedExtensionEventLog {
         if self.vault_store_id != *expected {
             return Err(ExtensionPairingStateError::ImportedVaultMismatch);
         }
-        let admitted = self
-            .admit()
-            .map_err(|_| ExtensionPairingStateError::InvalidGrant)?;
-        if !admitted.access_granted {
-            return Err(ExtensionPairingStateError::ImportedAccessDenied);
+        match ImportedExtensionAccess::try_from(&self)
+            .map_err(|_| ExtensionPairingStateError::InvalidGrant)?
+        {
+            ImportedExtensionAccess::Denied => {
+                Err(ExtensionPairingStateError::ImportedAccessDenied)
+            }
+            ImportedExtensionAccess::Granted => Ok(GrantedEventLog {
+                event_count: self.event_count,
+                heads: self.heads,
+            }),
         }
-        Ok(GrantedEventLog {
-            event_count: admitted.event_count,
-            heads: admitted.heads,
-        })
     }
 }
 

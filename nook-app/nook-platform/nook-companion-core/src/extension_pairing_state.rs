@@ -625,10 +625,25 @@ mod tests {
             observed_at: "2026-07-25T00:00:01.000Z".to_owned(),
         };
 
-        assert_eq!(
-            ExtensionPairingState::try_from(input),
-            Err(ExtensionPairingStateError::ImportedVaultMismatch)
-        );
+        for imported in [
+            input.imported.clone(),
+            ImportedExtensionEventLog {
+                access_granted: false,
+                ..input.imported.clone()
+            },
+            ImportedExtensionEventLog {
+                heads: Vec::new(),
+                ..input.imported.clone()
+            },
+        ] {
+            assert_eq!(
+                ExtensionPairingState::try_from(CreateExtensionPairingStateInput {
+                    imported,
+                    ..input.clone()
+                }),
+                Err(ExtensionPairingStateError::ImportedVaultMismatch)
+            );
+        }
         Ok(())
     }
 

@@ -390,7 +390,6 @@ mod tests {
     fn urls_with_credentials_are_rejected_without_echoing_them() {
         for input in [
             "https://u:p@simple.meta-secret.io/",
-            "http://u:p@simple.meta-secret.io/",
             "https://u@pr-12.nokey-simple.pages.dev/",
         ] {
             let parsed = input.parse::<SimpleVaultTarget>();
@@ -409,20 +408,27 @@ mod tests {
 
     #[test]
     fn target_diagnostics_never_retain_rejected_url_secrets() -> anyhow::Result<()> {
-        for (input, malformed) in [
-            ("https://sensitive:password@[bad-host/", true),
-            ("http://example.test/?token=sensitive", false),
-            ("https://[bad-host/?token=sensitive", true),
+        let malformed = SimpleVaultTargetError::UnknownTarget {
+            input: SimpleVaultTargetInput(TargetDiagnostic::Redacted),
+        };
+        let insecure = SimpleVaultTargetError::RejectedUrl {
+            input: SimpleVaultTargetInput(TargetDiagnostic::Redacted),
+            reason: VaultHostPolicyError::InsecureNonLocalhost,
+        };
+        for (input, expected) in [
+            ("https://sensitive:password@[bad-host/", &malformed),
+            (
+                "http://sensitive:password@simple.meta-secret.io/",
+                &insecure,
+            ),
+            ("http://example.test/?token=sensitive", &insecure),
+            ("https://[bad-host/?token=sensitive", &malformed),
         ] {
             let error = input
                 .parse::<SimpleVaultTarget>()
                 .err()
                 .ok_or_else(|| anyhow::anyhow!("rejected target expected"))?;
-            assert!(matches!(
-                (&error, malformed),
-                (SimpleVaultTargetError::UnknownTarget { .. }, true)
-                    | (SimpleVaultTargetError::RejectedUrl { .. }, false)
-            ));
+            assert_eq!(&error, expected);
             assert!(!format!("{error} {error:?}").contains("sensitive"));
         }
         Ok(())

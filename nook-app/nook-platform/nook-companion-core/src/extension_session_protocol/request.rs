@@ -48,10 +48,12 @@ impl Debug for SessionSecretText {
     }
 }
 
-impl SessionSecretText {
-    pub(crate) fn is_empty(&self) -> bool {
-        let Self(value) = self;
-        value.is_empty()
+impl From<&SessionSecretText> for super::SessionSecretPresence {
+    fn from(SessionSecretText(value): &SessionSecretText) -> Self {
+        match value.as_str() {
+            "" => Self::Empty,
+            _ => Self::Populated,
+        }
     }
 }
 

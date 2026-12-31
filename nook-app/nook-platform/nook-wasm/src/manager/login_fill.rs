@@ -462,7 +462,10 @@ mod tests {
             anyhow::bail!("expected the synthetic page to be a website target");
         };
         let origin = "https://example.com";
-        assert!(tab.matches_origin(origin));
+        assert_eq!(
+            serde_json::to_value(tab)?,
+            serde_json::json!({"origin": origin, "display_host": "example.com"})
+        );
 
         let accounts = manager.list_matching_login_accounts(origin)?;
         let [account] = accounts.as_slice() else {
