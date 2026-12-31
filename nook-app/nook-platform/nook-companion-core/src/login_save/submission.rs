@@ -1,4 +1,5 @@
 //! Capture only explicit user submission of one unambiguous login scope.
+use super::LoginSubmissionFieldMetadata;
 use super::outcome::{LoginControlLabel, LoginObservationError};
 use crate::AuthenticationDetailedAdvanceControlObservation;
 use crate::AuthenticationUsernameEvidence;
@@ -67,14 +68,37 @@ impl From<PageInputFieldObservation> for LoginSubmissionField {
         }
     }
 }
-impl LoginSubmissionField {
-    pub(super) fn validate_metadata(
-        identity_text: &str,
-        autocomplete_tokens: &[String],
-    ) -> Result<(), LoginObservationError> {
-        let false = (identity_text.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
-            || autocomplete_tokens.len() > MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
-            || autocomplete_tokens
+
+/// The same bounds apply before and after capture metadata becomes a page observation.
+pub(super) struct LoginFieldMetadata<'a> {
+    identity_text: &'a str,
+    autocomplete_tokens: &'a [String],
+}
+
+impl<'a> From<&'a LoginSubmissionField> for LoginFieldMetadata<'a> {
+    fn from(field: &'a LoginSubmissionField) -> Self {
+        Self {
+            identity_text: &field.observation.identity_text,
+            autocomplete_tokens: &field.observation.autocomplete_tokens,
+        }
+    }
+}
+
+impl<'a> From<&'a LoginSubmissionFieldMetadata> for LoginFieldMetadata<'a> {
+    fn from(metadata: &'a LoginSubmissionFieldMetadata) -> Self {
+        Self {
+            identity_text: &metadata.identity_text,
+            autocomplete_tokens: &metadata.autocomplete_tokens,
+        }
+    }
+}
+
+impl LoginFieldMetadata<'_> {
+    pub(super) fn validate(&self) -> Result<(), LoginObservationError> {
+        let false = (self.identity_text.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
+            || self.autocomplete_tokens.len() > MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
+            || self
+                .autocomplete_tokens
                 .iter()
                 .any(|token| token.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES))
         else {
@@ -82,7 +106,9 @@ impl LoginSubmissionField {
         };
         Ok(())
     }
+}
 
+impl LoginSubmissionField {
     #[must_use]
     pub fn with_password_history(mut self, history: LoginPasswordFieldHistory) -> Self {
         self.password_history = history;
@@ -191,10 +217,7 @@ impl LoginSubmissionObservation {
         let false = self.fields.len() >= MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize else {
             return Err(LoginObservationError::TooManyFields);
         };
-        LoginSubmissionField::validate_metadata(
-            &field.observation.identity_text,
-            &field.observation.autocomplete_tokens,
-        )?;
+        LoginFieldMetadata::from(&field).validate()?;
         self.fields.push(field);
         Ok(self)
     }
@@ -226,7 +249,7 @@ impl LoginSubmissionObservation {
                 return LoginSubmissionDecision::Ignored;
             };
             if let Classification::Observed(observed) =
-                Classification::classify_input(index.into(), input.into())
+                AuthenticationInput::from(input).classify_credential(index.into())
             {
                 fields.push(observed.observation);
             }

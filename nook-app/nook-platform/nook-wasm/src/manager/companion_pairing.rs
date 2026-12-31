@@ -125,7 +125,7 @@ impl NookCompanionPairingApprovalAuthority {
         let digest = providers
             .companion_pairing_manifest_digest()
             .map_err(|_| CompanionPairingFailure::ProviderManifestMismatch)?;
-        if digest.as_str() != <&str>::from(&approval.provider_manifest_digest) {
+        if approval.provider_manifest_digest != digest {
             return Err(CompanionPairingFailure::ProviderManifestMismatch);
         }
         providers

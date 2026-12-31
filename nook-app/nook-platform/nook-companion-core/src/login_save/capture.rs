@@ -1,4 +1,5 @@
 //! First-message capture metadata; credential values remain in the session ingress.
+use super::submission::LoginFieldMetadata;
 use super::{
     LoginAuthFieldPresence, LoginCapturedFieldIndex, LoginCapturedValueMatches, LoginControlLabel,
     LoginObservationError, LoginPasswordFieldHistory, LoginSaveCaptureBaseline,
@@ -180,10 +181,7 @@ impl LoginSubmissionCapture {
         self.validate_context()?;
         for metadata in &self.fields {
             metadata.validate_input_type()?;
-            LoginSubmissionField::validate_metadata(
-                &metadata.identity_text,
-                &metadata.autocomplete_tokens,
-            )?;
+            LoginFieldMetadata::from(metadata).validate()?;
         }
         Ok(())
     }

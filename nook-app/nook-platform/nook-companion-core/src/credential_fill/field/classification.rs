@@ -60,18 +60,17 @@ impl Classification {
     /// Classify one browser-observed page input for credential-fill planning.
     #[must_use]
     pub fn from_page_input(field_index: Index, field: &crate::PageInputFieldObservation) -> Self {
-        Self::classify_input(field_index, field.into())
+        page_field_classification::AuthenticationInput::from(field).classify_credential(field_index)
     }
+}
 
-    pub(crate) fn classify_input(
-        field_index: Index,
-        input: page_field_classification::AuthenticationInput<'_>,
-    ) -> Self {
-        let field = input.observation;
+impl page_field_classification::AuthenticationInput<'_> {
+    pub(crate) fn classify_credential(self, field_index: Index) -> Classification {
+        let field = self.observation;
         if field.disabled {
-            return Self::Ignored(field_index.into());
+            return Classification::Ignored(field_index.into());
         }
-        match input.classify_authentication_input_role() {
+        match self.classify_authentication_input_role() {
             page_field_classification::AuthenticationInputRole::OneTimeCode(_) => {
                 Observation::from(OneTimeCode::from(field_index)).into()
             }
@@ -89,10 +88,10 @@ impl Classification {
                 .into()
             }
             page_field_classification::AuthenticationInputRole::NonAuthentication(_) => {
-                Self::Ignored(field_index.into())
+                Classification::Ignored(field_index.into())
             }
             page_field_classification::AuthenticationInputRole::Unrelated(_) => {
-                match input.input_type {
+                match self.input_type {
                     PageInputType::Password => {}
                     PageInputType::Text
                         if PageInputFieldObservation::has_autocomplete_token(
@@ -111,7 +110,7 @@ impl Classification {
                     | PageInputType::Email
                     | PageInputType::Tel
                     | PageInputType::Number
-                    | PageInputType::Other => return Self::Ignored(field_index.into()),
+                    | PageInputType::Other => return Classification::Ignored(field_index.into()),
                 }
                 if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                     tokens: &field.autocomplete_tokens,

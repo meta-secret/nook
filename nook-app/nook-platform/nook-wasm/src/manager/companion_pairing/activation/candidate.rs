@@ -327,7 +327,7 @@ impl CurrentActivationBinding<'_> {
             .providers
             .companion_pairing_manifest_digest()
             .map_err(|_| CompanionPairingCandidateFailure::ProviderBinding)?;
-        if digest.as_str() != <&str>::from(&self.approval.provider_manifest_digest) {
+        if self.approval.provider_manifest_digest != digest {
             return Err(CompanionPairingCandidateFailure::ProviderBinding);
         }
         Ok(identity)

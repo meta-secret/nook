@@ -158,10 +158,6 @@ mod tests {
                 expected_priority
             );
             assert_eq!(
-                AuthenticationFormObservationPriority::from(facts.clone()),
-                expected_priority
-            );
-            assert_eq!(
                 facts.detailed_advance_control.evidence(facts.fields),
                 AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
             );
