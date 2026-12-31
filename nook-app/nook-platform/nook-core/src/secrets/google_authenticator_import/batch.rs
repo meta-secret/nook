@@ -8,6 +8,8 @@ use super::parameters::OtpParameters;
 use super::{GoogleAuthenticatorImportError, GoogleAuthenticatorImportPlan};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use prost::Message;
+use std::collections::{BTreeMap, btree_map::Entry};
+use std::iter;
 use zeroize::Zeroizing;
 const MAX_QR_CODES: usize = 100;
 const MAX_URI_BYTES: usize = 16 * 1024;
@@ -27,14 +29,24 @@ pub(super) struct MigrationPayload {
     pub(super) batch_id: i32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BatchIdentity {
+    id: i32,
+    version: i32,
+    size: super::GoogleAuthenticatorMigrationQrCodeCount,
+}
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct BatchIndex(usize);
+
 struct ParsedPart {
-    payload: MigrationPayload,
-    batch_size: usize,
-    batch_index: usize,
+    batch: BatchIdentity,
+    index: BatchIndex,
+    parameters: Vec<OtpParameters>,
 }
 
-impl ParsedPart {
-    fn parse(uri: &str) -> Result<ParsedPart, GoogleAuthenticatorImportError> {
+impl TryFrom<&str> for ParsedPart {
+    type Error = GoogleAuthenticatorImportError;
+    fn try_from(uri: &str) -> Result<ParsedPart, GoogleAuthenticatorImportError> {
         if uri.len() > MAX_URI_BYTES {
             return Err(GoogleAuthenticatorImportError::UriTooLarge);
         }
@@ -72,9 +84,13 @@ impl ParsedPart {
             return Err(GoogleAuthenticatorImportError::InvalidPayload);
         }
         Ok(ParsedPart {
-            payload,
-            batch_size,
-            batch_index,
+            batch: BatchIdentity {
+                id: payload.batch_id,
+                version: payload.version,
+                size: batch_size.into(),
+            },
+            index: BatchIndex(batch_index),
+            parameters: payload.otp_parameters,
         })
     }
 }
@@ -84,97 +100,94 @@ impl ParsedPart {
 /// use nook_core::google_authenticator_import::batch::ParsedMigrationBatch;
 /// ```
 pub(super) struct ParsedMigrationBatch {
-    parts: Vec<ParsedPart>,
+    first: ParsedPart,
+    remaining: Vec<ParsedPart>,
 }
-impl ParsedMigrationBatch {
-    pub(super) fn parse(uris: &[String]) -> Result<Self, GoogleAuthenticatorImportError> {
-        if uris.is_empty() {
-            return Err(GoogleAuthenticatorImportError::Empty);
-        }
+impl TryFrom<&[String]> for ParsedMigrationBatch {
+    type Error = GoogleAuthenticatorImportError;
+    fn try_from(uris: &[String]) -> Result<Self, Self::Error> {
+        let (first, remaining) = uris
+            .split_first()
+            .ok_or(GoogleAuthenticatorImportError::Empty)?;
         if uris.len() > MAX_QR_CODES {
             return Err(GoogleAuthenticatorImportError::TooManyQrCodes);
         }
-        let parts = uris
+        // Decode all parts before comparing their identities. A malformed URI
+        // must still take precedence over mixed or duplicate batch errors.
+        let first = ParsedPart::try_from(first.as_str())?;
+        let remaining = remaining
             .iter()
-            .map(|uri| ParsedPart::parse(uri))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { parts })
+            .map(|uri| ParsedPart::try_from(uri.as_str()))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { first, remaining })
     }
-    pub(super) fn complete(
-        mut self,
-    ) -> Result<CompleteMigrationBatch, GoogleAuthenticatorImportError> {
-        let parts = &mut self.parts;
-        let first = parts.first().ok_or(GoogleAuthenticatorImportError::Empty)?;
-        let expected_size = first.batch_size;
-        let expected_id = first.payload.batch_id;
-        let expected_version = first.payload.version;
-        if parts.iter().any(|part| {
-            part.batch_size != expected_size
-                || part.payload.batch_id != expected_id
-                || part.payload.version != expected_version
-        }) {
-            return Err(GoogleAuthenticatorImportError::MixedBatches);
+}
+impl ParsedMigrationBatch {
+    pub(super) fn complete(self) -> Result<CompleteMigrationBatch, GoogleAuthenticatorImportError> {
+        let Self { first, remaining } = self;
+        let batch = first.batch;
+        // Check every identity before inserting anything. Mixed batches
+        // must take precedence even if an earlier part is a duplicate.
+        remaining.iter().try_for_each(|part| match part.batch {
+            identity if identity == batch => Ok(()),
+            _ => Err(GoogleAuthenticatorImportError::MixedBatches),
+        })?;
+        let mut parts = BTreeMap::new();
+        for part in iter::once(first).chain(remaining) {
+            match parts.entry(part.index) {
+                Entry::Vacant(slot) => {
+                    slot.insert(part.parameters);
+                }
+                Entry::Occupied(_) => {
+                    return Err(GoogleAuthenticatorImportError::DuplicateBatchPart);
+                }
+            }
         }
-        parts.sort_unstable_by_key(|part| part.batch_index);
-        if parts
-            .windows(2)
-            .any(|pair| matches!(pair, [left, right] if left.batch_index == right.batch_index))
-        {
-            return Err(GoogleAuthenticatorImportError::DuplicateBatchPart);
+        // Unique indices in [0, size) cover every position exactly once
+        // precisely when the number of distinct indices equals the size.
+        match super::GoogleAuthenticatorMigrationQrCodeCount::from(parts.len()) {
+            observed if observed == batch.size => (),
+            _ => return Err(GoogleAuthenticatorImportError::IncompleteBatch(batch.size)),
         }
-        if parts.len() != expected_size
-            || parts
-                .iter()
-                .enumerate()
-                .any(|(index, part)| index != part.batch_index)
-        {
-            return Err(GoogleAuthenticatorImportError::IncompleteBatch(
-                expected_size.into(),
-            ));
+        match parts.values().map(Vec::len).sum::<usize>() {
+            0..=MAX_ITEMS => (),
+            _ => return Err(GoogleAuthenticatorImportError::TooManyItems),
         }
-        let source_count = parts
-            .iter()
-            .map(|part| part.payload.otp_parameters.len())
-            .sum::<usize>();
-        if source_count == 0 {
-            return Err(GoogleAuthenticatorImportError::InvalidPayload);
-        }
-        if source_count > MAX_ITEMS {
-            return Err(GoogleAuthenticatorImportError::TooManyItems);
-        }
+        let mut accounts = parts.into_values().flatten();
+        let first = accounts
+            .next()
+            .ok_or(GoogleAuthenticatorImportError::InvalidPayload)?;
         Ok(CompleteMigrationBatch {
-            parts: self.parts,
-            source_count,
+            first,
+            remaining: accounts.collect(),
         })
     }
 }
 
+/// Every complete batch has a first account and one ordered stream of remaining accounts.
 pub(super) struct CompleteMigrationBatch {
-    parts: Vec<ParsedPart>,
-    source_count: usize,
+    first: OtpParameters,
+    remaining: Vec<OtpParameters>,
 }
 impl CompleteMigrationBatch {
     pub(super) fn plan(
         self,
     ) -> Result<GoogleAuthenticatorImportPlan, GoogleAuthenticatorImportError> {
-        let mut items = Vec::with_capacity(self.source_count);
+        let source_count = self.remaining.len() + 1;
+        let mut items = Vec::with_capacity(source_count);
         let mut skipped_unsupported = 0;
-        for part in self.parts {
-            for parameter in part.payload.otp_parameters {
-                match parameter.convert() {
-                    Ok(item) => items.push(item),
-                    Err(super::parameters::OtpParameterError::Unsupported) => {
-                        skipped_unsupported += 1;
-                    }
-                    Err(super::parameters::OtpParameterError::IssuerCatalog(error)) => {
-                        return Err(GoogleAuthenticatorImportError::from(error));
-                    }
+        for parameter in iter::once(self.first).chain(self.remaining) {
+            match parameter.convert() {
+                Ok(item) => items.push(item),
+                Err(super::parameters::OtpParameterError::Unsupported) => skipped_unsupported += 1,
+                Err(super::parameters::OtpParameterError::IssuerCatalog(error)) => {
+                    return Err(error.into());
                 }
             }
         }
         Ok(GoogleAuthenticatorImportPlan {
             items,
-            source_count: self.source_count.into(),
+            source_count: source_count.into(),
             skipped_unsupported: skipped_unsupported.into(),
         })
     }
@@ -189,19 +202,19 @@ mod tests {
     #[test]
     fn count_and_raw_uri_length_errors_precede_decoding() {
         assert!(matches!(
-            ParsedMigrationBatch::parse(&[]),
+            ParsedMigrationBatch::try_from([].as_slice()),
             Err(GoogleAuthenticatorImportError::Empty)
         ));
         assert!(matches!(
-            ParsedMigrationBatch::parse(&vec![String::new(); 101]),
+            ParsedMigrationBatch::try_from(vec![String::new(); 101].as_slice()),
             Err(GoogleAuthenticatorImportError::TooManyQrCodes)
         ));
         assert!(matches!(
-            ParsedPart::parse(&" ".repeat(MAX_URI_BYTES + 1)),
+            ParsedPart::try_from(" ".repeat(MAX_URI_BYTES + 1).as_str()),
             Err(GoogleAuthenticatorImportError::UriTooLarge)
         ));
         assert!(matches!(
-            ParsedPart::parse("otpauth-migration://offline?data=%FF"),
+            ParsedPart::try_from("otpauth-migration://offline?data=%FF"),
             Err(GoogleAuthenticatorImportError::InvalidPayload)
         ));
     }
@@ -216,14 +229,16 @@ mod tests {
         }
         .build()
         .uri();
-        let parsed = ParsedPart::parse(&format!("  {uri}&data=invalid  "))?;
-        assert_eq!(parsed.batch_size, 1);
-        assert_eq!(parsed.batch_index, 0);
+        let parsed = ParsedPart::try_from(format!("  {uri}&data=invalid  ").as_str())?;
+        assert_eq!(parsed.batch.size, 1.into());
+        assert!(matches!(parsed.index, super::BatchIndex(0)));
         let data = uri
             .strip_prefix("otpauth-migration://offline?")
             .ok_or_else(|| anyhow::anyhow!("fixture URI prefix"))?;
         assert!(matches!(
-            ParsedPart::parse(&format!("otpauth-migration://offline?data=invalid&{data}")),
+            ParsedPart::try_from(
+                format!("otpauth-migration://offline?data=invalid&{data}").as_str()
+            ),
             Err(GoogleAuthenticatorImportError::InvalidPayload)
         ));
         Ok(())
@@ -241,7 +256,7 @@ mod tests {
             .build()
             .uri();
             assert!(matches!(
-                ParsedPart::parse(&uri),
+                ParsedPart::try_from(uri.as_str()),
                 Err(GoogleAuthenticatorImportError::InvalidPayload)
             ));
         }
@@ -259,17 +274,17 @@ mod tests {
         let mut second = first.clone();
         second.version = 2;
         assert!(matches!(
-            ParsedMigrationBatch::parse(&[first.uri(), second.uri()])?.complete(),
+            ParsedMigrationBatch::try_from([first.uri(), second.uri()].as_slice())?.complete(),
             Err(GoogleAuthenticatorImportError::MixedBatches)
         ));
         second.version = first.version;
         assert!(matches!(
-            ParsedMigrationBatch::parse(&[first.uri(), second.uri()])?.complete(),
+            ParsedMigrationBatch::try_from([first.uri(), second.uri()].as_slice())?.complete(),
             Err(GoogleAuthenticatorImportError::DuplicateBatchPart)
         ));
         second.batch_index = 1;
         assert!(matches!(
-            ParsedMigrationBatch::parse(&[first.uri(), second.uri()])?.complete(),
+            ParsedMigrationBatch::try_from([first.uri(), second.uri()].as_slice())?.complete(),
             Err(GoogleAuthenticatorImportError::InvalidPayload)
         ));
         Ok(())
@@ -291,11 +306,11 @@ mod tests {
                 payload.version = 42;
                 uris.push(payload.uri());
             }
-            let parsed = ParsedMigrationBatch::parse(&uris)?;
+            let parsed = ParsedMigrationBatch::try_from(uris.as_slice())?;
             if count == 10_000 {
                 let plan = parsed.complete()?.plan()?;
-                assert_eq!(usize::from(plan.source_count), count);
-                assert_eq!(usize::from(plan.skipped_unsupported), count);
+                assert_eq!(plan.source_count, count.into());
+                assert_eq!(plan.skipped_unsupported, count.into());
                 assert!(plan.items.is_empty());
             } else {
                 assert!(matches!(

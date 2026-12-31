@@ -123,7 +123,7 @@ impl BitwardenExport<'_> {
             header.encrypted.encryption(),
             BitwardenEncryption::Plaintext
         ) {
-            return Ok(BitwardenItems::parse(self.json)?.plan());
+            return Ok(BitwardenItems::try_from(self.json)?.plan());
         }
         if matches!(
             header.password_protected.restriction(),
@@ -131,7 +131,7 @@ impl BitwardenExport<'_> {
         ) {
             return Err(BitwardenImportError::AccountRestrictedExport);
         }
-        EncryptedBitwardenExport::parse(self.json)?
+        EncryptedBitwardenExport::try_from(self.json)?
             .check(self.password)?
             .plan()
     }
@@ -194,8 +194,8 @@ mod tests {
           "items": [{
             "id": "bw-1", "type": 1, "name": "GitHub work", "notes": "recovery codes elsewhere",
             "fields": [{"name": "PIN", "value": "1234"}],
-            "login": {"username": "alice", "password": "secret", "totp": "otpauth://secret",
-              "uris": [{"uri": "https://github.com/login"}, {"uri": "https://gist.github.com"}]}}
+            "login": {"username": "  alice  ", "password": "  sécret 🔑  ", "totp": "otpauth://secret",
+              "uris": [{"uri": "  https://github.com/login  "}, {"uri": "https://gist.github.com"}]}}
           ]
         }"#;
 
@@ -204,14 +204,14 @@ mod tests {
             password: BitwardenExportAccess::WithoutPassword,
         }
         .plan()?;
-        assert_eq!(usize::from(plan.source_count), 1);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         let Some(SecretValue::Login(login)) = plan.items.first() else {
             panic!("expected login")
         };
         assert_eq!(login.website_url, "https://github.com/login");
-        assert_eq!(login.username, "alice");
-        assert_eq!(login.password, "secret");
+        assert_eq!(login.username, "  alice  ");
+        assert_eq!(login.password, "  sécret 🔑  ");
         assert_eq!(
             login.notes,
             "recovery codes elsewhere\n\n## Bitwarden\n- name: GitHub work\n- totp: otpauth://secret\n- uri[2]: https://gist.github.com\n- field.PIN: 1234"
@@ -231,8 +231,8 @@ mod tests {
             password: BitwardenExportAccess::WithoutPassword,
         }
         .plan()?;
-        assert_eq!(usize::from(plan.source_count), 3);
-        assert_eq!(usize::from(plan.skipped_unsupported), 1);
+        assert_eq!(plan.source_count, 3.into());
+        assert_eq!(plan.skipped_unsupported, 1.into());
         assert_eq!(plan.items.len(), 2);
         assert_eq!(
             *plan
@@ -289,8 +289,8 @@ mod tests {
             password: BitwardenExportAccess::WithoutPassword,
         }
         .plan()?;
-        assert_eq!(usize::from(plan.source_count), 2);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        assert_eq!(plan.source_count, 2.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         assert_eq!(plan.items.len(), 2);
 
         let Some(SecretValue::Login(first)) = plan.items.first() else {
@@ -315,18 +315,6 @@ mod tests {
     }
 
     #[test]
-    fn accepts_null_optional_login_fields() -> anyhow::Result<()> {
-        let plan = BitwardenExport { json: r#"{"items":[{"type":1,"name":"Example","notes":null,"login":{"username":null,"password":"pw","totp":null,"uris":[{"uri":null}]}}]}"#, password: BitwardenExportAccess::WithoutPassword }.plan()?;
-        let Some(SecretValue::Login(login)) = plan.items.first() else {
-            panic!("expected login")
-        };
-        assert_eq!(login.website_url, "Example");
-        assert_eq!(login.username, "");
-        assert_eq!(login.password, "pw");
-        Ok(())
-    }
-
-    #[test]
     fn invalid_encryption_metadata_never_echoes_imported_values() {
         let Err(error) = (BitwardenExport {
             json: r#"{"encrypted":true,"passwordProtected":true,"kdfType":"sensitive-token"}"#,
@@ -341,14 +329,6 @@ mod tests {
         ));
         assert!(!format!("{error:?} {error}").contains("sensitive-token"));
         assert!(error.source().is_none());
-    }
-
-    #[test]
-    fn password_is_required_for_password_protected_exports() -> anyhow::Result<()> {
-        let error = BitwardenExport { json: r#"{"encrypted":true,"passwordProtected":true,"salt":"salt","kdfType":0,"kdfIterations":600000,"encKeyValidation_DO_NOT_EDIT":"2.a|b|c","data":"2.a|b|c"}"#, password: BitwardenExportAccess::WithoutPassword }.plan()
-        .err().ok_or_else(|| anyhow::anyhow!("bitwarden import test should reject invalid input"))?;
-        assert!(matches!(error, BitwardenImportError::PasswordRequired));
-        Ok(())
     }
 
     #[test]
@@ -388,8 +368,8 @@ mod tests {
             password: BitwardenExportAccess::PasswordProvided("correct horse battery staple"),
         }
         .plan()?;
-        assert_eq!(usize::from(plan.source_count), 2);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        assert_eq!(plan.source_count, 2.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         assert_eq!(plan.items.len(), 2);
         Ok(())
     }

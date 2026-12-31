@@ -1,39 +1,13 @@
 //! Authenticated database projection. Only current entries outside the recycle bin are imported.
-use super::{AdmittedDatabase, Database, DatabaseKey, ErrorKind, PasswordManagerImportPlan};
+use super::{AdmittedDatabase, ErrorKind, PasswordManagerImportPlan};
 use crate::secrets::keepassxc_import::KeePassFields;
 use keepass::db::{EntryRef, GroupId, GroupRef, fields};
 use quick_xml::{Reader, events::Event};
-use zeroize::Zeroizing;
 
 const MAX_PROJECTED_BYTES: usize = 16 * 1024 * 1024;
 
 impl AdmittedDatabase<'_> {
-    pub(super) fn open(self, password: &str) -> Result<PasswordManagerImportPlan, ErrorKind> {
-        if password.is_empty() {
-            return Err(ErrorKind::PasswordRequired);
-        }
-        // get_xml verifies the encrypted file before handing back XML. Check
-        // resource limits before the reader can expand legacy XML attachments
-        // or recurse through nested groups. Drop the temporary before reopening.
-        {
-            let mut source = self.bytes();
-            let xml = Zeroizing::new(
-                Database::get_xml(&mut source, DatabaseKey::new().with_password(password))
-                    .map_err(|_| ErrorKind::UnlockFailed)?,
-            );
-            Self::check_xml(&xml)?;
-        }
-        let db = Database::parse(self.bytes(), DatabaseKey::new().with_password(password))
-            .map_err(|_| ErrorKind::UnlockFailed)?;
-        let mut entries = Entries::default();
-        entries.visit(&db.root(), db.recycle_bin().map(|group| group.id()), 0)?;
-        Ok(PasswordManagerImportPlan {
-            items: entries.items,
-            source_count: entries.source.into(),
-            skipped_unsupported: entries.skipped.into(),
-        })
-    }
-    fn check_xml(xml: &[u8]) -> Result<(), ErrorKind> {
+    pub(super) fn check_xml(xml: &[u8]) -> Result<(), ErrorKind> {
         if xml.len() > MAX_PROJECTED_BYTES {
             return Err(ErrorKind::TooLarge);
         }
@@ -69,15 +43,24 @@ impl AdmittedDatabase<'_> {
 }
 
 #[derive(Default)]
-struct Entries {
+pub(super) struct Entries {
     items: Vec<crate::SecretValue>,
     source: usize,
     group_bytes: usize,
-    skipped: usize,
+    skipped: crate::SecretImportUnsupportedRecordCount,
 }
 
+impl From<Entries> for PasswordManagerImportPlan {
+    fn from(entries: Entries) -> Self {
+        Self {
+            items: entries.items,
+            source_count: entries.source.into(),
+            skipped_unsupported: entries.skipped,
+        }
+    }
+}
 impl Entries {
-    fn visit(
+    pub(super) fn visit(
         &mut self,
         group: &GroupRef<'_>,
         recycle: Option<GroupId>,
@@ -124,14 +107,17 @@ impl Entries {
             group: group.to_owned(),
             title: entry.get_title().unwrap_or_default().to_owned(),
             username: entry.get_username().unwrap_or_default().to_owned(),
-            password: entry.get_password().unwrap_or_default().to_owned(),
+            password: entry.into(),
             url: entry.get_url().unwrap_or_default().to_owned(),
             notes: entry.get(fields::NOTES).unwrap_or_default().to_owned(),
             totp: entry.get(fields::OTP).unwrap_or_default().to_owned(),
         };
-        let (items, skipped) = record.convert().map_err(|_| ErrorKind::Invalid)?;
-        self.skipped += skipped + custom + attachments + history;
-        self.items.extend(items);
+        let row = record.convert().map_err(|_| ErrorKind::Invalid)?;
+        self.skipped = self
+            .skipped
+            .plus(row.skipped)
+            .plus((custom + attachments + history).into());
+        self.items.extend(row.items);
         Ok(())
     }
 }
@@ -139,6 +125,7 @@ impl Entries {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use keepass::Database;
     #[test]
     fn repeated_group_names_are_charged_before_entry_conversion() {
         let mut database = Database::new();

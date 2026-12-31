@@ -6,15 +6,16 @@
 //! Keeper record classification and exact ordered metadata.
 use super::super::import_support::{CsvRecordFields, ImportMetadata, SourceLabelMetadata};
 use super::columns::{CustomFieldColumn, KeeperColumns};
+use crate::secrets::import_support::csv_reader::{LoginFields, OptionalLogin};
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
-use crate::{LoginSecret, SecretValue, SecureNoteSecret};
+use crate::{SecretValue, SecureNoteSecret};
 use csv::StringRecord;
 struct KeeperCustomFields<'a> {
     columns: &'a [CustomFieldColumn],
 }
 impl KeeperCustomFields<'_> {
     fn collect(&self, record: &StringRecord) -> Vec<(String, String)> {
-        let csv_fields = CsvRecordFields::new(record);
+        let csv_fields = CsvRecordFields::from(record);
         let mut fields = Vec::new();
         for column in self.columns {
             match column {
@@ -111,11 +112,11 @@ pub(super) struct KeeperRecord<'a> {
 impl KeeperRecord<'_> {
     pub(super) fn convert(self) -> ImportItemDisposition {
         let record = self.record;
-        let csv_fields = CsvRecordFields::new(record);
+        let csv_fields = CsvRecordFields::from(record);
         let columns = self.columns;
         let title = csv_fields.trimmed(columns.title);
         let login = csv_fields.trimmed(columns.login);
-        let password = csv_fields.password(columns.password);
+        let password = columns.password.read(record);
         let website = csv_fields.trimmed(columns.website);
         let mut notes = csv_fields.trimmed(columns.notes);
         let folder = csv_fields.optional(columns.folder);
@@ -125,21 +126,7 @@ impl KeeperRecord<'_> {
         }
         .collect(record);
 
-        if title.is_empty()
-            && login.is_empty()
-            && password.trim().is_empty()
-            && website.is_empty()
-            && notes.is_empty()
-            && folder.is_empty()
-            && shared_folder.is_empty()
-            && custom_fields.is_empty()
-        {
-            return ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord);
-        }
-
-        let looks_like_login =
-            !login.is_empty() || !password.trim().is_empty() || !website.is_empty();
-        if !looks_like_login {
+        let OptionalLogin::Login(password) = password.keeper(&login, &website) else {
             if title.is_empty() && notes.is_empty() && custom_fields.is_empty() {
                 return ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord);
             }
@@ -159,7 +146,7 @@ impl KeeperRecord<'_> {
                 },
                 note: notes,
             }));
-        }
+        };
 
         let website_url = if website.is_empty() {
             title.clone()
@@ -174,10 +161,9 @@ impl KeeperRecord<'_> {
             custom_fields: &custom_fields,
         }
         .append_to(&mut notes);
-        ImportItemDisposition::Imported(SecretValue::Login(LoginSecret {
+        ImportItemDisposition::Imported(password.login(LoginFields {
             website_url,
             username: login,
-            password,
             notes,
         }))
     }
@@ -191,7 +177,7 @@ mod tests {
     #[test]
     fn explicit_blob_suppresses_trailing_fields_and_preserves_first_colon() -> anyhow::Result<()> {
         let csv = "Title,Login,Password,Website Address,Notes,Custom Fields,Trailing Name,Trailing Value\nExample,alice,pw,https://example.com,original,\"a: b:c\nloose\",ignored,value\n";
-        let plan = KeeperCsvInput::new(csv).plan()?;
+        let plan = KeeperCsvInput::from(csv).plan()?;
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected login")
         };
@@ -205,7 +191,7 @@ mod tests {
     #[test]
     fn named_fields_precede_trailing_pairs_and_final_blob() -> anyhow::Result<()> {
         let csv = "Title,Login,Password,Website Address,Notes,A,B,C,$kind\nExample,alice,pw,,base,pair,value,loose,named\n";
-        let plan = KeeperCsvInput::new(csv).plan()?;
+        let plan = KeeperCsvInput::from(csv).plan()?;
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected login")
         };
@@ -221,7 +207,7 @@ mod tests {
     -> anyhow::Result<()> {
         let csv =
             "Title,Login,Password,Website Address,Notes\nLogin,alice,   ,,\nNote,,   ,,memo\n";
-        let plan = KeeperCsvInput::new(csv).plan()?;
+        let plan = KeeperCsvInput::from(csv).plan()?;
         let [SecretValue::Login(login), SecretValue::SecureNote(note)] = plan.items.as_slice()
         else {
             anyhow::bail!("expected login then note")
@@ -235,9 +221,9 @@ mod tests {
     #[test]
     fn folder_only_is_skipped_and_custom_only_note_keeps_fallback_title() -> anyhow::Result<()> {
         let csv = "Title,Login,Password,Website Address,Notes,Folder,$custom\n,,,,,folder,\n,,,,,,value\n";
-        let plan = KeeperCsvInput::new(csv).plan()?;
-        assert_eq!(usize::from(plan.source_count), 2);
-        assert_eq!(usize::from(plan.skipped_unsupported), 1);
+        let plan = KeeperCsvInput::from(csv).plan()?;
+        assert_eq!(plan.source_count, 2.into());
+        assert_eq!(plan.skipped_unsupported, 1.into());
         let [SecretValue::SecureNote(note)] = plan.items.as_slice() else {
             anyhow::bail!("expected note")
         };

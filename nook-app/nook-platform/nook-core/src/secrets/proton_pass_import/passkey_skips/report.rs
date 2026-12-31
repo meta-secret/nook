@@ -6,7 +6,10 @@
 //! One line of the passkey import report. The browser supplies only the
 //! active catalog. A missing template or phrase stays a failed lookup.
 
-use super::{ProtonPassPasskeySkipDetail, ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason};
+use super::{
+    ProtonPassPasskeyFormatVersion, ProtonPassPasskeySkipDetail, ProtonPassPasskeySkipLabel,
+    ProtonPassPasskeySkipReason, ProtonPassProtocolIdentifier,
+};
 use crate::SecretImportUnsupportedRecordCount;
 use nook_i18n::{
     LookupTranslationRequest, TranslationCatalog, TranslationLookup, keys::ImportFeedbackKey,
@@ -31,28 +34,36 @@ impl ProtonPassPasskeySkip {
     /// phrases may be interpolated. No decoder text or export content enters.
     #[must_use]
     pub fn message(self, catalog_json: &str) -> TranslationLookup {
-        let lookup = |key| {
-            TranslationCatalog::lookup_translation(LookupTranslationRequest { catalog_json, key })
-        };
-        let template = lookup(self.translation_key());
+        let template = self.count.localize(LookupTranslationRequest {
+            catalog_json,
+            key: self.translation_key(),
+        });
         let TranslationLookup::Found(text) = template else {
             return template;
         };
-        let counted = text.replace("{count}", &usize::from(self.count).to_string());
         let ProtonPassPasskeySkipLabel::Detailed { detail, .. } = self.reason.label() else {
-            return TranslationLookup::Found(counted);
+            return TranslationLookup::Found(text);
         };
-        let detail = match detail {
-            ProtonPassPasskeySkipDetail::Identifier(id) => id.as_str().to_owned(),
-            ProtonPassPasskeySkipDetail::Version(version) => u8::from(version).to_string(),
-            ProtonPassPasskeySkipDetail::Phrase(key) => match lookup(key) {
-                TranslationLookup::Found(phrase) => phrase,
-                failure @ (TranslationLookup::Missing | TranslationLookup::InvalidCatalog) => {
-                    return failure;
+        let message = match detail {
+            ProtonPassPasskeySkipDetail::Identifier(ProtonPassProtocolIdentifier(name)) => {
+                text.replace("{detail}", name)
+            }
+            ProtonPassPasskeySkipDetail::Version(ProtonPassPasskeyFormatVersion(version)) => {
+                text.replace("{detail}", &version.to_string())
+            }
+            ProtonPassPasskeySkipDetail::Phrase(key) => {
+                match TranslationCatalog::lookup_translation(LookupTranslationRequest {
+                    catalog_json,
+                    key,
+                }) {
+                    TranslationLookup::Found(phrase) => text.replace("{detail}", &phrase),
+                    failure @ (TranslationLookup::Missing | TranslationLookup::InvalidCatalog) => {
+                        return failure;
+                    }
                 }
-            },
+            }
         };
-        TranslationLookup::Found(counted.replace("{detail}", &detail))
+        TranslationLookup::Found(message)
     }
 }
 

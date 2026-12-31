@@ -1,8 +1,9 @@
 //! Admission of the public KDBX 4 envelope before a password is used.
 //! The keepass reader still verifies the header and every payload HMAC.
 //! Wire reference: <https://keepass.info/help/kb/kdbx_4.html>
-use super::ErrorKind;
+use super::{Database, DatabaseKey, ErrorKind, PasswordManagerImportPlan, database::Entries};
 use std::collections::BTreeMap;
+use zeroize::Zeroizing;
 
 const MIB: usize = 1024 * 1024;
 pub(super) const MAX_FILE: usize = 16 * MIB;
@@ -122,11 +123,9 @@ impl<'a> Parameters<'a> {
 }
 
 pub(super) struct AdmittedDatabase<'a>(&'a [u8]);
-impl<'a> AdmittedDatabase<'a> {
-    pub(super) fn bytes(&self) -> &'a [u8] {
-        self.0
-    }
-    pub(super) fn check(bytes: &'a [u8]) -> Result<Self, ErrorKind> {
+impl<'a> TryFrom<&'a [u8]> for AdmittedDatabase<'a> {
+    type Error = ErrorKind;
+    fn try_from(bytes: &'a [u8]) -> Result<Self, ErrorKind> {
         if bytes.len() > MAX_FILE {
             return Err(ErrorKind::TooLarge);
         }
@@ -174,5 +173,40 @@ impl<'a> AdmittedDatabase<'a> {
         }
         fields.blocks()?;
         Ok(Self(bytes))
+    }
+}
+
+impl AdmittedDatabase<'_> {
+    pub(super) fn open(self, password: &str) -> Result<AuthenticatedDatabase, ErrorKind> {
+        let Self(bytes) = self;
+        if password.is_empty() {
+            return Err(ErrorKind::PasswordRequired);
+        }
+        // get_xml verifies the encrypted file before handing back XML. Check
+        // resource limits before the reader can expand legacy XML attachments
+        // or recurse through nested groups. Drop the temporary before reopening.
+        {
+            let mut source = bytes;
+            let xml = Zeroizing::new(
+                Database::get_xml(&mut source, DatabaseKey::new().with_password(password))
+                    .map_err(|_| ErrorKind::UnlockFailed)?,
+            );
+            Self::check_xml(&xml)?;
+        }
+        let db = Database::parse(bytes, DatabaseKey::new().with_password(password))
+            .map_err(|_| ErrorKind::UnlockFailed)?;
+
+        Ok(AuthenticatedDatabase(db))
+    }
+}
+
+/// The temporary XML passed structural limits before the authenticated reopen.
+pub(super) struct AuthenticatedDatabase(Database);
+impl AuthenticatedDatabase {
+    pub(super) fn plan(self) -> Result<PasswordManagerImportPlan, ErrorKind> {
+        let Self(db) = self;
+        let mut entries = Entries::default();
+        entries.visit(&db.root(), db.recycle_bin().map(|group| group.id()), 0)?;
+        Ok(entries.into())
     }
 }

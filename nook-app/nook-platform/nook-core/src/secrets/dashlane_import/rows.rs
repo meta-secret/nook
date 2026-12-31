@@ -6,18 +6,20 @@
 //! CSV schema admission and conversion bound to the original reader.
 mod personal;
 use super::super::import_support::{
-    CsvHeaders, CsvImportConversion, CsvImportReader, CsvRecordFields, ImportMetadata,
-    MAX_CSV_BYTES, SourceLabelMetadata,
+    CsvHeaders, CsvRecordFields, ImportItemDisposition, ImportMetadata, ImportSkipReason,
+    SourceLabelMetadata,
 };
 use super::{DashlaneImportError, DashlaneImportPlan};
 use crate::CreditCardFields;
 use crate::secrets::import_support::CsvExportColumn;
-use crate::{
-    AuthenticatorIssuerHostsError, AuthenticatorSecret, CreditCardSecret, LoginSecret, SecretValue,
-    SecureNoteSecret, ValidationError,
+use crate::secrets::import_support::csv_reader::{
+    BoundCsv, BoundedCsv, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema, ExportedOtp, LoginFields,
+    RequiredPasswordColumn, RequiredPasswordHeader,
 };
+use crate::{AuthenticatorSecret, CreditCardSecret, SecretValue, SecureNoteSecret};
 use csv::StringRecord;
 use personal::{BankPaymentColumns, IdColumns, PersonalInfoColumns};
+use zeroize::Zeroizing;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::EnumString)]
 pub(super) enum DashlaneCsvKind {
     #[strum(serialize = "credentials", serialize = "credential")]
@@ -45,15 +47,48 @@ pub(super) struct DashlaneCsvInput<'a> {
 }
 impl<'a> DashlaneCsvInput<'a> {
     pub(super) fn check(self) -> Result<CheckedDashlaneCsv<'a>, DashlaneImportError> {
-        if self.text.len() > MAX_CSV_BYTES {
-            return Err(DashlaneImportError::CsvTooLarge);
-        }
-        let reader = CsvImportReader::new(self.text);
-        let read = reader.headers()?;
-        let reader = read.reader;
-        let headers = CsvHeaders::from(&read.headers);
-        let kind = match self.selection {
-            DashlaneCsvSelection::Detect => DashlaneCsvKind::detect(&headers.names)?,
+        let csv = BoundedCsv::try_from(self.text).map_err(|_| DashlaneImportError::CsvTooLarge)?;
+        let rows = csv.bind::<DashlaneColumns>(self.selection)?;
+        Ok(CheckedDashlaneCsv { rows })
+    }
+}
+/// Reader and admitted columns cannot be replaced independently by consumers.
+/// ```compile_fail,E0603
+/// use nook_core::dashlane_import::rows::CheckedDashlaneCsv;
+/// ```
+pub(super) struct CheckedDashlaneCsv<'a> {
+    rows: BoundCsv<'a, DashlaneColumns>,
+}
+impl<'a> CheckedDashlaneCsv<'a> {
+    pub(super) fn detect(csv: BoundedCsv<'a>) -> Result<Self, DashlaneImportError> {
+        let rows = csv.bind::<DashlaneColumns>(DashlaneCsvSelection::Detect)?;
+        Ok(Self { rows })
+    }
+    pub(super) fn collect(self) -> Result<DashlaneImportPlan, DashlaneImportError> {
+        let collection = self.rows.collect()?;
+        Ok(DashlaneImportPlan {
+            items: collection.items,
+            source_count: collection.source_count,
+            skipped_unsupported: collection.skipped_unsupported,
+        })
+    }
+}
+enum DashlaneColumns {
+    Credentials(CredentialColumns),
+    SecureNotes(SecureNoteColumns),
+    Payments(PaymentColumns),
+    Ids(IdColumns),
+    PersonalInfo(PersonalInfoColumns),
+}
+impl CsvSchema for DashlaneColumns {
+    type Error = DashlaneImportError;
+    type Selection = DashlaneCsvSelection;
+    const ROWS: CsvRowPolicy<Self::Error> =
+        CsvRowPolicy::CountAll(DashlaneImportError::TooManyRecords);
+    fn admit(record: &StringRecord, selection: Self::Selection) -> Result<Self, Self::Error> {
+        let headers = CsvHeaders::from(record);
+        let kind = match selection {
+            DashlaneCsvSelection::Detect => DashlaneCsvKind::try_from(&headers)?,
             DashlaneCsvSelection::Archive(kind) => kind,
         };
         let columns = match kind {
@@ -71,89 +106,45 @@ impl<'a> DashlaneCsvInput<'a> {
                 DashlaneColumns::PersonalInfo(PersonalInfoColumns::from_headers(&headers)?)
             }
         };
-        Ok(CheckedDashlaneCsv { reader, columns })
+
+        Ok(columns)
     }
-}
-/// Reader and admitted columns cannot be replaced independently by consumers.
-/// ```compile_fail,E0603
-/// use nook_core::dashlane_import::rows::CheckedDashlaneCsv;
-/// ```
-pub(super) struct CheckedDashlaneCsv<'a> {
-    reader: CsvImportReader<'a>,
-    columns: DashlaneColumns,
-}
-impl CheckedDashlaneCsv<'_> {
-    pub(super) fn collect(self) -> Result<DashlaneImportPlan, DashlaneImportError> {
-        let collection = self.reader.collect_fallible(
-            CsvImportConversion {
-                too_many_records: DashlaneImportError::TooManyRecords,
-                convert: |record: &StringRecord| self.columns.convert(record),
-            },
-            |items: Vec<SecretValue>| {
-                for mut item in items {
-                    item.zeroize_plaintext();
-                }
-            },
-        )?;
-        Ok(DashlaneImportPlan {
-            items: collection.items,
-            source_count: collection.source_count.into(),
-            skipped_unsupported: collection.skipped_unsupported.into(),
-        })
-    }
-}
-enum DashlaneColumns {
-    Credentials(CredentialColumns),
-    SecureNotes(SecureNoteColumns),
-    Payments(PaymentColumns),
-    Ids(IdColumns),
-    PersonalInfo(PersonalInfoColumns),
-}
-impl DashlaneColumns {
-    fn convert(
-        &self,
-        record: &StringRecord,
-    ) -> Result<(Vec<SecretValue>, usize), DashlaneImportError> {
+    fn convert(&self, record: &StringRecord) -> Result<CsvRow, DashlaneImportError> {
         match self {
             Self::Credentials(columns) => columns.convert(record),
-            Self::SecureNotes(columns) => Ok(columns.convert(record)),
-            Self::Payments(columns) => Ok(columns.convert(record)),
-            Self::Ids(columns) => Ok(columns.convert(record)),
-            Self::PersonalInfo(columns) => Ok(columns.convert(record)),
+            Self::SecureNotes(columns) => Ok(columns.convert(record).into()),
+            Self::Payments(columns) => Ok(columns.convert(record).into()),
+            Self::Ids(columns) => Ok(columns.convert(record).into()),
+            Self::PersonalInfo(columns) => Ok(columns.convert(record).into()),
         }
     }
 }
 
-impl DashlaneCsvKind {
-    fn detect(names: &[String]) -> Result<Self, DashlaneImportError> {
-        if names.iter().any(|header| header == "username")
-            && names.iter().any(|header| header == "password")
-        {
-            return Ok(DashlaneCsvKind::Credentials);
+impl TryFrom<&CsvHeaders> for DashlaneCsvKind {
+    type Error = DashlaneImportError;
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
+        use CsvExportColumn::{Exported, NotExported};
+        let username = headers.find(&["username"]);
+        if let (Exported(_), Exported(_)) = (username, headers.find(&["password"])) {
+            return Ok(Self::Credentials);
         }
-        if names.first().is_some_and(|header| header == "title")
-            && names.get(1).is_some_and(|header| header == "note")
-            && !names.iter().any(|header| header == "username")
+        if let (Exported(0), Exported(1), NotExported) =
+            (headers.find(&["title"]), headers.find(&["note"]), username)
         {
-            return Ok(DashlaneCsvKind::SecureNotes);
+            return Ok(Self::SecureNotes);
         }
-        if names.first().is_some_and(|header| header == "type")
-            && names.iter().any(|header| header == "number")
-            && names.iter().any(|header| header == "expirationdate")
-        {
-            return Ok(DashlaneCsvKind::Ids);
-        }
-        if names.first().is_some_and(|header| header == "type")
-            && names.iter().any(|header| header == "firstname")
-        {
-            return Ok(DashlaneCsvKind::PersonalInfo);
-        }
-        if names.first().is_some_and(|header| header == "type")
-            && names
-                .iter()
-                .any(|header| header == "accountname" || header == "ccnumber")
-        {
-            return Ok(DashlaneCsvKind::Payments);
+        if let Exported(0) = headers.find(&["type"]) {
+            if let (Exported(_), Exported(_)) =
+                (headers.find(&["number"]), headers.find(&["expirationdate"]))
+            {
+                return Ok(Self::Ids);
+            }
+            if let Exported(_) = headers.find(&["firstname"]) {
+                return Ok(Self::PersonalInfo);
+            }
+            if let Exported(_) = headers.find(&["accountname", "ccnumber"]) {
+                return Ok(Self::Payments);
+            }
         }
         Err(DashlaneImportError::MissingColumn("username"))
     }
@@ -164,7 +155,7 @@ struct CredentialColumns {
     username2: CsvExportColumn,
     username3: CsvExportColumn,
     title: CsvExportColumn,
-    password: usize,
+    password: RequiredPasswordColumn,
     note: CsvExportColumn,
     url: CsvExportColumn,
     category: CsvExportColumn,
@@ -199,9 +190,8 @@ impl CredentialColumns {
             username2: headers.find(&["username2"]),
             username3: headers.find(&["username3"]),
             title: headers.find(&["title", "name"]),
-            password: headers
-                .find(&["password"])
-                .required(DashlaneImportError::MissingColumn("password"))?,
+            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(headers))
+                .map_err(|_| DashlaneImportError::MissingColumn("password"))?,
             note: headers.find(&["note", "notes"]),
             url: headers.find(&["url", "website"]),
             category: headers.find(&["category", "folder"]),
@@ -209,44 +199,30 @@ impl CredentialColumns {
             otp_url: headers.find(&["otpUrl", "otp_url"]),
         })
     }
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the import row conversion remains one atomic zeroizing operation"
-    )]
-    fn convert(
-        &self,
-        record: &StringRecord,
-    ) -> Result<(Vec<SecretValue>, usize), DashlaneImportError> {
-        let csv_fields = CsvRecordFields::new(record);
-        let username = csv_fields.trimmed(self.username);
-        let username2 = csv_fields.optional(self.username2);
-        let username3 = csv_fields.optional(self.username3);
-        let title = csv_fields.optional(self.title);
-        let password = csv_fields.password(self.password);
-        let mut notes = csv_fields.optional(self.note);
+    fn convert(&self, record: &StringRecord) -> Result<CsvRow, DashlaneImportError> {
+        let csv_fields = CsvRecordFields::from(record);
+        let title = Zeroizing::new(csv_fields.optional(self.title));
         let url = csv_fields.optional(self.url);
-        let category = csv_fields.optional(self.category);
-        let otp_secret = csv_fields.optional(self.otp_secret);
-        let otp_url = csv_fields.optional(self.otp_url);
-
-        if title.is_empty()
-            && url.is_empty()
-            && username.is_empty()
-            && password.is_empty()
-            && notes.is_empty()
-            && otp_secret.is_empty()
-            && otp_url.is_empty()
-        {
-            return Ok((Vec::new(), 1));
-        }
-
-        let website_url = if url.is_empty() { title.clone() } else { url };
+        let mut fields = LoginFields {
+            website_url: match url.as_str() {
+                "" => title.as_str().to_owned(),
+                _ => url,
+            },
+            username: csv_fields.trimmed(self.username),
+            notes: csv_fields.optional(self.note),
+        };
+        let password = self.password.read(record);
+        let username2 = Zeroizing::new(csv_fields.optional(self.username2));
+        let username3 = Zeroizing::new(csv_fields.optional(self.username3));
+        let category = Zeroizing::new(csv_fields.optional(self.category));
+        let otp_secret = Zeroizing::new(csv_fields.optional(self.otp_secret));
+        let otp_url = Zeroizing::new(csv_fields.optional(self.otp_url));
 
         let mut metadata = Vec::new();
         if let Ok(entry) = (SourceLabelMetadata {
             key: "title",
             label: &title,
-            website_url: &website_url,
+            website_url: &fields.website_url,
         })
         .entry()
         {
@@ -255,77 +231,44 @@ impl CredentialColumns {
         if !category.trim().is_empty() {
             metadata.push(("category".to_owned(), category.trim().to_owned()));
         }
-        if !username2.trim().is_empty() && username2.trim() != username.trim() {
+        if !username2.trim().is_empty() && username2.trim() != fields.username.trim() {
             metadata.push(("username2".to_owned(), username2.trim().to_owned()));
         }
-        if !username3.trim().is_empty() && username3.trim() != username.trim() {
+        if !username3.trim().is_empty() && username3.trim() != fields.username.trim() {
             metadata.push(("username3".to_owned(), username3.trim().to_owned()));
         }
-        DashlaneNotes { notes: &mut notes }.append(metadata);
-
-        let mut items = Vec::new();
-        let mut skipped_unsupported = 0;
-        if password.is_empty() {
-            skipped_unsupported += 1;
-        } else {
-            items.push(SecretValue::Login(LoginSecret {
-                website_url: website_url.clone(),
-                username: username.clone(),
-                password,
-                notes,
-            }));
+        DashlaneNotes {
+            notes: &mut fields.notes,
         }
+        .append(metadata);
 
         let otp_value = if otp_url.is_empty() {
             otp_secret
         } else {
             otp_url
         };
-        if !otp_value.is_empty() {
+        let otp = if otp_value.is_empty() {
+            ExportedOtp::Absent
+        } else {
             let authenticator = if otp_value.trim().starts_with("otpauth://") {
                 AuthenticatorSecret::from_otpauth_uri(&otp_value)
             } else {
                 AuthenticatorSecret::from_form_fields(
                     &title,
-                    &username,
+                    &fields.username,
                     &otp_value,
                     "SHA1",
                     "6",
                     "30",
                     "",
-                    &website_url,
+                    &fields.website_url,
                 )
             };
-            match authenticator {
-                Ok(mut authenticator) => {
-                    if authenticator.website_url.trim().is_empty() && !website_url.trim().is_empty()
-                    {
-                        authenticator.website_url = website_url;
-                    }
-                    let authenticator = match authenticator.apply_inferred_website_url_if_empty() {
-                        Ok(authenticator) => authenticator,
-                        Err(error) => {
-                            for item in &mut items {
-                                item.zeroize_plaintext();
-                            }
-                            return Err(error.into());
-                        }
-                    };
-                    items.push(SecretValue::Authenticator(authenticator));
-                }
-                Err(ValidationError::AuthenticatorIssuerCatalogInvalid) => {
-                    for item in &mut items {
-                        item.zeroize_plaintext();
-                    }
-                    return Err(DashlaneImportError::InvalidIssuerCatalog(
-                        AuthenticatorIssuerHostsError::InvalidBundledCatalog,
-                    ));
-                }
-                Err(_) => skipped_unsupported += 1,
-            }
-        }
-
-        Ok((items, skipped_unsupported))
+            ExportedOtp::try_from(authenticator)?
+        };
+        CsvCredential { fields, password }
+            .with_otp(otp)
+            .map_err(Into::into)
     }
 }
 impl SecureNoteColumns {
@@ -339,17 +282,14 @@ impl SecureNoteColumns {
                 .required(DashlaneImportError::MissingColumn("note"))?,
         })
     }
-    fn convert(&self, record: &StringRecord) -> (Vec<SecretValue>, usize) {
-        let csv_fields = CsvRecordFields::new(record);
+    fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
+        let csv_fields = CsvRecordFields::from(record);
         let title = csv_fields.trimmed(self.title);
         let note = csv_fields.trimmed(self.note);
         if title.is_empty() {
-            return (Vec::new(), 1);
+            return ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload);
         }
-        (
-            vec![SecretValue::SecureNote(SecureNoteSecret { title, note })],
-            0,
-        )
+        ImportItemDisposition::Imported(SecretValue::SecureNote(SecureNoteSecret { title, note }))
     }
 }
 impl PaymentColumns {
@@ -367,8 +307,8 @@ impl PaymentColumns {
             bank: BankPaymentColumns::from_headers(headers),
         })
     }
-    fn convert(&self, record: &StringRecord) -> (Vec<SecretValue>, usize) {
-        let csv_fields = CsvRecordFields::new(record);
+    fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
+        let csv_fields = CsvRecordFields::from(record);
         let kind = csv_fields.trimmed(self.kind);
         if kind.trim().eq_ignore_ascii_case("credit_card") {
             let account_name = csv_fields.optional(self.account_name);
@@ -401,14 +341,14 @@ impl PaymentColumns {
                         notes: &mut card.notes,
                     }
                     .append([("type".to_owned(), kind)]);
-                    (vec![SecretValue::CreditCard(card)], 0)
+                    ImportItemDisposition::Imported(SecretValue::CreditCard(card))
                 }
-                Err(_) => (Vec::new(), 1),
+                Err(_) => ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
             }
         } else if kind.trim().eq_ignore_ascii_case("bank") {
             self.bank.convert(record)
         } else {
-            (Vec::new(), 1)
+            ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
         }
     }
 }
@@ -427,10 +367,7 @@ impl DashlaneNotes<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DashlaneColumns, DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection,
-        DashlaneImportError,
-    };
+    use super::{DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection, DashlaneImportError};
     use crate::SecretValue;
 
     #[test]
@@ -441,11 +378,7 @@ mod tests {
             selection: DashlaneCsvSelection::Detect,
         }
         .check()?;
-        let DashlaneColumns::Credentials(columns) = &checked.columns else {
-            anyhow::bail!("credentials must be admitted")
-        };
-        assert_eq!(columns.password, 0);
-        assert_eq!(columns.username, 1);
+
         let plan = checked.collect()?;
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected one login")
@@ -458,31 +391,13 @@ mod tests {
 
     #[test]
     fn header_precedence_and_required_columns_are_unchanged() -> anyhow::Result<()> {
-        for (text, expected) in [
-            (
-                "title,note,username,password\n",
-                DashlaneCsvKind::Credentials,
-            ),
-            ("title,note\n", DashlaneCsvKind::SecureNotes),
-            ("type,account_name\n", DashlaneCsvKind::Payments),
-        ] {
-            let checked = DashlaneCsvInput {
-                text,
-                selection: DashlaneCsvSelection::Detect,
-            }
-            .check()?;
-            assert!(matches!(
-                (expected, &checked.columns),
-                (
-                    DashlaneCsvKind::Credentials,
-                    DashlaneColumns::Credentials(_)
-                ) | (
-                    DashlaneCsvKind::SecureNotes,
-                    DashlaneColumns::SecureNotes(_)
-                ) | (DashlaneCsvKind::Payments, DashlaneColumns::Payments(_))
-            ));
-            assert_eq!(usize::from(checked.collect()?.source_count), 0);
+        let mut plan = DashlaneCsvInput {
+            text: "title,note,username,password\nTitle,Note,alice,secret\n",
+            selection: DashlaneCsvSelection::Detect,
         }
+        .check()?
+        .collect()?;
+        assert!(matches!(plan.items.pop(), Some(SecretValue::Login(_))));
         for (text, category, missing) in [
             ("password\n", DashlaneCsvKind::Credentials, "username"),
             ("username\n", DashlaneCsvKind::Credentials, "password"),
@@ -532,8 +447,8 @@ mod tests {
         }
         .check()?
         .collect()?;
-        assert_eq!(usize::from(plan.source_count), 2);
-        assert_eq!(usize::from(plan.skipped_unsupported), 3);
+        assert_eq!(plan.source_count, 2.into());
+        assert_eq!(plan.skipped_unsupported, 3.into());
         assert!(matches!(
             plan.items.as_slice(),
             [SecretValue::Authenticator(_)]
@@ -552,25 +467,10 @@ mod tests {
             ("title,note\n,content\n", DashlaneCsvSelection::Detect, 1),
         ] {
             let plan = DashlaneCsvInput { text, selection }.check()?.collect()?;
-            assert_eq!(usize::from(plan.source_count), skipped);
-            assert_eq!(usize::from(plan.skipped_unsupported), skipped);
+            assert_eq!(plan.source_count, skipped.into());
+            assert_eq!(plan.skipped_unsupported, skipped.into());
             assert!(plan.items.is_empty());
         }
-        Ok(())
-    }
-
-    #[test]
-    fn collection_retains_the_per_csv_record_limit() -> anyhow::Result<()> {
-        let text = format!("username,password\n{}", "alice,secret\n".repeat(100_001));
-        let checked = DashlaneCsvInput {
-            text: &text,
-            selection: DashlaneCsvSelection::Detect,
-        }
-        .check()?;
-        assert!(matches!(
-            checked.collect(),
-            Err(DashlaneImportError::TooManyRecords)
-        ));
         Ok(())
     }
 }

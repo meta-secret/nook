@@ -288,8 +288,8 @@ mod tests {
               {"id":"email","value":{"email":{"email_address":"ada@example.com","provider":null}}}"#,
         }
         .json();
-        let plan = ExportData::parse(&json)?.plan();
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        let plan = ExportData::try_from(json.as_str())?.plan();
+        assert_eq!(plan.skipped_unsupported, 0.into());
         let [SecretValue::Person(person), SecretValue::Address(address)] = plan.items.as_slice()
         else {
             anyhow::bail!("expected person and address");
@@ -320,7 +320,7 @@ mod tests {
               {"id":"expiry_date","value":{"date":1893456000}}"#,
         }
         .json();
-        let plan = ExportData::parse(&passport)?.plan();
+        let plan = ExportData::try_from(passport.as_str())?.plan();
         let [SecretValue::IdentityDocument(document)] = plan.items.as_slice() else {
             anyhow::bail!("expected passport");
         };
@@ -339,7 +339,7 @@ mod tests {
               {"id":"expiry_date","value":{"monthYear":203012}}"#,
         }
         .json();
-        let plan = ExportData::parse(&license)?.plan();
+        let plan = ExportData::try_from(license.as_str())?.plan();
         let [SecretValue::IdentityDocument(document)] = plan.items.as_slice() else {
             anyhow::bail!("expected driver license");
         };
@@ -374,7 +374,7 @@ mod tests {
                 fields,
             }
             .json();
-            let plan = ExportData::parse(&json)?.plan();
+            let plan = ExportData::try_from(json.as_str())?.plan();
             match (plan.items.as_slice(), expected_international) {
                 ([SecretValue::InternationalAccount(account)], true) => {
                     assert_eq!(account.iban, "GB82WEST12345698765432");
@@ -396,9 +396,9 @@ mod tests {
                 fields,
             }
             .json();
-            let plan = ExportData::parse(&json)?.plan();
+            let plan = ExportData::try_from(json.as_str())?.plan();
             assert!(plan.items.is_empty());
-            assert_eq!(usize::from(plan.skipped_unsupported), 1);
+            assert_eq!(plan.skipped_unsupported, 1.into());
         }
         Ok(())
     }
@@ -412,7 +412,7 @@ mod tests {
               {"id":"number","value":{"concealed":"123-45-6789"}}"#,
         }
         .json();
-        let plan = ExportData::parse(&ssn)?.plan();
+        let plan = ExportData::try_from(ssn.as_str())?.plan();
         let [SecretValue::IdentityDocument(document)] = plan.items.as_slice() else {
             anyhow::bail!("expected a Social Security document");
         };
@@ -433,7 +433,7 @@ mod tests {
               {"id":"pin","value":{"concealed":"0000"}}"#,
         }
         .json();
-        let plan = ExportData::parse(&membership)?.plan();
+        let plan = ExportData::try_from(membership.as_str())?.plan();
         let [SecretValue::IdentityDocument(document)] = plan.items.as_slice() else {
             anyhow::bail!("expected a membership document");
         };
@@ -448,9 +448,9 @@ mod tests {
             fields: r#"{"id":"number","value":{"concealed":"000-12-3456"}}"#,
         }
         .json();
-        let plan = ExportData::parse(&unissued)?.plan();
+        let plan = ExportData::try_from(unissued.as_str())?.plan();
         assert!(plan.items.is_empty());
-        assert_eq!(usize::from(plan.skipped_unsupported), 1);
+        assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }
 
@@ -467,8 +467,8 @@ mod tests {
               {"id":"accountNo","value":{"string":"000123456789"}}"#,
         }
         .json();
-        let plan = ExportData::parse(&json)?.plan();
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        let plan = ExportData::try_from(json.as_str())?.plan();
+        assert_eq!(plan.skipped_unsupported, 0.into());
         assert!(matches!(
             plan.items.as_slice(),
             [
@@ -489,7 +489,7 @@ mod tests {
               {"id":"cellphone","value":{"phone":"+1 555 0199"}}"#,
         }
         .json();
-        let plan = ExportData::parse(&json)?.plan();
+        let plan = ExportData::try_from(json.as_str())?.plan();
         let [SecretValue::Person(person)] = plan.items.as_slice() else {
             anyhow::bail!("expected a person");
         };
@@ -506,9 +506,9 @@ mod tests {
               {"id":"birthdate","value":{"date":"tomorrow"}}"#,
         }
         .json();
-        let plan = ExportData::parse(&json)?.plan();
+        let plan = ExportData::try_from(json.as_str())?.plan();
         assert!(plan.items.is_empty());
-        assert_eq!(usize::from(plan.skipped_unsupported), 1);
+        assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }
 }

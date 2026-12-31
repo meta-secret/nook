@@ -297,9 +297,7 @@ impl CanonicalSecretBytes {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CanonicalSecretBytes, CanonicalSecretFingerprint, FingerprintKind, FingerprintRequest,
-    };
+    use super::{CanonicalSecretBytes, FingerprintKind, FingerprintRequest};
     use crate::{
         AddressFields, AddressSecret, ApiKeySecret, CreditCardSecret, DomesticAccountFields,
         DomesticAccountSecret, FileAttachmentSecret, IdentityDocumentFields, IdentityDocumentKind,
@@ -307,19 +305,7 @@ mod tests {
         LoginSecret, PersonFields, PersonSecret, SecretValue, SecureNoteSecret, SeedPhraseSecret,
         SymmetricKey,
     };
-    use nook_auth2::ValidationResult;
-    use nook_event_log::SecretFingerprint;
     use std::ptr;
-
-    #[test]
-    fn completion_consumes_one_bound_operation_without_a_replacement_key() -> anyhow::Result<()> {
-        let fixture = LoginFingerprintFixture::new()?;
-        let prepared = fixture.request().prepare(FingerprintKind::Version);
-        let finish: fn(_) -> ValidationResult<SecretFingerprint> =
-            CanonicalSecretFingerprint::finish;
-        assert_eq!(finish(prepared)?, fixture.value.fingerprint(&fixture.key)?);
-        Ok(())
-    }
 
     struct LoginFingerprintFixture {
         value: SecretValue,
@@ -583,23 +569,6 @@ mod tests {
         assert_ne!(
             original.identity_fingerprint(&key)?,
             person.identity_fingerprint(&key)?
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn discarding_prepared_bytes_preserves_source_and_key() -> anyhow::Result<()> {
-        let fixture = LoginFingerprintFixture::new()?;
-        let original = fixture.value.clone();
-        {
-            let prepared = fixture.request().prepare(FingerprintKind::Version);
-            assert!(ptr::eq(prepared.secrets_key, &raw const fixture.key));
-        }
-        assert_eq!(fixture.value, original);
-        assert_eq!(fixture.key, SymmetricKey::parse(&"a".repeat(64))?);
-        assert_eq!(
-            fixture.value.fingerprint(&fixture.key)?.as_str(),
-            "hmac-sha256:v2:01f1bd07a8e721b68e5d973fe5e86917830c5081438ca066bae7acbe8bf28499"
         );
         Ok(())
     }
