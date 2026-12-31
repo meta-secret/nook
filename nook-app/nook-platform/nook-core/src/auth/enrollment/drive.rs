@@ -116,7 +116,7 @@ impl DriveInvite {
     }
 
     fn recipient(providers: &EnrollmentProviders) -> EnrollmentResult<AuthorizedAccountEmail> {
-        match providers.first().data() {
+        match EnrollmentProviderDataRef::from(providers.first()) {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 joiner_identity,
                 storage_target_id,
@@ -195,7 +195,7 @@ mod tests {
 
     impl DriveInvite {
         fn grant() -> EnrollmentProvider {
-            EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+            EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
                 OWNER.to_owned(),
                 "private-folder".to_owned(),
             ))
@@ -244,16 +244,16 @@ mod tests {
         let owner = AuthorizedAccountEmail::parse(OWNER)?;
         let other = AuthorizedAccountEmail::parse("different@example.com")?;
         let drive = DriveInvite::grant();
-        let local = EnrollmentProvider::personal(PersonalEnrollmentProvider::local());
-        let cloud = EnrollmentProvider::shared(SharedEnrollmentProvider::icloud(
+        let local = EnrollmentProvider::from(PersonalEnrollmentProvider::local());
+        let cloud = EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
             OWNER.to_owned(),
             "share".to_owned(),
         ));
-        let blank = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        let blank = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             OWNER.to_owned(),
             " ".to_owned(),
         ));
-        let unnamed = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        let unnamed = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             String::new(),
             "folder".to_owned(),
         ));

@@ -4,7 +4,7 @@ use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use nook_auth2::RecordTypeDeclarationV1;
-use nook_auth2::multi_device_api::JoinedVault;
+use nook_auth2::multi_device_api::{AuthEnvelopes, JoinRequest, JoinedVault};
 use std::{fmt, str};
 
 #[cfg(test)]
@@ -213,13 +213,14 @@ pub type VaultOperation = Current<VaultOperationVersions>;
 /// operation uses the exact applicant and both committed envelopes.
 impl From<JoinedVault<'_>> for VaultOperationV2 {
     fn from(approved: JoinedVault<'_>) -> Self {
-        let request = approved.request();
-        let envelopes = approved.envelopes();
+        let request: &JoinRequest = (&approved).into();
+        let envelopes: &AuthEnvelopes = (&approved).into();
+        let label: &MemberLabel = (&approved).into();
         Self::JoinApproved {
             device_id: request.device_id.clone(),
             encryption_public_key: request.public_key.clone(),
             signing_public_key: request.signing_public_key.clone(),
-            label: approved.label().clone(),
+            label: label.clone(),
             secrets_key_ciphertext: envelopes.secrets_key.clone(),
             members_key_ciphertext: envelopes.members_key.clone(),
         }

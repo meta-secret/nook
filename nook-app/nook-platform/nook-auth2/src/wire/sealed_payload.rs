@@ -4,9 +4,9 @@ use super::{DeviceIdentitySecret, SymmetricKey};
 use crate::auth::enrollment::EnrollmentTransfer;
 use crate::ids::DevicePassphraseBinding;
 use crate::{
-    AgeArmoredCiphertext, AppKey, EnrollmentError, EnrollmentInviteVault, EnrollmentKeyringTarget,
-    EnrollmentProviders, EnrollmentResult, InviteSigningSeed, KeyringInviteId, KeyringVaultEventId,
-    MultiDeviceError, MultiDeviceResult, StoreId,
+    AgeArmoredCiphertext, AppKey, EnrollmentError, EnrollmentInvite, EnrollmentInviteVault,
+    EnrollmentKeyringTarget, EnrollmentProviders, EnrollmentResult, InviteSigningSeed,
+    KeyringInviteId, KeyringVaultEventId, MultiDeviceError, MultiDeviceResult, StoreId,
 };
 use aes_gcm::{
     Aes256Gcm,
@@ -126,10 +126,10 @@ struct EnrollmentPlaintext<'a> {
 
 impl EnrollmentTransfer<'_> {
     fn encode(self) -> EnrollmentResult<Zeroizing<Vec<u8>>> {
-        let invite = self.invite();
+        let invite: &EnrollmentInvite = (&self).into();
         let payload = EnrollmentPlaintext {
-            providers: self.providers(),
-            keyring: self.keyring(),
+            providers: (&self).into(),
+            keyring: (&self).into(),
             invite: EnrollmentInvitePayload {
                 invite_id: &invite.invite_id,
                 signing_seed: &invite.signing_seed,
@@ -193,15 +193,15 @@ mod tests {
     use super::*;
     use crate::auth::enrollment::EnrollmentProviderPayload;
     use crate::{
-        DecryptedPlaintext, EnrollmentInvite, EnrollmentIssueInput, EnrollmentProvider,
-        EnrollmentProviderDataRef, SharedEnrollmentProvider, SharedEnrollmentProviderData,
+        DecryptedPlaintext, EnrollmentIssueInput, EnrollmentProvider, EnrollmentProviderDataRef,
+        SharedEnrollmentProvider, SharedEnrollmentProviderData,
     };
     use serde_json::json;
     use std::str;
 
     #[test]
     fn shared_typestate_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
-        let provider = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        let provider = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             "joiner@example.com".to_owned(),
             "shared-folder-abc".to_owned(),
         ));
@@ -221,7 +221,7 @@ mod tests {
         );
         let decoded: EnrollmentProviderPayload = serde_json::from_slice(&encoded)?;
         assert_eq!(decoded.keyring.label, "Shared keyring");
-        match decoded.providers.first().data() {
+        match EnrollmentProviderDataRef::from(decoded.providers.first()) {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 storage_target_id,
                 ..
