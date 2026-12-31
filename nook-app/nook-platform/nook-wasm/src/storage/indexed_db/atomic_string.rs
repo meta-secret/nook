@@ -16,7 +16,7 @@ pub(crate) enum StringUpdateGuard<'a> {
     Unconditional,
     WrappedCredentialFingerprint(&'a CredentialLabel),
     AppWrappedCredentialFingerprint {
-        app_id: &'a str,
+        app_id: &'a AppId,
         expected: &'a CredentialLabel,
     },
 }
@@ -76,12 +76,10 @@ impl StringUpdateGuard<'_> {
                 }
             }
             StringUpdateGuard::AppWrappedCredentialFingerprint { app_id, expected } => {
-                let app_id =
-                    AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
                 match NookDatabase::local_key_entry_for_app_id_from_store(
                     KeyringDbLocalKeyEntryForAppIdFromStore {
                         store: &store,
-                        app_id: &app_id,
+                        app_id,
                     },
                 )
                 .await?
@@ -175,12 +173,14 @@ impl AuthorizedStringUpdate<'_> {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
+    use crate::NookVaultManager;
+    use nook_core::{NookFailure, ValidationKind};
     use rexie::Rexie;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    async fn atomic_update_writes_and_rejects_an_unparseable_guard() -> Result<(), crate::NookError>
-    {
+    async fn invalid_app_id_precedes_name_validation_and_preserves_atomic_write()
+    -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         assert_eq!(
             NookDatabase::idb_update_string(IndexedDbUpdate {
@@ -194,21 +194,21 @@ mod tests {
             .await?,
             StringUpdateResult::Applied
         );
+        let rename = NookVaultManager::new()
+            .set_device_access_passkey_name(
+                "not-an-app-id".to_owned(),
+                "fingerprint".to_owned(),
+                "invalid\0name".to_owned(),
+            )
+            .await;
+        assert!(matches!(
+            rename,
+            Err(rejection) if rejection.failure() == NookFailure::Validation(ValidationKind::DeviceIdInvalid)
+        ));
         assert_eq!(
             NookDatabase::idb_get_string("device_access_profile").await?,
             StoredStringRecord::Stored(("-updated").to_owned())
         );
-
-        let bad_guard = NookDatabase::idb_update_string(IndexedDbUpdate {
-            key: "device_access_profile:0123456789abcdef",
-            guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
-                app_id: "not-an-app-id",
-                expected: &CredentialLabel::from("fingerprint"),
-            },
-            update: |_| Ok("should-not-write".to_owned()),
-        })
-        .await;
-        assert!(bad_guard.is_err());
 
         NookDatabase::clear_vault_db().await?;
         Ok(())

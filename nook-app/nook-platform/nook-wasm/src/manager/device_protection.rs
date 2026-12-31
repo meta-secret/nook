@@ -186,7 +186,7 @@ impl NookVaultManager {
         credential_fingerprint: String,
         name: String,
     ) -> Result<(), crate::NookRejection> {
-        AppId::parse(&app_id)?;
+        let app_id = AppId::parse(&app_id)?;
         device_access::AppPasskeyNameUpdate {
             app_id: &app_id,
             credential_fingerprint: &CredentialLabel::from(credential_fingerprint.as_str()),
