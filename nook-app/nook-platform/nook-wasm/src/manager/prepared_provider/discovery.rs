@@ -391,6 +391,8 @@ impl ProviderInventories {
             (InventoryCursor::Drive(discovery), RemoteEventStore::GoogleDrive(store)) => {
                 store
                     .publish_events(DrivePublication {
+                        root: &drive.root,
+                        placed,
                         events,
                         approved,
                         discovery,

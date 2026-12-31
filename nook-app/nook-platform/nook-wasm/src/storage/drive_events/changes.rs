@@ -146,11 +146,8 @@ mod tests {
                 event: &EventFixture,
             ) -> anyhow::Result<FetchRoute> {
                 let file = File::signed("created", event);
-                Ok(FetchRoute::ok(
-                    "POST",
-                    UPLOAD,
-                    &serde_json::to_string(&file)?,
-                ))
+                let body = serde_json::to_string(&file)?;
+                Ok(FetchRoute::ok("POST", UPLOAD, &body))
             }
         }
 
@@ -195,9 +192,11 @@ mod tests {
             let approved = store.discover_event_ids(&mut discovery).await?;
             store
                 .publish_events(DrivePublication {
+                    root: &fixture.root,
+                    placed: &fixture.placed,
                     approved: &approved,
                     discovery: &mut discovery,
-                    events: &[event.checked(&fixture.location)?],
+                    events: &[event.checked(fixture.placed.location())?],
                 })
                 .await?;
             let mut expected = approved;
@@ -243,10 +242,12 @@ mod tests {
                 FetchRoute::ok("GET", MEDIA, "corrupt"),
             ])?;
             let approved = store.discover_event_ids(&mut discovery).await?;
-            let checked = [event.checked(&fixture.location)?];
+            let checked = [event.checked(fixture.placed.location())?];
             assert!(matches!(
                 store
                     .publish_events(DrivePublication {
+                        root: &fixture.root,
+                        placed: &fixture.placed,
                         approved: &approved,
                         discovery: &mut discovery,
                         events: &checked
@@ -258,6 +259,8 @@ mod tests {
             assert!(matches!(
                 store
                     .publish_events(DrivePublication {
+                        root: &fixture.root,
+                        placed: &fixture.placed,
                         approved: &Fixture::ids(&[SECOND])?,
                         discovery: &mut discovery,
                         events: &checked
@@ -299,7 +302,9 @@ mod tests {
             ])?;
             store
                 .publish_events(DrivePublication {
-                    events: &[event.checked(&fixture.location)?],
+                    root: &fixture.root,
+                    placed: &fixture.placed,
+                    events: &[event.checked(fixture.placed.location())?],
                     discovery: &mut DriveDiscovery::default(),
                     approved: &BTreeSet::new(),
                 })
@@ -407,7 +412,9 @@ mod tests {
     use crate::storage::drive_events::DriveDiscovery;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{DriveEventParent, EventId, EventLogLocation, ProviderSecretText, StoreId};
+    use nook_core::{
+        DriveEventParent, EventId, KeyringId, PlacedNamespace, ProviderSecretText, StoreId,
+    };
     use serde::Serialize;
     use std::collections::BTreeSet;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -515,14 +522,22 @@ mod tests {
 
     pub(super) struct Fixture {
         token: ProviderSecretText,
-        location: EventLogLocation,
+        pub(super) root: DriveEventParent,
+        pub(super) placed: PlacedNamespace,
     }
 
     impl Fixture {
         pub(super) fn new() -> anyhow::Result<Self> {
+            Self::for_store("store_testtoken11")
+        }
+        fn for_store(id: &str) -> anyhow::Result<Self> {
             Ok(Self {
                 token: WasmFixture::secret("drive-test")?,
-                location: EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
+                root: DriveEventParent::shared_folder_id("root"),
+                placed: PlacedNamespace::vault(
+                    KeyringId::parse("idn_abcdefghijk")?,
+                    StoreId::parse(id)?,
+                ),
             })
         }
 
@@ -530,7 +545,7 @@ mod tests {
             DriveEventStore {
                 token: &self.token,
                 parent: DriveEventParent::shared_folder_id(folder),
-                location: &self.location,
+                location: self.placed.location(),
             }
         }
 
@@ -538,19 +553,13 @@ mod tests {
             let response = StartPage {
                 start_page_token: "initial",
             };
-            Ok(FetchRoute::ok(
-                "GET",
-                START,
-                &serde_json::to_string(&response)?,
-            ))
+            let body = serde_json::to_string(&response)?;
+            Ok(FetchRoute::ok("GET", START, &body))
         }
         fn inventory(files: Vec<File>, completion: InventoryEnd) -> anyhow::Result<FetchRoute> {
             let response = Inventory { files, completion };
-            Ok(FetchRoute::ok(
-                "GET",
-                FILES,
-                &serde_json::to_string(&response)?,
-            ))
+            let body = serde_json::to_string(&response)?;
+            Ok(FetchRoute::ok("GET", FILES, &body))
         }
         pub(super) fn list() -> anyhow::Result<FetchRoute> {
             Self::inventory(vec![File::event("a", FIRST)], InventoryEnd::Complete {})
@@ -599,11 +608,9 @@ mod tests {
                 changes,
                 continuation,
             };
-            Ok(FetchRoute::ok(
-                "GET",
-                &format!("changes?pageToken={token}&"),
-                &serde_json::to_string(&response)?,
-            ))
+            let path = format!("changes?pageToken={token}&");
+            let body = serde_json::to_string(&response)?;
+            Ok(FetchRoute::ok("GET", &path, &body))
         }
         pub(super) fn idle(token: &str) -> anyhow::Result<FetchRoute> {
             Self::page(token, vec![], Continuation::NewStartPageToken("warm"))
@@ -861,10 +868,7 @@ mod tests {
     async fn a_different_resolved_folder_or_log_cannot_reuse_the_previous_cursor()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let other = Fixture {
-            token: WasmFixture::secret("drive-test")?,
-            location: EventLogLocation::Vault(StoreId::parse("store_testtoken22")?),
-        };
+        let other = Fixture::for_store("store_testtoken22")?;
         let mut discovery = DriveDiscovery::default();
         let stub = FetchStub::install(vec![
             Fixture::start()?,
