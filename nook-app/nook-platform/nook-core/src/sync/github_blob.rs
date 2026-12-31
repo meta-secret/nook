@@ -47,7 +47,10 @@ mod tests {
         ] {
             let bytes = EventStorageBytes::from(text.as_bytes().to_vec());
             let id = GitObjectId::from(GitBlobChecksum::from(&bytes));
-            assert!(id == GitObjectId::try_from(expected.to_owned())?);
+            assert!(
+                id.eq(&GitObjectId::try_from(expected.to_owned())?),
+                "blob ID differs from the Git reference"
+            );
             let repository = Url::parse("https://api.github.com/repos/owner/events")?;
             let blob = GitHubObject::Blob(&id).endpoint(&repository)?;
             assert_eq!(

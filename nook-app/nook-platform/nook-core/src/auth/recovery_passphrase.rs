@@ -671,7 +671,7 @@ mod tests {
                 secrets_key: phone.app.decrypt_envelope(&dek.secrets_key_ciphertext)?,
                 members_key: phone.app.decrypt_envelope(&dek.members_key_ciphertext)?,
             };
-            assert!(opened == *keys, "the phone opens both current keys");
+            assert!(opened.eq(keys), "the phone opens both current keys");
         }
         let member = state
             .member(phone.app.app_id())

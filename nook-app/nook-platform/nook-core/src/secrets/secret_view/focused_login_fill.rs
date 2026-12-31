@@ -353,7 +353,10 @@ mod tests {
         let encoded = serde_json::to_string(&origin)?;
         assert_eq!(encoded, r#""https://example.com/login?next=home""#);
         let decoded: FocusedLoginFillOrigin = serde_json::from_str(&encoded)?;
-        assert!(decoded == origin);
+        assert!(
+            decoded.eq(&origin),
+            "round trip changed the focused login origin"
+        );
         assert!(serde_json::from_str::<FocusedLoginFillOrigin>("\"https://\"").is_err());
         Ok(())
     }

@@ -615,15 +615,15 @@ pub(super) mod browser_tests {
         assert!(BrowserFixture::route()?.locator(&source).await?.is_none());
         assert!(SimpleGeneration::durable_state(&candidate).await? == GenerationState::Staged);
         let latest = SimpleGeneration::snapshot(&source).await?;
-        assert!(
+        assert_eq!(
             BrowserFixture::route()?
                 .decide(MigrationDecision {
                     source: &source,
                     destination: MigrationTarget::Staged(&candidate),
                     choice: MigrationChoice::Inspect
                 })
-                .await?
-                == SimpleVaultMigrationStatus::MigrationRequired
+                .await?,
+            SimpleVaultMigrationStatus::MigrationRequired
         );
         BrowserFixture::route()?
             .transfer(GenerationCopy {
@@ -655,15 +655,15 @@ pub(super) mod browser_tests {
         // release saving a new edit after the commit point.
         BrowserFixture::put(&source, "active_vault_id", "later").await?;
         let saved = SimpleGeneration::snapshot(&source).await?;
-        assert!(
+        assert_eq!(
             BrowserFixture::route()?
                 .decide(MigrationDecision {
                     source: &source,
                     destination: MigrationTarget::Staged(&candidate),
                     choice: MigrationChoice::Inspect
                 })
-                .await?
-                == SimpleVaultMigrationStatus::Ready
+                .await?,
+            SimpleVaultMigrationStatus::Ready
         );
         original.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
         saved.verify(&SimpleGeneration::snapshot(&source).await?)?;

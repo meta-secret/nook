@@ -652,7 +652,10 @@ mod tests {
         let display = DevicePassphraseDisplay::try_from(response)?;
         let mut wire = zeroize::Zeroizing::new(Vec::new());
         serde_json::to_writer(&mut *wire, &display)?;
-        assert!(wire.as_slice() == br#""acorn-cabin-dawn-kitten-ocean""#);
+        assert!(
+            wire.as_slice().eq(br#""acorn-cabin-dawn-kitten-ocean""#),
+            "serialized device passphrase differs from the expected display"
+        );
         let malformed: DevicePassphraseSetupResponse =
             serde_json::from_str(r#"{"ok":true,"words":"1"}"#)?;
         assert!(matches!(

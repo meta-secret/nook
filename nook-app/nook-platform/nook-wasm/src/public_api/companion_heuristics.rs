@@ -534,7 +534,10 @@ mod browser_tests {
         assert!(!page_has_backup_code_hint("nothing useful"));
         let codes = extract_backup_code_candidates(page.to_owned())?;
         let decoded: Zeroizing<Vec<String>> = serde_wasm_bindgen::from_value(codes.js_value())?;
-        assert!(*decoded == ["A1B2-C3D4-E5F6", "1234 5678"]);
+        assert!(
+            decoded.as_slice().eq(&["A1B2-C3D4-E5F6", "1234 5678"]),
+            "WASM returned different backup codes or changed their order"
+        );
         assert_eq!(expand_identity_text("  Login  "), "login");
 
         assert_eq!(parse_page_input_type("email"), PageInputType::Email);

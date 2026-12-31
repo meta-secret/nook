@@ -73,13 +73,19 @@ mod tests {
         let expected = (0..64)
             .map(|index| format!("CODE-{index:04}"))
             .collect::<Vec<_>>();
-        assert!(serde_json::to_value(&result)? == serde_json::json!({"codes":expected}));
+        assert!(
+            serde_json::to_value(&result)?.eq(&serde_json::json!({"codes":expected})),
+            "expected the first 64 backup codes in page order"
+        );
         let text = ["1".repeat(64), "2".repeat(65), "ordinary prose".to_owned()].join("\n");
         let result = AuthenticationBackupCodeExtractionRequest {
             text: text.try_into()?,
         }
         .extract();
-        assert!(serde_json::to_value(&result)? == serde_json::json!({"codes":["1".repeat(64)]}));
+        assert!(
+            serde_json::to_value(&result)?.eq(&serde_json::json!({"codes":["1".repeat(64)]})),
+            "only the code at the length limit should be retained"
+        );
         Ok(())
     }
     #[test]
@@ -89,7 +95,10 @@ mod tests {
         let request = AuthenticationBackupCodeExtractionRequest {
             text: text.try_into()?,
         };
-        assert!(serde_json::to_value(request.extract())? == serde_json::json!({"codes":[]}));
+        assert!(
+            serde_json::to_value(request.extract())?.eq(&serde_json::json!({"codes":[]})),
+            "non-code text at the byte limit should yield no candidates"
+        );
         assert!(AuthenticationBackupCodeText::try_from("é".repeat(32_769)).is_err());
         assert!(
             serde_json::from_str::<AuthenticationBackupCodeExtractionRequest>(r#"{"text":false}"#)
@@ -104,7 +113,10 @@ mod tests {
         let empty = AuthenticationBackupCodeExtractionRequest {
             text: String::new().try_into()?,
         };
-        assert!(serde_json::to_value(empty.extract())? == serde_json::json!({"codes":[]}));
+        assert!(
+            serde_json::to_value(empty.extract())?.eq(&serde_json::json!({"codes":[]})),
+            "empty text should yield no candidates"
+        );
         Ok(())
     }
 }

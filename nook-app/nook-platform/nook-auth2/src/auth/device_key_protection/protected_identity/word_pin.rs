@@ -259,7 +259,10 @@ mod tests {
         let admitted = admit(challenge.expose())?;
         let mut wire = Zeroizing::new(Vec::new());
         serde_json::to_writer(&mut *wire, &admitted)?;
-        assert!(serde_json::from_slice::<&str>(&wire)? == display);
+        assert!(
+            serde_json::from_slice::<&str>(&wire)?.eq(display),
+            "serialized device passphrase differs from the displayed phrase"
+        );
         assert!(admit(display).is_err());
         for spelling in [challenge.expose(), display] {
             assert_eq!(challenge.check(spelling), DevicePassphraseEntry::Matches);

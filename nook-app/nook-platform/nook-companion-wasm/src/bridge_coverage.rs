@@ -34,7 +34,12 @@ mod tests {
             let decoded: zeroize::Zeroizing<Vec<String>> =
                 serde_wasm_bindgen::from_value(codes.js_value())
                     .map_err(|_| "expected an array of backup-code strings")?;
-            assert!(*decoded == ["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"]);
+            assert!(
+                decoded
+                    .as_slice()
+                    .eq(&["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"]),
+                "WASM returned different backup codes or changed their order"
+            );
             let normalized =
                 normalize_simple_vault_base_url(root).map_err(|_| "normalization failed")?;
             assert_eq!(normalized.js_value(), "https://simple.nokey.sh/root/");
@@ -43,8 +48,14 @@ mod tests {
         {
             let codes = BackupCodePageText::from(page).extract_backup_code_candidates();
             assert!(
-                serde_json::to_value(&codes).map_err(|error| error.to_string())?
-                    == serde_json::json!(["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"])
+                serde_json::to_value(&codes)
+                    .map_err(|error| error.to_string())?
+                    .eq(&serde_json::json!([
+                        "A1B2-C3D4-E5F6",
+                        "1234 5678",
+                        "- AB12-CD34"
+                    ])),
+                "serialization changed the backup codes or their order"
             );
             let normalized =
                 SimpleVaultBaseUrl::try_from(root).map_err(|error| error.to_string())?;
