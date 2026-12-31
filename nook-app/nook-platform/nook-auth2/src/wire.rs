@@ -4,7 +4,7 @@ use crate::errors::{MultiDeviceError, MultiDeviceResult, ValidationError, Valida
 use age::pq::{Identity, Recipient};
 use age::scrypt;
 use age::secrecy::{ExposeSecret, SecretString};
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{SigningKey, VerifyingKey};
 use hmac::{Hmac, KeyInit};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -634,12 +634,18 @@ impl TryFrom<&SigningSeedHex> for SigningKey {
     }
 }
 
+impl From<&VerifyingKey> for DeviceSigningPublicKeyV1 {
+    fn from(key: &VerifyingKey) -> Self {
+        Self::Ed25519Hex(hex::encode(key.as_bytes()))
+    }
+}
+
 impl TryFrom<&SigningSeedHex> for DeviceSigningPublicKeyV1 {
     type Error = ValidationError;
 
     fn try_from(seed: &SigningSeedHex) -> ValidationResult<Self> {
         let signer = SigningKey::try_from(seed)?;
-        Self::try_from(hex::encode(signer.verifying_key().as_bytes()))
+        Ok(Self::from(&signer.verifying_key()))
     }
 }
 

@@ -136,8 +136,8 @@ mod tests {
         }
         .build()?;
         let bytes = EventStorageBytes::try_from(&signed)?;
-        assert!(bytes.as_ref().starts_with(b"schema_version:"));
         let event = VaultEvent::parse_event_storage_bytes(&bytes)?;
+        assert_eq!(VaultEvent::serialize_event_storage_yaml(&event)?, bytes);
         assert_eq!(event.body.actor_id, signing.actor_id()?);
         assert_eq!(event.body.parents, [EventId::parse(a)?, EventId::parse(b)?]);
         assert_eq!(event.validate_envelope(&store_id)?, signed.id()?);
