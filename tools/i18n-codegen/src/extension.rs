@@ -183,10 +183,12 @@ mod tests {
     use crate::catalogs::{Application, Catalogs, Locale, Selection};
     use serde_json::{Value, json};
 
-    const EXTENSION: Selection = Selection {
-        application: Application::Extension,
-        locale: Locale::En,
-    };
+    impl Selection {
+        const EXTENSION: Self = Self {
+            application: Application::Extension,
+            locale: Locale::En,
+        };
+    }
 
     #[test]
     fn chrome_and_typescript_share_native_names_and_preserve_substitutions() -> anyhow::Result<()> {
@@ -195,7 +197,7 @@ mod tests {
             "passkey":{"save_title": "Save for $1?"}, "setup":{"status_locked":"Locked"}
         }});
         let catalogs = Catalogs::extension_fixture(&catalog.to_string())?;
-        let bundle = catalogs.compose(EXTENSION);
+        let bundle = catalogs.compose(Selection::EXTENSION);
         let messages = ChromeMessages::try_from(&bundle)?;
         let actual: Value = serde_json::from_str(&messages.chrome_messages()?)?;
         assert_eq!(
@@ -220,7 +222,7 @@ mod tests {
             "setup":{"status_locked":"locked"}
         }});
         let catalogs = Catalogs::extension_fixture(&catalog.to_string())?;
-        let bundle = catalogs.compose(EXTENSION);
+        let bundle = catalogs.compose(Selection::EXTENSION);
         assert!(matches!(
             ChromeMessages::try_from(&bundle),
             Err(ExtensionError::DuplicateIdentifier { name }) if name == ChromeName::locked()

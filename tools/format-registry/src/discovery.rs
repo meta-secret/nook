@@ -149,22 +149,26 @@ impl Graph {
             if !seen.insert(path.to_string()) {
                 continue;
             }
-            if matches!(scope, Traversal::SinglePayload(_))
-                && path != start
-                && self.versions.contains_key(&path)
-            {
-                continue;
-            }
-            let shape = self.shape(&path)?;
-            if matches!(scope, Traversal::SinglePayload(_))
-                && shape.kind == ShapeKind::Enum
-                && !self.versions.contains_key(&path)
-                && !self.frozen_component((start, &path))
-            {
-                return Err(DiscoveryError::UnregisteredPayloadEnum {
-                    path: path.to_string(),
-                    start: start.to_string(),
-                });
+            let shape = match scope {
+                Traversal::SinglePayload(owner)
+                    if path != owner && self.versions.contains_key(&path) =>
+                {
+                    continue;
+                }
+                Traversal::DurableRoot(_) | Traversal::SinglePayload(_) => self.shape(&path)?,
+            };
+            match scope {
+                Traversal::SinglePayload(owner)
+                    if shape.kind == ShapeKind::Enum
+                        && !self.versions.contains_key(&path)
+                        && !self.frozen_component((owner, &path)) =>
+                {
+                    return Err(DiscoveryError::UnregisteredPayloadEnum {
+                        path,
+                        start: owner.to_owned(),
+                    });
+                }
+                Traversal::DurableRoot(_) | Traversal::SinglePayload(_) => {}
             }
             let conversions = self.conversions.links(&path, &shape.definition["attrs"])?;
             for dependency in shape.links.iter().chain(&conversions) {
