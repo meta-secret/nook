@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn completion_consumes_one_bound_operation_without_a_replacement_key() -> anyhow::Result<()> {
         let fixture = LoginFingerprintFixture::new()?;
-        let prepared = fixture.request().prepare(FingerprintKind::Version);
+        let prepared = FingerprintRequest::from(&fixture).prepare(FingerprintKind::Version);
         let finish: fn(_) -> ValidationResult<SecretFingerprint> =
             CanonicalSecretFingerprint::finish;
         assert_eq!(finish(prepared)?, fixture.value.fingerprint(&fixture.key)?);
@@ -361,10 +361,13 @@ mod tests {
                 key: SymmetricKey::parse(&"a".repeat(64))?,
             })
         }
-        fn request(&self) -> FingerprintRequest<'_> {
-            FingerprintRequest {
-                value: &self.value,
-                secrets_key: &self.key,
+    }
+
+    impl<'a> From<&'a LoginFingerprintFixture> for FingerprintRequest<'a> {
+        fn from(fixture: &'a LoginFingerprintFixture) -> Self {
+            Self {
+                value: &fixture.value,
+                secrets_key: &fixture.key,
             }
         }
     }
@@ -372,7 +375,7 @@ mod tests {
     #[test]
     fn canonical_login_frames_and_digest_schemes_are_fixed() -> anyhow::Result<()> {
         let fixture = LoginFingerprintFixture::new()?;
-        let identity = fixture.request().prepare(FingerprintKind::Identity);
+        let identity = FingerprintRequest::from(&fixture).prepare(FingerprintKind::Identity);
         assert_eq!(
             identity.canonical.0,
             b"5:login\x0019:https://example.com\x005:alice\x00"
@@ -382,7 +385,7 @@ mod tests {
             identity.finish()?.as_str(),
             "hmac-sha256:v1:adcfee05e4060a40a182e52d2c882bf8695038a157c37555573b4f88586a4900"
         );
-        let version = fixture.request().prepare(FingerprintKind::Version);
+        let version = FingerprintRequest::from(&fixture).prepare(FingerprintKind::Version);
         assert_eq!(
             version.canonical.0,
             b"5:login\x0019:https://example.com\x005:alice\x008: secret \x00"
@@ -615,7 +618,7 @@ mod tests {
         let fixture = LoginFingerprintFixture::new()?;
         let original = fixture.value.clone();
         {
-            let prepared = fixture.request().prepare(FingerprintKind::Version);
+            let prepared = FingerprintRequest::from(&fixture).prepare(FingerprintKind::Version);
             assert!(ptr::eq(prepared.secrets_key, &raw const fixture.key));
         }
         assert_eq!(fixture.value, original);

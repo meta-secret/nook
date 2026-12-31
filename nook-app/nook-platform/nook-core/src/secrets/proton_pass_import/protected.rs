@@ -31,20 +31,8 @@ impl<'a> ProtonPassMessage<'a> {
 }
 
 /// An adapter's transient plaintext. Core still checks its size and parses the JSON.
+#[derive(derive_more::From)]
 pub struct ProtonPassPlaintext(Zeroizing<Vec<u8>>);
-
-impl From<Zeroizing<Vec<u8>>> for ProtonPassPlaintext {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: receives zeroizing JSON bytes from the decryption adapter"
-        )
-    )]
-    fn from(bytes: Zeroizing<Vec<u8>>) -> Self {
-        Self(bytes)
-    }
-}
 
 /// Cryptographic boundary for an admitted binary `OpenPGP` message. Implementors
 /// must authenticate the entire payload and return only verified literal data.

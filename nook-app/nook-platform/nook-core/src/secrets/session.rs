@@ -405,13 +405,15 @@ mod tests {
                 yaml,
             })
         }
+    }
 
-        fn request(&self) -> ReplaceSecretInput<'_> {
-            ReplaceSecretInput {
-                old_id: Self::OLD,
-                new_id: Self::NEW,
+    impl<'a> From<&'a ReplacementFixture> for ReplaceSecretInput<'a> {
+        fn from(fixture: &'a ReplacementFixture) -> Self {
+            Self {
+                old_id: ReplacementFixture::OLD,
+                new_id: ReplacementFixture::NEW,
                 secret_type: SecretType::Login,
-                data_yaml: &self.yaml,
+                data_yaml: &fixture.yaml,
             }
         }
     }
@@ -559,7 +561,7 @@ mod tests {
     fn non_authenticator_projection_cannot_admit_reviewed_replacement() -> anyhow::Result<()> {
         let mut fixture = ReplacementFixture::new()?;
         let before = fixture.state.secrets.clone();
-        let yaml = Zeroizing::new(fixture.request().data_yaml.to_owned());
+        let yaml = Zeroizing::new(ReplaceSecretInput::from(&fixture).data_yaml.to_owned());
         let result = EncryptedSecretSession {
             state: &mut fixture.state,
             crypto: &fixture.crypto,

@@ -143,11 +143,6 @@ impl BitwardenExport<'_> {
             .plan()
     }
 }
-impl BitwardenImportError {
-    fn encrypted(message: impl Into<String>) -> Self {
-        Self::InvalidEncryptedExport(message.into())
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::{BitwardenExport, BitwardenExportAccess, BitwardenImportError};

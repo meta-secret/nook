@@ -10,6 +10,7 @@ use crate::SecretValue;
 use archive::OnePasswordArchive;
 use std::fmt;
 use thiserror::Error;
+use zip::result::ZipError;
 /// Unsupported 1PUX format version reported at the import boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnsupportedOnePasswordExportVersion(u32);
@@ -81,20 +82,9 @@ pub struct OnePasswordImportPlan {
 /// let _ = export.plan();
 /// let _ = export.plan();
 /// ```
+#[derive(derive_more::From)]
 pub struct OnePasswordExport<'a> {
     bytes: &'a [u8],
-}
-impl<'a> From<&'a [u8]> for OnePasswordExport<'a> {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: accepts the original 1PUX ZIP archive bytes"
-        )
-    )]
-    fn from(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
 }
 
 impl<'a> OnePasswordExport<'a> {
@@ -102,11 +92,13 @@ impl<'a> OnePasswordExport<'a> {
         OnePasswordArchive::open(self.bytes)?.check()?.plan()
     }
 }
-impl OnePasswordImportError {
-    fn archive(_: impl fmt::Display) -> Self {
+
+impl From<ZipError> for OnePasswordImportError {
+    fn from(_: ZipError) -> Self {
         Self::InvalidArchive("invalid export contents".to_owned())
     }
 }
+
 #[cfg(test)]
 pub(super) mod tests {
     use std::io::Write;
