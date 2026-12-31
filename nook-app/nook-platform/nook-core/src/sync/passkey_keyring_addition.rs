@@ -204,7 +204,7 @@ mod tests {
 
     impl ProviderKeyring {
         fn new(laptop: &LaptopPasskey, founding: &Founding<'_>) -> anyhow::Result<Self> {
-            let signer = SigningIdentity::from_seed_hex_stored(founding.signer.as_str())?;
+            let signer = SigningIdentity::try_from(founding.signer)?;
             let at = IsoTimestamp::parse("2026-10-27T17:28:00Z")?;
             let signing = KeyringEventSigning {
                 signing_key: signer.signing_key(),

@@ -136,11 +136,8 @@ async fn invited_device_reuses_passkey_without_reusing_membership()
         prf_output: &WebAuthnPrfOutput::try_from(vec![10; 32])?,
     };
     let existing = PasskeyRecoveryRequest::deterministic().recover(&input)?;
-    let original = nook_core::SigningIdentity::from_seed_hex_stored(
-        input
-            .user_handle
-            .derive_signing_seed(input.prf_output)?
-            .as_str(),
+    let original = nook_core::SigningIdentity::try_from(
+        &input.user_handle.derive_signing_seed(input.prf_output)?,
     )?;
     let mut racing_tab = NookVaultManager::new();
     manager

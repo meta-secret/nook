@@ -10,6 +10,7 @@ use super::{
 };
 use crate::StoredStringRecord;
 use crate::storage::keyring::CheckedKeyringSigningMaterial;
+use crate::storage::keyring::local_key_store::GenesisOwner;
 use crate::{IndexedDbUpdate, NookDatabase};
 use crate::{NookError, storage::indexed_db};
 use indexed_db::{StringUpdateGuard, StringUpdateResult};
@@ -52,6 +53,10 @@ impl PendingSimpleGenesisV1 {
                 "Genesis event belongs to another signer.".to_owned(),
             ));
         }
+        let proposed_signing_seed_envelope = signer.seal_for_genesis(GenesisOwner {
+            app_key,
+            keyring_id: &self.keyring_id,
+        })?;
         let event = VaultEvent::sign(body, signer.identity().signing_key())?;
         let proposed_yaml =
             String::from_utf8(VaultEvent::serialize_event_storage_yaml(&event)?.into())
@@ -61,7 +66,7 @@ impl PendingSimpleGenesisV1 {
             expected: self.clone(),
             proposed_yaml,
             proposed_public_key,
-            proposed_signing_seed_envelope: signer.seal_for_genesis(app_key)?,
+            proposed_signing_seed_envelope,
         })
     }
     pub(crate) async fn pin_event(
@@ -245,6 +250,20 @@ mod tests {
         assert_ne!(different_store.store_id, fixture.pending.store_id);
         assert_ne!(different_keyring.keyring_id, fixture.pending.keyring_id);
         assert_ne!(different_time.created_at, fixture.pending.created_at);
+        // A signer cannot be reassigned before preparation or in a concurrent tab.
+        let other_app = AppKey::generate()?;
+        assert!(matches!(
+            fixture.pending.prepare_event(SimpleGenesisEventInput {
+                app_key: &other_app,
+                ..fixture.input()
+            }),
+            Err(NookError::Database(message)) if message == "Genesis event belongs to another signer."
+        ));
+        assert!(matches!(
+            different_keyring.prepare_event(fixture.input()),
+            Err(NookError::Database(message)) if message == "Genesis event belongs to another signer."
+        ));
+        assert_eq!(fixture.marker().await?, original);
         for replacement in [different_store, different_keyring, different_time] {
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: super::PENDING_SIMPLE_GENESIS_KEY,

@@ -22,6 +22,7 @@ mod signing;
 use protection::KeyringTransitionAdmission;
 pub(super) use protection::{ProtectedKeyringPublication, ProtectionTarget};
 
+pub(super) use signing::GenesisOwner;
 pub(crate) use signing::{CheckedKeyringSigningMaterial, LocalKeyringSigner, MemberSigner};
 
 pub(crate) const LOCAL_KEY_STORE_KEY: &str = "local_identity_keyring_v1";

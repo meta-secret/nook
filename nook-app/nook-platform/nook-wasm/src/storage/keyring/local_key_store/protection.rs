@@ -7,9 +7,7 @@
 #[cfg(test)]
 use super as local_key_store;
 use super::ProtectedLocalKeyringSave;
-use super::signing::{
-    KeyringMemberSigner, KeyringSigningEvidence, MemberSigner, ProtectedMemberSigner,
-};
+use super::signing::{KeyringMemberSigner, KeyringSigningEvidence, MemberSigner};
 #[cfg(test)]
 use crate::IdbPutStringRequest;
 use crate::KeyringDbEnsureLocalKeyringInDirectory;
@@ -203,11 +201,11 @@ impl<'a> SelectedProtection<'a> {
         let member = KeyringMemberSigner::try_from(KeyringSigningEvidence {
             directory: &directory,
             keyring_id: &keyring_id,
-            app_id: app_key.app_id(),
+            app_key,
         })?;
         let (updated, signing_public_key) = match key_store.entry(&keyring_id) {
             LocalKeyProtection::Protected(entry) => {
-                let signing = member.open(ProtectedMemberSigner { entry, app_key })?;
+                let signing = member.open(entry)?;
                 let (entry, public_key) =
                     signing.protect(app_key.prepare_local_protection(wrapped_app_key.clone())?)?;
                 (key_store.replace(entry), public_key)
