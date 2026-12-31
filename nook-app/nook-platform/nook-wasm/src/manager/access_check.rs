@@ -142,6 +142,7 @@ mod browser_tests {
     use crate::public_api::{NookAccessCheckSource, NookRemoteSource};
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use nook_core::{DriveVaultFolderLookup, S3Connection, StoreId};
     use wasm_bindgen_test::*;
 
@@ -163,7 +164,7 @@ mod browser_tests {
             FetchRoute::ok("GET", LIST, empty),
         ])?;
         let contents = NookAccessCheckSource::Remote(NookRemoteSource::GoogleDrive {
-            access_token: WasmFixture::secret("drive-access-token")?,
+            access_token: ProviderSecretText::try_from("drive-access-token".to_owned())?,
         })
         .contents()
         .await?;

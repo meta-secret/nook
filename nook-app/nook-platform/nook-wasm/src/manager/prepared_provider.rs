@@ -481,7 +481,7 @@ impl PreparedProvider {
     ) -> Result<Self, ValidationError> {
         Ok(Self::from(RemoteProvider::Github(PreparedGithub {
             account: Sha256Hex::from_bytes(b"test-github-principal"),
-            token: WasmFixture::secret(token)?,
+            token: ProviderSecretText::try_from(token.to_owned())?,
             repository: GithubRepositoryPath(repository.to_owned()),
         })))
     }
@@ -494,7 +494,7 @@ impl PreparedProvider {
         Ok(Self::from(RemoteProvider::GoogleDrive(
             PreparedGoogleDrive {
                 account: Sha256Hex::from_bytes(b"fixture Drive account"),
-                token: WasmFixture::secret(token)?,
+                token: ProviderSecretText::try_from(token.to_owned())?,
                 root: DriveEventParent::shared_folder_id(root),
                 folders: RefCell::default(),
             },

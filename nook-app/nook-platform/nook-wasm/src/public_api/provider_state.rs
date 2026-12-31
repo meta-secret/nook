@@ -50,6 +50,7 @@ pub enum NookStagedStorageArgsState {
 }
 
 #[wasm_bindgen]
+#[derive(derive_more::From)]
 pub struct NookStagedStorageArgs(StagedStorageConnection);
 
 #[wasm_bindgen]
@@ -71,12 +72,6 @@ impl NookStagedStorageArgs {
             }
         }?;
         Ok(result.encode()?)
-    }
-}
-
-impl NookStagedStorageArgs {
-    pub(super) const fn new(value: StagedStorageConnection) -> Self {
-        Self(value)
     }
 }
 
@@ -224,7 +219,7 @@ pub fn staged_storage_args(
     draft: &tsify::Ts<ProviderDraft>,
 ) -> Result<NookStagedStorageArgs, crate::NookRejection> {
     let draft = draft.decode()?;
-    Ok(NookStagedStorageArgs::new(StagedStorageConnection::from(
+    Ok(NookStagedStorageArgs::from(StagedStorageConnection::from(
         draft,
     )))
 }
@@ -350,6 +345,7 @@ pub fn provider_draft_gap_translation_key(
 mod tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use nook_core::{
         ActiveVaultScope, AuthProvidersSnapshot, GithubDraftForm, GoogleDriveAccess,
         GoogleDriveAuthorization, GoogleDriveFolderId, IsoTimestamp, LocalFolderProvider,
@@ -360,10 +356,6 @@ mod tests {
     use serde::Serialize;
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    fn ts<T: Tsify + Serialize>(value: &T) -> Result<tsify::Ts<T>, NookError> {
-        Ok(value.encode()?)
-    }
 
     /// A request as the host sends it, for the request types that only decode.
     fn wire<T: Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, NookError> {
@@ -397,7 +389,7 @@ mod tests {
             ProviderCredentialReadiness::Ready
         );
         let drive =
-            begin_provider_draft(&ts(&ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))?)?;
+            begin_provider_draft(&ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive).encode()?)?;
         assert_eq!(provider_draft_label(&drive)?, "Google Drive");
         assert_eq!(
             draft_storage_args(&drive)?.to_rust()?,
@@ -409,16 +401,16 @@ mod tests {
             staged_storage_args(&drive)?.state(),
             NookStagedStorageArgsState::Incomplete
         );
-        let folder = begin_provider_draft(&ts(&ProviderKind::LocalFolder)?)?;
+        let folder = begin_provider_draft(&ProviderKind::LocalFolder.encode()?)?;
         assert_eq!(
             draft_storage_args(&folder)?.to_rust()?,
             DraftStorageConnection::Ready {
                 connection: StorageConnection::Local
             }
         );
-        let s3 = s3_provider_draft(&ts(&WasmFixture::s3_connection()?)?)?;
+        let s3 = s3_provider_draft(&WasmFixture::s3_connection()?.encode()?)?;
         assert_eq!(provider_draft_label(&s3)?, "S3 · nook-dev/e2e");
-        let gap = ts(&ProviderDraftGap::GithubToken)?;
+        let gap = ProviderDraftGap::GithubToken.encode()?;
         assert_eq!(
             provider_draft_gap_translation_key(&gap)?,
             keys::ErrorsKey::ValidationGithubPatEmpty.as_str()
@@ -430,7 +422,7 @@ mod tests {
     fn a_row_a_chosen_folder_and_a_fresh_sign_in_become_drafts_and_rows()
     -> Result<(), crate::NookRejection> {
         let row = WasmFixture::github_row("github", "github_pat_TEST-ONLY", "team")?;
-        let draft = provider_row_draft(&ts(&row)?)?;
+        let draft = provider_row_draft(&row.encode()?)?;
         assert_eq!(
             provider_draft_kind(&draft)?.to_rust()?,
             ProviderKind::Github
@@ -453,7 +445,7 @@ mod tests {
         let authorization =
             |token: &str| -> Result<GoogleDriveAuthorization, crate::NookRejection> {
                 Ok(GoogleDriveAuthorization {
-                    access_token: WasmFixture::secret(token)?,
+                    access_token: ProviderSecretText::try_from(token.to_owned())?,
                     expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
                 })
             };

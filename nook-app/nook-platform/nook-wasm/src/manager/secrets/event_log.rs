@@ -243,8 +243,11 @@ impl NookVaultManager {
         &self,
     ) -> Result<Vec<crate::NookSecurityConflict>, crate::NookRejection> {
         let projection = self.load_projection_conflicts().await?;
-        NookSecurityConflict::security_conflicts_to_vec(projection.security_conflicts)
-            .map_err(Into::into)
+        Ok(projection
+            .security_conflicts
+            .into_iter()
+            .map(NookSecurityConflict::from)
+            .collect())
     }
 }
 
@@ -507,7 +510,7 @@ mod wasm_tests {
                 )
                 .await;
             assert!(result.is_err_and(|error| matches!(
-                error.failure(),
+                nook_core::NookFailure::from(&error),
                 nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
                     nook_core::EnginePrecondition::StateInvariant
                 ))

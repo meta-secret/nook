@@ -129,8 +129,8 @@ pub enum NookDriveRootOrigin {
     Existing,
 }
 
-impl NookGoogleDriveFolder {
-    pub(crate) fn new(connection: DriveVaultFolderConnection) -> Self {
+impl From<DriveVaultFolderConnection> for NookGoogleDriveFolder {
+    fn from(connection: DriveVaultFolderConnection) -> Self {
         Self {
             id: connection.id,
             name: connection.name,
@@ -354,7 +354,7 @@ mod tests {
             NookClientRunMode::Prod
         );
 
-        let folder = NookGoogleDriveFolder::new(DriveVaultFolderConnection {
+        let folder = NookGoogleDriveFolder::from(DriveVaultFolderConnection {
             id: "folder-1".to_owned(),
             name: "Vault".to_owned(),
             origin: NookDriveRootOrigin::Existing,
@@ -425,7 +425,7 @@ mod browser_tests {
         }
         assert!(NookClientRunModeUtil::parse("unknown").is_err());
 
-        let folder = NookGoogleDriveFolder::new(DriveVaultFolderConnection {
+        let folder = NookGoogleDriveFolder::from(DriveVaultFolderConnection {
             id: "folder".into(),
             name: "Vault".into(),
             origin: NookDriveRootOrigin::Created,

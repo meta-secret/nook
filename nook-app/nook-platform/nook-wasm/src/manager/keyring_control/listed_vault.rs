@@ -239,7 +239,7 @@ impl NookVaultManager {
                 if self_enroll && self.vault.meta.joins.contains_key(device.app_key.app_id()) {
                     return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
                 }
-                let page = NookSecretPage::from_core(self.query_secret_page(
+                let page = NookSecretPage::try_from(self.query_secret_page(
                     "",
                     SecretTypeFilter::All,
                     0,

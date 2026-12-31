@@ -785,11 +785,10 @@ mod tests {
     )]
     async fn changes_drain_pages_retain_candidates_apply_deletes_and_expire() -> anyhow::Result<()>
     {
-        use crate::test_fixtures::WasmFixture;
         use std::borrow::Cow;
 
         let f = Fixture::new()?;
-        let token = WasmFixture::secret("web-token")?;
+        let token = ProviderSecretText::try_from("web-token".to_owned())?;
         let cloud = ICloudLocation {
             token: &token,
             share: Cow::Borrowed(&f.target),
@@ -893,12 +892,11 @@ mod tests {
         )
     )]
     async fn shared_and_default_zones_stop_on_nonadvancing_pages() -> anyhow::Result<()> {
-        use crate::test_fixtures::WasmFixture;
         use std::borrow::Cow;
 
         let mut f = Fixture::new()?;
         f.target.role = ICloudShareRole::Participant;
-        let token = WasmFixture::secret("test-web-token")?;
+        let token = ProviderSecretText::try_from("test-web-token".to_owned())?;
         let mut discovery = ICloudDiscovery::default();
         let mut repeated = f.page("repeat", Vec::new());
         repeated.more_coming = true;

@@ -348,7 +348,7 @@ impl NookVaultManager {
         let signing = self.ensure_signing_identity().await?;
         let actor_id = signing.actor_id()?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
-        let created_at = IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
+        let created_at = IsoTimestamp::try_from(crate::BrowserTimestamp::now())?;
         let (event, bytes) = AppendEventInput::build(AppendEventInput {
             store_id: &store_id,
             actor_id: &actor_id,

@@ -469,7 +469,7 @@ mod tests {
         };
         assert_eq!(failure, CompanionPairingFailure::ProviderManifestMismatch);
         assert_eq!(
-            crate::NookRejection::from(failure).failure(),
+            nook_core::NookFailure::from(&crate::NookRejection::from(failure)),
             nook_core::NookFailure::Vault(nook_core::VaultFailure::CompanionPairing(
                 nook_companion_core::CompanionPairingErrorKind::ProviderManifestMismatch
             ))

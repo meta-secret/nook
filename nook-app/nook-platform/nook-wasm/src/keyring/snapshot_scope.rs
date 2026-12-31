@@ -10,11 +10,11 @@ pub(super) enum SnapshotVaultSelection {
     Directory,
     Selected(StoreId),
 }
-impl SnapshotVaultSelection {
-    pub(super) fn scope(&self) -> VaultSnapshotScope<'_> {
-        match self {
-            Self::Directory => VaultSnapshotScope::Directory,
-            Self::Selected(store_id) => VaultSnapshotScope::Selected(store_id),
+impl<'a> From<&'a SnapshotVaultSelection> for VaultSnapshotScope<'a> {
+    fn from(selection: &'a SnapshotVaultSelection) -> Self {
+        match selection {
+            SnapshotVaultSelection::Directory => Self::Directory,
+            SnapshotVaultSelection::Selected(store_id) => Self::Selected(store_id),
         }
     }
 }
@@ -22,8 +22,8 @@ pub(crate) enum CurrentAppId {
     Unidentified,
     Identified(AppId),
 }
-impl CurrentAppId {
-    pub(super) fn observe(value: &str) -> Self {
+impl From<&str> for CurrentAppId {
+    fn from(value: &str) -> Self {
         match AppId::parse(value) {
             Ok(app_id) => Self::Identified(app_id),
             Err(_) => Self::Unidentified,

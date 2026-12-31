@@ -85,7 +85,6 @@ mod tests {
     async fn account_scope_survives_token_rotation_but_rejects_missing_or_blank_identity()
     -> anyhow::Result<()> {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-        use crate::test_fixtures::WasmFixture;
 
         let mut routes = Vec::new();
         for id in ["10001", "10001", "10002", " "] {
@@ -106,8 +105,8 @@ mod tests {
             r#"{"user":{}}"#,
         ));
         let stub = FetchStub::install(routes)?;
-        let first = WasmFixture::secret("initial")?;
-        let next = WasmFixture::secret("rotated")?;
+        let first = ProviderSecretText::try_from("initial".to_owned())?;
+        let next = ProviderSecretText::try_from("rotated".to_owned())?;
         let account = DriveStorageClient::new(&first)
             .verify_drive_access()
             .await?;
@@ -125,7 +124,6 @@ mod tests {
     async fn about_rejection_preserves_request_and_status_but_drops_the_body() -> anyhow::Result<()>
     {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-        use crate::test_fixtures::WasmFixture;
         use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
         use reqwest::StatusCode;
 
@@ -135,7 +133,7 @@ mod tests {
             ..FetchRoute::failing("GET", "/about?fields=user", status.as_u16())
         };
         let _stub = FetchStub::install(vec![route])?;
-        let token = WasmFixture::secret("test-only-token")?;
+        let token = ProviderSecretText::try_from("test-only-token".to_owned())?;
         let Err(error) = DriveStorageClient::new(&token).verify_drive_access().await else {
             anyhow::bail!("Drive rejected access");
         };

@@ -181,7 +181,7 @@ impl OrdinarySimpleGenesisRequest<'_> {
             store_id: nook_core::StoreId::generate()
                 .map_err(|error| NookError::Database(error.to_string()))?,
             keyring_id: keyring.keyring_id,
-            created_at: IsoTimestamp::parse(&BrowserTimestamp::now().into_iso_string())
+            created_at: IsoTimestamp::try_from(BrowserTimestamp::now())
                 .map_err(|error| NookError::Database(error.to_string()))?,
             event_state: PendingSimpleGenesisEvent::AwaitingEvent {},
         };

@@ -301,7 +301,7 @@ impl NookVaultManager {
         let credential = DriveStorageClient::access_token(&zeroize::Zeroizing::new(access_token))?;
         let drive = DriveStorageClient::new(&credential);
         let account = drive.invite_account().await?;
-        DriveInvite::check_recipient(input.drive_providers(), &account)?;
+        input.check_drive_recipient(&account)?;
         let invite = self.record_keyring_invite().await?;
         let (code, passphrase) = DriveInvite::issue(
             input.to_core(invite)?,

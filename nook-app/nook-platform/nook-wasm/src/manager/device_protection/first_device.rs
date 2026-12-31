@@ -80,7 +80,7 @@ impl NookVaultManager {
             material: input.protect_invited_device()?,
             rp: BrowserPasskeyClient::ceremony_rp(rp_id),
             fingerprint,
-            observation: BrowserPasskeyObservation::new(&credential).observe_assertion(),
+            observation: BrowserPasskeyObservation::from(&credential).observe_assertion(),
         }))
     }
 

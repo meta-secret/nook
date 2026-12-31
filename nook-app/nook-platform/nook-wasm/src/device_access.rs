@@ -49,8 +49,8 @@ enum NookPasskeyTimestampEvidenceValue {
 #[derive(Clone)]
 pub struct NookPasskeyTimestampEvidence(NookPasskeyTimestampEvidenceValue);
 
-impl NookPasskeyTimestampEvidence {
-    fn from_created(value: device_access::PasskeyCreatedAtEvidence) -> Self {
+impl From<PasskeyCreatedAtEvidence> for NookPasskeyTimestampEvidence {
+    fn from(value: PasskeyCreatedAtEvidence) -> Self {
         match value {
             PasskeyCreatedAtEvidence::Unavailable => {
                 Self(NookPasskeyTimestampEvidenceValue::Unavailable)
@@ -60,8 +60,10 @@ impl NookPasskeyTimestampEvidence {
             ),
         }
     }
+}
 
-    fn from_last_used(value: device_access::PasskeyLastUsedAtEvidence) -> Self {
+impl From<PasskeyLastUsedAtEvidence> for NookPasskeyTimestampEvidence {
+    fn from(value: PasskeyLastUsedAtEvidence) -> Self {
         match value {
             PasskeyLastUsedAtEvidence::NotYetObserved => {
                 Self(NookPasskeyTimestampEvidenceValue::NotYetObserved)
@@ -510,27 +512,23 @@ impl NookDeviceAccessSnapshot {
         Ok(NookDeviceAccessSnapshot {
             protection,
             keyring_state,
-            device_id: NookDeviceAccessText::from_string(device_id),
-            credential_id: NookDeviceAccessText::from_string(credential_id),
-            user_handle_id: NookDeviceAccessText::from_string(user_handle_id),
-            passkey_name: NookDeviceAccessText::from_string(passkey.nook_name),
-            provider_label: NookDeviceAccessText::from_string(passkey.provider_label),
-            created_at: NookPasskeyTimestampEvidence::from_created(passkey.created_at),
-            last_used_at: NookPasskeyTimestampEvidence::from_last_used(passkey.last_used_at),
-            attachment: NookPasskeyAttachmentState::attachment_state(
-                passkey.observation.attachment,
-            ),
+            device_id: NookDeviceAccessText::from(device_id),
+            credential_id: NookDeviceAccessText::from(credential_id),
+            user_handle_id: NookDeviceAccessText::from(user_handle_id),
+            passkey_name: NookDeviceAccessText::from(passkey.nook_name),
+            provider_label: NookDeviceAccessText::from(passkey.provider_label),
+            created_at: NookPasskeyTimestampEvidence::from(passkey.created_at),
+            last_used_at: NookPasskeyTimestampEvidence::from(passkey.last_used_at),
+            attachment: NookPasskeyAttachmentState::from(passkey.observation.attachment),
             transports: passkey
                 .observation
                 .transports
                 .into_iter()
                 .map(|kind| NookPasskeyTransport { kind })
                 .collect(),
-            backup_state: NookPasskeyBackupState::backup_state(passkey.observation.backup_state),
+            backup_state: NookPasskeyBackupState::from(passkey.observation.backup_state),
             aaguid: match passkey.observation.aaguid.clone() {
-                AuthenticatorGuidEvidence::Reported(aaguid) => {
-                    NookDeviceAccessText::from_string(aaguid)
-                }
+                AuthenticatorGuidEvidence::Reported(aaguid) => NookDeviceAccessText::from(aaguid),
                 AuthenticatorGuidEvidence::NotReported => {
                     NookDeviceAccessText(NookDeviceAccessTextValue::Unknown)
                 }
@@ -619,11 +617,11 @@ impl NookDeviceVaultAccess {
                         NookDeviceAccessText(NookDeviceAccessTextValue::Unknown)
                     }
                     VaultUnlockHistory::Unlocked(timestamp) => {
-                        NookDeviceAccessText::from_string(timestamp.to_string())
+                        NookDeviceAccessText::from(timestamp.to_string())
                     }
                 },
                 verified_at: match verified_at {
-                    Some(timestamp) => NookDeviceAccessText::from_string(timestamp),
+                    Some(timestamp) => NookDeviceAccessText::from(timestamp),
                     None => NookDeviceAccessText(NookDeviceAccessTextValue::Unknown),
                 },
             });
@@ -922,15 +920,15 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn device_access_projection_wrappers_cover_unknown_and_known_states() {
-        let unknown = NookDeviceAccessText::from_string(String::new());
+        let unknown = NookDeviceAccessText::from(String::new());
         assert_eq!(unknown.kind(), NookDeviceAccessTextKind::Unknown);
         assert!(unknown.value().is_err());
-        let known = NookDeviceAccessText::from_string("label".into());
+        let known = NookDeviceAccessText::from(String::from("label"));
         assert_eq!(known.kind(), NookDeviceAccessTextKind::Known);
         assert_eq!(known.value().unwrap(), "label");
 
         let created_unknown =
-            NookPasskeyTimestampEvidence::from_created(PasskeyCreatedAtEvidence::Unavailable);
+            NookPasskeyTimestampEvidence::from(PasskeyCreatedAtEvidence::Unavailable);
         assert_eq!(
             created_unknown.kind(),
             NookPasskeyTimestampEvidenceKind::Unavailable
@@ -938,17 +936,16 @@ mod browser_tests {
         assert!(created_unknown.value().is_err());
         let timestamp =
             nook_core::IsoTimestamp::from_trusted("2026-09-01T00:00:00.000Z".to_owned());
-        let created_known =
-            NookPasskeyTimestampEvidence::from_created(PasskeyCreatedAtEvidence::Known {
-                timestamp: timestamp.clone(),
-            });
+        let created_known = NookPasskeyTimestampEvidence::from(PasskeyCreatedAtEvidence::Known {
+            timestamp: timestamp.clone(),
+        });
         assert_eq!(
             created_known.kind(),
             NookPasskeyTimestampEvidenceKind::Known
         );
         assert_eq!(created_known.value().unwrap(), timestamp.to_string());
         let not_observed =
-            NookPasskeyTimestampEvidence::from_last_used(PasskeyLastUsedAtEvidence::NotYetObserved);
+            NookPasskeyTimestampEvidence::from(PasskeyLastUsedAtEvidence::NotYetObserved);
         assert_eq!(
             not_observed.kind(),
             NookPasskeyTimestampEvidenceKind::NotYetObserved

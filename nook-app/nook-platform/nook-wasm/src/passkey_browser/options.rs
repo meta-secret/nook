@@ -110,7 +110,7 @@ enum RelyingPartySelection {
     BrowserOrigin,
     Explicit(String),
 }
-/// Named values required by `BrowserPasskeyClient::prf_extension`.
+/// PRF extension fields requested for the browser ceremony.
 pub(crate) struct BrowserPasskeyPrfExtension<'a> {
     pub(crate) prf_input: &'a [u8],
     pub(crate) credential_id: PrfCredentialSelection<'a>,
@@ -349,7 +349,7 @@ impl BrowserPasskeyClient {
         Ok(PasskeyCreationOptions {
             public_key: PublicKeyCredentialCreationOptions {
                 rp: PublicKeyCredentialRpEntity {
-                    id: match BrowserPasskeyClient::relying_party(rp_id) {
+                    id: match RelyingPartySelection::from(rp_id) {
                         RelyingPartySelection::BrowserOrigin => None,
                         RelyingPartySelection::Explicit(id) => Some(id),
                     },
@@ -382,7 +382,7 @@ impl BrowserPasskeyClient {
                 hints: None,
                 attestation: AttestationConveyancePreference::None,
                 attestation_formats: None,
-                extensions: Some(BrowserPasskeyClient::prf_extension(
+                extensions: Some(AuthenticationExtensionsClientInputs::from(
                     BrowserPasskeyPrfExtension {
                         prf_input,
                         credential_id: PrfCredentialSelection::Discoverable,
@@ -408,7 +408,7 @@ impl BrowserPasskeyClient {
         let Ok(_) = protocol.parse::<super::WebProtocol>() else {
             return CreationRpId::Unrecorded;
         };
-        let id = match Self::relying_party(rp_id) {
+        let id = match RelyingPartySelection::from(rp_id) {
             RelyingPartySelection::BrowserOrigin => location.hostname(),
             RelyingPartySelection::Explicit(id) => Ok(id.to_ascii_lowercase()),
         };
@@ -420,13 +420,13 @@ impl BrowserPasskeyClient {
             Err(_) => CreationRpId::Unrecorded,
         }
     }
+}
 
-    fn relying_party(rp_id: &str) -> RelyingPartySelection {
-        let rp_id = rp_id.trim();
-        if rp_id.is_empty() {
-            RelyingPartySelection::BrowserOrigin
-        } else {
-            RelyingPartySelection::Explicit(rp_id.to_owned())
+impl From<&str> for RelyingPartySelection {
+    fn from(rp_id: &str) -> Self {
+        match rp_id.trim() {
+            "" => Self::BrowserOrigin,
+            id => Self::Explicit(id.to_owned()),
         }
     }
 }
@@ -501,7 +501,7 @@ impl BrowserPasskeyClient {
             public_key: PublicKeyCredentialRequestOptions {
                 challenge: BrowserPasskeyClient::random_challenge()?.to_vec().into(),
                 timeout: None,
-                rp_id: match BrowserPasskeyClient::relying_party(rp_id) {
+                rp_id: match RelyingPartySelection::from(rp_id) {
                     RelyingPartySelection::BrowserOrigin => None,
                     RelyingPartySelection::Explicit(id) => Some(id),
                 },
@@ -510,7 +510,7 @@ impl BrowserPasskeyClient {
                 hints: None,
                 attestation: AttestationConveyancePreference::None,
                 attestation_formats: None,
-                extensions: Some(BrowserPasskeyClient::prf_extension(
+                extensions: Some(AuthenticationExtensionsClientInputs::from(
                     BrowserPasskeyPrfExtension {
                         prf_input,
                         credential_id: PrfCredentialSelection::Identified(credential_id),
@@ -521,10 +521,8 @@ impl BrowserPasskeyClient {
     }
 }
 
-impl BrowserPasskeyClient {
-    fn prf_extension(
-        request: BrowserPasskeyPrfExtension<'_>,
-    ) -> AuthenticationExtensionsClientInputs {
+impl From<BrowserPasskeyPrfExtension<'_>> for AuthenticationExtensionsClientInputs {
+    fn from(request: BrowserPasskeyPrfExtension<'_>) -> Self {
         let BrowserPasskeyPrfExtension {
             prf_input,
             credential_id,
@@ -536,10 +534,7 @@ impl BrowserPasskeyClient {
         let prf = match credential_id {
             PrfCredentialSelection::Identified(id) => AuthenticationExtensionsPrfInputs {
                 eval: None,
-                eval_by_credential: Some(HashMap::from([(
-                    BrowserPasskeyClient::base64_url(id),
-                    values,
-                )])),
+                eval_by_credential: Some(HashMap::from([(String::from(Bytes::from(id)), values)])),
             },
             PrfCredentialSelection::Discoverable => AuthenticationExtensionsPrfInputs {
                 eval: Some(values),
@@ -561,12 +556,6 @@ impl BrowserPasskeyClient {
             NookError::invariant(&format!("Failed to generate passkey challenge: {error}"))
         })?;
         Ok(challenge)
-    }
-}
-
-impl BrowserPasskeyClient {
-    fn base64_url(bytes: &[u8]) -> String {
-        String::from(Bytes::from(bytes))
     }
 }
 
@@ -718,7 +707,7 @@ mod tests {
             })?;
         let options = through_json(&value)?;
         let public_key = options.public_key;
-        let key = BrowserPasskeyClient::base64_url(&credential_id);
+        let key = String::from(Bytes::from(credential_id.as_slice()));
 
         assert_eq!(public_key.rp_id.as_deref(), Some("localhost"));
         let allowed_credentials = public_key
@@ -818,7 +807,7 @@ mod wasm_tests {
         let eval_by_credential = get(&prf, "evalByCredential")?;
         let keyed_eval = get(
             &eval_by_credential,
-            &BrowserPasskeyClient::base64_url(&credential_id),
+            &String::from(Bytes::from(credential_id.as_slice())),
         )?;
 
         assert_uint8_array(&get(&public_key, "challenge")?, 32);

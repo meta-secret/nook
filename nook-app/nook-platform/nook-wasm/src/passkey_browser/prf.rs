@@ -1,8 +1,8 @@
 //! PRF evaluation admission for browser credential ceremonies.
 use super::{
-    BrowserBooleanProperty, BrowserBufferProperty, BrowserObjectProperty,
-    BrowserPasskeyBytesFromBuffer, BrowserPasskeyClient, BrowserPasskeyGetOptionalBool,
-    BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject,
+    BrowserBooleanProperty, BrowserBufferProperty, BrowserObjectProperty, BrowserPasskeyBuffer,
+    BrowserPasskeyClient, BrowserPasskeyGetOptionalBool, BrowserPasskeyGetOptionalBuffer,
+    BrowserPasskeyGetOptionalObject,
 };
 use crate::NookError;
 use nook_core::WebAuthnPrfOutput;
@@ -74,7 +74,7 @@ impl BrowserPasskeyClient {
         else {
             return Ok(PasskeyPrfEvaluation::NotEvaluated);
         };
-        let output = BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+        let output = Vec::<u8>::try_from(BrowserPasskeyBuffer {
             value: &first,
             name: "passkey PRF output",
         })?;

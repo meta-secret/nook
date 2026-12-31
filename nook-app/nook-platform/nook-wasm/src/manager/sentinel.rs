@@ -205,10 +205,8 @@ impl NookVaultManager {
     #[wasm_bindgen]
     pub fn sentinel_genesis_status(&self) -> NookSentinelGenesisStatus {
         match &self.sentinel_genesis {
-            CeremonyState::Active(session) => NookSentinelGenesisStatus::from_session(session),
-            CeremonyState::Inactive => {
-                NookSentinelGenesisStatus::from_phase(self.sentinel_genesis_phase)
-            }
+            CeremonyState::Active(session) => NookSentinelGenesisStatus::from(session),
+            CeremonyState::Inactive => NookSentinelGenesisStatus::from(self.sentinel_genesis_phase),
         }
     }
 
@@ -369,7 +367,7 @@ impl NookVaultManager {
     ) -> Result<NookSentinelUnlockSessionStatus, crate::NookRejection> {
         match &self.sentinel_unlock {
             CeremonyState::Active(session) => {
-                NookSentinelUnlockSessionStatus::from_status(session.status()).map_err(Into::into)
+                NookSentinelUnlockSessionStatus::try_from(session.status()).map_err(Into::into)
             }
             CeremonyState::Inactive => Ok(NookSentinelUnlockSessionStatus::inactive()),
         }

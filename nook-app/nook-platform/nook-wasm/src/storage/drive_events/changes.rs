@@ -405,7 +405,6 @@ mod tests {
     use super::{DiscoveryState, DriveEventStore};
     use crate::storage::drive_events::DriveDiscovery;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
     use nook_core::{DriveEventParent, EventId, EventLogLocation, ProviderSecretText, StoreId};
     use serde::Serialize;
     use std::collections::BTreeSet;
@@ -523,7 +522,7 @@ mod tests {
     impl Fixture {
         pub(super) fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                token: WasmFixture::secret("drive-test")?,
+                token: ProviderSecretText::try_from("drive-test".to_owned())?,
                 location: EventLogLocation::Vault(StoreId::parse("store_testtoken11")?),
             })
         }
@@ -860,7 +859,7 @@ mod tests {
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let other = Fixture {
-            token: WasmFixture::secret("drive-test")?,
+            token: ProviderSecretText::try_from("drive-test".to_owned())?,
             location: EventLogLocation::Vault(StoreId::parse("store_testtoken22")?),
         };
         let mut discovery = DriveDiscovery::default();

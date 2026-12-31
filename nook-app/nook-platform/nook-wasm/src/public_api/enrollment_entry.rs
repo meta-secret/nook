@@ -45,7 +45,7 @@ pub async fn discover_drive_invite(
     };
     let account = drive.invite_account().await?;
     let code = file.read(&drive).await?;
-    let now = nook_core::IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
+    let now = nook_core::IsoTimestamp::try_from(crate::BrowserTimestamp::now())?;
     let discovery = match nook_core::DriveInvite::open(&code, &account, &now)? {
         Some(code) => NookDriveInviteDiscovery::Found { code },
         None => NookDriveInviteDiscovery::Absent,
@@ -150,9 +150,7 @@ pub fn decrypt_drive_enrollment_payload(
     password: String,
 ) -> Result<NookDecryptedEnrollmentPayload, crate::NookRejection> {
     let phrase = nook_core::DriveInvitePassphrase::from(password);
-    Ok(NookDecryptedEnrollmentPayload::from_core(
-        phrase.decrypt(code)?,
-    ))
+    Ok(NookDecryptedEnrollmentPayload::from(phrase.decrypt(code)?))
 }
 
 #[wasm_bindgen]
@@ -161,7 +159,7 @@ pub fn decrypt_drive_enrollment_payload(
     password: &str,
 ) -> Result<NookDecryptedEnrollmentPayload, crate::NookRejection> {
     let code = EnrollmentLinkInput { input: code }.normalize();
-    Ok(NookDecryptedEnrollmentPayload::from_core(
+    Ok(NookDecryptedEnrollmentPayload::from(
         CheckedEnrollmentEnvelope::parse(&code)?.decrypt(password)?,
     ))
 }

@@ -33,10 +33,7 @@ impl NookVaultLastSync {
         )
     )]
     pub fn synced(at_unix_milliseconds: f64) -> Result<Self, crate::NookRejection> {
-        let at_unix_milliseconds = Self::valid_javascript_milliseconds(at_unix_milliseconds)?;
-        Ok(Self(VaultLastSync::Synced {
-            at_unix_milliseconds: at_unix_milliseconds.into(),
-        }))
+        Self::try_from(at_unix_milliseconds).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter)]
@@ -69,8 +66,17 @@ impl NookVaultLastSync {
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-impl NookVaultLastSync {
-    fn valid_javascript_milliseconds(value: f64) -> Result<u64, NookError> {
+impl TryFrom<f64> for NookVaultLastSync {
+    type Error = NookError;
+
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: admits only safe integer timestamps from a JavaScript Number"
+        )
+    )]
+    fn try_from(value: f64) -> Result<Self, Self::Error> {
         if !value.is_finite()
             || value < 0.0
             || value.fract() != 0.0
@@ -78,7 +84,9 @@ impl NookVaultLastSync {
         {
             return Err(NookError::InvalidSyncTimestamp);
         }
-        Ok(value as u64)
+        Ok(Self(VaultLastSync::Synced {
+            at_unix_milliseconds: (value as u64).into(),
+        }))
     }
 }
 
@@ -133,8 +141,8 @@ mod tests {
     #[wasm_bindgen_test]
     fn javascript_timestamp_validation_rejects_lossy_values() {
         assert!(matches!(
-            NookVaultLastSync::valid_javascript_milliseconds(42.0),
-            Ok(42)
+            NookVaultLastSync::try_from(42.0),
+            Ok(NookVaultLastSync(VaultLastSync::Synced { at_unix_milliseconds })) if u64::from(at_unix_milliseconds) == 42
         ));
         for invalid in [
             -1.0,
@@ -144,7 +152,7 @@ mod tests {
             MAX_SAFE_JAVASCRIPT_INTEGER + 1.0,
         ] {
             assert!(matches!(
-                NookVaultLastSync::valid_javascript_milliseconds(invalid),
+                NookVaultLastSync::try_from(invalid),
                 Err(NookError::InvalidSyncTimestamp)
             ));
         }

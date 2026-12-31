@@ -187,9 +187,9 @@ impl NookVaultManager {
         offset: u32,
         limit: u32,
     ) -> Result<NookSecretPage, crate::NookRejection> {
-        Ok(NookSecretPage::from_core(self.query_secret_page(
+        Ok(NookSecretPage::try_from(self.query_secret_page(
             query,
-            secret_type_filter.to_core(),
+            secret_type_filter.into(),
             offset,
             limit,
         )?)?)
@@ -208,7 +208,7 @@ impl NookVaultManager {
             secret_id = %id,
             "secret plaintext exposed on demand"
         );
-        Ok(NookSecretRecord::from_record(record))
+        Ok(NookSecretRecord::from(record))
     }
 
     #[wasm_bindgen]

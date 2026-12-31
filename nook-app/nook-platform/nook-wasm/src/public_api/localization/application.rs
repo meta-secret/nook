@@ -30,11 +30,11 @@ pub enum NookStoredLocale {
     Saved { value: String },
 }
 
-impl NookStoredLocale {
-    fn value(&self) -> Option<&str> {
-        match self {
-            Self::Missing => None,
-            Self::Saved { value } => Some(value),
+impl<'a> From<&'a NookStoredLocale> for Option<&'a str> {
+    fn from(locale: &'a NookStoredLocale) -> Self {
+        match locale {
+            NookStoredLocale::Missing => None,
+            NookStoredLocale::Saved { value } => Some(value),
         }
     }
 }
@@ -80,7 +80,7 @@ pub fn resolve_preferred_app_locale(
     saved: &Ts<NookStoredLocale>,
     tags: Vec<String>,
 ) -> Result<Ts<NookAppLocale>, crate::NookRejection> {
-    Ok(SupportedAppLocale::preferred(saved.decode()?.value(), tags).encode()?)
+    Ok(SupportedAppLocale::preferred((&saved.decode()?).into(), tags).encode()?)
 }
 
 #[wasm_bindgen]

@@ -208,7 +208,7 @@ impl NookVaultManager {
     pub(in crate::manager) async fn bootstrap_event_log_genesis(
         &mut self,
     ) -> Result<(), NookError> {
-        let created_at = IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
+        let created_at = IsoTimestamp::try_from(crate::BrowserTimestamp::now())?;
         self.bootstrap_event_log_genesis_inner(GenesisBootstrap {
             created_at: &created_at,
             pending: GenesisContext::ExistingVault,
@@ -382,7 +382,7 @@ impl NookVaultManager {
             actor_id,
             actor_signing_public_key: signing.public_key(),
             parents: Vec::new(),
-            created_at: IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?,
+            created_at: IsoTimestamp::try_from(crate::BrowserTimestamp::now())?,
             key_epoch: EventId::parse(&key_epoch)?,
             operations,
         };

@@ -117,7 +117,7 @@ impl NookVaultManager {
             )
             .await?;
         drop(self.status.tx.send("READY".to_owned()));
-        NookSecretPage::from_core(page).map_err(Into::into)
+        NookSecretPage::try_from(page).map_err(Into::into)
     }
 }
 

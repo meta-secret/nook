@@ -103,12 +103,7 @@ mod tests {
     use crate::test_fixtures::WasmFixture;
     use crate::{TypedInput, TypedOutput};
     use nook_core::{DraftStorageConnection, ProviderDraft, ProviderKind, StorageConnection};
-    use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    fn typed<T: Tsify + serde::Serialize>(value: &T) -> anyhow::Result<tsify::Ts<T>> {
-        Ok(value.encode()?)
-    }
 
     #[wasm_bindgen_test]
     #[cfg_attr(
@@ -153,7 +148,7 @@ mod tests {
         )
     )]
     fn an_s3_draft_stages_its_connect_arguments_once_ready() -> anyhow::Result<()> {
-        let ready = s3_provider_draft(&typed(&WasmFixture::s3_connection()?)?)
+        let ready = s3_provider_draft(&WasmFixture::s3_connection()?.encode()?)
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         let staged = staged_storage_args(&ready).map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(staged.state(), NookStagedStorageArgsState::Ready);
@@ -167,7 +162,7 @@ mod tests {
                 connection: WasmFixture::s3_connection()?
             }
         );
-        let awaiting = staged_storage_args(&typed(&ProviderDraft::from(ProviderKind::S3))?)
+        let awaiting = staged_storage_args(&ProviderDraft::from(ProviderKind::S3).encode()?)
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(awaiting.state(), NookStagedStorageArgsState::Incomplete);
         Ok(())
@@ -182,13 +177,13 @@ mod tests {
         )
     )]
     fn an_s3_draft_reports_its_label_detail_and_connect_arguments() -> anyhow::Result<()> {
-        let ready = s3_provider_draft(&typed(&WasmFixture::s3_connection()?)?)
+        let ready = s3_provider_draft(&WasmFixture::s3_connection()?.encode()?)
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(
             provider_draft_label(&ready).map_err(|error| anyhow::anyhow!("{error:?}"))?,
             "S3 · nook-dev/e2e"
         );
-        let detail = staged_s3_provider_detail(&typed(&WasmFixture::s3_connection()?)?)
+        let detail = staged_s3_provider_detail(&WasmFixture::s3_connection()?.encode()?)
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(detail, "127.0.0.1:8333 · device-a");
         assert!(!detail.contains(WasmFixture::S3_SECRET));

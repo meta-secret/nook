@@ -97,23 +97,22 @@ pub fn parse_icloud_shared_storage_target(
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn default_vault_architecture() -> NookVaultArchitecture {
-    NookVaultArchitecture::from_core(VaultArchitecture::default())
+    NookVaultArchitecture::from(VaultArchitecture::default())
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_vault_architecture(
     architecture: &NookVaultArchitecture,
 ) -> Result<NookVaultArchitecture, crate::NookRejection> {
-    let architecture = architecture.to_core();
-    architecture.validate()?;
-    Ok(NookVaultArchitecture::from_core(architecture))
+    <&VaultArchitecture>::from(architecture).validate()?;
+    Ok(architecture.clone())
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_architecture_onboarding_type(
     architecture: &NookVaultArchitecture,
 ) -> Result<nook_core::OnboardingType, crate::NookRejection> {
-    let architecture = architecture.to_core();
+    let architecture: &VaultArchitecture = architecture.into();
     architecture.validate()?;
     Ok(OnboardingType::from(architecture.replication_type))
 }
@@ -130,15 +129,15 @@ pub fn provider_onboarding_type(
 ) -> Result<nook_core::OnboardingType, crate::NookRejection> {
     let provider = provider.decode()?;
 
-    let architecture = architecture.to_core();
-    Ok(provider.onboarding_type(&architecture)?)
+    let architecture: &VaultArchitecture = architecture.into();
+    Ok(provider.onboarding_type(architecture)?)
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_architecture_can_create_secret(
     architecture: &NookVaultArchitecture,
 ) -> Result<bool, crate::NookRejection> {
-    let architecture = architecture.to_core();
+    let architecture: &VaultArchitecture = architecture.into();
     architecture.validate()?;
     Ok(architecture.can_create_secret())
 }
@@ -154,7 +153,7 @@ pub fn provider_replication_capability(
 ) -> Result<NookProviderReplicationCapability, crate::NookRejection> {
     let provider = provider.decode()?;
 
-    Ok(NookProviderReplicationCapability::from_core(
+    Ok(NookProviderReplicationCapability::from(
         nook_core::ProviderReplicationCapability::from(&provider),
     ))
 }
@@ -169,7 +168,7 @@ pub fn provider_kind_replication_capability(
     kind: &tsify::Ts<nook_core::ProviderKind>,
 ) -> Result<NookProviderReplicationCapability, crate::NookRejection> {
     let kind = kind.decode()?;
-    Ok(NookProviderReplicationCapability::from_core(
+    Ok(NookProviderReplicationCapability::from(
         ProviderReplicationCapability::from(kind),
     ))
 }
@@ -186,7 +185,7 @@ pub fn validate_provider_replication(
 ) -> Result<NookProviderReplicationCapability, crate::NookRejection> {
     let provider = provider.decode()?;
 
-    Ok(NookProviderReplicationCapability::from_core(
+    Ok(NookProviderReplicationCapability::from(
         provider.validate_replication(replication_type)?,
     ))
 }
@@ -283,11 +282,11 @@ pub fn enrollment_provider_for_architecture(
     let provider = provider.decode()?;
     let credential = credential.decode()?;
 
-    let architecture = architecture.to_core();
-    Ok(NookEnrollmentProvider::from_core(
+    let architecture: &VaultArchitecture = architecture.into();
+    Ok(NookEnrollmentProvider::from(
         ProviderEnrollmentRequest {
             provider: &provider,
-            architecture: &architecture,
+            architecture,
             audience: EnrollmentAudience::Personal(credential),
         }
         .build()?,
@@ -310,11 +309,11 @@ pub fn enrollment_shared_provider_for_architecture(
 ) -> Result<NookEnrollmentProvider, crate::NookRejection> {
     let provider = provider.decode()?;
 
-    let architecture = architecture.to_core();
-    Ok(NookEnrollmentProvider::from_core(
+    let architecture: &VaultArchitecture = architecture.into();
+    Ok(NookEnrollmentProvider::from(
         ProviderEnrollmentRequest {
             provider: &provider,
-            architecture: &architecture,
+            architecture,
             audience: EnrollmentAudience::Shared(SharedEnrollmentAudience { joiner_identity }),
         }
         .build()?,

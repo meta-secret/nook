@@ -40,7 +40,7 @@ impl NookVaultManager {
             roster: existing_roster,
             member: VaultMember::from(MemberFromIdentityRequest {
                 identity,
-                enrolled_at: &BrowserTimestamp::now().into_iso_string(),
+                enrolled_at: &String::from(BrowserTimestamp::now()),
             }),
         });
         let member_records = VaultMember::build_members_records(BuildMembersRecordsRequest {

@@ -12,19 +12,10 @@ pub struct NookSentinelUnlockSessionStatus {
     ready: bool,
 }
 
-#[wasm_bindgen]
-impl NookSentinelUnlockSessionStatus {
-    #[wasm_bindgen]
-    pub fn inactive() -> Self {
-        Self {
-            active: false,
-            collected: 0,
-            threshold: 0,
-            ready: false,
-        }
-    }
+impl TryFrom<nook_core::SentinelUnlockStatus> for NookSentinelUnlockSessionStatus {
+    type Error = NookError;
 
-    pub(crate) fn from_status(status: nook_core::SentinelUnlockStatus) -> Result<Self, NookError> {
+    fn try_from(status: nook_core::SentinelUnlockStatus) -> Result<Self, Self::Error> {
         Ok(Self {
             active: true,
             collected: u8::try_from(usize::from(status.collected)).map_err(|_| {
@@ -35,6 +26,19 @@ impl NookSentinelUnlockSessionStatus {
             threshold: status.threshold.into(),
             ready: matches!(status.readiness, SentinelUnlockReadiness::Ready),
         })
+    }
+}
+
+#[wasm_bindgen]
+impl NookSentinelUnlockSessionStatus {
+    #[wasm_bindgen]
+    pub fn inactive() -> Self {
+        Self {
+            active: false,
+            collected: 0,
+            threshold: 0,
+            ready: false,
+        }
     }
 
     #[wasm_bindgen(getter)]
@@ -87,7 +91,7 @@ mod tests {
             threshold: 3.into(),
             readiness: SentinelUnlockReadiness::Collecting,
         };
-        let projected = NookSentinelUnlockSessionStatus::from_status(status)?;
+        let projected = NookSentinelUnlockSessionStatus::try_from(status)?;
         assert_eq!(projected.collected, 2);
 
         let overflow = SentinelUnlockStatus {
@@ -95,7 +99,7 @@ mod tests {
             threshold: 3.into(),
             readiness: SentinelUnlockReadiness::Ready,
         };
-        assert!(NookSentinelUnlockSessionStatus::from_status(overflow).is_err());
+        assert!(NookSentinelUnlockSessionStatus::try_from(overflow).is_err());
         Ok(())
     }
 }
@@ -164,16 +168,19 @@ pub struct NookSentinelGenesisParticipantStatus {
     fingerprint: String,
 }
 
-#[wasm_bindgen]
-impl NookSentinelGenesisParticipantStatus {
-    fn from_core(participant: &nook_core::SentinelGenesisParticipant) -> Self {
+// The JS status can outlive the manager's active session. Copy only its display fields.
+impl From<&nook_core::SentinelGenesisParticipant> for NookSentinelGenesisParticipantStatus {
+    fn from(participant: &nook_core::SentinelGenesisParticipant) -> Self {
         Self {
-            device_id: participant.device_id.as_str().to_owned(),
+            device_id: participant.device_id.to_string(),
             label: participant.label.clone(),
             fingerprint: participant.fingerprint.clone(),
         }
     }
+}
 
+#[wasm_bindgen]
+impl NookSentinelGenesisParticipantStatus {
     #[wasm_bindgen(getter, js_name = deviceId)]
     pub fn device_id(&self) -> String {
         self.device_id.clone()
@@ -196,26 +203,30 @@ pub struct NookSentinelGenesisStatus {
     phase: nook_core::SentinelGenesisPhase,
 }
 
-#[wasm_bindgen]
-impl NookSentinelGenesisStatus {
-    pub(crate) const fn from_phase(phase: nook_core::SentinelGenesisPhase) -> Self {
+impl From<SentinelGenesisPhase> for NookSentinelGenesisStatus {
+    fn from(phase: SentinelGenesisPhase) -> Self {
         Self {
             participants: Vec::new(),
             phase,
         }
     }
+}
 
-    pub(crate) fn from_session(session: &nook_core::SentinelGenesisSession) -> Self {
+impl From<&nook_core::SentinelGenesisSession> for NookSentinelGenesisStatus {
+    fn from(session: &nook_core::SentinelGenesisSession) -> Self {
         Self {
             participants: session
                 .participants()
                 .iter()
-                .map(NookSentinelGenesisParticipantStatus::from_core)
+                .map(NookSentinelGenesisParticipantStatus::from)
                 .collect(),
-            phase: SentinelGenesisPhase::from_session(session),
+            phase: SentinelGenesisPhase::from(session),
         }
     }
+}
 
+#[wasm_bindgen]
+impl NookSentinelGenesisStatus {
     #[wasm_bindgen(getter)]
     pub fn phase(&self) -> nook_core::SentinelGenesisPhase {
         self.phase
@@ -309,7 +320,7 @@ impl NookSentinelGenesisFinalizeResult {
 
     #[wasm_bindgen(getter)]
     pub fn architecture(&self) -> NookVaultArchitecture {
-        NookVaultArchitecture::from_core(self.architecture.clone())
+        NookVaultArchitecture::from(self.architecture.clone())
     }
 
     #[wasm_bindgen(getter, js_name = participantDeliveries)]

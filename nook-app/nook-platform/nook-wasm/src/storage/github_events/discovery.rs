@@ -494,7 +494,7 @@ mod tests {
         use super::*;
         use crate::storage::ResumeEvidence;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-        use crate::test_fixtures::WasmFixture;
+        use nook_core::ProviderSecretText;
         use nook_core::{KeyringId, StoreId};
 
         struct Revision {
@@ -597,7 +597,7 @@ mod tests {
                 FetchRoute::failing("GET", "/compare/", 404),
                 moved.route(&PinnedTree::from(&moved))?,
             ])?;
-            let token = WasmFixture::secret("pat")?;
+            let token = ProviderSecretText::try_from("pat".to_owned())?;
             let repository = GitHubRepository::prepared(&token, "owner/repo");
             let mut discovery = GitHubDiscovery::default();
             for revision in [&first, &first] {
@@ -642,7 +642,7 @@ mod tests {
                 FetchRoute::try_from(&first)?,
                 first.route(&PinnedTree::from(&first))?,
             ])?;
-            let token = WasmFixture::secret("pat")?;
+            let token = ProviderSecretText::try_from("pat".to_owned())?;
             let repository = GitHubRepository::prepared(&token, "owner/repo");
             let other = GitHubRepository::prepared(&token, "other/repo");
             let mut discovery = GitHubDiscovery::default();
@@ -702,7 +702,7 @@ mod tests {
                 FetchRoute::try_from(&first)?,
                 first.route(&PinnedTree::from(&first))?,
             ])?;
-            let token = WasmFixture::secret("pat")?;
+            let token = ProviderSecretText::try_from("pat".to_owned())?;
             let repository = GitHubRepository::prepared(&token, "owner/repo");
             let mut discovery = GitHubDiscovery::default();
             for _ in 0..5 {
@@ -741,7 +741,7 @@ mod tests {
                 FetchRoute::try_from(&first)?,
                 first.route(&PinnedTree::from(&first))?,
             ])?;
-            let token = WasmFixture::secret("pat")?;
+            let token = ProviderSecretText::try_from("pat".to_owned())?;
             let repository = GitHubRepository::prepared(&token, "owner/repo");
             let mut discovery = GitHubDiscovery::default();
             let listing = repository.discover(first.request(&mut discovery)).await?;

@@ -639,7 +639,7 @@ mod projection_tests {
         assert!(unchanged.pending_joins().is_empty());
         assert!(unchanged.vault_members().is_empty());
 
-        let assessed = NookVaultSyncResult::with_access_status(VaultAccessStatus::Ready);
+        let assessed = NookVaultSyncResult::from(VaultAccessStatus::Ready);
         assert!(assessed.changed());
         assert_eq!(assessed.access_state(), NookVaultSyncAccessState::Assessed);
         assert!(assessed.access_status().is_ok());

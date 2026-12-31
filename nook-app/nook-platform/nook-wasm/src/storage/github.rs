@@ -261,7 +261,6 @@ impl GitHubStorageClient<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::WasmFixture;
     use reqwest::header::AUTHORIZATION;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -293,7 +292,7 @@ mod tests {
             headers.get(USER_AGENT).map(HeaderValue::as_bytes),
             Some(&b"nook-wasm"[..])
         );
-        let token = WasmFixture::secret("TEST-ONLY-pat")?;
+        let token = ProviderSecretText::try_from("TEST-ONLY-pat".to_owned())?;
         let request = GitHubStorageClient::new(&token)?
             .call(GitHubRequest {
                 method: Method::GET,
@@ -319,7 +318,7 @@ mod tests {
         )
     )]
     async fn root_empty_short_circuits_vault_lookup() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("token")?;
+        let token = ProviderSecretText::try_from("token".to_owned())?;
         let result = GitHubStorageClient::new(&token)?
             .fetch_github_vault(GitHubStorageClientFetchGithubVault {
                 repo: "owner/repo",
