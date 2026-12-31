@@ -90,21 +90,14 @@ pub(crate) struct BackupCodePersistenceVerification<'a> {
 /// Only the exact intended sequence is eligible for the mode-specific review.
 struct IntendedSequence<'a> {
     persisted: &'a [String],
-    reviewed: ReviewedBackupCodes<'a>,
     mode: BackupCodeAttachMode,
 }
 
-impl<'a> TryFrom<BackupCodePersistenceVerification<'a>> for IntendedSequence<'a> {
-    type Error = ValidationError;
-
-    fn try_from(input: BackupCodePersistenceVerification<'a>) -> Result<Self, Self::Error> {
-        let IntendedBackupCodes(expected) = input.intended;
-        match input.persisted.cmp(expected) {
-            Ordering::Equal => Ok(Self {
-                persisted: input.persisted,
-                reviewed: input.reviewed,
-                mode: input.mode,
-            }),
+impl IntendedBackupCodes<'_> {
+    fn confirm_order(self, persisted: &[String]) -> Result<(), ValidationError> {
+        let Self(expected) = self;
+        match persisted.cmp(expected) {
+            Ordering::Equal => Ok(()),
             Ordering::Less | Ordering::Greater => {
                 Err(ValidationError::AuthenticatorBackupCodesInvalid)
             }
@@ -112,13 +105,22 @@ impl<'a> TryFrom<BackupCodePersistenceVerification<'a>> for IntendedSequence<'a>
     }
 }
 
-impl BackupCodePersistenceVerification<'_> {
-    pub(crate) fn verify(self) -> Result<(), ValidationError> {
-        let IntendedSequence {
-            persisted,
-            reviewed: ReviewedBackupCodes(reviewed),
-            mode,
-        } = IntendedSequence::try_from(self)?;
+impl<'a> TryFrom<BackupCodePersistenceVerification<'a>> for IntendedSequence<'a> {
+    type Error = ValidationError;
+
+    fn try_from(input: BackupCodePersistenceVerification<'a>) -> Result<Self, Self::Error> {
+        input.intended.confirm_order(input.persisted)?;
+        Ok(Self {
+            persisted: input.persisted,
+            mode: input.mode,
+        })
+    }
+}
+
+impl ReviewedBackupCodes<'_> {
+    fn confirm(self, sequence: IntendedSequence<'_>) -> Result<(), ValidationError> {
+        let Self(reviewed) = self;
+        let IntendedSequence { persisted, mode } = sequence;
         match mode {
             BackupCodeAttachMode::Replace if persisted == reviewed => Ok(()),
             BackupCodeAttachMode::Merge if reviewed.iter().all(|code| persisted.contains(code)) => {
@@ -128,6 +130,12 @@ impl BackupCodePersistenceVerification<'_> {
                 Err(ValidationError::AuthenticatorBackupCodesInvalid)
             }
         }
+    }
+}
+
+impl BackupCodePersistenceVerification<'_> {
+    pub(crate) fn verify(self) -> Result<(), ValidationError> {
+        self.reviewed.confirm(IntendedSequence::try_from(self)?)
     }
 }
 

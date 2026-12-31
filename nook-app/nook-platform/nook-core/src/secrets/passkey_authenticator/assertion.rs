@@ -4,13 +4,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Assertion selection binds the credential, counter, and request before signing.
+use super::encoding::{AssertionReport, SignedAssertion};
 use super::{
     AssertionAuthenticatorData, HashSet, PasskeyAssertionRequest, PasskeyAssertionResult,
     PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyCredentialKey, PasskeyInput,
-    PasskeySecret, PasskeySignatureCount, Signature, Signer, SigningKey, URL_SAFE_NO_PAD,
+    PasskeySecret, PasskeySignatureCount, Signature, Signer, SigningKey, Zeroizing,
 };
-use super::{AssertionReport, Digest, Sha256, Zeroizing};
-use base64::Engine;
 /// A locally selected credential and its next counter, not a global counter reservation.
 ///
 /// Signing consumes the selection.
@@ -100,7 +99,7 @@ impl CheckedPasskeyAssertion<'_> {
             request,
             credential,
             next_count,
-            client_data: AssertionReport(client_data),
+            client_data,
         } = self;
         let authenticator_data = AssertionAuthenticatorData {
             rp_id: &credential.rp_id,
@@ -110,7 +109,7 @@ impl CheckedPasskeyAssertion<'_> {
         .encode();
         let mut signed_bytes = Zeroizing::new(Vec::with_capacity(authenticator_data.len() + 32));
         signed_bytes.extend_from_slice(&authenticator_data);
-        signed_bytes.extend_from_slice(&Sha256::digest(client_data.as_slice()));
+        client_data.append_digest(&mut signed_bytes);
         let PasskeyCredentialKey::Es256 {
             private_key_pkcs8, ..
         } = &credential.key;
@@ -118,14 +117,11 @@ impl CheckedPasskeyAssertion<'_> {
         let signature: Signature = signing_key.sign(&signed_bytes);
         let mut updated_credential = credential.clone();
         updated_credential.signature_count = next_count;
-        Ok(PasskeyAssertionResult {
-            credential_id: credential.credential_id.clone(),
-            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data.as_slice()),
-            authenticator_data: Engine::encode(&URL_SAFE_NO_PAD, authenticator_data),
-            signature: Engine::encode(&URL_SAFE_NO_PAD, signature.to_der().as_bytes()),
-            user_handle: credential.user_handle.clone(),
+        Ok(client_data.publish(SignedAssertion {
+            authenticator_data,
+            signature,
             updated_credential,
-        })
+        }))
     }
 }
 impl crate::PasskeySecretV1 {
@@ -149,10 +145,12 @@ impl crate::PasskeySecretV1 {
 mod tests {
     use super::super::encoding::CoseKeyBytes;
     use super::super::{
-        CheckedPasskeyRegistration, Deserialize, PasskeyCredentialDescriptor,
-        PasskeyRegistrationRequest, PasskeyRequestField, PasskeyUserVerification,
+        CheckedPasskeyRegistration, Deserialize, Digest, PasskeyCredentialDescriptor,
+        PasskeyRegistrationRequest, PasskeyRequestField, PasskeyUserVerification, Sha256,
+        URL_SAFE_NO_PAD,
     };
     use super::*;
+    use base64::Engine;
     use p256::ecdsa::{VerifyingKey, signature::Verifier};
     use std::ptr;
     use std::slice;

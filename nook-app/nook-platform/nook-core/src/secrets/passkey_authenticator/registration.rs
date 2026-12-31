@@ -4,7 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Registration admission precedes credential randomness and generation.
-use super::CreationReport;
+use super::encoding::{AttestedCredential, CreationReport};
 use super::{
     AttestationObject, CoseEncodedPoint, EncodePrivateKey, Generate, PASSKEY_SECRET_VERSION,
     PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyCredentialKey,
@@ -68,7 +68,7 @@ impl CheckedPasskeyRegistration<'_> {
     pub fn generate(self) -> PasskeyAuthenticatorResult<PasskeyRegistrationResult> {
         let Self {
             request,
-            client_data: CreationReport(client_data),
+            client_data,
             ..
         } = self;
         let mut credential_id = Zeroizing::new([0_u8; 32]);
@@ -114,14 +114,9 @@ impl CheckedPasskeyRegistration<'_> {
             verification: request.user_verification,
         }
         .encode()?;
-        Ok(PasskeyRegistrationResult {
+        client_data.publish(AttestedCredential {
             credential,
-            client_data_json: Engine::encode(&URL_SAFE_NO_PAD, client_data.as_slice()),
-            attestation_object: Engine::encode(
-                &URL_SAFE_NO_PAD,
-                AttestationObject(authenticator_data).encode()?,
-            ),
-            transports: vec![crate::PasskeyTransport::Internal],
+            attestation: AttestationObject(authenticator_data),
         })
     }
 }

@@ -3,6 +3,7 @@
 use super::{LoginHostMatch, LoginHostMatchRequest};
 use crate::{LoginSecret, SecretRecord, SecretValue};
 use serde::{Deserialize, Serialize};
+use std::mem;
 use url::Url;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -76,7 +77,7 @@ impl Zeroize for FocusedLoginFillProjection<'_> {
 
 /// The selected login and field are tied to the successful origin check.
 struct MatchedLoginField<'a> {
-    login: &'a LoginSecret,
+    login: &'a mut LoginSecret,
     field: CredentialKind,
 }
 
@@ -91,11 +92,11 @@ impl FocusedLoginFillOrigin {
     }
 }
 
-impl<'a> TryFrom<&'a FocusedLoginFillProjection<'_>> for MatchedLoginField<'a> {
+impl<'a> TryFrom<&'a mut FocusedLoginFillProjection<'_>> for MatchedLoginField<'a> {
     type Error = FocusedLoginFillError;
 
-    fn try_from(projection: &'a FocusedLoginFillProjection<'_>) -> Result<Self, Self::Error> {
-        let SecretValue::Login(login) = &projection.record.data else {
+    fn try_from(projection: &'a mut FocusedLoginFillProjection<'_>) -> Result<Self, Self::Error> {
+        let SecretValue::Login(login) = &mut projection.record.data else {
             return Err(FocusedLoginFillError::NotLogin);
         };
         match projection.origin.admission(login) {
@@ -110,19 +111,18 @@ impl<'a> TryFrom<&'a FocusedLoginFillProjection<'_>> for MatchedLoginField<'a> {
 
 impl From<MatchedLoginField<'_>> for FocusedLoginFillCredential {
     fn from(matched: MatchedLoginField<'_>) -> Self {
-        let value = match matched.field {
-            CredentialKind::Username => &matched.login.username,
-            CredentialKind::CurrentPassword => &matched.login.password,
-        };
-        Self {
-            value: Zeroizing::new(value.clone()),
+        let mut value = Zeroizing::new(String::new());
+        match matched.field {
+            CredentialKind::Username => mem::swap(&mut matched.login.username, &mut value),
+            CredentialKind::CurrentPassword => mem::swap(&mut matched.login.password, &mut value),
         }
+        Self { value }
     }
 }
 
 impl FocusedLoginFillProjection<'_> {
-    pub fn reveal(self) -> Result<FocusedLoginFillCredential, FocusedLoginFillError> {
-        MatchedLoginField::try_from(&self).map(FocusedLoginFillCredential::from)
+    pub fn reveal(mut self) -> Result<FocusedLoginFillCredential, FocusedLoginFillError> {
+        MatchedLoginField::try_from(&mut self).map(FocusedLoginFillCredential::from)
     }
 }
 
@@ -327,7 +327,12 @@ mod tests {
             origin: &origin,
             credential: CredentialKind::Username,
         };
-        let username = FocusedLoginFillCredential::from(MatchedLoginField::try_from(&projection)?);
+        let username =
+            FocusedLoginFillCredential::from(MatchedLoginField::try_from(&mut projection)?);
+        let SecretValue::Login(source) = &projection.record.data else {
+            anyhow::bail!("fixture must remain a login after selection");
+        };
+        assert!(source.username.is_empty());
         projection.zeroize();
         let SecretValue::Login(login) = &projection.record.data else {
             anyhow::bail!("fixture must remain a login with erased content");

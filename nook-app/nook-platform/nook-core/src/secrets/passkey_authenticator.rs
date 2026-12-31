@@ -222,10 +222,6 @@ impl fmt::Debug for PasskeyAssertionResult {
     }
 }
 
-/// Serialized client data is bound to its ceremony before preparing credentials.
-struct CreationReport(Zeroizing<Vec<u8>>);
-struct AssertionReport(Zeroizing<Vec<u8>>);
-
 mod assertion;
 pub(crate) mod encoding;
 mod registration;
