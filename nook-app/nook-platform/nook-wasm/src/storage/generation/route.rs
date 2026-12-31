@@ -374,7 +374,10 @@ mod tests {
                 .await?,
             SimpleVaultMigrationStatus::MigrationRequired
         );
-        assert!(SimpleGeneration::durable_state(&target).await? == GenerationState::Empty);
+        assert!(matches!(
+            SimpleGeneration::durable_state(&target).await?,
+            GenerationState::Empty
+        ));
         assert_eq!(
             route
                 .decide(MigrationDecision {
@@ -643,15 +646,15 @@ mod tests {
             route.recover_from(&source, &target).await?,
             StageRecovery::Uncommitted
         ));
-        assert!(
+        assert_eq!(
             route
                 .decide(MigrationDecision {
                     source: &source,
                     destination: MigrationTarget::Staged(&target),
                     choice: MigrationChoice::Inspect
                 })
-                .await?
-                == SimpleVaultMigrationStatus::Ready
+                .await?,
+            SimpleVaultMigrationStatus::Ready
         );
         Ok(())
     }

@@ -45,7 +45,10 @@ fn session_survives_provider_switch_simulation() -> VaultResult<()> {
     let restored = VaultProjectionCache::from(&yaml)
         .bind(nook_core::ProjectionCacheScope::Unselected)?
         .unlock(&identity)?;
-    assert!(restored == keys);
+    assert!(
+        restored.eq(&keys),
+        "the projection cache restored different vault keys"
+    );
 
     let restored_crypto = VaultCrypto::new(&restored.secrets_key)?;
     restored_crypto.encrypt_value("after-sync")?;

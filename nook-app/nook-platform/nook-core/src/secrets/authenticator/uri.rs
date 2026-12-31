@@ -403,7 +403,7 @@ mod tests {
         item.zeroize();
         assert!(item.secret.as_str().is_empty());
         assert!(item.issuer.is_empty());
-        assert!(fixture.text == before);
+        assert!(fixture.text.eq(&before), "decoding changed the source URI");
         Ok(())
     }
 

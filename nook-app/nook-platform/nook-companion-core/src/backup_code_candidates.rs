@@ -155,7 +155,10 @@ mod tests {
         let text = "ALPHA-1234\nBRAVO-5678\nALPHA-1234";
         let codes = BackupCodePageText::from(text).extract_backup_code_candidates();
         assert_eq!(format!("{codes:?}"), "[REDACTED]");
-        assert!(serde_json::to_string(&codes)? == r#"["ALPHA-1234","BRAVO-5678"]"#);
+        assert!(
+            serde_json::to_string(&codes)?.eq(r#"["ALPHA-1234","BRAVO-5678"]"#),
+            "deduplication changed the first occurrence order"
+        );
         Ok(())
     }
 
@@ -175,7 +178,8 @@ mod tests {
         let codes = BackupCodePageText::from(text).extract_backup_code_candidates();
         assert!(
             serde_json::to_string(&codes)?
-                == r#"["1234 5678","• AB12-CD34","* AB12-CD34","- AB12-CD34"]"#
+                .eq(r#"["1234 5678","• AB12-CD34","* AB12-CD34","- AB12-CD34"]"#),
+            "grouped or listed backup codes were normalized incorrectly"
         );
         Ok(())
     }
@@ -194,7 +198,10 @@ mod tests {
         .join("\n");
 
         let codes = BackupCodePageText::from(text.as_str()).extract_backup_code_candidates();
-        assert!(serde_json::to_string(&codes)? == r#"["A1B2-C3D4-E5F6","G7H8-I9J0-K1L2"]"#);
+        assert!(
+            serde_json::to_string(&codes)?.eq(r#"["A1B2-C3D4-E5F6","G7H8-I9J0-K1L2"]"#),
+            "extraction should keep only the recovery codes in page order"
+        );
         Ok(())
     }
 

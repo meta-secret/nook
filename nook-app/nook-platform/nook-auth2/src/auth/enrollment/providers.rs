@@ -139,7 +139,10 @@ mod tests {
         providers.validate()?;
         let issued = zeroize::Zeroizing::new(serde_json::to_vec(&providers)?);
         let expected = zeroize::Zeroizing::new(serde_json::to_vec(&every_credential_variant()?)?);
-        assert!(issued == expected);
+        assert!(
+            issued.eq(&expected),
+            "serialized enrollment credentials differ in content or order"
+        );
         let wire = serde_json::to_value(&providers)?;
         assert_eq!(wire.as_array().map(Vec::len), Some(5));
         let read: EnrollmentProviders = serde_json::from_value(wire)?;

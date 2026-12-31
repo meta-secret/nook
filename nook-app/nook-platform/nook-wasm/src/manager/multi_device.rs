@@ -422,7 +422,10 @@ mod browser_tests {
         );
         assert_eq!(owner.approval_event_ids().await?, replaced);
         assert_eq!(owner.event_log.heads, heads);
-        assert!(owner.vault.meta == before);
+        assert!(
+            owner.vault.meta.eq(&before),
+            "rejecting a replaced join request changed vault metadata"
+        );
         WasmFixture::js(owner.delete_local_browser_data().await)?;
         Ok(())
     }
@@ -464,7 +467,10 @@ mod browser_tests {
             Err(NookError::MultiDevice(MultiDeviceError::InvalidMemberId))
         ));
         assert_eq!(owner.approval_event_ids().await?, committed);
-        assert!(owner.vault.meta == before);
+        assert!(
+            owner.vault.meta.eq(&before),
+            "rejecting a stale grant changed vault metadata"
+        );
         owner.apply_event_projection_to_session().await?;
         let installed = owner
             .vault

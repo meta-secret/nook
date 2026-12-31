@@ -587,7 +587,10 @@ mod tests {
         let SecretValue::Authenticator(projected_authenticator) = projected.data else {
             anyhow::bail!("expected projected authenticator")
         };
-        assert!(projected_authenticator.backup_codes == intended);
+        assert!(
+            projected_authenticator.backup_codes.eq(&intended),
+            "persisted backup codes differ from the reviewed sequence"
+        );
         assert!(!state.secrets.contains_key(&old_id));
         Ok(())
     }

@@ -124,7 +124,10 @@ mod tests {
     fn decoder_preserves_discarded_trailing_bits_and_minimum_length() -> anyhow::Result<()> {
         let canonical = TotpSecret::try_from("JBSWY3DPEHPK3PXP")?;
         let trailing = TotpSecret::try_from("JBSWY3DPEHPK3PXP7")?;
-        assert!(DecodedSecretKey::try_from(&canonical)? == DecodedSecretKey::try_from(&trailing)?);
+        assert!(
+            DecodedSecretKey::try_from(&canonical)?.eq(&DecodedSecretKey::try_from(&trailing)?),
+            "unused trailing bits changed the decoded key"
+        );
         assert_ne!(canonical, trailing);
         assert!(matches!(
             TotpSecret::try_from("JBSWY3DPEHPK3PX"),
@@ -144,7 +147,10 @@ mod tests {
             DecodedSecretKey::try_from(Base32SetupKey(&source)),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
-        assert!(source == Zeroizing::new("JBSWY3DPEHPK3PXP!".to_owned()));
+        assert!(
+            source.eq(&Zeroizing::new("JBSWY3DPEHPK3PXP!".to_owned())),
+            "failed decoding changed the input key"
+        );
         DecodedSecretKey::try_from(Base32SetupKey("JBSWY3DPEHPK3PXP"))?.assert_ten_bytes_and_wipe();
         Ok(())
     }
