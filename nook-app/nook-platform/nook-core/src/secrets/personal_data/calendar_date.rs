@@ -55,13 +55,13 @@ impl CalendarDate {
     /// Four-digit year (`1815`).
     #[must_use]
     pub fn year_text(&self) -> String {
-        self.month.format_part(CalendarMonthPart::Year)
+        self.month.format_part(&CalendarMonthPart::Year)
     }
 
     /// Two-digit month (`01`–`12`).
     #[must_use]
     pub fn month_text(&self) -> String {
-        self.month.format_part(CalendarMonthPart::Month)
+        self.month.format_part(&CalendarMonthPart::Month)
     }
 
     /// Two-digit day of month (`01`–`31`).
@@ -113,7 +113,7 @@ impl TryFrom<&str> for CalendarMonth {
 }
 
 impl CalendarMonth {
-    fn format_part(self, part: CalendarMonthPart) -> String {
+    fn format_part(self, part: &CalendarMonthPart) -> String {
         match part {
             CalendarMonthPart::Year => format!("{:04}", self.year),
             CalendarMonthPart::Month => format!("{:02}", self.month),
