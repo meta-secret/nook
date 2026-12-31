@@ -65,8 +65,8 @@ impl AdmittedSecretPayload<'_> {
         self,
         crypto: &crate::VaultCrypto,
     ) -> Result<AgeArmoredCiphertext, errors::VaultCryptoError> {
-        let Self(SecretPayloadYaml(yaml)) = self;
-        crypto.encrypt_value(yaml)
+        let Self(document) = self;
+        document.seal_original(crypto)
     }
 
     pub(crate) fn encrypt(
@@ -85,6 +85,14 @@ pub(crate) struct DecodedSecretPayload<'a> {
 }
 
 impl SecretPayloadYaml {
+    fn seal_original(
+        &self,
+        crypto: &crate::VaultCrypto,
+    ) -> Result<AgeArmoredCiphertext, errors::VaultCryptoError> {
+        let Self(yaml) = self;
+        crypto.encrypt_value(yaml)
+    }
+
     pub(crate) fn require_content(&self) -> errors::ValidationResult<()> {
         let Self(yaml) = self;
         SecretValue::validate_secret_data(yaml)

@@ -564,7 +564,7 @@ mod tests {
 
         let operation = replacement(reviewed_change(&state)?)
             .fingerprint(&keys.secrets_key)?
-            .stage(ReplacementProjection {
+            .stage(&ReplacementProjection {
                 live: &state,
                 crypto: &crypto,
             })?;

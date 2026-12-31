@@ -118,9 +118,9 @@ impl<'a> TryFrom<BackupCodePersistenceVerification<'a>> for IntendedSequence<'a>
 }
 
 impl ReviewedBackupCodes<'_> {
-    fn confirm(self, sequence: IntendedSequence<'_>) -> Result<(), ValidationError> {
+    fn confirm(self, sequence: &IntendedSequence<'_>) -> Result<(), ValidationError> {
         let Self(reviewed) = self;
-        let IntendedSequence { persisted, mode } = sequence;
+        let IntendedSequence { persisted, mode } = *sequence;
         match mode {
             BackupCodeAttachMode::Replace if persisted == reviewed => Ok(()),
             BackupCodeAttachMode::Merge if reviewed.iter().all(|code| persisted.contains(code)) => {
@@ -135,7 +135,7 @@ impl ReviewedBackupCodes<'_> {
 
 impl BackupCodePersistenceVerification<'_> {
     pub(crate) fn verify(self) -> Result<(), ValidationError> {
-        self.reviewed.confirm(IntendedSequence::try_from(self)?)
+        self.reviewed.confirm(&IntendedSequence::try_from(self)?)
     }
 }
 

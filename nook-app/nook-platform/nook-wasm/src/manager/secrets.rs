@@ -35,7 +35,7 @@ impl NookVaultManager {
         }
         let secrets_key = &self.vault.crypto.keys()?.secrets_key;
         let replacement = input.fingerprint(secrets_key)?;
-        let operation = replacement.stage(nook_core::ReplacementProjection {
+        let operation = replacement.stage(&nook_core::ReplacementProjection {
             live: &self.vault.meta,
             crypto: self.vault.crypto.get()?,
         })?;

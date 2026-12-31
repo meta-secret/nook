@@ -173,7 +173,7 @@ pub struct ReplacementProjection<'a> {
 
 impl FingerprintedSecretReplacement {
     /// Read only the affected rows. Admission or durable append may still lose a race to another tab.
-    pub fn stage(self, projection: ReplacementProjection<'_>) -> VaultResult<VaultOperation> {
+    pub fn stage(self, projection: &ReplacementProjection<'_>) -> VaultResult<VaultOperation> {
         let input = AddressedReplacement::try_from(self.input)?;
         let mut staged = VaultMetaState::default();
         for id in [&input.ids.source, &input.ids.destination] {

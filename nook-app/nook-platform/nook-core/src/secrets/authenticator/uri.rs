@@ -32,11 +32,11 @@ impl TryFrom<&FormProtocolInput<'_>> for ProtocolParameters {
                 .map_err(|_| ValidationError::AuthenticatorUriInvalid)?,
             digits: match input.digits.trim() {
                 "" => TotpDigits::default(),
-                value => ParameterText(value).digits()?,
+                value => TotpDigits::try_from(ParameterText(value))?,
             },
             period: match input.period.trim() {
                 "" => TotpPeriod::default(),
-                value => ParameterText(value).period()?,
+                value => TotpPeriod::try_from(ParameterText(value))?,
             },
         })
     }
@@ -53,11 +53,11 @@ impl TryFrom<&DecodedOtpauthInput> for ProtocolParameters {
             .map_err(|_| ValidationError::AuthenticatorUriInvalid)?,
             digits: input.parameters_named("digits").next().map_or_else(
                 || Ok(TotpDigits::default()),
-                |value| ParameterText(value).digits(),
+                |value| TotpDigits::try_from(ParameterText(value)),
             )?,
             period: input.parameters_named("period").next().map_or_else(
                 || Ok(TotpPeriod::default()),
-                |value| ParameterText(value).period(),
+                |value| TotpPeriod::try_from(ParameterText(value)),
             )?,
         })
     }
@@ -65,21 +65,25 @@ impl TryFrom<&DecodedOtpauthInput> for ProtocolParameters {
 
 struct ParameterText<'a>(&'a str);
 
-impl ParameterText<'_> {
-    fn digits(self) -> Result<TotpDigits, ValidationError> {
-        let Self(value) = self;
+impl TryFrom<ParameterText<'_>> for TotpDigits {
+    type Error = ValidationError;
+
+    fn try_from(ParameterText(value): ParameterText<'_>) -> Result<Self, Self::Error> {
         let count = value
             .parse::<u32>()
             .map_err(|_| ValidationError::AuthenticatorUriInvalid)?;
-        TotpDigits::try_from(count).map_err(|_| ValidationError::AuthenticatorDigitsInvalid)
+        Self::try_from(count).map_err(|_| ValidationError::AuthenticatorDigitsInvalid)
     }
+}
 
-    fn period(self) -> Result<TotpPeriod, ValidationError> {
-        let Self(value) = self;
+impl TryFrom<ParameterText<'_>> for TotpPeriod {
+    type Error = ValidationError;
+
+    fn try_from(ParameterText(value): ParameterText<'_>) -> Result<Self, Self::Error> {
         let seconds = value
             .parse::<u64>()
             .map_err(|_| ValidationError::AuthenticatorUriInvalid)?;
-        TotpPeriod::try_from(seconds).map_err(|_| ValidationError::AuthenticatorPeriodInvalid)
+        Self::try_from(seconds).map_err(|_| ValidationError::AuthenticatorPeriodInvalid)
     }
 }
 

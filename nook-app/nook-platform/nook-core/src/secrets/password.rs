@@ -110,7 +110,7 @@ impl NonEmptyAlphabet {
 }
 
 impl PasswordDraws {
-    fn sample(self, alphabet: NonEmptyAlphabet) -> PasswordResult<GeneratedPassword> {
+    fn sample(self, alphabet: &NonEmptyAlphabet) -> PasswordResult<GeneratedPassword> {
         let Self(words) = self;
         let mut password = Zeroizing::new(String::with_capacity(words.len()));
         for word in words.iter() {
@@ -214,7 +214,7 @@ impl PasswordGenerationOptions {
 
 impl PasswordGeneration {
     pub fn generate(self) -> PasswordResult<GeneratedPassword> {
-        self.length.draw()?.sample(self.alphabet)
+        self.length.draw()?.sample(&self.alphabet)
     }
 }
 

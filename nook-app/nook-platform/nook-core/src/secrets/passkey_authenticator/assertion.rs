@@ -118,9 +118,9 @@ impl CheckedPasskeyAssertion<'_> {
         let mut updated_credential = credential.clone();
         updated_credential.signature_count = next_count;
         Ok(client_data.publish(SignedAssertion {
+            updated_credential,
             authenticator_data,
             signature,
-            updated_credential,
         }))
     }
 }

@@ -297,7 +297,7 @@ impl CheckedAuthenticator<'_> {
         let Self(credential) = self;
         let key = DecodedSecretKey::try_from(&credential.secret)?;
         let window = instant.window(credential.period);
-        key.generate(TotpChallenge {
+        key.generate(&TotpChallenge {
             algorithm: credential.algorithm,
             digits: credential.digits,
             window,
@@ -312,7 +312,7 @@ struct TotpChallenge {
 }
 
 impl DecodedSecretKey {
-    fn generate(self, challenge: TotpChallenge) -> Result<TotpCode, ValidationError> {
+    fn generate(self, challenge: &TotpChallenge) -> Result<TotpCode, ValidationError> {
         let TotpWindow {
             counter_bytes,
             seconds_remaining,
@@ -373,11 +373,9 @@ impl From<u64> for TotpRemainingSeconds {
     }
 }
 
-impl TotpRemainingSeconds {
-    #[must_use]
-    pub const fn duration(self) -> Duration {
-        let Self(seconds) = self;
-        Duration::from_secs(seconds)
+impl From<TotpRemainingSeconds> for Duration {
+    fn from(TotpRemainingSeconds(seconds): TotpRemainingSeconds) -> Self {
+        Self::from_secs(seconds)
     }
 }
 
