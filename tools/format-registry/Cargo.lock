@@ -2152,6 +2152,7 @@ name = "nook-format-registry"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "heck",
  "hex",
  "nook-app-common",
  "nook-auth2",
