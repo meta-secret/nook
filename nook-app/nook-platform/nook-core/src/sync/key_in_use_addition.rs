@@ -19,9 +19,9 @@
 use crate::errors::VaultResult;
 use crate::provider_keyring_join::{JoinPublisher, SignedJoin};
 use crate::{
-    AppKey, AppliedKeyringWrite, EventError, EventStorageBytes, IsoTimestamp, KeyringControlLog,
-    KeyringControlState, KeyringEventSigning, KeyringId, KeyringMemberAdd, KeyringMemberKeys,
-    KeyringMemberKind, SigningIdentity,
+    AppKey, AppliedKeyringWrite, DeviceSigningPublicKey, EventError, EventStorageBytes,
+    IsoTimestamp, KeyringControlLog, KeyringControlState, KeyringEventSigning, KeyringId,
+    KeyringMemberAdd, KeyringMemberKeys, KeyringMemberKind, SigningIdentity,
 };
 
 /// One keyring's log at a provider and the key in use here.
@@ -37,14 +37,20 @@ pub struct KeyInUseMembership<'a> {
     log: KeyringControlLog,
     state: KeyringControlState,
     key_in_use: &'a AppKey,
+    listed_signer: DeviceSigningPublicKey,
 }
 
-/// The new key the key in use adds, and what signs the addition.
+/// The exact active member with its own signer. Approval cannot substitute
+/// another member's signing key after the vault grants have been opened.
+pub struct KeyInUseApprover<'a> {
+    membership: KeyInUseMembership<'a>,
+    signing: &'a SigningIdentity,
+}
+
+/// The new key the verified member adds.
 pub struct KeyInUseAddition<'a> {
     /// The new key's public member keys.
     pub member: &'a KeyringMemberKeys,
-    /// The key in use's event signer.
-    pub signing: &'a SigningIdentity,
     pub created_at: &'a IsoTimestamp,
 }
 
@@ -62,49 +68,73 @@ impl<'a> ProviderKeyringKeyInUse<'a> {
             .union_storage_bytes(self.events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
-        if !matches!(
-            state.member(self.key_in_use.app_id()),
-            Some(member) if matches!(member.kind, KeyringMemberKind::App { .. })
-                && member.keys.encryption_public_key == self.key_in_use.public_key()
-        ) {
-            return Err(KeyInUseMembership::refused(
-                "the key in use here is not a member of this keyring",
-            )
-            .into());
-        }
+        let listed_signer = match state.member(self.key_in_use.app_id()) {
+            Some(member)
+                if matches!(member.kind, KeyringMemberKind::App { .. })
+                    && member.keys.encryption_public_key == self.key_in_use.public_key() =>
+            {
+                member.keys.signing_public_key.clone()
+            }
+            Some(_) | None => {
+                return Err(KeyInUseMembership::refused(
+                    "the key in use here is not a member of this keyring",
+                )
+                .into());
+            }
+        };
         Ok(KeyInUseMembership {
             log,
             state,
             key_in_use: self.key_in_use,
+            listed_signer,
         })
     }
 }
 
-impl KeyInUseMembership<'_> {
+impl<'a> KeyInUseMembership<'a> {
+    /// Check the signer before asking for passkey material or opening vault keys.
+    pub fn authorize(self, signing: &'a SigningIdentity) -> VaultResult<KeyInUseApprover<'a>> {
+        match signing.public_key() {
+            public if public == self.listed_signer => Ok(KeyInUseApprover {
+                membership: self,
+                signing,
+            }),
+            _ => Err(Self::refused("the signer does not belong to the key in use").into()),
+        }
+    }
+
     fn refused(reason: &str) -> EventError {
         EventError::KeyringControlInvalid(reason.to_owned())
     }
+}
 
+impl KeyInUseApprover<'_> {
     /// Sign the addition of the new key on the log's heads, with every vault
     /// DEK the key in use opens wrapped to it. It must apply there.
     pub fn addition(self, addition: &KeyInUseAddition<'_>) -> VaultResult<AppliedKeyringWrite> {
+        let KeyInUseMembership {
+            state,
+            log,
+            key_in_use,
+            ..
+        } = self.membership;
         let operations = KeyringMemberAdd {
-            state: &self.state,
-            approver: self.key_in_use,
+            state: &state,
+            approver: key_in_use,
             member: addition.member,
         }
         .addition()?;
-        let event = self.log.build_append(
+        let event = log.build_append(
             operations,
             &KeyringEventSigning {
-                signing_key: addition.signing.signing_key(),
+                signing_key: self.signing.signing_key(),
                 created_at: addition.created_at,
             },
         )?;
         SignedJoin {
-            log: self.log,
+            log,
             event,
-            publisher: JoinPublisher::Member(self.key_in_use.app_id()),
+            publisher: JoinPublisher::Member(key_in_use.app_id()),
         }
         .try_into()
     }
@@ -168,6 +198,18 @@ mod tests {
             Ok(Self { founder, log, at })
         }
 
+        fn founder_membership<'a>(
+            &'a self,
+            events: &'a [EventStorageBytes],
+        ) -> VaultResult<KeyInUseMembership<'a>> {
+            ProviderKeyringKeyInUse {
+                keyring_id: self.log.keyring_id(),
+                events,
+                key_in_use: &self.founder.app,
+            }
+            .verify()
+        }
+
         fn events(&self) -> anyhow::Result<Vec<EventStorageBytes>> {
             Ok(self
                 .log
@@ -184,17 +226,13 @@ mod tests {
         let events = provider.events()?;
         let new_key = Device::new()?;
 
-        let write = ProviderKeyringKeyInUse {
-            keyring_id: provider.log.keyring_id(),
-            events: &events,
-            key_in_use: &provider.founder.app,
-        }
-        .verify()?
-        .addition(&KeyInUseAddition {
-            member: &new_key.keys(),
-            signing: &provider.founder.signer,
-            created_at: &provider.at,
-        })?;
+        let write = provider
+            .founder_membership(&events)?
+            .authorize(&provider.founder.signer)?
+            .addition(&KeyInUseAddition {
+                member: &new_key.keys(),
+                created_at: &provider.at,
+            })?;
 
         assert_eq!(
             write.approved(),
@@ -234,22 +272,18 @@ mod tests {
         let new_key = AppKey::generate()?;
         let (new_signing, new_signer) = SigningIdentity::generate()?;
         let mut events = provider.events()?;
-        let write = ProviderKeyringKeyInUse {
-            keyring_id: provider.log.keyring_id(),
-            events: &events,
-            key_in_use: &provider.founder.app,
-        }
-        .verify()?
-        .addition(&KeyInUseAddition {
-            member: &KeyringMemberKeys {
-                app_id: new_key.app_id().clone(),
-                encryption_public_key: new_key.public_key(),
-                signing_public_key: new_signing.public_key(),
-                label: MemberLabel::from_trusted("Laptop".to_owned()),
-            },
-            signing: &provider.founder.signer,
-            created_at: &provider.at,
-        })?;
+        let write = provider
+            .founder_membership(&events)?
+            .authorize(&provider.founder.signer)?
+            .addition(&KeyInUseAddition {
+                member: &KeyringMemberKeys {
+                    app_id: new_key.app_id().clone(),
+                    encryption_public_key: new_key.public_key(),
+                    signing_public_key: new_signing.public_key(),
+                    label: MemberLabel::from_trusted("Laptop".to_owned()),
+                },
+                created_at: &provider.at,
+            })?;
         events.push(write.bytes().clone());
 
         let added = PasskeyKeyringAddition {
@@ -306,21 +340,40 @@ mod tests {
     #[test]
     fn an_addition_signed_by_another_key_does_not_apply() -> anyhow::Result<()> {
         let provider = ProviderLog::founded()?;
-        let events = provider.events()?;
-        let new_key = Device::new()?;
-        let impostor = Device::new()?;
-        let forged = ProviderKeyringKeyInUse {
+        let mut events = provider.events()?;
+        let other = Device::new()?;
+        let founder = &provider.founder;
+        // A stranger cannot use the founder's grants.
+        assert!(
+            provider
+                .founder_membership(&events)?
+                .authorize(&other.signer)
+                .is_err()
+        );
+
+        let write = provider
+            .founder_membership(&events)?
+            .authorize(&founder.signer)?
+            .addition(&KeyInUseAddition {
+                member: &other.keys(),
+                created_at: &provider.at,
+            })?;
+        events.push(write.bytes().clone());
+        // Even after the second app is a real signer on the same device,
+        // it may authorize only its own publisher and SameAs binding.
+        ProviderKeyringKeyInUse {
             keyring_id: provider.log.keyring_id(),
             events: &events,
-            key_in_use: &provider.founder.app,
+            key_in_use: &other.app,
         }
         .verify()?
-        .addition(&KeyInUseAddition {
-            member: &new_key.keys(),
-            signing: &impostor.signer,
-            created_at: &provider.at,
-        });
-        assert!(forged.is_err());
+        .authorize(&other.signer)?;
+        assert!(
+            provider
+                .founder_membership(&events)?
+                .authorize(&other.signer)
+                .is_err()
+        );
         Ok(())
     }
 }

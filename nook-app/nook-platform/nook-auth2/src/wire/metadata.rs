@@ -54,31 +54,40 @@ impl Sha256Hex {
     }
 }
 
-impl crate::EnrollmentIssueInput {
-    /// Drive discovery uses a digest in the existing text field. Other
-    /// enrollment channels keep their original entry identifiers.
-    #[must_use]
-    pub fn with_drive_hint(mut self, hint: Sha256Hex) -> Self {
-        let Sha256Hex(entry_id) = hint;
-        self.entry_id = entry_id;
-        self
-    }
+/// The complete unencrypted discovery header. Only serialization lowers
+/// the digest and timestamp to the existing JSON scalar fields.
+#[derive(Serialize)]
+pub struct DriveEnrollmentHint {
+    entry_id: Sha256Hex,
+    entry_label: crate::EnrollmentEntryLabel,
+    issued_at: IsoTimestamp,
+}
 
-    /// Preserve the precise timestamp spelling used by the discovery hint.
+impl crate::EnrollmentEmail<'_> {
+    fn discovery_id(self, issued_at: &str) -> Sha256Hex {
+        let email = self.value.trim().to_ascii_lowercase();
+        Sha256Hex::from_bytes(format!("{issued_at}\n{email}").as_bytes())
+    }
+}
+
+impl IsoTimestamp {
     #[must_use]
-    pub fn issued_at(mut self, timestamp: &IsoTimestamp) -> Self {
-        let IsoTimestamp(issued_at) = timestamp;
-        self.issued_at.clone_from(issued_at);
-        self
+    pub fn drive_hint(&self, account: crate::EnrollmentEmail<'_>) -> DriveEnrollmentHint {
+        let Self(issued_at) = self;
+        DriveEnrollmentHint {
+            entry_id: account.discovery_id(issued_at),
+            entry_label: crate::EnrollmentEntryLabel::Unlabeled,
+            issued_at: self.clone(),
+        }
     }
 }
 
 impl crate::EnrollmentCodeEnvelope {
     /// A discovery hint is an exact wire comparison, never an access grant.
     #[must_use]
-    pub fn has_drive_hint(&self, hint: &Sha256Hex) -> bool {
-        let Sha256Hex(expected) = hint;
-        &self.entry_id == expected
+    pub fn has_drive_hint(&self, account: crate::EnrollmentEmail<'_>) -> bool {
+        let Sha256Hex(expected) = account.discovery_id(&self.issued_at);
+        self.entry_id == expected
     }
 }
 

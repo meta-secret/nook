@@ -423,7 +423,9 @@ pub use drive_vault_folder::{
     DRIVE_FOLDER_MIME_TYPE, DriveMimeType, DriveVaultFolderLookup, DriveVaultFolderObservation,
     DriveVaultFolderSelection,
 };
-pub use key_in_use_addition::{KeyInUseAddition, KeyInUseMembership, ProviderKeyringKeyInUse};
+pub use key_in_use_addition::{
+    KeyInUseAddition, KeyInUseApprover, KeyInUseMembership, ProviderKeyringKeyInUse,
+};
 pub use passkey_keyring_addition::{
     AddedKeyringSelection, PasskeyKeyringAdded, PasskeyKeyringAddition,
 };

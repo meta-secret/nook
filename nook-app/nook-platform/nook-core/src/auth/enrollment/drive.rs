@@ -12,15 +12,18 @@ use crate::{
     EnrollmentEntryLabel, EnrollmentError, EnrollmentIssuance, EnrollmentIssueInput,
     EnrollmentProviderDataRef, EnrollmentProviders, IsoTimestamp, SharedEnrollmentProviderData,
 };
-use nook_auth2::{EnrollmentResult, RecoveryWord};
+use nook_auth2::{DriveEnrollmentHint, EnrollmentResult, RecoveryWord};
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 use tsify::Tsify;
 use zeroize::Zeroizing;
 
-/// An encrypted enrollment code discoverable in the issuer's own Drive.
-pub struct DriveInvite;
+/// Only a recipient-checked grant with its own discovery hint can be sealed.
+pub struct DriveInvite {
+    input: EnrollmentIssueInput,
+    hint: DriveEnrollmentHint,
+}
 
 /// Relationship to the signed-in account. A different account still
 /// requires explicit selection and a writable grant from Drive.
@@ -139,16 +142,22 @@ impl DriveInvite {
     ) -> EnrollmentResult<(String, DriveInvitePassphrase)> {
         Self::check_recipient(&input.providers, account)?;
         Self::instant(now.as_str())?;
-        let input = input.issued_at(now);
-        let hint = account.drive_entry_id(&input.issued_at);
-        let input = input.with_drive_hint(hint);
+        Self {
+            input,
+            hint: account.drive_hint(now),
+        }
+        .seal()
+    }
+
+    fn seal(self) -> EnrollmentResult<(String, DriveInvitePassphrase)> {
+        let Self { input, hint } = self;
         let password = DriveInvitePassphrase::generate()?;
         let code = EnrollmentIssuance {
             input: &input,
             password: password.as_str(),
             entry_label: "",
         }
-        .check()?
+        .check_drive(hint)?
         .issue()?;
         Ok((code, password))
     }
@@ -164,7 +173,7 @@ impl DriveInvite {
         let age = Self::instant(now.as_str())? - Self::instant(&envelope.issued_at)?;
         if age.is_negative()
             || envelope.entry_label != EnrollmentEntryLabel::Unlabeled
-            || !envelope.has_drive_hint(&account.drive_entry_id(&envelope.issued_at))
+            || !account.matches_drive_hint(envelope)
         {
             return Err(EnrollmentError::InvalidCode);
         }
@@ -312,19 +321,18 @@ mod tests {
 
     #[test]
     fn earlier_ten_word_drive_codes_still_use_one_hyphenated_key() -> anyhow::Result<()> {
-        let mut input = DriveInvite::input()?;
-        ISSUED.clone_into(&mut input.issued_at);
+        let input = DriveInvite::input()?;
+        let now = IsoTimestamp::parse(ISSUED)?;
         let account = AuthorizedAccountEmail::try_from(OWNER)?;
-        let input = input.with_drive_hint(account.drive_entry_id(ISSUED));
         let original = "one-two-three-four-five-six-seven-eight-nine-ten";
         let file = EnrollmentIssuance {
             input: &input,
             password: original,
             entry_label: "",
         }
-        .check()?
+        .check_drive(account.drive_hint(&now))?
         .issue()?;
-        let Some(code) = DriveInvite::open(&file, &account, &IsoTimestamp::parse(ISSUED)?)? else {
+        let Some(code) = DriveInvite::open(&file, &account, &now)? else {
             anyhow::bail!("older invitation was not discoverable");
         };
         // The general manual path continues to require the exact internal separators.

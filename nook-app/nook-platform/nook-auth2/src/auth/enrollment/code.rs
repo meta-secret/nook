@@ -4,8 +4,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Password-encrypted enrollment envelope representation and key derivation.
+#[cfg(test)]
 use super::EnrollmentCodeEnvelope;
-use crate::{EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentResult};
+use crate::EnrollmentKeyDerivationIterations;
+#[cfg(test)]
+use crate::{EnrollmentError, EnrollmentResult};
+#[cfg(test)]
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use pbkdf2::{pbkdf2_hmac, sha2::Sha256};
 mod admission;
@@ -37,6 +41,7 @@ impl EnrollmentKeyDerivation<'_> {
         key
     }
 }
+#[cfg(test)]
 impl EnrollmentCodeEnvelope {
     fn encode(&self) -> EnrollmentResult<String> {
         let encoded = serde_json::to_vec(self).map_err(EnrollmentError::Serialize)?;

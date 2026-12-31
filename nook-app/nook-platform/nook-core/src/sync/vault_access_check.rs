@@ -17,14 +17,13 @@ use std::iter::once;
 use tsify::Tsify;
 
 use crate::errors::VaultResult;
-use crate::provider_keyring_details::{MemberAccess, OpeningMember, VerifiedKeyring};
+use crate::provider_keyring_details::{CheckedGrant, MemberAccess, VerifiedKeyring};
 use crate::{
-    AppKey, EventGraph, KeyringControlLog, KeyringId, KeyringPublicName, KeyringVaultDekLookup,
-    KeyringWords, LocalEventStore, LocalEventWrite, ProjectedVaultName, ProviderKeyringDevices,
-    ProviderKeyringLogEvents, ProviderVaultName, ProviderVaultSummary, StoreId, SymmetricKey,
-    VaultCrypto, VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultRecordView,
+    AppKey, EventGraph, KeyringControlLog, KeyringId, KeyringWords, LocalEventStore,
+    LocalEventWrite, ProviderKeyringDevices, ProviderKeyringLogEvents, ProviderVaultName,
+    ProviderVaultSummary, StoreId, SymmetricKey, VaultCrypto, VaultMetaGraphProjection,
+    VaultMetaState, VaultProjection, VaultRecordView,
 };
-use nook_auth2::ProviderDisplayName;
 
 /// One vault a check covers, with the keyring whose folder files it and
 /// the events its own log holds.
@@ -133,11 +132,6 @@ struct CheckedMembership {
     devices: ProviderKeyringDevices,
 }
 
-struct CheckedGrant {
-    store_id: StoreId,
-    key: SymmetricKey,
-}
-
 struct FiledVaultCheck {
     filed_under: KeyringId,
     vault: VaultCheck,
@@ -205,33 +199,6 @@ impl<'a> AssertionKeys<'a> {
     }
 }
 
-impl OpeningMember<'_> {
-    fn display_name(&self) -> VaultResult<ProviderVaultName> {
-        let state = self.state();
-        if let KeyringPublicName::Published(name) = &state.public_name {
-            return Ok(ProviderDisplayName::from(name).into());
-        }
-        Ok(match state.sealed_name_for(self.app_key().app_id()) {
-            Some(sealed) => self.app_key().open_keyring_name(sealed)?.into(),
-            None => ProviderVaultName::Unknown,
-        })
-    }
-
-    fn vault_grants(&self) -> VaultResult<Vec<CheckedGrant>> {
-        let mut keys = Vec::new();
-        let app_key = self.app_key();
-        for vault in &self.state().vaults {
-            if let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(app_key.app_id()) {
-                keys.push(CheckedGrant {
-                    store_id: vault.store_id.clone(),
-                    key: app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
-                });
-            }
-        }
-        Ok(keys)
-    }
-}
-
 impl PasskeyAccessCheck<'_> {
     /// Report access without opening creator evidence or exposing a roster.
     pub fn report(self) -> VaultResult<CredentialCheckReport> {
@@ -261,15 +228,9 @@ impl PasskeyAccessCheck<'_> {
         let mut checked = Vec::with_capacity(self.vaults.len());
         for vault in self.vaults {
             let source = CheckedVaultSource::load(&vault.store_id, vault.events)?;
-            let outcome = match grants
-                .keys
-                .iter()
-                .find(|grant| grant.store_id == vault.store_id)
-            {
-                Some(grant) => VaultCheckOutcome::Opens {
-                    name: source.name(&grant.key)?,
-                },
-                None => source.check_enrollment(&assertion)?,
+            let outcome = match source.check_grants(&grants.keys)? {
+                opened @ VaultCheckOutcome::Opens { .. } => opened,
+                VaultCheckOutcome::DoesNotOpen => source.check_enrollment(&assertion)?,
             };
             checked.push(FiledVaultCheck {
                 filed_under: vault.filed_under,
@@ -418,8 +379,21 @@ impl CheckedVaultSource {
             .into_iter()
             .fold(LocalEventStore::new(), LocalEventStore::put_event)
             .load_graph(store_id.as_str())?;
-        let projection = VaultProjection::from_graph(&graph, store_id.as_str())?;
+        let projection = VaultProjection::for_store(&graph, store_id)?;
         Ok(Self { graph, projection })
+    }
+
+    pub(super) fn for_store(&self, store_id: &StoreId) -> bool {
+        &self.projection.store_id == store_id
+    }
+
+    fn check_grants(&self, grants: &[CheckedGrant]) -> VaultResult<VaultCheckOutcome> {
+        for grant in grants {
+            if let opened @ VaultCheckOutcome::Opens { .. } = grant.check(self)? {
+                return Ok(opened);
+            }
+        }
+        Ok(VaultCheckOutcome::DoesNotOpen)
     }
 
     /// A direct enrollment can open a vault without opening its keyring.
@@ -442,10 +416,7 @@ impl CheckedVaultSource {
     /// The vault's name, decrypted with its secrets key.
     pub(crate) fn name(&self, secrets_key: &SymmetricKey) -> VaultResult<ProviderVaultName> {
         let crypto = VaultCrypto::new(secrets_key)?;
-        Ok(match &self.projection.vault_name {
-            ProjectedVaultName::Unnamed => ProviderVaultName::Unknown,
-            ProjectedVaultName::Named(ciphertext) => crypto.decrypt_vault_name(ciphertext)?.into(),
-        })
+        Ok(self.projection.vault_name.open(&crypto)?.into())
     }
 }
 

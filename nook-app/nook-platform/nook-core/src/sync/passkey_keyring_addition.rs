@@ -141,13 +141,9 @@ impl RestorableKeyring<'_> {
             log,
             state,
         } = self;
-        let app_id = app_key.app_id();
         let name = match &state.public_name {
             KeyringPublicName::Published(name) => ProviderDisplayName::from(name),
-            KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                Some(sealed) => app_key.open_keyring_name(sealed)?,
-                None => ProviderDisplayName::default(),
-            },
+            KeyringPublicName::Unpublished => app_key.open_keyring_name(&state.sealed_name)?,
         };
         let label = match name {
             blank if blank.is_blank() => KeyringWords::of(log.keyring_id()).into(),
