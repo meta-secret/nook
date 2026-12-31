@@ -8,7 +8,7 @@ use super::{
 use crate::DriveStorageClient;
 use crate::storage::provider_request::ProviderRequestExt;
 use crate::storage::remote_event::{ConfirmedHistory, PendingPublication, RemoteEventRead};
-use nook_core::{DriveEventParent, DriveRequest, PlacedNamespace, ProtocolViolation};
+use nook_core::{DriveRequest, ProtocolViolation};
 use nook_core::{EventCopyComparison, EventStorageText, MultipartEvent, Sha256Hex};
 use reqwest::Body;
 use serde::{Deserialize, Serialize};
@@ -64,7 +64,7 @@ struct DriveWrite<'a> {
 impl DriveEventStore<'_> {
     fn bind<'b>(&'b self, checked: &'b CheckedEventWrite<'b>) -> Result<DriveWrite<'b>, NookError> {
         match checked.location() {
-            location if location == self.location => Ok(DriveWrite {
+            location if location == self.target.placement().location() => Ok(DriveWrite {
                 store: self,
                 checked,
             }),
@@ -117,7 +117,7 @@ impl DriveEventUpload<'_> {
             .map_err(|e| NookError::Serialization(format!("Event YAML must be UTF-8: {e}")))?;
         let metadata = DriveEventMetadata {
             name: format!("{}.yaml", event_id.encoded_digest()),
-            parents: [&self.write.store.parent.folder_id],
+            parents: [&self.write.store.target.event_parent().folder_id],
             app_properties: DriveEventProperties { event_id },
         };
         let boundary = Self::BOUNDARY;
@@ -196,7 +196,7 @@ struct ConfirmedDriveEvent {
 
 impl CreatedDriveEvent {
     fn confirm(self, upload: &DriveEventUpload<'_>) -> Result<ConfirmedDriveEvent, NookError> {
-        let parent = &upload.write.store.parent;
+        let parent = upload.write.store.target.event_parent();
         let event_id = upload.write.checked.event_id();
         let digest = Sha256Hex::from(upload.write.checked.storage());
         if self.trashed
@@ -215,8 +215,6 @@ impl CreatedDriveEvent {
 }
 
 pub(crate) struct DrivePublication<'a> {
-    pub(crate) root: &'a DriveEventParent,
-    pub(crate) placed: &'a PlacedNamespace,
     pub(crate) events: &'a [CheckedEventWrite<'a>],
     pub(crate) approved: &'a BTreeSet<EventId>,
     pub(crate) discovery: &'a mut DriveDiscovery,
@@ -232,7 +230,6 @@ impl DriveEventStore<'_> {
             events,
             approved,
             discovery,
-            ..
         } = request;
         let writes = events
             .iter()
@@ -276,7 +273,8 @@ impl DriveEventStore<'_> {
 mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
-    use nook_core::{EventLogLocation, StoreId};
+    use crate::storage::drive_namespace::ResolvedDriveFolder;
+    use nook_core::{DriveEventParent, KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -289,12 +287,18 @@ mod tests {
     )]
     fn multipart_upload_body_preserves_parent_event_id_and_yaml() -> anyhow::Result<()> {
         let event = EventFixture::new()?;
-        let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
-        let checked = event.checked(&location)?;
+        let placed = PlacedNamespace::vault(
+            KeyringId::parse("idn_abcdefghijk")?,
+            StoreId::parse("store_testtoken11")?,
+        );
+        let checked = event.checked(placed.location())?;
         let store = DriveEventStore {
             token: &nook_core::ProviderSecretText::try_from("test-token".to_owned())?,
-            parent: DriveEventParent::shared_folder_id("owner's-folder"),
-            location: &location,
+            target: ResolvedDriveFolder::fixture(
+                &DriveEventParent::shared_folder_id("root-folder"),
+                &placed,
+                "owner's-folder",
+            ),
         };
         let upload = DriveEventUpload {
             write: store.bind(&checked)?,
@@ -331,13 +335,18 @@ mod tests {
     )]
     fn create_response_must_attest_the_live_file_in_the_selected_folder() -> anyhow::Result<()> {
         let event = EventFixture::new()?;
-        let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
-        let checked = event.checked(&location)?;
-        let parent = DriveEventParent::shared_folder_id("vault");
+        let placed = PlacedNamespace::vault(
+            KeyringId::parse("idn_abcdefghijk")?,
+            StoreId::parse("store_testtoken11")?,
+        );
+        let checked = event.checked(placed.location())?;
         let store = DriveEventStore {
             token: &nook_core::ProviderSecretText::try_from("test-token".to_owned())?,
-            parent,
-            location: &location,
+            target: ResolvedDriveFolder::fixture(
+                &DriveEventParent::shared_folder_id("root-folder"),
+                &placed,
+                "vault",
+            ),
         };
         let upload = DriveEventUpload {
             write: store.bind(&checked)?,

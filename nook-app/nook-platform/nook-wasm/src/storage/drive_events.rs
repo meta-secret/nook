@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use super::checked_event_write::{CheckedEventWrite, LogDocument, ParsedLogEvent};
 use super::drive::wire::{CreatedTime, DrivePageRequest, PageAfter, PageCompletion};
+use super::drive_namespace::ResolvedDriveFolder;
 use super::event_store::EventStore;
 use super::omittable_list::OmittableList;
 use super::remote_event::RemoteEventRead;
@@ -159,8 +160,7 @@ use nook_core::{DriveEventParent, EventId, EventLogLocation, EventStorageBytes, 
 /// Event IO under an already resolved namespace parent; see `DriveNamespace`.
 pub(crate) struct DriveEventStore<'a> {
     pub(crate) token: &'a ProviderSecretText,
-    pub(crate) parent: DriveEventParent,
-    pub(crate) location: &'a EventLogLocation,
+    pub(crate) target: ResolvedDriveFolder,
 }
 
 /// One page of the event listing.
@@ -334,7 +334,7 @@ impl DriveEventStore<'_> {
         // the digest, extension and app properties together in Rust.
         let query = format!(
             "{} and trashed=false",
-            Self::parent_query_fragment(&self.parent)
+            Self::parent_query_fragment(self.target.event_parent())
         );
         self.list_query(&query).await
     }
@@ -419,7 +419,7 @@ impl DriveEventStore<'_> {
         }
         DriveEventCandidates {
             event_id: &read.event_id,
-            location: self.location,
+            location: self.target.placement().location(),
             candidates,
         }
         .select()
@@ -429,7 +429,7 @@ impl DriveEventStore<'_> {
         let query = format!(
             "name = '{}.yaml' and {} and trashed=false",
             event_id.encoded_digest(),
-            Self::parent_query_fragment(&self.parent)
+            Self::parent_query_fragment(self.target.event_parent())
         );
         let listing = self.list_query(&query).await?;
         let mut files = BTreeMap::new();
@@ -496,7 +496,7 @@ impl EventStore for DriveEventStore<'_> {
                 Client::new()
                     .delete(format!(
                         "https://www.googleapis.com/drive/v3/files/{}",
-                        urlencoding::encode(self.parent.folder_id.as_str())
+                        urlencoding::encode(self.target.event_parent().folder_id.as_str())
                     ))
                     .bearer_auth(self.token.expose())
                     .query(&[("supportsAllDrives", "true")]),

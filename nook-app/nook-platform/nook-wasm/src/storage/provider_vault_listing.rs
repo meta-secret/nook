@@ -432,7 +432,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
     }
 
     fn placed(folder: &ListedNamespaceFolder) -> &PlacedNamespace {
-        &folder.placed
+        folder.target.placement()
     }
 
     async fn observation(
@@ -448,14 +448,13 @@ impl ProviderLocation for DriveVaultListing<'_> {
     ) -> Result<Vec<LocalEventWrite>, NookError> {
         let events = DriveEventStore {
             token: self.token,
-            parent: folder.folder.clone(),
-            location: folder.placed.location(),
+            target: folder.target.clone(),
         }
         .events()
         .await?;
-        let events = DirectLog::for_storage(&folder.placed, events)?;
+        let events = DirectLog::for_storage(folder.target.placement(), events)?;
         self.admit_events(DirectLog {
-            placed: &folder.placed,
+            placed: folder.target.placement(),
             events: &events,
         })
         .await?;
@@ -471,7 +470,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
             .namespaces(EventLogNamespaceKind::Keyring)
             .await?
             .into_iter()
-            .filter(|folder| folder.placed.keyring() == keyring_id)
+            .filter(|folder| folder.target.placement().keyring() == keyring_id)
             .collect::<Vec<_>>();
         match (folders.pop(), folders.is_empty()) {
             (Some(folder), true) => Ok(folder),
@@ -497,16 +496,13 @@ impl ProviderLocation for DriveVaultListing<'_> {
 
 impl DriveVaultListing<'_> {
     async fn put_folder(&self, write: DriveFolderWrite<'_>) -> Result<(), NookError> {
-        let floor = self.floor(&write.namespace.placed);
+        let floor = self.floor(write.namespace.target.placement());
         floor.check(write.approved).await?;
         let confirmed = DriveEventStore {
             token: self.token,
-            parent: write.namespace.folder,
-            location: write.namespace.placed.location(),
+            target: write.namespace.target,
         }
         .publish_events(DrivePublication {
-            root: &self.root,
-            placed: &write.namespace.placed,
             events: slice::from_ref(&write.event),
             approved: write.approved,
             discovery: &mut DriveDiscovery::default(),
@@ -585,7 +581,8 @@ impl DriveVaultListing<'_> {
                 .await?
                 .into_iter()
                 .filter(|folder| {
-                    *folder.placed.location() == EventLogLocation::Vault(store_id.clone())
+                    *folder.target.placement().location()
+                        == EventLogLocation::Vault(store_id.clone())
                 })
                 .collect::<Vec<_>>();
         match (folders.pop(), folders.is_empty()) {
@@ -805,14 +802,14 @@ mod tests {
         // The metadata-only listing must reject removal of an admitted ID.
         #[cfg(target_arch = "wasm32")]
         {
+            use crate::storage::drive_namespace::ResolvedDriveFolder;
             use crate::storage::fetch_stub::{FetchRoute, FetchStub};
             let stub = FetchStub::install(vec![FetchRoute::ok("GET", "files?q=", "{}")])?;
             let missing = listing
                 .observation(ListedVault {
                     store_id: id.clone(),
                     namespace: ListedNamespaceFolder {
-                        placed: placed.clone(),
-                        folder: DriveEventParent::shared_folder_id("vault"),
+                        target: ResolvedDriveFolder::fixture(&listing.root, &placed, "vault"),
                         created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
                     },
                 })

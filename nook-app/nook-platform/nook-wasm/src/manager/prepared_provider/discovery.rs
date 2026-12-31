@@ -136,17 +136,10 @@ impl PreparedGoogleDrive {
         };
         let store = DriveEventStore {
             token: &self.token,
-            parent: self.namespace_folder(placed).await?,
-            location: placed.location(),
+            target: self.namespace_folder(placed).await?,
         };
         store
-            .discover_with_probe(
-                discovery,
-                DriveProbe::Mounted {
-                    root: &self.root,
-                    placed,
-                },
-            )
+            .discover_with_probe(discovery, DriveProbe::Mounted)
             .await
     }
 }
@@ -394,8 +387,6 @@ impl ProviderInventories {
                 };
                 store
                     .publish_events(DrivePublication {
-                        root: &drive.root,
-                        placed,
                         events,
                         approved,
                         discovery,
