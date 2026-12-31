@@ -88,7 +88,7 @@ impl NookDatabase {
     async fn open_named_database(
         database: generation::GenerationDatabase,
     ) -> Result<Self, NookError> {
-        let name = database.name();
+        let name = <&str>::from(database);
         if let Some(connection) = NOOK_DATABASE_CONNECTIONS.with(|connections| {
             connections
                 .borrow()

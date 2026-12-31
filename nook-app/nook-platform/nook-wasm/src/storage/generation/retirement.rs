@@ -85,7 +85,7 @@ impl GenerationRetirement {
         let raw = state
             .and_then(|s| s.as_string())
             .ok_or_else(SimpleGeneration::failure)?;
-        match GenerationState::decode(&raw)? {
+        match GenerationState::try_from(raw.as_str())? {
             GenerationState::Retired => Ok(()),
             GenerationState::Active
             | GenerationState::Staged
@@ -104,7 +104,7 @@ impl GenerationRetirement {
         let state = state
             .and_then(|value| value.as_string())
             .ok_or_else(SimpleGeneration::failure)?;
-        let GenerationState::Retained(seal) = GenerationState::decode(&state)? else {
+        let GenerationState::Retained(seal) = GenerationState::try_from(state.as_str())? else {
             return Err(SimpleGeneration::failure());
         };
         let mut stores = BTreeMap::new();

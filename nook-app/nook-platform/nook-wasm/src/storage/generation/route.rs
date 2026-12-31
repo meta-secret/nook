@@ -24,7 +24,7 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
                 .migration_to(target)
                 .map_err(|_| SimpleGeneration::failure())?,
             locator_key: GenerationDatabase::from(target).locator_key()?,
-            source_database: GenerationDatabase::from(source).name(),
+            source_database: GenerationDatabase::from(source).into(),
             managed_source: source != VaultGenerationFormat::Baseline,
         })
     }
@@ -73,7 +73,7 @@ impl GenerationRoute<'static, VaultGenerationFormat> {
                 .iter()
                 .copied()
                 .find(|format| {
-                    *format != target && GenerationDatabase::from(*format).name() == name
+                    *format != target && <&str>::from(GenerationDatabase::from(*format)) == name
                 })
                 .ok_or_else(SimpleGeneration::failure)?;
             let source = match origin {

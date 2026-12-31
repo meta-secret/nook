@@ -114,16 +114,18 @@ impl NookDatabase {
         let StoredStringRecord::Stored(json) = raw else {
             return Ok(VaultRegistry::default());
         };
-        VaultRegistry::decode(&json)
+        VaultRegistry::try_from(json.as_str())
     }
 }
 
-impl VaultRegistry {
-    pub(in crate::storage) fn decode(json: &str) -> Result<Self, NookError> {
+impl TryFrom<&str> for VaultRegistry {
+    type Error = NookError;
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
         let registry: Self = serde_json::from_str(json)
             .map_err(|_| NookError::IndexedDb("Vault registry parse error".to_owned()))?;
         for entry in &registry.vaults {
-            if nook_core::StoreId::parse(&entry.store_id)?.as_str() != entry.store_id {
+            if <&str>::from(&nook_core::StoreId::parse(&entry.store_id)?) != entry.store_id {
                 return Err(NookError::IndexedDb("Invalid registry store ID".to_owned()));
             }
             RegistryLabelUpdate::validated_label(&entry.label)?;

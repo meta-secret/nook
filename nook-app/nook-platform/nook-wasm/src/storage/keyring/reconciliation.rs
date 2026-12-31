@@ -295,7 +295,7 @@ impl<'a> KeyringReconciliationStore<'a> {
         key.starts_with(PENDING_KEYRING_RECONCILIATION_PREFIX)
     }
     pub(in crate::storage) fn validate_transfer(key: &str, raw: &str) -> Result<(), NookError> {
-        let pending = PendingKeyringReconciliation::decode(raw)?;
+        let pending = PendingKeyringReconciliation::try_from(raw)?;
         if String::from(&KeyringReconciliationStore::from(&pending.store_id)) != key {
             return Err(NookError::invariant("Unrecognized reconciliation journal"));
         }
@@ -319,9 +319,9 @@ impl<'a> KeyringReconciliationStore<'a> {
             key: &String::from(self),
             guard: StringUpdateGuard::Unconditional,
             update: move |raw| match raw {
-                StoredStringRecord::MissingKey => proposed.encode(),
+                StoredStringRecord::MissingKey => String::try_from(&proposed),
                 StoredStringRecord::Stored(raw) => {
-                    if PendingKeyringReconciliation::decode(&raw)? == proposed {
+                    if PendingKeyringReconciliation::try_from(raw.as_str())? == proposed {
                         Ok(raw)
                     } else {
                         Err(NookError::IndexedDb(
@@ -347,7 +347,7 @@ impl<'a> KeyringReconciliationStore<'a> {
         else {
             return Ok(PendingKeyringRotation::Complete);
         };
-        let pending = PendingKeyringReconciliation::decode(&raw)?;
+        let pending = PendingKeyringReconciliation::try_from(raw.as_str())?;
         if pending.store_id != *store_id {
             return Err(NookError::IndexedDb(
                 "Keyring reconciliation marker names another vault.".to_owned(),
@@ -376,7 +376,7 @@ impl<'a> KeyringReconciliationStore<'a> {
         let store_id = self.store_id;
 
         self.delete_if(|raw| {
-            let pending = PendingKeyringReconciliation::decode(raw)?;
+            let pending = PendingKeyringReconciliation::try_from(raw)?;
             Ok(pending.store_id == *store_id
                 && matches!(
                     pending.progress,
@@ -443,13 +443,13 @@ impl<'a> KeyringReconciliationStore<'a> {
                         ));
                     }
                 };
-                let pending = PendingKeyringReconciliation::decode(&raw)?;
+                let pending = PendingKeyringReconciliation::try_from(raw.as_str())?;
                 if pending.store_id != expected_store_id {
                     return Err(NookError::IndexedDb(
                         "Keyring reconciliation marker names another vault.".to_owned(),
                     ));
                 }
-                update.apply(pending)?.encode()
+                String::try_from(&update.apply(pending)?)
             },
         })
         .await?;

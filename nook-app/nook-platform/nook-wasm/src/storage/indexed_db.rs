@@ -370,9 +370,9 @@ mod unit_tests {
             r#"{"vaults":[{"store_id":"invalid","label":"Work"}]}"#,
             r#"{"vaults":[{"store_id":"store_abcdefghijk","label":" "}]}"#,
         ] {
-            assert!(VaultRegistry::decode(invalid).is_err());
+            assert!(VaultRegistry::try_from(invalid).is_err());
         }
-        let registry = VaultRegistry::decode(
+        let registry = VaultRegistry::try_from(
             r#"{"vaults":[{"store_id":"store_abcdefghijk","label":"Work"}]}"#,
         )?;
         assert_eq!(

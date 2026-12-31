@@ -612,16 +612,6 @@ mod tests {
             }
         }
 
-        fn deletion(&self) -> Change {
-            Change::Removed {
-                name: ICloudEventStore::icloud_event_record_name(
-                    &self.vault.cloudkit_tag(),
-                    &self.event,
-                ),
-                deleted: true,
-            }
-        }
-
         fn page(&self, token: &'static str, records: Vec<Change>) -> Page<'_> {
             Page {
                 zone: ICloudZone::from(&self.target),
@@ -637,6 +627,18 @@ mod tests {
 
         fn try_from(page: &Page<'_>) -> Result<Self, Self::Error> {
             serde_json::from_str(&serde_json::to_string(page)?)
+        }
+    }
+
+    impl From<&Fixture> for Change {
+        fn from(fixture: &Fixture) -> Self {
+            Self::Removed {
+                name: ICloudEventStore::icloud_event_record_name(
+                    &fixture.vault.cloudkit_tag(),
+                    &fixture.event,
+                ),
+                deleted: true,
+            }
         }
     }
 
@@ -675,7 +677,9 @@ mod tests {
         let listing = ICloudListing::try_from(&index)?;
         assert_eq!(listing.placement, VaultPlacement::Filed(f.vault.clone()));
         assert_eq!(listing.ids, BTreeSet::from([f.event.clone()]));
-        let index = index.apply(ZonePage::try_from(&f.page("later", vec![f.deletion()]))?)?;
+        let index = index.apply(ZonePage::try_from(
+            &f.page("later", vec![Change::from(&f)]),
+        )?)?;
         assert_eq!(
             ICloudListing::try_from(&index)?.placement,
             VaultPlacement::Unfiled
@@ -735,7 +739,7 @@ mod tests {
         assert!(
             history
                 .apply(ZonePage::try_from(
-                    &f.page("after", vec![f.deletion(), forged])
+                    &f.page("after", vec![Change::from(&f), forged])
                 )?)
                 .is_err()
         );
@@ -802,7 +806,7 @@ mod tests {
             FetchRoute::try_from(first)?,
             FetchRoute::try_from(f.page("p2", vec![]))?,
             FetchRoute::try_from(f.page("p2", vec![]))?,
-            FetchRoute::try_from(f.page("p3", vec![f.deletion()]))?,
+            FetchRoute::try_from(f.page("p3", vec![Change::from(&f)]))?,
             FetchRoute::try_from(partial)?,
             FetchRoute::ok(
                 "POST",
