@@ -187,8 +187,9 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
         .import_extension_local_event_log_update_js(update)
         .await
         .and_then(|status| status.to_object())
-        .map_err(|_| anyhow::anyhow!("accept signed event update with encrypted cache"))?
-        .decode()?;
+        .map_err(|_| anyhow::anyhow!("accept signed event update with encrypted cache"))?;
+    let status: nook_core::ImportedExtensionEventLog =
+        serde_wasm_bindgen::from_value(status.into()).map_err(crate::NookError::from)?;
     assert!(status.access_granted);
     assert_eq!(status.heads.len(), 2);
     assert!(NookDatabase::load_secret_search_catalog_buckets(store_id.as_str()).await? == expected);

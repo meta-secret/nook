@@ -114,7 +114,7 @@ mod tests {
     use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
     use crate::{NookDatabase, NookReplacementConflict};
     use nook_core::{
-        AppKey, EncryptedSecretPayload, EventId, EventLookup, LoginSecret, SecretId, SecretType,
+        AppKey, EncryptedSecretPayload, EventLookup, LoginSecret, SecretId, SecretType,
         SecretValue, StoreId, VaultOperation,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
