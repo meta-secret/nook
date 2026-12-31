@@ -26,7 +26,7 @@ pub struct PasskeyRegistrationInput<'a> {
 /// ```
 /// use nook_auth2::{PasskeyRegistration, PasskeyRegistrationInput, WebAuthnPrfOutput};
 /// let complete = |input: PasskeyRegistrationInput<'_>, output: &WebAuthnPrfOutput|
-///     -> anyhow::Result<_> { Ok(PasskeyRegistration::new(input).complete(output)?) };
+///     -> anyhow::Result<_> { Ok(PasskeyRegistration::from(input).complete(output)?) };
 /// ```
 ///
 /// ```compile_fail,E0382
@@ -95,12 +95,13 @@ pub enum PasskeyRegistrationOutcome<'a> {
     Complete(Box<PasskeyDeviceIdentityMaterial>),
     NeedsAssertion(AwaitingPasskeyAssertion<'a>),
 }
-impl<'a> PasskeyRegistration<'a> {
-    #[must_use]
-    pub fn new(input: PasskeyRegistrationInput<'a>) -> Self {
+impl<'a> From<PasskeyRegistrationInput<'a>> for PasskeyRegistration<'a> {
+    fn from(input: PasskeyRegistrationInput<'a>) -> Self {
         Self { input }
     }
+}
 
+impl<'a> PasskeyRegistration<'a> {
     pub fn resolve(
         self,
         output: PasskeyRegistrationPrfOutput,
@@ -280,7 +281,7 @@ mod tests {
             let registration = self.approved_mock_registration(&setup)?;
             let credential_id =
                 RegistrationFixture::typed_credential_id(registration.credential_id())?;
-            let resolution = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let resolution = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: setup.user_handle(),
                 prf_input: setup.prf_input(),
@@ -309,7 +310,7 @@ mod tests {
             PasskeyDeviceProtectionMode::Standard,
             PasskeyDeviceProtectionMode::AntiHacker,
         ] {
-            let registration = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let registration = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: &user_handle,
                 prf_input: &prf_input,
@@ -334,7 +335,7 @@ mod tests {
                 })?,
                 *material.identity_secret()
             );
-            let immediate = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let immediate = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: &user_handle,
                 prf_input: &prf_input,
@@ -378,7 +379,7 @@ mod tests {
         let setup = DeviceKeyProtectionSetup::generate()?;
         let registration = fixture.approved_mock_registration(&setup)?;
         let credential_id = RegistrationFixture::typed_credential_id(registration.credential_id())?;
-        let resolution = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let resolution = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),

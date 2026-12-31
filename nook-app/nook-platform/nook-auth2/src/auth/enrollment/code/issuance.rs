@@ -6,15 +6,12 @@
 //! Checked enrollment issuance retains the exact provider input until encryption.
 use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS, SALT_LEN};
 use crate::auth::enrollment::{
-    EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentIssueInput,
-    EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentTransfer,
+    EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel, EnrollmentInvite,
+    EnrollmentIssueInput, EnrollmentKdf, EnrollmentKeyringTarget, EnrollmentProviders,
 };
 use crate::wire::EnrollmentEncryption;
 use crate::{EnrollmentError, EnrollmentResult};
-use aes_gcm::{
-    Aes256Gcm,
-    aead::{KeyInit, array::Array},
-};
+use aes_gcm::aead::array::Array;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
 pub struct EnrollmentIssuance<'a> {
@@ -82,6 +79,47 @@ pub struct CheckedEnrollmentIssuance<'a> {
     issued_at: &'a str,
     entry_label: EnrollmentEntryLabel,
 }
+
+/// Only validated credentials, a normalized target and a checked invite
+/// may enter the private plaintext encoder.
+pub(crate) struct EnrollmentTransfer<'a> {
+    providers: &'a EnrollmentProviders,
+    keyring: EnrollmentKeyringTarget,
+    invite: &'a EnrollmentInvite,
+}
+
+impl<'a> TryFrom<&'a EnrollmentIssueInput> for EnrollmentTransfer<'a> {
+    type Error = EnrollmentError;
+
+    fn try_from(input: &'a EnrollmentIssueInput) -> EnrollmentResult<Self> {
+        input.providers.validate()?;
+        input.keyring.check()?;
+        input.invite.check()?;
+        Ok(Self {
+            providers: &input.providers,
+            keyring: EnrollmentKeyringTarget {
+                keyring_id: input.keyring.keyring_id.clone(),
+                label: input.keyring.label.trim().to_owned(),
+            },
+            invite: &input.invite,
+        })
+    }
+}
+
+impl EnrollmentTransfer<'_> {
+    pub(crate) fn providers(&self) -> &EnrollmentProviders {
+        self.providers
+    }
+
+    pub(crate) fn keyring(&self) -> &EnrollmentKeyringTarget {
+        &self.keyring
+    }
+
+    pub(crate) fn invite(&self) -> &EnrollmentInvite {
+        self.invite
+    }
+}
+
 impl<'a> EnrollmentIssuance<'a> {
     pub fn check(self) -> EnrollmentResult<CheckedEnrollmentIssuance<'a>> {
         let password = self.password.trim();
@@ -94,19 +132,8 @@ impl<'a> EnrollmentIssuance<'a> {
             return Err(EnrollmentError::EntryIdRequired);
         }
 
-        self.input.providers.validate()?;
-        self.input.keyring.check()?;
-        self.input.invite.check()?;
-        let transfer = EnrollmentTransfer {
-            providers: &self.input.providers,
-            keyring: EnrollmentKeyringTarget {
-                keyring_id: self.input.keyring.keyring_id.clone(),
-                label: self.input.keyring.label.trim().to_owned(),
-            },
-            invite: &self.input.invite,
-        };
         Ok(CheckedEnrollmentIssuance {
-            transfer,
+            transfer: EnrollmentTransfer::try_from(self.input)?,
             password,
             entry_id,
             issued_at: &self.input.issued_at,
@@ -124,14 +151,10 @@ impl CheckedEnrollmentIssuance<'_> {
         getrandom::fill(&mut salt).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
         getrandom::fill(&mut iv).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
 
-        let key = EnrollmentKeyDerivation {
+        let cipher = PBKDF2_ITERATIONS.cipher(EnrollmentKeyDerivation {
             password: self.password,
             salt: &salt,
-            iterations: PBKDF2_ITERATIONS,
-        }
-        .derive();
-        let cipher = Aes256Gcm::new_from_slice(key.as_slice())
-            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
+        })?;
         let ciphertext = self.transfer.encrypt(EnrollmentEncryption {
             cipher: &cipher,
             nonce: &Array(iv),

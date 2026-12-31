@@ -59,7 +59,8 @@ impl TryFrom<Vec<EnrollmentProvider>> for EnrollmentProviders {
 
 impl Serialize for EnrollmentProviders {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        // Both sizing and sealing borrow the same credentials in wire order.
+        // Deriving via an owned Vec clones each credential during both sizing
+        // and sealing. Serde can stream the borrowed head and tail as one array.
         serializer.collect_seq(self.iter())
     }
 }
@@ -136,10 +137,9 @@ mod tests {
     fn a_list_of_every_credential_variant_round_trips_in_order() -> anyhow::Result<()> {
         let providers = EnrollmentProviders::try_from(every_credential_variant()?)?;
         providers.validate()?;
-        assert_eq!(
-            serde_json::to_vec(&providers)?,
-            serde_json::to_vec(&every_credential_variant()?)?
-        );
+        let issued = zeroize::Zeroizing::new(serde_json::to_vec(&providers)?);
+        let expected = zeroize::Zeroizing::new(serde_json::to_vec(&every_credential_variant()?)?);
+        assert!(issued == expected);
         let wire = serde_json::to_value(&providers)?;
         assert_eq!(wire.as_array().map(Vec::len), Some(5));
         let read: EnrollmentProviders = serde_json::from_value(wire)?;

@@ -10,26 +10,27 @@ use crate::{
 };
 use aes_gcm::{
     Aes256Gcm,
-    aead::{Aead, AeadInOut, Nonce, Tag},
+    aead::{AeadInOut, Nonce, Tag},
 };
 use serde::Serialize;
 use serde_json::Error as JsonError;
 use std::io::{self, ErrorKind, Write};
 use zeroize::Zeroizing;
 
-pub(crate) struct DevicePassphraseEncryption<'a> {
-    pub(crate) cipher: &'a Aes256Gcm,
-    pub(crate) nonce: &'a Nonce<Aes256Gcm>,
-}
-
-impl DevicePassphraseEncryption<'_> {
-    pub(crate) fn seal(self, app: &AppKey) -> crate::DeviceKeyProtectionResult<Vec<u8>> {
-        let secret = app.secret_string();
-        let DeviceIdentitySecret(encoded) = &secret;
-        let binding = DevicePassphraseBinding::from(app.app_id());
-        self.cipher
-            .encrypt(self.nonce, binding.payload(encoded.as_bytes()))
-            .map_err(|_| crate::DeviceKeyProtectionError::Encrypt)
+impl DeviceIdentitySecret {
+    pub(crate) fn seal_for_device(
+        &self,
+        binding: DevicePassphraseBinding<'_>,
+    ) -> crate::DeviceKeyProtectionResult<Zeroizing<Vec<u8>>> {
+        // Reserve the authentication tag before copying secret bytes so the
+        // allocation cannot move while it still contains plaintext.
+        let Self(secret) = self;
+        let mut encrypted = Zeroizing::new(Vec::with_capacity(
+            secret.len() + Tag::<Aes256Gcm>::default().len(),
+        ));
+        encrypted.extend_from_slice(secret.as_bytes());
+        binding.seal_in_place(&mut encrypted)?;
+        Ok(encrypted)
     }
 }
 
@@ -119,19 +120,20 @@ pub(crate) struct EnrollmentEncryption<'a> {
 struct EnrollmentPlaintext<'a> {
     providers: &'a EnrollmentProviders,
     #[serde(rename = "identity")]
-    keyring: EnrollmentKeyringTarget,
+    keyring: &'a EnrollmentKeyringTarget,
     invite: EnrollmentInvitePayload<'a>,
 }
 
 impl EnrollmentTransfer<'_> {
     fn encode(self) -> EnrollmentResult<Zeroizing<Vec<u8>>> {
+        let invite = self.invite();
         let payload = EnrollmentPlaintext {
-            providers: self.providers,
-            keyring: self.keyring,
+            providers: self.providers(),
+            keyring: self.keyring(),
             invite: EnrollmentInvitePayload {
-                invite_id: &self.invite.invite_id,
-                signing_seed: &self.invite.signing_seed,
-                vaults: self.invite.vaults.iter().map(InviteVault::from).collect(),
+                invite_id: &invite.invite_id,
+                signing_seed: &invite.signing_seed,
+                vaults: invite.vaults.iter().map(InviteVault::from).collect(),
             },
         };
         PayloadBuffer::Enrollment
@@ -191,8 +193,8 @@ mod tests {
     use super::*;
     use crate::auth::enrollment::EnrollmentProviderPayload;
     use crate::{
-        DecryptedPlaintext, EnrollmentInvite, EnrollmentProvider, EnrollmentProviderDataRef,
-        SharedEnrollmentProvider, SharedEnrollmentProviderData,
+        DecryptedPlaintext, EnrollmentInvite, EnrollmentIssueInput, EnrollmentProvider,
+        EnrollmentProviderDataRef, SharedEnrollmentProvider, SharedEnrollmentProviderData,
     };
     use serde_json::json;
     use std::str;
@@ -203,12 +205,14 @@ mod tests {
             "joiner@example.com".to_owned(),
             "shared-folder-abc".to_owned(),
         ));
-        let payload = EnrollmentTransfer {
-            providers: &EnrollmentProviders::single(provider),
+        let input = EnrollmentIssueInput {
+            providers: EnrollmentProviders::single(provider),
             keyring: EnrollmentKeyringTarget::fixture("Shared keyring"),
-            invite: &EnrollmentInvite::fixture()?,
+            invite: EnrollmentInvite::fixture()?,
+            entry_id: "entry-shared".to_owned(),
+            issued_at: "2026-06-21T00:00:00Z".to_owned(),
         };
-        let encoded = payload.encode()?;
+        let encoded = EnrollmentTransfer::try_from(&input)?.encode()?;
         let wire = str::from_utf8(&encoded)?;
         assert!(
             wire.contains(
@@ -227,18 +231,15 @@ mod tests {
         assert!(!wire.contains("access_token"));
         assert!(!wire.contains("refresh_token"));
 
-        let mut invalid: serde_json::Value = serde_json::from_slice(&encoded)?;
-        *invalid
-            .get_mut("providers")
-            .ok_or_else(|| anyhow::anyhow!("missing providers"))? = json!([{
+        let invalid = json!({
             "onboardingType": "shared-provider-grant",
             "provider": {
                 "type": "oauth-file",
                 "preset": "google-drive",
                 "access_token": "owner-token"
             }
-        }]);
-        assert!(serde_json::from_value::<EnrollmentProviderPayload>(invalid).is_err());
+        });
+        assert!(serde_json::from_value::<EnrollmentProvider>(invalid).is_err());
         Ok(())
     }
 

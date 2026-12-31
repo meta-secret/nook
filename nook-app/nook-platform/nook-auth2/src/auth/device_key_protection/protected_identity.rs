@@ -459,7 +459,7 @@ mod tests {
         let user_handle = WebAuthnUserHandle::try_from(vec![8u8; 32])?;
         let prf_input = WebAuthnPrfInput::deterministic();
         let prf_output = WebAuthnPrfOutput::try_from(vec![10u8; 32])?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,

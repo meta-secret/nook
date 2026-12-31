@@ -7,8 +7,15 @@
 //! Prefixed vault identifiers (`store_`, `secret_`, `key_`) for typed on-disk ids.
 
 use crate::errors::{MultiDeviceResult, ValidationError, ValidationResult};
+use crate::{AppKey, DeviceIdentitySecret, DeviceKeyProtectionError, DeviceKeyProtectionResult};
+use aes_gcm::{
+    Aes256Gcm,
+    aead::{Aead, AeadInOut, Nonce, Payload},
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::str;
+use zeroize::Zeroizing;
 
 pub const STORE_ID_PREFIX: &str = "store_";
 pub const SECRET_ID_PREFIX: &str = "secret_";
@@ -123,21 +130,75 @@ impl AsRef<str> for AppId {
     }
 }
 
-/// The released device-passphrase format authenticates its purpose and the
-/// exact app id in this order. Both sealing and opening use the same binding.
-pub(crate) struct DevicePassphraseBinding(Vec<u8>);
+/// The released passphrase format authenticates both the fixed purpose and
+/// the app ID. Only these two cipher operations can observe that binding.
+pub(crate) struct DevicePassphraseBinding<'a> {
+    cipher: &'a Aes256Gcm,
+    nonce: &'a Nonce<Aes256Gcm>,
+    id: &'a AppId,
+    aad: Vec<u8>,
+}
 
-impl From<&AppId> for DevicePassphraseBinding {
-    fn from(AppId(id): &AppId) -> Self {
+pub(crate) struct DevicePassphraseEncryption<'a> {
+    pub(crate) cipher: &'a Aes256Gcm,
+    pub(crate) nonce: &'a Nonce<Aes256Gcm>,
+}
+
+impl AppId {
+    pub(crate) fn bind_passphrase<'a>(
+        &'a self,
+        encryption: DevicePassphraseEncryption<'a>,
+    ) -> DevicePassphraseBinding<'a> {
         const PURPOSE: &[u8] = b"nook/device-identity/v3/word-pin/scrypt-18-8-1/aes-256-gcm\0";
-        Self([PURPOSE, id.as_bytes()].concat())
+        let Self(encoded) = self;
+        DevicePassphraseBinding {
+            cipher: encryption.cipher,
+            nonce: encryption.nonce,
+            id: self,
+            aad: [PURPOSE, encoded.as_bytes()].concat(),
+        }
     }
 }
 
-impl DevicePassphraseBinding {
-    pub(crate) fn payload<'a>(&'a self, msg: &'a [u8]) -> aes_gcm::aead::Payload<'a, 'a> {
-        let Self(aad) = self;
-        aes_gcm::aead::Payload { msg, aad }
+impl DevicePassphraseEncryption<'_> {
+    pub(crate) fn seal(self, app: &AppKey) -> DeviceKeyProtectionResult<Zeroizing<Vec<u8>>> {
+        app.secret_string()
+            .seal_for_device(app.app_id().bind_passphrase(self))
+    }
+}
+
+impl DevicePassphraseBinding<'_> {
+    pub(crate) fn seal_in_place(
+        self,
+        buffer: &mut Zeroizing<Vec<u8>>,
+    ) -> DeviceKeyProtectionResult<()> {
+        self.cipher
+            .encrypt_in_place(self.nonce, &self.aad, &mut **buffer)
+            .map_err(|_| DeviceKeyProtectionError::Encrypt)
+    }
+
+    pub(crate) fn open(self, ciphertext: &[u8]) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
+        let plaintext = Zeroizing::new(
+            self.cipher
+                .decrypt(
+                    self.nonce,
+                    Payload {
+                        msg: ciphertext,
+                        aad: &self.aad,
+                    },
+                )
+                .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
+        );
+        let text = str::from_utf8(&plaintext)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let secret = DeviceIdentitySecret::parse(text)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let app = AppKey::from_secret_str(&secret)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        if app.app_id() != self.id {
+            return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
+        }
+        Ok(secret)
     }
 }
 

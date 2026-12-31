@@ -170,7 +170,7 @@ mod tests {
 
     impl LaptopPasskey {
         fn new() -> anyhow::Result<Self> {
-            let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let material = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &WebAuthnCredentialId::try_from(vec![7; 48])?,
                 user_handle: &WebAuthnUserHandle::try_from(vec![8; 32])?,
                 prf_input: &WebAuthnPrfInput::deterministic(),
