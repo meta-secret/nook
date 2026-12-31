@@ -27,12 +27,12 @@ use nook_core::LocalProviderRowChange;
 use nook_core::LocalVaultPresence;
 use nook_core::ProviderCredentialRejection;
 use nook_core::VaultFormatDocument;
-use nook_core::VaultSyncComparison;
 use nook_core::{
-    ActiveProviderLoginSetup, AppId, CommonContentHash, DevicePublicKey, LocalVaultBlob,
-    ProviderSaveOutcome, ProviderSaveSetup, RemoteVaultBlob,
+    ActiveProviderLoginSetup, AppId, CommonContentHash, DevicePublicKey, ProviderSaveOutcome,
+    ProviderSaveSetup,
 };
 use nook_core::{DuplicateCandidatePolicy, DuplicateProviderSelection, LocalProviderRowRequest};
+use nook_core::{MemoryVaultStore, VaultSyncAction, VaultSyncPair, VaultSyncSnapshot};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -499,13 +499,22 @@ pub fn ensure_local_provider_row(
 /// Compare local vs remote vault YAML and return a sync action label:
 /// `unchanged`, `adopt_remote`, `push_local`, or `conflict`.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn compare_vault_sync(local: &str, remote: &str) -> Result<String, crate::NookRejection> {
-    let comparison = VaultSyncComparison {
-        local: LocalVaultBlob(local.into()),
-        remote: RemoteVaultBlob(remote.into()),
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn compare_vault_sync(
+    local: String,
+    remote: String,
+) -> Result<tsify::Ts<VaultSyncAction>, crate::NookRejection> {
+    let pair = VaultSyncPair {
+        local: MemoryVaultStore::from(VaultSyncSnapshot::try_from(local)?).into(),
+        remote: MemoryVaultStore::from(VaultSyncSnapshot::try_from(remote)?).into(),
     };
-    let label: &'static str = comparison.decide(CommonContentHash::Unknown)?.into();
-    Ok(label.to_owned())
+    let prepared = pair
+        .prepare(CommonContentHash::Unknown)
+        .map_err(|error| error.cause)?;
+    Ok(VaultSyncAction::from(&prepared).encode()?)
 }
 
 #[wasm_bindgen]
@@ -614,7 +623,7 @@ mod projection_tests {
         assert_eq!(read_vault_version("not yaml"), 0);
         assert!(validate_vault_content_for_application("not yaml").is_err());
         assert!(validate_extension_pairing_vault_type("unknown").is_err());
-        assert!(compare_vault_sync("not yaml", "also not yaml").is_err());
+        assert!(compare_vault_sync("not yaml".to_owned(), "not yaml".to_owned()).is_err());
         assert_eq!(configured_vault_application_name(), "unified-development");
         assert!(!configured_vault_application_is_simple());
         assert!(!configured_vault_application_is_sentinel());
@@ -774,7 +783,8 @@ mod projection_tests {
         )?);
         assert!(vault_connect_intent_permits_empty_remote_genesis("bad").is_err());
         assert_eq!(read_vault_version("not yaml"), 0);
-        assert!(compare_vault_sync("not yaml", "also not yaml").is_err());
+        assert!(compare_vault_sync("not yaml".to_owned(), String::new()).is_err());
+        assert!(compare_vault_sync(String::new(), "not yaml".to_owned()).is_err());
         assert!(
             seal_auth_providers_for_device_public_key(
                 "not a public key",

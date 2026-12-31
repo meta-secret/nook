@@ -493,10 +493,11 @@ pub use sync_provider_store::{
     ProviderId, ProviderLabelLabels, ProviderReplicationTarget, ProviderRowLookup, ProviderRows,
     ProviderSaveOutcome, ProviderSaveRequest, ProviderSaveSetup, ProviderSelection,
     ProviderSelectionPolicy, ProviderSelectionRequest, ProviderSignInUpdate,
-    ProviderStorageDetailLabels, ProviderSyncCheckpoint, ProviderSyncRevision,
-    ProviderSyncRevisionRef, ProviderSyncedVaultVersion, ProviderVaultPlacement,
-    ProviderVaultScope, RemoteEventFlushProviderRequest, S3Draft, S3SpareKeyAddition,
-    S3SpareKeyRemoval, S3SpareKeyRequest, SharedEnrollmentAudience, SharedGrantProviderSelection,
+    ProviderStorageDetailLabels, ProviderSyncCheckpoint, ProviderSyncMetadata,
+    ProviderSyncRevision, ProviderSyncRevisionRef, ProviderSyncTimestamp,
+    ProviderSyncedVaultVersion, ProviderVaultPlacement, ProviderVaultScope,
+    RemoteEventFlushProviderRequest, S3Draft, S3SpareKeyAddition, S3SpareKeyRemoval,
+    S3SpareKeyRequest, SharedEnrollmentAudience, SharedGrantProviderSelection,
     StagedStorageConnection, StorageConnection, StorageProvider, StoredGithubRepository,
     StoredProvider,
 };
@@ -585,8 +586,9 @@ pub use vault_session::{
 };
 pub use vault_session_cache::{ProjectionCacheScope, VaultProjectionCache};
 pub use vault_sync::{
-    CommonContentHash, LocalVaultBlob, ProviderCheckpointText, RemoteVaultBlob, TrimmedVaultBlob,
-    VaultContentHash, VaultSyncAction, VaultSyncBlob, VaultSyncComparison,
+    CommonContentHash, LocalVaultBlob, ProviderCheckpointText, RemoteVaultBlob,
+    StoredCheckpointText, VaultContentHash, VaultSyncAction, VaultSyncBlob, VaultSyncComparison,
+    VaultSyncSnapshot,
 };
 pub use vault_sync_store::{
     AdoptRemote, CompletedVaultFanOut, ExistingVaultStore, GuardedVaultWrite, LocalVaultStore,
@@ -611,26 +613,41 @@ pub use vault_wire::{
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod test_support {
-    use crate::{VaultStoreIdentityRef, VaultVersionWrite};
-
     use crate::{
-        AppKey, GenesisMembersRecordsRequest, RecordTypeDeclarationV1, SecretId, StoreId,
-        StoredRecordPayload, StoredVaultYaml, VaultKeys, VaultMember, VaultRecordSet, VaultResult,
+        AppKey, GenesisMembersRecordsRequest, StoreId, StoredVaultYaml, VaultKeys, VaultMember,
+        VaultNameRef, VaultRecordSet, VaultResult, VaultStoreIdentityRef, VaultSyncBlob,
+        VaultSyncSnapshot, VaultVersion, VaultVersionWrite,
     };
 
-    pub(crate) fn sample_vault_yaml(
-        version: u64,
-        store_id: &str,
-        armor_line: &str,
-    ) -> VaultResult<String> {
-        Ok(VaultRecordSet::serialize_yaml_with_store(&[crate::StoredSecretRecord {
-                key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
-                secret_type: RecordTypeDeclarationV1::Secret(crate::SecretType::Login),
-                value: StoredRecordPayload::from_trusted(format!(
-                    "-----BEGIN AGE ENCRYPTED FILE-----\n{armor_line}\n-----END AGE ENCRYPTED FILE-----"
-                )),
-            }], VaultStoreIdentityRef::Assigned(store_id), VaultVersionWrite::Version(version.into()))?
-        .into_inner())
+    /// Real named projections distinguish independent edits without secret rows.
+    #[derive(Clone, Copy)]
+    pub(crate) enum SampleVault {
+        Local,
+        Remote,
+        OtherStore,
+    }
+
+    impl SampleVault {
+        pub(crate) const STORE: VaultStoreIdentityRef<'static> =
+            VaultStoreIdentityRef::Assigned("store_AAAAAAAAAAA");
+
+        pub(crate) fn snapshot(self, version: VaultVersion) -> VaultResult<VaultSyncSnapshot> {
+            let store = match self {
+                Self::Local | Self::Remote => Self::STORE,
+                Self::OtherStore => VaultStoreIdentityRef::Assigned("store_BBBBBBBBBBB"),
+            };
+            let name = match self {
+                Self::Local => VaultNameRef::Named("Local"),
+                Self::Remote | Self::OtherStore => VaultNameRef::Named("Remote"),
+            };
+            let yaml = VaultRecordSet::serialize_yaml_with_name(
+                &[],
+                store,
+                name,
+                VaultVersionWrite::Version(version),
+            )?;
+            Ok(VaultSyncBlob::try_from(yaml)?.into())
+        }
     }
 
     pub(crate) fn simple_genesis_projection() -> VaultResult<(VaultKeys, AppKey, StoredVaultYaml)> {

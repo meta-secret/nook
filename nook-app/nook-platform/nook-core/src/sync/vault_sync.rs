@@ -1,23 +1,25 @@
-//! Reconcile whole vault blobs. Compare bytes before admitting revisions, and
-//! prefer a known causal relationship over scalar version ordering.
+//! Reconcile admitted vault projections, preferring a common checkpoint over
+//! scalar version ordering. Preserve the original encoding for all writes.
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
 
-use std::{cmp::Ordering, fmt};
+use std::{cmp::Ordering, fmt, sync::Arc};
+
+use serde::{Deserialize, Serialize};
+use tsify::Tsify;
 
 use sha2::{Digest, Sha256};
 
 use crate::{
-    StoreId, VaultFormatDocument, VaultFormatError, VaultStoreIdentity, VaultSyncError,
-    VaultVersion,
+    StoreId, StoreRevision, StoredVaultYaml, VaultFormatDocument, VaultSyncError, VaultVersion,
 };
 
 /// The four public labels shared by the comparison API and provider reports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify)]
+#[serde(rename_all = "snake_case")]
 pub enum VaultSyncAction {
     Unchanged,
     AdoptRemote,
@@ -25,10 +27,41 @@ pub enum VaultSyncAction {
     Conflict,
 }
 
-/// Opaque bytes supplied by a store, including whitespace and malformed input.
-/// A write copies these bytes verbatim. Only comparison and hashing trim them.
-#[derive(Clone, Default, PartialEq, Eq, derive_more::From)]
-pub struct VaultSyncBlob(String);
+/// An assigned vault projection admitted by the storage reader. Only the
+/// original encoding and the revision used by sync survive admission.
+///
+/// ```compile_fail,E0277
+/// use nook_core::VaultSyncBlob;
+/// let unchecked: VaultSyncBlob = String::new().into();
+/// ```
+/// ```compile_fail,E0277
+/// use nook_core::{StoredVaultYaml, VaultSyncBlob};
+/// let unchecked = |yaml: StoredVaultYaml| -> VaultSyncBlob { yaml.into() };
+/// ```
+#[derive(Clone, PartialEq, Eq)]
+pub struct VaultSyncBlob(Arc<SyncProjection>);
+
+#[derive(PartialEq, Eq)]
+struct SyncProjection {
+    original: StoredVaultYaml,
+    revision: VaultRevision,
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct VaultRevision {
+    pub(crate) store_id: StoreId,
+    pub(crate) version: VaultVersion,
+}
+
+impl TryFrom<StoredVaultYaml> for VaultSyncBlob {
+    type Error = VaultSyncError;
+
+    fn try_from(original: StoredVaultYaml) -> Result<Self, Self::Error> {
+        let document = VaultFormatDocument::from(&original);
+        let revision = VaultRevision::try_from(document)?;
+        Ok(Self(Arc::new(SyncProjection { original, revision })))
+    }
+}
 
 impl fmt::Debug for VaultSyncBlob {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -37,55 +70,119 @@ impl fmt::Debug for VaultSyncBlob {
 }
 
 impl<'a> From<&'a VaultSyncBlob> for VaultFormatDocument<'a> {
-    fn from(VaultSyncBlob(blob): &'a VaultSyncBlob) -> Self {
-        Self::from(blob.as_str())
+    fn from(VaultSyncBlob(projection): &'a VaultSyncBlob) -> Self {
+        Self::from(&projection.original)
     }
 }
 
-/// A borrowed view for comparing vaults without copying or decrypting them.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct TrimmedVaultBlob<'a>(&'a str);
+/// Only a store can be empty. Writes require an assigned projection.
+#[derive(Clone, Debug, Default, PartialEq, Eq, derive_more::From)]
+pub enum VaultSyncSnapshot {
+    #[default]
+    Empty,
+    Stored(VaultSyncBlob),
+}
 
-impl<'a> From<&'a str> for TrimmedVaultBlob<'a> {
-    fn from(raw: &'a str) -> Self {
-        Self(raw.trim())
+impl TryFrom<String> for VaultSyncSnapshot {
+    type Error = VaultSyncError;
+
+    fn try_from(input: String) -> Result<Self, Self::Error> {
+        match input.trim() {
+            "" => Ok(Self::Empty),
+            _ => Ok(Self::Stored(VaultSyncBlob::try_from(input)?)),
+        }
     }
 }
 
-impl<'a> From<&'a VaultSyncBlob> for TrimmedVaultBlob<'a> {
-    fn from(VaultSyncBlob(blob): &'a VaultSyncBlob) -> Self {
-        Self::from(blob.as_str())
-    }
-}
-
-impl TrimmedVaultBlob<'_> {
-    /// SHA-256 over trimmed UTF-8, encoded as lowercase hexadecimal.
+impl VaultSyncSnapshot {
+    /// The published checkpoint for an absent projection is the empty digest.
     #[must_use]
-    pub fn content_hash(self) -> VaultContentHash {
-        let Self(text) = self;
-        VaultContentHash(hex::encode(Sha256::digest(text.as_bytes())))
+    pub fn content_hash(&self) -> VaultContentHash {
+        match self {
+            Self::Empty => VaultContentHash::compute(""),
+            Self::Stored(blob) => blob.content_hash(),
+        }
     }
 }
 
-/// Public content fingerprint used for checkpoint equality, never authorization.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VaultContentHash(String);
+pub(crate) enum ProjectionMatch {
+    Identical,
+    Changed,
+}
 
-impl From<VaultContentHash> for String {
-    fn from(VaultContentHash(hash): VaultContentHash) -> Self {
-        hash
+impl From<&VaultSyncBlob> for VaultVersion {
+    fn from(VaultSyncBlob(projection): &VaultSyncBlob) -> Self {
+        projection.revision.version
     }
 }
 
-/// Nonblank text reported by a provider. It can be compared with a local
-/// digest even when the provider supplied a malformed value.
+impl VaultSyncBlob {
+    #[must_use]
+    pub fn content_hash(&self) -> VaultContentHash {
+        let Self(projection) = self;
+        projection.original.content_hash()
+    }
+
+    pub(crate) fn compare(&self, remote: &Self) -> Result<ProjectionMatch, VaultSyncError> {
+        let Self(local) = self;
+        let Self(other) = remote;
+        match &local.revision.store_id {
+            id if id != &other.revision.store_id => Err(VaultSyncError::StoreIdMismatch {
+                local_store: id.clone(),
+                remote_store: other.revision.store_id.clone(),
+            }),
+            _ => Ok(local.original.compare_trimmed(&other.original)),
+        }
+    }
+}
+
+/// A computed content fingerprint, never an authorization credential.
+/// Only the published string encoding is available to external consumers.
+///
+/// ```compile_fail,E0277
+/// use nook_core::VaultContentHash;
+/// let extract = |hash: VaultContentHash| -> String { hash.into() };
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
+#[serde(transparent)]
+#[tsify(type = "string")]
+pub struct VaultContentHash(StoredCheckpointText);
+
+impl VaultContentHash {
+    pub(crate) fn compute(trimmed: &str) -> Self {
+        Self(StoredCheckpointText(hex::encode(Sha256::digest(
+            trimmed.as_bytes(),
+        ))))
+    }
+}
+
+/// The existing checkpoint wire field is text. A provider can report a
+/// non-digest value, which must never be mistaken for a computed fingerprint.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify, derive_more::From)]
+#[serde(transparent)]
+#[tsify(type = "string")]
+pub struct StoredCheckpointText(String);
+
+impl From<&str> for StoredCheckpointText {
+    fn from(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+}
+
+impl From<VaultContentHash> for StoredCheckpointText {
+    fn from(VaultContentHash(checkpoint): VaultContentHash) -> Self {
+        checkpoint
+    }
+}
+
+/// Only nonblank normalized text can identify a common ancestor.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProviderCheckpointText(String);
+pub struct ProviderCheckpointText(StoredCheckpointText);
 
 impl PartialEq<VaultContentHash> for ProviderCheckpointText {
     fn eq(&self, VaultContentHash(digest): &VaultContentHash) -> bool {
-        let Self(reported) = self;
-        reported == digest
+        let Self(checkpoint) = self;
+        checkpoint == digest
     }
 }
 
@@ -107,8 +204,14 @@ pub enum CommonContentHash {
 }
 
 impl From<VaultContentHash> for CommonContentHash {
-    fn from(VaultContentHash(digest): VaultContentHash) -> Self {
-        Self::Known(ProviderCheckpointText(digest))
+    fn from(hash: VaultContentHash) -> Self {
+        Self::Known(ProviderCheckpointText(hash.into()))
+    }
+}
+
+impl From<&StoredCheckpointText> for CommonContentHash {
+    fn from(StoredCheckpointText(text): &StoredCheckpointText) -> Self {
+        Self::from(String::as_str(text))
     }
 }
 
@@ -116,101 +219,46 @@ impl From<&str> for CommonContentHash {
     fn from(raw: &str) -> Self {
         match raw.trim() {
             "" => Self::Unknown,
-            text => Self::Known(ProviderCheckpointText(text.to_owned())),
+            text => Self::Known(ProviderCheckpointText(text.into())),
         }
     }
 }
 
-pub struct LocalVaultBlob<'a>(pub TrimmedVaultBlob<'a>);
-pub struct RemoteVaultBlob<'a>(pub TrimmedVaultBlob<'a>);
-
-/// The local and remote inputs have different roles even when both are present.
-pub struct VaultSyncComparison<'a> {
-    pub local: LocalVaultBlob<'a>,
-    pub remote: RemoteVaultBlob<'a>,
+/// An assigned local projection with its provider observation.
+#[derive(Debug)]
+pub struct LocalVaultBlob {
+    pub content: VaultSyncBlob,
+    pub revision: StoreRevision,
 }
 
-enum ComparedVaults {
-    Identical,
-    LocalEmpty,
-    RemoteEmpty,
-    Identified(SameStoreRevisions),
+/// An assigned remote projection with its provider observation.
+#[derive(Debug)]
+pub struct RemoteVaultBlob {
+    pub content: VaultSyncBlob,
+    pub revision: StoreRevision,
 }
 
-/// An empty vault has no invented version, identity, or digest.
-struct VaultRevision {
-    store_id: StoreId,
-    version: VaultVersion,
-    content_hash: VaultContentHash,
+/// Only populated stores enter the revision comparison.
+#[derive(Debug)]
+pub struct VaultSyncComparison {
+    pub local: LocalVaultBlob,
+    pub remote: RemoteVaultBlob,
 }
 
-impl TryFrom<TrimmedVaultBlob<'_>> for VaultRevision {
-    type Error = VaultSyncError;
-
-    fn try_from(blob: TrimmedVaultBlob<'_>) -> Result<Self, Self::Error> {
-        let TrimmedVaultBlob(text) = blob;
-        let document = VaultFormatDocument::from(text);
-        let store_id = match document.store_id()? {
-            VaultStoreIdentity::Assigned(id) => {
-                StoreId::try_from(id).map_err(VaultFormatError::from)?
-            }
-            VaultStoreIdentity::Unassigned => return Err(VaultSyncError::MissingStoreId),
-        };
-        Ok(Self {
-            store_id,
-            version: document.version()?,
-            content_hash: blob.content_hash(),
+impl VaultSyncComparison {
+    pub fn decide(&self, common: CommonContentHash) -> Result<VaultSyncAction, VaultSyncError> {
+        let local = &self.local.content;
+        let remote = &self.remote.content;
+        Ok(match local.compare(remote)? {
+            ProjectionMatch::Identical => VaultSyncAction::Unchanged,
+            ProjectionMatch::Changed => SameStoreRevisions { local, remote }.decide(common),
         })
     }
 }
 
-impl VaultSyncComparison<'_> {
-    /// Equality and bootstrap do not require a parse, even for opaque input.
-    fn compare(self) -> Result<ComparedVaults, VaultSyncError> {
-        let LocalVaultBlob(local) = self.local;
-        let RemoteVaultBlob(remote) = self.remote;
-        match local {
-            _ if local == remote => Ok(ComparedVaults::Identical),
-            TrimmedVaultBlob("") => Ok(ComparedVaults::LocalEmpty),
-            _ if remote == TrimmedVaultBlob("") => Ok(ComparedVaults::RemoteEmpty),
-            _ => {
-                let local = VaultRevision::try_from(local)?;
-                match VaultRevision::try_from(remote)? {
-                    remote if local.store_id == remote.store_id => {
-                        Ok(ComparedVaults::Identified(SameStoreRevisions {
-                            local,
-                            remote,
-                        }))
-                    }
-                    remote => {
-                        tracing::warn!(
-                            scope = "vault-sync",
-                            "refusing to reconcile different vaults"
-                        );
-                        Err(VaultSyncError::StoreIdMismatch {
-                            local_store: local.store_id,
-                            remote_store: remote.store_id,
-                        })
-                    }
-                }
-            }
-        }
-    }
-
-    /// Admit the pair before applying ancestry or version precedence.
-    pub fn decide(self, common: CommonContentHash) -> Result<VaultSyncAction, VaultSyncError> {
-        Ok(match self.compare()? {
-            ComparedVaults::Identical => VaultSyncAction::Unchanged,
-            ComparedVaults::LocalEmpty => VaultSyncAction::AdoptRemote,
-            ComparedVaults::RemoteEmpty => VaultSyncAction::PushLocal,
-            ComparedVaults::Identified(revisions) => revisions.decide(common),
-        })
-    }
-}
-
-struct SameStoreRevisions {
-    local: VaultRevision,
-    remote: VaultRevision,
+struct SameStoreRevisions<'a> {
+    local: &'a VaultSyncBlob,
+    remote: &'a VaultSyncBlob,
 }
 
 /// A version tie matters only when ancestry does not select a branch.
@@ -226,24 +274,22 @@ enum VaultAncestry {
     CompareVersions(VersionTie),
 }
 
-impl SameStoreRevisions {
+impl SameStoreRevisions<'_> {
     fn ancestry(&self, common: CommonContentHash) -> VaultAncestry {
         let Self { local, remote } = self;
+        let local_hash = local.content_hash();
+        let remote_hash = remote.content_hash();
         match common {
             CommonContentHash::Unknown | CommonContentHash::Known(_)
-                if local.content_hash == remote.content_hash =>
+                if local_hash == remote_hash =>
             {
                 VaultAncestry::CompareVersions(VersionTie::MatchingHashes)
             }
             CommonContentHash::Unknown => {
                 VaultAncestry::CompareVersions(VersionTie::DifferentHashes)
             }
-            CommonContentHash::Known(base) if base == local.content_hash => {
-                VaultAncestry::LocalAtBase
-            }
-            CommonContentHash::Known(base) if base == remote.content_hash => {
-                VaultAncestry::RemoteAtBase
-            }
+            CommonContentHash::Known(base) if base == local_hash => VaultAncestry::LocalAtBase,
+            CommonContentHash::Known(base) if base == remote_hash => VaultAncestry::RemoteAtBase,
             CommonContentHash::Known(_) => VaultAncestry::Diverged,
         }
     }
@@ -256,26 +302,17 @@ impl SameStoreRevisions {
             VaultAncestry::Diverged => {
                 tracing::warn!(
                     scope = "vault-sync",
-                    local_version = %local.version,
-                    remote_version = %remote.version,
                     "vault blobs diverged from the last common content hash"
                 );
                 VaultSyncAction::Conflict
             }
             VaultAncestry::CompareVersions(tie) => {
-                let action = match local.version.cmp(&remote.version) {
+                let action = match VaultVersion::from(*local).cmp(&VaultVersion::from(*remote)) {
                     Ordering::Less => VaultSyncAction::AdoptRemote,
                     Ordering::Greater => VaultSyncAction::PushLocal,
                     Ordering::Equal => tie.into(),
                 };
-                let label: &'static str = action.into();
-                tracing::debug!(
-                    scope = "vault-sync",
-                    local_version = %local.version,
-                    remote_version = %remote.version,
-                    action = label,
-                    "reconciled vault versions"
-                );
+                tracing::debug!(scope = "vault-sync", ?action, "reconciled vault versions");
                 action
             }
         }
@@ -294,138 +331,140 @@ impl From<VersionTie> for VaultSyncAction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support;
+    use crate::test_support::SampleVault;
     use crate::{
-        AgeArmoredCiphertext, RecordTypeDeclarationV1, SecretId, SecretType, StoredRecordPayload,
-        StoredSecretRecord, VaultRecordSet,
+        AppKey, GenesisMembersRecordsRequest, MemoryVaultStore, PreparedVaultSync,
+        VaultFormatError, VaultKeys, VaultMember, VaultRecordSet, VaultSyncPair, VaultVersionWrite,
     };
 
     #[test]
-    fn sync_document_preserves_the_final_payload_newlines() -> anyhow::Result<()> {
-        let ciphertext = AgeArmoredCiphertext::parse(
-            "-----BEGIN AGE ENCRYPTED FILE-----\nopaque\n-----END AGE ENCRYPTED FILE-----\n\n",
-        )?;
-        let records = [StoredSecretRecord {
-            key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
-            secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-            value: StoredRecordPayload::from_age_armored(ciphertext),
-        }];
-        let blob = VaultSyncBlob::from(VaultRecordSet::serialize_yaml(&records)?);
-        let document = VaultFormatDocument::from(&blob);
-        assert_eq!(document.deserialize_yaml()?, records);
-        Ok(())
+    fn malformed_input_cannot_become_a_sync_document() {
+        for invalid in ["not a vault", "version: [", "version: V1\ndata: {}"] {
+            assert!(matches!(
+                VaultSyncBlob::try_from(invalid.to_owned()),
+                Err(VaultSyncError::VaultFormat(
+                    VaultFormatError::YamlMissingSections
+                ))
+            ));
+            assert!(matches!(
+                VaultSyncSnapshot::try_from(invalid.to_owned()),
+                Err(VaultSyncError::VaultFormat(
+                    VaultFormatError::YamlMissingSections
+                ))
+            ));
+        }
     }
 
     #[test]
-    fn equality_and_empty_sides_precede_parsing_even_for_opaque_input() -> anyhow::Result<()> {
-        let opaque = TrimmedVaultBlob::from("not a vault");
-        let empty = TrimmedVaultBlob::from("  \n");
-        let identical = VaultSyncComparison {
-            local: LocalVaultBlob(opaque),
-            remote: RemoteVaultBlob("  not a vault\n".into()),
-        };
-        let both_empty = VaultSyncComparison {
-            local: LocalVaultBlob(empty),
-            remote: RemoteVaultBlob("".into()),
-        };
-        let empty_local = VaultSyncComparison {
-            local: LocalVaultBlob(empty),
-            remote: RemoteVaultBlob(opaque),
-        };
-        let empty_remote = VaultSyncComparison {
-            local: LocalVaultBlob(opaque),
-            remote: RemoteVaultBlob(empty),
-        };
+    fn blank_input_cannot_become_writable_content() -> anyhow::Result<()> {
+        assert!(VaultSyncBlob::try_from(" \t\n".to_owned()).is_err());
         assert_eq!(
-            identical.decide(CommonContentHash::Unknown)?,
-            VaultSyncAction::Unchanged
-        );
-        assert_eq!(
-            both_empty.decide(CommonContentHash::Unknown)?,
-            VaultSyncAction::Unchanged
-        );
-        assert_eq!(
-            empty_local.decide(CommonContentHash::Unknown)?,
-            VaultSyncAction::AdoptRemote
-        );
-        assert_eq!(
-            empty_remote.decide(CommonContentHash::Unknown)?,
-            VaultSyncAction::PushLocal
+            VaultSyncSnapshot::try_from(" \t\n".to_owned())?,
+            VaultSyncSnapshot::Empty
         );
         Ok(())
     }
 
     #[test]
-    fn only_the_side_changed_since_the_checkpoint_wins_even_at_a_lower_version()
-    -> anyhow::Result<()> {
-        let base = VaultSyncBlob::from(test_support::sample_vault_yaml(
-            8,
-            "store_AAAAAAAAAAA",
-            "base",
-        )?);
-        let successor = VaultSyncBlob::from(test_support::sample_vault_yaml(
-            3,
-            "store_AAAAAAAAAAA",
-            "changed",
-        )?);
-        let base = TrimmedVaultBlob::from(&base);
-        let successor = TrimmedVaultBlob::from(&successor);
-        let hash = String::from(base.content_hash());
-        let checkpoint = format!("  {hash} \n");
-        let changed_local = VaultSyncComparison {
-            local: LocalVaultBlob(successor),
-            remote: RemoteVaultBlob(base),
-        };
-        let changed_remote = VaultSyncComparison {
-            local: LocalVaultBlob(base),
-            remote: RemoteVaultBlob(successor),
-        };
-        assert_eq!(
-            changed_local.decide(CommonContentHash::from(checkpoint.as_str()))?,
-            VaultSyncAction::PushLocal
-        );
-        assert_eq!(
-            changed_remote.decide(CommonContentHash::from(base.content_hash()))?,
-            VaultSyncAction::AdoptRemote
-        );
-        let no_checkpoint = VaultSyncComparison {
-            local: LocalVaultBlob(successor),
-            remote: RemoteVaultBlob(base),
-        };
-        assert_eq!(
-            no_checkpoint.decide(CommonContentHash::from(" \t"))?,
-            VaultSyncAction::AdoptRemote
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn populated_vault_without_store_identity_is_rejected() -> anyhow::Result<()> {
-        let unassigned = VaultSyncBlob::from(VaultRecordSet::serialize_yaml(&[])?);
-        let comparison = VaultSyncComparison {
-            local: LocalVaultBlob(TrimmedVaultBlob::from(&unassigned)),
-            remote: RemoteVaultBlob("other".into()),
-        };
+    fn serialized_unassigned_projection_cannot_become_writable_content() -> anyhow::Result<()> {
+        let unassigned = VaultRecordSet::serialize_yaml(&[])?;
         assert!(matches!(
-            comparison.decide(CommonContentHash::Unknown),
+            VaultSyncBlob::try_from(unassigned),
             Err(VaultSyncError::MissingStoreId)
         ));
         Ok(())
     }
 
     #[test]
-    fn content_hash_is_lowercase_sha256_of_trimmed_utf8() {
-        assert_eq!(
-            String::from(TrimmedVaultBlob::from(" \tabc\n").content_hash()),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
+    fn an_auth_payload_in_a_secret_row_lacks_the_required_storage_envelope() -> anyhow::Result<()> {
+        use crate::{RecordTypeDeclarationV1, SecretId, SecretType, StoredSecretRecord};
+
+        let keys = VaultKeys::generate()?;
+        let auth = AppKey::generate()?.auth_record(&keys.secrets_key, &keys.members_key)?;
+        let misplaced = StoredSecretRecord {
+            key: SecretId::generate()?,
+            secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
+            value: auth.value,
+        };
+        let yaml = VaultRecordSet::serialize_yaml_with_store(
+            &[misplaced],
+            SampleVault::STORE,
+            VaultVersionWrite::Initial,
+        )?;
+        assert!(matches!(
+            VaultSyncBlob::try_from(yaml),
+            Err(VaultSyncError::VaultFormat(
+                VaultFormatError::InvalidAuthRecord(_)
+            ))
+        ));
+        Ok(())
     }
 
     #[test]
-    fn labels_are_stable_for_web_layer() {
-        assert_eq!(<&str>::from(VaultSyncAction::Unchanged), "unchanged");
-        assert_eq!(<&str>::from(VaultSyncAction::AdoptRemote), "adopt_remote");
-        assert_eq!(<&str>::from(VaultSyncAction::PushLocal), "push_local");
-        assert_eq!(<&str>::from(VaultSyncAction::Conflict), "conflict");
+    fn sync_document_preserves_the_final_encrypted_payload_newline() -> anyhow::Result<()> {
+        let keys = VaultKeys::generate()?;
+        let identity = AppKey::generate()?;
+        let records = VaultMember::genesis_members_records(GenesisMembersRecordsRequest {
+            identity: &identity,
+            members_key: &keys.members_key,
+            enrolled_at: "2026-06-28T00:00:00Z",
+        })?;
+        let yaml = VaultRecordSet::serialize_yaml_with_store(
+            &records,
+            SampleVault::STORE,
+            VaultVersionWrite::Initial,
+        )?;
+        let blob = VaultSyncBlob::try_from(yaml)?;
+        let document = VaultFormatDocument::from(&blob);
+        assert!(document.deserialize_yaml()? == records);
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_side_changed_since_the_checkpoint_wins_even_at_a_lower_version()
+    -> anyhow::Result<()> {
+        let base = MemoryVaultStore::from(SampleVault::Local.snapshot(8.into())?);
+        let successor = MemoryVaultStore::from(SampleVault::Remote.snapshot(3.into())?);
+        let checkpoint = CommonContentHash::from(base.blob.content_hash());
+        let changed_local = VaultSyncPair {
+            local: successor.clone().into(),
+            remote: base.clone().into(),
+        };
+        let changed_remote = VaultSyncPair {
+            local: base.clone().into(),
+            remote: successor.clone().into(),
+        };
+        assert!(matches!(
+            changed_local.prepare(checkpoint.clone())?,
+            PreparedVaultSync::PushLocal(_)
+        ));
+        assert!(matches!(
+            changed_remote.prepare(checkpoint)?,
+            PreparedVaultSync::AdoptRemote(_)
+        ));
+        let no_checkpoint = VaultSyncPair {
+            local: successor.into(),
+            remote: base.into(),
+        };
+        assert!(matches!(
+            no_checkpoint.prepare(CommonContentHash::from(" \t"))?,
+            PreparedVaultSync::AdoptRemote(_)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn provider_text_is_trimmed_before_comparing_the_empty_digest() {
+        let reported = StoredCheckpointText::from(
+            " \te3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n",
+        );
+        assert_eq!(
+            CommonContentHash::from(&reported),
+            CommonContentHash::from(VaultSyncSnapshot::Empty.content_hash())
+        );
+        assert_eq!(
+            CommonContentHash::from(&StoredCheckpointText::from(" \t")),
+            CommonContentHash::Unknown
+        );
     }
 }

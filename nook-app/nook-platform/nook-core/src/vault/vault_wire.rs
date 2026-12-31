@@ -1,6 +1,9 @@
 //! Typed wire strings for vault storage and auth/key-access exports.
 
-use crate::{SecretValue, VaultFormat, VaultFormatDocument};
+use crate::vault_sync::ProjectionMatch;
+use crate::{
+    SecretValue, VaultContentHash, VaultFormat, VaultFormatDocument, VaultSyncBlob, VaultSyncError,
+};
 
 use std::{fmt, mem};
 
@@ -24,13 +27,36 @@ pub use nook_auth2::{
 #[serde(try_from = "String")]
 pub struct StoredVaultYaml(String);
 
-impl From<StoredVaultYaml> for crate::VaultSyncBlob {
-    fn from(StoredVaultYaml(blob): StoredVaultYaml) -> Self {
-        Self::from(blob)
+impl<'a> From<&'a StoredVaultYaml> for VaultFormatDocument<'a> {
+    fn from(StoredVaultYaml(yaml): &'a StoredVaultYaml) -> Self {
+        Self::from(String::as_str(yaml))
+    }
+}
+
+impl TryFrom<String> for VaultSyncBlob {
+    type Error = VaultSyncError;
+
+    fn try_from(input: String) -> Result<Self, Self::Error> {
+        // StoredVaultYaml is the wire representation, not proof of admission.
+        Self::try_from(StoredVaultYaml(input))
     }
 }
 
 impl StoredVaultYaml {
+    pub(crate) fn compare_trimmed(&self, other: &Self) -> ProjectionMatch {
+        let Self(stored) = self;
+        let Self(proposed) = other;
+        match stored.trim() == proposed.trim() {
+            true => ProjectionMatch::Identical,
+            false => ProjectionMatch::Changed,
+        }
+    }
+
+    pub(crate) fn content_hash(&self) -> VaultContentHash {
+        let Self(stored) = self;
+        VaultContentHash::compute(stored.trim())
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -168,6 +194,50 @@ impl From<String> for SecretPayloadYaml {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::SampleVault;
+    use crate::{
+        GuardedVaultWrite, MemoryVaultStore, RemoteVaultStore, RevisionGuardedWrite, StoreRevision,
+        VaultNameRef, VaultRecordSet, VaultVersionWrite,
+    };
+
+    impl StoredVaultYaml {
+        /// Model a transport that omits the writer's final line terminator.
+        fn omit_final_newline(mut self) -> Result<VaultSyncBlob, VaultSyncError> {
+            let Self(encoded) = &mut self;
+            assert_eq!(encoded.pop(), Some('\n'));
+            VaultSyncBlob::try_from(self)
+        }
+    }
+
+    #[test]
+    fn trimmed_retry_precedes_stale_rejection_and_preserves_original_bytes() -> anyhow::Result<()> {
+        let yaml = VaultRecordSet::serialize_yaml_with_name(
+            &[],
+            SampleVault::STORE,
+            VaultNameRef::Named("Shared"),
+            VaultVersionWrite::Version(2.into()),
+        )?;
+        let original = VaultSyncBlob::try_from(yaml.clone())?;
+        let retry = yaml.omit_final_newline()?;
+        assert_ne!(original, retry);
+        assert_eq!(original.content_hash(), retry.content_hash());
+        let remote = RemoteVaultStore::from(MemoryVaultStore {
+            blob: original.into(),
+            revision: StoreRevision::Version("rev-2".into()),
+        });
+        let proposal = RevisionGuardedWrite {
+            content: retry,
+            expected_revision: StoreRevision::Version("rev-1".into()),
+        };
+        let GuardedVaultWrite::AlreadyPresent(existing) = remote
+            .clone()
+            .write_if_revision_matches_or_same_content(proposal)?
+        else {
+            anyhow::bail!("the provider already contains this projection");
+        };
+        assert_eq!(RemoteVaultStore::from(existing), remote);
+        Ok(())
+    }
 
     #[test]
     fn payload_formatting_redacts_the_yaml_without_changing_serialization() -> anyhow::Result<()> {
