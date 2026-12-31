@@ -31,6 +31,20 @@ enum BatchKey {
     Passkey(IdentityFingerprint),
 }
 
+enum ImportMatch<'a> {
+    Version(&'a ImportFingerprints),
+    Passkey(&'a IdentityFingerprint),
+}
+
+impl From<ImportMatch<'_>> for BatchKey {
+    fn from(key: ImportMatch<'_>) -> Self {
+        match key {
+            ImportMatch::Version(tags) => Self::Version(tags.clone()),
+            ImportMatch::Passkey(identity) => Self::Passkey(identity.clone()),
+        }
+    }
+}
+
 struct BatchPosition(usize);
 
 pub(super) struct ImportCandidate<'vault> {
@@ -68,7 +82,7 @@ impl IncomingSecretImport {
         let mut skipped_duplicates = SecretImportDuplicateCount::default();
         for value in items {
             let incoming = vault.identify_import(value)?;
-            match positions.entry(incoming.batch_key()) {
+            match positions.entry(BatchKey::from(incoming.match_key())) {
                 Entry::Vacant(first) => {
                     first.insert(BatchPosition(ordered.len()));
                     ordered.push(incoming);
@@ -95,9 +109,9 @@ impl IncomingSecretImport {
 }
 
 impl ImportCandidate<'_> {
-    fn batch_key(&self) -> BatchKey {
+    fn match_key(&self) -> ImportMatch<'_> {
         match &*self.value {
-            SecretValue::Passkey(_) => BatchKey::Passkey(self.tags.identity.clone()),
+            SecretValue::Passkey(_) => ImportMatch::Passkey(&self.tags.identity),
             SecretValue::Login(_)
             | SecretValue::SecureNote(_)
             | SecretValue::ApiKey(_)
@@ -109,7 +123,7 @@ impl ImportCandidate<'_> {
             | SecretValue::Address(_)
             | SecretValue::IdentityDocument(_)
             | SecretValue::InternationalAccount(_)
-            | SecretValue::DomesticAccount(_) => BatchKey::Version(self.tags.clone()),
+            | SecretValue::DomesticAccount(_) => ImportMatch::Version(&self.tags),
         }
     }
 }
@@ -174,13 +188,13 @@ impl<'vault> ImportCandidate<'vault> {
         let Some(versions) = live.by_identity.get(&self.tags.identity) else {
             return Ok(StoredLookup::NewIdentity(self));
         };
-        let stored = match self.batch_key() {
-            BatchKey::Passkey(_) => match versions.as_slice() {
+        let stored = match self.match_key() {
+            ImportMatch::Passkey(_) => match versions.as_slice() {
                 [only] => only,
                 [] => return Ok(StoredLookup::NewIdentity(self)),
                 [_, _, ..] => return Err(SecretImportError::AmbiguousPasskey),
             },
-            BatchKey::Version(tags) => {
+            ImportMatch::Version(tags) => {
                 let Some(stored) = versions.iter().find(|item| item.version == tags.version) else {
                     return Ok(StoredLookup::AdditionalVersion(self));
                 };
@@ -262,21 +276,21 @@ pub(super) struct ClassifiedImport<'vault> {
 }
 
 impl LiveSecretIndex {
-    pub(super) fn classify<'vault>(
+    pub(super) fn classify(
         mut self,
-        candidate: ImportCandidate<'vault>,
-    ) -> Result<ClassifiedImport<'vault>, SecretImportError> {
+        candidate: ImportCandidate<'_>,
+    ) -> Result<ClassifiedImport<'_>, SecretImportError> {
         let decision = match candidate.lookup(&self)? {
             StoredLookup::Matched(hit) => hit.open()?.reconcile()?,
+            // A version seen under another identity can never authorize enrichment.
+            StoredLookup::NewIdentity(candidate) | StoredLookup::AdditionalVersion(candidate)
+                if self.versions.contains(&candidate.tags.version) =>
+            {
+                ImportDecision::Duplicate
+            }
             StoredLookup::NewIdentity(candidate) | StoredLookup::AdditionalVersion(candidate) => {
-                // A version seen under another identity can never authorize enrichment.
-                match self.versions.get(&candidate.tags.version) {
-                    Some(_) => ImportDecision::Duplicate,
-                    None => {
-                        self.versions.insert(candidate.tags.version.clone());
-                        ImportDecision::Create(ImportWrite(candidate))
-                    }
-                }
+                self.versions.insert(candidate.tags.version.clone());
+                ImportDecision::Create(ImportWrite(candidate))
             }
         };
         Ok(ClassifiedImport {
@@ -349,13 +363,13 @@ impl MatchedCandidates<'_, '_> {
                 let SecretValue::Login(incoming) = &*self.incoming.value else {
                     return Err(SecretImportError::MismatchedRecord);
                 };
-                MatchedProviderNotes::Login { existing, incoming }.merge()
+                MatchedLoginVersions { existing, incoming }.merge_provider_notes()
             }
             SecretValue::SecureNote(existing) => {
                 let SecretValue::SecureNote(incoming) = &*self.incoming.value else {
                     return Err(SecretImportError::MismatchedRecord);
                 };
-                MatchedProviderNotes::SecureNote { existing, incoming }.merge()
+                MatchedNoteVersions { existing, incoming }.merge_provider_notes()
             }
             SecretValue::Passkey(existing) => {
                 let SecretValue::Passkey(incoming) = &*self.incoming.value else {
@@ -384,15 +398,44 @@ impl MatchedCandidates<'_, '_> {
     }
 }
 
-enum MatchedProviderNotes<'a> {
-    Login {
-        existing: &'a mut LoginSecret,
-        incoming: &'a LoginSecret,
-    },
-    SecureNote {
-        existing: &'a mut SecureNoteSecret,
-        incoming: &'a SecureNoteSecret,
-    },
+struct MatchedLoginVersions<'a> {
+    existing: &'a mut LoginSecret,
+    incoming: &'a LoginSecret,
+}
+
+impl MatchedLoginVersions<'_> {
+    fn merge_provider_notes(self) -> Enrichment {
+        let merged = ProviderNotes {
+            text: &self.existing.notes,
+            policy: ImportMetadataPolicy::Login,
+        }
+        .merge(&self.incoming.notes);
+        UpdatedNotes {
+            existing: &mut self.existing.notes,
+            merged,
+        }
+        .apply()
+    }
+}
+
+struct MatchedNoteVersions<'a> {
+    existing: &'a mut SecureNoteSecret,
+    incoming: &'a SecureNoteSecret,
+}
+
+impl MatchedNoteVersions<'_> {
+    fn merge_provider_notes(self) -> Enrichment {
+        let merged = ProviderNotes {
+            text: &self.existing.note,
+            policy: ImportMetadataPolicy::General,
+        }
+        .merge(&self.incoming.note);
+        UpdatedNotes {
+            existing: &mut self.existing.note,
+            merged,
+        }
+        .apply()
+    }
 }
 
 struct UpdatedNotes<'a> {
@@ -400,32 +443,9 @@ struct UpdatedNotes<'a> {
     merged: String,
 }
 
-impl MatchedProviderNotes<'_> {
-    fn merge(self) -> Enrichment {
-        let UpdatedNotes { existing, merged } = match self {
-            Self::Login { existing, incoming } => {
-                let notes = ProviderNotes {
-                    text: &existing.notes,
-                    policy: ImportMetadataPolicy::Login,
-                }
-                .merge(&incoming.notes);
-                UpdatedNotes {
-                    existing: &mut existing.notes,
-                    merged: notes,
-                }
-            }
-            Self::SecureNote { existing, incoming } => {
-                let note = ProviderNotes {
-                    text: &existing.note,
-                    policy: ImportMetadataPolicy::General,
-                }
-                .merge(&incoming.note);
-                UpdatedNotes {
-                    existing: &mut existing.note,
-                    merged: note,
-                }
-            }
-        };
+impl UpdatedNotes<'_> {
+    fn apply(self) -> Enrichment {
+        let Self { existing, merged } = self;
         match merged {
             mut same if same == *existing => {
                 same.zeroize();

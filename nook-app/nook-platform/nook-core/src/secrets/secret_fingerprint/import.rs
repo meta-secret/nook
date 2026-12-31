@@ -39,6 +39,12 @@ pub enum SecretImportError {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SecretImportDuplicateCount(usize);
 
+impl From<usize> for SecretImportDuplicateCount {
+    fn from(count: usize) -> Self {
+        Self(count)
+    }
+}
+
 impl From<SecretImportDuplicateCount> for usize {
     fn from(SecretImportDuplicateCount(count): SecretImportDuplicateCount) -> Self {
         count
@@ -83,11 +89,29 @@ pub struct PendingSecretImport<'vault> {
     skipped_duplicates: SecretImportDuplicateCount,
 }
 
+/// A pending item cannot release operations, even if earlier items succeeded.
+///
+/// ```compile_fail,E0599
+/// use nook_core::SecretImportStep;
+/// fn premature(step: SecretImportStep<'_>) {
+///     if let SecretImportStep::Pending(pending) = step {
+///         pending.into_changes();
+///     }
+/// }
+/// ```
 pub enum SecretImportStep<'vault> {
     Pending(Box<PendingSecretImport<'vault>>),
     Complete(PreparedSecretImport),
 }
 
+/// Only completing the entire batch can prepare operations for publication.
+///
+/// ```compile_fail,E0451
+/// use nook_core::PreparedSecretImport;
+/// fn replace_operations(batch: PreparedSecretImport) -> PreparedSecretImport {
+///     PreparedSecretImport { operations: vec![], ..batch }
+/// }
+/// ```
 pub struct PreparedSecretImport {
     operations: Vec<VaultOperation>,
     catalog: ImportCatalogBuilder,
@@ -330,12 +354,18 @@ mod tests {
             website_url: " https://example.com ".to_owned(),
             username: " alice ".to_owned(),
             password: "secret".to_owned(),
-            notes: "note\n\n## Bitwarden\n- field.PIN: 1234".to_owned(),
+            notes: "A\né\n\n## Bitwarden\n- field.PIN: 1234".to_owned(),
         };
+        // A repeated CR before Unicode changes byte offsets during normalization.
+        let mut incoming = ImportFixture::login("secret");
+        let SecretValue::Login(login) = &mut incoming else {
+            anyhow::bail!("Missing incoming login");
+        };
+        login.notes = "A\r\r\né\n\n## 1Password\n- Security.TOTP: abc".to_owned();
         let stored = fixture.stored(&SecretValue::Login(local.clone()))?;
         let id = stored.record.key.clone();
         let prepared = fixture.prepare(ImportCase {
-            items: vec![ImportFixture::login("secret")],
+            items: vec![incoming.clone()],
             live: vec![stored],
         })?;
         assert_eq!(usize::from(prepared.skipped_duplicates()), 0);
@@ -357,7 +387,7 @@ mod tests {
             .push_str("\n\n## 1Password\n- Security.TOTP: abc");
         assert!(fixture.open(new_secret)? == SecretValue::Login(local));
         let repeated = fixture.prepare(ImportCase {
-            items: vec![ImportFixture::login("secret")],
+            items: vec![incoming],
             live: vec![ImportFixture::projected(new_secret)?],
         })?;
         assert_eq!(usize::from(repeated.skipped_duplicates()), 1);

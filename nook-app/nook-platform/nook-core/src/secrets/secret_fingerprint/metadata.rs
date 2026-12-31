@@ -90,7 +90,35 @@ pub(super) enum ImportMetadataPolicy {
     General,
     Login,
 }
+struct ProviderSections<'a> {
+    body: &'a str,
+    metadata: &'a str,
+}
+
 impl ImportMetadataPolicy {
+    fn sections(self, normalized: &str) -> ProviderSections<'_> {
+        // The byte offset and the slice must come from the exact same text.
+        // Normalizing repeated carriage returns can change UTF-8 boundaries.
+        match self
+            .markers()
+            .iter()
+            .flat_map(|marker| marker.section_indices(normalized))
+            .min()
+        {
+            Some(index) => {
+                let (body, metadata) = normalized.split_at(index);
+                ProviderSections {
+                    body: body.trim_end(),
+                    metadata: metadata.trim(),
+                }
+            }
+            None => ProviderSections {
+                body: normalized,
+                metadata: "",
+            },
+        }
+    }
+
     fn markers(self) -> &'static [&'static ImportMetadataMarker] {
         match self {
             Self::General => &IMPORT_METADATA_MARKERS,
@@ -146,19 +174,9 @@ pub(super) struct ProviderNotes<'a> {
 impl ProviderNotes<'_> {
     pub(super) fn neutral(&self) -> Zeroizing<String> {
         let normalized = FingerprintText::new(self.text).normalized();
-        let marker_index = self
-            .policy
-            .markers()
-            .iter()
-            .flat_map(|marker| marker.section_indices(&normalized))
-            .min();
-        match marker_index {
-            Some(index) => {
-                // The offset comes from match_indices on this exact normalized text.
-                let (body, _) = normalized.split_at(index);
-                Zeroizing::new(body.trim_end().to_owned())
-            }
-            None => normalized,
+        match self.policy.sections(&normalized) {
+            ProviderSections { metadata: "", .. } => normalized,
+            sections => Zeroizing::new(sections.body.to_owned()),
         }
     }
     pub(super) fn merge(&self, incoming: &str) -> String {
@@ -169,20 +187,12 @@ impl ProviderNotes<'_> {
         } else if existing.is_empty() || incoming.contains(existing.as_str()) {
             incoming.as_str().to_owned()
         } else {
-            let existing_base = ProviderNotes {
-                text: &existing,
-                policy: self.policy,
-            }
-            .neutral();
-            let incoming_base = ProviderNotes {
-                text: &incoming,
-                policy: self.policy,
-            }
-            .neutral();
-            if existing_base == incoming_base {
-                // The normalized base is always a prefix, including for Unicode notes.
-                let (_, metadata) = incoming.split_at(incoming_base.len());
-                let incoming_metadata = metadata.trim();
+            let local_text = FingerprintText::new(&existing).normalized();
+            let imported_text = FingerprintText::new(&incoming).normalized();
+            let local = self.policy.sections(&local_text);
+            let imported = self.policy.sections(&imported_text);
+            if local.body == imported.body {
+                let incoming_metadata = imported.metadata;
                 if incoming_metadata.is_empty() || existing.contains(incoming_metadata) {
                     existing.as_str().to_owned()
                 } else {

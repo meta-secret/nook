@@ -7,6 +7,7 @@ use super::NookVaultManager;
 use crate::manager::search_catalog::extension_hint::{
     ImportedSearchCatalogHintSource, NookEncryptedSearchCatalogHint,
 };
+use crate::types::SecretImportCounts;
 use crate::{NookError, NookImportResult};
 use nook_core::BitwardenExportAccess;
 use nook_core::{
@@ -16,7 +17,8 @@ use nook_core::{
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
 use nook_core::{
     ImportCatalog, ImportCatalogMode, ImportTarget, IncomingSecretImport, PreparedSecretImport,
-    SecretImportChanges, SecretImportUnsupportedRecordCount, VaultApplication, VaultType,
+    SecretImportChanges, SecretImportUnsupportedRecordCount, SecretRecordCount, VaultApplication,
+    VaultType,
 };
 #[cfg(all(test, feature = "browser-wasm-tests"))]
 use nook_i18n::keys;
@@ -127,14 +129,14 @@ impl BrowserImportCommit {
             source,
             skipped_unsupported,
         } = self;
-        let skipped_duplicates = usize::from(prepared.skipped_duplicates());
+        let skipped_duplicates = prepared.skipped_duplicates();
         let imported = match prepared.into_changes() {
-            SecretImportChanges::Unchanged => 0,
+            SecretImportChanges::Unchanged => SecretRecordCount::default(),
             SecretImportChanges::Append {
                 operations,
                 catalog,
             } => {
-                let imported = operations.len();
+                let imported = SecretRecordCount::from(operations.len());
                 let committed_event = manager.append_vault_operations(operations).await?;
                 match catalog {
                     ImportCatalog::Rows(rows) => {
@@ -158,16 +160,16 @@ impl BrowserImportCommit {
             scope = "wasm-secrets",
             action = source.action(),
             import_source = source.label(),
-            imported,
+            imported = usize::from(imported),
             skipped_unsupported = usize::from(skipped_unsupported),
-            skipped_duplicates,
+            skipped_duplicates = usize::from(skipped_duplicates),
             "Secret import completed"
         );
-        Ok(NookImportResult::new(
+        Ok(NookImportResult::from(SecretImportCounts {
             imported,
-            usize::from(skipped_unsupported),
+            skipped_unsupported,
             skipped_duplicates,
-        ))
+        }))
     }
 }
 

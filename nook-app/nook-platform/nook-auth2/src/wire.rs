@@ -130,7 +130,7 @@ impl fmt::Debug for SymmetricKey {
 pub struct AgeArmoredCiphertext(String);
 
 /// UTF-8 bytes occupied by one armored record, including its framing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ArmoredRecordSize(usize);
 
 impl From<&AgeArmoredCiphertext> for ArmoredRecordSize {
@@ -139,9 +139,25 @@ impl From<&AgeArmoredCiphertext> for ArmoredRecordSize {
     }
 }
 
-impl From<ArmoredRecordSize> for usize {
-    fn from(ArmoredRecordSize(bytes): ArmoredRecordSize) -> Self {
-        bytes
+impl From<usize> for ArmoredRecordSize {
+    fn from(bytes: usize) -> Self {
+        Self(bytes)
+    }
+}
+
+impl ArmoredRecordSize {
+    #[must_use]
+    pub fn saturating_add(self, other: Self) -> Self {
+        let Self(bytes) = self;
+        let Self(extra) = other;
+        Self(bytes.saturating_add(extra))
+    }
+
+    #[must_use]
+    pub fn saturating_sub(self, other: Self) -> Self {
+        let Self(bytes) = self;
+        let Self(cost) = other;
+        Self(bytes.saturating_sub(cost))
     }
 }
 

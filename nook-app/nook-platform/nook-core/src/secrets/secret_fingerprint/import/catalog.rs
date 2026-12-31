@@ -2,6 +2,7 @@
 
 use crate::{EncodedSearchCatalogHint, ImportedSearchCatalogRow, ImportedSearchCatalogRowSource};
 use nook_auth2::ArmoredRecordSize;
+use std::cmp::Ordering;
 
 pub enum ImportCatalogMode {
     Disabled,
@@ -17,11 +18,9 @@ pub(super) enum ImportCatalogBuilder {
     Disabled,
     Collecting {
         rows: Vec<ImportedSearchCatalogRow>,
-        remaining: CatalogBudget,
+        remaining: ArmoredRecordSize,
     },
 }
-
-pub(super) struct CatalogBudget(usize);
 
 impl From<ImportCatalogMode> for ImportCatalogBuilder {
     fn from(mode: ImportCatalogMode) -> Self {
@@ -29,7 +28,7 @@ impl From<ImportCatalogMode> for ImportCatalogBuilder {
             ImportCatalogMode::Disabled => Self::Disabled,
             ImportCatalogMode::Collect => Self::Collecting {
                 rows: Vec::new(),
-                remaining: CatalogBudget(EncodedSearchCatalogHint::MAX_BYTES),
+                remaining: EncodedSearchCatalogHint::MAX_BYTES.into(),
             },
         }
     }
@@ -38,24 +37,24 @@ impl From<ImportCatalogMode> for ImportCatalogBuilder {
 impl ImportCatalogBuilder {
     #[must_use]
     pub(super) fn record(self, source: ImportedSearchCatalogRowSource<'_>) -> Self {
+        // Reserve the digest and HMAC fields. The sealed envelope has its own exact limit.
+        const ROW_OVERHEAD_BYTES: usize = 128;
         let Self::Collecting {
             mut rows,
-            remaining: CatalogBudget(remaining),
+            remaining,
         } = self
         else {
             return Self::Disabled;
         };
-        // Reserve the digest and HMAC fields. The sealed envelope has its own exact limit.
-        const ROW_OVERHEAD_BYTES: usize = 128;
-        let cost = usize::from(ArmoredRecordSize::from(source.ciphertext))
-            .saturating_add(ROW_OVERHEAD_BYTES);
-        let Some(remaining) = remaining.checked_sub(cost) else {
+        let cost =
+            ArmoredRecordSize::from(source.ciphertext).saturating_add(ROW_OVERHEAD_BYTES.into());
+        if let Ordering::Greater = cost.cmp(&remaining) {
             return Self::Disabled;
-        };
+        }
         rows.push(ImportedSearchCatalogRow::from_encrypted_import(source));
         Self::Collecting {
             rows,
-            remaining: CatalogBudget(remaining),
+            remaining: remaining.saturating_sub(cost),
         }
     }
 }
@@ -96,20 +95,14 @@ mod tests {
                 ciphertext: &ciphertext,
             });
         }
-        let ImportCatalogBuilder::Collecting {
-            rows,
-            remaining: CatalogBudget(remaining),
-        } = catalog
-        else {
+        let ImportCatalogBuilder::Collecting { rows, .. } = catalog else {
             anyhow::bail!("representative bulk login import exceeded the catalog budget");
         };
         assert_eq!(rows.len(), LOGIN_COUNT);
         // Allow exactly one observed row without allocating thousands more.
         let catalog = ImportCatalogBuilder::Collecting {
             rows,
-            remaining: CatalogBudget(
-                (EncodedSearchCatalogHint::MAX_BYTES - remaining) / LOGIN_COUNT,
-            ),
+            remaining: ArmoredRecordSize::from(&ciphertext).saturating_add(128.into()),
         };
         let id = SecretId::parse("secret_budgetextra")?;
         let source = ImportedSearchCatalogRowSource {
@@ -121,9 +114,9 @@ mod tests {
         assert!(matches!(
             &catalog,
             ImportCatalogBuilder::Collecting {
-                remaining: CatalogBudget(0),
+                remaining,
                 ..
-            }
+            } if *remaining == ArmoredRecordSize::from(0)
         ));
         let catalog = catalog.record(source);
         assert!(matches!(&catalog, ImportCatalogBuilder::Disabled));

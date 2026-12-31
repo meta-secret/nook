@@ -1,8 +1,8 @@
 use super::{NookError, NookJoinRequest, NookSecretListItem, NookSecretRecord, NookVaultMember};
 use crate::TypedInput;
 use nook_core::{
-    ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields,
-    SecretImportUnsupportedRecordCount, TranslationLookup,
+    ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields, SecretImportDuplicateCount,
+    SecretImportUnsupportedRecordCount, SecretRecordCount, TranslationLookup,
 };
 use serde::de::DeserializeOwned;
 use std::mem;
@@ -225,18 +225,24 @@ impl NookImportResult {
     pub fn skipped_duplicates(&self) -> u32 {
         self.skipped_duplicates
     }
+}
 
-    pub(crate) fn new(
-        imported: usize,
-        skipped_unsupported: usize,
-        skipped_duplicates: usize,
-    ) -> Self {
+pub(crate) struct SecretImportCounts {
+    pub(crate) imported: SecretRecordCount,
+    pub(crate) skipped_unsupported: SecretImportUnsupportedRecordCount,
+    pub(crate) skipped_duplicates: SecretImportDuplicateCount,
+}
+
+impl From<SecretImportCounts> for NookImportResult {
+    fn from(counts: SecretImportCounts) -> Self {
         Self {
-            imported: u32::try_from(imported).unwrap_or(u32::MAX),
-            skipped_unsupported: u32::try_from(skipped_unsupported).unwrap_or(u32::MAX),
+            imported: u32::try_from(usize::from(counts.imported)).unwrap_or(u32::MAX),
+            skipped_unsupported: u32::try_from(usize::from(counts.skipped_unsupported))
+                .unwrap_or(u32::MAX),
             skipped_passkeys: 0,
             passkey_skips: Vec::new(),
-            skipped_duplicates: u32::try_from(skipped_duplicates).unwrap_or(u32::MAX),
+            skipped_duplicates: u32::try_from(usize::from(counts.skipped_duplicates))
+                .unwrap_or(u32::MAX),
         }
     }
 }
@@ -617,7 +623,11 @@ mod tests {
         assert_eq!(page.limit(), 2);
         assert!(page.take_items().is_empty());
 
-        let result = NookImportResult::new(2, 1, 3);
+        let result = NookImportResult::from(SecretImportCounts {
+            imported: 2.into(),
+            skipped_unsupported: 1.into(),
+            skipped_duplicates: 3.into(),
+        });
         assert_eq!(result.skipped_passkeys(), 0);
         let result = result.with_skipped_passkeys(1.into());
         assert_eq!(result.imported(), 2);

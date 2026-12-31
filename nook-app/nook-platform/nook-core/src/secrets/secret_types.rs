@@ -619,8 +619,16 @@ pub(super) struct DecryptedSecretYaml<'a> {
 
 impl DecryptedSecretYaml<'_> {
     pub(super) fn decode(self) -> SecretPayloadResult<SecretValue> {
-        SecretValue::from_yaml_str(self.kind, self.plaintext.as_ref())
+        SecretValue::decode_yaml(SecretDocument {
+            secret_type: self.kind,
+            yaml: serde_yaml::Deserializer::from_str(self.plaintext.as_ref()),
+        })
     }
+}
+
+struct SecretDocument<'a> {
+    secret_type: SecretType,
+    yaml: serde_yaml::Deserializer<'a>,
 }
 
 impl SecretValue {
@@ -628,71 +636,82 @@ impl SecretValue {
         secret_type: SecretType,
         yaml: &SecretPayloadYaml,
     ) -> SecretPayloadResult<Self> {
-        Self::from_yaml_str(secret_type, yaml.as_str())
+        Self::decode_yaml(SecretDocument {
+            secret_type,
+            yaml: serde_yaml::Deserializer::from_str(yaml.as_ref()),
+        })
     }
 
     pub fn from_yaml_str(secret_type: SecretType, yaml: &str) -> SecretPayloadResult<Self> {
+        Self::decode_yaml(SecretDocument {
+            secret_type,
+            yaml: serde_yaml::Deserializer::from_str(yaml),
+        })
+    }
+
+    fn decode_yaml(document: SecretDocument<'_>) -> SecretPayloadResult<Self> {
+        let SecretDocument { secret_type, yaml } = document;
         match secret_type {
-            SecretType::Login => serde_yaml::from_str(yaml)
+            SecretType::Login => Deserialize::deserialize(yaml)
                 .map(Self::Login)
                 .map_err(|_| SecretPayloadError::InvalidLogin),
-            SecretType::ApiKey => serde_yaml::from_str(yaml)
+            SecretType::ApiKey => Deserialize::deserialize(yaml)
                 .map(Self::ApiKey)
                 .map_err(|_| SecretPayloadError::InvalidApiKey),
             SecretType::SeedPhrase => {
-                let secret: SeedPhraseSecret = serde_yaml::from_str(yaml)
+                let secret: SeedPhraseSecret = Deserialize::deserialize(yaml)
                     .map_err(|_| SecretPayloadError::InvalidSeedPhrase)?;
                 SeedPhraseSecret::validate_bip39_mnemonic(&secret.seed)?;
                 Ok(Self::SeedPhrase(secret))
             }
-            SecretType::SecureNote => serde_yaml::from_str(yaml)
+            SecretType::SecureNote => Deserialize::deserialize(yaml)
                 .map(Self::SecureNote)
                 .map_err(|_| SecretPayloadError::InvalidSecureNote),
             SecretType::Passkey => {
-                let stored = serde_yaml::from_str(yaml)
+                let stored = Deserialize::deserialize(yaml)
                     .map_err(|_| SecretPayloadError::InvalidPasskeyYaml)?;
                 let passkey = PasskeySecretVersions::V1(stored).curr();
                 passkey.validate()?;
                 Ok(Self::Passkey(passkey))
             }
             SecretType::Authenticator => {
-                let secret: AuthenticatorSecret = serde_yaml::from_str(yaml)
+                let secret: AuthenticatorSecret = Deserialize::deserialize(yaml)
                     .map_err(|_| SecretPayloadError::InvalidAuthenticator)?;
                 Ok(Self::Authenticator(secret.normalize()?))
             }
             SecretType::CreditCard => {
-                let secret: CreditCardSecret = serde_yaml::from_str(yaml)
+                let secret: CreditCardSecret = Deserialize::deserialize(yaml)
                     .map_err(|_| SecretPayloadError::InvalidCreditCard)?;
                 Ok(Self::CreditCard(secret.normalize()?))
             }
             SecretType::FileAttachment => {
-                let secret: FileAttachmentSecret = serde_yaml::from_str(yaml)
+                let secret: FileAttachmentSecret = Deserialize::deserialize(yaml)
                     .map_err(|_| SecretPayloadError::InvalidFileAttachmentYaml)?;
                 secret.validate()?;
                 Ok(Self::FileAttachment(secret))
             }
             SecretType::Person => {
-                let secret: PersonSecret =
-                    serde_yaml::from_str(yaml).map_err(|_| SecretPayloadError::InvalidPerson)?;
+                let secret: PersonSecret = Deserialize::deserialize(yaml)
+                    .map_err(|_| SecretPayloadError::InvalidPerson)?;
                 Ok(Self::Person(secret.normalize()?))
             }
             SecretType::Address => {
-                let secret: AddressSecret =
-                    serde_yaml::from_str(yaml).map_err(|_| SecretPayloadError::InvalidAddress)?;
+                let secret: AddressSecret = Deserialize::deserialize(yaml)
+                    .map_err(|_| SecretPayloadError::InvalidAddress)?;
                 Ok(Self::Address(secret.normalize()?))
             }
             SecretType::IdentityDocument => {
-                let secret: IdentityDocumentSecret = serde_yaml::from_str(yaml)
+                let secret: IdentityDocumentSecret = Deserialize::deserialize(yaml)
                     .map_err(|_| SecretPayloadError::InvalidIdentityDocument)?;
                 Ok(Self::IdentityDocument(secret.normalize()?))
             }
             SecretType::InternationalAccount => {
-                let secret: InternationalAccountSecret = serde_yaml::from_str(yaml)
+                let secret: InternationalAccountSecret = Deserialize::deserialize(yaml)
                     .map_err(|_| SecretPayloadError::InvalidInternationalAccount)?;
                 Ok(Self::InternationalAccount(secret.normalize()?))
             }
             SecretType::DomesticAccount => {
-                let secret: DomesticAccountSecret = serde_yaml::from_str(yaml)
+                let secret: DomesticAccountSecret = Deserialize::deserialize(yaml)
                     .map_err(|_| SecretPayloadError::InvalidDomesticAccount)?;
                 Ok(Self::DomesticAccount(secret.normalize()?))
             }
