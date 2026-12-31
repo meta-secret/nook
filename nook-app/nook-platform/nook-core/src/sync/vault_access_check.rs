@@ -124,7 +124,7 @@ pub struct PasskeyAccessCheck<'a> {
 /// the vault keys its log wraps to the app key.
 struct KeyringGrants {
     members: Vec<CheckedMembership>,
-    keys: Vec<(StoreId, SymmetricKey)>,
+    keys: Vec<CheckedGrant>,
 }
 
 struct CheckedMembership {
@@ -133,10 +133,92 @@ struct CheckedMembership {
     devices: ProviderKeyringDevices,
 }
 
-#[derive(Clone, Copy)]
-enum CheckPurpose {
-    AccessOnly,
+struct CheckedGrant {
+    store_id: StoreId,
+    key: SymmetricKey,
+}
+
+struct FiledVaultCheck {
+    filed_under: KeyringId,
+    vault: VaultCheck,
+}
+
+/// Unwrapped installation keys can prove access. Only the passkey itself
+/// can identify a keyring whose roster the picker may display.
+enum CheckPurpose<'a> {
+    AccessOnly(&'a [AppKey]),
     KeyringPicker,
+}
+
+struct AssertionKeys<'a> {
+    derived: &'a AppKey,
+    purpose: CheckPurpose<'a>,
+}
+
+impl<'a> AssertionKeys<'a> {
+    fn candidates(&self) -> impl Iterator<Item = &'a AppKey> {
+        let local = match self.purpose {
+            CheckPurpose::AccessOnly(keys) => keys,
+            CheckPurpose::KeyringPicker => &[],
+        };
+        local.iter().chain(once(self.derived))
+    }
+
+    fn opening_member<'v>(&'v self, verified: &'v VerifiedKeyring<'_>) -> MemberAccess<'v> {
+        for candidate in self.candidates() {
+            if let MemberAccess::Granted(member) = verified.access(candidate) {
+                return MemberAccess::Granted(member);
+            }
+        }
+        MemberAccess::Denied
+    }
+
+    fn grants(&self, logs: &[ProviderKeyringLogEvents]) -> VaultResult<KeyringGrants> {
+        let mut members = Vec::new();
+        let mut keys = Vec::new();
+        for listed in logs {
+            if listed.events.is_empty() {
+                continue;
+            }
+            let log = KeyringControlLog::new(listed.keyring_id.clone())
+                .union_storage_bytes(&listed.events)
+                .map_err(|rejection| rejection.cause)?;
+            let verified = VerifiedKeyring::read(&log)?;
+            let MemberAccess::Granted(member) = self.opening_member(&verified) else {
+                continue;
+            };
+            let state = member.state();
+            let app_key = member.app_key();
+            let app_id = app_key.app_id();
+            let name = match &state.public_name {
+                KeyringPublicName::Published(name) => ProviderVaultName::from(name.as_str()),
+                KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
+                    Some(sealed) => ProviderVaultName::from(app_key.open_utf8(sealed)?.as_str()),
+                    None => ProviderVaultName::Unknown,
+                },
+            };
+            for vault in &state.vaults {
+                if let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(app_id) {
+                    keys.push(CheckedGrant {
+                        store_id: vault.store_id.clone(),
+                        key: app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
+                    });
+                }
+            }
+            members.push(CheckedMembership {
+                keyring_id: listed.keyring_id.clone(),
+                name,
+                devices: match self.purpose {
+                    CheckPurpose::AccessOnly(_) => ProviderKeyringDevices::Locked,
+                    CheckPurpose::KeyringPicker => member.try_into()?,
+                },
+            });
+            if let CheckPurpose::KeyringPicker = self.purpose {
+                break;
+            }
+        }
+        Ok(KeyringGrants { members, keys })
+    }
 }
 
 impl PasskeyAccessCheck<'_> {
@@ -151,131 +233,60 @@ impl PasskeyAccessCheck<'_> {
         self,
         local_keys: &[AppKey],
     ) -> VaultResult<CredentialCheckReport> {
-        self.report_for(CheckPurpose::AccessOnly, local_keys)
+        self.report_for(CheckPurpose::AccessOnly(local_keys))
     }
 
     /// The recovery picker can also display the opening member's keyring.
     pub fn keyring_report(self) -> VaultResult<CredentialCheckReport> {
-        self.report_for(CheckPurpose::KeyringPicker, &[])
+        self.report_for(CheckPurpose::KeyringPicker)
     }
 
-    fn report_for(
-        self,
-        purpose: CheckPurpose,
-        local_keys: &[AppKey],
-    ) -> VaultResult<CredentialCheckReport> {
-        let app_keys = local_keys
-            .iter()
-            .chain(once(self.app_key))
-            .collect::<Vec<_>>();
-        let grants = self.keyring_grants(purpose, &app_keys)?;
+    fn report_for(self, purpose: CheckPurpose<'_>) -> VaultResult<CredentialCheckReport> {
+        let assertion = AssertionKeys {
+            derived: self.app_key,
+            purpose,
+        };
+        let grants = assertion.grants(&self.keyring_logs)?;
         let mut checked = Vec::with_capacity(self.vaults.len());
         for vault in self.vaults {
             let source = CheckedVaultSource::load(&vault.store_id, vault.events)?;
-            let granted = grants
+            let outcome = match grants
                 .keys
                 .iter()
-                .find(|(store_id, _)| store_id == &vault.store_id)
-                .map(|(_, key)| key.clone());
-            let secrets_key = match granted {
-                Some(key) => Some(key),
-                None => source.enrolled_key(&app_keys)?,
-            };
-            let outcome = match secrets_key {
-                Some(key) => VaultCheckOutcome::Opens {
-                    name: source.name(&key)?,
+                .find(|grant| grant.store_id == vault.store_id)
+            {
+                Some(grant) => VaultCheckOutcome::Opens {
+                    name: source.name(&grant.key)?,
                 },
-                None => VaultCheckOutcome::DoesNotOpen,
+                None => source.check_enrollment(&assertion)?,
             };
-            checked.push((vault.filed_under, VaultCheck::of(&vault.store_id, outcome)));
+            checked.push(FiledVaultCheck {
+                filed_under: vault.filed_under,
+                vault: VaultCheck {
+                    short_id: ProviderVaultSummary::short_id(&vault.store_id),
+                    store_id: vault.store_id,
+                    outcome,
+                },
+            });
         }
-        let listed = self
-            .keyring_logs
-            .iter()
-            .map(|log| log.keyring_id.clone())
-            .collect::<Vec<_>>();
         Ok(CredentialCheckReport {
             credential: CheckedCredential {
                 fingerprint: self.fingerprint,
             },
             keyrings: KeyringCheck::group(KeyringGrouping {
-                listed: &listed,
+                listed: &self.keyring_logs,
                 vaults: checked,
                 members: &grants.members,
             }),
         })
-    }
-
-    fn keyring_grants(
-        &self,
-        purpose: CheckPurpose,
-        app_keys: &[&AppKey],
-    ) -> VaultResult<KeyringGrants> {
-        let mut members = Vec::new();
-        let mut keys = Vec::new();
-        for listed in &self.keyring_logs {
-            if listed.events.is_empty() {
-                continue;
-            }
-            let log = KeyringControlLog::new(listed.keyring_id.clone())
-                .union_storage_bytes(&listed.events)
-                .map_err(|rejection| rejection.cause)?;
-            let verified = VerifiedKeyring::read(&log)?;
-            let state = verified.state();
-            let Some(app_key) = app_keys
-                .iter()
-                .copied()
-                .find(|key| matches!(verified.access(key), MemberAccess::Granted))
-            else {
-                continue;
-            };
-            let app_id = app_key.app_id();
-            let name = match &state.public_name {
-                KeyringPublicName::Published(name) => ProviderVaultName::named(name.as_str()),
-                KeyringPublicName::Unpublished => match state.sealed_name_for(app_id) {
-                    Some(sealed) => ProviderVaultName::named(app_key.open_utf8(sealed)?.as_str()),
-                    None => ProviderVaultName::Unknown,
-                },
-            };
-            for vault in &state.vaults {
-                if let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(app_id) {
-                    keys.push((
-                        vault.store_id.clone(),
-                        app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
-                    ));
-                }
-            }
-            members.push(CheckedMembership {
-                keyring_id: listed.keyring_id.clone(),
-                name,
-                devices: match purpose {
-                    CheckPurpose::AccessOnly => ProviderKeyringDevices::Locked,
-                    CheckPurpose::KeyringPicker => verified.devices(app_key)?,
-                },
-            });
-            if matches!(purpose, CheckPurpose::KeyringPicker) {
-                break;
-            }
-        }
-        Ok(KeyringGrants { members, keys })
-    }
-}
-
-impl VaultCheck {
-    fn of(store_id: &StoreId, outcome: VaultCheckOutcome) -> Self {
-        Self {
-            store_id: store_id.clone(),
-            short_id: ProviderVaultSummary::short_id(store_id),
-            outcome,
-        }
     }
 }
 
 /// The checked vaults with the keyrings filing them, and the keyring the
 /// key is a member of.
 struct KeyringGrouping<'a> {
-    listed: &'a [KeyringId],
-    vaults: Vec<(KeyringId, VaultCheck)>,
+    listed: &'a [ProviderKeyringLogEvents],
+    vaults: Vec<FiledVaultCheck>,
     members: &'a [CheckedMembership],
 }
 
@@ -291,15 +302,16 @@ impl KeyringCheck {
         let mut keyrings: Vec<Self> = Vec::new();
         let order = listed
             .iter()
-            .chain(vaults.iter().map(|(keyring_id, _)| keyring_id));
+            .map(|log| &log.keyring_id)
+            .chain(vaults.iter().map(|checked| &checked.filed_under));
         for keyring_id in order {
             if keyrings.iter().any(|seen| &seen.keyring_id == keyring_id) {
                 continue;
             }
             let own = vaults
                 .iter()
-                .filter(|(filed_under, _)| filed_under == keyring_id)
-                .map(|(_, vault)| vault.clone())
+                .filter(|checked| &checked.filed_under == keyring_id)
+                .map(|checked| checked.vault.clone())
                 .collect::<Vec<_>>();
             keyrings.push(
                 CheckedKeyringVaults {
@@ -399,19 +411,21 @@ impl CheckedVaultSource {
         Ok(Self { graph, projection })
     }
 
-    /// The vault's secrets key, when its own log enrolled the app key.
-    fn enrolled_key(&self, app_keys: &[&AppKey]) -> VaultResult<Option<SymmetricKey>> {
+    /// A direct enrollment can open a vault without opening its keyring.
+    fn check_enrollment(&self, assertion: &AssertionKeys<'_>) -> VaultResult<VaultCheckOutcome> {
         let mut meta = VaultMetaState::default();
         VaultMetaGraphProjection::new(&self.graph).materialize(&mut meta)?;
-        let Some(app_key) = app_keys
-            .iter()
-            .copied()
+        let Some(app_key) = assertion
+            .candidates()
             .find(|key| meta.enrolled_devices.contains_key(key.app_id()))
         else {
-            return Ok(None);
+            return Ok(VaultCheckOutcome::DoesNotOpen);
         };
         let records = meta.to_stored_records();
-        Ok(Some(VaultRecordView::new(&records).secrets_key(app_key)?))
+        let key = VaultRecordView::new(&records).secrets_key(app_key)?;
+        Ok(VaultCheckOutcome::Opens {
+            name: self.name(&key)?,
+        })
     }
 
     /// The vault's name, decrypted with its secrets key.
@@ -422,7 +436,7 @@ impl CheckedVaultSource {
             ProjectedVaultName::Named(ciphertext) => {
                 let armored =
                     AgeArmoredCiphertext::from_trusted_armored(ciphertext.as_str().to_owned());
-                ProviderVaultName::named(crypto.decrypt_value(&armored)?.as_str())
+                ProviderVaultName::from(crypto.decrypt_value(&armored)?.as_str())
             }
         })
     }
@@ -694,21 +708,18 @@ mod tests {
     }
 
     #[test]
-    fn standalone_access_check_with_a_member_passkey_withholds_the_roster() -> anyhow::Result<()> {
-        let named = NamedKeyring::new()?;
-        let report = named.check(&named.app_key).report()?;
-        let [keyring] = report.keyrings.as_slice() else {
-            anyhow::bail!("the source lists one keyring");
-        };
-        assert_eq!(keyring.outcome, KeyringCheckOutcome::Opens);
-        assert_eq!(keyring.devices, ProviderKeyringDevices::Locked);
-        Ok(())
-    }
-
-    #[test]
     fn the_member_passkey_opens_its_keyring_and_every_vault_it_keeps() -> anyhow::Result<()> {
         let named = NamedKeyring::new()?;
         let keyring_id = named.keyring_id();
+        let standalone = named.check(&named.app_key).report()?;
+        assert_eq!(standalone.opened_keyring(), Some(&keyring_id));
+        assert!(matches!(
+            standalone.keyrings.as_slice(),
+            [KeyringCheck {
+                devices: ProviderKeyringDevices::Locked,
+                ..
+            }]
+        ));
         let report = named.check(&named.app_key).keyring_report()?;
 
         assert_eq!(report.opened_keyring(), Some(&keyring_id));
@@ -727,7 +738,7 @@ mod tests {
             [KeyringCheck {
                 words: KeyringWords::of(&keyring_id),
                 keyring_id: keyring_id.clone(),
-                name: ProviderVaultName::named("Personal"),
+                name: ProviderVaultName::from("Personal"),
                 outcome: KeyringCheckOutcome::Opens,
                 devices: ProviderKeyringDevices::Listed {
                     devices: vec![founder.clone()],
@@ -747,7 +758,7 @@ mod tests {
                     short_id: ProviderVaultSummary::short_id(&named.store_id),
                     store_id: named.store_id.clone(),
                     outcome: VaultCheckOutcome::Opens {
-                        name: ProviderVaultName::named("Family"),
+                        name: ProviderVaultName::from("Family"),
                     },
                 }],
             }]
@@ -790,7 +801,7 @@ mod tests {
 
         let name = granted(&named, events).name(&named.keys.secrets_key)?;
 
-        assert_eq!(name, ProviderVaultName::named("Family"));
+        assert_eq!(name, ProviderVaultName::from("Family"));
         Ok(())
     }
 

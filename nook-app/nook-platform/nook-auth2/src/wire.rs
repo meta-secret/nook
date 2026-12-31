@@ -233,6 +233,14 @@ impl DevicePublicKey {
 pub struct MemberLabel(String);
 
 impl MemberLabel {
+    /// The provider's device list omits surrounding whitespace without
+    /// changing the signed member label.
+    #[must_use]
+    pub fn trimmed(&self) -> Self {
+        let Self(label) = self;
+        Self(label.trim().to_owned())
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0

@@ -14,7 +14,9 @@ mod placement;
 mod wire;
 pub use directory::{S3ManifestPage, S3ManifestPages};
 use nook_event_log::{ManifestChange, ManifestHead};
-pub use placement::{S3Placement, S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval};
+pub use placement::{
+    S3Placement, S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval, S3VerifiedPlacementDelete,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::cmp::Ordering;

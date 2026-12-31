@@ -17,11 +17,12 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::provider_keyring_details::ProviderVaultNameLookup;
+use crate::provider_keyring_recovery::KeyringEligibility;
 
 use crate::{
-    CredentialCheckReport, FilingKeyring, KeyringCheck, KeyringCheckOutcome, KeyringRecoveryOffer,
-    ProviderKeyringDetails, ProviderKeyringJoin, ProviderKeyringLog, ProviderListedKeyring,
-    ProviderVaultAccess, ProviderVaultName, ProviderVaultSummary,
+    CheckedCredential, CredentialCheckReport, FilingKeyring, KeyringCheck, KeyringCheckOutcome,
+    KeyringRecoveryOffer, ProviderKeyringDetails, ProviderKeyringJoin, ProviderKeyringLog,
+    ProviderListedKeyring, ProviderVaultAccess, ProviderVaultName, ProviderVaultSummary,
 };
 
 /// Whether a keyring is in use on this browser, which merging needs.
@@ -68,51 +69,19 @@ pub enum KeyringStanding {
     Unchecked,
 }
 
-impl KeyringStanding {
-    fn passkey_check(&self) -> KeyringPasskeyCheck {
-        match self {
-            Self::NotOpened | Self::Unchecked | Self::JoinDenied => KeyringPasskeyCheck::Available,
-            Self::ThisBrowser
-            | Self::DeviceKeyNotMember
-            | Self::OtherKeyringHere { .. }
-            | Self::OpenedByPasskey { .. }
-            | Self::JoinRequested
-            | Self::JoinApproved
-            | Self::PasskeyInUse => KeyringPasskeyCheck::Unavailable,
-        }
-    }
-
-    /// The one setup action this standing allows. A member continues; anyone
-    /// else asks to join, never adds by another passkey: setup already used
-    /// the passkey that made this browser's key. With a keyring in use,
-    /// the keyring this browser's key belongs to is that keyring: there is
-    /// nothing to set up for it. On a browser with no keyring in use, a
-    /// passkey made before restores the record of that keyring without its
-    /// log or vault keys, so continuing finishes it here as an approved join
-    /// does: the provider's log and this key's vault grants come here.
-    #[must_use]
-    pub fn setup(&self, session: KeyringSession) -> KeyringSetup {
-        match self {
-            Self::ThisBrowser => match session {
-                KeyringSession::KeyringInUse => KeyringSetup::InUse,
-                KeyringSession::NoKeyring => KeyringSetup::Continue {
-                    decision: KeyringDecision::FinishJoining,
-                },
-            },
-            Self::JoinApproved => KeyringSetup::Continue {
-                decision: KeyringDecision::FinishJoining,
-            },
-            Self::OpenedByPasskey { .. } => KeyringSetup::Continue {
-                decision: KeyringDecision::AddToBrowser,
-            },
-            Self::JoinRequested => KeyringSetup::Waiting,
-            Self::JoinDenied | Self::DeviceKeyNotMember | Self::NotOpened | Self::Unchecked => {
-                KeyringSetup::RequestToJoin
-            }
-            Self::PasskeyInUse => KeyringSetup::Continue {
-                decision: KeyringDecision::AddWithPasskeyInUse,
-            },
-            Self::OtherKeyringHere { .. } => KeyringSetup::Unavailable,
+impl From<&KeyringStanding> for KeyringPasskeyCheck {
+    fn from(standing: &KeyringStanding) -> Self {
+        match standing {
+            KeyringStanding::NotOpened
+            | KeyringStanding::Unchecked
+            | KeyringStanding::JoinDenied => Self::Available,
+            KeyringStanding::ThisBrowser
+            | KeyringStanding::DeviceKeyNotMember
+            | KeyringStanding::OtherKeyringHere { .. }
+            | KeyringStanding::OpenedByPasskey { .. }
+            | KeyringStanding::JoinRequested
+            | KeyringStanding::JoinApproved
+            | KeyringStanding::PasskeyInUse => Self::Unavailable,
         }
     }
 }
@@ -188,171 +157,137 @@ pub struct ProviderKeyringChoices<'a> {
     pub session: KeyringSession,
 }
 
-impl ProviderKeyringChoices<'_> {
-    /// Every listed keyring: the keyrings filing vaults in listing order,
-    /// then each keyring that files none, so it can be set up or joined as
-    /// well.
-    #[must_use]
-    pub fn choices(&self) -> Vec<ProviderKeyringChoice> {
-        let mut choices: Vec<ProviderKeyringChoice> = Vec::new();
-        for summary in self.vaults {
-            let vault = self.named_vault(summary);
-            if let Some(choice) = choices
-                .iter_mut()
-                .find(|choice| choice.keyring.keyring_id == summary.keyring.keyring_id)
-            {
-                choice.vaults.push(vault);
-            } else {
-                choices.push(ProviderKeyringChoice {
-                    keyring: self.named_keyring(&summary.keyring),
-                    standing: KeyringStanding::Unchecked,
-                    decisions: Vec::new(),
-                    setup: KeyringSetup::Unavailable,
-                    recovery: KeyringRecoveryOffer::NotOffered,
-                    passkey_check: KeyringPasskeyCheck::Unavailable,
-                    details: ProviderKeyringDetails::default(),
-                    vaults: vec![vault],
-                });
-            }
+/// A namespace can contribute a vault before the keyring log is listed.
+/// It carries no provisional setup action or authorization decision.
+struct FiledVaults {
+    keyring: FilingKeyring,
+    vaults: Vec<ProviderVaultSummary>,
+}
+
+impl FiledVaults {
+    fn resolve(self, listing: &ProviderKeyringChoices<'_>) -> ProviderKeyringChoice {
+        let standing = self.standing(listing.checks);
+        let route = KeyringEligibility {
+            standing: &standing,
+            session: listing.session,
+            log: self.keyring.log,
         }
-        for listed in self.keyrings {
-            let keyring = &listed.keyring;
-            if !choices
-                .iter()
-                .any(|choice| choice.keyring.keyring_id == keyring.keyring_id)
-            {
-                choices.push(ProviderKeyringChoice {
-                    keyring: self.named_keyring(keyring),
-                    standing: KeyringStanding::Unchecked,
-                    decisions: Vec::new(),
-                    setup: KeyringSetup::Unavailable,
-                    recovery: KeyringRecoveryOffer::NotOffered,
-                    passkey_check: KeyringPasskeyCheck::Unavailable,
-                    details: ProviderKeyringDetails::default(),
-                    vaults: Vec::new(),
-                });
-            }
+        .resolve();
+        ProviderKeyringChoice {
+            details: listing.keyring_details(&self),
+            keyring: self.keyring,
+            vaults: self.vaults,
+            setup: (&route).into(),
+            recovery: (&route).into(),
+            decisions: route.into(),
+            passkey_check: (&standing).into(),
+            standing,
         }
-        for choice in &mut choices {
-            choice.details = self.keyring_details(choice);
-            choice.standing = self.standing(choice);
-            choice.passkey_check = choice.standing.passkey_check();
-            choice.setup = choice.standing.setup(self.session);
-            choice.recovery = KeyringRecoveryOffer::of(choice.setup, choice.keyring.log);
-            choice.decisions = self.decisions(choice);
-        }
-        choices
     }
 
-    fn standing(&self, choice: &ProviderKeyringChoice) -> KeyringStanding {
-        let (held_here, join) = match choice.keyring.log {
+    fn standing(&self, checks: &[CredentialCheckReport]) -> KeyringStanding {
+        let join = match self.keyring.log {
             ProviderKeyringLog::Read {
-                this_browser, join, ..
-            } => (this_browser, join),
-            ProviderKeyringLog::Absent => (false, ProviderKeyringJoin::NotAsked),
+                this_browser: true, ..
+            } => return KeyringStanding::ThisBrowser,
+            ProviderKeyringLog::Read {
+                this_browser: false,
+                join,
+                ..
+            } => join,
+            ProviderKeyringLog::Absent => ProviderKeyringJoin::NotAsked,
         };
-        if held_here
-            || (join == ProviderKeyringJoin::NotAsked
-                && choice
-                    .vaults
-                    .iter()
-                    .any(|vault| vault.access == ProviderVaultAccess::Syncs))
+        if let ProviderKeyringJoin::NotAsked = join
+            && self
+                .vaults
+                .iter()
+                .any(|vault| vault.access == ProviderVaultAccess::Syncs)
         {
             return KeyringStanding::ThisBrowser;
         }
-        for vault in &choice.vaults {
+        for vault in &self.vaults {
             if let ProviderVaultAccess::OtherKeyringHere { keyring_label } = &vault.access {
                 return KeyringStanding::OtherKeyringHere {
                     keyring_label: keyring_label.clone(),
                 };
             }
         }
-        // The keyring's own log says where this browser's request stands.
         match join {
-            ProviderKeyringJoin::Approved => return KeyringStanding::JoinApproved,
-            ProviderKeyringJoin::KeyInUse => return KeyringStanding::PasskeyInUse,
-            ProviderKeyringJoin::Requested => return KeyringStanding::JoinRequested,
-            ProviderKeyringJoin::Denied => return KeyringStanding::JoinDenied,
-            ProviderKeyringJoin::DeviceKeyNotMember | ProviderKeyringJoin::NotAsked => {}
-        }
-        if let Some(passkey) = self.opening_passkey(&choice.keyring) {
-            return KeyringStanding::OpenedByPasskey { passkey };
-        }
-        if join == ProviderKeyringJoin::DeviceKeyNotMember {
-            KeyringStanding::DeviceKeyNotMember
-        } else if self.passkey_checked() {
-            KeyringStanding::NotOpened
-        } else {
-            KeyringStanding::Unchecked
+            ProviderKeyringJoin::Approved => KeyringStanding::JoinApproved,
+            ProviderKeyringJoin::KeyInUse => KeyringStanding::PasskeyInUse,
+            ProviderKeyringJoin::Requested => KeyringStanding::JoinRequested,
+            ProviderKeyringJoin::Denied => KeyringStanding::JoinDenied,
+            ProviderKeyringJoin::DeviceKeyNotMember | ProviderKeyringJoin::NotAsked => {
+                match self.passkey_evidence(checks) {
+                    PasskeyEvidence::Opened(credential) => KeyringStanding::from(credential),
+                    PasskeyEvidence::NoMatch | PasskeyEvidence::Unchecked
+                        if join == ProviderKeyringJoin::DeviceKeyNotMember =>
+                    {
+                        KeyringStanding::DeviceKeyNotMember
+                    }
+                    PasskeyEvidence::NoMatch => KeyringStanding::NotOpened,
+                    PasskeyEvidence::Unchecked => KeyringStanding::Unchecked,
+                }
+            }
         }
     }
 
-    /// What a standing allows. Adding and merging need the keyring's
-    /// passkey: one a check found, or, on a browser with no keyring yet,
-    /// the passkey the user taps when the plan runs. A keyring this
-    /// browser may join whose log lists a recovery passphrase can also be
-    /// joined with its words, before asking its devices.
-    fn decisions(&self, choice: &ProviderKeyringChoice) -> Vec<KeyringDecision> {
-        let mut decisions = match (&choice.standing, self.session) {
-            (KeyringStanding::ThisBrowser, KeyringSession::NoKeyring)
-                if matches!(choice.keyring.log, ProviderKeyringLog::Read { this_browser: true, .. }) =>
+    fn passkey_evidence<'a>(&self, checks: &'a [CredentialCheckReport]) -> PasskeyEvidence<'a> {
+        match checks.iter().find(|report| {
+            report.keyrings.iter().any(|checked| {
+                checked.keyring_id == self.keyring.keyring_id
+                    && checked.outcome == KeyringCheckOutcome::Opens
+            })
+        }) {
+            Some(report) => PasskeyEvidence::Opened(OpeningPasskey {
+                credential: &report.credential,
+            }),
+            None if checks.is_empty() => PasskeyEvidence::Unchecked,
+            None => PasskeyEvidence::NoMatch,
+        }
+    }
+}
+
+enum PasskeyEvidence<'a> {
+    Opened(OpeningPasskey<'a>),
+    NoMatch,
+    Unchecked,
+}
+
+impl ProviderKeyringChoices<'_> {
+    /// Group in listing order, with vaultless keyrings after those filing vaults.
+    #[must_use]
+    pub fn choices(self) -> Vec<ProviderKeyringChoice> {
+        let mut groups: Vec<FiledVaults> = Vec::new();
+        for summary in self.vaults {
+            let vault = self.named_vault(summary);
+            match groups
+                .iter_mut()
+                .find(|group| group.keyring.keyring_id == summary.keyring.keyring_id)
             {
-                vec![KeyringDecision::FinishJoining]
+                Some(group) => group.vaults.push(vault),
+                None => groups.push(FiledVaults {
+                    keyring: self.named_keyring(&summary.keyring),
+                    vaults: vec![vault],
+                }),
             }
-            (KeyringStanding::ThisBrowser | KeyringStanding::OtherKeyringHere { .. } | KeyringStanding::JoinRequested, _) => Vec::new(),
-            (KeyringStanding::JoinApproved, _) => {
-                vec![KeyringDecision::FinishJoining]
-            }
-            (KeyringStanding::PasskeyInUse, _) => {
-                vec![KeyringDecision::AddWithPasskeyInUse]
-            }
-            // A passkey that opens the keyring completes it here: there
-            // is nothing to merge.
-            (KeyringStanding::OpenedByPasskey { .. }, _) => {
-                vec![KeyringDecision::AddToBrowser]
-            }
-            (KeyringStanding::Unchecked, KeyringSession::NoKeyring) => {
-                vec![KeyringDecision::AddToBrowser, KeyringDecision::AskToJoin]
-            }
-            (
-                KeyringStanding::Unchecked | KeyringStanding::NotOpened,
-                KeyringSession::KeyringInUse,
-            )
-            | (KeyringStanding::NotOpened, KeyringSession::NoKeyring)
-            // A denied request may be asked again.
-            | (KeyringStanding::DeviceKeyNotMember | KeyringStanding::JoinDenied, _) => {
-                vec![KeyringDecision::AskToJoin]
-            }
-        };
-        match choice.recovery {
-            KeyringRecoveryOffer::Offered => {
-                let before_asking = decisions
-                    .iter()
-                    .position(|decision| *decision == KeyringDecision::AskToJoin)
-                    .unwrap_or(decisions.len());
-                decisions.insert(before_asking, KeyringDecision::RecoverWithPassphrase);
-            }
-            KeyringRecoveryOffer::NotOffered => {}
         }
-        decisions
-    }
-
-    /// The short id of the first checked passkey that opened the keyring.
-    fn opening_passkey(&self, keyring: &FilingKeyring) -> Option<String> {
-        self.checks.iter().find_map(|report| {
-            report
-                .keyrings
+        for listed in self.keyrings {
+            match groups
                 .iter()
-                .any(|checked| {
-                    checked.keyring_id == keyring.keyring_id
-                        && checked.outcome == KeyringCheckOutcome::Opens
-                })
-                .then(|| PasskeyFingerprint(&report.credential.fingerprint).short())
-        })
-    }
-
-    fn passkey_checked(&self) -> bool {
-        !self.checks.is_empty()
+                .find(|group| group.keyring.keyring_id == listed.keyring.keyring_id)
+            {
+                Some(_) => {}
+                None => groups.push(FiledVaults {
+                    keyring: self.named_keyring(&listed.keyring),
+                    vaults: Vec::new(),
+                }),
+            }
+        }
+        groups
+            .into_iter()
+            .map(|group| group.resolve(&self))
+            .collect()
     }
 
     fn checked_keyrings(&self) -> impl Iterator<Item = &KeyringCheck> {
@@ -379,16 +314,16 @@ impl ProviderKeyringChoices<'_> {
 
     /// Use the verified registry, even where Drive does not replicate every
     /// member vault. A keyring with no log only knows its filed namespaces.
-    fn keyring_details(&self, choice: &ProviderKeyringChoice) -> ProviderKeyringDetails {
+    fn keyring_details(&self, choice: &FiledVaults) -> ProviderKeyringDetails {
         let Some(listed) = self
             .keyrings
             .iter()
             .find(|listed| listed.keyring.keyring_id == choice.keyring.keyring_id)
         else {
-            return ProviderKeyringDetails::from_namespaces(&choice.vaults);
+            return ProviderKeyringDetails::from(choice.vaults.as_slice());
         };
         match listed.keyring.log {
-            ProviderKeyringLog::Absent => ProviderKeyringDetails::from_namespaces(&choice.vaults),
+            ProviderKeyringLog::Absent => ProviderKeyringDetails::from(choice.vaults.as_slice()),
             ProviderKeyringLog::Read { .. } => listed.after_checks(self.checks),
         }
     }
@@ -406,18 +341,20 @@ impl ProviderKeyringChoices<'_> {
     }
 }
 
-/// A passkey's fingerprint, `passkey_` and sixteen hex digits.
-struct PasskeyFingerprint<'a>(&'a str);
+struct OpeningPasskey<'a> {
+    credential: &'a CheckedCredential,
+}
 
-impl PasskeyFingerprint<'_> {
-    /// The eight characters people compare by eye.
-    fn short(&self) -> String {
-        let raw = self.0;
-        raw.strip_prefix("passkey_")
-            .unwrap_or(raw)
+impl From<OpeningPasskey<'_>> for KeyringStanding {
+    fn from(opening: OpeningPasskey<'_>) -> Self {
+        let fingerprint = &opening.credential.fingerprint;
+        let passkey = fingerprint
+            .strip_prefix("passkey_")
+            .unwrap_or(fingerprint)
             .chars()
             .take(8)
-            .collect()
+            .collect();
+        Self::OpenedByPasskey { passkey }
     }
 }
 
@@ -425,8 +362,8 @@ impl PasskeyFingerprint<'_> {
 mod tests {
     use super::*;
     use crate::{
-        CheckedCredential, KeyringId, KeyringWords, ProviderKeyringDevices, ProviderKeyringVault,
-        ProviderVaultTime, StoreId, VaultCheck, VaultCheckOutcome,
+        KeyringId, KeyringWords, ProviderKeyringDevices, ProviderKeyringVault, ProviderVaultTime,
+        StoreId, VaultCheck, VaultCheckOutcome,
     };
     use std::slice;
 
@@ -520,12 +457,12 @@ mod tests {
                 keyrings: vec![KeyringCheck {
                     keyring_id: keyring.keyring_id.clone(),
                     words: keyring.words.clone(),
-                    name: ProviderVaultName::named("Personal"),
+                    name: ProviderVaultName::from("Personal"),
                     outcome: KeyringCheckOutcome::Opens,
                     devices: ProviderKeyringDevices::Listed {
                         creator: crate::ProviderKeyringDevice {
                             app_id: crate::AppKey::generate()?.app_id().clone(),
-                            label: crate::MemberLabel::from_trusted("Creator".to_owned()),
+                            label: crate::MemberLabel::from("Creator".to_owned()),
                         },
                         creator_device: crate::CreatorDevice::Unavailable,
                         registrations: Vec::new(),
@@ -535,7 +472,7 @@ mod tests {
                         store_id: StoreId::parse(store)?,
                         short_id: store.to_owned(),
                         outcome: VaultCheckOutcome::Opens {
-                            name: ProviderVaultName::named("Family"),
+                            name: ProviderVaultName::from("Family"),
                         },
                     }],
                 }],
@@ -547,14 +484,18 @@ mod tests {
     /// there gets a card too, after the vault cards, which keep their order.
     #[test]
     fn a_vaultless_keyring_gets_a_card_after_the_vault_cards() -> anyhow::Result<()> {
-        let mine = Fixture::keyring(MINE, Fixture::log_with(ProviderKeyringJoin::NotAsked))?;
-        let other = Fixture::keyring(OTHER, Fixture::log_with(ProviderKeyringJoin::NotAsked))?;
-        let vaults = [Fixture::vault(
-            OTHER_VAULT,
-            &other,
-            ProviderVaultAccess::Locked,
-        )?];
-        let keyrings = [&other, &mine].map(|keyring| ProviderListedKeyring {
+        let mine = Fixture::keyring(MINE, ProviderKeyringLog::Absent)?;
+        let other = Fixture::keyring(OTHER, ProviderKeyringLog::Absent)?;
+        let empty = Fixture::keyring(
+            "idn_emptyabcdef",
+            Fixture::log_with(ProviderKeyringJoin::NotAsked),
+        )?;
+        let vaults = [
+            Fixture::vault(OTHER_VAULT, &other, ProviderVaultAccess::Locked)?,
+            Fixture::vault(MY_VAULT, &mine, ProviderVaultAccess::Syncs)?,
+            Fixture::vault(SECOND_VAULT, &other, ProviderVaultAccess::Locked)?,
+        ];
+        let keyrings = [&empty, &other].map(|keyring| ProviderListedKeyring {
             keyring: keyring.clone(),
             details: ProviderKeyringDetails::default(),
         });
@@ -565,15 +506,18 @@ mod tests {
             session: KeyringSession::NoKeyring,
         }
         .choices();
-        let order: Vec<&KeyringId> = choices
-            .iter()
-            .map(|choice| &choice.keyring.keyring_id)
-            .collect();
-        assert_eq!(order, [&other.keyring_id, &mine.keyring_id]);
-        let vaultless = Fixture::at(&choices, 1)?;
+        let [first, second, vaultless] = choices.as_slice() else {
+            anyhow::bail!("two filing keyrings and one vaultless keyring are listed");
+        };
+        assert_eq!(first.keyring.keyring_id, other.keyring_id);
+        assert_eq!(first.vaults.len(), 2);
+        assert_eq!(second.keyring.keyring_id, mine.keyring_id);
+        assert_eq!(second.vaults.len(), 1);
+        assert_eq!(vaultless.keyring.keyring_id, empty.keyring_id);
         assert!(vaultless.vaults.is_empty());
         // Nothing here opens it yet, so it can be asked to join.
         assert_eq!(vaultless.setup, KeyringSetup::RequestToJoin);
+        assert_eq!(vaultless.recovery, KeyringRecoveryOffer::NotOffered);
         Ok(())
     }
 
@@ -582,52 +526,6 @@ mod tests {
     const MY_VAULT: &str = "store_mineabcdefg";
     const OTHER_VAULT: &str = "store_otherabcdeg";
     const SECOND_VAULT: &str = "store_secondabcdg";
-
-    #[test]
-    fn the_keyring_this_browser_holds_needs_no_decision() -> anyhow::Result<()> {
-        let mine = Fixture::keyring(MINE, ProviderKeyringLog::Absent)?;
-        let vaults = [Fixture::vault(MY_VAULT, &mine, ProviderVaultAccess::Syncs)?];
-        let choices = ProviderKeyringChoices {
-            vaults: &vaults,
-            keyrings: &[],
-            checks: &[],
-            session: KeyringSession::KeyringInUse,
-        }
-        .choices();
-
-        assert_eq!(choices.len(), 1);
-        assert_eq!(
-            Fixture::at(&choices, 0)?.standing,
-            KeyringStanding::ThisBrowser
-        );
-        assert!(Fixture::at(&choices, 0)?.decisions.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn vaults_are_grouped_under_their_keyring_in_listing_order() -> anyhow::Result<()> {
-        let mine = Fixture::keyring(MINE, ProviderKeyringLog::Absent)?;
-        let other = Fixture::keyring(OTHER, ProviderKeyringLog::Absent)?;
-        let vaults = [
-            Fixture::vault(OTHER_VAULT, &other, ProviderVaultAccess::Locked)?,
-            Fixture::vault(MY_VAULT, &mine, ProviderVaultAccess::Syncs)?,
-            Fixture::vault(SECOND_VAULT, &other, ProviderVaultAccess::Locked)?,
-        ];
-        let choices = ProviderKeyringChoices {
-            vaults: &vaults,
-            keyrings: &[],
-            checks: &[],
-            session: KeyringSession::KeyringInUse,
-        }
-        .choices();
-
-        let order: Vec<_> = choices
-            .iter()
-            .map(|choice| (choice.keyring.keyring_id.as_str(), choice.vaults.len()))
-            .collect();
-        assert_eq!(order, vec![(OTHER, 2), (MINE, 1)]);
-        Ok(())
-    }
 
     #[test]
     fn a_checked_passkey_offers_adding_and_names_the_keyring() -> anyhow::Result<()> {
@@ -657,16 +555,22 @@ mod tests {
             }
         );
         assert_eq!(choice.decisions, vec![KeyringDecision::AddToBrowser]);
+        assert_eq!(
+            choice.setup,
+            KeyringSetup::Continue {
+                decision: KeyringDecision::AddToBrowser
+            }
+        );
         assert_eq!(choice.passkey_check, KeyringPasskeyCheck::Unavailable);
-        assert_eq!(choice.keyring.name, ProviderVaultName::named("Personal"));
+        assert_eq!(choice.keyring.name, ProviderVaultName::from("Personal"));
         assert_eq!(choice.details.devices, ProviderKeyringDevices::Unavailable);
         let [vault] = choice.details.vaults.as_slice() else {
             anyhow::bail!("one observed namespace supplies one vault link");
         };
-        assert_eq!(vault.name, ProviderVaultName::named("Family"));
+        assert_eq!(vault.name, ProviderVaultName::from("Family"));
         assert_eq!(
             Fixture::first_vault_name(choice),
-            Some(&ProviderVaultName::named("Family"))
+            Some(&ProviderVaultName::from("Family"))
         );
         Ok(())
     }
@@ -717,6 +621,12 @@ mod tests {
         .choices();
         let checked = Fixture::at(&choices, 0)?;
         assert_eq!(checked.vaults.len(), 2);
+        assert_eq!(
+            checked.setup,
+            KeyringSetup::Continue {
+                decision: KeyringDecision::AddToBrowser
+            }
+        );
         assert!(matches!(
             checked.details.devices,
             ProviderKeyringDevices::Listed { .. }
@@ -725,7 +635,7 @@ mod tests {
             anyhow::bail!("only the two registered vaults are linked");
         };
         assert_eq!(named.store_id, StoreId::parse(OTHER_VAULT)?);
-        assert_eq!(named.name, ProviderVaultName::named("Family"));
+        assert_eq!(named.name, ProviderVaultName::from("Family"));
         assert_eq!(unavailable.store_id, StoreId::parse(SECOND_VAULT)?);
         assert_eq!(unavailable.name, ProviderVaultName::Unknown);
         Ok(())
@@ -747,6 +657,10 @@ mod tests {
         }
         .choices();
 
+        assert_eq!(
+            Fixture::at(&choices, 0)?.recovery,
+            KeyringRecoveryOffer::NotOffered
+        );
         assert_eq!(
             Fixture::at(&choices, 0)?.standing,
             KeyringStanding::Unchecked
@@ -792,6 +706,8 @@ mod tests {
         for session in [KeyringSession::NoKeyring, KeyringSession::KeyringInUse] {
             let choice = Fixture::only_choice(ProviderKeyringJoin::Requested, session)?;
             assert_eq!(choice.standing, KeyringStanding::JoinRequested);
+            assert_eq!(choice.setup, KeyringSetup::Waiting);
+            assert_eq!(choice.recovery, KeyringRecoveryOffer::NotOffered);
             assert!(choice.decisions.is_empty());
         }
         Ok(())
@@ -801,7 +717,10 @@ mod tests {
     fn a_denied_join_request_can_be_asked_again() -> anyhow::Result<()> {
         let choice =
             Fixture::only_choice(ProviderKeyringJoin::Denied, KeyringSession::KeyringInUse)?;
+        let fresh = Fixture::only_choice(ProviderKeyringJoin::Denied, KeyringSession::NoKeyring)?;
+        assert_eq!(fresh.setup, KeyringSetup::RequestToJoin);
         assert_eq!(choice.standing, KeyringStanding::JoinDenied);
+        assert_eq!(choice.setup, KeyringSetup::RequestToJoin);
         assert_eq!(choice.decisions, vec![KeyringDecision::AskToJoin]);
         Ok(())
     }
@@ -811,6 +730,12 @@ mod tests {
         for session in [KeyringSession::NoKeyring, KeyringSession::KeyringInUse] {
             let choice = Fixture::only_choice(ProviderKeyringJoin::Approved, session)?;
             assert_eq!(choice.standing, KeyringStanding::JoinApproved);
+            assert_eq!(
+                choice.setup,
+                KeyringSetup::Continue {
+                    decision: KeyringDecision::FinishJoining
+                }
+            );
             assert_eq!(choice.decisions, vec![KeyringDecision::FinishJoining]);
         }
         Ok(())
@@ -860,103 +785,38 @@ mod tests {
     }
 
     #[test]
-    fn setup_continues_on_a_keyring_this_browsers_key_is_a_member_of() -> anyhow::Result<()> {
-        let approved =
-            Fixture::only_choice(ProviderKeyringJoin::Approved, KeyringSession::NoKeyring)?;
-        assert_eq!(
-            approved.setup,
-            KeyringSetup::Continue {
-                decision: KeyringDecision::FinishJoining
-            }
-        );
-
+    fn the_keyring_this_browsers_key_belongs_to_is_in_use_when_one_is() -> anyhow::Result<()> {
         let mine = Fixture::keyring(MINE, ProviderKeyringLog::Absent)?;
         let vaults = [Fixture::vault(MY_VAULT, &mine, ProviderVaultAccess::Syncs)?];
-        let held = ProviderKeyringChoices {
+        let listing = ProviderKeyringChoices {
             vaults: &vaults,
             keyrings: &[],
             checks: &[],
             session: KeyringSession::NoKeyring,
-        }
-        .choices();
-        assert!(Fixture::at(&held, 0)?.decisions.is_empty());
-        assert_eq!(
-            Fixture::at(&held, 0)?.setup,
-            KeyringSetup::Continue {
-                decision: KeyringDecision::FinishJoining
-            }
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn the_keyring_this_browsers_key_belongs_to_is_in_use_when_one_is() -> anyhow::Result<()> {
-        let mine = Fixture::keyring(MINE, ProviderKeyringLog::Absent)?;
-        let vaults = [Fixture::vault(MY_VAULT, &mine, ProviderVaultAccess::Syncs)?];
-        let setup = |session| -> anyhow::Result<KeyringSetup> {
-            let choices = ProviderKeyringChoices {
-                vaults: &vaults,
-                keyrings: &[],
-                checks: &[],
-                session,
-            }
-            .choices();
-            Ok(Fixture::at(&choices, 0)?.setup)
         };
-
-        // On a browser with no keyring in use, its member key continues on
-        // it, bringing the provider's log and its vault grants here.
+        let fresh = listing.choices();
+        let [opening] = fresh.as_slice() else {
+            anyhow::bail!("only one vault is filed");
+        };
+        assert_eq!(opening.standing, KeyringStanding::ThisBrowser);
+        assert!(opening.decisions.is_empty());
         assert_eq!(
-            setup(KeyringSession::NoKeyring)?,
+            opening.setup,
             KeyringSetup::Continue {
                 decision: KeyringDecision::FinishJoining
             }
         );
-        // With a keyring in use, it is that keyring.
-        assert_eq!(setup(KeyringSession::KeyringInUse)?, KeyringSetup::InUse);
-        Ok(())
-    }
-
-    #[test]
-    fn setup_asks_to_join_a_keyring_no_key_here_is_a_member_of() -> anyhow::Result<()> {
-        for join in [ProviderKeyringJoin::NotAsked, ProviderKeyringJoin::Denied] {
-            let choice = Fixture::only_choice(join, KeyringSession::NoKeyring)?;
-            // Recovering by another passkey is a decision elsewhere, never setup's.
-            assert_eq!(choice.setup, KeyringSetup::RequestToJoin);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn setup_waits_on_a_join_this_browser_asked_for() -> anyhow::Result<()> {
-        let choice =
-            Fixture::only_choice(ProviderKeyringJoin::Requested, KeyringSession::NoKeyring)?;
-        assert_eq!(choice.setup, KeyringSetup::Waiting);
-        Ok(())
-    }
-
-    #[test]
-    fn setup_adds_a_keyring_a_checked_passkey_opens() -> anyhow::Result<()> {
-        let other = Fixture::keyring(OTHER, Fixture::log_with(ProviderKeyringJoin::NotAsked))?;
-        let vaults = [Fixture::vault(
-            OTHER_VAULT,
-            &other,
-            ProviderVaultAccess::Locked,
-        )?];
-        let checks = [Fixture::passkey_opening(&other, OTHER_VAULT)?];
-        let choices = ProviderKeyringChoices {
-            vaults: &vaults,
-            keyrings: &[],
-            checks: &checks,
-            session: KeyringSession::NoKeyring,
+        let active = ProviderKeyringChoices {
+            session: KeyringSession::KeyringInUse,
+            ..listing
         }
         .choices();
-        assert_eq!(
-            Fixture::at(&choices, 0)?.setup,
-            KeyringSetup::Continue {
-                decision: KeyringDecision::AddToBrowser
-            }
-        );
+        let [held] = active.as_slice() else {
+            anyhow::bail!("only one vault is filed");
+        };
+        assert_eq!(held.standing, KeyringStanding::ThisBrowser);
+        assert!(held.decisions.is_empty());
+        assert_eq!(held.setup, KeyringSetup::InUse);
         Ok(())
     }
 
