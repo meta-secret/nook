@@ -33,11 +33,8 @@ struct RotationSnapshot {
 }
 
 impl EpochRevocation {
-    async fn snapshot(
-        self,
-        manager: &mut NookVaultManager,
-        previous_key_epoch: EventId,
-    ) -> Result<RotationSnapshot, NookError> {
+    async fn snapshot(self, manager: &mut NookVaultManager) -> Result<RotationSnapshot, NookError> {
+        let previous_key_epoch = manager.ensure_key_epoch().await?;
         let mut graph = VaultEventPersistence::new(&manager.vault.store_id)
             .strict_epoch_graph(&previous_key_epoch)
             .await?;
@@ -223,12 +220,11 @@ impl NookVaultManager {
         revocation: EpochRevocation,
     ) -> Result<PreparedEpochRotation, NookError> {
         self.activate_event_log_mode().await?;
-        let previous_key_epoch = self.ensure_key_epoch().await?;
         let RotationSnapshot {
             frontier,
             revoked,
             records: records_snapshot,
-        } = revocation.snapshot(self, previous_key_epoch).await?;
+        } = revocation.snapshot(self).await?;
         let old_keys = self.vault.crypto.keys()?;
         let rotation = VaultKeyRotation::new(
             &records_snapshot,
