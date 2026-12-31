@@ -29,11 +29,6 @@ impl GithubPat {
     }
 
     #[must_use]
-    pub fn into_inner(mut self) -> String {
-        mem::take(&mut self.0)
-    }
-
-    #[must_use]
     pub fn mask(raw: &str) -> GithubPatMask {
         match raw.trim() {
             "" => GithubPatMask::NoToken,
@@ -58,6 +53,15 @@ impl GithubPat {
         }
         let hint: String = trimmed.chars().take(prefix_len).collect();
         format!("{hint}…")
+    }
+}
+
+impl TryFrom<GithubPat> for ProviderSecretText {
+    type Error = ValidationError;
+
+    fn try_from(mut pat: GithubPat) -> ValidationResult<Self> {
+        let GithubPat(token) = &mut pat;
+        Self::try_from(mem::take(token))
     }
 }
 

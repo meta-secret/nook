@@ -530,7 +530,12 @@ mod tests {
         );
         assert_eq!(oauth.oauth_preset()?, "google-drive");
         assert_eq!(oauth.oauth_access_token()?, "access-token");
-        assert!(oauth.provider_draft()?.to_rust()?.complete().is_ok());
+        assert!(matches!(
+            oauth.provider_draft()?.to_rust()?.storage_connection(),
+            nook_core::DraftStorageConnection::Ready {
+                connection: nook_core::StorageConnection::GoogleDrive { .. }
+            }
+        ));
 
         let drive =
             NookEnrollmentProvider::shared_provider_grant("joiner".into(), "folder-1".into());
@@ -540,7 +545,12 @@ mod tests {
         assert_eq!(drive.shared_joiner_identity()?, "joiner");
         assert_eq!(drive.shared_storage_target_id()?, "folder-1");
         assert!(drive.oauth_access_token().is_err());
-        assert!(drive.provider_draft()?.to_rust()?.complete().is_err());
+        assert_eq!(
+            drive.provider_draft()?.to_rust()?.storage_connection(),
+            nook_core::DraftStorageConnection::Incomplete {
+                gap: nook_core::ProviderDraftGap::OAuthSignIn
+            }
+        );
 
         let icloud =
             NookEnrollmentProvider::icloud_shared("member@icloud.com".into(), "share-1".into());

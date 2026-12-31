@@ -41,7 +41,7 @@ pub use draft::{
     GoogleDriveFolder, GoogleDriveFolderBinding, GoogleDriveSignIn, GoogleDriveSignInRequest,
     ICloudAccess, ICloudDraft, ICloudShare, ICloudShareBinding, ICloudSignIn, ICloudSignInRequest,
     LocalFolderDraft, OAuthFileDraft, ProviderCredentialReadiness, ProviderDraft, ProviderDraftGap,
-    ProviderDraftMismatch, S3Draft,
+    ProviderDraftMismatch, ProviderSetup, S3Draft,
 };
 pub use enrollment::{
     EnrollmentAudience, EnrollmentCredentialChoice, ProviderEnrollmentRequest,

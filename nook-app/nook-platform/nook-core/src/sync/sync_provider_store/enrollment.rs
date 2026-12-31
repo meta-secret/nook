@@ -42,9 +42,7 @@ impl EnrollmentCredentialChoice {
     fn github_token(&self, row: &GithubProvider) -> ValidationResult<GithubEnrollmentToken> {
         match self {
             Self::Inviter => Ok(GithubEnrollmentToken::Included {
-                pat: ProviderSecretText::try_from(
-                    GithubPat::parse(row.token.expose())?.into_inner(),
-                )?,
+                pat: ProviderSecretText::try_from(GithubPat::parse(row.token.expose())?)?,
             }),
             Self::SavedKey { .. } => Err(ValidationError::EnrollmentCredentialMismatch),
             Self::JoinerProvides => Ok(GithubEnrollmentToken::JoinerProvides),

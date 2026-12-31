@@ -6,7 +6,7 @@ use crate::NookLocalFolderConfig;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     DraftStorageConnection, GithubDraft, GithubPat, GithubPatMask, LocalFolderDraft, ProviderDraft,
-    ProviderSelection, S3Draft, StagedStorageConnection, StorageConnection,
+    ProviderSelection, S3Draft, StagedStorageConnection, StorageConnection, StoredProvider,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -64,7 +64,7 @@ impl NookStagedStorageArgs {
     #[wasm_bindgen(getter)]
     pub fn args(&self) -> Result<tsify::Ts<NookStorageConnection>, crate::NookRejection> {
         let result = match &self.0 {
-            StagedStorageConnection::Ready(args) => Ok(args.clone()),
+            StagedStorageConnection::Ready(args) => Ok(args),
             StagedStorageConnection::Incomplete => {
                 Err(NookError::invariant("staged storage is incomplete"))
             }
@@ -305,7 +305,7 @@ pub fn s3_draft_with_key(
 ) -> Result<tsify::Ts<nook_core::S3DraftValidation>, crate::NookRejection> {
     let draft = draft.decode()?;
     let key = key.decode()?;
-    Ok(draft.with_s3_key(&key)?.encode()?)
+    Ok(draft.awaiting_s3_key()?.with_s3_key(&key).encode()?)
 }
 
 /// A GitHub draft an invite left awaiting its token, with the token typed
@@ -320,7 +320,9 @@ pub fn github_draft_with_token(
     token: &str,
 ) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
     let draft = draft.decode()?;
-    Ok(draft.with_github_token(token)?.encode()?)
+    let invitation = draft.awaiting_github_token()?;
+    let github = invitation.with_github_token(GithubPat::parse(token)?)?;
+    Ok(ProviderDraft::from(StoredProvider::Github(github)).encode()?)
 }
 
 /// The message a connect or save that the gap stops reports.
@@ -349,8 +351,9 @@ mod tests {
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         ActiveVaultScope, AuthProvidersSnapshot, GithubDraftForm, GoogleDriveAccess,
-        GoogleDriveAuthorization, GoogleDriveFolderId, IsoTimestamp, LocalFolderProvider,
-        OAuthAccountIdentity, OAuthFilePreset, ProviderCredentialReadiness, ProviderDraftGap,
+        GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider,
+        GoogleDriveSignInRequest, IsoTimestamp, LocalFolderProvider, OAuthAccountIdentity,
+        OAuthFilePreset, OAuthFileProvider, ProviderCredentialReadiness, ProviderDraftGap,
         ProviderKind, ProviderSignInUpdate, ProviderVaultScope, StorageProvider,
     };
     use nook_i18n::keys;
@@ -454,28 +457,29 @@ mod tests {
                     expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
                 })
             };
-        let saved = ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
-            .with_google_drive_folder(GoogleDriveFolderId::parse("folder-1")?)?
-            .with_google_drive_access(GoogleDriveAccess {
+        let saved =
+            StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(GoogleDriveProvider {
                 authorization: authorization("TEST-ONLY-old")?,
                 account: OAuthAccountIdentity::Unknown,
-            });
+                folder_id: GoogleDriveFolderId::parse("folder-1")?,
+            }));
+        let fresh = GoogleDriveSignInRequest {
+            draft: ProviderDraft::from(saved.clone()),
+            access: GoogleDriveAccess {
+                authorization: authorization("TEST-ONLY-fresh")?,
+                account: OAuthAccountIdentity::Unknown,
+            },
+        }
+        .apply();
         let snapshot = AuthProvidersSnapshot {
             providers: vec![StorageProvider::never_synced(
                 "drive".to_owned(),
                 ProviderVaultScope::Unscoped,
                 "2026-01-01T00:00:00Z".to_owned(),
-                saved
-                    .clone()
-                    .complete()
-                    .map_err(|gap| NookError::invariant(gap.translation_key().as_str()))?,
+                saved,
             )],
             active_vault_store_id: ActiveVaultScope::Unselected,
         };
-        let fresh = saved.with_google_drive_access(GoogleDriveAccess {
-            authorization: authorization("TEST-ONLY-fresh")?,
-            account: OAuthAccountIdentity::Unknown,
-        });
         let request = wire::<ProviderSignInUpdate>(&serde_json::json!({
             "snapshot": serde_json::to_value(&snapshot)?,
             "draft": serde_json::to_value(&fresh)?,

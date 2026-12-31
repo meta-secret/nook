@@ -109,10 +109,10 @@ impl NookProviderSaveOutcome {
         &self,
     ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
         let result = match &self.0 {
-            ProviderSaveOutcome::Saved { snapshot, .. } => Ok(snapshot.clone()),
-            _ => Err(NookError::invariant(
-                "provider save outcome does not contain a snapshot",
-            )),
+            ProviderSaveOutcome::Saved { snapshot, .. } => Ok(snapshot),
+            ProviderSaveOutcome::Duplicate | ProviderSaveOutcome::Incomplete { .. } => Err(
+                NookError::invariant("provider save outcome does not contain a snapshot"),
+            ),
         }?;
         Ok(result.encode()?)
     }
@@ -121,7 +121,7 @@ impl NookProviderSaveOutcome {
     #[wasm_bindgen(getter)]
     pub fn draft(&self) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookRejection> {
         let result = match &self.0 {
-            ProviderSaveOutcome::Saved { draft, .. } => Ok(draft.as_ref().clone()),
+            ProviderSaveOutcome::Saved { draft, .. } => Ok(draft.as_ref()),
             ProviderSaveOutcome::Duplicate | ProviderSaveOutcome::Incomplete { .. } => Err(
                 NookError::invariant("provider save outcome does not contain a draft"),
             ),

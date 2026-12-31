@@ -492,7 +492,7 @@ pub use sync_provider_store::{
     ProviderDraftGap, ProviderDraftMismatch, ProviderEnrollmentRequest, ProviderEventFlushTarget,
     ProviderId, ProviderLabelLabels, ProviderReplicationTarget, ProviderRowLookup, ProviderRows,
     ProviderSaveOutcome, ProviderSaveRequest, ProviderSaveSetup, ProviderSelection,
-    ProviderSelectionPolicy, ProviderSelectionRequest, ProviderSignInUpdate,
+    ProviderSelectionPolicy, ProviderSelectionRequest, ProviderSetup, ProviderSignInUpdate,
     ProviderStorageDetailLabels, ProviderSyncCheckpoint, ProviderSyncRevision,
     ProviderSyncRevisionRef, ProviderSyncedVaultVersion, ProviderVaultPlacement,
     ProviderVaultScope, RemoteEventFlushProviderRequest, S3Draft, S3SpareKeyAddition,

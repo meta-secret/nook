@@ -8,11 +8,11 @@
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
+use super::draft::{Mount, Setup, SignInProjection};
+use super::scope::VaultRow;
 use crate::{
-    ActiveVaultScope, AuthProvidersSnapshot, DuplicateCandidatePolicy, DuplicateProviderSelection,
-    DuplicateSyncProvider, LocalProviderRowOutcome, LocalProviderRowRequest,
-    LocalProviderSelection, ProviderDraft, ProviderDraftGap, ProviderKind, ProviderRows,
-    ProviderSelection, ProviderVaultScope, StorageProvider, StoredProvider,
+    ActiveVaultScope, AuthProvidersSnapshot, LocalProviderRowRequest, OAuthFileProvider,
+    ProviderDraft, ProviderDraftGap, ProviderVaultScope, StorageProvider, StoredProvider,
 };
 
 /// Whether the save adds a provider or saves the one already chosen.
@@ -60,192 +60,164 @@ pub enum ProviderSaveOutcome {
     },
 }
 
-/// What the new-provider step did to the rows.
-enum NewProviderStep {
-    Added {
-        rows: Vec<StorageProvider>,
-        merge_target: ProviderSelection,
-    },
-    Stopped(ProviderSaveOutcome),
+/// Neither adding the browser nor saving the current setup consults a
+/// duplicate policy. The current setup may still be incomplete.
+enum BrowserSave {
+    Add,
+    Existing(SignInProjection),
+}
+
+/// A duplicate can only be considered after admitting a complete mount.
+struct MountSave {
+    snapshot: AuthProvidersSnapshot,
+    mount: Mount,
+    duplicates: DuplicateProviderHandling,
 }
 
 impl ProviderSaveRequest {
-    /// A new remote provider is added unless it is saved already; otherwise
-    /// this browser's row is seeded or scoped. A signed-in, bound OAuth draft
-    /// then refreshes the saved row it reaches.
     #[must_use]
     pub fn apply(self) -> ProviderSaveOutcome {
-        let kind = self.draft.kind();
-        let (providers, merge_target) = match (self.setup, kind) {
-            (ProviderSaveSetup::New, ProviderKind::Local) | (ProviderSaveSetup::Existing, _) => {
-                (self.seeded_local_rows(), ProviderSelection::Unavailable)
-            }
-            (ProviderSaveSetup::New, _) => match self.add_new_provider() {
-                NewProviderStep::Added { rows, merge_target } => (rows, merge_target),
-                NewProviderStep::Stopped(outcome) => return outcome,
+        let Self {
+            mut snapshot,
+            provider_store_id,
+            setup,
+            duplicates,
+            draft,
+            new_provider_id,
+            created_at,
+        } = self;
+        let browser = match setup {
+            ProviderSaveSetup::Existing => BrowserSave::Existing(SignInProjection::from(draft)),
+            ProviderSaveSetup::New => match Setup::from(draft) {
+                Setup::Pending(pending) => {
+                    return ProviderSaveOutcome::Incomplete { gap: pending.gap() };
+                }
+                Setup::Browser => BrowserSave::Add,
+                Setup::Mount(mount) => {
+                    return MountSave {
+                        snapshot,
+                        mount,
+                        duplicates,
+                    }
+                    .save(|provider| {
+                        StorageProvider::never_synced(
+                            new_provider_id,
+                            ProviderVaultScope::Unscoped,
+                            created_at,
+                            provider,
+                        )
+                    });
+                }
             },
         };
-        let (providers, draft) = self.merge_oauth_sign_in(providers, merge_target);
-        ProviderSaveOutcome::Saved {
-            snapshot: AuthProvidersSnapshot {
-                providers,
-                active_vault_store_id: self.snapshot.active_vault_store_id,
+        let local = snapshot.providers.iter_mut().find(|row| {
+            matches!(
+                row.in_vault(&snapshot.active_vault_store_id),
+                VaultRow::Browser
+            )
+        });
+        match local {
+            Some(selected) => selected.store_id = provider_store_id,
+            None => match browser {
+                BrowserSave::Add => snapshot.providers.push(StorageProvider::never_synced(
+                    new_provider_id,
+                    provider_store_id,
+                    created_at,
+                    StoredProvider::Local {},
+                )),
+                BrowserSave::Existing(_) => {
+                    if let ProviderVaultScope::StoreId(store_id) = provider_store_id {
+                        snapshot = snapshot
+                            .ensure_local_row(LocalProviderRowRequest {
+                                active_store_id: &ActiveVaultScope::StoreId(store_id),
+                                new_id: &new_provider_id,
+                                created_at: &created_at,
+                            })
+                            .snapshot;
+                    }
+                }
             },
+        }
+        match browser {
+            BrowserSave::Add => snapshot.saved(ProviderDraft::Local {}),
+            BrowserSave::Existing(SignInProjection::Unchanged(draft)) => snapshot.saved(draft),
+            BrowserSave::Existing(SignInProjection::Bound(fresh)) => snapshot.refresh_saved(fresh),
+        }
+    }
+}
+
+impl MountSave {
+    fn save(self, register: impl FnOnce(StoredProvider) -> StorageProvider) -> ProviderSaveOutcome {
+        let Self {
+            mut snapshot,
+            mount,
+            duplicates,
+        } = self;
+        let provider = StoredProvider::from(mount);
+        let key = provider.target_key();
+        // All mounts are active across vaults. The browser has its own key.
+        let Some(row) = snapshot
+            .providers
+            .iter_mut()
+            .find(|row| row.target_key() == key)
+        else {
+            // The snapshot and continuing setup each own a value.
+            let draft = ProviderDraft::from(provider.clone());
+            snapshot.providers.push(register(provider));
+            return snapshot.saved(draft);
+        };
+        match duplicates {
+            DuplicateProviderHandling::Reject => ProviderSaveOutcome::Duplicate,
+            DuplicateProviderHandling::KeepExisting => {
+                let draft = match (&mut row.provider, provider) {
+                    (StoredProvider::OauthFile(saved), StoredProvider::OauthFile(fresh)) => {
+                        SavedSignIn { saved, fresh }.merge()
+                    }
+                    (_, kept) => ProviderDraft::from(kept),
+                };
+                snapshot.saved(draft)
+            }
+        }
+    }
+}
+
+/// A matching OAuth row selected by duplicate key, never by row ID.
+struct SavedSignIn<'a> {
+    saved: &'a mut OAuthFileProvider,
+    fresh: OAuthFileProvider,
+}
+
+impl SavedSignIn<'_> {
+    fn merge(self) -> ProviderDraft {
+        let merged = self.fresh.merged_into(self.saved);
+        *self.saved = merged.clone();
+        ProviderDraft::from(StoredProvider::OauthFile(merged))
+    }
+}
+
+impl AuthProvidersSnapshot {
+    fn refresh_saved(mut self, fresh: OAuthFileProvider) -> ProviderSaveOutcome {
+        // Unlike a sign-in update, a save uses the duplicate key including
+        // the token fallback when the sign-in named no account.
+        let key = fresh.target_key();
+        let draft = match self
+            .providers
+            .iter_mut()
+            .find_map(|row| match &mut row.provider {
+                StoredProvider::OauthFile(saved) if saved.target_key() == key => Some(saved),
+                _ => None,
+            }) {
+            Some(saved) => SavedSignIn { saved, fresh }.merge(),
+            None => ProviderDraft::from(StoredProvider::OauthFile(fresh)),
+        };
+        self.saved(draft)
+    }
+
+    fn saved(self, draft: ProviderDraft) -> ProviderSaveOutcome {
+        ProviderSaveOutcome::Saved {
+            snapshot: self,
             draft: Box::new(draft),
         }
-    }
-
-    fn add_new_provider(&self) -> NewProviderStep {
-        let provider = match self.draft.clone().complete() {
-            Ok(provider) => provider,
-            Err(gap) => return NewProviderStep::Stopped(ProviderSaveOutcome::Incomplete { gap }),
-        };
-        // Every remote row is a keyring mount that keeps each vault apart.
-        let row = StorageProvider::never_synced(
-            self.new_provider_id.clone(),
-            ProviderVaultScope::Unscoped,
-            self.created_at.clone(),
-            provider,
-        );
-        let active = ProviderRows {
-            providers: &self.snapshot.providers,
-        }
-        .for_vault(&self.snapshot.active_vault_store_id)
-        .active();
-        let duplicate = DuplicateProviderSelection {
-            providers: &active,
-            candidate: &row,
-            policy: DuplicateCandidatePolicy::IncludeAll,
-        }
-        .find();
-        let mut rows = self.snapshot.providers.clone();
-        match (duplicate, self.duplicates) {
-            (DuplicateSyncProvider::Duplicate { .. }, DuplicateProviderHandling::Reject) => {
-                NewProviderStep::Stopped(ProviderSaveOutcome::Duplicate)
-            }
-            (DuplicateSyncProvider::Duplicate { .. }, DuplicateProviderHandling::KeepExisting) => {
-                NewProviderStep::Added {
-                    rows,
-                    merge_target: ProviderSelection::Unavailable,
-                }
-            }
-            (DuplicateSyncProvider::Unique, _) => {
-                let merge_target = match row.provider {
-                    StoredProvider::OauthFile(_) => {
-                        ProviderSelection::Selected(row.id.clone().into())
-                    }
-                    StoredProvider::Local {}
-                    | StoredProvider::LocalFolder(_)
-                    | StoredProvider::Github(_)
-                    | StoredProvider::S3(_) => ProviderSelection::Unavailable,
-                };
-                rows.push(row);
-                NewProviderStep::Added { rows, merge_target }
-            }
-        }
-    }
-
-    /// Seed this browser's row when the setup adds it, scope the active
-    /// vault's row, or seed one for a vault the save names.
-    fn seeded_local_rows(&self) -> Vec<StorageProvider> {
-        let local = ProviderRows {
-            providers: &self.snapshot.providers,
-        }
-        .for_vault(&self.snapshot.active_vault_store_id)
-        .local();
-        let mut providers = self.snapshot.providers.clone();
-        match (
-            self.setup,
-            self.draft.kind(),
-            local,
-            &self.provider_store_id,
-        ) {
-            (ProviderSaveSetup::New, ProviderKind::Local, LocalProviderSelection::Unseeded, _) => {
-                providers.push(StorageProvider::never_synced(
-                    self.new_provider_id.clone(),
-                    self.provider_store_id.clone(),
-                    self.created_at.clone(),
-                    StoredProvider::Local {},
-                ));
-                providers
-            }
-            (_, _, LocalProviderSelection::Selected(local), _) => {
-                for provider in &mut providers {
-                    if provider.id == local.id {
-                        provider.store_id = self.provider_store_id.clone();
-                    }
-                }
-                providers
-            }
-            (_, _, LocalProviderSelection::Unseeded, ProviderVaultScope::StoreId(store_id)) => {
-                let LocalProviderRowOutcome { snapshot, .. } = AuthProvidersSnapshot {
-                    providers,
-                    active_vault_store_id: self.snapshot.active_vault_store_id.clone(),
-                }
-                .ensure_local_row(LocalProviderRowRequest {
-                    active_store_id: &ActiveVaultScope::StoreId(store_id.clone()),
-                    new_id: &self.new_provider_id,
-                    created_at: &self.created_at,
-                });
-                snapshot.providers
-            }
-            (_, _, LocalProviderSelection::Unseeded, ProviderVaultScope::Unscoped) => providers,
-        }
-    }
-
-    /// A complete OAuth draft refreshes the saved row it reaches: the row just
-    /// added, or the active vault's row with the same target. The outcome's
-    /// draft is that merged row, or the request's draft when nothing merged.
-    fn merge_oauth_sign_in(
-        &self,
-        mut providers: Vec<StorageProvider>,
-        merge_target: ProviderSelection,
-    ) -> (Vec<StorageProvider>, ProviderDraft) {
-        let Ok(StoredProvider::OauthFile(fresh)) = self.draft.clone().complete() else {
-            return (providers, self.draft.clone());
-        };
-        let target = match merge_target {
-            ProviderSelection::Selected(id) => ProviderSelection::Selected(id),
-            ProviderSelection::Unavailable => {
-                let candidate = StorageProvider::never_synced(
-                    self.new_provider_id.clone(),
-                    ProviderVaultScope::Unscoped,
-                    self.created_at.clone(),
-                    StoredProvider::OauthFile(fresh.clone()),
-                );
-                let sync = ProviderRows {
-                    providers: &providers,
-                }
-                .for_vault(&self.snapshot.active_vault_store_id)
-                .sync();
-                match (DuplicateProviderSelection {
-                    providers: &sync,
-                    candidate: &candidate,
-                    policy: DuplicateCandidatePolicy::IncludeAll,
-                })
-                .find()
-                {
-                    DuplicateSyncProvider::Duplicate { provider } => {
-                        ProviderSelection::Selected(provider.id.into())
-                    }
-                    DuplicateSyncProvider::Unique => ProviderSelection::Unavailable,
-                }
-            }
-        };
-        let ProviderSelection::Selected(target) = target else {
-            return (providers, self.draft.clone());
-        };
-        let mut draft = self.draft.clone();
-        for provider in &mut providers {
-            if provider.id == target.as_str()
-                && let StoredProvider::OauthFile(saved) = &provider.provider
-            {
-                let merged = StoredProvider::OauthFile(fresh.clone().merged_into(saved));
-                draft = ProviderDraft::from(merged.clone());
-                provider.provider = merged;
-            }
-        }
-        (providers, draft)
     }
 }
 
@@ -288,14 +260,19 @@ mod tests {
     }
 
     fn drive_draft(token: &str, account: OAuthAccountIdentity) -> anyhow::Result<ProviderDraft> {
-        Ok(
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
-                .with_google_drive_access(GoogleDriveAccess {
+        use crate::{GoogleDriveFolderBinding, GoogleDriveSignInRequest};
+        Ok(GoogleDriveFolderBinding {
+            draft: GoogleDriveSignInRequest {
+                draft: ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive)),
+                access: GoogleDriveAccess {
                     authorization: GoogleDriveAuthorization::fixture(token)?,
                     account,
-                })
-                .with_google_drive_folder(GoogleDriveFolderId::parse("folder-1")?)?,
-        )
+                },
+            }
+            .apply(),
+            folder_id: GoogleDriveFolderId::parse("folder-1")?,
+        }
+        .apply()?)
     }
 
     #[test]
@@ -318,25 +295,28 @@ mod tests {
     }
 
     #[test]
-    fn an_incomplete_draft_of_each_kind_names_its_gap() {
-        for (kind, gap) in [
-            (ProviderKind::LocalFolder, ProviderDraftGap::LocalFolder),
-            (ProviderKind::Github, ProviderDraftGap::GithubToken),
-            (
-                ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive),
-                ProviderDraftGap::OAuthSignIn,
-            ),
-            (
-                ProviderKind::OauthFile(OAuthFilePreset::ICloud),
-                ProviderDraftGap::OAuthSignIn,
-            ),
-            (ProviderKind::S3, ProviderDraftGap::S3Connection),
-        ] {
-            assert_eq!(
-                ProviderSaveRequest::fixture(ProviderDraft::begin(kind)).apply(),
-                ProviderSaveOutcome::Incomplete { gap }
-            );
+    fn a_signed_in_draft_can_continue_but_cannot_be_added_until_bound() -> anyhow::Result<()> {
+        let draft = crate::GoogleDriveSignInRequest {
+            draft: ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive)),
+            access: GoogleDriveAccess {
+                authorization: GoogleDriveAuthorization::fixture("TEST-ONLY-sign-in")?,
+                account: OAuthAccountIdentity::Unknown,
+            },
         }
+        .apply();
+        let mut request = ProviderSaveRequest::fixture(draft.clone());
+        assert_eq!(
+            request.clone().apply(),
+            ProviderSaveOutcome::Incomplete {
+                gap: ProviderDraftGap::SharedTarget
+            }
+        );
+        request.setup = ProviderSaveSetup::Existing;
+        request.provider_store_id = ProviderVaultScope::Unscoped;
+        let (snapshot, returned) = saved(request.apply())?;
+        assert!(snapshot.providers.is_empty());
+        assert_eq!(returned, draft);
+        Ok(())
     }
 
     #[test]
@@ -381,6 +361,89 @@ mod tests {
             seeded.providers.first().map(|row| &row.store_id),
             Some(&ProviderVaultScope::StoreId("store-b".to_owned()))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_mount_does_not_reauthorize_another_target_with_the_same_row_id() -> anyhow::Result<()>
+    {
+        let drive = StoredProvider::google_drive_fixture()?;
+        for other in [
+            StoredProvider::icloud_fixture()?,
+            StoredProvider::OauthFile(crate::OAuthFileProvider::google_drive_fixture(
+                "other",
+                OAuthAccountIdentity::Email("owner@example.com".to_owned()),
+            )?),
+            StoredProvider::OauthFile(crate::OAuthFileProvider::google_drive_fixture(
+                "folder-1",
+                OAuthAccountIdentity::Email("other@example.com".to_owned()),
+            )?),
+        ] {
+            let unrelated = StorageProvider::fixture("new-row", other);
+            let mut request = ProviderSaveRequest::fixture(ProviderDraft::from(drive.clone()));
+            request.snapshot.providers.push(unrelated.clone());
+            let (snapshot, _) = saved(request.apply())?;
+            let [kept, added] = snapshot.providers.as_slice() else {
+                anyhow::bail!("both mounts must remain");
+            };
+            assert_eq!(kept, &unrelated);
+            assert_eq!(added.provider, drive);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_save_refreshes_only_the_selected_oauth_target_even_when_ids_collide() -> anyhow::Result<()>
+    {
+        use crate::OAuthFileProvider;
+        let owner = OAuthAccountIdentity::Email("owner@example.com".to_owned());
+        let other = OAuthAccountIdentity::Email("other@example.com".to_owned());
+        let another_folder = StorageProvider::fixture(
+            "new-row",
+            StoredProvider::OauthFile(OAuthFileProvider::google_drive_fixture(
+                "other",
+                owner.clone(),
+            )?),
+        );
+        let another_account = StorageProvider::fixture(
+            "new-row",
+            StoredProvider::OauthFile(OAuthFileProvider::google_drive_fixture("folder-1", other)?),
+        );
+        // Saving treats an unnamed account as a separate token key.
+        // A sign-in refresh for this folder would reach it, too.
+        let unnamed = StorageProvider::fixture(
+            "new-row",
+            StoredProvider::OauthFile(OAuthFileProvider::google_drive_fixture(
+                "folder-1",
+                OAuthAccountIdentity::Unknown,
+            )?),
+        );
+        let inserted = AuthProvidersSnapshot {
+            providers: vec![
+                another_folder.clone(),
+                another_account.clone(),
+                unnamed.clone(),
+                StorageProvider::fixture("new-row", StoredProvider::google_drive_fixture()?),
+            ],
+            active_vault_store_id: ActiveVaultScope::Unselected,
+        };
+        let fresh = drive_draft("TEST-ONLY-fresh", owner)?;
+        for setup in [ProviderSaveSetup::Existing, ProviderSaveSetup::New] {
+            let mut update = ProviderSaveRequest::fixture(fresh.clone());
+            update.snapshot = inserted.clone();
+            update.setup = setup;
+            update.duplicates = DuplicateProviderHandling::KeepExisting;
+            update.provider_store_id = ProviderVaultScope::Unscoped;
+            let (updated, draft) = saved(update.apply())?;
+            let [folder, account, unknown, selected] = updated.providers.as_slice() else {
+                anyhow::bail!("exactly the original mounts");
+            };
+            assert_eq!(folder, &another_folder);
+            assert_eq!(account, &another_account);
+            assert_eq!(unknown, &unnamed);
+            assert_eq!(draft, fresh);
+            assert_eq!(ProviderDraft::from(selected.provider.clone()), draft);
+        }
         Ok(())
     }
 

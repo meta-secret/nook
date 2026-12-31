@@ -28,27 +28,38 @@ impl<'a> ProviderRows<'a> {
     }
 }
 
+/// Only the browser's local row belongs to a single vault.
+pub(super) enum VaultRow {
+    Browser,
+    Mount,
+    Outside,
+}
+
+impl StorageProvider {
+    pub(super) fn in_vault(&self, active: &ActiveVaultScope) -> VaultRow {
+        let StoredProvider::Local {} = self.provider else {
+            return VaultRow::Mount;
+        };
+        match active {
+            ActiveVaultScope::Unselected => VaultRow::Browser,
+            ActiveVaultScope::StoreId(id) if id.trim().is_empty() => VaultRow::Browser,
+            ActiveVaultScope::StoreId(id) => match &self.store_id {
+                ProviderVaultScope::StoreId(stored) if stored == id.trim() => VaultRow::Browser,
+                ProviderVaultScope::StoreId(_) | ProviderVaultScope::Unscoped => VaultRow::Outside,
+            },
+        }
+    }
+}
+
 /// Provider rows visible for the active vault.
 impl ActiveVaultProviderRows<'_> {
     #[must_use]
     pub fn active(self) -> Vec<StorageProvider> {
-        let Self {
-            providers,
-            active_store_id,
-        } = self;
-
-        match active_store_id {
-            ActiveVaultScope::Unselected => providers.to_vec(),
-            ActiveVaultScope::StoreId(id) if id.trim().is_empty() => providers.to_vec(),
-            ActiveVaultScope::StoreId(id) => providers
-                .iter()
-                .filter(|provider| {
-                    !matches!(provider.provider, StoredProvider::Local {})
-                        || matches!(&provider.store_id, ProviderVaultScope::StoreId(stored) if stored == id.trim())
-                })
-                .cloned()
-                .collect(),
-        }
+        self.providers
+            .iter()
+            .filter(|row| !matches!(row.in_vault(self.active_store_id), VaultRow::Outside))
+            .cloned()
+            .collect()
     }
 }
 
@@ -114,12 +125,14 @@ pub enum LocalProviderSelection {
 impl ActiveVaultProviderRows<'_> {
     #[must_use]
     pub fn local(self) -> LocalProviderSelection {
-        for provider in self.active() {
-            if matches!(provider.provider, StoredProvider::Local {}) {
-                return LocalProviderSelection::Selected(Box::new(provider));
-            }
+        match self
+            .providers
+            .iter()
+            .find(|row| matches!(row.in_vault(self.active_store_id), VaultRow::Browser))
+        {
+            Some(row) => LocalProviderSelection::Selected(Box::new(row.clone())),
+            None => LocalProviderSelection::Unseeded,
         }
-        LocalProviderSelection::Unseeded
     }
 }
 

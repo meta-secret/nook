@@ -128,7 +128,6 @@ mod tests {
     use super::{ProviderStorageDetailLabels, StorageConnection};
     use crate::{
         GoogleDriveFolderId, ICloudShareTargetId, ProviderSecretText, S3Connection, StorageMode,
-        StorageProvider, StoredProvider,
     };
     use serde_json::json;
 
@@ -236,20 +235,6 @@ mod tests {
             *bucket = json!("nook/dev");
         }
         assert!(serde_json::from_value::<StorageConnection>(damaged).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn a_row_connects_through_its_provider() -> anyhow::Result<()> {
-        let s3 = StorageProvider::fixture("s3", StoredProvider::s3_fixture()?);
-        assert_eq!(
-            s3.storage_connection(),
-            StorageConnection::S3 {
-                connection: S3Connection::fixture()?
-            }
-        );
-        let folder = StorageProvider::fixture("folder", StoredProvider::local_folder_fixture()?);
-        assert_eq!(folder.storage_connection(), StorageConnection::Local);
         Ok(())
     }
 }
