@@ -592,7 +592,10 @@ mod tests {
             let request: PasskeyFailureRequest = serde_json::from_value(serde_json::json!({
                 "action": action, "hostname": "untrusted.example", "failure": failure,
             }))?;
-            assert_eq!(request.report().disposition, PasskeyDisposition::Unchanged);
+            assert_eq!(
+                PasskeyDisposition::from(request.report()),
+                PasskeyDisposition::Unchanged
+            );
         }
         Ok(())
     }

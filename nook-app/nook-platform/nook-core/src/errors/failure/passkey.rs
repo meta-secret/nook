@@ -60,6 +60,12 @@ pub struct PasskeyFailureReport {
     disposition: PasskeyDisposition,
 }
 
+impl From<PasskeyFailureReport> for PasskeyDisposition {
+    fn from(report: PasskeyFailureReport) -> Self {
+        report.disposition
+    }
+}
+
 enum CeremonySurface {
     Vault,
     Extension,
