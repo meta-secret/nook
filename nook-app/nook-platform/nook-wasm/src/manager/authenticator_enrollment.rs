@@ -2,7 +2,7 @@
 
 use super::NookVaultManager;
 use super::secrets::SecretReplacementInput;
-use crate::NookError;
+use crate::{NookError, TypedOutput};
 use nook_core::{
     AuthenticatorEnrollmentSave, BackupCodeAttachMode, NookReviewedAuthenticatorLabels, SecretId,
     SecretType, SecretValue, ValidationError,
@@ -11,28 +11,27 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 /// Proof that reviewed authenticator recovery codes were persisted exactly.
+/// A receipt is issued only after both checks and the durable append succeed.
 #[wasm_bindgen]
 pub struct NookAuthenticatorBackupAttachResult {
-    secret_id: String,
-    backup_codes_verified: bool,
-    reviewed_input_persisted: bool,
+    secret_id: SecretId,
 }
 
 #[wasm_bindgen]
 impl NookAuthenticatorBackupAttachResult {
     #[wasm_bindgen(getter, js_name = secretId)]
-    pub fn secret_id(&self) -> String {
-        self.secret_id.clone()
+    pub fn secret_id(&self) -> Result<tsify::Ts<SecretId>, crate::NookRejection> {
+        Ok(self.secret_id.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = backupCodesVerified)]
     pub fn backup_codes_verified(&self) -> bool {
-        self.backup_codes_verified
+        true
     }
 
     #[wasm_bindgen(getter)]
     pub fn reviewed_input_persisted(&self) -> bool {
-        self.reviewed_input_persisted
+        true
     }
 }
 
@@ -85,17 +84,14 @@ impl NookVaultManager {
             content: nook_core::SecretReplacementContent::ReviewedAuthenticator(payload),
         })
         .await?;
-        Ok(NookAuthenticatorBackupAttachResult {
-            secret_id: new_id.to_string(),
-            backup_codes_verified: true,
-            reviewed_input_persisted: true,
-        })
+        Ok(NookAuthenticatorBackupAttachResult { secret_id: new_id })
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod wasm_tests {
     use super::*;
+    use crate::TypedInput;
     use nook_core::{AuthenticatorSecret, VaultApplication};
     use wasm_bindgen_test::*;
 
@@ -169,7 +165,12 @@ mod wasm_tests {
             event_count_before_rejection + 1
         );
 
-        let replacement_id = SecretId::parse(&proof.secret_id())?;
+        let encoded_id = proof
+            .secret_id()
+            .map_err(|error| anyhow::anyhow!("encode receipt ID: {error:?}"))?;
+        assert!(encoded_id.js_value().is_string());
+        let replacement_id = encoded_id.decode()?;
+        assert_eq!(replacement_id, proof.secret_id);
         assert!(
             !manager
                 .vault
