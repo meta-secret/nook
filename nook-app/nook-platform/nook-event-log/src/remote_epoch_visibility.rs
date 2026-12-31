@@ -308,23 +308,23 @@ impl<'a> TryFrom<RemoteEventWrites<'a>> for OrderedRemoteWrites<'a> {
 }
 
 impl OrderedRemoteWrites<'_> {
-    fn apply(self) {
-        let Self {
-            writes,
-            mut sources,
-        } = self;
+    fn apply(mut self) {
+        for start in 0..self.sources.len() {
+            self.apply_cycle(start);
+        }
+    }
+
+    fn apply_cycle(&mut self, start: usize) {
         // Each source occurs exactly once. Follow a cycle of the permutation
         // until the original slot is reached, marking each visited slot fixed.
-        for start in 0..sources.len() {
-            let mut destination = start;
-            while let Some(slot) = sources.get_mut(destination) {
-                let source = mem::replace(slot, destination);
-                if source == start {
-                    break;
-                }
-                writes.events.swap(destination, source);
-                destination = source;
+        let mut destination = start;
+        while let Some(slot) = self.sources.get_mut(destination) {
+            let source = mem::replace(slot, destination);
+            if source == start {
+                break;
             }
+            self.writes.events.swap(destination, source);
+            destination = source;
         }
     }
 }

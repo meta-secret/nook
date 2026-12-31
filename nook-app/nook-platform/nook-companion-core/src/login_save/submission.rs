@@ -143,18 +143,15 @@ pub struct LoginCapturedFieldIndex {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LoginCapturedFieldIndexWire {
-    value: u32,
+    value: CredentialFieldPosition,
 }
 
 impl TryFrom<LoginCapturedFieldIndexWire> for LoginCapturedFieldIndex {
     type Error = LoginObservationError;
     fn try_from(wire: LoginCapturedFieldIndexWire) -> Result<Self, Self::Error> {
-        match wire.value {
-            value if value < MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT => {
-                Ok(Self::from(Index::from(value)))
-            }
-            _ => Err(LoginObservationError::InvalidTargetField),
-        }
+        let index = Self { value: wire.value };
+        index.require_in_scope()?;
+        Ok(index)
     }
 }
 
@@ -167,9 +164,10 @@ impl From<Index> for LoginCapturedFieldIndex {
 }
 
 impl LoginCapturedFieldIndex {
-    #[must_use]
-    pub(crate) fn is_bounded(self) -> bool {
-        self.value.is_within_scope()
+    pub(crate) fn require_in_scope(self) -> Result<(), LoginObservationError> {
+        (self.value < CredentialFieldPosition::SCOPE_LIMIT)
+            .then_some(())
+            .ok_or(LoginObservationError::InvalidTargetField)
     }
 }
 
