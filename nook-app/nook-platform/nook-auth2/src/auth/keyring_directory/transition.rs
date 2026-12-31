@@ -54,7 +54,7 @@ impl KeyringDirectoryV1 {
             return Err(KeyringDirectoryRejection {
                 directory: self,
                 cause: MultiDeviceError::KeyringNotFound {
-                    keyring_id: keyring_id.to_string(),
+                    keyring_id: keyring_id.clone(),
                 },
             });
         };

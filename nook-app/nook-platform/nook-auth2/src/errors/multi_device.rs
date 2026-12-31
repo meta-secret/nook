@@ -44,7 +44,7 @@ pub enum MultiDeviceError {
 
     #[error("Keyring {keyring_id} was not found.")]
     #[strum_discriminants(serde(rename = "identityNotFound"))]
-    KeyringNotFound { keyring_id: String },
+    KeyringNotFound { keyring_id: KeyringId },
 
     #[error("App key must be explicitly enrolled before it can join this keyring.")]
     #[strum_discriminants(serde(rename = "identityEnrollmentRequired"))]

@@ -170,9 +170,7 @@ impl KeyringDirectoryV1 {
         self.keyrings
             .iter()
             .find(|record| record.keyring_id == keyring_id)
-            .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: keyring_id.to_string(),
-            })
+            .ok_or(MultiDeviceError::KeyringNotFound { keyring_id })
     }
 
     /// Decide how an app key joins the keyring an invite names. The app key

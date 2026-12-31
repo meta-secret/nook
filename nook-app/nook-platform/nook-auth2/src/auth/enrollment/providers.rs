@@ -12,8 +12,8 @@ use std::iter;
 
 /// The sync providers an invite carries, in the inviter's order: at least
 /// one by its type. On the wire it is a JSON array; an empty one is refused.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<EnrollmentProvider>", into = "Vec<EnrollmentProvider>")]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "Vec<EnrollmentProvider>")]
 pub struct EnrollmentProviders {
     first: EnrollmentProvider,
     rest: Vec<EnrollmentProvider>,
@@ -57,11 +57,10 @@ impl TryFrom<Vec<EnrollmentProvider>> for EnrollmentProviders {
     }
 }
 
-impl From<EnrollmentProviders> for Vec<EnrollmentProvider> {
-    fn from(providers: EnrollmentProviders) -> Self {
-        let EnrollmentProviders { first, mut rest } = providers;
-        rest.insert(0, first);
-        rest
+impl Serialize for EnrollmentProviders {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Both sizing and sealing borrow the same credentials in wire order.
+        serializer.collect_seq(self.iter())
     }
 }
 
@@ -137,6 +136,10 @@ mod tests {
     fn a_list_of_every_credential_variant_round_trips_in_order() -> anyhow::Result<()> {
         let providers = EnrollmentProviders::try_from(every_credential_variant()?)?;
         providers.validate()?;
+        assert_eq!(
+            serde_json::to_vec(&providers)?,
+            serde_json::to_vec(&every_credential_variant()?)?
+        );
         let wire = serde_json::to_value(&providers)?;
         assert_eq!(wire.as_array().map(Vec::len), Some(5));
         let read: EnrollmentProviders = serde_json::from_value(wire)?;

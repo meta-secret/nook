@@ -248,7 +248,7 @@ impl KeyringDirectoryV1 {
                 .iter_mut()
                 .find(|record| &record.keyring_id == request.keyring_id)
                 .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.keyring_id.to_string(),
+                    keyring_id: request.keyring_id.clone(),
                 })?;
             record.apply_replicated_membership(&MembershipMirror {
                 request,
@@ -286,7 +286,7 @@ impl KeyringDirectoryV1 {
                 .iter_mut()
                 .find(|record| &record.keyring_id == request.local_keyring_id)
                 .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.local_keyring_id.to_string(),
+                    keyring_id: request.local_keyring_id.clone(),
                 })?;
             // The storage transaction checks the old log. Recheck the
             // directory read in that transaction too, since a vault or a

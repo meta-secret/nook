@@ -360,7 +360,7 @@ impl LocalKeyStoreV2 {
                     return Err(LocalKeyStoreRejection {
                         key_store: self,
                         cause: MultiDeviceError::KeyringNotFound {
-                            keyring_id: entry.keyring_id().to_string(),
+                            keyring_id: entry.keyring_id().clone(),
                         },
                     });
                 };
@@ -378,7 +378,7 @@ impl LocalKeyStoreV2 {
             self.entries
                 .get(index)
                 .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: entry.keyring_id().to_string(),
+                    keyring_id: entry.keyring_id().clone(),
                 })?;
         if existing.app_id() != entry.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
@@ -393,7 +393,7 @@ impl LocalKeyStoreV2 {
             .iter()
             .position(|entry| entry.keyring_id() == keyring_id)
             .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: keyring_id.to_string(),
+                keyring_id: keyring_id.clone(),
             })
     }
 
@@ -424,7 +424,7 @@ impl LocalKeyStoreV2 {
                 None => Err(LocalKeyStoreRejection {
                     key_store: self,
                     cause: MultiDeviceError::KeyringNotFound {
-                        keyring_id: local_keyring_id.to_string(),
+                        keyring_id: local_keyring_id.clone(),
                     },
                 }),
             },

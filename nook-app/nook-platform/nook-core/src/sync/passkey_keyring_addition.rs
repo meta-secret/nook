@@ -65,7 +65,7 @@ impl PasskeyKeyringAddition<'_> {
     /// refusal leaves nothing to write.
     pub fn add(&self) -> VaultResult<PasskeyKeyringAdded> {
         let not_found = || MultiDeviceError::KeyringNotFound {
-            keyring_id: self.keyring_id.to_string(),
+            keyring_id: self.keyring_id.clone(),
         };
         let listed = self
             .keyring_logs
