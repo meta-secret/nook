@@ -136,7 +136,7 @@ mod fixture {
                     VaultOperation::JoinApproved {
                         device_id: self.app_key.app_id().clone(),
                         encryption_public_key: self.app_key.public_key(),
-                        signing_public_key: self.signer.public_key(),
+                        signing_public_key: (&self.signer).into(),
                         label: MemberLabel::from("Owner".to_owned()),
                         secrets_key_ciphertext: keys.secrets_key.seal_for(&recipient)?,
                         members_key_ciphertext: keys.members_key.seal_for(&recipient)?,

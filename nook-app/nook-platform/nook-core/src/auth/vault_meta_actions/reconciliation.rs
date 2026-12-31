@@ -78,7 +78,7 @@ mod fixtures_test {
             Ok(VaultOperation::JoinApproved {
                 device_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
-                signing_public_key: signing.public_key(),
+                signing_public_key: signing.into(),
                 label: MemberLabel::from("Member".to_owned()),
                 secrets_key_ciphertext: self.keys.secrets_key.seal_for(&app.public_key())?,
                 members_key_ciphertext: self.keys.members_key.seal_for(&app.public_key())?,

@@ -324,7 +324,7 @@ mod browser_tests {
             founder: KeyringMemberKeys {
                 app_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
-                signing_public_key: signer.public_key(),
+                signing_public_key: (&signer).into(),
                 label: MemberLabel::from("Laptop".to_owned()),
             },
             signing: KeyringEventSigning {

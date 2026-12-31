@@ -259,7 +259,7 @@ mod tests {
             manager.vault.vault_name = VaultNameState::Named("Personal".to_owned());
             manager.device.id = identity.app_id().as_str().to_owned();
             manager.device.identity_private_key = identity.secret_string().into_inner().into();
-            manager.event_log.signing_public_key = extension_signing.public_key();
+            manager.event_log.signing_public_key = (&extension_signing).into();
             let providers = AuthProvidersSnapshot {
                 providers: Vec::new(),
                 active_vault_store_id: ActiveVaultScope::StoreId(manager.vault.store_id.clone()),
@@ -274,7 +274,9 @@ mod tests {
                     extension_runtime_id: "runtime-1".to_owned(),
                     app_id: identity.app_id().as_str().to_owned(),
                     encryption_public_key: String::from(identity.public_key()),
-                    signing_public_key: extension_signing.public_key().as_str().to_owned(),
+                    signing_public_key: nook_core::DeviceSigningPublicKey::from(&extension_signing)
+                        .as_str()
+                        .to_owned(),
                     installation_label: "Extension".to_owned(),
                 },
                 scopes: vec![ExtensionConnectScope::VaultAccess],
@@ -377,7 +379,7 @@ mod tests {
                 operation: VaultOperation::SentinelParticipantEnrolled {
                     device_id: participant.app_id().clone(),
                     encryption_public_key: participant.public_key(),
-                    signing_public_key: participant_signing.public_key(),
+                    signing_public_key: (&participant_signing).into(),
                     label: MemberLabel::from("Sentinel".to_owned()),
                 },
             })?);

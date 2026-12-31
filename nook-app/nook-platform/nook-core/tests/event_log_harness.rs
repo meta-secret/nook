@@ -421,7 +421,7 @@ pub fn request_join(
     joiner: &AppKey,
     label: &str,
 ) -> Result<DeviceJoinRequested, DeviceRejection> {
-    let signing_public_key = device.session.signing.public_key();
+    let signing_public_key = nook_core::DeviceSigningPublicKey::from(&device.session.signing);
     let join = JoinRequest {
         device_id: joiner.app_id().clone(),
         public_key: joiner.public_key(),

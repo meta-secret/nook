@@ -21,7 +21,7 @@ pub(super) fn event_fixture() -> anyhow::Result<(EventId, EventStorageBytes, Vau
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: nook_core::StoreId::parse("store_testtoken11")?,
             actor_id: signing.actor_id()?,
-            actor_signing_public_key: signing.public_key(),
+            actor_signing_public_key: (&signing).into(),
             parents: Vec::new(),
             created_at: IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
             key_epoch: EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,

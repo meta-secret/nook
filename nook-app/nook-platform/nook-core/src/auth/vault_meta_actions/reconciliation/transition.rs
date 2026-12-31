@@ -365,7 +365,7 @@ mod tests {
                 ..member.clone()
             },
             KeyringMember {
-                signing_public_key: vault.signing.public_key(),
+                signing_public_key: (&vault.signing).into(),
                 ..member.clone()
             },
         ] {

@@ -66,9 +66,11 @@ mod tests {
         signature: &'a Ed25519Signature,
     }
 
-    impl FlatIdentityEvent<'_> {
-        fn stored(&self) -> anyhow::Result<EventStorageBytes> {
-            Ok(serde_yaml::to_string(self)?.into_bytes().into())
+    impl TryFrom<FlatIdentityEvent<'_>> for EventStorageBytes {
+        type Error = serde_yaml::Error;
+
+        fn try_from(event: FlatIdentityEvent<'_>) -> Result<Self, Self::Error> {
+            Ok(serde_yaml::to_string(&event)?.into_bytes().into())
         }
     }
 
@@ -78,11 +80,10 @@ mod tests {
         let location = EventLogLocation::Keyring(fixture.keyring_id.clone());
         let id = fixture.log.genesis_id().context("missing genesis")?;
         let event = fixture.log.event(id).context("missing signed body")?;
-        let remote = FlatIdentityEvent {
+        let remote = EventStorageBytes::try_from(FlatIdentityEvent {
             body: &event.body,
             signature: &event.signature,
-        }
-        .stored()?;
+        })?;
         let original = remote.clone();
         let compared = KeyringEventV2::parse_provider_bytes(&remote, &fixture.keyring_id)?;
         assert_eq!(
@@ -122,11 +123,10 @@ mod tests {
             |id: &EventId, signature: &Ed25519Signature| -> anyhow::Result<LocalEventWrite> {
                 Ok(LocalEventWrite {
                     event_id: id.clone(),
-                    bytes: FlatIdentityEvent {
+                    bytes: EventStorageBytes::try_from(FlatIdentityEvent {
                         body: &event.body,
                         signature,
-                    }
-                    .stored()?,
+                    })?,
                 })
             };
         assert!(matches!(

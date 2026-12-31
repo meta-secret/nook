@@ -123,7 +123,7 @@ async fn listed_vault_unrelated_device_cannot_mint_a_signer_or_cache_the_vault()
     manager.use_unlocked_app_key(&unrelated, Default::default());
     for key in [
         nook_core::DeviceSigningPublicKey::Unavailable,
-        SigningIdentity::generate()?.0.public_key(),
+        nook_core::DeviceSigningPublicKey::from(&SigningIdentity::generate()?.0),
     ] {
         manager.event_log.signing_public_key = key.clone();
         assert!(

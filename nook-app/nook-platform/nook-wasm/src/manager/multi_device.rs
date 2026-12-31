@@ -311,7 +311,7 @@ mod browser_tests {
         let join_record = nook_core::JoinRequestIssuance::with_signing_key(
             &joiner,
             "2026-09-07T00:01:00Z",
-            &nook_core::SigningIdentity::generate()?.0.public_key(),
+            &nook_core::DeviceSigningPublicKey::from(&nook_core::SigningIdentity::generate()?.0),
         )
         .issue()?;
         manager.vault.meta.apply_record(&join_record)?;
@@ -411,7 +411,7 @@ mod browser_tests {
         let request = nook_core::JoinRequestIssuance::with_signing_key(
             &candidate,
             "2026-09-07T00:01:00Z",
-            &nook_core::SigningIdentity::generate()?.0.public_key(),
+            &nook_core::DeviceSigningPublicKey::from(&nook_core::SigningIdentity::generate()?.0),
         )
         .issue()?;
         manager.vault.meta.apply_record(&request)?;

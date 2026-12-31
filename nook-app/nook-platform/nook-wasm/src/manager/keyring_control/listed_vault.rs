@@ -148,7 +148,9 @@ impl NookVaultManager {
         let seed = LocalKeyringSigner { app_key: &app_key }
             .load_protected()
             .await?;
-        let signing_key = nook_core::SigningIdentity::from_seed_hex_stored(&seed)?.public_key();
+        let signing_key = nook_core::DeviceSigningPublicKey::from(
+            &nook_core::SigningIdentity::from_seed_hex_stored(&seed)?,
+        );
         drop(seed);
         candidate.use_unlocked_app_key(&app_key, signing_key.clone());
         let device = VaultOpeningDevice {

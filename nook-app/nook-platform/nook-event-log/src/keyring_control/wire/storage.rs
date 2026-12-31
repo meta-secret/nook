@@ -159,7 +159,7 @@ mod tests {
     impl Fixture {
         fn genesis_for(&self, signer: &SigningIdentity) -> EventResult<KeyringEvent> {
             let mut founder = self.founder.keys("Laptop");
-            founder.signing_public_key = signer.public_key();
+            founder.signing_public_key = signer.into();
             KeyringEvent::genesis(KeyringGenesisRequest {
                 keyring_id: &self.keyring_id,
                 founder,

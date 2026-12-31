@@ -303,7 +303,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: self.store_id.clone(),
                     actor_id: self.signing.actor_id()?,
-                    actor_signing_public_key: self.signing.public_key(),
+                    actor_signing_public_key: (&self.signing).into(),
                     parents: request.parents,
                     created_at: IsoTimestamp::parse("2026-10-21T00:00:00Z")?,
                     key_epoch: self.epoch.clone(),

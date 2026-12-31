@@ -130,7 +130,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signing.actor_id()?,
-                    actor_signing_public_key: signing.public_key(),
+                    actor_signing_public_key: signing.into(),
                     parents,
                     created_at: IsoTimestamp::parse(timestamp)?,
                     key_epoch: EventId::from_sha256_hex(
@@ -160,7 +160,7 @@ mod tests {
                     VaultOperation::JoinApproved {
                         device_id: owner.app_id().clone(),
                         encryption_public_key: owner.public_key(),
-                        signing_public_key: signing.public_key(),
+                        signing_public_key: signing.into(),
                         label: MemberLabel::from("Owner".to_owned()),
                         secrets_key_ciphertext: envelopes.secrets_key,
                         members_key_ciphertext: envelopes.members_key,
@@ -231,7 +231,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signing.actor_id()?,
-                    actor_signing_public_key: signing.public_key(),
+                    actor_signing_public_key: signing.into(),
                     parents: vec![trigger_id.clone()],
                     created_at: IsoTimestamp::parse("2026-08-15T00:01:31Z")?,
                     key_epoch: trigger_id,
@@ -281,7 +281,7 @@ mod tests {
                 &EventGraphDeviceAccessRequest {
                     expected_device_id: device.app_id(),
                     expected_public_key: &public_key,
-                    expected_signing_public_key: &signing.public_key(),
+                    expected_signing_public_key: &crate::DeviceSigningPublicKey::from(signing),
                 },
             )?)
         }
@@ -350,7 +350,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: owner_signing.actor_id()?,
-                    actor_signing_public_key: owner_signing.public_key(),
+                    actor_signing_public_key: (&owner_signing).into(),
                     parents: vec![trigger_id.clone()],
                     created_at: IsoTimestamp::parse("2026-08-15T00:01:01Z")?,
                     key_epoch: trigger_id,
@@ -428,7 +428,7 @@ mod tests {
                 vec![VaultOperation::JoinApproved {
                     device_id: joiner.app_id().clone(),
                     encryption_public_key: joiner.public_key(),
-                    signing_public_key: joiner_signing.public_key(),
+                    signing_public_key: (&joiner_signing).into(),
                     label: MemberLabel::from("Joiner".to_owned()),
                     secrets_key_ciphertext: joiner_envelopes.secrets_key,
                     members_key_ciphertext: joiner_envelopes.members_key,
@@ -445,7 +445,7 @@ mod tests {
         let operation = VaultOperation::SentinelParticipantEnrolled {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key(),
-            signing_public_key: signing.public_key(),
+            signing_public_key: (&signing).into(),
             label: MemberLabel::from("Owner".to_owned()),
         };
         let mut state = VaultMetaState::default();
@@ -458,7 +458,10 @@ mod tests {
             .get(identity.app_id())
             .ok_or_else(|| io::Error::other("sentinel participant must exist"))?;
         assert_eq!(participant.encryption_public_key, identity.public_key());
-        assert_eq!(participant.signing_public_key, signing.public_key());
+        assert_eq!(
+            participant.signing_public_key,
+            crate::DeviceSigningPublicKey::from(&signing)
+        );
         assert_eq!(participant.label, "Owner");
 
         let members_key = crate::SymmetricKey::generate()?;
@@ -514,7 +517,7 @@ mod tests {
             app_id: second.app_id().clone(),
             auth_id: second.auth_id(),
             public_key: second.public_key(),
-            signing_public_key: second_signing.public_key(),
+            signing_public_key: (&second_signing).into(),
             label: MemberLabelState::Named("Phone".to_owned()),
         })?;
         let keys = crate::VaultKeys::generate()?;
@@ -522,7 +525,7 @@ mod tests {
             keyring: &keyring,
             keys: &keys,
             current_app_id: current.app_id(),
-            current_signing_public_key: &current_signing.public_key(),
+            current_signing_public_key: &crate::DeviceSigningPublicKey::from(&current_signing),
             created_at: "2026-08-14T00:00:00Z",
         })
         .operations()?;
@@ -535,7 +538,7 @@ mod tests {
                 signing_public_key,
                 ..
             } if device_id == second.app_id()
-                && signing_public_key == &second_signing.public_key()
+                && signing_public_key == &crate::DeviceSigningPublicKey::from(&second_signing)
         )));
         let mut state = VaultMetaState::default();
         for operation in &operations {
@@ -585,7 +588,7 @@ mod tests {
                 VaultOperation::JoinApproved {
                     device_id: extension.app_id().clone(),
                     encryption_public_key: extension.public_key(),
-                    signing_public_key: signing.public_key(),
+                    signing_public_key: (&signing).into(),
                     label: MemberLabel::from("Browser extension".to_owned()),
                     secrets_key_ciphertext: envelopes.secrets_key,
                     members_key_ciphertext: envelopes.members_key,
@@ -609,7 +612,7 @@ mod tests {
             vec![VaultOperation::SentinelParticipantEnrolled {
                 device_id: owner.app_id().clone(),
                 encryption_public_key: owner.public_key(),
-                signing_public_key: other_signing.public_key(),
+                signing_public_key: (&other_signing).into(),
                 label: MemberLabel::from("Unapproved".to_owned()),
             }],
             "2026-07-14T00:00:30Z",
@@ -621,7 +624,7 @@ mod tests {
         assert!(matches!(inserted.status, EventInsertStatus::Quarantined(_)));
         graph = inserted.graph;
         let extension_public_key = extension.public_key();
-        let signing_public_key = signing.public_key();
+        let signing_public_key = crate::DeviceSigningPublicKey::from(&signing);
         let extension_access = EventGraphDeviceAccess::from(&graph);
         assert!(extension_access.has_access(&EventGraphDeviceAccessRequest {
             expected_device_id: extension.app_id(),
@@ -657,7 +660,7 @@ mod tests {
             projection.project_member_records(&flat, &keys.members_key)?,
             crate::MemberRecordProjection::Unchanged
         );
-        let other_signing_public_key = other_signing.public_key();
+        let other_signing_public_key = crate::DeviceSigningPublicKey::from(&other_signing);
         assert!(
             !extension_access.has_access(&EventGraphDeviceAccessRequest {
                 expected_device_id: extension.app_id(),
@@ -743,7 +746,7 @@ mod tests {
         let operation = VaultOperation::JoinApproved {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key(),
-            signing_public_key: signing.public_key(),
+            signing_public_key: (&signing).into(),
             label: MemberLabel::from("Owner".to_owned()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
@@ -874,7 +877,7 @@ mod tests {
             vec![VaultOperation::JoinApproved {
                 device_id: extension.app_id().clone(),
                 encryption_public_key: extension.public_key(),
-                signing_public_key: extension_signing.public_key(),
+                signing_public_key: (&extension_signing).into(),
                 label: MemberLabel::from("Extension".to_owned()),
                 secrets_key_ciphertext: old_auth.secrets_key,
                 members_key_ciphertext: old_auth.members_key,
@@ -967,7 +970,7 @@ mod tests {
             vec![VaultOperation::JoinApproved {
                 device_id: extension.app_id().clone(),
                 encryption_public_key: extension.public_key(),
-                signing_public_key: extension_signing.public_key(),
+                signing_public_key: (&extension_signing).into(),
                 label: MemberLabel::from("Extension".to_owned()),
                 secrets_key_ciphertext: replacement_auth.secrets_key,
                 members_key_ciphertext: replacement_auth.members_key,

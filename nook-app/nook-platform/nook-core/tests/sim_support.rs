@@ -222,13 +222,13 @@ impl JoinApproval<Pending> {
         let join = JoinRequest {
             device_id: joiner.app_id().clone(),
             public_key: joiner.public_key(),
-            signing_public_key: world
+            signing_public_key: (&world
                 .devices
                 .get(requester_index)
                 .unwrap_or_else(|| panic!("requester index must exist"))
                 .session
-                .signing
-                .public_key(),
+                .signing)
+                .into(),
             requested_at: SIM_TS.to_owned(),
         };
         let world = world.append(

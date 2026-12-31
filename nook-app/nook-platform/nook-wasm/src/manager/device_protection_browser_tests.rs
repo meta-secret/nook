@@ -136,20 +136,18 @@ async fn invited_device_reuses_passkey_without_reusing_membership()
         prf_output: &WebAuthnPrfOutput::try_from(vec![10; 32])?,
     };
     let existing = PasskeyRecoveryRequest::deterministic().recover(&input)?;
-    let original = nook_core::SigningIdentity::from_seed_hex_stored(
-        input
-            .user_handle
-            .derive_signing_seed(input.prf_output)?
-            .as_str(),
-    )?;
+    let original = nook_core::DeviceSigningPublicKey::try_from(
+        &input.user_handle.derive_signing_seed(input.prf_output)?,
+    )
+    .map_err(nook_core::EventError::from)?;
     let mut racing_tab = NookVaultManager::new();
     manager
         .setup_invited_device_with_passkey_material(vec![7; 48], vec![8; 32], vec![10; 32])
         .await?;
     let id = manager.device_id();
-    let signer = manager.ensure_signing_identity().await?.public_key();
+    let signer = nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?);
     assert_ne!(id, existing.device_id());
-    assert_ne!(signer, original.public_key());
+    assert_ne!(signer, original);
     assert_eq!(
         manager.device_protection_device_mode().await?,
         DeviceProtectionDeviceModeState::AntiHacker
@@ -177,7 +175,7 @@ async fn invited_device_reuses_passkey_without_reusing_membership()
     manager.unlock_device_identity(vec![10; 32]).await?;
     assert_eq!(manager.device_id(), id);
     assert_eq!(
-        manager.ensure_signing_identity().await?.public_key(),
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?),
         signer
     );
     manager.delete_local_browser_data().await?;

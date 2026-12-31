@@ -49,7 +49,7 @@ impl ProviderVaultAccessRequest<'_> {
             operations: vec![VaultOperation::JoinRequested {
                 device_id: self.app_key.app_id().clone(),
                 encryption_public_key: self.app_key.public_key().clone(),
-                signing_public_key: self.signing.public_key(),
+                signing_public_key: self.signing.into(),
                 label: MemberLabel::from(String::new()),
             }],
         }

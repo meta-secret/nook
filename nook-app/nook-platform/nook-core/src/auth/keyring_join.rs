@@ -227,7 +227,9 @@ impl KeyringJoinCompletion<'_> {
                     .state
                     .member(self.app_key.app_id())
                     .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
-                if member.keys.signing_public_key != self.signer.public_key() {
+                if member.keys.signing_public_key
+                    != crate::DeviceSigningPublicKey::from(self.signer)
+                {
                     return Err(MultiDeviceError::PasskeySignerNotListed {
                         keyring_id: self.state.keyring_id.to_string(),
                     }
@@ -291,7 +293,7 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
+                signing_public_key: (&self.signer).into(),
                 label: MemberLabel::from(label.to_owned()),
             }
         }
@@ -453,7 +455,7 @@ mod tests {
                             app_id: in_use_key.app_id().clone(),
                             auth_id: in_use_key.auth_id(),
                             public_key,
-                            signing_public_key: signer.public_key(),
+                            signing_public_key: (&signer).into(),
                             label: MemberLabelState::Unnamed,
                         }],
                         revoked: Vec::new(),

@@ -502,7 +502,7 @@ mod tests {
         let keys = nook_core::VaultKeys::generate()?;
         manager.use_unlocked_app_key(
             &identity,
-            nook_core::SigningIdentity::generate()?.0.public_key(),
+            nook_core::DeviceSigningPublicKey::from(&nook_core::SigningIdentity::generate()?.0),
         );
         manager.apply_vault_keys(keys)?;
         let store = StoreId::generate()?;

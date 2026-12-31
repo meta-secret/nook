@@ -291,6 +291,13 @@ impl AsRef<str> for OpaqueCiphertext {
     }
 }
 
+/// Only a decryptor may turn bytes into decrypted plaintext.
+///
+/// ```compile_fail,E0277
+/// use nook_auth2::DecryptedPlaintext;
+/// use zeroize::Zeroizing;
+/// let _ = DecryptedPlaintext::try_from(Zeroizing::new(Vec::<u8>::new()));
+/// ```
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Zeroize, ZeroizeOnDrop)]
 pub struct DecryptedPlaintext(String);
 
@@ -306,11 +313,14 @@ impl DecryptedPlaintext {
     }
 }
 
+/// Only the crate's decryptors can hand off plaintext for UTF-8 validation.
+pub(crate) struct DecryptedBytes(pub(crate) Zeroizing<Vec<u8>>);
+
 /// Move valid plaintext without copying it. Wipe malformed bytes before returning the error.
-impl TryFrom<Zeroizing<Vec<u8>>> for DecryptedPlaintext {
+impl TryFrom<DecryptedBytes> for DecryptedPlaintext {
     type Error = Utf8Error;
 
-    fn try_from(mut bytes: Zeroizing<Vec<u8>>) -> Result<Self, Self::Error> {
+    fn try_from(DecryptedBytes(mut bytes): DecryptedBytes) -> Result<Self, Self::Error> {
         String::from_utf8(mem::take(&mut *bytes))
             .map(Self)
             .map_err(|error| {
@@ -646,10 +656,10 @@ mod tests {
         WipedOnDrop::check::<DecryptedPlaintext>();
         let valid = Zeroizing::new(b"private-test-marker".to_vec());
         let allocation = valid.as_ptr();
-        let DecryptedPlaintext(text) = &DecryptedPlaintext::try_from(valid)?;
+        let DecryptedPlaintext(text) = &DecryptedPlaintext::try_from(DecryptedBytes(valid))?;
         assert_eq!(text.as_ptr(), allocation);
         let invalid = Zeroizing::new(b"private-test-marker\xff".to_vec());
-        let Err(error) = DecryptedPlaintext::try_from(invalid) else {
+        let Err(error) = DecryptedPlaintext::try_from(DecryptedBytes(invalid)) else {
             anyhow::bail!("invalid UTF-8 was admitted");
         };
         assert!(!format!("{error:?} {error}").contains("private-test-marker"));
@@ -756,7 +766,8 @@ mod tests {
         let decoded_opaque: OpaqueCiphertext = serde_json::from_str("\"sealed\"")?;
         assert_eq!(decoded_opaque, opaque);
 
-        let plaintext = DecryptedPlaintext::try_from(Zeroizing::new(b"secret".to_vec()))?;
+        let plaintext =
+            DecryptedPlaintext::try_from(DecryptedBytes(Zeroizing::new(b"secret".to_vec())))?;
         assert_eq!(plaintext.as_str(), "secret");
         assert_eq!(plaintext.as_ref(), "secret");
         assert_eq!(format!("{plaintext:?}"), "DecryptedPlaintext([REDACTED])");

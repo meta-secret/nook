@@ -392,7 +392,7 @@ impl NookVaultManager {
         let new_member = KeyringMemberKeys {
             app_id: new_key.app_id().clone(),
             encryption_public_key: new_key.public_key(),
-            signing_public_key: new_signing.public_key(),
+            signing_public_key: (&new_signing).into(),
             label: in_use_member.label,
         };
         let write = membership.addition(&KeyInUseAddition {
@@ -518,7 +518,7 @@ mod browser_tests {
         let member = KeyringMemberKeys {
             app_id: app.app_id().clone(),
             encryption_public_key: app.public_key(),
-            signing_public_key: signer.public_key(),
+            signing_public_key: (&signer).into(),
             label: MemberLabel::from("Phone".to_owned()),
         };
         let events: Vec<EventStorageBytes> = NookDatabase::load_keyring_log(keyring_id)

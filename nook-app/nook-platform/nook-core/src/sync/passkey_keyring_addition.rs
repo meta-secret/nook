@@ -22,7 +22,7 @@ use crate::{
     AppKey, KeyringControlLog, KeyringControlState, KeyringDirectory, KeyringId, KeyringPublicName,
     KeyringSelection, KeyringWords, MultiDeviceError, ProviderKeyringLogEvents,
     ReplicatedKeyringAddition, ReplicatedKeyringMembership, ReplicatedKeyringStanding,
-    ReplicatedMembershipRequest, SigningIdentity, SigningSeedHex, StoreId,
+    ReplicatedMembershipRequest, SigningSeedHex, StoreId,
 };
 
 /// A checked passkey's app key and signer, one keyring a source holds, and
@@ -90,7 +90,8 @@ impl PasskeyKeyringAddition<'_> {
         }?;
         // A member whose signer the passkey does not derive could not sign
         // here, so it is not added.
-        let signer = SigningIdentity::from_seed_hex_stored(self.signer.as_str())?.public_key();
+        let signer = crate::DeviceSigningPublicKey::try_from(self.signer)
+            .map_err(crate::EventError::from)?;
         if member.keys.signing_public_key != signer {
             return Err(MultiDeviceError::PasskeySignerNotListed {
                 keyring_id: self.keyring_id.to_string(),
@@ -151,6 +152,7 @@ impl PasskeyKeyringAddition<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SigningIdentity;
     use crate::errors::VaultError;
     use crate::{
         EventId, IsoTimestamp, KeyringCreation, KeyringEvent, KeyringEventSigning,
@@ -221,7 +223,7 @@ mod tests {
                     founder: KeyringMemberKeys {
                         app_id: laptop.app_key.app_id().clone(),
                         encryption_public_key: laptop.app_key.public_key(),
-                        signing_public_key: signer.public_key(),
+                        signing_public_key: (&signer).into(),
                         label: MemberLabel::from("Laptop".to_owned()),
                     },
                     signing: KeyringEventSigning {

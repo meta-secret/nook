@@ -31,7 +31,8 @@ impl CatalogPairingFixture {
             .await
             .map_err(|_| anyhow::anyhow!("protect independent extension keyring"))?;
         let device = extension.device_identity()?;
-        let signing_key = extension.ensure_signing_identity().await?.public_key();
+        let signing_key =
+            nook_core::DeviceSigningPublicKey::from(&extension.ensure_signing_identity().await?);
         let keys = publisher.vault.crypto.keys()?;
         let auth = device.auth_record(&keys.secrets_key, &keys.members_key)?;
         let envelopes = AuthEnvelopes::parse(auth.value.as_str())?;
@@ -59,7 +60,7 @@ impl CatalogPairingFixture {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: StoreId::parse(&source.store_id)?,
                 actor_id: source.signer.actor_id()?,
-                actor_signing_public_key: source.signer.public_key(),
+                actor_signing_public_key: (&source.signer).into(),
                 parents: vec![genesis.event.id()?],
                 created_at: IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
                 key_epoch: genesis.event.body.key_epoch.clone(),

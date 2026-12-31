@@ -453,7 +453,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: StoreId::parse("store_epochstate1")?,
                     actor_id: signing.actor_id()?,
-                    actor_signing_public_key: signing.public_key(),
+                    actor_signing_public_key: (&signing).into(),
                     parents: Vec::new(),
                     created_at: IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
                     key_epoch: EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,

@@ -31,11 +31,12 @@ async fn stale_tab_cannot_recreate_a_retired_signer() -> anyhow::Result<()> {
     NookDatabase::clear_keyring_directory_for_test().await?;
     let app_key = AppKey::generate()?;
     manager.protect_test_identity(&app_key).await?;
-    let established = manager.ensure_signing_identity().await?.public_key();
+    let established =
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?);
     let mut reopened = NookVaultManager::new();
     reopened.set_test_app_key(&app_key);
     assert_eq!(
-        reopened.ensure_signing_identity().await?.public_key(),
+        nook_core::DeviceSigningPublicKey::from(&reopened.ensure_signing_identity().await?),
         established
     );
     NookDatabase::clear_keyring_directory_for_test().await?;
@@ -159,7 +160,8 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
         .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?
         .keyring_id();
     let first_app_id = manager.device_id();
-    let first_signing_public_key = manager.ensure_signing_identity().await?.public_key();
+    let first_signing_public_key =
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?);
 
     manager
         .begin_local_keyring_creation("Work")
@@ -203,7 +205,8 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
             .map_err(|error| anyhow::anyhow!("read observer app id: {error:?}"))?,
         second_app_id
     );
-    let second_signing_public_key = manager.ensure_signing_identity().await?.public_key();
+    let second_signing_public_key =
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?);
     assert_ne!(first_signing_public_key, second_signing_public_key);
 
     manager
@@ -224,7 +227,7 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
         .await
         .map_err(|error| anyhow::anyhow!("unlock first keyring: {error:?}"))?;
     assert_eq!(
-        manager.ensure_signing_identity().await?.public_key(),
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?),
         first_signing_public_key
     );
     manager.lock_device_identity();
@@ -457,7 +460,7 @@ async fn simple_genesis_preserves_the_keyrings_signer() -> anyhow::Result<()> {
     }?;
     assert_eq!(
         entry.signing_public_key(&app_key)?,
-        manager.ensure_signing_identity().await?.public_key()
+        nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?)
     );
     manager
         .delete_local_browser_data()
@@ -544,7 +547,7 @@ async fn import_fixture(with_update: bool) -> anyhow::Result<ImportFixture> {
             .map_err(|error| anyhow::anyhow!("append candidate update: {error}"))?;
     }
     let signer = source.ensure_signing_identity().await?;
-    let signing_public_key = signer.public_key();
+    let signing_public_key = nook_core::DeviceSigningPublicKey::from(&signer);
     let records = source
         .export_event_log_records()
         .await?
@@ -793,7 +796,8 @@ async fn denied_extension_import_restores_session_and_active_projection() -> any
     let fixture = import_fixture(false).await?;
     let (mut replacement, previous_store_id) = replacement_manager(&fixture).await?;
     let previous_keys = replacement.vault.crypto.keys()?.clone();
-    let unrelated_signing_key = SigningIdentity::generate()?.0.public_key();
+    let unrelated_signing_key =
+        nook_core::DeviceSigningPublicKey::from(&SigningIdentity::generate()?.0);
     let status = replacement
         .import_extension_event_log_records(fixture.records, || {
             Ok(ExtensionImportTargets {

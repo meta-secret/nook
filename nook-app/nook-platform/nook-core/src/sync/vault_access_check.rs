@@ -478,7 +478,7 @@ mod tests {
                     founder: KeyringMemberKeys {
                         app_id: app_key.app_id().clone(),
                         encryption_public_key: app_key.public_key(),
-                        signing_public_key: signer.public_key(),
+                        signing_public_key: (&signer).into(),
                         label: MemberLabel::from(String::new()),
                     },
                     signing: KeyringEventSigning {
@@ -523,7 +523,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signer.actor_id()?,
-                    actor_signing_public_key: signer.public_key(),
+                    actor_signing_public_key: (&signer).into(),
                     parents: vec![genesis.id()?],
                     created_at: at.clone(),
                     key_epoch: epoch.clone(),

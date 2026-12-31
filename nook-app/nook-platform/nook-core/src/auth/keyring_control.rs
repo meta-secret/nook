@@ -314,7 +314,7 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
+                signing_public_key: (&self.signer).into(),
                 label: MemberLabel::from(label.to_owned()),
             }
         }
@@ -552,7 +552,7 @@ mod tests {
         let roster_member = |member: &Member| VaultRosterMember {
             device_id: member.app.app_id().clone(),
             encryption_public_key: member.app.public_key(),
-            signing_public_key: member.signer.public_key(),
+            signing_public_key: (&member.signer).into(),
             label: MemberLabel::from(String::new()),
         };
         let roster = VaultAuthorizedRoster {

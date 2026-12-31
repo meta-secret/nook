@@ -93,7 +93,7 @@ impl NookVaultManager {
         Ok(KeyringMemberKeys {
             app_id: app_key.app_id().clone(),
             encryption_public_key: app_key.public_key(),
-            signing_public_key: signing.public_key(),
+            signing_public_key: (&signing).into(),
             label: MemberLabel::from(label),
         })
     }
@@ -270,7 +270,7 @@ mod browser_tests {
                 member: &KeyringMemberKeys {
                     app_id: self.app.app_id().clone(),
                     encryption_public_key: self.app.public_key(),
-                    signing_public_key: self.signer.public_key(),
+                    signing_public_key: (&self.signer).into(),
                     label: MemberLabel::from(String::new()),
                 },
             }
@@ -302,14 +302,10 @@ mod browser_tests {
             .load_graph(&store_id)?;
         let mut device = listed_vault::VaultOpeningDevice {
             app_key: &app_key,
-            signing_key: founder
-                .manager
-                .ensure_signing_identity()
-                .await?
-                .public_key(),
+            signing_key: (&founder.manager.ensure_signing_identity().await?).into(),
         };
         assert!(device.device_grant(&graph)?.is_some());
-        device.signing_key = Joiner::new()?.signer.public_key();
+        device.signing_key = (&Joiner::new()?.signer).into();
         assert!(device.device_grant(&graph).is_err());
         let records = founder
             .manager

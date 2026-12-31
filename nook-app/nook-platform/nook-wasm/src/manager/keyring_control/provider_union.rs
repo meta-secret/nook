@@ -46,7 +46,8 @@ impl NookVaultManager {
             .member(publisher.app_id())
             .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
         if member.keys.encryption_public_key != publisher.public_key()
-            || member.keys.signing_public_key != self.ensure_signing_identity().await?.public_key()
+            || member.keys.signing_public_key
+                != nook_core::DeviceSigningPublicKey::from(&self.ensure_signing_identity().await?)
         {
             return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
         }
@@ -216,7 +217,7 @@ mod tests {
                 founder: KeyringMemberKeys {
                     app_id: app.app_id().clone(),
                     encryption_public_key: app.public_key(),
-                    signing_public_key: signer.public_key(),
+                    signing_public_key: (&signer).into(),
                     label: MemberLabel::from("Laptop".to_owned()),
                 },
                 signing: signing(),

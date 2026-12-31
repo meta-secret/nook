@@ -11,6 +11,7 @@ use super::{
     VaultMetaRecord, VaultMetaState,
 };
 use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult};
+use crate::wire::DecryptedBytes;
 use crate::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
     StoredRecordPayload,
@@ -348,7 +349,7 @@ impl<'a> AgeCiphertextOpen<'a> {
     }
 
     fn open(self) -> MultiDeviceResult<crate::DecryptedPlaintext> {
-        crate::DecryptedPlaintext::try_from(self.open_bytes()?)
+        crate::DecryptedPlaintext::try_from(DecryptedBytes(self.open_bytes()?))
             .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Read(error.to_string())))
     }
 

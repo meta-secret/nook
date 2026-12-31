@@ -181,7 +181,7 @@ impl DeviceInventory {
     }
 }
 
-impl From<VaultGenerationFormat> for Observed {
+impl From<nook_core::VaultGenerationFormatV1> for Observed {
     fn from(format: VaultGenerationFormat) -> Self {
         Self {
             group: SimpleLocalGeneration {

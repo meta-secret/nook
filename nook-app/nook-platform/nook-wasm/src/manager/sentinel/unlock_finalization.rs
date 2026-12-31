@@ -256,7 +256,7 @@ mod tests {
                     request.clone(),
                     &self.output.stored_records,
                     identity,
-                    &self.signer.public_key(),
+                    &nook_core::DeviceSigningPublicKey::from(&self.signer),
                 )?;
                 session = session.collect(response).map_err(|rejected| {
                     let (_, error) = <(_, _)>::from(rejected);

@@ -299,7 +299,7 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
+                signing_public_key: (&self.signer).into(),
                 label: MemberLabel::from(String::new()),
             }
         }
@@ -662,7 +662,6 @@ mod tests {
         )?;
 
         let backup = RecoverySecret::generate()?;
-        let backup_signer = SigningIdentity::from_seed_hex_stored(backup.signing_seed().as_str())?;
         let strength = RecoveryStrength::Standard;
         let recovery_ops =
             fixture
@@ -671,7 +670,7 @@ mod tests {
                     member: &KeyringMemberKeys {
                         app_id: backup.app_key().app_id().clone(),
                         encryption_public_key: backup.app_key().public_key(),
-                        signing_public_key: backup_signer.public_key(),
+                        signing_public_key: backup.signing_seed().try_into()?,
                         label: MemberLabel::from("Paper backup".to_owned()),
                     },
                     sealed_secret: &backup.seal(&RecoveryPhrase::generate(strength)?)?,

@@ -242,7 +242,7 @@ impl NookVaultManager {
         self.activate_event_log_mode().await?;
         let (signing, seed) = self.authenticated_signer().await?;
         let actor_id = signing.actor_id()?;
-        let signing_public_key = signing.public_key();
+        let signing_public_key = nook_core::DeviceSigningPublicKey::from(&signing);
         let key_epoch = self.ensure_key_epoch().await?;
         let identity = self.device_identity()?;
         let mut operations = vec![VaultOperation::VaultImported {
@@ -299,11 +299,12 @@ impl NookVaultManager {
                 .await?;
             // A resumed genesis must belong to the signer still protected by
             // this app's key store, even if the entry changed while pinning.
-            let protected = self.ensure_signing_identity().await?;
+            let protected =
+                nook_core::DeviceSigningPublicKey::from(&self.ensure_signing_identity().await?);
             let pinned_key =
                 nook_core::SigningIdentity::from_seed_hex_stored(&pinned.signing_seed)?;
-            if protected.public_key() != pinned_key.public_key()
-                || protected.public_key() != signing.public_key()
+            if protected != nook_core::DeviceSigningPublicKey::from(&pinned_key)
+                || protected != nook_core::DeviceSigningPublicKey::from(&signing)
             {
                 return Err(NookError::Database(
                     "Genesis signer does not match this identity.".to_owned(),
@@ -315,7 +316,8 @@ impl NookVaultManager {
             proposed_bytes
         };
         let import = VaultEvent::parse_event_storage_bytes(&bytes.clone().into())?;
-        if import.body.actor_signing_public_key != signing.public_key() {
+        if import.body.actor_signing_public_key != nook_core::DeviceSigningPublicKey::from(&signing)
+        {
             return Err(NookError::Database(
                 "Genesis event belongs to another signer.".to_owned(),
             ));
@@ -380,7 +382,7 @@ impl NookVaultManager {
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: StoreId::parse(&self.vault.store_id)?,
             actor_id,
-            actor_signing_public_key: signing.public_key(),
+            actor_signing_public_key: (&signing).into(),
             parents: Vec::new(),
             created_at: IsoTimestamp::try_from(crate::BrowserTimestamp::now())?,
             key_epoch: EventId::parse(&key_epoch)?,

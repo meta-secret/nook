@@ -158,7 +158,7 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
+                signing_public_key: (&self.signer).into(),
                 label: MemberLabel::from("Laptop".to_owned()),
             }
         }
@@ -265,7 +265,7 @@ mod tests {
             member: &KeyringMemberKeys {
                 app_id: new_key.app_id().clone(),
                 encryption_public_key: new_key.public_key(),
-                signing_public_key: new_signing.public_key(),
+                signing_public_key: (&new_signing).into(),
                 label: MemberLabel::from("Laptop".to_owned()),
             },
             signing: &provider.founder.signer,

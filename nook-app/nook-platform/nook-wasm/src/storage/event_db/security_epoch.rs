@@ -427,7 +427,7 @@ mod browser {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signing.actor_id()?,
-                    actor_signing_public_key: signing.public_key(),
+                    actor_signing_public_key: (&signing).into(),
                     parents: vec![genesis.event.id()?],
                     created_at: created_at.clone(),
                     key_epoch: genesis.event.id()?,
@@ -442,7 +442,7 @@ mod browser {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signing.actor_id()?,
-                    actor_signing_public_key: signing.public_key(),
+                    actor_signing_public_key: (&signing).into(),
                     parents: vec![trigger.event.id()?],
                     created_at,
                     key_epoch: trigger.event.id()?,
@@ -580,7 +580,7 @@ mod browser {
         let (outsider, _) = SigningIdentity::generate()?;
         let mut body = fixture.trigger.event.body.clone();
         body.actor_id = outsider.actor_id()?;
-        body.actor_signing_public_key = outsider.public_key();
+        body.actor_signing_public_key = (&outsider).into();
         let unauthorized = StoredEvent::try_from(VaultEvent::sign(body, outsider.signing_key())?)?;
         match vault.append((&unauthorized).into()).await {
             Err(NookError::Database(message)) => {

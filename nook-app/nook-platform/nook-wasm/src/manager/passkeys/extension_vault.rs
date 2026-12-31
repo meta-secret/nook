@@ -73,7 +73,7 @@ impl NookVaultManager {
         let signing = self.ensure_signing_identity().await?;
         request.validate_identity(ExtensionUnlockedIdentity {
             identity: &identity,
-            signing_public_key: &signing.public_key(),
+            signing_public_key: &nook_core::DeviceSigningPublicKey::from(&signing),
         })?;
         let store = NookDatabase::load_local_event_store(request.store_id.as_str()).await?;
         let graph = store.load_graph(request.store_id.as_str())?;
@@ -252,7 +252,7 @@ mod tests {
                     store_id,
                     app_id: identity.app_id().clone(),
                     encryption_public_key: identity.public_key(),
-                    signing_public_key: signing.public_key(),
+                    signing_public_key: (&signing).into(),
                 },
                 identity,
                 graph: EventGraph::new(),
@@ -283,7 +283,7 @@ mod tests {
                     VaultOperation::JoinApproved {
                         device_id: fixture.identity.app_id().clone(),
                         encryption_public_key: fixture.identity.public_key(),
-                        signing_public_key: fixture.signing.public_key(),
+                        signing_public_key: (&fixture.signing).into(),
                         label: MemberLabel::from("Extension".to_owned()),
                         secrets_key_ciphertext,
                         members_key_ciphertext: keys
@@ -309,7 +309,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: self.grant.store_id.clone(),
                     actor_id: self.signing.actor_id()?,
-                    actor_signing_public_key: self.signing.public_key(),
+                    actor_signing_public_key: (&self.signing).into(),
                     parents: request.parents,
                     created_at: IsoTimestamp::parse("2026-10-07T00:00:00Z")?,
                     key_epoch: request.key_epoch,
@@ -376,13 +376,13 @@ mod tests {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         fixture.grant.validate_identity(ExtensionUnlockedIdentity {
             identity: &fixture.identity,
-            signing_public_key: &fixture.signing.public_key(),
+            signing_public_key: &nook_core::DeviceSigningPublicKey::from(&fixture.signing),
         })?;
         let (other_signing, _) = SigningIdentity::generate()?;
         assert!(matches!(
             fixture.grant.validate_identity(ExtensionUnlockedIdentity {
                 identity: &fixture.identity,
-                signing_public_key: &other_signing.public_key(),
+                signing_public_key: &nook_core::DeviceSigningPublicKey::from(&other_signing),
             }),
             Err(NookError::Precondition(
                 nook_core::EnginePrecondition::ExtensionGrantMismatch
@@ -392,7 +392,7 @@ mod tests {
         assert!(matches!(
             fixture.grant.validate_identity(ExtensionUnlockedIdentity {
                 identity: &other_identity,
-                signing_public_key: &fixture.signing.public_key(),
+                signing_public_key: &nook_core::DeviceSigningPublicKey::from(&fixture.signing),
             }),
             Err(NookError::Precondition(
                 nook_core::EnginePrecondition::ExtensionGrantMismatch

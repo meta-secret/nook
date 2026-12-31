@@ -184,7 +184,7 @@ mod tests {
             vault_store_id: StoreId::parse("store_abcdefghijk")?,
             app_id: app.app_id().clone(),
             app_public_key: app.public_key(),
-            app_signing_public_key: signer.public_key(),
+            app_signing_public_key: (&signer).into(),
             queue: QueueDisposition::MessageDefault {},
         });
         let serialized = serde_json::to_string(&request)?;
@@ -235,7 +235,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signer.actor_id()?,
-                    actor_signing_public_key: signer.public_key(),
+                    actor_signing_public_key: (&signer).into(),
                     parents: Vec::new(),
                     created_at: IsoTimestamp::parse("2026-10-10T00:00:00Z")?,
                     key_epoch: EventId::from_sha256_hex(&"11".repeat(32))?,

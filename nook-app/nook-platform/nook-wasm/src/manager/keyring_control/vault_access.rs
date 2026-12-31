@@ -53,7 +53,7 @@ impl NookVaultManager {
         self.ensure_event_log_ready().await?;
         let device = VaultOpeningDevice {
             app_key: &app_key,
-            signing_key: self.ensure_signing_identity().await?.public_key(),
+            signing_key: (&self.ensure_signing_identity().await?).into(),
         };
         let graph = NookDatabase::load_local_event_store(store_id.as_str())
             .await?

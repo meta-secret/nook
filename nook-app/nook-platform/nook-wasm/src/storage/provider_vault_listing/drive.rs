@@ -126,12 +126,12 @@ mod tests {
         let tip = VaultEvent::sign(
             VaultEventBody {
                 actor_id: joiner.actor_id()?,
-                actor_signing_public_key: joiner.public_key(),
+                actor_signing_public_key: (&joiner).into(),
                 parents: vec![genesis.event_id.clone()],
                 operations: vec![VaultOperation::JoinRequested {
                     device_id: app.app_id().clone(),
                     encryption_public_key: app.public_key().clone(),
-                    signing_public_key: joiner.public_key(),
+                    signing_public_key: (&joiner).into(),
                     label: MemberLabel::from(String::new()),
                 }],
                 ..genesis.event.body.clone()

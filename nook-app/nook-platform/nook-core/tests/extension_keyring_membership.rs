@@ -67,7 +67,7 @@ impl Member {
         KeyringMemberKeys {
             app_id: self.app.app_id().clone(),
             encryption_public_key: self.app.public_key(),
-            signing_public_key: self.signer.public_key(),
+            signing_public_key: (&self.signer).into(),
             label: MemberLabel::from(label.to_owned()),
         }
     }

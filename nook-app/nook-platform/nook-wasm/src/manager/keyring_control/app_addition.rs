@@ -129,7 +129,7 @@ mod browser_tests {
                 .add_keyring_member(
                     self.app.app_id().to_string(),
                     String::from(self.app.public_key()),
-                    self.signer.public_key().to_string(),
+                    nook_core::DeviceSigningPublicKey::from(&self.signer).to_string(),
                     "Nook Extension".to_owned(),
                 )
                 .await
@@ -178,7 +178,7 @@ mod browser_tests {
             .add_keyring_member(
                 other.app_id().to_string(),
                 String::from(extension.app.public_key()),
-                extension.signer.public_key().to_string(),
+                nook_core::DeviceSigningPublicKey::from(&extension.signer).to_string(),
                 "Nook Extension".to_owned(),
             )
             .await;

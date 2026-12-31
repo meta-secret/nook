@@ -164,6 +164,7 @@ impl EpochRecoverySeal<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::DecryptedBytes;
     use crate::{
         DecryptedPlaintext, EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviderDataRef,
         SharedEnrollmentProvider, SharedEnrollmentProviderData,
@@ -231,7 +232,9 @@ mod tests {
             r#""newMembersKey":"CdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCd","#,
             r#""triggerEventYaml":"trigger\n","checkpointEventYaml":"checkpoint\n"}"#,
         );
-        let expected = DecryptedPlaintext::try_from(Zeroizing::new(expected.as_bytes().to_vec()))?;
+        let expected = DecryptedPlaintext::try_from(DecryptedBytes(Zeroizing::new(
+            expected.as_bytes().to_vec(),
+        )))?;
         assert_eq!(opened, expected);
         Ok(())
     }

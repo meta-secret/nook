@@ -143,7 +143,7 @@ mod tests {
                     keys: KeyringMemberKeys {
                         app_id: app.app_id().clone(),
                         encryption_public_key: app.public_key(),
-                        signing_public_key: SigningIdentity::generate()?.0.public_key(),
+                        signing_public_key: (&SigningIdentity::generate()?.0).into(),
                         label: MemberLabel::from("app".to_owned()),
                     },
                     approved_in: EventId::parse(&format!("sha256u:{}A", "a".repeat(42)))?,

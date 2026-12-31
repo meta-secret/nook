@@ -39,7 +39,7 @@ impl AppendEventInput<'_> {
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: self.store_id.clone(),
             actor_id: self.actor_id.clone(),
-            actor_signing_public_key: self.signing_identity.public_key(),
+            actor_signing_public_key: self.signing_identity.into(),
             parents,
             created_at: self.created_at.clone(),
             key_epoch: self.key_epoch.clone(),

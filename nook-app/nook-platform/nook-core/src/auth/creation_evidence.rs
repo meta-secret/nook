@@ -164,7 +164,7 @@ mod tests {
             Self {
                 app_id: app.key.app_id().clone(),
                 encryption_public_key: app.key.public_key(),
-                signing_public_key: app.signer.public_key(),
+                signing_public_key: (&app.signer).into(),
                 label: MemberLabel::from(String::new()),
             }
         }
@@ -275,15 +275,13 @@ mod tests {
         let event = log.build_append(vec![add], &KeyringEventSigning::from(&founder))?;
         log = log.insert(event)?.log;
         let recovery = RecoverySecret::generate()?;
-        let recovery_signer =
-            SigningIdentity::from_seed_hex_stored(recovery.signing_seed().as_str())?;
         let strength = RecoveryStrength::Standard;
         let recovery_ops = KeyringControlState::project(&log)?.recovery_addition_operations(
             &KeyringRecoveryAddition {
                 member: &KeyringMemberKeys {
                     app_id: recovery.app_key().app_id().clone(),
                     encryption_public_key: recovery.app_key().public_key(),
-                    signing_public_key: recovery_signer.public_key(),
+                    signing_public_key: recovery.signing_seed().try_into()?,
                     label: MemberLabel::from(String::new()),
                 },
                 sealed_secret: &recovery.seal(&RecoveryPhrase::generate(strength)?)?,

@@ -263,7 +263,7 @@ impl RecoveryPassphraseUse<'_> {
         let secret = recovery.sealed_secret.unseal(&phrase)?;
         let signer = SigningIdentity::from_seed_hex_stored(secret.signing_seed().as_str())?;
         if secret.app_key().app_id() != &member.keys.app_id
-            || signer.public_key() != member.keys.signing_public_key
+            || crate::DeviceSigningPublicKey::from(&signer) != member.keys.signing_public_key
         {
             return Err(RecoveryPassphraseError::Unreadable(
                 "the sealed keys are not this recovery passphrase's".to_owned(),
@@ -383,7 +383,7 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
+                signing_public_key: (&self.signer).into(),
                 label: MemberLabel::from(label.to_owned()),
             }
         }

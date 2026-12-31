@@ -243,7 +243,7 @@ pub mod tests {
             Ok(VaultOperation::JoinApproved {
                 device_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),
-                signing_public_key: self.signing.public_key(),
+                signing_public_key: (&self.signing).into(),
                 label: MemberLabel::from("Nook browser extension".to_owned()),
                 secrets_key_ciphertext: envelopes.secrets_key,
                 members_key_ciphertext: envelopes.members_key,
@@ -257,7 +257,7 @@ pub mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: self.store_id.clone(),
                     actor_id: self.signing.actor_id()?,
-                    actor_signing_public_key: self.signing.public_key(),
+                    actor_signing_public_key: (&self.signing).into(),
                     parents: self.graph.heads(),
                     created_at: IsoTimestamp::parse("2026-10-02T12:00:00Z")?,
                     key_epoch: EventId::from_sha256_hex(
@@ -350,7 +350,7 @@ pub mod tests {
         let request = VaultOperation::JoinRequested {
             device_id: fixture.extension.app_id().clone(),
             encryption_public_key: fixture.extension.public_key(),
-            signing_public_key: fixture.signing.public_key(),
+            signing_public_key: (&fixture.signing).into(),
             label: MemberLabel::from("Pending extension".to_owned()),
         };
         let fixture = fixture.append(vec![request])?;
@@ -395,7 +395,7 @@ pub mod tests {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: fixture.store_id.clone(),
                 actor_id: fixture.signing.actor_id()?,
-                actor_signing_public_key: fixture.signing.public_key(),
+                actor_signing_public_key: (&fixture.signing).into(),
                 parents: vec![unknown_parent],
                 created_at: IsoTimestamp::parse("2026-10-02T12:01:00Z")?,
                 key_epoch: EventId::from_sha256_hex(

@@ -616,7 +616,7 @@ mod tests {
             operation: &VaultOperation::SentinelParticipantEnrolled {
                 device_id: device_id.clone(),
                 encryption_public_key: member.public_key(),
-                signing_public_key: signing.public_key(),
+                signing_public_key: (&signing).into(),
                 label: MemberLabel::from("Member".to_owned()),
             },
             requested_at: &requested_at,
@@ -626,7 +626,7 @@ mod tests {
             JoinRequest {
                 device_id: device_id.clone(),
                 public_key: member.public_key(),
-                signing_public_key: signing.public_key(),
+                signing_public_key: (&signing).into(),
                 requested_at: requested_at.as_str().to_owned(),
             },
         );
@@ -634,7 +634,7 @@ mod tests {
         let malformed = serde_json::json!({
             "device_id": device_id,
             "public_key": "invalid recipient",
-            "signing_public_key": signing.public_key(),
+            "signing_public_key": crate::DeviceSigningPublicKey::from(&signing),
             "requested_at": requested_at,
         });
         let record = serde_json::from_value(serde_json::json!({
@@ -671,7 +671,7 @@ mod tests {
         let pending = crate::JoinRequestIssuance::with_signing_key(
             &applicant,
             requested_at.as_str(),
-            &signing.public_key(),
+            &crate::DeviceSigningPublicKey::from(&signing),
         )
         .issue()?;
         let mut state = VaultMetaState::try_from([pending].as_slice())?;
@@ -682,7 +682,7 @@ mod tests {
         let approval = VaultOperation::JoinApproved {
             device_id: applicant.app_id().clone(),
             encryption_public_key: other.public_key(),
-            signing_public_key: signing.public_key(),
+            signing_public_key: (&signing).into(),
             label: MemberLabel::from("Applicant".to_owned()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,

@@ -177,7 +177,7 @@ impl NookVaultManager {
             .load_protected()
             .await?;
         let signing = SigningIdentity::from_seed_hex_stored(&seed)?;
-        self.event_log.signing_public_key = signing.public_key();
+        self.event_log.signing_public_key = (&signing).into();
         Ok((signing, seed))
     }
 

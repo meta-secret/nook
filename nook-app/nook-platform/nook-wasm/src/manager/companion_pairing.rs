@@ -200,7 +200,7 @@ mod tests {
             manager.vault.vault_name = VaultNameState::Named("Personal".to_owned());
             manager.device.id = identity.app_id().as_str().to_owned();
             manager.device.identity_private_key = identity.secret_string().into_inner().into();
-            manager.event_log.signing_public_key = signing.public_key();
+            manager.event_log.signing_public_key = (&signing).into();
 
             let mut providers = AuthProvidersSnapshot {
                 providers: Vec::new(),
@@ -230,7 +230,9 @@ mod tests {
                     extension_runtime_id: "runtime-1".to_owned(),
                     app_id: identity.app_id().as_str().to_owned(),
                     encryption_public_key: String::from(identity.public_key()),
-                    signing_public_key: signing.public_key().as_str().to_owned(),
+                    signing_public_key: nook_core::DeviceSigningPublicKey::from(&signing)
+                        .as_str()
+                        .to_owned(),
                     installation_label: "Extension".to_owned(),
                 },
                 scopes,

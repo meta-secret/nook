@@ -111,7 +111,8 @@ impl NookVaultManager {
 
     async fn authorize_manifest_writer(&mut self, graph: &EventGraph) -> Result<(), NookError> {
         let publisher = self.unlocked_app_key()?;
-        let signing_key = self.ensure_signing_identity().await?.public_key();
+        let signing_key =
+            nook_core::DeviceSigningPublicKey::from(&self.ensure_signing_identity().await?);
         let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
         if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(epoch)) if epoch.as_str() == self.event_log.key_epoch)
             || graph

@@ -488,7 +488,7 @@ mod tests {
                     schema_version: crate::VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signer.actor_id()?,
-                    actor_signing_public_key: signer.public_key(),
+                    actor_signing_public_key: signer.into(),
                     parents: vec![parent.id()?],
                     created_at: at.clone(),
                     key_epoch: epoch.clone(),
@@ -503,7 +503,7 @@ mod tests {
             crate::VaultOperation::JoinRequested {
                 device_id: joiner_app.app_id().clone(),
                 encryption_public_key: joiner_app.public_key().clone(),
-                signing_public_key: joiner.public_key(),
+                signing_public_key: (&joiner).into(),
                 label: crate::MemberLabel::from(String::new()),
             },
         )?;
@@ -514,7 +514,7 @@ mod tests {
             crate::VaultOperation::JoinApproved {
                 device_id: joiner_app.app_id().clone(),
                 encryption_public_key: joiner_app.public_key().clone(),
-                signing_public_key: joiner.public_key(),
+                signing_public_key: (&joiner).into(),
                 label: crate::MemberLabel::from(String::new()),
                 secrets_key_ciphertext: sealed.encrypt_value("secrets")?,
                 members_key_ciphertext: sealed.encrypt_value("members")?,
