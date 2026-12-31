@@ -36,10 +36,8 @@ impl EventGraph {
         let mut approvals: Vec<(EventId, VaultRosterMember)> = Vec::new();
         let mut revocations: Vec<(EventId, AppId)> = Vec::new();
         let mut labels: BTreeMap<AppId, MemberLabel> = BTreeMap::new();
-        for id in self.topological_order()? {
-            let Some(event) = self.events.get(&id) else {
-                continue;
-            };
+        for entry in self.authorized_history()?.replay()? {
+            let (id, event) = entry?;
             for operation in &event.body.operations {
                 match operation {
                     VaultOperation::JoinApproved {

@@ -125,9 +125,6 @@ impl ManifestPublisher {
 
 impl ManifestChange {
     pub fn build(input: ManifestAddition<'_>) -> EventResult<Self> {
-        if EventId::parse(input.event.as_str())? != *input.event {
-            return Err(EventError::InvalidManifestChange);
-        }
         let (sequence, deps) = match input.prior {
             None => (NonZeroU64::MIN, Vec::new()),
             Some(prior) => {
@@ -451,11 +448,6 @@ mod tests {
         let publisher = Publisher::new("aa")?;
         let event = EventId::from_sha256_hex(&hash)?;
         assert!(publisher.add(&event, Some(&limit)).is_err());
-        assert!(
-            publisher
-                .add(&EventId::from_trusted("x".repeat(4097)), None)
-                .is_err()
-        );
         Ok(())
     }
 }

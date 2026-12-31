@@ -41,7 +41,7 @@ mod remote_epoch_visibility;
 mod signing;
 mod store;
 
-pub use builder::{AppendEventInput, ObservedHeads};
+pub use builder::{AppendEventInput, ObservedHeads, SignedVaultEvent};
 pub use canonical::{Ed25519Signature, EventId};
 pub use epoch::{
     ConcurrentEpochRotations, EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch,

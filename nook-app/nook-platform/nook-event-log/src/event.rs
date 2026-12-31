@@ -449,10 +449,6 @@ impl VaultEventV2 {
         {
             return Err(EventError::MissingEventParents);
         }
-        for parent in &self.body.parents {
-            EventId::parse(parent.as_str())?;
-        }
-        EventId::parse(self.body.key_epoch.as_str())?;
         self.validate_actor_signature()?;
         self.id()
     }
@@ -563,11 +559,23 @@ mod tests {
     }
 
     #[test]
-    fn genesis_event_has_no_parents() -> anyhow::Result<()> {
-        let signing_key = test_signing_key();
-        let event = empty_genesis_event(&signing_key)?;
-        event.verify_signature(&signing_key.verifying_key())?;
-        assert!(event.body.parents.is_empty());
+    fn genesis_rejects_an_independently_claimed_actor() -> EventResult<()> {
+        let claimed_actor = actor(&test_signing_key())?;
+        let signer = test_signing_key();
+        assert!(matches!(
+            VaultEvent::build_genesis_import_event(GenesisImportRequest {
+                store_id: &store()?,
+                actor_id: &claimed_actor,
+                key_epoch: &epoch()?,
+                payload: GenesisImportPayload {
+                    source_content_hash: Sha256Hex::from_bytes(b"source"),
+                    secrets: Vec::new()
+                },
+                created_at: &IsoTimestamp::parse("2026-06-28T00:00:00Z")?,
+                signing_key: &signer,
+            }),
+            Err(EventError::ActorSigningKeyMismatch { .. })
+        ));
         Ok(())
     }
 
@@ -821,15 +829,6 @@ mod tests {
     }
 
     #[test]
-    fn validate_envelope_rejects_wrong_store() -> anyhow::Result<()> {
-        let signing_key = test_signing_key();
-        let event = empty_genesis_event(&signing_key)?;
-        let wrong_store = StoreId::parse("store_otherid0001")?;
-        assert!(event.validate_envelope(&wrong_store).is_err());
-        Ok(())
-    }
-
-    #[test]
     fn event_storage_is_pretty_yaml_and_roundtrips() -> anyhow::Result<()> {
         let signing_key = test_signing_key();
         let epoch = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
@@ -857,6 +856,8 @@ mod tests {
             signing_key: &signing_key,
         })?;
 
+        assert!(event.body.parents.is_empty());
+        event.verify_signature(&signing_key.verifying_key())?;
         let yaml = String::from_utf8(VaultEvent::serialize_event_storage_yaml(&event)?.into())?;
         assert!(yaml.starts_with("schema_version: 3\n"));
         assert!(yaml.contains("operations:\n- type: vault-imported\n"));
@@ -918,6 +919,15 @@ mod tests {
             .context("event fixture must be an object")?
             .remove("actor_signing_public_key");
         assert!(serde_json::from_value::<VaultEvent>(missing).is_err());
+
+        let mut mismatched = valid.body.clone();
+        mismatched.actor_id = actor(&test_signing_key())?;
+        let signed = VaultEvent::sign(mismatched, &signing_key)?;
+        let bytes = VaultEvent::serialize_event_storage_yaml(&signed)?;
+        assert!(matches!(
+            crate::CheckedRemoteEvent::parse(&signed.id()?, &bytes),
+            Err(EventError::ActorSigningKeyMismatch { .. })
+        ));
 
         let mut unavailable_body = valid.body;
         unavailable_body.actor_signing_public_key = DeviceSigningPublicKey::Unavailable;

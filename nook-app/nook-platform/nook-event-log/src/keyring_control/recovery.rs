@@ -12,7 +12,7 @@
 
 use nook_auth2::{AppId, RecoverySealedSecret, RecoveryStrength};
 
-use super::builder::OpenedVaultDek;
+use super::builder::{ApprovedApp, OpenedVaultDek};
 use super::projection::KeyringControlState;
 use super::wire::{KeyringControlOperation, KeyringMemberKeys, MemberDevice};
 use crate::{EventError, EventResult};
@@ -55,23 +55,13 @@ impl KeyringControlState {
             )));
         }
         member.signing_actor()?;
-        self.require_every_vault(addition.vaults)?;
+        let covered = self.current_vaults(addition.vaults)?;
         let added = KeyringControlOperation::RecoveryKeyAdded {
             member: member.clone(),
             sealed_secret: addition.sealed_secret.clone(),
             strength: addition.strength,
         };
-        let grants = addition
-            .vaults
-            .iter()
-            .map(|opened| {
-                Ok(KeyringControlOperation::VaultDekGranted {
-                    store_id: opened.store_id.clone(),
-                    key_epoch: opened.key_epoch.clone(),
-                    recipients: vec![member.wrap_vault_keys(opened.keys)?],
-                })
-            })
-            .collect::<EventResult<Vec<_>>>()?;
+        let grants = covered.recovery_grants(member)?;
         Ok([added].into_iter().chain(grants).collect())
     }
 
@@ -94,10 +84,8 @@ impl KeyringControlState {
             )));
         }
         approval.member.signing_actor()?;
-        self.require_every_vault(approval.vaults)?;
-        Ok(KeyringControlOperation::MemberApproved {
-            member: approval.member.clone(),
-            vault_deks: approval.member.vault_dek_grants(approval.vaults)?,
+        self.current_vaults(approval.vaults)?.approve(ApprovedApp {
+            member: approval.member,
             device: MemberDevice::Own,
         })
     }

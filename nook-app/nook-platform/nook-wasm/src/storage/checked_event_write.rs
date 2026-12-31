@@ -228,7 +228,7 @@ pub(super) mod tests {
         assert!(checked.matches(&equivalent));
         assert!(!checked.matches(b"invalid event"));
         fixture.event.signature =
-            Ed25519Signature::from_trusted(format!("ed25519:{}", "11".repeat(64)));
+            Ed25519Signature::try_from(format!("ed25519:{}", "11".repeat(64)))?;
         assert!(
             !checked.matches(VaultEvent::serialize_event_storage_yaml(&fixture.event)?.as_ref())
         );

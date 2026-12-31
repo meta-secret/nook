@@ -592,9 +592,6 @@ impl KeyringEventV2 {
                 "keyring events require at least one operation".to_owned(),
             ));
         }
-        for parent in &body.parents {
-            EventId::parse(parent.as_str())?;
-        }
         self.validate_operation_structure()?;
         self.check_member_devices()?;
         self.check_recovery_members()?;

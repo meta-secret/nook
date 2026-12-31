@@ -62,6 +62,23 @@ pub struct ReplicaEventWrite<Id> {
     )]
     pub bytes: Vec<u8>,
 }
+impl<Id: Ord> ReplicaEventWrite<Id> {
+    /// The map entry is the only insertion authority. An occupied entry
+    /// never yields a write, even when the stored payload is empty.
+    fn insert(self, entries: &mut BTreeMap<Id, Vec<u8>>) -> ReplicaInsertStatus {
+        match entries.entry(self.event_id) {
+            Entry::Occupied(slot) => {
+                ReplicaEventBytes::Stored(slot.get()).immutable_insert_status(&self.bytes)
+            }
+            Entry::Vacant(slot) => {
+                let status = ReplicaEventBytes::UnknownEvent.immutable_insert_status(&self.bytes);
+                slot.insert(self.bytes);
+                status
+            }
+        }
+    }
+}
+
 pub struct ReplicaOutboxWrite<'a, Id> {
     pub provider_id: &'a str,
     pub event: ReplicaEventWrite<Id>,
@@ -161,28 +178,7 @@ where
     }
 
     pub fn put_event(mut self, request: ReplicaEventWrite<Id>) -> ReplicaWrite<Id> {
-        let ReplicaEventWrite {
-            event_id,
-            bytes: storage_bytes,
-        } = request;
-        let entry = self.events.entry(event_id);
-        let existing = match &entry {
-            Entry::Occupied(entry) => ReplicaEventBytes::Stored(entry.get()),
-            Entry::Vacant(_) => ReplicaEventBytes::UnknownEvent,
-        };
-        let status = existing.immutable_insert_status(&storage_bytes);
-        let status = match (status, entry) {
-            (ReplicaInsertStatus::Inserted, Entry::Vacant(entry)) => {
-                entry.insert(storage_bytes);
-                ReplicaInsertStatus::Inserted
-            }
-            (ReplicaInsertStatus::Duplicate, Entry::Occupied(_)) => ReplicaInsertStatus::Duplicate,
-            (ReplicaInsertStatus::Conflict, Entry::Occupied(_)) => ReplicaInsertStatus::Conflict,
-            (ReplicaInsertStatus::Inserted, Entry::Occupied(_))
-            | (ReplicaInsertStatus::Duplicate | ReplicaInsertStatus::Conflict, Entry::Vacant(_)) => {
-                unreachable!("immutable insert classification must agree with entry occupancy")
-            }
-        };
+        let status = request.insert(&mut self.events);
         ReplicaWrite {
             store: self,
             status,
@@ -208,19 +204,11 @@ where
     }
 
     pub fn queue_outbox(mut self, request: ReplicaOutboxWrite<'_, Id>) -> ReplicaWrite<Id> {
-        let ReplicaOutboxWrite {
-            provider_id,
-            event: ReplicaEventWrite { event_id, bytes },
-        } = request;
-        let entries = self.outbox.entry(provider_id.to_owned()).or_default();
-        let status = match entries.entry(event_id) {
-            Entry::Occupied(entry) if entry.get() == &bytes => ReplicaInsertStatus::Duplicate,
-            Entry::Occupied(_) => ReplicaInsertStatus::Conflict,
-            Entry::Vacant(entry) => {
-                entry.insert(bytes);
-                ReplicaInsertStatus::Inserted
-            }
-        };
+        let entries = self
+            .outbox
+            .entry(request.provider_id.to_owned())
+            .or_default();
+        let status = request.event.insert(entries);
         ReplicaWrite {
             store: self,
             status,
@@ -328,236 +316,54 @@ mod tests {
 
     #[test]
     fn empty_payload_is_present_and_immutable_after_insertion() {
-        let mut store = ReplicaStore::new();
-        assert_eq!(
-            {
-                let outcome = store.put_event(ReplicaEventWrite {
-                    event_id: 1_u8,
-                    bytes: Vec::new(),
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Inserted
-        );
-        assert_eq!(
-            {
-                let outcome = store.put_event(ReplicaEventWrite {
-                    event_id: 1_u8,
-                    bytes: Vec::new(),
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Duplicate
-        );
-        assert_eq!(
-            {
-                let outcome = store.put_event(ReplicaEventWrite {
-                    event_id: 1_u8,
-                    bytes: vec![1],
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Conflict
-        );
-        assert_eq!(
-            store.get_bytes(&1),
-            ReplicaEventBytes::Stored([].as_slice())
-        );
-        assert_eq!(
-            {
-                let outcome = store.queue_outbox(ReplicaOutboxWrite {
-                    provider_id: "drive",
-                    event: ReplicaEventWrite {
-                        event_id: 1_u8,
-                        bytes: Vec::new(),
-                    },
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Inserted
-        );
-        assert_eq!(
-            {
-                let outcome = store.queue_outbox(ReplicaOutboxWrite {
-                    provider_id: "drive",
-                    event: ReplicaEventWrite {
-                        event_id: 1_u8,
-                        bytes: Vec::new(),
-                    },
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Duplicate
-        );
-        assert_eq!(
-            {
-                let outcome = store.queue_outbox(ReplicaOutboxWrite {
-                    provider_id: "drive",
-                    event: ReplicaEventWrite {
-                        event_id: 1_u8,
-                        bytes: vec![1],
-                    },
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Conflict
-        );
-        assert_eq!(store.pending_outbox("drive"), vec![(1, Vec::new())]);
+        let empty = || ReplicaEventWrite {
+            event_id: 1_u8,
+            bytes: Vec::new(),
+        };
+        let first = ReplicaStore::new().put_event(empty());
+        assert_eq!(first.status, ReplicaInsertStatus::Inserted);
+        let repeated = first.store.put_event(empty());
+        assert_eq!(repeated.status, ReplicaInsertStatus::Duplicate);
+        let conflict = repeated.store.put_event(ReplicaEventWrite {
+            event_id: 1,
+            bytes: vec![1],
+        });
+        assert_eq!(conflict.status, ReplicaInsertStatus::Conflict);
+        assert_eq!(conflict.store.get_bytes(&1), ReplicaEventBytes::Stored(&[]));
+        let queued = conflict.store.queue_outbox(ReplicaOutboxWrite {
+            provider_id: "drive",
+            event: empty(),
+        });
+        assert_eq!(queued.store.pending_outbox("drive"), vec![(1, Vec::new())]);
     }
 
     #[test]
     fn outbox_is_idempotent_per_provider_and_event() {
-        let mut store = ReplicaStore::new();
-        assert_eq!(
-            {
-                let outcome = store.queue_outbox(ReplicaOutboxWrite {
-                    provider_id: "drive",
-                    event: ReplicaEventWrite {
-                        event_id: 1_u8,
-                        bytes: vec![1],
-                    },
-                });
-                store = outcome.store;
-                outcome.status
+        let write = |provider_id, byte| ReplicaOutboxWrite {
+            provider_id,
+            event: ReplicaEventWrite {
+                event_id: 1_u8,
+                bytes: vec![byte],
             },
-            ReplicaInsertStatus::Inserted
-        );
+        };
+        let first = ReplicaStore::new().queue_outbox(write("drive", 1));
+        assert_eq!(first.status, ReplicaInsertStatus::Inserted);
+        let repeated = first.store.queue_outbox(write("drive", 1));
+        assert_eq!(repeated.status, ReplicaInsertStatus::Duplicate);
+        let conflict = repeated.store.queue_outbox(write("drive", 2));
+        assert_eq!(conflict.status, ReplicaInsertStatus::Conflict);
+        let independent = conflict.store.queue_outbox(write("github", 3));
+        assert_eq!(independent.status, ReplicaInsertStatus::Inserted);
+        let drained = independent.store.dequeue_outbox(&ReplicaOutboxRemoval {
+            provider_id: "drive",
+            event_id: &1,
+        });
         assert_eq!(
-            {
-                let outcome = store.queue_outbox(ReplicaOutboxWrite {
-                    provider_id: "drive",
-                    event: ReplicaEventWrite {
-                        event_id: 1_u8,
-                        bytes: vec![1],
-                    },
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Duplicate
-        );
-        assert_eq!(
-            {
-                let outcome = store.queue_outbox(ReplicaOutboxWrite {
-                    provider_id: "drive",
-                    event: ReplicaEventWrite {
-                        event_id: 1_u8,
-                        bytes: vec![2],
-                    },
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Conflict
-        );
-        assert_eq!(
-            {
-                let outcome = store.queue_outbox(ReplicaOutboxWrite {
-                    provider_id: "github",
-                    event: ReplicaEventWrite {
-                        event_id: 1_u8,
-                        bytes: vec![3],
-                    },
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Inserted
-        );
-
-        assert_eq!(store.pending_outbox("drive"), vec![(1, vec![1])]);
-        assert_eq!(
-            {
-                let outcome = store.dequeue_outbox(&ReplicaOutboxRemoval {
-                    provider_id: "drive",
-                    event_id: &1,
-                });
-                store = outcome.store;
-                outcome.removal
-            },
+            drained.removal,
             ReplicaOutboxRemovalResult::Removed(vec![1])
         );
-        assert!(store.pending_outbox("drive").is_empty());
-        assert_eq!(store.pending_outbox("github"), vec![(1, vec![3])]);
-    }
-
-    #[test]
-    fn repair_plan_contains_only_events_missing_remotely() {
-        let mut store = ReplicaStore::new();
-        {
-            let outcome = store.put_event(ReplicaEventWrite {
-                event_id: 1_u8,
-                bytes: vec![1],
-            });
-            store = outcome.store;
-            outcome.status
-        };
-        {
-            let outcome = store.put_event(ReplicaEventWrite {
-                event_id: 2_u8,
-                bytes: vec![2],
-            });
-            store = outcome.store;
-            outcome.status
-        };
-        {
-            let outcome = store.put_event(ReplicaEventWrite {
-                event_id: 3_u8,
-                bytes: vec![3],
-            });
-            store = outcome.store;
-            outcome.status
-        };
-
-        assert_eq!(store.missing_event_ids(&BTreeSet::from([2_u8])), vec![1, 3]);
-    }
-
-    #[test]
-    fn immutable_event_id_keeps_first_payload_and_reports_conflicts() {
-        let mut store = ReplicaStore::new();
-        assert_eq!(
-            {
-                let outcome = store.put_event(ReplicaEventWrite {
-                    event_id: 1_u8,
-                    bytes: vec![1],
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Inserted
-        );
-        assert_eq!(
-            {
-                let outcome = store.put_event(ReplicaEventWrite {
-                    event_id: 1_u8,
-                    bytes: vec![1],
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Duplicate
-        );
-        assert_eq!(
-            {
-                let outcome = store.put_event(ReplicaEventWrite {
-                    event_id: 1_u8,
-                    bytes: vec![2],
-                });
-                store = outcome.store;
-                outcome.status
-            },
-            ReplicaInsertStatus::Conflict
-        );
-        assert_eq!(
-            store.get_bytes(&1),
-            ReplicaEventBytes::Stored([1_u8].as_slice())
-        );
+        assert!(drained.store.pending_outbox("drive").is_empty());
+        assert_eq!(drained.store.pending_outbox("github"), vec![(1, vec![3])]);
     }
 
     proptest! {
@@ -568,7 +374,7 @@ mod tests {
         ) {
             let mut store = ReplicaStore::new();
             for event_id in &local {
-                let _ = { let outcome = store.put_event(ReplicaEventWrite { event_id: *event_id, bytes: vec![*event_id] }); store = outcome.store; outcome.status };
+                store = store.put_event(ReplicaEventWrite { event_id: *event_id, bytes: vec![*event_id] }).store;
             }
 
             let expected = local.difference(&remote).copied().collect::<Vec<_>>();

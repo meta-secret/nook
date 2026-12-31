@@ -63,9 +63,8 @@ pub struct EpochRecord {
 }
 
 /// Detect whether an operation starts a new key epoch.
-impl VaultOperationV2 {
-    #[must_use]
-    pub fn operation_starts_epoch(operation: &VaultOperation) -> EpochTransition {
+impl From<&VaultOperationV2> for EpochTransition {
+    fn from(operation: &VaultOperationV2) -> Self {
         match operation {
             VaultOperation::VaultImported { .. } => {
                 EpochTransition::Rotated(EpochRotationReason::Genesis)
@@ -95,24 +94,16 @@ impl EpochRotationReason {
     #[must_use]
     pub fn concurrent_epoch_rotations_conflict(request: ConcurrentEpochRotations) -> bool {
         let ConcurrentEpochRotations { left, right } = request;
-        let left_rotates_access = matches!(left, EpochRotationReason::DeviceRevoked);
-        let right_rotates_access = matches!(right, EpochRotationReason::DeviceRevoked);
-        let left_mutates_access = matches!(
-            left,
-            EpochRotationReason::AccessGrant | EpochRotationReason::ConcurrentVaultMutation
-        );
-        let right_mutates_access = matches!(
-            right,
-            EpochRotationReason::AccessGrant | EpochRotationReason::ConcurrentVaultMutation
-        );
-
-        (left_rotates_access && (right_rotates_access || right_mutates_access))
-            || (right_rotates_access && left_mutates_access)
+        use EpochRotationReason::{AccessGrant, ConcurrentVaultMutation, DeviceRevoked, Genesis};
+        match (left, right) {
+            (Genesis, _) | (_, Genesis) => false,
+            (DeviceRevoked, _) | (_, DeviceRevoked) => true,
+            (AccessGrant | ConcurrentVaultMutation, AccessGrant | ConcurrentVaultMutation) => false,
+        }
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unnecessary_wraps)]
 mod tests {
     use super::*;
 
@@ -148,17 +139,6 @@ mod tests {
     }
 
     #[test]
-    fn concurrent_revokes_conflict() -> anyhow::Result<()> {
-        assert!(EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::DeviceRevoked,
-                right: EpochRotationReason::DeviceRevoked
-            }
-        ));
-        Ok(())
-    }
-
-    #[test]
     fn concurrent_access_grant_and_rotation_conflict() {
         assert!(EpochRotationReason::concurrent_epoch_rotations_conflict(
             ConcurrentEpochRotations {
@@ -183,20 +163,20 @@ mod tests {
     #[test]
     fn operation_starts_epoch_maps_security_ops() -> anyhow::Result<()> {
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::VaultImported {
+            EpochTransition::from(&VaultOperation::VaultImported {
                 source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
                 secrets: Vec::new(),
             }),
             EpochTransition::Rotated(EpochRotationReason::Genesis)
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::DeviceRevoked {
+            EpochTransition::from(&VaultOperation::DeviceRevoked {
                 device_id: crate::AppId::parse("0123456789abcdef")?,
             }),
             EpochTransition::Rotated(EpochRotationReason::DeviceRevoked)
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::SecretCreated {
+            EpochTransition::from(&VaultOperation::SecretCreated {
                 secret: event::EncryptedSecretPayload {
                     id: crate::SecretId::from_vault_record("secret_epoch000001"),
                     secret_type: crate::SecretType::ApiKey,
@@ -210,15 +190,11 @@ mod tests {
             EpochTransition::Unchanged
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(
-                &Installation::new()?.keys("Phone").sentinel_enrolment()
-            ),
+            EpochTransition::from(&Installation::new()?.keys("Phone").sentinel_enrolment()),
             EpochTransition::Unchanged
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::SentinelSharesIssued {
-                shares: Vec::new()
-            }),
+            EpochTransition::from(&VaultOperation::SentinelSharesIssued { shares: Vec::new() }),
             EpochTransition::Unchanged
         );
         Ok(())

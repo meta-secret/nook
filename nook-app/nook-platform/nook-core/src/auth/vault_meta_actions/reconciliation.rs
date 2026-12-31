@@ -116,16 +116,16 @@ mod fixtures_test {
             parents: Vec<EventId>,
             operations: Vec<VaultOperation>,
         ) -> anyhow::Result<VaultEvent> {
-            let (event, _) = AppendEventInput {
+            let signed = AppendEventInput {
                 store_id: &self.store_id,
-                actor_id: &self.signing.actor_id()?,
                 signing_identity: &self.signing,
-                parents,
+                parents: parents.into(),
                 key_epoch: &self.key_epoch,
                 created_at: &IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
                 operations,
             }
             .build()?;
+            let event = crate::VaultEvent::from(signed);
             Ok(event)
         }
 

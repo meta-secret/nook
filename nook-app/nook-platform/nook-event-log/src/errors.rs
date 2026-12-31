@@ -229,7 +229,7 @@ mod tests {
         let bytes = EventStorageBytes::from(marker.as_bytes().to_vec());
         for rejected in [
             EventId::parse(marker).map(drop),
-            Ed25519Signature::parse(marker).map(drop),
+            Ed25519Signature::try_from(marker.to_owned()).map(drop),
             KeyringEvent::parse_storage_bytes(&bytes).map(drop),
             VaultEvent::parse_event_storage_bytes(&bytes).map(drop),
             VaultEvent::parse_remote_event_storage_bytes(&bytes).map(drop),

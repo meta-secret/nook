@@ -267,27 +267,14 @@ impl KeyringControlLog {
     /// Heads of the applicable (authorized, fully resolved) graph.
     #[must_use]
     pub fn applicable_heads(&self) -> Vec<EventId> {
-        let applicable = self
-            .causal
-            .applicable_ids()
-            .into_iter()
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        let referenced = applicable
-            .iter()
-            .filter_map(|id| self.events.get(id))
-            .flat_map(|event| event.body.parents.iter().cloned())
-            .collect::<BTreeSet<_>>();
-        applicable
-            .into_iter()
-            .filter(|id| !referenced.contains(id))
-            .collect()
+        self.causal.applicable_history().heads()
     }
 
     /// Applicable events in deterministic causal order.
     pub fn ordered_applicable_events(&self) -> EventResult<Vec<(&EventId, &KeyringEvent)>> {
         let order = self
             .causal
+            .applicable_history()
             .topological_order()
             .map_err(|_| EventError::GraphCycle)?;
         order
@@ -521,8 +508,7 @@ impl KeyringControlLog {
         }) else {
             return Ok(());
         };
-        let applicable = self.causal.applicable_ids();
-        for revocation_id in applicable {
+        for revocation_id in self.causal.applicable_history().ids() {
             if revocation_id == id || self.causal.is_ancestor(id, revocation_id) {
                 continue;
             }
@@ -555,8 +541,8 @@ impl KeyringControlLog {
         loop {
             let candidates = self
                 .causal
-                .applicable_ids()
-                .into_iter()
+                .applicable_history()
+                .ids()
                 .cloned()
                 .collect::<Vec<_>>();
             let mut changed = false;

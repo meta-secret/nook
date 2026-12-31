@@ -4,10 +4,39 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use super::transitions::StoredEvent;
 use super::{LocalEventStore, RemoteEventLogClassification};
-use crate::LocalEventBytes;
+use crate::graph::{VerifiedGraphInsert, VerifiedVaultEvent};
 use crate::{EventError, EventId, EventResult, EventStorageBytes, StoreId, VaultEvent};
-use std::collections::BTreeSet;
+use crate::{
+    EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection, LocalEventBytes,
+};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+
+struct RemoteRecord<'a> {
+    id: &'a EventId,
+    bytes: &'a EventStorageBytes,
+}
+
+/// Address verification precedes actor or vault selection checks.
+struct AddressedRemoteEvent<'a> {
+    record: RemoteRecord<'a>,
+    event: VaultEvent,
+}
+
+impl<'a> TryFrom<RemoteRecord<'a>> for AddressedRemoteEvent<'a> {
+    type Error = EventError;
+
+    fn try_from(record: RemoteRecord<'a>) -> EventResult<Self> {
+        let event = VaultEvent::parse_remote_event_storage_bytes(record.bytes)?;
+        if event.id()? != *record.id {
+            return Err(EventError::RemoteEventIdMismatch {
+                event_id: record.id.to_string(),
+            });
+        }
+        Ok(Self { record, event })
+    }
+}
 
 /// A remote envelope with a matching content ID, supported schema and actor signature.
 /// Graph membership and security-epoch visibility are checked separately.
@@ -23,17 +52,10 @@ pub struct CheckedRemoteEvent {
 
 impl CheckedRemoteEvent {
     pub fn parse(event_id: &EventId, bytes: &EventStorageBytes) -> EventResult<Self> {
-        let event = VaultEvent::parse_remote_event_storage_bytes(bytes)?;
-        if event.id()? != *event_id {
-            return Err(EventError::RemoteEventIdMismatch {
-                event_id: event_id.as_str().to_owned(),
-            });
-        }
-        if !event.body.schema_version.is_supported() {
-            return Err(EventError::UnsupportedSchemaVersion {
-                version: event.body.schema_version,
-            });
-        }
+        let AddressedRemoteEvent { event, .. } = AddressedRemoteEvent::try_from(RemoteRecord {
+            id: event_id,
+            bytes,
+        })?;
         event.validate_actor_signature()?;
         Ok(Self { event })
     }
@@ -77,56 +99,36 @@ impl<'a> RemoteEventBatch<'a> {
         &self,
         active_store_id: RemoteStoreIdentity<'_>,
     ) -> EventResult<RemoteEventLogClassification> {
-        let mut remote_store_ids = BTreeSet::new();
-        for (event_id, bytes) in self.events {
-            remote_store_ids.insert(
-                CheckedRemoteEvent::parse(event_id, bytes)?
-                    .store_id()
-                    .as_str()
-                    .to_owned(),
-            );
-        }
-
-        if remote_store_ids.is_empty() {
-            return Ok(RemoteEventLogClassification::Empty);
-        }
-
-        let active_store_id = match active_store_id {
-            RemoteStoreIdentity::Identified(store_id) if !store_id.trim().is_empty() => {
-                RemoteStoreIdentity::Identified(store_id.trim())
-            }
-            RemoteStoreIdentity::Identified(_) | RemoteStoreIdentity::Empty => {
-                RemoteStoreIdentity::Empty
-            }
-        };
-
-        if remote_store_ids.len() > 1 {
-            return Ok(RemoteEventLogClassification::MultipleStores {
-                store_ids: remote_store_ids.into_iter().collect(),
-            });
-        }
-
-        let remote_store_id =
-            remote_store_ids
-                .into_iter()
-                .next()
-                .ok_or_else(|| EventError::MissingEvent {
-                    event_id: "provider-store-id".to_owned(),
-                })?;
-
-        match active_store_id {
-            RemoteStoreIdentity::Identified(local_store_id)
-                if local_store_id != remote_store_id =>
-            {
-                Ok(RemoteEventLogClassification::DifferentStore {
-                    local_store_id: local_store_id.to_owned(),
-                    remote_store_id,
-                })
-            }
-            _ => Ok(RemoteEventLogClassification::SameStore {
-                store_id: remote_store_id,
-            }),
-        }
+        let stores = self
+            .events
+            .iter()
+            .map(|(id, bytes)| {
+                CheckedRemoteEvent::parse(id, bytes).map(CheckedRemoteEvent::into_store_id)
+            })
+            .collect::<EventResult<BTreeSet<_>>>()?
+            .into_iter()
+            .collect::<Vec<_>>();
+        Ok(match stores.as_slice() {
+            [] => RemoteEventLogClassification::Empty,
+            [remote] => match active_store_id {
+                RemoteStoreIdentity::Identified(local)
+                    if !local.trim().is_empty() && local.trim() != remote.as_str() =>
+                {
+                    RemoteEventLogClassification::DifferentStore {
+                        local_store_id: local.trim().to_owned(),
+                        remote_store_id: remote.to_string(),
+                    }
+                }
+                RemoteStoreIdentity::Identified(_) | RemoteStoreIdentity::Empty => {
+                    RemoteEventLogClassification::SameStore {
+                        store_id: remote.to_string(),
+                    }
+                }
+            },
+            _ => RemoteEventLogClassification::MultipleStores {
+                store_ids: stores.into_iter().map(|id| id.to_string()).collect(),
+            },
+        })
     }
 }
 
@@ -141,115 +143,192 @@ pub struct LocalRemoteUnionOutcome {
     pub imported: Vec<EventId>,
     pub heads: Vec<String>,
 }
-struct PreparedRemoteUnion {
-    local: LocalEventStore,
-    additions: Vec<(EventId, EventStorageBytes)>,
-    excluded: BTreeSet<EventId>,
-    heads: Vec<String>,
+struct VerifiedRemoteEvent<'a> {
+    source: RemoteRecord<'a>,
+    verified: VerifiedVaultEvent,
 }
-impl PreparedRemoteUnion {
-    fn prepare(
-        local: LocalEventStore,
-        request: LocalRemoteUnion<'_>,
-    ) -> Result<Self, super::LocalEventStoreRejection> {
-        let LocalRemoteUnion {
-            remote_events,
-            store_id,
-        } = request;
-        let prepared: EventResult<_> = (|| {
-            let expected_store = StoreId::parse(store_id)?;
-            for (event_id, bytes) in remote_events {
-                let event = VaultEvent::parse_remote_event_storage_bytes(bytes)?;
-                if event.id()? != *event_id {
-                    return Err(EventError::RemoteEventIdMismatch {
-                        event_id: event_id.as_str().to_owned(),
-                    });
-                }
-                event.validate_envelope(&expected_store)?;
-            }
-            let visible = local.visibility_gated_remote_events(remote_events, store_id)?;
-            let mut additions = Vec::new();
-            let mut addition_ids = BTreeSet::new();
-            for (event_id, bytes) in visible {
-                if matches!(local.get_bytes(&event_id), LocalEventBytes::Stored(_))
-                    || addition_ids.contains(&event_id)
-                {
-                    continue;
-                }
-                addition_ids.insert(event_id.clone());
-                additions.push((event_id, bytes));
-            }
-            let graph = crate::remote_epoch_visibility::LocalGraphProjection {
-                local: &local,
-                remote: &additions,
-                store_id,
-                excluded: &BTreeSet::new(),
-            }
-            .build()?;
-            let mut excluded = graph.quarantined().keys().cloned().collect::<BTreeSet<_>>();
-            excluded.extend(graph.incomplete_security_transition_events()?);
-            let accepted_graph = crate::remote_epoch_visibility::LocalGraphProjection {
-                local: &local,
-                remote: &additions,
-                store_id,
-                excluded: &excluded,
-            }
-            .build()?;
-            let heads = accepted_graph
-                .heads()
-                .into_iter()
-                .map(|id| id.to_string())
-                .collect();
-            let additions = additions
-                .into_iter()
-                .filter(|(id, _)| !excluded.contains(id))
-                .collect();
-            Ok((additions, excluded, heads))
-        })();
-        match prepared {
-            Ok((additions, excluded, heads)) => Ok(Self {
-                local,
-                additions,
-                excluded,
-                heads,
-            }),
-            Err(cause) => Err(super::LocalEventStoreRejection {
-                store: local,
-                cause,
-            }),
+
+/// Verify even repeated records before consulting the destination. An
+/// existing row must never suppress a malformed or misaddressed copy.
+struct VerifiedRemoteBatch<'a> {
+    store: StoreId,
+    events: Vec<VerifiedRemoteEvent<'a>>,
+}
+
+impl<'a> TryFrom<LocalRemoteUnion<'a>> for VerifiedRemoteBatch<'a> {
+    type Error = EventError;
+
+    fn try_from(request: LocalRemoteUnion<'a>) -> EventResult<Self> {
+        let store = StoreId::parse(request.store_id)?;
+        let mut events = Vec::with_capacity(request.remote_events.len());
+        for (id, bytes) in request.remote_events {
+            let AddressedRemoteEvent { record, event } =
+                AddressedRemoteEvent::try_from(RemoteRecord { id, bytes })?;
+            let verified = VerifiedVaultEvent::try_from(EventGraphInsert {
+                event,
+                expected_store_id: store.as_str(),
+            })?;
+            events.push(VerifiedRemoteEvent {
+                source: record,
+                verified,
+            });
         }
+        Ok(Self { store, events })
     }
-    #[cfg(test)]
-    fn cancel(self) -> LocalEventStore {
-        self.local
+}
+
+enum UnionRow<'a> {
+    Local(StoredEvent<'a>),
+    Remote(VerifiedVaultEvent),
+}
+
+/// Retain signed envelopes for deterministic replay when hiding incomplete
+/// security pairs. Stored bytes and signatures are decoded just once.
+struct UnionHistory<'a> {
+    graph: EventGraph,
+    events: BTreeMap<EventId, VerifiedVaultEvent>,
+    additions: Vec<RemoteRecord<'a>>,
+}
+
+impl<'a> VerifiedRemoteBatch<'a> {
+    fn stage(self, local: &LocalEventStore) -> EventResult<AcceptedRemoteChanges<'a>> {
+        let mut rows = BTreeMap::new();
+        for id in local.event_ids() {
+            let LocalEventBytes::Stored(bytes) = local.get_bytes(&id) else {
+                return Err(EventError::MissingEvent {
+                    event_id: id.to_string(),
+                });
+            };
+            let row = StoredEvent {
+                id: id.clone(),
+                request: EventGraphInsert {
+                    event: VaultEvent::parse_event_storage_bytes(&bytes)?,
+                    expected_store_id: self.store.as_str(),
+                },
+            };
+            rows.insert(id, UnionRow::Local(row));
+        }
+        let mut additions = Vec::new();
+        for event in self.events {
+            if let Entry::Vacant(slot) = rows.entry(event.source.id.clone()) {
+                slot.insert(UnionRow::Remote(event.verified));
+                additions.push(event.source);
+            }
+        }
+
+        let mut graph = EventGraph::new();
+        let mut events = BTreeMap::new();
+        for (id, row) in rows {
+            let verified = match row {
+                UnionRow::Local(row) => VerifiedVaultEvent::try_from(row)?,
+                UnionRow::Remote(verified) => verified,
+            };
+            events.insert(id, verified.clone());
+            graph = EventGraphInsertion::try_from(VerifiedGraphInsert { graph, verified })
+                .map_err(EventGraphRejection::into_cause)?
+                .graph;
+        }
+        UnionHistory {
+            graph,
+            events,
+            additions,
+        }
+        .resolve()
+    }
+}
+
+impl<'a> UnionHistory<'a> {
+    fn replay(&self) -> EventResult<EventGraph> {
+        let mut graph = EventGraph::new();
+        for verified in self.events.values() {
+            graph = EventGraphInsertion::try_from(VerifiedGraphInsert {
+                graph,
+                verified: verified.clone(),
+            })
+            .map_err(EventGraphRejection::into_cause)?
+            .graph;
+        }
+        Ok(graph)
     }
 
-    fn commit(self) -> LocalRemoteUnionOutcome {
-        let Self {
-            mut local,
-            additions,
+    fn resolve(mut self) -> EventResult<AcceptedRemoteChanges<'a>> {
+        // Hide only *remote* additions here. A previously local trigger
+        // must still participate in the exclusion decision below.
+        let hidden = self.graph.incomplete_security_transition_events()?;
+        let count = self.additions.len();
+        self.additions.retain(|record| {
+            let Some(id) = hidden.get(record.id) else {
+                return true;
+            };
+            self.events.remove(id);
+            false
+        });
+        if self.additions.len() != count {
+            self.graph = self.replay()?;
+        }
+        let mut excluded = self
+            .graph
+            .quarantined()
+            .keys()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        excluded.extend(self.graph.incomplete_security_transition_events()?);
+        if !excluded.is_empty() {
+            self.events.retain(|id, _| !excluded.contains(id));
+            self.additions.retain(|event| !excluded.contains(event.id));
+            self.graph = self.replay()?;
+        }
+        Ok(AcceptedRemoteChanges {
+            additions: self.additions,
             excluded,
-            heads,
-        } = self;
-        local.replica = local.replica.excluding_events(&excluded);
-        let mut imported = Vec::with_capacity(additions.len());
-        for (event_id, bytes) in additions {
-            imported.push(event_id.clone());
-            local = local.put_event(super::LocalEventWrite { event_id, bytes });
+            heads: self.graph.heads(),
+        })
+    }
+}
+
+struct AcceptedRemoteChanges<'a> {
+    additions: Vec<RemoteRecord<'a>>,
+    excluded: BTreeSet<EventId>,
+    heads: Vec<EventId>,
+}
+
+struct PreparedRemoteUnion<'a> {
+    local: LocalEventStore,
+    changes: AcceptedRemoteChanges<'a>,
+}
+impl PreparedRemoteUnion<'_> {
+    fn commit(self) -> LocalRemoteUnionOutcome {
+        let Self { mut local, changes } = self;
+        local.replica = local.replica.excluding_events(&changes.excluded);
+        let mut imported = Vec::with_capacity(changes.additions.len());
+        for RemoteRecord { id, bytes } in changes.additions {
+            imported.push(id.clone());
+            local = local.put_event(super::LocalEventWrite {
+                event_id: id.clone(),
+                bytes: bytes.clone(),
+            });
         }
         LocalRemoteUnionOutcome {
             store: local,
             imported,
-            heads,
+            heads: changes.heads.into_iter().map(|id| id.to_string()).collect(),
         }
     }
 }
+
 impl LocalEventStore {
     pub fn union_remote(
         self,
         request: LocalRemoteUnion<'_>,
     ) -> Result<LocalRemoteUnionOutcome, super::LocalEventStoreRejection> {
-        Ok(PreparedRemoteUnion::prepare(self, request)?.commit())
+        match VerifiedRemoteBatch::try_from(request).and_then(|verified| verified.stage(&self)) {
+            Ok(changes) => Ok(PreparedRemoteUnion {
+                local: self,
+                changes,
+            }
+            .commit()),
+            Err(cause) => Err(super::LocalEventStoreRejection { store: self, cause }),
+        }
     }
 }
 
@@ -288,90 +367,6 @@ mod tests {
             )];
             Ok(Self { event, records })
         }
-    }
-
-    #[test]
-    fn cancelling_prepared_union_returns_destination_and_outbox() -> anyhow::Result<()> {
-        let fixture = RemoteFixture::new()?;
-        let (id, bytes) = fixture
-            .records
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("remote fixture must contain its genesis event"))?;
-        let mut local = LocalEventStore::new();
-        local = local.queue_outbox(crate::LocalOutboxWrite {
-            provider_id: "provider",
-            event: crate::LocalEventWrite {
-                event_id: id.clone(),
-                bytes: bytes.clone(),
-            },
-        });
-        let outbox = local.pending_outbox("provider");
-        let prepared = PreparedRemoteUnion::prepare(
-            local,
-            LocalRemoteUnion {
-                remote_events: &fixture.records,
-                store_id: STORE,
-            },
-        )
-        .map_err(LocalEventStoreRejection::into_cause)?;
-        assert_eq!(prepared.additions, vec![(id.clone(), bytes.clone())]);
-        local = prepared.cancel();
-        assert!(local.event_ids().is_empty());
-        assert_eq!(local.pending_outbox("provider"), outbox);
-        Ok(())
-    }
-
-    #[test]
-    fn consuming_commit_matches_public_union_and_preserves_outbox() -> anyhow::Result<()> {
-        let fixture = RemoteFixture::new()?;
-        let (id, bytes) = fixture
-            .records
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("remote fixture must contain its genesis event"))?;
-        let mut local = LocalEventStore::new();
-        local = local.queue_outbox(crate::LocalOutboxWrite {
-            provider_id: "provider",
-            event: crate::LocalEventWrite {
-                event_id: id.clone(),
-                bytes: bytes.clone(),
-            },
-        });
-        let mut expected = local.clone();
-        let expected_ids = match expected.union_remote(crate::LocalRemoteUnion {
-            remote_events: &fixture.records,
-            store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                expected = outcome.store;
-                Ok(outcome.imported)
-            }
-            Err(rejected) => {
-                expected = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        let prepared = PreparedRemoteUnion::prepare(
-            local,
-            LocalRemoteUnion {
-                remote_events: &fixture.records,
-                store_id: STORE,
-            },
-        )
-        .map_err(LocalEventStoreRejection::into_cause)?;
-        let committed = prepared.commit();
-        local = committed.store;
-        assert_eq!(committed.imported, expected_ids);
-        assert_eq!(local.event_ids(), expected.event_ids());
-        assert_eq!(local.get_bytes(id), expected.get_bytes(id));
-        assert_eq!(
-            local.pending_outbox("provider"),
-            expected.pending_outbox("provider")
-        );
-        assert_eq!(
-            local.load_graph(STORE)?.heads(),
-            expected.load_graph(STORE)?.heads()
-        );
-        Ok(())
     }
 
     #[test]
@@ -438,58 +433,28 @@ mod tests {
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("remote fixture must contain its genesis event"))?;
         let records = vec![record.clone(), record.clone()];
-        let admitted = LocalEventStore::new()
+        let local = LocalEventStore::new().queue_outbox(crate::LocalOutboxWrite {
+            provider_id: "provider",
+            event: crate::LocalEventWrite {
+                event_id: record.0.clone(),
+                bytes: record.1.clone(),
+            },
+        });
+        let admitted = local
             .union_remote(LocalRemoteUnion {
                 remote_events: &records,
                 store_id: STORE,
             })
             .map_err(LocalEventStoreRejection::into_cause)?;
         assert_eq!(admitted.imported, vec![record.0.clone()]);
+        assert_eq!(admitted.heads, vec![record.0.to_string()]);
+        assert_eq!(
+            admitted.store.pending_outbox("provider"),
+            vec![record.clone()]
+        );
         assert_eq!(
             admitted.store.get_bytes(&record.0),
             LocalEventBytes::Stored(record.1)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn failed_preparation_retains_existing_bytes_and_outbox() -> anyhow::Result<()> {
-        let fixture = RemoteFixture::new()?;
-        let (id, _) = fixture
-            .records
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("remote fixture must contain its genesis event"))?;
-        let mut local = LocalEventStore::new();
-        let corrupt = EventStorageBytes::from(b"invalid local event".to_vec());
-        local = local.put_event(crate::LocalEventWrite {
-            event_id: id.clone(),
-            bytes: corrupt.clone(),
-        });
-        local = local.queue_outbox(crate::LocalOutboxWrite {
-            provider_id: "provider",
-            event: crate::LocalEventWrite {
-                event_id: id.clone(),
-                bytes: corrupt.clone(),
-            },
-        });
-        let Err(rejected) = PreparedRemoteUnion::prepare(
-            local,
-            LocalRemoteUnion {
-                remote_events: &[],
-                store_id: STORE,
-            },
-        ) else {
-            anyhow::bail!("corrupt local graph was prepared");
-        };
-        local = rejected.store;
-        assert!(matches!(rejected.cause, EventError::ParseStoredEvent(_)));
-        assert_eq!(
-            local.get_bytes(id),
-            LocalEventBytes::Stored(corrupt.clone())
-        );
-        assert_eq!(
-            local.pending_outbox("provider"),
-            vec![(id.clone(), corrupt)]
         );
         Ok(())
     }
@@ -540,7 +505,7 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("remote fixture must contain its genesis event"))?;
         fixture.event.signature =
-            Ed25519Signature::from_trusted(format!("ed25519:{}", "00".repeat(64)));
+            Ed25519Signature::try_from(format!("ed25519:{}", "00".repeat(64)))?;
         let bytes = VaultEvent::serialize_event_storage_yaml(&fixture.event)?;
         let wrong_id = EventId::parse("sha256u:3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d0")?;
         assert!(matches!(

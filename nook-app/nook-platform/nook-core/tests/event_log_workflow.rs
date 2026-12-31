@@ -76,15 +76,15 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
         device_id: AppId::parse("abcd1234ef567890")?,
     };
     let store_id = StoreId::parse(device.store_id())?;
-    let (event, _) = nook_core::AppendEventInput::build(AppendEventInput {
+    let signed = nook_core::AppendEventInput::build(AppendEventInput {
         store_id: &store_id,
-        actor_id: &device.actor_id()?,
         signing_identity: &device.session.signing,
-        parents: ObservedHeads::parse(&device.session.heads)?.as_parents(),
+        parents: ObservedHeads::try_from(device.session.heads.as_slice())?,
         key_epoch: &EventId::parse(&device.session.key_epoch)?,
         created_at: &IsoTimestamp::parse(TS)?,
         operations: vec![trigger.clone()],
     })?;
+    let event = nook_core::VaultEvent::from(signed);
     let expected_id = event.validate_envelope(&store_id)?;
     let result = match device
         .session
@@ -292,14 +292,12 @@ fn child_event_with_genesis(
         LocalEventBytes::UnknownEvent => return Err(EventError::MissingGenesisBytes.into()),
     };
     let store_id = StoreId::parse(device.store_id())?;
-    let actor_id = device.actor_id()?;
     let key_epoch = EventId::parse(&device.session.key_epoch)?;
     let created_at = IsoTimestamp::from_trusted(TS.to_owned());
-    let (event, child_bytes) = AppendEventInput::build(AppendEventInput {
+    let signed = AppendEventInput::build(AppendEventInput {
         store_id: &store_id,
-        actor_id: &actor_id,
         signing_identity: &device.session.signing,
-        parents: vec![genesis_head.clone()],
+        parents: vec![genesis_head.clone()].into(),
         key_epoch: &key_epoch,
         created_at: &created_at,
         operations: vec![VaultOperation::SecretCreated {
@@ -312,6 +310,8 @@ fn child_event_with_genesis(
             },
         }],
     })?;
+    let child_bytes = nook_core::EventStorageBytes::try_from(&signed)?;
+    let event = nook_core::VaultEvent::from(signed);
     Ok((genesis_head, genesis_bytes, event.id()?, child_bytes.into()))
 }
 

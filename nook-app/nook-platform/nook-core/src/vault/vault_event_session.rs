@@ -10,7 +10,7 @@ use crate::LocalEventBytes;
 use crate::ResolveMemberRosterRequest;
 use crate::{EpochMetadataState, EventError, EventInsertStatus, VaultEpochError};
 use nook_auth2::{BuildMembersRecordsRequest, VaultMember};
-use nook_event_log::EventGraphRejection;
+use nook_event_log::{EventGraphRejection, SignedVaultEvent};
 
 use crate::errors::{VaultError, VaultResult};
 use crate::vault_ids::{AuthKeyId, StoreId};
@@ -144,20 +144,18 @@ impl VaultEventSession {
     ) -> Result<VaultEventAppended, VaultEventSessionRejection> {
         let prepared: VaultResult<_> = (|| {
             let store_id = StoreId::parse(&self.store_id)?;
-            let actor_id = self.actor_id()?;
             let key_epoch = EventId::parse(&self.key_epoch)?;
             let created_at = IsoTimestamp::parse(input.created_at)?;
-            let (event, bytes) = AppendEventInput::build(AppendEventInput {
+            let event = AppendEventInput::build(AppendEventInput {
                 store_id: &store_id,
-                actor_id: &actor_id,
                 signing_identity: &self.signing,
-                parents: ObservedHeads::parse(&self.heads)?.as_parents(),
+                parents: ObservedHeads::try_from(self.heads.as_slice())?,
                 key_epoch: &key_epoch,
                 created_at: &created_at,
                 operations: input.operations,
             })?;
             let event_id = event.id()?;
-            Ok((self.prepare_publication(vec![(event, bytes)])?, event_id))
+            Ok((self.prepare_publication(vec![event])?, event_id))
         })();
         let (prepared, event_id) = match prepared {
             Ok(prepared) => prepared,
@@ -176,11 +174,13 @@ impl VaultEventSession {
 
     fn prepare_publication(
         &self,
-        events: Vec<(crate::VaultEvent, EventStorageBytes)>,
+        events: Vec<SignedVaultEvent>,
     ) -> VaultResult<PreparedSessionPublication> {
         let mut candidate = SessionCandidateGraph::Unloaded;
         let mut prepared = Vec::with_capacity(events.len());
-        for (event, bytes) in events {
+        for signed in events {
+            let bytes = EventStorageBytes::try_from(&signed)?;
+            let event = crate::VaultEvent::from(signed);
             let event_id = event.id()?;
             // Existing event IDs are idempotent, even if unrelated stored data is malformed.
             if matches!(
@@ -367,24 +367,21 @@ impl VaultEventSession {
                 vault_name,
             };
             let store_id = StoreId::parse(&self.store_id)?;
-            let actor_id = self.actor_id()?;
             let key_epoch = EventId::parse(&self.key_epoch)?;
             let created_at = IsoTimestamp::parse(created_at)?;
             let first = AppendEventInput::build(AppendEventInput {
                 store_id: &store_id,
-                actor_id: &actor_id,
                 signing_identity: &self.signing,
-                parents: ObservedHeads::parse(&self.heads)?.as_parents(),
+                parents: ObservedHeads::try_from(self.heads.as_slice())?,
                 key_epoch: &key_epoch,
                 created_at: &created_at,
                 operations: vec![trigger],
             })?;
-            let trigger_id = first.0.id()?;
+            let trigger_id = first.id()?;
             let second = AppendEventInput::build(AppendEventInput {
                 store_id: &store_id,
-                actor_id: &actor_id,
                 signing_identity: &self.signing,
-                parents: vec![trigger_id.clone()],
+                parents: vec![trigger_id.clone()].into(),
                 key_epoch: &trigger_id,
                 created_at: &created_at,
                 operations: vec![checkpoint],

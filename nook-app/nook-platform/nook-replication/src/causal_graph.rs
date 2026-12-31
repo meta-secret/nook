@@ -2,6 +2,7 @@
 
 mod applicability;
 mod union;
+pub use applicability::ApplicableHistory;
 /// Causal membership distinguishes an unknown event from a recorded root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventParents<'a, Id> {
@@ -25,12 +26,6 @@ impl CausalGraphEventCount {
 impl From<usize> for CausalGraphEventCount {
     fn from(value: usize) -> Self {
         Self(value)
-    }
-}
-
-impl From<CausalGraphEventCount> for usize {
-    fn from(value: CausalGraphEventCount) -> Self {
-        value.0
     }
 }
 
@@ -298,38 +293,6 @@ where
             && self.parents.contains_key(right)
     }
 
-    /// Deterministic topological order with identifiers as the tie-break.
-    pub fn topological_order(&self) -> Result<Vec<Id>, CausalGraphError> {
-        let mut ordered = Vec::with_capacity(self.parents.len());
-        let mut remaining: BTreeSet<Id> = self.applicable_ids().into_iter().cloned().collect();
-
-        while !remaining.is_empty() {
-            let ready = remaining
-                .iter()
-                .filter(|id| {
-                    self.parents.get(*id).is_some_and(|parents| {
-                        parents
-                            .iter()
-                            .all(|parent| ordered.contains(parent) || !remaining.contains(parent))
-                    })
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            if ready.is_empty() {
-                return Err(CausalGraphError::Cycle);
-            }
-            let previous_len = remaining.len();
-            for id in ready {
-                remaining.remove(&id);
-                ordered.push(id);
-            }
-            if remaining.len() == previous_len {
-                return Err(CausalGraphError::TopologicalSortStalled);
-            }
-        }
-        Ok(ordered)
-    }
-
     fn normalize_parents(mut parents: Vec<Id>) -> Vec<Id> {
         parents.sort();
         parents.dedup();
@@ -460,113 +423,46 @@ mod tests {
     }
 
     #[test]
-    fn event_count_has_typed_empty_and_single_event_states() {
-        let mut graph = CausalGraph::<_, TestPolicy>::new();
+    fn descendant_stays_pending_until_transitive_ancestor_arrives() -> anyhow::Result<()> {
+        let graph = CausalGraph::<_, TestPolicy>::new();
         assert_eq!(graph.len(), CausalGraphEventCount::EMPTY);
-
-        {
-            let inserted = graph.insert(CausalEventInsertion {
-                id: id("root"),
-                parents: Vec::new(),
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-
-        assert_eq!(graph.len(), CausalGraphEventCount::SINGLE_EVENT);
-    }
-
-    #[test]
-    fn event_count_round_trips_dynamic_values_above_one() {
-        let mut graph = CausalGraph::<_, TestPolicy>::new();
-        for event_id in ["first", "second", "third"] {
-            {
-                let inserted = graph.insert(CausalEventInsertion {
-                    id: id(event_id),
-                    parents: Vec::new(),
-                });
-                graph = inserted.graph;
-                inserted.status
-            };
-        }
-        let count = CausalGraphEventCount::from(3);
-
-        assert_eq!(graph.len(), count);
-        assert_eq!(usize::from(count), 3);
-    }
-
-    #[test]
-    fn pending_child_becomes_applicable_when_parent_arrives() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::<_, TestPolicy>::new();
+        let parent = graph.insert(CausalEventInsertion {
+            id: id("parent"),
+            parents: vec![id("root")],
+        });
         assert_eq!(
-            {
-                let inserted = graph.insert(CausalEventInsertion {
-                    id: id("child"),
-                    parents: vec![id("root")],
-                });
-                graph = inserted.graph;
-                inserted.status
-            },
+            parent.status,
             CausalInsertStatus::Pending {
                 missing_parents: vec![id("root")]
             }
         );
-        assert_eq!(graph.pending_ids(), vec![&id("child")]);
-
+        assert_eq!(parent.graph.len(), CausalGraphEventCount::SINGLE_EVENT);
+        let child = parent.graph.insert(CausalEventInsertion {
+            id: id("child"),
+            parents: vec![id("parent")],
+        });
         assert_eq!(
-            {
-                let inserted = graph.insert(CausalEventInsertion {
-                    id: id("root"),
-                    parents: Vec::new(),
-                });
-                graph = inserted.graph;
-                inserted.status
-            },
-            CausalInsertStatus::Applied
-        );
-        assert!(graph.pending_ids().is_empty());
-        assert_eq!(graph.topological_order()?, vec![id("root"), id("child")]);
-        Ok(())
-    }
-
-    #[test]
-    fn descendant_stays_pending_until_transitive_ancestor_arrives() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::<_, TestPolicy>::new();
-        assert!(matches!(
-            {
-                let inserted = graph.insert(CausalEventInsertion {
-                    id: id("parent"),
-                    parents: vec![id("root")],
-                });
-                graph = inserted.graph;
-                inserted.status
-            },
-            CausalInsertStatus::Pending { .. }
-        ));
-        assert_eq!(
-            {
-                let inserted = graph.insert(CausalEventInsertion {
-                    id: id("child"),
-                    parents: vec![id("parent")],
-                });
-                graph = inserted.graph;
-                inserted.status
-            },
+            child.status,
             CausalInsertStatus::Pending {
                 missing_parents: Vec::new()
             }
         );
-        assert_eq!(graph.pending_ids(), vec![&id("child"), &id("parent")]);
-
-        {
-            let inserted = graph.insert(CausalEventInsertion {
-                id: id("root"),
-                parents: Vec::new(),
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        assert!(graph.pending_ids().is_empty());
+        assert_eq!(child.graph.pending_ids(), vec![&id("child"), &id("parent")]);
+        assert_eq!(child.graph.heads(), vec![id("child")]);
+        assert!(child.graph.applicable_history().heads().is_empty());
+        let root = child.graph.insert(CausalEventInsertion {
+            id: id("root"),
+            parents: Vec::new(),
+        });
+        assert_eq!(root.status, CausalInsertStatus::Applied);
+        assert_eq!(root.graph.len(), CausalGraphEventCount::from(3));
+        assert!(root.graph.pending_ids().is_empty());
+        let history = root.graph.applicable_history();
+        assert_eq!(history.heads(), vec![id("child")]);
+        assert_eq!(
+            history.topological_order()?,
+            vec![id("root"), id("parent"), id("child")]
+        );
         Ok(())
     }
 
@@ -574,30 +470,24 @@ mod tests {
     fn direct_insertion_quarantines_conflicting_parent_sets_deterministically() -> anyhow::Result<()>
     {
         let mut left = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = left.insert(CausalEventInsertion {
+        left = left
+            .insert(CausalEventInsertion {
                 id: id("a"),
                 parents: Vec::new(),
-            });
-            left = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = left.insert(CausalEventInsertion {
+            })
+            .graph;
+        left = left
+            .insert(CausalEventInsertion {
                 id: id("b"),
                 parents: Vec::new(),
-            });
-            left = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = left.insert(CausalEventInsertion {
+            })
+            .graph;
+        left = left
+            .insert(CausalEventInsertion {
                 id: id("same"),
                 parents: vec![id("a")],
-            });
-            left = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
         assert_eq!(
             {
                 let inserted = left.insert(CausalEventInsertion {
@@ -611,30 +501,24 @@ mod tests {
         );
 
         let mut right = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = right.insert(CausalEventInsertion {
+        right = right
+            .insert(CausalEventInsertion {
                 id: id("a"),
                 parents: Vec::new(),
-            });
-            right = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = right.insert(CausalEventInsertion {
+            })
+            .graph;
+        right = right
+            .insert(CausalEventInsertion {
                 id: id("b"),
                 parents: Vec::new(),
-            });
-            right = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = right.insert(CausalEventInsertion {
+            })
+            .graph;
+        right = right
+            .insert(CausalEventInsertion {
                 id: id("same"),
                 parents: vec![id("b")],
-            });
-            right = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
         assert_eq!(
             {
                 let inserted = right.insert(CausalEventInsertion {
@@ -659,30 +543,24 @@ mod tests {
     #[test]
     fn conflicting_parent_replacement_recomputes_cycles_deterministically() -> anyhow::Result<()> {
         let mut left = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = left.insert(CausalEventInsertion {
+        left = left
+            .insert(CausalEventInsertion {
                 id: id("a"),
                 parents: vec![id("same")],
-            });
-            left = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = left.insert(CausalEventInsertion {
+            })
+            .graph;
+        left = left
+            .insert(CausalEventInsertion {
                 id: id("b"),
                 parents: Vec::new(),
-            });
-            left = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = left.insert(CausalEventInsertion {
+            })
+            .graph;
+        left = left
+            .insert(CausalEventInsertion {
                 id: id("same"),
                 parents: vec![id("b")],
-            });
-            left = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
         assert_eq!(
             {
                 let inserted = left.insert(CausalEventInsertion {
@@ -696,30 +574,24 @@ mod tests {
         );
 
         let mut right = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = right.insert(CausalEventInsertion {
+        right = right
+            .insert(CausalEventInsertion {
                 id: id("a"),
                 parents: vec![id("same")],
-            });
-            right = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = right.insert(CausalEventInsertion {
+            })
+            .graph;
+        right = right
+            .insert(CausalEventInsertion {
                 id: id("b"),
                 parents: Vec::new(),
-            });
-            right = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = right.insert(CausalEventInsertion {
+            })
+            .graph;
+        right = right
+            .insert(CausalEventInsertion {
                 id: id("same"),
                 parents: vec![id("a")],
-            });
-            right = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
         assert_eq!(
             {
                 let inserted = right.insert(CausalEventInsertion {
@@ -746,30 +618,24 @@ mod tests {
     #[test]
     fn parent_sets_are_normalized_before_duplicate_detection() -> anyhow::Result<()> {
         let mut graph = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("a"),
                 parents: Vec::new(),
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+            })
+            .graph;
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("b"),
                 parents: Vec::new(),
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+            })
+            .graph;
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("same"),
                 parents: vec![id("b"), id("a"), id("b")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
 
         assert_eq!(
             {
@@ -793,121 +659,73 @@ mod tests {
     #[test]
     fn concurrent_branches_and_join_have_deterministic_heads() -> anyhow::Result<()> {
         let mut graph = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("root"),
                 parents: Vec::new(),
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+            })
+            .graph;
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("left"),
                 parents: vec![id("root")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+            })
+            .graph;
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("right"),
                 parents: vec![id("root")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
 
         assert!(graph.are_concurrent(&id("left"), &id("right")));
         assert_eq!(graph.heads(), vec![id("left"), id("right")]);
 
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("join"),
                 parents: vec![id("left"), id("right")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
         assert_eq!(graph.heads(), vec![id("join")]);
-        Ok(())
-    }
-
-    #[test]
-    fn quarantined_events_are_excluded_from_projection_order() -> anyhow::Result<()> {
-        let mut graph = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = graph.insert(CausalEventInsertion {
-                id: id("root"),
-                parents: Vec::new(),
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = graph.insert(CausalEventInsertion {
-                id: id("rejected"),
-                parents: vec![id("root")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = graph.insert(CausalEventInsertion {
-                id: id("descendant"),
-                parents: vec![id("rejected")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        graph = graph.quarantine(CausalQuarantine {
-            id: id("rejected"),
-            reason: CausalQuarantineReason::Policy(TestPolicy::Rejected),
-        });
-        graph = graph.quarantine(CausalQuarantine {
-            id: id("descendant"),
-            reason: CausalQuarantineReason::AncestorRejected,
-        });
-
-        assert_eq!(graph.topological_order()?, vec![id("root")]);
-        assert_eq!(graph.heads(), vec![id("root")]);
+        assert_eq!(
+            graph.applicable_history().topological_order()?,
+            vec![id("root"), id("left"), id("right"), id("join")]
+        );
         Ok(())
     }
 
     #[test]
     fn quarantine_propagates_through_indexed_and_future_descendants() -> anyhow::Result<()> {
         let mut graph = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("root"),
                 parents: Vec::new(),
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+            })
+            .graph;
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("rejected"),
                 parents: vec![id("root")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+            })
+            .graph;
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("descendant"),
                 parents: vec![id("rejected")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
 
         graph = graph.quarantine(CausalQuarantine {
             id: id("rejected"),
             reason: CausalQuarantineReason::Policy(TestPolicy::InvalidSignature),
         });
         assert!(graph.quarantined().contains_key("descendant"));
-        assert_eq!(graph.topological_order()?, vec![id("root")]);
+        assert_eq!(
+            graph.applicable_history().topological_order()?,
+            vec![id("root")]
+        );
         assert_eq!(
             {
                 let inserted = graph.insert(CausalEventInsertion {
@@ -922,21 +740,24 @@ mod tests {
             }
         );
         assert!(graph.quarantined().contains_key("future"));
-        assert_eq!(graph.topological_order()?, vec![id("root")]);
+        assert_eq!(graph.heads(), vec![id("root")]);
+        assert_eq!(graph.applicable_history().heads(), vec![id("root")]);
+        assert_eq!(
+            graph.applicable_history().topological_order()?,
+            vec![id("root")]
+        );
         Ok(())
     }
 
     #[test]
     fn cycles_are_quarantined_and_excluded_from_applicability() -> anyhow::Result<()> {
         let mut graph = CausalGraph::<_, TestPolicy>::new();
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("left"),
                 parents: vec![id("right")],
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
         assert_eq!(
             {
                 let inserted = graph.insert(CausalEventInsertion {
@@ -950,20 +771,24 @@ mod tests {
                 reason: CausalQuarantineReason::Cycle
             }
         );
-        {
-            let inserted = graph.insert(CausalEventInsertion {
+        graph = graph
+            .insert(CausalEventInsertion {
                 id: id("unrelated"),
                 parents: Vec::new(),
-            });
-            graph = inserted.graph;
-            inserted.status
-        };
+            })
+            .graph;
 
         assert!(!graph.is_ancestor(&id("unrelated"), &id("left")));
         assert!(graph.is_ancestor(&id("right"), &id("left")));
         assert!(!graph.are_concurrent(&id("left"), &id("right")));
-        assert_eq!(graph.applicable_ids(), vec![&id("unrelated")]);
-        assert_eq!(graph.topological_order()?, vec![id("unrelated")]);
+        assert_eq!(
+            graph.applicable_history().ids().collect::<Vec<_>>(),
+            vec![&id("unrelated")]
+        );
+        assert_eq!(
+            graph.applicable_history().topological_order()?,
+            vec![id("unrelated")]
+        );
         assert_eq!(
             graph.quarantined().keys().cloned().collect::<Vec<_>>(),
             vec![id("left"), id("right")]
