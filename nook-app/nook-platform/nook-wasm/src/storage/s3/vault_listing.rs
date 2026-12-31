@@ -21,7 +21,8 @@ use super::{S3Discovery, S3EventStore, S3Publication, S3Storage};
 use crate::NookError;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, DirectLog, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
+    CheckedKeyringWrite, CountedVaultNamespace, DirectLog, ListedVault, ObservedVault,
+    ProviderLocation,
 };
 use crate::storage::remote_event::RemoteEventRead;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -34,7 +35,7 @@ pub(crate) struct S3VaultListing<'a> {
 
 pub(crate) struct S3Namespace {
     placed: PlacedNamespace,
-    inventory: Option<Inventory>,
+    inventory: Inventory,
 }
 
 struct Inventory {
@@ -87,7 +88,8 @@ impl S3EventStore<'_> {
 
 impl ProviderLocation for S3VaultListing<'_> {
     type Namespace = S3Namespace;
-    const PROVIDER: &'static str = "S3";
+    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
+        crate::storage::checked_event_write::EventWriteProvider::S3;
 
     async fn namespaces(&self, kind: EventLogNamespaceKind) -> Result<Vec<S3Namespace>, NookError> {
         let mut visible = Vec::new();
@@ -108,10 +110,7 @@ impl ProviderLocation for S3VaultListing<'_> {
                     failure: S3RequestFailure::ManifestRollback,
                 });
             }
-            visible.push(S3Namespace {
-                placed,
-                inventory: Some(inventory),
-            });
+            visible.push(S3Namespace { placed, inventory });
         }
         Ok(visible)
     }
@@ -124,12 +123,7 @@ impl ProviderLocation for S3VaultListing<'_> {
         &self,
         vault: ListedVault<S3Namespace>,
     ) -> impl Future<Output = Result<ObservedVault<'_>, NookError>> {
-        let Some(inventory) = &vault.namespace.inventory else {
-            return future::ready(Err(NookError::S3Request {
-                request: S3Request::HeadRead,
-                failure: S3RequestFailure::MalformedResponse,
-            }));
-        };
+        let inventory = &vault.namespace.inventory;
         future::ready(Ok(CountedVaultNamespace {
             keyring: vault.namespace.placed.keyring().clone(),
             store_id: vault.store_id,
@@ -143,10 +137,7 @@ impl ProviderLocation for S3VaultListing<'_> {
             storage: self.storage,
             placed: &namespace.placed,
         };
-        match &namespace.inventory {
-            Some(inventory) => store.verified_events(inventory).await,
-            None => store.verified_events(&store.inventory().await?).await,
-        }
+        store.verified_events(&namespace.inventory).await
     }
 
     async fn listed_vault_events(&self, id: &StoreId) -> Result<Vec<LocalEventWrite>, NookError> {
@@ -156,27 +147,27 @@ impl ProviderLocation for S3VaultListing<'_> {
                 failure: S3RequestFailure::ManifestRollback,
             });
         };
-        self.events(&S3Namespace {
-            placed,
-            inventory: None,
-        })
-        .await
+        let store = S3EventStore {
+            storage: self.storage,
+            placed: &placed,
+        };
+        store.verified_events(&store.inventory().await?).await
     }
 
-    fn keyring_log(
-        &self,
-        keyring_id: &KeyringId,
-    ) -> impl Future<Output = Result<S3Namespace, NookError>> {
-        future::ready(Ok(S3Namespace {
-            placed: PlacedNamespace::keyring_log(keyring_id.clone()),
-            inventory: None,
-        }))
+    async fn keyring_log(&self, keyring_id: &KeyringId) -> Result<S3Namespace, NookError> {
+        let placed = PlacedNamespace::keyring_log(keyring_id.clone());
+        let store = S3EventStore {
+            storage: self.storage,
+            placed: &placed,
+        };
+        let inventory = store.inventory().await?;
+        Ok(S3Namespace { placed, inventory })
     }
 
-    async fn put_event(&self, write: NamespaceWrite<'_, S3Namespace>) -> Result<(), NookError> {
+    async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
         S3EventStore {
             storage: self.storage,
-            placed: &write.namespace.placed,
+            placed: write.namespace,
         }
         .publish_events(S3Publication {
             publisher: write.publisher,

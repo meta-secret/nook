@@ -82,11 +82,6 @@ fn owner_caller_fixture() -> crate::storage::fetch_stub::FetchRoute {
     )
 }
 
-struct CloudKitRecordQuery<'a> {
-    web_auth_token: &'a str,
-    target: &'a ICloudSharedTarget,
-    record_name: &'a str,
-}
 impl ICloudEventStore<'_> {
     /// The share owner reaches its zone through its private database; every
     /// participant reaches it through its shared database.
@@ -133,20 +128,16 @@ impl ICloudEventStore<'_> {
 }
 
 impl ICloudEventStore<'_> {
-    async fn lookup_vault_record(
-        request: CloudKitRecordQuery<'_>,
-    ) -> Result<RecordLookup, NookError> {
-        let CloudKitRecordQuery {
-            web_auth_token,
-            target,
-            record_name,
-        } = request;
+    async fn lookup_record(&self, id: &EventId) -> Result<RecordLookup, NookError> {
+        let target = self.target;
+        let web_auth_token = self.web_auth_token.expose();
+        let record_name = Self::icloud_event_record_name(&self.namespace(), id);
         const PATH: &str = "records/lookup";
         let client = Client::new();
         let body = Self::with_icloud_zone(
             ICloudLookup {
                 records: [ICloudRecordReference {
-                    record_name: record_name.to_owned(),
+                    record_name: record_name.clone(),
                 }],
             },
             target,
@@ -160,31 +151,17 @@ impl ICloudEventStore<'_> {
         let operation = ICloudRequest::RecordLookup;
         let reply: ICloudRecordsResponse = operation.json(request.json(&body)).await?;
         reply
-            .lookup(target, record_name)
+            .lookup(target, &record_name)
             .map_err(|cause| operation.failure(cause))
     }
 
-    async fn lookup_record(request: CloudKitRecordQuery<'_>) -> Result<RecordLookup, NookError> {
-        let CloudKitRecordQuery {
-            web_auth_token,
-            target,
-            record_name,
-        } = request;
-        Self::lookup_vault_record(CloudKitRecordQuery {
-            web_auth_token,
-            target,
-            record_name,
-        })
-        .await
-    }
-
-    pub(crate) async fn list_icloud_event_ids(&self) -> Result<Vec<String>, NookError> {
+    async fn list_icloud_event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let web_auth_token = self.web_auth_token;
         let target = self.target;
         let token = web_auth_token.expose();
         let namespace = self.namespace();
         let client = Client::new();
-        let mut event_ids = Vec::new();
+        let mut event_ids = BTreeSet::new();
         let mut pages = QueryPages::default();
 
         const PATH: &str = "records/query";
@@ -234,15 +211,13 @@ impl ICloudEventStore<'_> {
                 "CloudKit event query parsed"
             );
             for record in &records {
-                if let EventIdentity::Declared(event_id) = record.event_id()
-                    && let Ok(id) = EventId::parse(&event_id)
-                {
+                if let EventIdentity::Declared(id) | EventIdentity::Padded(id) = record.event_id() {
                     if record.location() != FieldText::Text(namespace.clone())
                         || record.record_name != Self::icloud_event_record_name(&namespace, &id)
                     {
                         return Err(NookError::CloudInventoryConflict);
                     }
-                    event_ids.push(event_id);
+                    event_ids.insert(id);
                 }
             }
             pages = match completion {
@@ -250,8 +225,6 @@ impl ICloudEventStore<'_> {
                 QueryCompletion::Continue(marker) => pages.advance(marker)?,
             };
         }
-        event_ids.sort();
-        event_ids.dedup();
         tracing::info!(
             scope = "wasm-icloud",
             event_count = event_ids.len(),
@@ -263,18 +236,8 @@ impl ICloudEventStore<'_> {
     /// A lookup answered with no record reads as an event the namespace does
     /// not hold.
     async fn read_icloud_event(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
-        let web_auth_token = self.web_auth_token;
-        let target = self.target;
-        let token = web_auth_token.expose();
-        let record_name = Self::icloud_event_record_name(&self.namespace(), event_id);
         tracing::info!(scope = "wasm-icloud", "CloudKit event fetch started");
-        let record = match Self::lookup_record(CloudKitRecordQuery {
-            web_auth_token: token,
-            target,
-            record_name: &record_name,
-        })
-        .await?
-        {
+        let record = match self.lookup_record(event_id).await? {
             RecordLookup::Loaded(record) => record,
             RecordLookup::Missing => return Ok(RemoteEventRead::Unavailable),
         };
@@ -283,14 +246,14 @@ impl ICloudEventStore<'_> {
                 ICloudRequest::RecordLookup.violation(ICloudViolation::EventLocationMismatch)
             );
         }
-        let stored_event_id = match record.event_id() {
-            EventIdentity::Declared(id) => id,
+        match record.event_id() {
+            EventIdentity::Declared(id) if &id == event_id => {}
             EventIdentity::Missing => {
                 return Err(ICloudRequest::RecordLookup.malformed(AnswerDefect::UnexpectedShape));
             }
-        };
-        if stored_event_id != event_id.as_str() {
-            return Err(ICloudRequest::RecordLookup.violation(ICloudViolation::EventIdMismatch));
+            EventIdentity::Declared(_) | EventIdentity::Padded(_) | EventIdentity::Invalid => {
+                return Err(ICloudRequest::RecordLookup.violation(ICloudViolation::EventIdMismatch));
+            }
         }
         let content = match record.content() {
             FieldText::Text(content) => content,
@@ -309,11 +272,7 @@ impl ICloudEventStore<'_> {
 
 impl EventStore for ICloudEventStore<'_> {
     async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
-        self.list_icloud_event_ids()
-            .await?
-            .iter()
-            .map(|raw| Ok(EventId::parse(raw)?))
-            .collect()
+        self.list_icloud_event_ids().await
     }
 
     async fn read(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
@@ -480,10 +439,7 @@ mod tests {
             record.location(),
             FieldText::Text("vault:store_abcdefghijk".to_owned())
         );
-        assert_eq!(
-            record.event_id(),
-            EventIdentity::Declared(event_id.to_string())
-        );
+        assert_eq!(record.event_id(), EventIdentity::Declared(event_id));
 
         // An event id is only ever read from its field, never from the name.
         let undisclosed = ICloudRecord {
@@ -540,7 +496,8 @@ mod fetch_tests {
         );
         let second = format!(
             r#"{{"records":[{},{}]}}"#,
-            event_record(a.as_str(), "a"),
+            // Listing accepts a padded field while the record name remains canonical.
+            event_record(a.as_str(), "a").replace("sha256u:", " sha256u:"),
             event_record(b.as_str(), "b")
         );
         let stub = FetchStub::install(vec![
@@ -553,10 +510,7 @@ mod fetch_tests {
             target: &super::owner_share_fixture()?,
             placed: &location,
         };
-        assert_eq!(
-            store.list_icloud_event_ids().await?,
-            [a.to_string(), b.to_string()]
-        );
+        assert_eq!(store.list_icloud_event_ids().await?, BTreeSet::from([a, b]));
         assert_eq!(stub.calls().len(), 2);
         drop(stub);
 
@@ -611,6 +565,20 @@ mod fetch_tests {
         assert_eq!(
             store.read(&wanted).await?,
             RemoteEventRead::Retrieved(b"body".to_vec().into())
+        );
+        drop(stub);
+
+        // Addressed reads require the exact field, even for a valid record name.
+        let padded = found.replace("sha256u:", " sha256u:");
+        let stub = FetchStub::install(vec![FetchRoute::ok("POST", LOOKUP, &padded)])?;
+        let Err(NookError::Provider(failure)) = store.read(&wanted).await else {
+            anyhow::bail!("expected an event identity mismatch")
+        };
+        assert_eq!(
+            failure.cause,
+            nook_core::ProviderFailureCause::Protocol(nook_core::ProtocolViolation::ICloud(
+                ICloudViolation::EventIdMismatch,
+            ))
         );
         drop(stub);
 

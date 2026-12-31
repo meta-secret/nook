@@ -10,8 +10,11 @@ use nook_core::{EventLogLocation, StoreId};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookVaultManager;
-use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
-use crate::storage::provider_vault_listing::DriveVaultListing;
+use crate::storage::checked_event_write::{
+    CheckedEventWrite, CheckedEventWriteRequest, EventWriteProvider,
+};
+use crate::storage::provider_vault_listing::{DriveVaultListing, DriveVaultWrite};
+use std::borrow::Cow;
 
 #[wasm_bindgen]
 impl NookVaultManager {
@@ -51,14 +54,17 @@ impl NookVaultManager {
         .build()?;
         let event_id = request.id()?;
         let location = EventLogLocation::Vault(store_id);
-        let event = CheckedEventWrite::parse(CheckedEventWriteRequest {
-            bytes: bytes.as_ref(),
+        let event = CheckedEventWrite::try_from(CheckedEventWriteRequest {
+            bytes: Cow::Owned(bytes),
             event_id: &event_id,
             location: &location,
-            provider: "Drive",
+            provider: EventWriteProvider::Drive,
         })?;
         listing
-            .put_vault_event(event, app_key.app_id(), &approved)
+            .put_vault_event(DriveVaultWrite {
+                event,
+                approved: &approved,
+            })
             .await?;
         Ok(())
     }

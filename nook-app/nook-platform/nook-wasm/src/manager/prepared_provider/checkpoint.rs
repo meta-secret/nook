@@ -1,39 +1,16 @@
 //! Device-encrypted restart material is a starting position for one live
 //! provider query. It cannot add events to either signed graph.
 use crate::storage::ResumeEvidence;
-use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor};
-use crate::storage::drive_events::{DriveCheckpoint, DriveDiscovery};
-use crate::storage::github_events::{GitHubCheckpointVersions, GitHubDiscovery};
-use crate::storage::icloud::{ICloudCheckpoint, ICloudDiscovery};
+use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor, Cursor, Restart};
+use crate::storage::drive_events::DriveDiscovery;
+use crate::storage::github_events::GitHubDiscovery;
+use crate::storage::icloud::ICloudDiscovery;
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    AppKey, CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, EventId,
-    EventLogLocation, KeyringControlState, Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
+    AppKey, CloudInventory, CloudInventorySave, EventId, EventLogLocation, KeyringControlState,
+    Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
 };
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Restart {
-    pub(super) membership: CloudInventoryCheckpoint,
-    pub(super) cursor: Cursor,
-    pub(super) revision: Sha256Hex,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) enum Cursor {
-    Github {
-        account: Sha256Hex,
-        state: GitHubCheckpointVersions,
-    },
-    Drive {
-        account: Sha256Hex,
-        state: DriveCheckpoint,
-    },
-    ICloud(ICloudCheckpoint),
-}
 
 pub(super) enum Feed<'a> {
     Github(&'a Sha256Hex, &'a GitHubDiscovery),
@@ -141,15 +118,13 @@ impl Receipt<'_> {
             cursor,
             revision: revision.clone(),
         };
-        let record = CloudCheckpoint {
-            device,
-            ids: self.ids,
-            checkpoint: &checkpoint,
-        };
-        match self.origin {
-            Origin::Discovered => self.floor.admit_checkpoint(record).await?,
-            Origin::Published => self.floor.published_checkpoint(record).await?,
-        }
+        self.floor
+            .checkpoint(CloudCheckpoint::Record {
+                device,
+                ids: self.ids,
+                checkpoint: Box::new(checkpoint),
+            })
+            .await?;
         Ok(ResumeEvidence::Available(revision))
     }
 }

@@ -9,135 +9,130 @@
 
 use super::diagnostics::CloudKitRequest;
 use crate::storage::provider_request::ProviderRequestExt;
-use nook_core::{ICloudRequest, ProtocolViolation};
+use nook_core::{EventCopyComparison, EventStorageText, ICloudRequest, ProtocolViolation};
 use reqwest::Client;
-use std::str;
 
 use super::wire::{
     EventIdentity, FieldText, ICloudCreate, ICloudCreateOperation, ICloudCreateRecord,
-    ICloudEventFields, ICloudRecord, ICloudRecordReference, ICloudRecordsResponse, ICloudTextField,
-    RecordLookup, ZoneRequest,
+    ICloudEventContent, ICloudEventFields, ICloudEventIdentity, ICloudRecord,
+    ICloudRecordReference, ICloudRecordsResponse, ICloudTextField, RecordLookup, ZoneRequest,
 };
-use super::{CloudKitRecordQuery, ICLOUD_EVENT_RECORD_TYPE, ICloudEventStore};
+use super::{ICLOUD_EVENT_RECORD_TYPE, ICloudEventStore};
 use crate::NookError;
 use crate::storage::checked_event_write::CheckedEventWrite;
-use nook_core::{EventId, ICloudSharedTarget};
+
+/// A checked event addressed within the selected share. The operation,
+/// conflict lookup and reply check all use this one record name.
+pub(super) struct CloudKitWrite<'a> {
+    store: &'a ICloudEventStore<'a>,
+    checked: &'a CheckedEventWrite<'a>,
+    name: String,
+}
 
 impl ICloudEventStore<'_> {
-    fn verify_record(
-        &self,
-        record: &ICloudRecord,
-        checked: &CheckedEventWrite<'_>,
-    ) -> Result<(), ProtocolViolation> {
-        if record.location() == FieldText::Text(self.namespace())
-            && record.event_id() == EventIdentity::Declared(checked.event_id().to_string())
-            && matches!(record.content(), FieldText::Text(content) if checked.matches(content.as_bytes()))
-        {
-            return Ok(());
+    pub(super) fn bind<'a>(
+        &'a self,
+        checked: &'a CheckedEventWrite<'a>,
+    ) -> Result<CloudKitWrite<'a>, NookError> {
+        match checked.location() {
+            location if location == self.placed.location() => Ok(CloudKitWrite {
+                store: self,
+                checked,
+                name: Self::icloud_event_record_name(&self.namespace(), checked.event_id()),
+            }),
+            _ => Err(NookError::CloudInventoryConflict),
         }
-        Err(ProtocolViolation::EventContentDiverged)
+    }
+}
+
+impl CloudKitWrite<'_> {
+    pub(super) fn event_id(&self) -> &nook_core::EventId {
+        self.checked.event_id()
     }
 
-    async fn existing_event(
-        &self,
-        checked: &CheckedEventWrite<'_>,
-    ) -> Result<RecordLookup, NookError> {
-        Self::lookup_record(CloudKitRecordQuery {
-            web_auth_token: self.web_auth_token.expose(),
-            target: self.target,
-            record_name: &Self::icloud_event_record_name(&self.namespace(), checked.event_id()),
-        })
-        .await
+    fn verify_record(self, record: &ICloudRecord) -> Result<(), ProtocolViolation> {
+        let content = match (record.location(), record.event_id()) {
+            (FieldText::Text(location), EventIdentity::Declared(id))
+                if location == self.store.namespace() && &id == self.event_id() =>
+            {
+                record.content()
+            }
+            _ => return Err(ProtocolViolation::EventContentDiverged),
+        };
+        let FieldText::Text(text) = content else {
+            return Err(ProtocolViolation::EventContentDiverged);
+        };
+        match self.checked.compare(&text.into_bytes().into()) {
+            EventCopyComparison::KeepExisting | EventCopyComparison::PreferIncoming => Ok(()),
+            EventCopyComparison::Diverged => Err(ProtocolViolation::EventContentDiverged),
+        }
     }
 
-    pub(super) async fn confirm_event(
-        &self,
-        checked: &CheckedEventWrite<'_>,
-    ) -> Result<(), NookError> {
-        match self.existing_event(checked).await? {
+    pub(super) async fn confirm(self) -> Result<(), NookError> {
+        let existing = self.store.lookup_record(self.event_id()).await?;
+        match existing {
             RecordLookup::Loaded(record) => self
-                .verify_record(&record, checked)
+                .verify_record(&record)
                 .map_err(|violation| ICloudRequest::RecordLookup.protocol(violation)),
             RecordLookup::Missing => Err(NookError::CloudInventoryConflict),
         }
     }
 
-    pub(super) fn icloud_event_create_body(
-        target: &ICloudSharedTarget,
-        namespace: &str,
-        event_id: &EventId,
-        record_name: &str,
-        content: &str,
-    ) -> ZoneRequest<ICloudCreate> {
-        let parent = ICloudRecordReference {
-            record_name: target.root_record_name.clone(),
+    pub(super) fn create_body(&self) -> Result<ZoneRequest<ICloudCreate<'_>>, NookError> {
+        let value = EventStorageText::try_from(self.checked.storage())
+            .map_err(|_| NookError::Serialization("Event YAML must be UTF-8".into()))?;
+        let target = self.store.target;
+        let record = ICloudCreateRecord {
+            record_type: ICLOUD_EVENT_RECORD_TYPE,
+            record_name: &self.name,
+            fields: ICloudEventFields {
+                location: ICloudTextField {
+                    value: self.store.namespace(),
+                },
+                event_id: ICloudEventIdentity {
+                    value: self.event_id(),
+                },
+                content: ICloudEventContent { value },
+            },
+            parent: ICloudRecordReference {
+                record_name: target.root_record_name.clone(),
+            },
         };
-        Self::with_icloud_zone(
+        Ok(ICloudEventStore::with_icloud_zone(
             ICloudCreate {
-                operations: [ICloudCreateOperation {
-                    operation_type: super::wire::RecordOperation::Create,
-                    record: ICloudCreateRecord {
-                        record_type: ICLOUD_EVENT_RECORD_TYPE,
-                        record_name: record_name.to_owned(),
-                        fields: ICloudEventFields {
-                            location: ICloudTextField {
-                                value: namespace.to_owned(),
-                            },
-                            event_id: ICloudTextField {
-                                value: event_id.to_string(),
-                            },
-                            content: ICloudTextField {
-                                value: content.to_owned(),
-                            },
-                        },
-                        parent,
-                    },
-                }],
+                operations: [ICloudCreateOperation::Create { record }],
             },
             target,
-        )
+        ))
     }
 
-    /// Each create is an independent immutable operation. A successful HTTP
-    /// status alone cannot acknowledge an operation inside a `CloudKit` reply.
-    pub(super) async fn create_event(
-        &self,
-        checked: &CheckedEventWrite<'_>,
-    ) -> Result<(), NookError> {
-        let content = str::from_utf8(checked.bytes())
-            .map_err(|_| NookError::Serialization("Event YAML must be UTF-8".into()))?;
-        let namespace = self.namespace();
-        let name = Self::icloud_event_record_name(&namespace, checked.event_id());
-        let body = Self::icloud_event_create_body(
-            self.target,
-            &namespace,
-            checked.event_id(),
-            &name,
-            content,
-        );
+    /// A successful HTTP status alone cannot acknowledge the operation.
+    pub(super) async fn create(self) -> Result<(), NookError> {
         let operation = ICloudRequest::RecordSave;
         let request = Client::new()
-            .post(Self::icloud_database_url(self.target, "records/modify"))
-            .query(&Self::icloud_auth_query(self.web_auth_token.expose()))
-            .json(&body);
+            .post(ICloudEventStore::icloud_database_url(
+                self.store.target,
+                "records/modify",
+            ))
+            .query(&ICloudEventStore::icloud_auth_query(
+                self.store.web_auth_token.expose(),
+            ))
+            .json(&self.create_body()?);
         let response = operation.send(request).await?;
-        let status = response.status();
-        if status == reqwest::StatusCode::CONFLICT {
-            return self.confirm_event(checked).await;
-        }
-        if !status.is_success() {
-            return Err(operation.answered(status));
-        }
-        let reply: ICloudRecordsResponse = operation.decode(response).await?;
-        if reply.create_conflict(&name) {
-            return self.confirm_event(checked).await;
+        let reply: ICloudRecordsResponse = match response.status() {
+            reqwest::StatusCode::CONFLICT => return self.confirm().await,
+            status if status.is_success() => operation.decode(response).await?,
+            status => return Err(operation.answered(status)),
+        };
+        if reply.create_conflict(&self.name) {
+            return self.confirm().await;
         }
         match reply
-            .lookup(self.target, &name)
+            .lookup(self.store.target, &self.name)
             .map_err(|cause| operation.failure(cause))?
         {
             RecordLookup::Loaded(record) => self
-                .verify_record(&record, checked)
+                .verify_record(&record)
                 .map_err(|violation| operation.protocol(violation)),
             RecordLookup::Missing => Err(NookError::CloudInventoryConflict),
         }
@@ -196,15 +191,19 @@ mod tests {
     )]
     fn shared_event_create_is_scoped_to_the_shared_root_hierarchy() -> anyhow::Result<()> {
         let target = SharedTargetFixture::new(ICloudShareRole::Participant)?.0;
-        let event_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-        let body = ICloudEventStore::icloud_event_create_body(
-            &target,
-            "vault:store_abcdefghijk",
-            &event_id,
-            "nook-event-test",
-            "encrypted-event",
+        let fixture = crate::storage::checked_event_write::tests::EventFixture::new()?;
+        let placed = nook_core::PlacedNamespace::vault(
+            nook_core::KeyringId::parse("idn_abcdefghijk")?,
+            nook_core::StoreId::parse("store_testtoken11")?,
         );
-
+        let store = ICloudEventStore {
+            web_auth_token: &nook_core::ProviderSecretText::try_from("web-token".to_owned())?,
+            target: &target,
+            placed: &placed,
+        };
+        let checked = fixture.checked(placed.location())?;
+        let write = store.bind(&checked)?;
+        let body = write.create_body()?;
         let body: CreateBody = serde_json::from_str(&serde_json::to_string(&body)?)?;
         let zone = body.zone;
         assert_eq!(zone.zone_name, "shared-zone");
@@ -222,7 +221,7 @@ mod tests {
                 .get(ICLOUD_CONTENT_FIELD)
                 .ok_or_else(|| anyhow::anyhow!("content field must be present"))?
                 .value,
-            "encrypted-event"
+            std::str::from_utf8(&fixture.bytes)?
         );
         // The record names the log it belongs to, so a vault can be listed and
         // deleted on its own.
@@ -232,7 +231,7 @@ mod tests {
                 .get(ICLOUD_LOCATION_FIELD)
                 .ok_or_else(|| anyhow::anyhow!("location field must be present"))?
                 .value,
-            "vault:store_abcdefghijk"
+            "vault:store_testtoken11:idn_abcdefghijk"
         );
         Ok(())
     }
@@ -249,22 +248,25 @@ mod fetch_tests {
     const LOOKUP: &str = "records/lookup";
     const MODIFY: &str = "records/modify";
 
-    fn existing(fixture: &EventFixture, content: &str) -> anyhow::Result<String> {
-        let target = super::super::owner_share_fixture()?;
-        let namespace = "vault:store_testtoken11:idn_abcdefghijk";
-        let name = ICloudEventStore::icloud_event_record_name(namespace, &fixture.event_id);
-        let body = ICloudEventStore::icloud_event_create_body(
-            &target,
-            namespace,
-            &fixture.event_id,
-            &name,
-            content,
-        );
-        let [operation] = body.payload.operations;
-        Ok(format!(
-            r#"{{"records":[{}]}}"#,
-            serde_json::to_string(&operation.record)?
-        ))
+    impl EventFixture {
+        fn existing(&self, content: &str) -> anyhow::Result<String> {
+            let location = nook_core::PlacedNamespace::vault(
+                nook_core::KeyringId::parse("idn_abcdefghijk")?,
+                nook_core::StoreId::parse("store_testtoken11")?,
+            );
+            let store = ICloudEventStore {
+                web_auth_token: &WasmFixture::secret("web-token")?,
+                target: &super::super::owner_share_fixture()?,
+                placed: &location,
+            };
+            let checked = self.checked(location.location())?;
+            let write = store.bind(&checked)?;
+            let [ICloudCreateOperation::Create { record }] =
+                write.create_body()?.payload.operations;
+            let mut response = serde_json::to_value(record)?;
+            response["fields"]["content"]["value"] = serde_json::Value::from(content);
+            Ok(serde_json::json!({ "records": [response] }).to_string())
+        }
     }
 
     #[wasm_bindgen_test]
@@ -290,34 +292,55 @@ mod fetch_tests {
         let stub = FetchStub::install(vec![FetchRoute::ok(
             "POST",
             MODIFY,
-            &existing(&fixture, str::from_utf8(&fixture.bytes)?)?,
+            &fixture.existing(std::str::from_utf8(&fixture.bytes)?)?,
         )])?;
         store
-            .create_event(&fixture.checked(location.location())?)
+            .bind(&fixture.checked(location.location())?)?
+            .create()
             .await?;
         assert_eq!(stub.calls().len(), 1);
         drop(stub);
 
-        let content = str::from_utf8(&fixture.bytes)?;
+        let content = std::str::from_utf8(&fixture.bytes)?;
         let stub = FetchStub::install(vec![FetchRoute::ok(
             "POST",
             LOOKUP,
-            &existing(&fixture, content)?,
+            &fixture.existing(content)?,
         )])?;
         store
-            .confirm_event(&fixture.checked(location.location())?)
+            .bind(&fixture.checked(location.location())?)?
+            .confirm()
             .await?;
         assert_eq!(stub.calls().len(), 1);
+        drop(stub);
+
+        let padded = fixture.existing(content)?.replace(
+            r#""event_id":{"value":"sha256u:"#,
+            r#""event_id":{"value":" sha256u:"#,
+        );
+        let stub = FetchStub::install(vec![FetchRoute::ok("POST", LOOKUP, &padded)])?;
+        let Err(NookError::Provider(failure)) = store
+            .bind(&fixture.checked(location.location())?)?
+            .confirm()
+            .await
+        else {
+            anyhow::bail!("expected rejection of the padded replay identity")
+        };
+        assert_eq!(
+            failure.cause,
+            nook_core::ProviderFailureCause::Protocol(ProtocolViolation::EventContentDiverged)
+        );
         drop(stub);
 
         let _stub = FetchStub::install(vec![FetchRoute::ok(
             "POST",
             LOOKUP,
-            &existing(&fixture, "different")?,
+            &fixture.existing("different")?,
         )])?;
         assert!(
             store
-                .confirm_event(&fixture.checked(location.location())?)
+                .bind(&fixture.checked(location.location())?)?
+                .confirm()
                 .await
                 .is_err()
         );
@@ -344,17 +367,18 @@ mod fetch_tests {
             target: &super::super::owner_share_fixture()?,
             placed: &location,
         };
-        let content = str::from_utf8(&fixture.bytes)?;
+        let content = std::str::from_utf8(&fixture.bytes)?;
         let name =
             ICloudEventStore::icloud_event_record_name(&location.cloudkit_tag(), &fixture.event_id);
         let exists =
             format!(r#"{{"records":[{{"serverErrorCode":"EXISTS","recordName":"{name}"}}]}}"#);
         let stub = FetchStub::install(vec![
             FetchRoute::ok("POST", MODIFY, &exists),
-            FetchRoute::ok("POST", LOOKUP, &existing(&fixture, content)?),
+            FetchRoute::ok("POST", LOOKUP, &fixture.existing(content)?),
         ])?;
         store
-            .create_event(&fixture.checked(location.location())?)
+            .bind(&fixture.checked(location.location())?)?
+            .create()
             .await?;
         assert_eq!(stub.calls().len(), 2);
         drop(stub);
@@ -367,10 +391,11 @@ mod fetch_tests {
         };
         let stub = FetchStub::install(vec![
             conflict,
-            FetchRoute::ok("POST", LOOKUP, &existing(&fixture, content)?),
+            FetchRoute::ok("POST", LOOKUP, &fixture.existing(content)?),
         ])?;
         store
-            .create_event(&fixture.checked(location.location())?)
+            .bind(&fixture.checked(location.location())?)?
+            .create()
             .await?;
         assert_eq!(stub.calls().len(), 2);
         drop(stub);
@@ -383,11 +408,12 @@ mod fetch_tests {
         };
         let stub = FetchStub::install(vec![
             conflict,
-            FetchRoute::ok("POST", LOOKUP, &existing(&fixture, "different")?),
+            FetchRoute::ok("POST", LOOKUP, &fixture.existing("different")?),
         ])?;
         assert!(
             store
-                .create_event(&fixture.checked(location.location())?)
+                .bind(&fixture.checked(location.location())?)?
+                .create()
                 .await
                 .is_err()
         );
@@ -396,7 +422,8 @@ mod fetch_tests {
         let _stub = FetchStub::install(vec![FetchRoute::failing("POST", MODIFY, 500)])?;
         assert!(
             store
-                .create_event(&fixture.checked(location.location())?)
+                .bind(&fixture.checked(location.location())?)?
+                .create()
                 .await
                 .is_err()
         );

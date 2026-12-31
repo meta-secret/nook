@@ -80,7 +80,7 @@ pub(crate) use secrets::{
 pub use sync::cloud_checkpoint::{
     CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize,
 };
-pub use sync::github_blob::GitBlobChecksum;
+pub use sync::github_blob::{GitBlobChecksum, GitObjectId, InvalidGitObjectId};
 pub(crate) use sync::{
     authorized_accounts, drive_vault_folder, key_in_use_addition, passkey_keyring_addition,
     provider_keyring_choice, provider_keyring_details, provider_keyring_join, provider_keyring_log,
@@ -376,16 +376,16 @@ pub use nook_event_log::{
     Ed25519Signature, EncryptedSecretPayload, EpochCheckpoint, EpochMetadataState, EpochRecord,
     EpochRotationReason, EpochTransition, EpochVaultName, EventCount, EventGraph, EventGraphInsert,
     EventGraphInsertion, EventGraphRejection, EventGraphVaultArchitecture, EventId,
-    EventInsertStatus, EventLookup, EventPendingReason, EventStorageBytes, GenesisImportPayload,
-    GenesisImportRequest, KeyEpoch, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
-    LocalEventStore, LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval,
-    LocalOutboxRemovalResult, LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion,
-    LocalRemoteUnionOutcome, NativeHistory, NativePublication, ObservedHeads, ProjectedSecret,
-    ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
-    RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
-    SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
-    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
-    VaultProjection,
+    EventInsertStatus, EventLookup, EventPendingReason, EventStorageBytes, EventStorageText,
+    GenesisImportPayload, GenesisImportRequest, KeyEpoch, LocalEventAppend,
+    LocalEventAppendOutcome, LocalEventBytes, LocalEventStore, LocalEventStoreRejection,
+    LocalEventWrite, LocalOutboxRemoval, LocalOutboxRemovalResult, LocalOutboxRemoved,
+    LocalOutboxWrite, LocalRemoteUnion, LocalRemoteUnionOutcome, NativeHistory, NativePublication,
+    ObservedHeads, ProjectedSecret, ProjectedSecretLifecycle, ProjectedSecretOrigin,
+    ProjectedVaultName, ProjectionEpoch, RemoteEventBatch, RemoteEventLogClassification,
+    RemoteEventWrites, RemoteStoreIdentity, SecretFingerprint, SecretReplacementConflict,
+    SecurityConflict, SentinelShareIssuedPayload, SigningIdentity, VaultEvent, VaultEventBody,
+    VaultEventSchemaVersion, VaultOperation, VaultProjection,
 };
 pub use nook_event_log::{
     CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,

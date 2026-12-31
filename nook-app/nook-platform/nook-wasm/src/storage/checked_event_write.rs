@@ -10,7 +10,10 @@
 use crate::NookError;
 #[cfg(test)]
 use nook_core::GenesisImportRequest;
-use nook_core::{EventCopyComparison, EventId, EventLogLocation, KeyringEvent, VaultEvent};
+use nook_core::{
+    EventCopyComparison, EventId, EventLogLocation, EventStorageBytes, KeyringEvent, VaultEvent,
+};
+use std::borrow::Cow;
 
 /// Event bytes parsed with the schema of the namespace they are stored in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,36 +33,6 @@ impl ParsedLogEvent {
         }
     }
 
-    pub(super) fn parse(bytes: &[u8], location: &EventLogLocation) -> Result<Self, NookError> {
-        let storage = bytes.to_vec().into();
-        match location {
-            EventLogLocation::Keyring(_) => {
-                KeyringEvent::parse_storage_bytes(&storage).map(Self::Keyring)
-            }
-            EventLogLocation::Vault(_) => {
-                VaultEvent::parse_remote_event_storage_bytes(&storage).map(Self::Vault)
-            }
-        }
-        .map_err(NookError::from)
-    }
-
-    /// Compare provider copies in their original form. The outgoing write
-    /// parser above still requires a current envelope.
-    pub(super) fn parse_provider(
-        bytes: &[u8],
-        location: &EventLogLocation,
-    ) -> nook_core::EventResult<Self> {
-        match location {
-            EventLogLocation::Keyring(keyring) => Ok(Self::Keyring(
-                KeyringEvent::parse_provider_bytes(&bytes.to_vec().into(), keyring)?,
-            )),
-            EventLogLocation::Vault(_) => {
-                VaultEvent::parse_remote_event_storage_bytes(&bytes.to_vec().into())
-                    .map(Self::Vault)
-            }
-        }
-    }
-
     pub(super) fn id(&self) -> Result<EventId, NookError> {
         match self {
             Self::Vault(event) => event.id(),
@@ -67,6 +40,50 @@ impl ParsedLogEvent {
         }
         .map_err(NookError::from)
     }
+}
+
+/// A stored envelope interpreted in precisely one namespace.
+pub(super) struct LogDocument<'a> {
+    pub(super) bytes: &'a EventStorageBytes,
+    pub(super) location: &'a EventLogLocation,
+}
+
+impl LogDocument<'_> {
+    pub(super) fn current(self) -> Result<ParsedLogEvent, NookError> {
+        match self.location {
+            EventLogLocation::Keyring(_) => {
+                KeyringEvent::parse_storage_bytes(self.bytes).map(ParsedLogEvent::Keyring)
+            }
+            EventLogLocation::Vault(_) => {
+                VaultEvent::parse_remote_event_storage_bytes(self.bytes).map(ParsedLogEvent::Vault)
+            }
+        }
+        .map_err(NookError::from)
+    }
+
+    /// Older keyring copies must keep their provenance for comparison. They
+    /// cannot enter the current-envelope admission path used for new writes.
+    pub(super) fn provider(self) -> nook_core::EventResult<ParsedLogEvent> {
+        match self.location {
+            EventLogLocation::Keyring(keyring) => {
+                KeyringEvent::parse_provider_bytes(self.bytes, keyring).map(ParsedLogEvent::Keyring)
+            }
+            EventLogLocation::Vault(_) => {
+                VaultEvent::parse_remote_event_storage_bytes(self.bytes).map(ParsedLogEvent::Vault)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, strum::Display)]
+pub(crate) enum EventWriteProvider {
+    Drive,
+    GitHub,
+    CloudKit,
+    S3,
+    Folder,
+    #[cfg(test)]
+    Test,
 }
 
 impl crate::NookDatabase {
@@ -81,58 +98,62 @@ impl crate::NookDatabase {
 
 pub(crate) struct CheckedEventWrite<'a> {
     event_id: &'a EventId,
-    bytes: &'a [u8],
+    bytes: Cow<'a, EventStorageBytes>,
     location: &'a EventLogLocation,
     event: ParsedLogEvent,
 }
 
 /// Named values required to check one content-addressed write.
-#[derive(Clone, Copy)]
 pub(crate) struct CheckedEventWriteRequest<'a> {
-    pub(crate) bytes: &'a [u8],
+    pub(crate) bytes: Cow<'a, EventStorageBytes>,
     pub(crate) event_id: &'a EventId,
     pub(crate) location: &'a EventLogLocation,
-    pub(crate) provider: &'a str,
+    pub(crate) provider: EventWriteProvider,
 }
 
-impl<'a> CheckedEventWrite<'a> {
-    pub(crate) fn parse(request: CheckedEventWriteRequest<'a>) -> Result<Self, NookError> {
+impl<'a> TryFrom<CheckedEventWriteRequest<'a>> for CheckedEventWrite<'a> {
+    type Error = NookError;
+
+    fn try_from(request: CheckedEventWriteRequest<'a>) -> Result<Self, NookError> {
         let CheckedEventWriteRequest {
             bytes,
             event_id,
             location,
             provider,
         } = request;
-        let event = ParsedLogEvent::parse(bytes, location)
-            .map_err(|e| NookError::Serialization(format!("{provider} event parse: {e}")))?;
+        let event = LogDocument {
+            bytes: &bytes,
+            location,
+        }
+        .current()
+        .map_err(|e| NookError::Serialization(format!("{provider} event parse: {e}")))?;
         match &event {
             ParsedLogEvent::Vault(value) => value.validate_encrypted_payloads()?,
             ParsedLogEvent::Keyring(value) => value.validate_encrypted_payloads()?,
         }
-        let actual = event.id()?;
-        if actual != *event_id {
-            return Err(NookError::Serialization(format!(
-                "{provider} event id mismatch: expected {}, got {}",
-                event_id.as_str(),
-                actual.as_str()
-            )));
+        match event.id()? {
+            actual if actual == *event_id => Ok(Self {
+                event_id,
+                bytes,
+                location,
+                event,
+            }),
+            actual => Err(NookError::Serialization(format!(
+                "{provider} event id mismatch: expected {event_id}, got {actual}"
+            ))),
         }
-        Ok(Self {
-            event_id,
-            bytes,
-            location,
-            event,
-        })
     }
+}
 
+impl CheckedEventWrite<'_> {
     #[must_use]
     pub(crate) fn event_id(&self) -> &EventId {
         self.event_id
     }
 
     #[must_use]
-    pub(crate) fn bytes(&self) -> &[u8] {
-        self.bytes
+    pub(crate) fn storage(&self) -> &EventStorageBytes {
+        &self.bytes
     }
 
     pub(super) fn parsed(&self) -> &ParsedLogEvent {
@@ -145,11 +166,20 @@ impl<'a> CheckedEventWrite<'a> {
         self.location
     }
 
-    #[must_use]
-    pub(crate) fn matches(&self, bytes: &[u8]) -> bool {
-        self.bytes == bytes
-            || ParsedLogEvent::parse_provider(bytes, self.location)
-                .is_ok_and(|event| event.compare_copy(&self.event) != EventCopyComparison::Diverged)
+    /// An already present event can satisfy a write only when its full
+    /// contents match, including any signature and keyring provenance.
+    pub(super) fn compare(&self, bytes: &EventStorageBytes) -> EventCopyComparison {
+        match bytes {
+            identical if identical == self.storage() => EventCopyComparison::KeepExisting,
+            _ => LogDocument {
+                bytes,
+                location: self.location,
+            }
+            .provider()
+            .map_or(EventCopyComparison::Diverged, |event| {
+                event.compare_copy(&self.event)
+            }),
+        }
     }
 }
 
@@ -176,10 +206,10 @@ pub(super) mod tests {
                 actor_id: &identity.actor_id()?,
                 key_epoch: &EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,
                 payload: GenesisImportPayload {
-                    source_content_hash: nook_auth2::Sha256Hex::from_trusted("deadbeef".repeat(8)),
+                    source_content_hash: nook_auth2::Sha256Hex::parse(&"deadbeef".repeat(8))?,
                     secrets: vec![],
                 },
-                created_at: &IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
+                created_at: &IsoTimestamp::parse("2026-06-28T00:00:00Z")?,
                 signing_key: identity.signing_key(),
             })?;
             Ok(Self {
@@ -194,11 +224,11 @@ pub(super) mod tests {
             &'a self,
             location: &'a EventLogLocation,
         ) -> anyhow::Result<CheckedEventWrite<'a>> {
-            Ok(CheckedEventWrite::parse(CheckedEventWriteRequest {
-                bytes: &self.bytes,
+            Ok(CheckedEventWrite::try_from(CheckedEventWriteRequest {
+                bytes: Cow::Owned(self.bytes.clone().into()),
                 event_id: &self.event_id,
                 location,
-                provider: "Test",
+                provider: EventWriteProvider::Test,
             })?)
         }
     }
@@ -212,25 +242,30 @@ pub(super) mod tests {
         )
     )]
     fn checked_write_preserves_bytes_and_compares_the_complete_event() -> anyhow::Result<()> {
-        let mut fixture = EventFixture::new()?;
+        let fixture = EventFixture::new()?;
         let location =
             nook_core::EventLogLocation::Vault(nook_core::StoreId::parse("store_abcdefghijk")?);
-        let checked = CheckedEventWrite::parse(CheckedEventWriteRequest {
-            bytes: &fixture.bytes,
-            event_id: &fixture.event_id,
-            location: &location,
-            provider: "Fixture",
-        })?;
+        let checked = fixture.checked(&location)?;
         assert_eq!(checked.event_id(), &fixture.event_id);
-        assert_eq!(checked.bytes(), fixture.bytes);
+        assert_eq!(
+            checked.storage(),
+            &EventStorageBytes::from(fixture.bytes.clone())
+        );
         let mut equivalent = fixture.bytes.clone();
         equivalent.extend_from_slice(b"\n");
-        assert!(checked.matches(&equivalent));
-        assert!(!checked.matches(b"invalid event"));
-        fixture.event.signature =
-            Ed25519Signature::try_from(format!("ed25519:{}", "11".repeat(64)))?;
-        assert!(
-            !checked.matches(VaultEvent::serialize_event_storage_yaml(&fixture.event)?.as_ref())
+        assert_eq!(
+            checked.compare(&equivalent.into()),
+            EventCopyComparison::KeepExisting
+        );
+        assert_eq!(
+            checked.compare(&b"invalid event".to_vec().into()),
+            EventCopyComparison::Diverged
+        );
+        let mut changed = fixture.event.clone();
+        changed.signature = Ed25519Signature::try_from(format!("ed25519:{}", "11".repeat(64)))?;
+        assert_eq!(
+            checked.compare(&VaultEvent::serialize_event_storage_yaml(&changed)?),
+            EventCopyComparison::Diverged
         );
         Ok(())
     }
@@ -246,67 +281,30 @@ pub(super) mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn a_malformed_event_is_refused_with_its_provider_label() -> anyhow::Result<()> {
+    fn admission_reports_the_provider_and_distinguishes_malformed_from_misaddressed()
+    -> anyhow::Result<()> {
         let event_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let location = EventLogLocation::Vault(StoreId::parse("store_abcdefghijk")?);
-        for provider in ["GitHub", "Drive", "CloudKit", "S3"] {
-            for bytes in [&[0xff][..], b"invalid event"] {
-                match CheckedEventWrite::parse(CheckedEventWriteRequest {
-                    bytes,
-                    event_id: &event_id,
-                    location: &location,
-                    provider,
-                }) {
-                    Err(NookError::Serialization(message)) => {
-                        assert!(message.starts_with(&format!("{provider} event parse:")));
-                    }
-                    Err(_) => anyhow::bail!("unexpected admission error"),
-                    Ok(_) => anyhow::bail!("a malformed event was admitted"),
-                }
-            }
-        }
-        Ok(())
-    }
+        let refused = CheckedEventWrite::try_from(CheckedEventWriteRequest {
+            bytes: Cow::Owned(vec![0xff].into()),
+            event_id: &event_id,
+            location: &location,
+            provider: EventWriteProvider::GitHub,
+        });
+        assert!(
+            matches!(refused, Err(NookError::Serialization(message)) if message.starts_with("GitHub event parse:"))
+        );
 
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn checked_write_rejects_malformed_bytes_and_wrong_requested_id() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let wrong_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-        for (bytes, requested, expected) in [
-            (
-                b"invalid event".as_slice(),
-                &fixture.event_id,
-                "Fixture event parse:".to_owned(),
-            ),
-            (
-                fixture.bytes.as_slice(),
-                &wrong_id,
-                format!(
-                    "Fixture event id mismatch: expected {}, got {}",
-                    wrong_id, fixture.event_id
-                ),
-            ),
-        ] {
-            match CheckedEventWrite::parse(CheckedEventWriteRequest {
-                bytes,
-                event_id: requested,
-                location: &nook_core::EventLogLocation::Vault(nook_core::StoreId::parse(
-                    "store_abcdefghijk",
-                )?),
-                provider: "Fixture",
-            }) {
-                Err(NookError::Serialization(message)) => assert!(message.starts_with(&expected)),
-                Err(_) => anyhow::bail!("unexpected checked-write error"),
-                Ok(_) => anyhow::bail!("invalid event admitted"),
-            }
-        }
+        let misaddressed = CheckedEventWrite::try_from(CheckedEventWriteRequest {
+            bytes: Cow::Owned(fixture.bytes.into()),
+            event_id: &event_id,
+            location: &location,
+            provider: EventWriteProvider::Drive,
+        });
+        assert!(
+            matches!(misaddressed, Err(NookError::Serialization(message)) if message == format!("Drive event id mismatch: expected {event_id}, got {}", fixture.event_id))
+        );
         Ok(())
     }
 }

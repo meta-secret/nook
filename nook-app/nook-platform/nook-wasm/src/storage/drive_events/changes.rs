@@ -141,22 +141,25 @@ mod tests {
         const UPLOAD: &str = "upload/drive/v3/files?uploadType=multipart";
         const MEDIA: &str = "files/created?alt=media";
 
+        impl Fixture {
+            pub(in crate::storage::drive_events::changes) fn created_event(
+                event: &EventFixture,
+            ) -> anyhow::Result<FetchRoute> {
+                let file = File::signed("created", event);
+                Ok(FetchRoute::ok(
+                    "POST",
+                    UPLOAD,
+                    &serde_json::to_string(&file)?,
+                ))
+            }
+        }
+
         impl File {
             fn signed(id: &'static str, event: &EventFixture) -> Self {
                 Self {
                     sha256_checksum: Sha256Hex::from_bytes(&event.bytes).into_inner(),
                     ..Self::event(id, event.event_id.encoded_digest())
                 }
-            }
-        }
-
-        impl File {
-            fn created(&self) -> anyhow::Result<FetchRoute> {
-                Ok(FetchRoute::ok(
-                    "POST",
-                    UPLOAD,
-                    &serde_json::to_string(self)?,
-                ))
             }
         }
 
@@ -180,7 +183,7 @@ mod tests {
                 Fixture::idle("initial")?,
                 Fixture::idle("warm")?,
                 Fixture::empty()?,
-                File::signed("created", &event).created()?,
+                Fixture::created_event(&event)?,
                 FetchRoute::ok("GET", MEDIA, str::from_utf8(&event.bytes)?),
                 Fixture::idle("warm")?,
                 Fixture::page(
@@ -236,7 +239,7 @@ mod tests {
                 )?,
                 Fixture::idle("peer")?,
                 Fixture::empty()?,
-                File::signed("created", &event).created()?,
+                Fixture::created_event(&event)?,
                 FetchRoute::ok("GET", MEDIA, "corrupt"),
             ])?;
             let approved = store.discover_event_ids(&mut discovery).await?;

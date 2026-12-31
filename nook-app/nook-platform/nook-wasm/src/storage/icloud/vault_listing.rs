@@ -17,7 +17,8 @@ use crate::NookError;
 use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, DirectLog, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
+    CheckedKeyringWrite, CountedVaultNamespace, DirectLog, ListedVault, ObservedVault,
+    ProviderLocation,
 };
 use crate::storage::remote_event::RemoteEventRead;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -41,7 +42,8 @@ impl ICloudLocation<'_> {
 
 impl ProviderLocation for ICloudLocation<'_> {
     type Namespace = PlacedNamespace;
-    const PROVIDER: &'static str = "CloudKit";
+    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
+        crate::storage::checked_event_write::EventWriteProvider::CloudKit;
 
     async fn namespaces(
         &self,
@@ -113,18 +115,17 @@ impl ProviderLocation for ICloudLocation<'_> {
         future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
     }
 
-    async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {
+    async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
         let floor = CloudFloor::new(&self.floor_ref()?, write.namespace);
         floor.check(write.approved).await?;
-        let mut published = write.approved.clone();
-        published.insert(write.event.event_id().clone());
         self.store(write.namespace)
             .publish_events(ICloudPublication {
                 events: &[write.event],
                 approved: write.approved,
                 discovery: &mut ICloudDiscovery::transient(),
             })
-            .await?;
-        floor.published(&published).await
+            .await?
+            .publish(&floor)
+            .await
     }
 }

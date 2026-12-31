@@ -14,6 +14,7 @@ use nook_core::{
     MultiDeviceError, NativeHistory, ProjectionEpoch, StorageMode, VaultMetaGraphProjection,
     VaultMetaState, VaultPlacement, VaultProjection, VaultType,
 };
+use std::borrow::Cow;
 
 pub(in crate::manager) struct ManifestWrite<'a> {
     pub(in crate::manager) approved: &'a BTreeSet<EventId>,
@@ -200,11 +201,11 @@ impl NookVaultManager {
         let checked = events
             .iter()
             .map(|(event_id, bytes)| {
-                CheckedEventWrite::parse(CheckedEventWriteRequest {
-                    bytes: bytes.as_ref(),
+                CheckedEventWrite::try_from(CheckedEventWriteRequest {
+                    bytes: Cow::Borrowed(bytes),
                     event_id,
                     location,
-                    provider: remote.label(),
+                    provider: remote.into(),
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;

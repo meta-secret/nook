@@ -360,7 +360,7 @@ impl ProviderInventories {
             .get_mut(placed.location())
             .ok_or(NookError::CloudInventoryConflict)?;
         let provider = remote.cache_ref();
-        match (&remote.provider, remote.event_store(placed).await?) {
+        let confirmed = match (&remote.provider, remote.event_store(placed).await?) {
             (RemoteProvider::Github(github), RemoteEventStore::Github(store)) => {
                 let discovery = InventoryRequest {
                     inventories: &mut log.github,
@@ -374,7 +374,7 @@ impl ProviderInventories {
                         approved,
                         discovery,
                     })
-                    .await?;
+                    .await?
             }
             (RemoteProvider::GoogleDrive(drive), RemoteEventStore::GoogleDrive(store)) => {
                 let discovery = InventoryRequest {
@@ -389,7 +389,7 @@ impl ProviderInventories {
                         approved,
                         discovery,
                     })
-                    .await?;
+                    .await?
             }
             (RemoteProvider::ICloud(icloud), RemoteEventStore::ICloud(store)) => {
                 let discovery = InventoryRequest {
@@ -404,12 +404,12 @@ impl ProviderInventories {
                         approved,
                         discovery,
                     })
-                    .await?;
+                    .await?
             }
             _ => return Err(NookError::CloudInventoryConflict),
-        }
+        };
         slot.published(
-            next,
+            confirmed.reconcile(next)?,
             CheckpointAction::Record {
                 device,
                 feed: log.feed(remote)?,

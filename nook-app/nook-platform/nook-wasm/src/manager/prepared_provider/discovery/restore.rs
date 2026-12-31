@@ -1,11 +1,11 @@
 //! A receipt can seed only a cold feed, and only for its original account.
 //! The feed remains unreadable until the next live provider response.
-use super::super::checkpoint::{Cursor, Feed, LocalCoverage, Restart};
+use super::super::checkpoint::{Feed, LocalCoverage};
 use super::NativeScope;
 use super::{AuthorizedScope, LogInventories, PreparedRemote, PullDiscovery, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeEvidence;
-use crate::storage::cloud_floor::{CloudFloor, CloudResume, Restored};
+use crate::storage::cloud_floor::{CloudFloor, CloudResume, Cursor, Restoration, Restored};
 use crate::storage::drive_events::DriveDiscovery;
 use crate::storage::github_events::{GitHubDiscovery, GitHubEventStore};
 use crate::storage::icloud::ICloudDiscovery;
@@ -83,9 +83,9 @@ impl PreparedRemote {
             return Ok(());
         }
         let CloudResume { guard, restored } =
-            CloudFloor::open_at::<Restart>(&target, location, device).await?;
+            CloudFloor::open_at(&target, location, device).await?;
         state.guard(guard);
-        let ResumeEvidence::Available(snapshot) = restored else {
+        let Restoration::Available(snapshot) = restored else {
             return Ok(());
         };
         if snapshot.placed.location() != location
@@ -102,7 +102,7 @@ impl PreparedRemote {
             placed,
             ids,
             checkpoint,
-        } = snapshot;
+        } = *snapshot;
         state.validate_resume(
             NativeScope {
                 target: &target,

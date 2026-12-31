@@ -177,8 +177,7 @@ impl ICloudEventStore<'_> {
                 ICloudDelete {
                     operations: batch
                         .iter()
-                        .map(|name| ICloudDeleteOperation {
-                            operation_type: super::wire::RecordOperation::ForceDelete,
+                        .map(|name| ICloudDeleteOperation::ForceDelete {
                             record: ICloudRecordReference {
                                 record_name: name.clone(),
                             },
@@ -365,15 +364,11 @@ mod fetch_tests {
         };
         let event = crate::storage::checked_event_write::tests::EventFixture::new()?;
         let name = ICloudEventStore::icloud_event_record_name(&tag, &event.event_id);
-        let body = ICloudEventStore::icloud_event_create_body(
-            store.target,
-            &tag,
-            &event.event_id,
-            &name,
-            str::from_utf8(&event.bytes)?,
-        );
-        let [operation] = body.payload.operations;
-        let row = serde_json::to_string(&operation.record)?;
+        let checked = event.checked(location.location())?;
+        let write = store.bind(&checked)?;
+        let [super::super::wire::ICloudCreateOperation::Create { record }] =
+            write.create_body()?.payload.operations;
+        let row = serde_json::to_string(&record)?;
         let removed = format!(r#"{{"recordName":"{name}","deleted":true}}"#);
         let ack = format!(r#"{{"records":[{removed}]}}"#);
         let changes = |token: &str, rows: &str| {
