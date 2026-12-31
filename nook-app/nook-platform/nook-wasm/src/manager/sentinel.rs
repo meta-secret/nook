@@ -192,7 +192,7 @@ impl NookVaultManager {
         let (session, result) = match session.collect_payload(&response_json, participant_label) {
             Ok(session) => (session, Ok(())),
             Err(rejected) => {
-                let (session, error) = rejected.into_parts();
+                let (session, error) = <(_, _)>::from(rejected);
                 (session, Err(error))
             }
         };
@@ -258,9 +258,10 @@ impl NookVaultManager {
                 &identity,
                 &signing.public_key(),
             )?;
-            session = session
-                .collect(own_response)
-                .map_err(|rejected| rejected.into_parts().1)?;
+            session = session.collect(own_response).map_err(|rejected| {
+                let (_, error) = <(_, _)>::from(rejected);
+                error
+            })?;
         }
         self.sentinel_unlock = CeremonyState::Active(session);
         self.sentinel_unlock_session_status()
@@ -353,7 +354,7 @@ impl NookVaultManager {
         self.sentinel_unlock = match session.collect(response) {
             Ok(session) => CeremonyState::Active(session),
             Err(rejected) => {
-                let (session, error) = rejected.into_parts();
+                let (session, error) = <(_, _)>::from(rejected);
                 self.sentinel_unlock = CeremonyState::Active(session);
                 return Err(error.into());
             }

@@ -141,7 +141,7 @@ impl From<SecretTypeV1> for SecretCategory {
 }
 
 /// Opaque on-disk payload — user secrets are age-armored YAML; auth/join/member rows use JSON or nested armor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify, derive_more::From)]
 #[tsify(type = "string")]
 #[serde(transparent)]
 pub struct StoredRecordPayload(String);
@@ -155,12 +155,6 @@ impl StoredRecordPayload {
     #[must_use]
     pub fn into_inner(self) -> String {
         self.0
-    }
-}
-
-impl From<String> for StoredRecordPayload {
-    fn from(value: String) -> Self {
-        Self(value)
     }
 }
 

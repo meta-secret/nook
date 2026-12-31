@@ -25,7 +25,7 @@ impl NookVaultManager {
         let quorum = match session.into_quorum(&identity) {
             Ok(quorum) => quorum,
             Err(rejected) => {
-                let (session, error) = rejected.into_parts();
+                let (session, error) = <(_, _)>::from(rejected);
                 self.sentinel_unlock = CeremonyState::Active(session);
                 return Err(error.into());
             }
@@ -258,9 +258,10 @@ mod tests {
                     identity,
                     &self.signer.public_key(),
                 )?;
-                session = session
-                    .collect(response)
-                    .map_err(|rejected| rejected.into_parts().1)?;
+                session = session.collect(response).map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?;
             }
             Ok(session)
         }
@@ -346,7 +347,10 @@ mod tests {
         let quorum = fixture
             .ready_session(&fixture.output.stored_records)?
             .into_quorum(&fixture.identity)
-            .map_err(|rejected| rejected.into_parts().1)?;
+            .map_err(|rejected| {
+                let (_, error) = <(_, _)>::from(rejected);
+                error
+            })?;
         let mut completion = PendingUnlockCompletion::from(&mut manager);
         completion.checkpoint = CompletionCheckpoint::PendingAt(CompletionStep::EventLogRead);
         let mut future = Box::pin(completion.complete(quorum, &fixture.identity));
@@ -368,7 +372,10 @@ mod tests {
         let quorum = fixture
             .ready_session(&fixture.output.stored_records)?
             .into_quorum(&fixture.identity)
-            .map_err(|rejected| rejected.into_parts().1)?;
+            .map_err(|rejected| {
+                let (_, error) = <(_, _)>::from(rejected);
+                error
+            })?;
         let mut completion = PendingUnlockCompletion::from(&mut manager);
         completion.checkpoint = CompletionCheckpoint::FailAt(CompletionStep::EventLogRead);
         let mut future = Box::pin(completion.complete(quorum, &fixture.identity));
@@ -406,7 +413,10 @@ mod tests {
             let quorum = fixture
                 .ready_session(&fixture.output.stored_records)?
                 .into_quorum(&fixture.identity)
-                .map_err(|rejected| rejected.into_parts().1)?;
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?;
             let mut future = Box::pin(
                 PendingUnlockCompletion::from(&mut manager).complete(quorum, &fixture.identity),
             );
@@ -503,7 +513,10 @@ mod tests {
                 let quorum = fixture
                     .ready_session(&fixture.output.stored_records)?
                     .into_quorum(&fixture.identity)
-                    .map_err(|rejected| rejected.into_parts().1)?;
+                    .map_err(|rejected| {
+                        let (_, error) = <(_, _)>::from(rejected);
+                        error
+                    })?;
                 let mut completion = PendingUnlockCompletion::from(&mut manager);
                 completion.checkpoint = CompletionCheckpoint::FailAt(step);
                 let error = completion

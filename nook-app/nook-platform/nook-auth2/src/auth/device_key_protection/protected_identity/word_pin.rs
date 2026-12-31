@@ -330,7 +330,7 @@ mod tests {
         let words = Zeroizing::new(challenge.expose().to_owned());
         let display = challenge.display();
         let (app, wrapped) = challenge.confirm(display.expose_secret())?.protect()?;
-        assert!(wrapped.device_mode().is_none());
+        assert!(Option::<crate::PasskeyDeviceProtectionMode>::from(&wrapped).is_none());
         assert!(crate::PasskeyAssertionRequest::try_from(&wrapped).is_err());
         let id = KeyringId::generate()?;
         let seed = Zeroizing::new("11".repeat(32));

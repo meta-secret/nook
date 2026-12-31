@@ -65,7 +65,7 @@ impl NookDatabase {
                 }
             }
         };
-        let authorized = wrapped.credential_id().is_ok_and(|bytes| {
+        let authorized = nook_core::WebAuthnCredentialId::try_from(&wrapped).is_ok_and(|bytes| {
             nook_core::PasskeyAccessProfile::credential_identifier(bytes.as_ref()) == expected
         });
         Ok(if authorized {

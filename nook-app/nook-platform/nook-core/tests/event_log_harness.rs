@@ -160,7 +160,7 @@ impl EventLogDevice {
             let version = value.fingerprint(&self.secrets_key)?;
             let ciphertext = self
                 .crypto
-                .encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+                .encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             Ok(VaultOperation::SecretCreated {
                 secret: EncryptedSecretPayload::from_armored(
                     &SecretId::from_vault_record(secret_id),

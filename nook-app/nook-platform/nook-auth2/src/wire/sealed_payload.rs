@@ -80,8 +80,8 @@ impl<'a> From<&'a EnrollmentInviteVault> for InviteVault<'a> {
         Self {
             store_id: &vault.store_id,
             key_epoch: &vault.key_epoch,
-            secrets_key: &vault.secrets_key,
-            members_key: &vault.members_key,
+            secrets_key: &vault.keys.secrets_key,
+            members_key: &vault.keys.members_key,
         }
     }
 }
@@ -231,7 +231,7 @@ mod tests {
             r#""newMembersKey":"CdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCd","#,
             r#""triggerEventYaml":"trigger\n","checkpointEventYaml":"checkpoint\n"}"#,
         );
-        let expected = DecryptedPlaintext::from_utf8(Zeroizing::new(expected.as_bytes().to_vec()))?;
+        let expected = DecryptedPlaintext::try_from(Zeroizing::new(expected.as_bytes().to_vec()))?;
         assert_eq!(opened, expected);
         Ok(())
     }

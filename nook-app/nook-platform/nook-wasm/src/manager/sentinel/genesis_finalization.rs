@@ -198,7 +198,7 @@ impl NookVaultManager {
         let ready = match session.prepare(signing.signing_key()) {
             Ok(ready) => ready,
             Err(rejected) => {
-                let (session, error) = rejected.into_parts();
+                let (session, error) = <(_, _)>::from(rejected);
                 self.sentinel_genesis_phase = SentinelGenesisPhase::from(&session);
                 self.sentinel_genesis = CeremonyState::Active(session);
                 return Err(error.into());

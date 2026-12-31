@@ -742,8 +742,8 @@ mod tests {
         let (session, error) = session
             .collect_payload(&payload, "")
             .err()
-            .ok_or_else(|| IoError::other("announcement must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("announcement must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::StandaloneSentinelGenesisAnnouncementRejected
@@ -801,8 +801,8 @@ mod tests {
         let (retained, error) = session
             .collect(duplicate)
             .err()
-            .ok_or_else(|| IoError::other("duplicate must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("duplicate must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::DuplicateSentinelGenesisParticipant { .. }
@@ -837,8 +837,8 @@ mod tests {
         let (first, error) = first
             .collect(response)
             .err()
-            .ok_or_else(|| IoError::other("tampered signature must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("tampered signature must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::InvalidSentinelGenesisSignature
@@ -849,8 +849,8 @@ mod tests {
                 ..cross
             })
             .err()
-            .ok_or_else(|| IoError::other("cross-session response must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("cross-session response must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::InvalidSentinelGenesisSession
@@ -874,8 +874,8 @@ mod tests {
         let (_, error) = incomplete
             .prepare(&owner_signing)
             .err()
-            .ok_or_else(|| IoError::other("incomplete roster must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("incomplete roster must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::SentinelGenesisIncomplete { .. }

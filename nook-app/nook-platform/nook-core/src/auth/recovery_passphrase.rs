@@ -41,11 +41,13 @@ impl TryFrom<RecoveryMemberKeys<'_>> for KeyringMemberKeys {
     type Error = crate::VaultError;
 
     fn try_from(member: RecoveryMemberKeys<'_>) -> VaultResult<Self> {
-        let signer = SigningIdentity::from_seed_hex_stored(member.secret.signing_seed().as_str())?;
+        let signing_public_key =
+            nook_auth2::DeviceSigningPublicKey::try_from(member.secret.signing_seed())
+                .map_err(EventError::from)?;
         Ok(Self {
             app_id: member.secret.app_key().app_id().clone(),
             encryption_public_key: member.secret.app_key().public_key(),
-            signing_public_key: signer.public_key(),
+            signing_public_key,
             label: member.label.clone(),
         })
     }

@@ -161,14 +161,9 @@ impl VaultMetaState {
 }
 
 /// Borrowed record state that keeps classification and key resolution together.
+#[derive(derive_more::From)]
 pub struct VaultRecordView<'a> {
     records: &'a [StoredSecretRecord],
-}
-
-impl<'a> From<&'a [StoredSecretRecord]> for VaultRecordView<'a> {
-    fn from(records: &'a [StoredSecretRecord]) -> Self {
-        Self { records }
-    }
 }
 
 impl VaultRecordView<'_> {
@@ -353,7 +348,7 @@ impl<'a> AgeCiphertextOpen<'a> {
     }
 
     fn open(self) -> MultiDeviceResult<crate::DecryptedPlaintext> {
-        crate::DecryptedPlaintext::from_utf8(self.open_bytes()?)
+        crate::DecryptedPlaintext::try_from(self.open_bytes()?)
             .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Read(error.to_string())))
     }
 

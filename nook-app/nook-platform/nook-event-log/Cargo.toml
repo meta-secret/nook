@@ -7,6 +7,7 @@ description.workspace = true
 repository.workspace = true
 
 [dependencies]
+derive_more = { version = "2.1.1", default-features = false, features = ["from"] }
 nook-app-common = { path = "../nook-app-common" }
 semver.workspace = true
 wasm-bindgen = "0.2.130"

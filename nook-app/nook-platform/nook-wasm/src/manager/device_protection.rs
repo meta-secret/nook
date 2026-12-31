@@ -207,15 +207,17 @@ impl NookVaultManager {
         else {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
-        Ok(match identity.wrapped_identity.device_mode() {
-            None => DeviceProtectionDeviceModeState::DevicePassphrase,
-            Some(PasskeyDeviceProtectionMode::Standard) => {
-                DeviceProtectionDeviceModeState::Standard
-            }
-            Some(PasskeyDeviceProtectionMode::AntiHacker) => {
-                DeviceProtectionDeviceModeState::AntiHacker
-            }
-        })
+        Ok(
+            match Option::<PasskeyDeviceProtectionMode>::from(&identity.wrapped_identity) {
+                None => DeviceProtectionDeviceModeState::DevicePassphrase,
+                Some(PasskeyDeviceProtectionMode::Standard) => {
+                    DeviceProtectionDeviceModeState::Standard
+                }
+                Some(PasskeyDeviceProtectionMode::AntiHacker) => {
+                    DeviceProtectionDeviceModeState::AntiHacker
+                }
+            },
+        )
     }
 
     #[wasm_bindgen]

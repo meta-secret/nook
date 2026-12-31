@@ -126,8 +126,15 @@ pub enum SentinelUnlockReadiness {
 ///     MultiDeviceResult, VaultKeys, StoreId, SentinelUnlockPolicy};
 /// let complete = |session: SentinelUnlockSession, response: SentinelUnlockResponse,
 ///     identity: &AppKey, store_id: &StoreId, policy: SentinelUnlockPolicy| -> MultiDeviceResult<VaultKeys> {
-///     let session = session.collect(response).map_err(|rejected| rejected.into_parts().1)?;
-///     session.into_quorum(identity).map_err(|rejected| rejected.into_parts().1)?.check_context(store_id, policy)?.finalize()
+///     let session = session.collect(response).map_err(|rejected| {
+///         let (_, error) = <(_, _)>::from(rejected);
+///         error
+///     })?;
+///     let quorum = session.into_quorum(identity).map_err(|rejected| {
+///         let (_, error) = <(_, _)>::from(rejected);
+///         error
+///     })?;
+///     quorum.check_context(store_id, policy)?.finalize()
 /// };
 /// ```
 ///
@@ -179,10 +186,9 @@ pub struct SentinelUnlockRejection {
     error: MultiDeviceError,
 }
 
-impl SentinelUnlockRejection {
-    #[must_use]
-    pub fn into_parts(self) -> (SentinelUnlockSession, MultiDeviceError) {
-        (*self.session, self.error)
+impl From<SentinelUnlockRejection> for (SentinelUnlockSession, MultiDeviceError) {
+    fn from(rejected: SentinelUnlockRejection) -> Self {
+        (*rejected.session, rejected.error)
     }
 }
 
@@ -489,7 +495,10 @@ mod tests {
         assert_eq!(
             session
                 .into_quorum(&fixture.requester)
-                .map_err(|rejected| rejected.into_parts().1)?
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?
                 .check_context(&fixture.store_id, fixture.policy)?
                 .finalize()?,
             fixture.keys
@@ -508,7 +517,7 @@ mod tests {
             .into_quorum(&fixture.requester)
             .err()
             .ok_or_else(|| anyhow::anyhow!("incomplete quorum must reject"))?;
-        let (session, error) = rejected.into_parts();
+        let (session, error) = <(_, _)>::from(rejected);
         assert!(matches!(
             error,
             MultiDeviceError::NotEnoughSentinelShares { .. }
@@ -519,7 +528,7 @@ mod tests {
             .into_quorum(&wrong)
             .err()
             .ok_or_else(|| anyhow::anyhow!("wrong requester must reject"))?;
-        let (session, error) = rejected.into_parts();
+        let (session, error) = <(_, _)>::from(rejected);
         assert!(matches!(
             error,
             MultiDeviceError::SentinelUnlockRecipientMismatch
@@ -529,7 +538,10 @@ mod tests {
         assert_eq!(
             session
                 .into_quorum(&fixture.requester)
-                .map_err(|rejected| rejected.into_parts().1)?
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?
                 .check_context(&fixture.store_id, fixture.policy)?
                 .finalize()?,
             fixture.keys
@@ -729,7 +741,10 @@ mod tests {
             }
             let quorum = session
                 .into_quorum(&fixture.requester)
-                .map_err(|rejected| rejected.into_parts().1)?;
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?;
             assert_eq!(
                 quorum
                     .check_context(&fixture.store_id, fixture.policy)?
@@ -760,7 +775,10 @@ mod tests {
             }
             let quorum = session
                 .into_quorum(&fixture.requester)
-                .map_err(|rejected| rejected.into_parts().1)?;
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?;
             assert!(matches!(
                 quorum.check_context(&store_id, policy),
                 Err(MultiDeviceError::InvalidSentinelUnlockSession)
@@ -785,7 +803,10 @@ mod tests {
         session = Fixture::collect(session, fixture.response(&request, 1)?)?;
         let quorum = session
             .into_quorum(&fixture.requester)
-            .map_err(|rejected| rejected.into_parts().1)?;
+            .map_err(|rejected| {
+                let (_, error) = <(_, _)>::from(rejected);
+                error
+            })?;
         assert!(
             quorum
                 .check_context(&fixture.store_id, fixture.policy)?
@@ -800,9 +821,10 @@ mod tests {
             session: SentinelUnlockSession,
             response: SentinelUnlockResponse,
         ) -> anyhow::Result<SentinelUnlockSession> {
-            session
-                .collect(response)
-                .map_err(|rejected| rejected.into_parts().1.into())
+            session.collect(response).map_err(|rejected| {
+                let (_, error) = <(_, _)>::from(rejected);
+                error.into()
+            })
         }
 
         fn rejected_collection(
@@ -812,7 +834,7 @@ mod tests {
             session
                 .collect(response)
                 .err()
-                .map(SentinelUnlockRejection::into_parts)
+                .map(Into::into)
                 .ok_or_else(|| anyhow::anyhow!("invalid contribution must reject"))
         }
 

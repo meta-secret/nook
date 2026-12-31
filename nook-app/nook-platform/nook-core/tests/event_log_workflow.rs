@@ -253,7 +253,7 @@ impl SecureNoteFixture<'_> {
         let fingerprint = value.fingerprint(&device.secrets_key)?;
         let ciphertext = device
             .crypto
-            .encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
+            .encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         let operation = VaultOperation::SecretCreated {
             secret: EncryptedSecretPayload::from_armored(
                 &SecretId::from_vault_record(secret_id),

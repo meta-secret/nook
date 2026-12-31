@@ -29,16 +29,14 @@ impl KeyringEventVersions {
         let input = str::from_utf8(bytes.as_ref()).map_err(|e| {
             EventError::ParseStoredEvent(format!("keyring event bytes are not UTF-8: {e}"))
         })?;
-        let fields: Mapping =
-            serde_yaml::from_str(input).map_err(|error| EventError::invalid_event_yaml(&error))?;
+        let fields: Mapping = serde_yaml::from_str(input)?;
         let data = Self::tagged_data(&fields)?;
         if !matches!(data.get("body"), Some(Yaml::Mapping(_))) {
             return Err(EventError::ParseStoredEvent(
                 "expected a signed body mapping".to_owned(),
             ));
         }
-        let Self::V2(current) = serde_yaml::from_str::<Self>(input)
-            .map_err(|error| EventError::invalid_event_yaml(&error))?;
+        let Self::V2(current) = serde_yaml::from_str::<Self>(input)?;
         current.provenance.require_evidence_shape(data)?;
         Ok(Self::V2(current))
     }
@@ -105,8 +103,7 @@ impl KeyringEventV2 {
         bytes: &EventStorageBytes,
         expected: &KeyringId,
     ) -> EventResult<KeyringEventMigration> {
-        let mut fields: Mapping = serde_yaml::from_slice(bytes.as_ref())
-            .map_err(|error| EventError::invalid_event_yaml(&error))?;
+        let mut fields: Mapping = serde_yaml::from_slice(bytes.as_ref())?;
         match (fields.get("version"), fields.get("schema_version")) {
             (Some(_), None) => {
                 Self::parse_storage_bytes(bytes)?.validate_envelope(expected)?;
@@ -119,10 +116,8 @@ impl KeyringEventV2 {
                     EventError::ParseStoredEvent("missing keyring signature".to_owned())
                 })?;
                 let event = Self {
-                    body: serde_yaml::from_value(Yaml::Mapping(fields))
-                        .map_err(|error| EventError::invalid_event_yaml(&error))?,
-                    signature: serde_yaml::from_value(signature)
-                        .map_err(|error| EventError::invalid_event_yaml(&error))?,
+                    body: serde_yaml::from_value(Yaml::Mapping(fields))?,
+                    signature: serde_yaml::from_value(signature)?,
                     provenance: KeyringProvenanceVersions::unrecorded(),
                 };
                 event.validate_envelope(expected)?;

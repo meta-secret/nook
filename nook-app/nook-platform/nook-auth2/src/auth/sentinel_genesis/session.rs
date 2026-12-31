@@ -105,10 +105,9 @@ pub struct SentinelGenesisRejection {
     session: Box<SentinelGenesisSession>,
     error: MultiDeviceError,
 }
-impl SentinelGenesisRejection {
-    #[must_use]
-    pub fn into_parts(self) -> (SentinelGenesisSession, MultiDeviceError) {
-        (*self.session, self.error)
+impl From<SentinelGenesisRejection> for (SentinelGenesisSession, MultiDeviceError) {
+    fn from(rejected: SentinelGenesisRejection) -> Self {
+        (*rejected.session, rejected.error)
     }
 }
 
@@ -154,6 +153,23 @@ pub struct ReadySentinelGenesis<'signing> {
     signing_key: &'signing SigningKey,
 }
 
+impl TryFrom<&str> for SentinelGenesisParticipantResponse {
+    type Error = MultiDeviceError;
+
+    fn try_from(payload: &str) -> MultiDeviceResult<Self> {
+        let header = SentinelPayloadHeader::try_from(payload)?;
+        match SentinelPayloadClassification::from(header) {
+            SentinelPayloadClassification::PublicKeyAnnouncement => {
+                Err(MultiDeviceError::StandaloneSentinelGenesisAnnouncementRejected)
+            }
+            SentinelPayloadClassification::ParticipantResponseCandidate => {
+                serde_json::from_str(payload)
+                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+            }
+        }
+    }
+}
+
 impl SentinelGenesisSession {
     pub fn start(
         identity: &AppKey,
@@ -189,9 +205,10 @@ impl SentinelGenesisSession {
             request,
             participants: Vec::new(),
         };
-        session
-            .collect(response)
-            .map_err(|rejected| rejected.into_parts().1)
+        session.collect(response).map_err(|rejected| {
+            let (_, error) = <(_, _)>::from(rejected);
+            error
+        })
     }
     #[must_use]
     pub fn request(&self) -> &SentinelGenesisRequest {
@@ -259,20 +276,6 @@ impl SentinelGenesisSession {
             Err(error) => Err(self.reject(error)),
         }
     }
-    fn response_from_payload(
-        payload: &str,
-    ) -> MultiDeviceResult<SentinelGenesisParticipantResponse> {
-        let header = SentinelPayloadHeader::parse(payload)?;
-        match header.classification() {
-            SentinelPayloadClassification::PublicKeyAnnouncement => {
-                Err(MultiDeviceError::StandaloneSentinelGenesisAnnouncementRejected)
-            }
-            SentinelPayloadClassification::ParticipantResponseCandidate => {
-                serde_json::from_str(payload)
-                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
-            }
-        }
-    }
     /// Verify signed keys before applying the owner's optional display label.
     pub fn collect_payload(
         self,
@@ -283,7 +286,7 @@ impl SentinelGenesisSession {
         if label.chars().count() > 80 {
             return Err(self.reject(MultiDeviceError::DeviceNameTooLong));
         }
-        match Self::response_from_payload(payload) {
+        match SentinelGenesisParticipantResponse::try_from(payload) {
             Ok(response) => {
                 let mut next = self.collect(response)?;
                 if !label.is_empty() {
@@ -459,7 +462,7 @@ mod tests {
             .prepare(&wrong)
             .err()
             .ok_or_else(|| anyhow::anyhow!("incomplete roster admitted"))?;
-        let (session, error) = rejected.into_parts();
+        let (session, error) = <(_, _)>::from(rejected);
         assert!(matches!(
             error,
             MultiDeviceError::SentinelGenesisIncomplete { .. }
@@ -471,7 +474,7 @@ mod tests {
             .prepare(&wrong)
             .err()
             .ok_or_else(|| anyhow::anyhow!("wrong signer admitted"))?;
-        let (session, error) = rejected.into_parts();
+        let (session, error) = <(_, _)>::from(rejected);
         assert!(matches!(
             error,
             MultiDeviceError::InvalidSentinelGenesisSignature
@@ -494,7 +497,7 @@ mod tests {
                 .collect_payload(payload, &label)
                 .err()
                 .ok_or_else(|| anyhow::anyhow!("invalid payload admitted"))?;
-            let (retained, error) = rejected.into_parts();
+            let (retained, error) = <(_, _)>::from(rejected);
             if label.is_empty() {
                 assert!(matches!(
                     error,
@@ -529,8 +532,8 @@ mod tests {
         let (session, error) = session
             .collect(extra)
             .err()
-            .ok_or_else(|| anyhow::anyhow!("full roster admitted participant"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| anyhow::anyhow!("full roster admitted participant"))?;
         assert!(matches!(error, MultiDeviceError::SentinelGenesisRosterFull));
         assert_eq!(session.participants().len(), 2);
         Ok(())
@@ -548,8 +551,8 @@ mod tests {
         let (session, error) = session
             .prepare(&signer)
             .err()
-            .ok_or_else(|| anyhow::anyhow!("oversized roster admitted"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| anyhow::anyhow!("oversized roster admitted"))?;
         assert!(matches!(
             error,
             MultiDeviceError::SentinelParticipantCountOverflow
