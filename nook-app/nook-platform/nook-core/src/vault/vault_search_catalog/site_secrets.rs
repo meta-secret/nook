@@ -162,7 +162,7 @@ impl SiteSecretCandidate<'_> {
                 secret_id: self.item.id.clone(),
                 title: SiteSecretTitle::from(host.as_str().to_owned()),
                 account: SiteSecretAccount::from(secret.account.trim().to_owned()),
-                saved_host: SiteSecretSavedHost::from(host.into_string()),
+                saved_host: SiteSecretSavedHost::from(String::from(host)),
             }),
             SavedWebsiteMatch::Unmatched => SiteSecretMatch::Unmatched,
         }
@@ -238,7 +238,7 @@ impl SiteSecretCandidate<'_> {
         let Ok(()) = usable else {
             return SiteSecretMatch::Unmatched;
         };
-        let Ok(host) = WebsiteHost::normalize(passkey.rp_id) else {
+        let Ok(host) = WebsiteHost::try_from(passkey.rp_id) else {
             return SiteSecretMatch::Unmatched;
         };
         SiteSecretMatch::Matched(SiteSecretItem {
@@ -258,7 +258,7 @@ impl SiteSecretCandidate<'_> {
                 }
                 .chosen(),
             ),
-            saved_host: SiteSecretSavedHost::from(host.into_string()),
+            saved_host: SiteSecretSavedHost::from(String::from(host)),
         })
     }
 }
@@ -271,8 +271,8 @@ mod tests {
     };
     use crate::{
         ApiKeySecret, AuthenticatorBackupCodeCount, AuthenticatorSecret, LoginSecret, SecretId,
-        SecretType, SecretValue, StoredRecordPayload, SymmetricKey, TotpAlgorithm, TotpDigits,
-        TotpPeriod, TotpSecret, VaultCrypto, VaultKeys,
+        SecretPayloadYaml, SecretType, SecretValue, StoredRecordPayload, SymmetricKey,
+        TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret, VaultCrypto, VaultKeys,
     };
     use std::collections::HashMap;
 
@@ -661,11 +661,11 @@ mod tests {
         ];
         let mut stored = HashMap::new();
         for (index, value) in records.iter().enumerate() {
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(value)?.as_str())?;
             stored.insert(
                 SecretId::from_vault_record(&format!("secret_record{index:05}")),
                 (
-                    value.secret_type(),
+                    SecretType::from(value),
                     StoredRecordPayload::from_age_armored(ciphertext),
                 ),
             );

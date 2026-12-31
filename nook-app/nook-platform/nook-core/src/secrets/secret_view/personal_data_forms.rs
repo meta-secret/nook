@@ -113,72 +113,67 @@ impl fmt::Debug for DomesticAccountSecretForm {
     }
 }
 
-impl PersonSecretForm {
-    #[must_use]
-    pub fn fields(&self) -> PersonFields<'_> {
-        PersonFields {
-            given_name: &self.given_name,
-            middle_name: &self.middle_name,
-            family_name: &self.family_name,
-            birth_date: &self.birth_date,
-            email: &self.email,
-            mobile_phone: &self.mobile_phone,
-            home_phone: &self.home_phone,
-            work_phone: &self.work_phone,
+impl<'a> From<&'a PersonSecretForm> for PersonFields<'a> {
+    fn from(form: &'a PersonSecretForm) -> Self {
+        Self {
+            given_name: &form.given_name,
+            middle_name: &form.middle_name,
+            family_name: &form.family_name,
+            birth_date: &form.birth_date,
+            email: &form.email,
+            mobile_phone: &form.mobile_phone,
+            home_phone: &form.home_phone,
+            work_phone: &form.work_phone,
         }
     }
 }
 
-impl AddressSecretForm {
-    #[must_use]
-    pub fn fields(&self) -> AddressFields<'_> {
-        AddressFields {
-            label: &self.label,
-            address_line1: &self.address_line1,
-            address_line2: &self.address_line2,
-            city: &self.city,
-            region: &self.region,
-            postal_code: &self.postal_code,
-            country: &self.country,
+impl<'a> From<&'a AddressSecretForm> for AddressFields<'a> {
+    fn from(form: &'a AddressSecretForm) -> Self {
+        Self {
+            label: &form.label,
+            address_line1: &form.address_line1,
+            address_line2: &form.address_line2,
+            city: &form.city,
+            region: &form.region,
+            postal_code: &form.postal_code,
+            country: &form.country,
         }
     }
 }
 
-impl IdentityDocumentSecretForm {
-    #[must_use]
-    pub fn fields(&self) -> IdentityDocumentFields<'_> {
-        IdentityDocumentFields {
-            kind: self.kind,
-            number: &self.number,
-            issuer: &self.issuer,
-            issuing_country: &self.issuing_country,
-            issue_date: &self.issue_date,
-            expiry_date: &self.expiry_date,
-            name_as_printed: &self.name_as_printed,
+impl<'a> From<&'a IdentityDocumentSecretForm> for IdentityDocumentFields<'a> {
+    fn from(form: &'a IdentityDocumentSecretForm) -> Self {
+        Self {
+            kind: form.kind,
+            number: &form.number,
+            issuer: &form.issuer,
+            issuing_country: &form.issuing_country,
+            issue_date: &form.issue_date,
+            expiry_date: &form.expiry_date,
+            name_as_printed: &form.name_as_printed,
         }
     }
 }
 
-impl InternationalAccountSecretForm {
-    #[must_use]
-    pub fn fields(&self) -> InternationalAccountFields<'_> {
-        InternationalAccountFields {
-            account_holder: &self.account_holder,
-            bank_name: &self.bank_name,
-            iban: &self.iban,
-            swift_bic: &self.swift_bic,
+impl<'a> From<&'a InternationalAccountSecretForm> for InternationalAccountFields<'a> {
+    fn from(form: &'a InternationalAccountSecretForm) -> Self {
+        Self {
+            account_holder: &form.account_holder,
+            bank_name: &form.bank_name,
+            iban: &form.iban,
+            swift_bic: &form.swift_bic,
         }
     }
 }
 
-impl DomesticAccountSecretForm {
-    #[must_use]
-    pub fn fields(&self) -> DomesticAccountFields<'_> {
-        DomesticAccountFields {
-            account_holder: &self.account_holder,
-            bank_name: &self.bank_name,
-            account_number: &self.account_number,
-            routing_number: &self.routing_number,
+impl<'a> From<&'a DomesticAccountSecretForm> for DomesticAccountFields<'a> {
+    fn from(form: &'a DomesticAccountSecretForm) -> Self {
+        Self {
+            account_holder: &form.account_holder,
+            bank_name: &form.bank_name,
+            account_number: &form.account_number,
+            routing_number: &form.routing_number,
         }
     }
 }
@@ -190,7 +185,10 @@ mod tests {
         InternationalAccountSecretForm, PersonSecretForm,
     };
     use crate::errors::SecretPayloadError;
-    use crate::{IdentityDocumentKind, SecretFormFields, SecretType, SecretValue, ValidationError};
+    use crate::{
+        IdentityDocumentKind, SecretFormFields, SecretPayloadYaml, SecretType, SecretValue,
+        ValidationError,
+    };
 
     fn person_form() -> PersonSecretForm {
         PersonSecretForm {
@@ -248,10 +246,10 @@ mod tests {
     }
 
     fn round_trip(fields: &SecretFormFields) -> anyhow::Result<SecretValue> {
-        let yaml = SecretFormFields::build_secret_yaml_from_form(fields)?;
-        let value = SecretValue::from_yaml(fields.secret_type(), &yaml)?;
-        assert_eq!(value.secret_type(), fields.secret_type());
-        assert_eq!(value.to_yaml()?.as_str(), yaml.as_str());
+        let yaml = SecretPayloadYaml::try_from(fields)?;
+        let value = SecretValue::from_yaml(SecretType::from(fields), &yaml)?;
+        assert_eq!(SecretType::from(&value), SecretType::from(fields));
+        assert_eq!(SecretPayloadYaml::try_from(&value)?.as_str(), yaml.as_str());
         Ok(value)
     }
 
@@ -264,19 +262,19 @@ mod tests {
         assert_eq!(person.given_name, "Ada");
 
         let fields = SecretFormFields::Address(address_form());
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
+        let yaml = SecretPayloadYaml::try_from(&fields)?;
         assert!(yaml.as_str().contains("addressLine1: 12 Analytical Row"));
         assert!(yaml.as_str().contains("postalCode: W1 1AA"));
         round_trip(&fields)?;
 
         let fields = SecretFormFields::IdentityDocument(document_form());
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
+        let yaml = SecretPayloadYaml::try_from(&fields)?;
         assert!(yaml.as_str().contains("kind: national-id"));
         assert!(yaml.as_str().contains("nameAsPrinted: ADA LOVELACE"));
         round_trip(&fields)?;
 
         let fields = SecretFormFields::InternationalAccount(international_form());
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
+        let yaml = SecretPayloadYaml::try_from(&fields)?;
         assert!(yaml.as_str().contains("iban: DE89370400440532013000"));
         assert!(yaml.as_str().contains("swiftBic: COBADEFFXXX"));
         let SecretValue::InternationalAccount(account) = round_trip(&fields)? else {
@@ -285,7 +283,7 @@ mod tests {
         assert_eq!(account.iban, "DE89370400440532013000");
 
         let fields = SecretFormFields::DomesticAccount(domestic_form());
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
+        let yaml = SecretPayloadYaml::try_from(&fields)?;
         assert!(yaml.as_str().contains("routingNumber: '011000015'"));
         let SecretValue::DomesticAccount(account) = round_trip(&fields)? else {
             anyhow::bail!("expected domestic account");
@@ -357,7 +355,7 @@ mod tests {
         ];
         for (fields, expected) in cases {
             assert!(matches!(
-                SecretFormFields::build_secret_yaml_from_form(&fields),
+                SecretPayloadYaml::try_from(&fields),
                 Err(SecretPayloadError::Validation(error)) if error == expected
             ));
         }

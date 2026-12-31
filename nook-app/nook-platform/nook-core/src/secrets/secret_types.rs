@@ -611,6 +611,59 @@ pub enum SecretValue {
     DomesticAccount(DomesticAccountSecret),
 }
 
+impl TryFrom<&SecretValue> for SecretPayloadYaml {
+    type Error = SecretPayloadError;
+
+    fn try_from(secret: &SecretValue) -> Result<Self, Self::Error> {
+        let yaml = match secret {
+            SecretValue::Login(value) => serde_yaml::to_string(value),
+            SecretValue::ApiKey(value) => serde_yaml::to_string(value),
+            SecretValue::SeedPhrase(value) => serde_yaml::to_string(value),
+            SecretValue::SecureNote(value) => serde_yaml::to_string(value),
+            SecretValue::Passkey(value) => {
+                value.validate()?;
+                serde_yaml::to_string(value)
+            }
+            SecretValue::Authenticator(value) => {
+                value.validate()?;
+                serde_yaml::to_string(value)
+            }
+            SecretValue::CreditCard(value) => serde_yaml::to_string(value),
+            SecretValue::FileAttachment(value) => {
+                value.validate()?;
+                serde_yaml::to_string(value)
+            }
+            SecretValue::Person(value) => serde_yaml::to_string(value),
+            SecretValue::Address(value) => serde_yaml::to_string(value),
+            SecretValue::IdentityDocument(value) => serde_yaml::to_string(value),
+            SecretValue::InternationalAccount(value) => serde_yaml::to_string(value),
+            SecretValue::DomesticAccount(value) => serde_yaml::to_string(value),
+        }
+        .map_err(|_| SecretPayloadError::Serialize)?;
+        Ok(Self::from(yaml))
+    }
+}
+
+impl From<&SecretValue> for SecretType {
+    fn from(value: &SecretValue) -> Self {
+        match value {
+            SecretValue::Login(_) => Self::Login,
+            SecretValue::ApiKey(_) => Self::ApiKey,
+            SecretValue::SeedPhrase(_) => Self::SeedPhrase,
+            SecretValue::SecureNote(_) => Self::SecureNote,
+            SecretValue::Passkey(_) => Self::Passkey,
+            SecretValue::Authenticator(_) => Self::Authenticator,
+            SecretValue::CreditCard(_) => Self::CreditCard,
+            SecretValue::FileAttachment(_) => Self::FileAttachment,
+            SecretValue::Person(_) => Self::Person,
+            SecretValue::Address(_) => Self::Address,
+            SecretValue::IdentityDocument(_) => Self::IdentityDocument,
+            SecretValue::InternationalAccount(_) => Self::InternationalAccount,
+            SecretValue::DomesticAccount(_) => Self::DomesticAccount,
+        }
+    }
+}
+
 impl SecretValue {
     pub fn from_yaml(
         secret_type: SecretType,
@@ -684,54 +737,6 @@ impl SecretValue {
                     .map_err(|_| SecretPayloadError::InvalidDomesticAccount)?;
                 Ok(Self::DomesticAccount(secret.normalize()?))
             }
-        }
-    }
-
-    pub fn to_yaml(&self) -> SecretPayloadResult<SecretPayloadYaml> {
-        let yaml = match self {
-            Self::Login(value) => serde_yaml::to_string(value),
-            Self::ApiKey(value) => serde_yaml::to_string(value),
-            Self::SeedPhrase(value) => serde_yaml::to_string(value),
-            Self::SecureNote(value) => serde_yaml::to_string(value),
-            Self::Passkey(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
-            }
-            Self::Authenticator(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
-            }
-            Self::CreditCard(value) => serde_yaml::to_string(value),
-            Self::FileAttachment(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
-            }
-            Self::Person(value) => serde_yaml::to_string(value),
-            Self::Address(value) => serde_yaml::to_string(value),
-            Self::IdentityDocument(value) => serde_yaml::to_string(value),
-            Self::InternationalAccount(value) => serde_yaml::to_string(value),
-            Self::DomesticAccount(value) => serde_yaml::to_string(value),
-        }
-        .map_err(|_| SecretPayloadError::Serialize)?;
-        Ok(SecretPayloadYaml::from_trusted(yaml))
-    }
-
-    #[must_use]
-    pub const fn secret_type(&self) -> SecretType {
-        match self {
-            Self::Login(_) => SecretType::Login,
-            Self::ApiKey(_) => SecretType::ApiKey,
-            Self::SeedPhrase(_) => SecretType::SeedPhrase,
-            Self::SecureNote(_) => SecretType::SecureNote,
-            Self::Passkey(_) => SecretType::Passkey,
-            Self::Authenticator(_) => SecretType::Authenticator,
-            Self::CreditCard(_) => SecretType::CreditCard,
-            Self::FileAttachment(_) => SecretType::FileAttachment,
-            Self::Person(_) => SecretType::Person,
-            Self::Address(_) => SecretType::Address,
-            Self::IdentityDocument(_) => SecretType::IdentityDocument,
-            Self::InternationalAccount(_) => SecretType::InternationalAccount,
-            Self::DomesticAccount(_) => SecretType::DomesticAccount,
         }
     }
 
@@ -868,12 +873,16 @@ mod tests {
     #[test]
     fn passkey_payload_round_trips_as_versioned_yaml() -> anyhow::Result<()> {
         let value = SecretValue::Passkey(passkey()?);
-        let yaml = value.to_yaml()?;
+        let yaml = SecretPayloadYaml::try_from(&value)?;
         let decoded = SecretValue::from_yaml(SecretType::Passkey, &yaml)?;
 
         assert_eq!(decoded, value);
         // Keep the private key out of test diagnostics on mismatch.
-        assert!(decoded.to_yaml()?.as_str().eq(yaml.as_str()));
+        assert!(
+            SecretPayloadYaml::try_from(&decoded)?
+                .as_str()
+                .eq(yaml.as_str())
+        );
         assert!(yaml.as_str().contains("version: 1"));
         assert!(yaml.as_str().contains("signatureCount: 4"));
         assert!(yaml.as_str().contains("rpId: accounts.example.com"));

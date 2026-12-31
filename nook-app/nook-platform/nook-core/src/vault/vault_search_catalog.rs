@@ -299,7 +299,7 @@ impl SecretSearchCatalog {
         let mut catalog = Self::default();
         for row in request.rows {
             if let Some((secret_type, payload)) = request.live.get(&row.item.id)
-                && *secret_type == row.item.secret_type()
+                && *secret_type == SecretType::from(&row.item)
                 && SecretSearchCatalogEntry::payload_digest(payload.as_str()) == row.payload_digest
             {
                 let id = row.item.id.clone();
@@ -435,7 +435,7 @@ impl SecretSearchCatalog {
             let digest = SecretSearchCatalogEntry::payload_digest(payload.as_str());
             if let Some(existing) = self.entries.get(id)
                 && existing.payload_digest == digest
-                && existing.item.secret_type() == *secret_type
+                && SecretType::from(&existing.item) == *secret_type
                 && existing.has_valid_integrity(integrity_key)
             {
                 next.insert(id.clone(), existing.clone());
@@ -450,9 +450,7 @@ impl SecretSearchCatalog {
             outcome
                 .changed_bucket_mask
                 .union_assign(Self::bucket_mask_for(id));
-            let item = VaultSecretSession::new(secrets, crypto)
-                .decrypt(id)?
-                .list_item();
+            let item = SecretListItem::from(&VaultSecretSession::new(secrets, crypto).decrypt(id)?);
             next.insert(
                 id.clone(),
                 SecretSearchCatalogEntry::new(SecretSearchCatalogEntryRequest {
@@ -479,7 +477,7 @@ impl SecretSearchCatalog {
         let needle = Zeroizing::new(query.trim().to_lowercase());
         let limit = limit.clamp(1, MAX_SECRET_PAGE_SIZE);
         let matches = self.entries.values().filter(|entry| {
-            secret_type_filter.matches(entry.item.secret_type())
+            secret_type_filter.matches(SecretType::from(&entry.item))
                 && (needle.is_empty()
                     || entry
                         .normalized_search_text
@@ -510,10 +508,12 @@ pub enum SearchCatalogBucketPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{LoginSecret, SecretRecord, SecretValue, StoredRecordPayload, VaultKeys};
+    use crate::{
+        LoginSecret, SecretPayloadYaml, SecretRecord, SecretValue, StoredRecordPayload, VaultKeys,
+    };
 
     fn login_item(index: usize, username: &str) -> SecretListItem {
-        SecretRecord {
+        SecretListItem::from(&SecretRecord {
             id: SecretId::from_vault_record(&format!("secret_catalo{index:05}")),
             secret_type: SecretType::Login,
             data: SecretValue::Login(LoginSecret {
@@ -522,8 +522,7 @@ mod tests {
                 password: "never-catalogued".to_owned(),
                 notes: String::new(),
             }),
-        }
-        .list_item()
+        })
     }
 
     fn integrity_key() -> anyhow::Result<SymmetricKey> {
@@ -638,7 +637,7 @@ mod tests {
                     notes: String::new(),
                 }),
             };
-            let ciphertext = crypto.encrypt_value(record.data.to_yaml()?)?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&record.data)?)?;
             secrets.insert(
                 record.id,
                 (
@@ -669,7 +668,9 @@ mod tests {
             changed_id.clone(),
             (
                 SecretType::Login,
-                StoredRecordPayload::from_age_armored(crypto.encrypt_value(changed.to_yaml()?)?),
+                StoredRecordPayload::from_age_armored(
+                    crypto.encrypt_value(SecretPayloadYaml::try_from(&changed)?)?,
+                ),
             ),
         );
         let changed = catalog.reconcile(&secrets, &crypto, &keys.secrets_key)?;
@@ -721,7 +722,7 @@ mod tests {
                 notes: String::new(),
             }),
         };
-        let ciphertext = crypto.encrypt_value(record.data.to_yaml()?)?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&record.data)?)?;
         let secrets = HashMap::from([(
             record.id.clone(),
             (
@@ -774,7 +775,7 @@ mod tests {
             password: "non-catalogued-password".to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(imported.to_yaml()?)?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&imported)?)?;
         let mut live = HashMap::from([(
             id.clone(),
             (
@@ -825,7 +826,7 @@ mod tests {
         let mut restored = SecretSearchCatalog::default();
         restored.restore_bucket_json(bucket, json)?;
         let other_id = SecretId::from_vault_record("secret_missing0000");
-        let new_ciphertext = crypto.encrypt_value(imported.to_yaml()?)?;
+        let new_ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&imported)?)?;
         let payload = StoredRecordPayload::from_age_armored(new_ciphertext);
         live.insert(id.clone(), (SecretType::Login, payload.clone()));
         live.insert(other_id, (SecretType::Login, payload));

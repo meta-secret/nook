@@ -29,7 +29,7 @@ impl fmt::Debug for CreditCardSecret {
     }
 }
 
-/// Named values required by `CreditCardSecret::from_fields`.
+/// Named values required by `CreditCardSecret::try_from`.
 #[derive(Clone, Copy)]
 pub struct CreditCardFields<'a> {
     pub title: &'a str,
@@ -48,9 +48,11 @@ struct CreditCardExpiration<'a> {
     year_raw: &'a str,
 }
 
-impl CreditCardSecret {
+impl TryFrom<CreditCardFields<'_>> for CreditCardSecret {
+    type Error = ValidationError;
+
     /// Normalize and validate form or import fields into a stored payload.
-    pub fn from_fields(request: CreditCardFields<'_>) -> Result<Self, ValidationError> {
+    fn try_from(request: CreditCardFields<'_>) -> Result<Self, Self::Error> {
         let CreditCardFields {
             title,
             cardholder_name,
@@ -65,13 +67,13 @@ impl CreditCardSecret {
             return Err(ValidationError::CreditCardTitleRequired);
         }
 
-        let mut number = CreditCardSecret::normalize_card_number(number)?;
+        let mut number = Self::normalize_card_number(number)?;
         let (expiration_month, expiration_year) =
-            CreditCardSecret::normalize_expiration(CreditCardExpiration {
+            Self::normalize_expiration(CreditCardExpiration {
                 month_raw: expiration_month,
                 year_raw: expiration_year,
             })?;
-        let cvv = CreditCardSecret::normalize_cvv(cvv)?;
+        let cvv = Self::normalize_cvv(cvv)?;
 
         Ok(Self {
             title,
@@ -83,10 +85,12 @@ impl CreditCardSecret {
             notes: notes.replace("\r\n", "\n"),
         })
     }
+}
 
+impl CreditCardSecret {
     /// Re-validate a deserialized payload (import / decrypt path).
     pub fn normalize(self) -> Result<Self, ValidationError> {
-        Self::from_fields(CreditCardFields {
+        Self::try_from(CreditCardFields {
             title: &self.title,
             cardholder_name: &self.cardholder_name,
             number: &self.number,
@@ -100,13 +104,13 @@ impl CreditCardSecret {
     /// Last four digits for safe list display.
     #[must_use]
     pub fn last4(&self) -> String {
-        SensitiveNumber::new(&self.number).last4()
+        SensitiveNumber::from(self.number.as_str()).last4()
     }
 
     /// Masked PAN for collapsed UI (`•••• 4242`).
     #[must_use]
     pub fn masked_number(&self) -> String {
-        SensitiveNumber::new(&self.number).masked()
+        SensitiveNumber::from(self.number.as_str()).masked()
     }
 
     /// `MM/YYYY` when both expiry parts are present.
@@ -257,7 +261,7 @@ mod tests {
 
     #[test]
     fn accepts_valid_visa_test_number_and_masks_last4() -> anyhow::Result<()> {
-        let card = CreditCardSecret::from_fields(CreditCardFields {
+        let card = CreditCardSecret::try_from(CreditCardFields {
             title: "Personal Visa",
             cardholder_name: "Ada Lovelace",
             number: "4111 1111 1111 1111",
@@ -279,7 +283,7 @@ mod tests {
     #[test]
     fn rejects_invalid_luhn_and_partial_expiry() {
         assert_eq!(
-            CreditCardSecret::from_fields(CreditCardFields {
+            CreditCardSecret::try_from(CreditCardFields {
                 title: "Bad",
                 cardholder_name: "",
                 number: "4111111111111112",
@@ -291,7 +295,7 @@ mod tests {
             Err(ValidationError::CreditCardNumberInvalid)
         );
         assert_eq!(
-            CreditCardSecret::from_fields(CreditCardFields {
+            CreditCardSecret::try_from(CreditCardFields {
                 title: "Bad",
                 cardholder_name: "",
                 number: "4111111111111111",
@@ -303,7 +307,7 @@ mod tests {
             Err(ValidationError::CreditCardExpirationInvalid)
         );
         assert_eq!(
-            CreditCardSecret::from_fields(CreditCardFields {
+            CreditCardSecret::try_from(CreditCardFields {
                 title: "Bad",
                 cardholder_name: "",
                 number: "4111111111111111",
@@ -315,7 +319,7 @@ mod tests {
             Err(ValidationError::CreditCardCvvInvalid)
         );
         assert_eq!(
-            CreditCardSecret::from_fields(CreditCardFields {
+            CreditCardSecret::try_from(CreditCardFields {
                 title: "",
                 cardholder_name: "",
                 number: "4111111111111111",
@@ -330,7 +334,7 @@ mod tests {
 
     #[test]
     fn allows_empty_optional_fields() -> anyhow::Result<()> {
-        let card = CreditCardSecret::from_fields(CreditCardFields {
+        let card = CreditCardSecret::try_from(CreditCardFields {
             title: "Debit",
             cardholder_name: "",
             number: "4111111111111111",
@@ -354,7 +358,7 @@ mod tests {
             ("12", "2101"),
         ] {
             assert_eq!(
-                CreditCardSecret::from_fields(CreditCardFields {
+                CreditCardSecret::try_from(CreditCardFields {
                     title: "Invalid expiry",
                     cardholder_name: "",
                     number: "4111111111111111",
@@ -369,7 +373,7 @@ mod tests {
 
         for cvv in ["12", "12345", "12a"] {
             assert_eq!(
-                CreditCardSecret::from_fields(CreditCardFields {
+                CreditCardSecret::try_from(CreditCardFields {
                     title: "Invalid CVV",
                     cardholder_name: "",
                     number: "4111111111111111",
@@ -385,7 +389,7 @@ mod tests {
 
     #[test]
     fn debug_output_redacts_payment_secrets() -> anyhow::Result<()> {
-        let card = CreditCardSecret::from_fields(CreditCardFields {
+        let card = CreditCardSecret::try_from(CreditCardFields {
             title: "Personal Visa",
             cardholder_name: "Ada Lovelace",
             number: "4111111111111111",

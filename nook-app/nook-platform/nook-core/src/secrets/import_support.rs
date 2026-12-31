@@ -67,8 +67,8 @@ pub(crate) struct CsvImportConversion<E, F> {
     pub(crate) convert: F,
 }
 
-impl<'a> CsvImportReader<'a> {
-    pub(crate) fn new(text: &'a str) -> Self {
+impl<'a> From<&'a str> for CsvImportReader<'a> {
+    fn from(text: &'a str) -> Self {
         Self {
             reader: ReaderBuilder::new()
                 .flexible(true)
@@ -76,7 +76,9 @@ impl<'a> CsvImportReader<'a> {
                 .from_reader(text.as_bytes()),
         }
     }
+}
 
+impl<'a> CsvImportReader<'a> {
     pub(crate) fn headers(mut self) -> Result<ReadCsvHeaders<'a>, csv::Error> {
         let headers = self.reader.headers()?.clone();
         Ok(ReadCsvHeaders {
@@ -152,13 +154,11 @@ impl<'a> CsvImportReader<'a> {
     }
 }
 
+#[derive(derive_more::From)]
 pub(crate) struct CsvHeader<'a> {
     raw: &'a str,
 }
 impl<'a> CsvHeader<'a> {
-    pub(crate) fn new(raw: &'a str) -> Self {
-        Self { raw }
-    }
     pub(crate) fn normalized(&self) -> String {
         self.raw
             .trim_start_matches('\u{feff}')
@@ -179,7 +179,7 @@ impl From<&StringRecord> for CsvHeaders {
         Self {
             names: record
                 .iter()
-                .map(|name| CsvHeader::new(name).normalized())
+                .map(|name| CsvHeader::from(name).normalized())
                 .collect(),
         }
     }
@@ -188,7 +188,7 @@ impl From<&StringRecord> for CsvHeaders {
 impl CsvHeaders {
     pub(crate) fn find(&self, candidates: &[&str]) -> CsvExportColumn {
         let index = candidates.iter().find_map(|candidate| {
-            let expected = CsvHeader::new(candidate).normalized();
+            let expected = CsvHeader::from(*candidate).normalized();
             self.names.iter().position(|name| name == &expected)
         });
         match index {
@@ -214,13 +214,11 @@ impl CsvExportColumn {
     }
 }
 
+#[derive(derive_more::From)]
 pub(crate) struct CsvRecordFields<'a> {
     record: &'a StringRecord,
 }
 impl<'a> CsvRecordFields<'a> {
-    pub(crate) fn new(record: &'a StringRecord) -> Self {
-        Self { record }
-    }
     pub(crate) fn trimmed(&self, index: usize) -> String {
         self.record.get(index).unwrap_or_default().trim().to_owned()
     }
@@ -337,14 +335,14 @@ mod tests {
 
     #[test]
     fn collection_retains_observed_headers_and_exact_record_bytes() -> anyhow::Result<()> {
-        let reader = CsvImportReader::new(" Password ,Name\n\" 密碼 \nsecond line \", name \n");
+        let reader = CsvImportReader::from(" Password ,Name\n\" 密碼 \nsecond line \", name \n");
         let read = reader.headers()?;
         assert_eq!(read.headers, StringRecord::from(vec!["Password", "Name"]));
         let reader = read.reader;
         let collection = reader.collect(CsvImportConversion {
             too_many_records: CsvFixtureError::Limit,
             convert: |record: &StringRecord| {
-                let fields = CsvRecordFields::new(record);
+                let fields = CsvRecordFields::from(record);
                 (vec![fields.password(0), fields.trimmed(1)], 0)
             },
         })?;
@@ -356,11 +354,11 @@ mod tests {
 
     #[test]
     fn collection_keeps_empty_short_and_extra_records_flexible() -> anyhow::Result<()> {
-        let reader = CsvImportReader::new("first,second\n,\nshort\nextra,row,ignored\n");
+        let reader = CsvImportReader::from("first,second\n,\nshort\nextra,row,ignored\n");
         let collection = reader.collect(CsvImportConversion {
             too_many_records: CsvFixtureError::Limit,
             convert: |record: &StringRecord| {
-                let fields = CsvRecordFields::new(record);
+                let fields = CsvRecordFields::from(record);
                 (vec![fields.password(0), fields.password(1)], 2)
             },
         })?;
@@ -372,11 +370,11 @@ mod tests {
 
     #[test]
     fn conversion_keeps_multiple_items_and_skip_counts_in_source_order() -> anyhow::Result<()> {
-        let reader = CsvImportReader::new("kind,value\nskip,ignored\nkeep,first\nkeep,second\n");
+        let reader = CsvImportReader::from("kind,value\nskip,ignored\nkeep,first\nkeep,second\n");
         let collection = reader.collect(CsvImportConversion {
             too_many_records: CsvFixtureError::Limit,
             convert: |record: &StringRecord| {
-                let fields = CsvRecordFields::new(record);
+                let fields = CsvRecordFields::from(record);
                 if fields.trimmed(0) == "skip" {
                     (Vec::new(), 1)
                 } else {
@@ -405,7 +403,7 @@ mod tests {
     #[test]
     fn exact_record_limit_succeeds_and_next_record_is_not_converted() -> anyhow::Result<()> {
         let mut csv = format!("first,second\n{}", ",\n".repeat(MAX_CSV_RECORDS));
-        let collection = CsvImportReader::new(&csv).collect(CsvImportConversion {
+        let collection = CsvImportReader::from(csv.as_str()).collect(CsvImportConversion {
             too_many_records: CsvFixtureError::Limit,
             convert: |_: &StringRecord| (Vec::<String>::new(), 1),
         })?;
@@ -413,7 +411,7 @@ mod tests {
         assert_eq!(collection.skipped_unsupported, MAX_CSV_RECORDS);
         csv.push_str(",\n");
         let calls = Cell::new(0);
-        let result = CsvImportReader::new(&csv).collect(CsvImportConversion {
+        let result = CsvImportReader::from(csv.as_str()).collect(CsvImportConversion {
             too_many_records: CsvFixtureError::Limit,
             convert: |_: &StringRecord| {
                 calls.set(calls.get() + 1);
@@ -459,7 +457,7 @@ mod tests {
     #[test]
     fn empty_input_and_header_only_input_have_no_source_records() -> anyhow::Result<()> {
         for csv in ["", "first,second\n", "\nfirst,second\n\n"] {
-            let collection = CsvImportReader::new(csv).collect(CsvImportConversion {
+            let collection = CsvImportReader::from(csv).collect(CsvImportConversion {
                 too_many_records: CsvFixtureError::Limit,
                 convert: |record: &StringRecord| (vec![record.clone()], 0),
             })?;
@@ -479,14 +477,14 @@ mod tests {
             ("A\tB", "a\tb"),
             ("- _ ", ""),
         ] {
-            assert_eq!(CsvHeader::new(raw).normalized(), expected);
+            assert_eq!(CsvHeader::from(raw).normalized(), expected);
         }
     }
 
     #[test]
     fn field_observations_separate_presentation_and_exact_passwords() {
         let record = StringRecord::from(vec!["  alice \r\n", " 密碼 \t", "   ", ""]);
-        let fields = CsvRecordFields::new(&record);
+        let fields = CsvRecordFields::from(&record);
         assert_eq!(fields.trimmed(0), "alice");
         assert_eq!(fields.password(1), " 密碼 \t");
         assert_eq!(fields.password(2), "   ");

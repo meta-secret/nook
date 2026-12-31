@@ -48,7 +48,7 @@ impl<'a> DashlaneCsvInput<'a> {
         if self.text.len() > MAX_CSV_BYTES {
             return Err(DashlaneImportError::CsvTooLarge);
         }
-        let reader = CsvImportReader::new(self.text);
+        let reader = CsvImportReader::from(self.text);
         let read = reader.headers()?;
         let reader = read.reader;
         let headers = CsvHeaders::from(&read.headers);
@@ -58,17 +58,17 @@ impl<'a> DashlaneCsvInput<'a> {
         };
         let columns = match kind {
             DashlaneCsvKind::Credentials => {
-                DashlaneColumns::Credentials(CredentialColumns::from_headers(&headers)?)
+                DashlaneColumns::Credentials(CredentialColumns::try_from(&headers)?)
             }
             DashlaneCsvKind::SecureNotes => {
-                DashlaneColumns::SecureNotes(SecureNoteColumns::from_headers(&headers)?)
+                DashlaneColumns::SecureNotes(SecureNoteColumns::try_from(&headers)?)
             }
             DashlaneCsvKind::Payments => {
-                DashlaneColumns::Payments(PaymentColumns::from_headers(&headers)?)
+                DashlaneColumns::Payments(PaymentColumns::try_from(&headers)?)
             }
-            DashlaneCsvKind::Ids => DashlaneColumns::Ids(IdColumns::from_headers(&headers)?),
+            DashlaneCsvKind::Ids => DashlaneColumns::Ids(IdColumns::try_from(&headers)?),
             DashlaneCsvKind::PersonalInfo => {
-                DashlaneColumns::PersonalInfo(PersonalInfoColumns::from_headers(&headers)?)
+                DashlaneColumns::PersonalInfo(PersonalInfoColumns::try_from(&headers)?)
             }
         };
         Ok(CheckedDashlaneCsv { reader, columns })
@@ -190,9 +190,11 @@ struct PaymentColumns {
     bank: BankPaymentColumns,
 }
 
-impl CredentialColumns {
-    fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
-        Ok(CredentialColumns {
+impl TryFrom<&CsvHeaders> for CredentialColumns {
+    type Error = DashlaneImportError;
+
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
+        Ok(Self {
             username: headers
                 .find(&["username"])
                 .required(DashlaneImportError::MissingColumn("username"))?,
@@ -209,6 +211,9 @@ impl CredentialColumns {
             otp_url: headers.find(&["otpUrl", "otp_url"]),
         })
     }
+}
+
+impl CredentialColumns {
     #[expect(
         clippy::too_many_lines,
         reason = "the import row conversion remains one atomic zeroizing operation"
@@ -217,7 +222,7 @@ impl CredentialColumns {
         &self,
         record: &StringRecord,
     ) -> Result<(Vec<SecretValue>, usize), DashlaneImportError> {
-        let csv_fields = CsvRecordFields::new(record);
+        let csv_fields = CsvRecordFields::from(record);
         let username = csv_fields.trimmed(self.username);
         let username2 = csv_fields.optional(self.username2);
         let username3 = csv_fields.optional(self.username3);
@@ -283,7 +288,7 @@ impl CredentialColumns {
         };
         if !otp_value.is_empty() {
             let authenticator = if otp_value.trim().starts_with("otpauth://") {
-                AuthenticatorSecret::from_otpauth_uri(&otp_value)
+                AuthenticatorSecret::try_from(otp_value.as_str())
             } else {
                 AuthenticatorSecret::from_form_fields(
                     &title,
@@ -328,9 +333,11 @@ impl CredentialColumns {
         Ok((items, skipped_unsupported))
     }
 }
-impl SecureNoteColumns {
-    fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
-        Ok(SecureNoteColumns {
+impl TryFrom<&CsvHeaders> for SecureNoteColumns {
+    type Error = DashlaneImportError;
+
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
+        Ok(Self {
             title: headers
                 .find(&["title"])
                 .required(DashlaneImportError::MissingColumn("title"))?,
@@ -339,8 +346,11 @@ impl SecureNoteColumns {
                 .required(DashlaneImportError::MissingColumn("note"))?,
         })
     }
+}
+
+impl SecureNoteColumns {
     fn convert(&self, record: &StringRecord) -> (Vec<SecretValue>, usize) {
-        let csv_fields = CsvRecordFields::new(record);
+        let csv_fields = CsvRecordFields::from(record);
         let title = csv_fields.trimmed(self.title);
         let note = csv_fields.trimmed(self.note);
         if title.is_empty() {
@@ -352,9 +362,11 @@ impl SecureNoteColumns {
         )
     }
 }
-impl PaymentColumns {
-    fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
-        Ok(PaymentColumns {
+impl TryFrom<&CsvHeaders> for PaymentColumns {
+    type Error = DashlaneImportError;
+
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
+        Ok(Self {
             kind: headers
                 .find(&["type"])
                 .required(DashlaneImportError::MissingColumn("type"))?,
@@ -364,11 +376,14 @@ impl PaymentColumns {
             code: headers.find(&["code", "cvv"]),
             expiration_month: headers.find(&["expiration_month", "expiration month"]),
             expiration_year: headers.find(&["expiration_year", "expiration year"]),
-            bank: BankPaymentColumns::from_headers(headers),
+            bank: BankPaymentColumns::from(headers),
         })
     }
+}
+
+impl PaymentColumns {
     fn convert(&self, record: &StringRecord) -> (Vec<SecretValue>, usize) {
-        let csv_fields = CsvRecordFields::new(record);
+        let csv_fields = CsvRecordFields::from(record);
         let kind = csv_fields.trimmed(self.kind);
         if kind.trim().eq_ignore_ascii_case("credit_card") {
             let account_name = csv_fields.optional(self.account_name);
@@ -387,7 +402,7 @@ impl PaymentColumns {
             } else {
                 account_holder
             };
-            match CreditCardSecret::from_fields(CreditCardFields {
+            match CreditCardSecret::try_from(CreditCardFields {
                 title: &title,
                 cardholder_name: &cardholder,
                 number: &number,

@@ -132,7 +132,7 @@ impl NookAuthenticatorEnrollmentCandidateRequest {
                 return Err(AuthenticatorEnrollmentError::SetupKeyTextCountExceeded);
             }
         }
-        let issuer = WebsiteHost::normalize(&self.page_origin)
+        let issuer = WebsiteHost::try_from(self.page_origin.as_str())
             .map_err(|_| AuthenticatorEnrollmentError::PageOriginInvalid)?;
         let collection = self.qr_payloads.iter().fold(
             CandidateCollection::default(),
@@ -186,7 +186,7 @@ impl CandidateCollection {
     #[must_use]
     fn with_qr_payload(self, payload: &EnrollmentQrPayload) -> Self {
         let EnrollmentQrPayload(text) = payload;
-        match AuthenticatorSecret::from_otpauth_uri(text) {
+        match AuthenticatorSecret::try_from(text.as_str()) {
             Ok(authenticator) => self.with_candidate(AdmittedCandidate {
                 source: NookAuthenticatorEnrollmentCandidateSource::Qr,
                 authenticator,
@@ -202,11 +202,10 @@ impl CandidateCollection {
     ) -> Result<Self, AuthenticatorEnrollmentError> {
         match input.text.classify() {
             SetupKeyTextClassification::SetupKey(secret) => {
-                let authenticator = SetupKeyAuthenticator {
+                let authenticator = AuthenticatorSecret::from(SetupKeyAuthenticator {
                     secret,
                     issuer: input.issuer,
-                }
-                .authenticator();
+                });
                 let mut uri = authenticator
                     .otpauth_uri()
                     .map_err(|_| AuthenticatorEnrollmentError::OtpauthUriSerialization)?;
@@ -252,13 +251,13 @@ struct SetupKeyAuthenticator<'a> {
     issuer: &'a WebsiteHost,
 }
 
-impl SetupKeyAuthenticator<'_> {
-    fn authenticator(self) -> AuthenticatorSecret {
-        AuthenticatorSecret {
-            issuer: self.issuer.as_str().to_owned(),
+impl From<SetupKeyAuthenticator<'_>> for AuthenticatorSecret {
+    fn from(setup: SetupKeyAuthenticator<'_>) -> Self {
+        Self {
+            issuer: setup.issuer.as_str().to_owned(),
             account: String::new(),
             website_url: String::new(),
-            secret: self.secret,
+            secret: setup.secret,
             algorithm: TotpAlgorithm::Sha1,
             digits: TotpDigits::Six,
             period: TotpPeriod::default(),
@@ -389,7 +388,7 @@ mod tests {
             candidate.source,
             NookAuthenticatorEnrollmentCandidateSource::SetupKey
         );
-        let item = AuthenticatorSecret::from_otpauth_uri(&candidate.otpauth_uri)?;
+        let item = AuthenticatorSecret::try_from(candidate.otpauth_uri.as_str())?;
         assert_eq!(item.issuer, "example.com");
         assert_eq!(item.account, "");
         assert_eq!(item.secret.as_str(), "JBSWY3DPEHPK3PXP");
@@ -411,7 +410,7 @@ mod tests {
         let [candidate] = candidates.as_slice() else {
             anyhow::bail!("expected exactly one setup-key candidate");
         };
-        let item = AuthenticatorSecret::from_otpauth_uri(&candidate.otpauth_uri)?;
+        let item = AuthenticatorSecret::try_from(candidate.otpauth_uri.as_str())?;
         assert_eq!(item.issuer, "dashboard.example.com");
         Ok(())
     }

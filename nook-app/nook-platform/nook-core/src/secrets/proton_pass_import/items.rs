@@ -385,7 +385,7 @@ impl ProtonPassVaultItem<'_> {
         let mut notes = zeroize::Zeroizing::new(mem::take(&mut self.item.data.metadata.note));
         let content = &self.item.data.content;
         ProtonPassNotes { notes: &mut notes }.append(metadata);
-        CreditCardSecret::from_fields(CreditCardFields {
+        CreditCardSecret::try_from(CreditCardFields {
             title: self.item.data.metadata.name.trim(),
             cardholder_name: content.cardholder_name.trim(),
             number: content.number.trim(),
@@ -435,7 +435,7 @@ impl ProtonPassExport {
                 let disposition = match item.item.data.item_type {
                     ProtonPassItemKind::Login => {
                         let keys = mem::take(&mut item.item.data.content.passkeys);
-                        let converted = keys.convert();
+                        let converted = passkeys::Converted::from(keys);
                         if converted.keep_login(&item.item.data) {
                             items.push(item.login());
                         }

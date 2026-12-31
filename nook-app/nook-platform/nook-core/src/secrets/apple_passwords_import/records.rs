@@ -28,36 +28,33 @@ struct ApplePasswordColumns {
 /// ```
 /// use nook_core::ApplePasswordsCsvInput;
 /// let csv = "Title,URL,Username,Password\n";
-/// let plan = ApplePasswordsCsvInput::new(csv).plan()?;
+/// let plan = ApplePasswordsCsvInput::from(csv).plan()?;
 /// assert!(plan.items.is_empty());
 /// # Ok::<(), nook_core::ApplePasswordsImportError>(())
 /// ```
 /// ```compile_fail,E0382
 /// use nook_core::ApplePasswordsCsvInput;
-/// let input = ApplePasswordsCsvInput::new("Title,URL,Username,Password\n");
+/// let input = ApplePasswordsCsvInput::from("Title,URL,Username,Password\n");
 /// let _first = input.plan();
 /// let _second = input.plan();
 /// ```
 /// ```compile_fail,E0502
 /// use nook_core::ApplePasswordsCsvInput;
 /// let mut csv = String::from("Title,URL,Username,Password\n");
-/// let input = ApplePasswordsCsvInput::new(&csv);
+/// let input = ApplePasswordsCsvInput::from(csv.as_str());
 /// csv.clear();
 /// let _result = input.plan();
 /// ```
 /// ```compile_fail,E0599
 /// use nook_core::ApplePasswordsCsvInput;
-/// let input = ApplePasswordsCsvInput::new("");
+/// let input = ApplePasswordsCsvInput::from("");
 /// let _duplicate = input.clone();
 /// ```
+#[derive(derive_more::From)]
 pub struct ApplePasswordsCsvInput<'a> {
     text: &'a str,
 }
 impl<'a> ApplePasswordsCsvInput<'a> {
-    #[must_use]
-    pub fn new(text: &'a str) -> Self {
-        Self { text }
-    }
     pub fn plan(self) -> Result<ApplePasswordsImportPlan, ApplePasswordsImportError> {
         self.check()?.collect()
     }
@@ -65,10 +62,10 @@ impl<'a> ApplePasswordsCsvInput<'a> {
         if self.text.len() > MAX_CSV_BYTES {
             return Err(ApplePasswordsImportError::CsvTooLarge);
         }
-        let reader = CsvImportReader::new(self.text);
+        let reader = CsvImportReader::from(self.text);
         let read = reader.headers()?;
         let reader = read.reader;
-        let columns = ApplePasswordColumns::from_headers(&read.headers)?;
+        let columns = ApplePasswordColumns::try_from(&read.headers)?;
         Ok(CheckedApplePasswordsCsv { reader, columns })
     }
 }
@@ -100,10 +97,10 @@ impl CheckedApplePasswordsCsv<'_> {
         })
     }
 }
-impl ApplePasswordColumns {
-    fn from_headers(
-        record: &StringRecord,
-    ) -> Result<ApplePasswordColumns, ApplePasswordsImportError> {
+impl TryFrom<&StringRecord> for ApplePasswordColumns {
+    type Error = ApplePasswordsImportError;
+
+    fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
         let headers = CsvHeaders::from(record);
         Ok(Self {
             title: headers
@@ -149,7 +146,7 @@ impl ApplePasswordColumns {
         &self,
         record: &StringRecord,
     ) -> Result<(Vec<SecretValue>, usize), ApplePasswordsImportError> {
-        let csv_fields = CsvRecordFields::new(record);
+        let csv_fields = CsvRecordFields::from(record);
         let title = csv_fields.trimmed(self.title);
         let url = csv_fields.trimmed(self.url);
         let username = csv_fields.trimmed(self.username);
@@ -189,7 +186,7 @@ impl ApplePasswordColumns {
         }
 
         if !otp_auth.is_empty() {
-            match AuthenticatorSecret::from_otpauth_uri(&otp_auth) {
+            match AuthenticatorSecret::try_from(otp_auth.as_str()) {
                 Ok(mut authenticator) => {
                     if authenticator.website_url.trim().is_empty() && !website_url.trim().is_empty()
                     {
@@ -230,7 +227,7 @@ mod tests {
     #[test]
     fn checked_reader_keeps_reordered_schema_and_exact_password_bytes() -> anyhow::Result<()> {
         let csv = "Password,Username,URL,Title\n\"  sécret 🔑  \",alice,,Example\n";
-        let checked = ApplePasswordsCsvInput::new(csv).check()?;
+        let checked = ApplePasswordsCsvInput::from(csv).check()?;
         assert_eq!(checked.columns.password, 0);
         let plan = checked.collect()?;
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
@@ -248,14 +245,14 @@ mod tests {
             ("Title,URL\n", "Username"),
             ("Title,URL,Username\n", "Password"),
         ] {
-            match ApplePasswordsCsvInput::new(csv).plan() {
+            match ApplePasswordsCsvInput::from(csv).plan() {
                 Err(ApplePasswordsImportError::MissingColumn(column)) => {
                     assert_eq!(column, expected);
                 }
                 _ => anyhow::bail!("missing required column must reject"),
             }
         }
-        let plan = ApplePasswordsCsvInput::new(
+        let plan = ApplePasswordsCsvInput::from(
             "Title,URL,Username,Password,Password\nExample,,alice,first,second\n",
         )
         .plan()?;
@@ -270,12 +267,12 @@ mod tests {
     fn csv_byte_and_record_limits_precede_schema_or_conversion() {
         let oversized = "x".repeat(MAX_CSV_BYTES + 1);
         assert!(matches!(
-            ApplePasswordsCsvInput::new(&oversized).plan(),
+            ApplePasswordsCsvInput::from(oversized.as_str()).plan(),
             Err(ApplePasswordsImportError::CsvTooLarge)
         ));
         let rows = format!("Title,URL,Username,Password\n{}", ",,,\n".repeat(100_001));
         assert!(matches!(
-            ApplePasswordsCsvInput::new(&rows).plan(),
+            ApplePasswordsCsvInput::from(rows.as_str()).plan(),
             Err(ApplePasswordsImportError::TooManyRecords)
         ));
     }

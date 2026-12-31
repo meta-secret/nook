@@ -30,7 +30,7 @@ impl fmt::Debug for AddressSecret {
     }
 }
 
-/// Named values required by `AddressSecret::from_fields`.
+/// Named values required by `AddressSecret::try_from`.
 #[derive(Clone, Copy)]
 pub struct AddressFields<'a> {
     pub label: &'a str,
@@ -42,9 +42,11 @@ pub struct AddressFields<'a> {
     pub country: &'a str,
 }
 
-impl AddressSecret {
+impl TryFrom<AddressFields<'_>> for AddressSecret {
+    type Error = ValidationError;
+
     /// Normalize and validate form or import fields into a stored payload.
-    pub fn from_fields(request: AddressFields<'_>) -> Result<Self, ValidationError> {
+    fn try_from(request: AddressFields<'_>) -> Result<Self, Self::Error> {
         let AddressFields {
             label,
             address_line1,
@@ -55,34 +57,37 @@ impl AddressSecret {
             country,
         } = request;
         Ok(Self {
-            label: PersonalText::parse(label)?.into_string(),
-            address_line1: PersonalText::parse(address_line1)?
+            label: PersonalText::try_from(label)?.into_string(),
+            address_line1: PersonalText::try_from(address_line1)?
                 .require(ValidationError::AddressLine1Required)?,
-            address_line2: PersonalText::parse(address_line2)?.into_string(),
-            city: PersonalText::parse(city)?.into_string(),
-            region: PersonalText::parse(region)?.into_string(),
-            postal_code: PersonalText::parse(postal_code)?.into_string(),
-            country: PersonalText::parse(country)?.into_string(),
+            address_line2: PersonalText::try_from(address_line2)?.into_string(),
+            city: PersonalText::try_from(city)?.into_string(),
+            region: PersonalText::try_from(region)?.into_string(),
+            postal_code: PersonalText::try_from(postal_code)?.into_string(),
+            country: PersonalText::try_from(country)?.into_string(),
         })
     }
+}
 
+impl<'a> From<&'a AddressSecret> for AddressFields<'a> {
+    /// Borrow the stored values as validation input.
+    fn from(address: &'a AddressSecret) -> Self {
+        Self {
+            label: &address.label,
+            address_line1: &address.address_line1,
+            address_line2: &address.address_line2,
+            city: &address.city,
+            region: &address.region,
+            postal_code: &address.postal_code,
+            country: &address.country,
+        }
+    }
+}
+
+impl AddressSecret {
     /// Re-validate a deserialized payload (import / decrypt path).
     pub fn normalize(self) -> Result<Self, ValidationError> {
-        Self::from_fields(self.fields())
-    }
-
-    /// Borrow the stored values as validation input.
-    #[must_use]
-    pub fn fields(&self) -> AddressFields<'_> {
-        AddressFields {
-            label: &self.label,
-            address_line1: &self.address_line1,
-            address_line2: &self.address_line2,
-            city: &self.city,
-            region: &self.region,
-            postal_code: &self.postal_code,
-            country: &self.country,
-        }
+        Self::try_from(AddressFields::from(&self))
     }
 
     pub fn zeroize_plaintext(&mut self) {
@@ -127,7 +132,7 @@ mod tests {
 
     #[test]
     fn normalizes_trimmed_fields_and_round_trips() -> anyhow::Result<()> {
-        let address = AddressSecret::from_fields(fields())?;
+        let address = AddressSecret::try_from(fields())?;
         assert_eq!(address.label, "Home");
         assert_eq!(address.address_line1, "12 Analytical Row");
         assert_eq!(address.postal_code, "W1 1AA");
@@ -138,14 +143,14 @@ mod tests {
     #[test]
     fn requires_first_line_and_rejects_control_text() {
         assert_eq!(
-            AddressSecret::from_fields(AddressFields {
+            AddressSecret::try_from(AddressFields {
                 address_line1: "  ",
                 ..fields()
             }),
             Err(ValidationError::AddressLine1Required)
         );
         assert_eq!(
-            AddressSecret::from_fields(AddressFields {
+            AddressSecret::try_from(AddressFields {
                 address_line2: "Flat\r3",
                 ..fields()
             }),
@@ -155,7 +160,7 @@ mod tests {
 
     #[test]
     fn optional_fields_may_be_blank() -> anyhow::Result<()> {
-        let address = AddressSecret::from_fields(AddressFields {
+        let address = AddressSecret::try_from(AddressFields {
             label: "",
             address_line1: "1 Main St",
             address_line2: "",
@@ -171,10 +176,10 @@ mod tests {
 
     #[test]
     fn debug_redacts_every_personal_value_and_zeroize_clears_fields() -> anyhow::Result<()> {
-        let mut address = AddressSecret::from_fields(fields())?;
+        let mut address = AddressSecret::try_from(fields())?;
         assert_eq!(format!("{address:?}"), "AddressSecret { .. }");
         address.zeroize_plaintext();
-        assert_eq!(address.fields().address_line1, "");
+        assert_eq!(AddressFields::from(&address).address_line1, "");
         assert!(address.label.is_empty());
         assert!(address.city.is_empty());
         assert!(address.region.is_empty());

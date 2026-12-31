@@ -125,7 +125,7 @@ mod tests {
             let bytes = writer.finish()?.into_inner();
             for password in ["", "nook-synthetic"] {
                 assert!(matches!(
-                    ProtonPassImportInput::from_bytes(&bytes).prepare(password),
+                    ProtonPassImportInput::from(bytes.as_slice()).prepare(password),
                     Err(ProtonPassImportError::InvalidExport(_))
                 ));
             }
@@ -157,7 +157,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&bytes).plan(),
+            ProtonPassImportInput::from(bytes.as_slice()).plan(),
             Err(ProtonPassImportError::InvalidExport(_))
         ));
         Ok(())
@@ -176,7 +176,7 @@ mod tests {
                 data: b"encrypted",
             }
             .build()?;
-            match ProtonPassImportInput::from_bytes(&bytes).plan() {
+            match ProtonPassImportInput::from(bytes.as_slice()).plan() {
                 Err(ProtonPassImportError::EncryptedExport) => {
                     assert!(encrypted);
                 }
@@ -194,7 +194,7 @@ mod tests {
         let mut json = " ".repeat(usize::try_from(MAX_EXPORT_DATA_BYTES)?);
         json.push_str(r#"{"vaults":{}}"#);
         assert!(
-            ProtonPassImportInput::from_bytes(json.as_bytes())
+            ProtonPassImportInput::from(json.as_bytes())
                 .plan()?
                 .items
                 .is_empty()
@@ -205,7 +205,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&bytes).plan(),
+            ProtonPassImportInput::from(bytes.as_slice()).plan(),
             Err(ProtonPassImportError::ExportTooLarge)
         ));
         Ok(())

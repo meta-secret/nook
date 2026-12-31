@@ -53,33 +53,32 @@ pub struct ProtonPassImportPlan {
 /// Borrow original export bytes until consuming import planning completes.
 /// ```
 /// use nook_core::ProtonPassImportInput;
-/// let plan = ProtonPassImportInput::from_bytes(br#"{"vaults":{}}"#).plan()?;
+/// let plan = ProtonPassImportInput::from(br#"{"vaults":{}}"#.as_slice()).plan()?;
 /// assert!(plan.items.is_empty());
 /// # Ok::<(), nook_core::ProtonPassImportError>(())
 /// ```
 /// ```compile_fail,E0502
 /// use nook_core::ProtonPassImportInput;
 /// let mut bytes = Vec::new();
-/// let input = ProtonPassImportInput::from_bytes(&bytes);
+/// let input = ProtonPassImportInput::from(bytes.as_slice());
 /// bytes.clear();
 /// let _ = input.plan();
 /// ```
 /// ```compile_fail,E0599
 /// use nook_core::ProtonPassImportInput;
-/// let input = ProtonPassImportInput::from_bytes(b"{}");
+/// let input = ProtonPassImportInput::from(b"{}".as_slice());
 /// let duplicate = input.clone();
 /// ```
 /// ```compile_fail,E0382
 /// use nook_core::ProtonPassImportInput;
-/// let input = ProtonPassImportInput::from_bytes(b"{}");
+/// let input = ProtonPassImportInput::from(b"{}".as_slice());
 /// let _ = input.plan();
 /// let _ = input.plan();
 /// ```
 pub struct ProtonPassImportInput<'a> {
     bytes: &'a [u8],
 }
-impl<'a> ProtonPassImportInput<'a> {
-    #[must_use]
+impl<'a> From<&'a [u8]> for ProtonPassImportInput<'a> {
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -87,9 +86,12 @@ impl<'a> ProtonPassImportInput<'a> {
             reason = "serialization boundary: accepts the original Proton Pass ZIP archive bytes"
         )
     )]
-    pub fn from_bytes(bytes: &'a [u8]) -> Self {
+    fn from(bytes: &'a [u8]) -> Self {
         Self { bytes }
     }
+}
+
+impl<'a> ProtonPassImportInput<'a> {
     /// Check the declared file size before the browser allocates a byte buffer.
     /// The actual byte length is checked independently when planning.
     #[cfg_attr(
@@ -231,12 +233,13 @@ pub(super) mod tests {
     }
     #[test]
     fn converts_zip_logins_and_notes_and_counts_unsupported_items() -> anyhow::Result<()> {
-        let plan = ProtonPassImportInput::from_bytes(
-            &ProtonPassZipFixture {
+        let plan = ProtonPassImportInput::from(
+            ProtonPassZipFixture {
                 name: DATA_FILE,
                 data: ProtonPassZipFixture::export_json().as_bytes(),
             }
-            .build()?,
+            .build()?
+            .as_slice(),
         )
         .plan()?;
         assert_eq!(usize::from(plan.source_count), 3);
@@ -284,7 +287,7 @@ pub(super) mod tests {
     fn accepts_decrypted_json_and_uses_email_as_username_fallback() -> anyhow::Result<()> {
         let json = ProtonPassZipFixture::export_json()
             .replace(r#""itemUsername":"alice""#, r#""itemUsername":"""#);
-        let plan = ProtonPassImportInput::from_bytes(json.as_bytes()).plan()?;
+        let plan = ProtonPassImportInput::from(json.as_bytes()).plan()?;
         let Some(SecretValue::Login(login)) = plan.items.first() else {
             panic!("expected login")
         };
@@ -299,7 +302,7 @@ pub(super) mod tests {
             r#""itemUsername":"alice""#,
             r#""itemUsername":"","username":"legacy-alice""#,
         );
-        let plan = ProtonPassImportInput::from_bytes(json.as_bytes()).plan()?;
+        let plan = ProtonPassImportInput::from(json.as_bytes()).plan()?;
         let Some(SecretValue::Login(login)) = plan.items.first() else {
             panic!("expected login")
         };
@@ -325,7 +328,7 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&encrypted).plan(),
+            ProtonPassImportInput::from(encrypted.as_slice()).plan(),
             Err(ProtonPassImportError::EncryptedExport)
         ));
         let missing = ProtonPassZipFixture {
@@ -334,16 +337,16 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&missing).plan(),
+            ProtonPassImportInput::from(missing.as_slice()).plan(),
             Err(ProtonPassImportError::MissingDataFile)
         ));
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(b"not json").plan(),
+            ProtonPassImportInput::from(b"not json".as_slice()).plan(),
             Err(ProtonPassImportError::InvalidData)
         ));
         let oversized = vec![0_u8; MAX_ARCHIVE_BYTES + 1];
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&oversized).plan(),
+            ProtonPassImportInput::from(oversized.as_slice()).plan(),
             Err(ProtonPassImportError::ExportTooLarge)
         ));
         Ok(())
@@ -368,7 +371,7 @@ pub(super) mod tests {
             r#"{"vaults":{}} trailing"#.to_owned(),
         ];
         for (index, json) in cases.into_iter().enumerate() {
-            let error = ProtonPassImportInput::from_bytes(json.as_bytes())
+            let error = ProtonPassImportInput::from(json.as_bytes())
                 .plan()
                 .err()
                 .ok_or_else(|| anyhow::anyhow!("malformed case {index} was accepted"))?;

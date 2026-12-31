@@ -332,7 +332,7 @@ impl NookSecretRecord {
         &self,
     ) -> Result<tsify::Ts<nook_core::PersonalDataView>, crate::NookRejection> {
         let view = Zeroizing::new(
-            nook_core::PersonalDataView::from_value(&self.record.data).map_err(NookError::from)?,
+            nook_core::PersonalDataView::try_from(&self.record.data).map_err(NookError::from)?,
         );
         Ok(view.encode()?)
     }
@@ -353,7 +353,9 @@ mod personal_data_wasm_tests {
     use crate::{
         NookSecretFormFields, NookSecretListItem, build_secret_yaml, secret_type_category,
     };
-    use nook_core::{SecretCategory, SecretId, SecretRecord, SecretType, SecretValue};
+    use nook_core::{
+        SecretCategory, SecretId, SecretListItem, SecretRecord, SecretType, SecretValue,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn dto<T: tsify::Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, NookError> {
@@ -389,7 +391,7 @@ mod personal_data_wasm_tests {
             "nameAsPrinted": "ADA LOVELACE",
         }))?)?;
         let record = decoded(&build_secret_yaml(&fields)?, SecretType::IdentityDocument)?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
         assert_eq!(item.secret_type(), SecretType::IdentityDocument);
         assert_eq!(item.display_title(), "ADA LOVELACE");
         assert_eq!(item.summary(), "•••• 4567");
@@ -434,7 +436,7 @@ mod personal_data_wasm_tests {
             &build_secret_yaml(&fields)?,
             SecretType::InternationalAccount,
         )?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
         assert_eq!(item.summary(), "•••• 5432 · NWBKGB2L");
         assert!(!item.summary().contains("GB82WEST"));
         assert_eq!(
@@ -465,7 +467,7 @@ mod personal_data_wasm_tests {
             "routingNumber": "021000021",
         }))?)?;
         let record = decoded(&build_secret_yaml(&fields)?, SecretType::DomesticAccount)?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
         assert_eq!(item.summary(), "•••• 6789 · 021000021");
         assert!(!item.summary().contains("000123456789"));
         assert_eq!(

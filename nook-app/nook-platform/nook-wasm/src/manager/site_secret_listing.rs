@@ -43,8 +43,8 @@ mod tests {
     use crate::manager::{SearchCatalogState, VaultCryptoState};
     use nook_companion_core::SiteSecretKind;
     use nook_core::{
-        LoginSecret, SecretId, SecretSearchCatalog, SecretValue, StoredRecordPayload, VaultCrypto,
-        VaultKeys,
+        LoginSecret, SecretId, SecretPayloadYaml, SecretSearchCatalog, SecretType, SecretValue,
+        StoredRecordPayload, VaultCrypto, VaultKeys,
     };
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -59,11 +59,11 @@ mod tests {
             password: "never-projected".to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
         manager.vault.meta.secrets.insert(
             SecretId::parse("secret_SMypl8K0w9a")?,
             (
-                value.secret_type(),
+                SecretType::from(&value),
                 StoredRecordPayload::from_age_armored(ciphertext),
             ),
         );

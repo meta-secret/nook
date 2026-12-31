@@ -1,7 +1,7 @@
 //! End-to-end vault workflows mirroring the WASM session save path.
 
 use nook_core::RecordTypeDeclarationV1;
-use nook_core::{AgeArmoredCiphertext, SecretRecord, SecretRecordFilter};
+use nook_core::{AgeArmoredCiphertext, SecretPayloadYaml, SecretRecord, SecretRecordFilter};
 use std::io;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -37,13 +37,15 @@ fn test_key() -> anyhow::Result<SymmetricKey> {
 
 fn encrypted_api_key(crypto: &VaultCrypto, value: &str) -> anyhow::Result<String> {
     Ok(crypto
-        .encrypt_value(api_key(value).to_yaml()?.as_str())?
+        .encrypt_value(SecretPayloadYaml::try_from(&api_key(value))?.as_str())?
         .as_str()
         .to_owned())
 }
 
 fn api_key_yaml(value: &str) -> anyhow::Result<String> {
-    Ok(api_key(value).to_yaml()?.as_str().to_owned())
+    Ok(SecretPayloadYaml::try_from(&api_key(value))?
+        .as_str()
+        .to_owned())
 }
 
 fn sample_db() -> Database {

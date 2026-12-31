@@ -57,7 +57,7 @@ impl<'a> SafariArchive<'a> {
             let read = archive.read(&candidate)?;
             archive = read.archive;
             let csv = read.csv;
-            match ApplePasswordsCsvInput::new(&csv).plan() {
+            match ApplePasswordsCsvInput::from(csv.as_str()).plan() {
                 Ok(plan) => return Ok(plan),
                 Err(ApplePasswordsImportError::MissingColumn(column)) => {
                     failure = ApplePasswordsImportError::MissingColumn(column);
@@ -190,7 +190,7 @@ mod tests {
             entries: &[("Passwords.csv", empty), ("other.csv", valid)],
         }
         .build()?;
-        let plan = ApplePasswordsExportInput::from_bytes(&bytes).plan()?;
+        let plan = ApplePasswordsExportInput::from(bytes.as_slice()).plan()?;
         assert!(plan.items.is_empty());
         assert_eq!(usize::from(plan.source_count), 0);
         Ok(())
@@ -203,7 +203,7 @@ mod tests {
             entries: &[("Passwords.csv", b"Other\n"), ("other.csv", valid)],
         }
         .build()?;
-        let plan = ApplePasswordsExportInput::from_bytes(&bytes).plan()?;
+        let plan = ApplePasswordsExportInput::from(bytes.as_slice()).plan()?;
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected later candidate login")
         };
@@ -213,7 +213,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            ApplePasswordsExportInput::from_bytes(&bytes).plan(),
+            ApplePasswordsExportInput::from(bytes.as_slice()).plan(),
             Err(ApplePasswordsImportError::InvalidArchive(_))
         ));
         Ok(())
@@ -226,7 +226,7 @@ mod tests {
         }
         .build()?;
         assert!(matches!(
-            ApplePasswordsExportInput::from_bytes(&bytes).plan(),
+            ApplePasswordsExportInput::from(bytes.as_slice()).plan(),
             Err(ApplePasswordsImportError::MissingColumn("Password"))
         ));
         Ok(())

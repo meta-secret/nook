@@ -47,7 +47,7 @@ pub(super) struct SavedWebsiteRequest<'a> {
 impl SavedWebsiteRequest<'_> {
     /// The registrable-domain login policy; unparsable saved websites never match.
     pub(super) fn assess(&self) -> SavedWebsiteMatch {
-        let Ok(website_host) = WebsiteHost::normalize(self.saved) else {
+        let Ok(website_host) = WebsiteHost::try_from(self.saved) else {
             return SavedWebsiteMatch::Unmatched;
         };
         let Ok(login_host) = LoginWebsiteHost::try_from(self.saved) else {
@@ -188,7 +188,10 @@ mod tests {
             for account in accounts {
                 let saved_url = String::from(account.website_url.clone());
                 assert_eq!(account.secret_id, SecretId::from_vault_record(&saved_url));
-                assert_eq!(account.website_host, WebsiteHost::normalize(&saved_url)?);
+                assert_eq!(
+                    account.website_host,
+                    WebsiteHost::try_from(saved_url.as_str())?
+                );
                 assert_eq!(String::from(account.username), "synthetic-chase-account");
             }
         }
@@ -232,7 +235,7 @@ mod tests {
             String::from(account.website_url.clone()),
             "https://vk.ru/login"
         );
-        assert_eq!(account.website_host, WebsiteHost::normalize("vk.ru")?);
+        assert_eq!(account.website_host, WebsiteHost::try_from("vk.ru")?);
         Ok(())
     }
 

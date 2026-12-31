@@ -422,7 +422,7 @@ impl EvaluatedVaultAccess<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{GenesisImportRequest, RecordTypeDeclarationV1};
+    use crate::{GenesisImportRequest, RecordTypeDeclarationV1, SecretPayloadYaml};
     struct EncryptedSecretFixture<'a> {
         id: &'a str,
         crypto: &'a VaultCrypto,
@@ -457,16 +457,13 @@ mod tests {
             Ok(StoredSecretRecord {
                 key: SecretId::from_vault_record(id),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-                value: StoredRecordPayload::from_age_armored(
-                    crypto.encrypt_value(
-                        SecretValue::ApiKey(ApiKeySecret {
-                            website_url: "https://example.com".to_owned(),
-                            key: value.to_owned(),
-                            expires_at: String::new(),
-                        })
-                        .to_yaml()?,
-                    )?,
-                ),
+                value: StoredRecordPayload::from_age_armored(crypto.encrypt_value(
+                    SecretPayloadYaml::try_from(&SecretValue::ApiKey(ApiKeySecret {
+                        website_url: "https://example.com".to_owned(),
+                        key: value.to_owned(),
+                        expires_at: String::new(),
+                    }))?,
+                )?),
             })
         }
     }

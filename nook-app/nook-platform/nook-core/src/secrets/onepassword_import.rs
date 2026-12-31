@@ -60,32 +60,31 @@ pub struct OnePasswordImportPlan {
 /// Borrow the original archive until the consuming plan has finished.
 /// ```
 /// use nook_core::{OnePasswordExport, OnePasswordImportError};
-/// let result = OnePasswordExport::from_bytes(b"invalid archive").plan();
+/// let result = OnePasswordExport::from(b"invalid archive".as_slice()).plan();
 /// assert!(matches!(result, Err(OnePasswordImportError::InvalidArchive(_))));
 /// ```
 /// ```compile_fail,E0599
 /// use nook_core::OnePasswordExport;
-/// let export = OnePasswordExport::from_bytes(b"invalid archive");
+/// let export = OnePasswordExport::from(b"invalid archive".as_slice());
 /// let duplicate = export.clone();
 /// ```
 /// ```compile_fail,E0502
 /// use nook_core::OnePasswordExport;
 /// let mut bytes = Vec::new();
-/// let export = OnePasswordExport::from_bytes(&bytes);
+/// let export = OnePasswordExport::from(bytes.as_slice());
 /// bytes.clear();
 /// let _ = export.plan();
 /// ```
 /// ```compile_fail,E0382
 /// use nook_core::OnePasswordExport;
-/// let export = OnePasswordExport::from_bytes(b"invalid archive");
+/// let export = OnePasswordExport::from(b"invalid archive".as_slice());
 /// let _ = export.plan();
 /// let _ = export.plan();
 /// ```
 pub struct OnePasswordExport<'a> {
     bytes: &'a [u8],
 }
-impl<'a> OnePasswordExport<'a> {
-    #[must_use]
+impl<'a> From<&'a [u8]> for OnePasswordExport<'a> {
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
         expect(
@@ -93,9 +92,12 @@ impl<'a> OnePasswordExport<'a> {
             reason = "serialization boundary: accepts the original 1PUX ZIP archive bytes"
         )
     )]
-    pub fn from_bytes(bytes: &'a [u8]) -> Self {
+    fn from(bytes: &'a [u8]) -> Self {
         Self { bytes }
     }
+}
+
+impl<'a> OnePasswordExport<'a> {
     pub fn plan(self) -> Result<OnePasswordImportPlan, OnePasswordImportError> {
         OnePasswordArchive::open(self.bytes)?.check()?.plan()
     }
@@ -186,12 +188,13 @@ pub(super) mod tests {
             }]
           }]
         }"#;
-        let plan = OnePasswordExport::from_bytes(
-            &OnePasswordArchiveFixture {
+        let plan = OnePasswordExport::from(
+            OnePasswordArchiveFixture {
                 attributes: OnePasswordArchiveFixture::current_attributes(),
                 data,
             }
-            .build()?,
+            .build()?
+            .as_slice(),
         )
         .plan()?;
         assert_eq!(usize::from(plan.source_count), 3);
@@ -248,12 +251,13 @@ pub(super) mod tests {
             }]
           }]
         }"#;
-        let plan = OnePasswordExport::from_bytes(
-            &OnePasswordArchiveFixture {
+        let plan = OnePasswordExport::from(
+            OnePasswordArchiveFixture {
                 attributes: OnePasswordArchiveFixture::current_attributes(),
                 data,
             }
-            .build()?,
+            .build()?
+            .as_slice(),
         )
         .plan()?;
         assert_eq!(usize::from(plan.source_count), 4);
@@ -271,7 +275,7 @@ pub(super) mod tests {
     #[test]
     fn rejects_non_archives_missing_entries_and_unknown_versions() -> anyhow::Result<()> {
         assert!(matches!(
-            OnePasswordExport::from_bytes(b"not a zip").plan(),
+            OnePasswordExport::from(b"not a zip".as_slice()).plan(),
             Err(OnePasswordImportError::InvalidArchive(_))
         ));
 
@@ -280,7 +284,7 @@ pub(super) mod tests {
         writer.write_all(OnePasswordArchiveFixture::current_attributes().as_bytes())?;
         let missing_data = writer.finish()?.into_inner();
         assert!(matches!(
-            OnePasswordExport::from_bytes(&missing_data).plan(),
+            OnePasswordExport::from(missing_data.as_slice()).plan(),
             Err(OnePasswordImportError::MissingEntry("export.data"))
         ));
 
@@ -290,7 +294,7 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            OnePasswordExport::from_bytes(&future).plan(),
+            OnePasswordExport::from(future.as_slice()).plan(),
             Err(OnePasswordImportError::UnsupportedVersion(version))
                 if u32::from(version) == 4
         ));
@@ -301,7 +305,7 @@ pub(super) mod tests {
     fn rejects_oversized_archives_before_parsing() {
         let archive = vec![0_u8; MAX_ARCHIVE_BYTES + 1];
         assert!(matches!(
-            OnePasswordExport::from_bytes(&archive).plan(),
+            OnePasswordExport::from(archive.as_slice()).plan(),
             Err(OnePasswordImportError::ArchiveTooLarge)
         ));
     }

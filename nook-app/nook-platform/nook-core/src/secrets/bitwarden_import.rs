@@ -30,17 +30,24 @@ impl Default for BitwardenHeaderFlag {
         Self::Unsupported(IgnoredAny)
     }
 }
-impl BitwardenHeaderFlag {
-    fn encryption(&self) -> BitwardenEncryption {
-        match self {
-            Self::Boolean(true) => BitwardenEncryption::Encrypted,
-            _ => BitwardenEncryption::Plaintext,
+impl From<BitwardenHeaderFlag> for BitwardenEncryption {
+    fn from(flag: BitwardenHeaderFlag) -> Self {
+        match flag {
+            BitwardenHeaderFlag::Boolean(true) => Self::Encrypted,
+            BitwardenHeaderFlag::Boolean(false) | BitwardenHeaderFlag::Unsupported(_) => {
+                Self::Plaintext
+            }
         }
     }
-    fn restriction(&self) -> BitwardenRestriction {
-        match self {
-            Self::Boolean(false) => BitwardenRestriction::AccountRestricted,
-            _ => BitwardenRestriction::PasswordProtected,
+}
+
+impl From<BitwardenHeaderFlag> for BitwardenRestriction {
+    fn from(flag: BitwardenHeaderFlag) -> Self {
+        match flag {
+            BitwardenHeaderFlag::Boolean(false) => Self::AccountRestricted,
+            BitwardenHeaderFlag::Boolean(true) | BitwardenHeaderFlag::Unsupported(_) => {
+                Self::PasswordProtected
+            }
         }
     }
 }
@@ -120,13 +127,13 @@ impl BitwardenExport<'_> {
         let header: BitwardenExportHeader =
             serde_json::from_str(self.json).map_err(|_| BitwardenImportError::InvalidJson)?;
         if matches!(
-            header.encrypted.encryption(),
+            BitwardenEncryption::from(header.encrypted),
             BitwardenEncryption::Plaintext
         ) {
             return Ok(BitwardenItems::parse(self.json)?.plan());
         }
         if matches!(
-            header.password_protected.restriction(),
+            BitwardenRestriction::from(header.password_protected),
             BitwardenRestriction::AccountRestricted
         ) {
             return Err(BitwardenImportError::AccountRestrictedExport);

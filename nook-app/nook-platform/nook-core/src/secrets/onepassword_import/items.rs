@@ -649,7 +649,7 @@ impl OnePasswordVaultItem<'_> {
         });
         let mut notes = Zeroizing::new(mem::take(&mut self.item.details.notes_plain));
         OnePasswordNotes { notes: &mut notes }.append(metadata);
-        CreditCardSecret::from_fields(CreditCardFields {
+        CreditCardSecret::try_from(CreditCardFields {
             title: self.item.overview.title.trim(),
             cardholder_name: cardholder.trim(),
             number: number.trim(),
@@ -664,25 +664,23 @@ impl OnePasswordVaultItem<'_> {
         )
     }
 }
-impl OnePasswordVaultItem<'_> {
-    fn item(self) -> ImportItemDisposition {
-        let item = &self.item;
+impl From<OnePasswordVaultItem<'_>> for ImportItemDisposition {
+    fn from(entry: OnePasswordVaultItem<'_>) -> Self {
+        let item = &entry.item;
 
         match item.category_uuid {
             OnePasswordCategory::Login | OnePasswordCategory::Password => {
-                ImportItemDisposition::Imported(self.login())
+                Self::Imported(entry.login())
             }
-            OnePasswordCategory::SecureNote => ImportItemDisposition::Imported(self.secure_note()),
-            OnePasswordCategory::CreditCard => self.credit_card(),
-            OnePasswordCategory::Identity => self.identity(),
-            OnePasswordCategory::Passport => self.passport(),
-            OnePasswordCategory::DriverLicense => self.driver_license(),
-            OnePasswordCategory::BankAccount => self.bank_account(),
-            OnePasswordCategory::SocialSecurity => self.social_security(),
-            OnePasswordCategory::Membership => self.membership(),
-            OnePasswordCategory::Unsupported => {
-                ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
-            }
+            OnePasswordCategory::SecureNote => Self::Imported(entry.secure_note()),
+            OnePasswordCategory::CreditCard => entry.credit_card(),
+            OnePasswordCategory::Identity => entry.identity(),
+            OnePasswordCategory::Passport => entry.passport(),
+            OnePasswordCategory::DriverLicense => entry.driver_license(),
+            OnePasswordCategory::BankAccount => entry.bank_account(),
+            OnePasswordCategory::SocialSecurity => entry.social_security(),
+            OnePasswordCategory::Membership => entry.membership(),
+            OnePasswordCategory::Unsupported => Self::Skipped(ImportSkipReason::UnsupportedKind),
         }
     }
 }
@@ -719,11 +717,10 @@ impl ExportData {
                 source_count += vault.items.len();
                 for item in vault.items {
                     let item = OnePasswordItem::from(item);
-                    skipped_unsupported += OnePasswordVaultItem {
+                    skipped_unsupported += ImportItemDisposition::from(OnePasswordVaultItem {
                         item,
                         vault_name: &vault_name,
-                    }
-                    .item()
+                    })
                     .append(&mut items);
                 }
             }

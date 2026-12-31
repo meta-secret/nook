@@ -12,8 +12,8 @@ use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::RecordTypeDeclarationV1;
 use nook_core::{
-    AgeArmoredCiphertext, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultFormat,
-    VaultStoreIdentityRef, VaultSyncError, VaultVersionWrite,
+    AgeArmoredCiphertext, SecretFingerprint, SecretPayloadYaml, Sha256Hex, SymmetricKey,
+    VaultError, VaultFormat, VaultStoreIdentityRef, VaultSyncError, VaultVersionWrite,
 };
 
 use nook_core::{
@@ -158,7 +158,9 @@ impl EventLogDevice {
         let operation: VaultResult<_> = (|| {
             let identity = value.identity_fingerprint(&self.secrets_key)?;
             let version = value.fingerprint(&self.secrets_key)?;
-            let ciphertext = self.crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = self
+                .crypto
+                .encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
             Ok(VaultOperation::SecretCreated {
                 secret: EncryptedSecretPayload::from_armored(
                     &SecretId::from_vault_record(secret_id),

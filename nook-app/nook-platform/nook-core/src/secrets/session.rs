@@ -235,7 +235,7 @@ impl<'a> EncryptedSecretSession<'a> {
 #[cfg(test)]
 mod tests {
     use crate::VaultKeys;
-    use crate::{AuthenticatorSecret, ValidationError, VaultError};
+    use crate::{AuthenticatorSecret, SecretPayloadYaml, ValidationError, VaultError};
     use std::ptr;
     use zeroize::Zeroizing;
 
@@ -305,11 +305,12 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let old_id = SecretId::from_vault_record("secret_AuThOld0001");
         let new_id = SecretId::from_vault_record("secret_AuThNew0001");
-        let mut authenticator = AuthenticatorSecret::from_otpauth_uri(
+        let mut authenticator = AuthenticatorSecret::try_from(
             "otpauth://totp/Nook:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Nook",
         )?;
         authenticator.backup_codes = vec!["old-code".to_owned()];
-        let old_yaml = SecretValue::Authenticator(authenticator.clone()).to_yaml()?;
+        let old_yaml =
+            SecretPayloadYaml::try_from(&SecretValue::Authenticator(authenticator.clone()))?;
         let mut state = VaultMetaState::default();
         state.secrets.insert(
             old_id.clone(),
@@ -320,7 +321,8 @@ mod tests {
         );
 
         authenticator.backup_codes = vec!["reviewed-code".to_owned()];
-        let replacement_yaml = SecretValue::Authenticator(authenticator).to_yaml()?;
+        let replacement_yaml =
+            SecretPayloadYaml::try_from(&SecretValue::Authenticator(authenticator))?;
         let intended = vec!["reviewed-code".to_owned()];
         let wrong_reviewed = vec!["wrong-code".to_owned()];
         let mismatch = VerifiedAuthenticatorReplacementInput {

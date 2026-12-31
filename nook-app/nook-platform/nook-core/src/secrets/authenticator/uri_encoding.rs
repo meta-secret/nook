@@ -29,7 +29,7 @@ const PERCENT_ENCODED_BYTES_PER_BYTE: usize = 3;
 
 impl AuthenticatorSecret {
     /// Serialize the issuer, account, shared secret, and TOTP parameters as a
-    /// canonical `otpauth://totp/` URI that [`Self::from_otpauth_uri`] admits.
+    /// canonical `otpauth://totp/` URI that [`Self::try_from`] admits.
     ///
     /// The label is `:{account}`: the authoritative issuer travels in the
     /// `issuer` query parameter, which the parser prefers. Leaving the label's
@@ -102,7 +102,7 @@ mod tests {
         ] {
             let original = fixture.authenticator()?;
             let uri = original.otpauth_uri()?;
-            let parsed = AuthenticatorSecret::from_otpauth_uri(&uri)?;
+            let parsed = AuthenticatorSecret::try_from(uri.as_str())?;
 
             assert_eq!(parsed.issuer, fixture.issuer);
             assert_eq!(parsed.account, fixture.account);
@@ -128,7 +128,7 @@ mod tests {
 
         assert!(uri.len() <= capacity, "{} > {capacity}", uri.len());
         assert!(uri.capacity() >= capacity);
-        assert_eq!(AuthenticatorSecret::from_otpauth_uri(&uri)?.issuer, issuer);
+        assert_eq!(AuthenticatorSecret::try_from(uri.as_str())?.issuer, issuer);
         Ok(())
     }
 

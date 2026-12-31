@@ -112,7 +112,7 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
                         .get(&id)
                         .ok_or_else(|| SessionError::SecretNotFound { id: id.clone() })?;
                     let record = Self::decrypt_record(&id, *secret_type, payload, self.crypto)?;
-                    Ok(record.list_item())
+                    Ok(SecretListItem::from(&record))
                 })
                 .collect::<VaultResult<Vec<_>>>()?;
             return Ok(SecretPage {
@@ -136,7 +136,7 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
             let record = Self::decrypt_record(&id, *secret_type, payload, self.crypto)?;
             if record.matches_search(needle) {
                 if total >= offset && records.len() < limit {
-                    records.push(record.list_item());
+                    records.push(SecretListItem::from(&record));
                 }
                 total += 1;
             }
@@ -201,7 +201,7 @@ impl VaultUserRecordBatch {
 
 #[cfg(test)]
 mod tests {
-    use crate::{AppKey, SecretType, SessionError, VaultError};
+    use crate::{AppKey, SecretPayloadYaml, SecretType, SessionError, VaultError};
 
     use std::slice;
 
@@ -244,14 +244,13 @@ mod tests {
         let identity = AppKey::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let ciphertext = crypto.encrypt_value(
+        let ciphertext = crypto.encrypt_value(&SecretPayloadYaml::try_from(
             &SecretValue::ApiKey(ApiKeySecret {
                 website_url: "https://example.com".to_owned(),
                 key: "secret-value".to_owned(),
                 expires_at: String::new(),
-            })
-            .to_yaml()?,
-        )?;
+            }),
+        )?)?;
 
         let old_id = SecretId::from_vault_record("secret_old00000010");
         let mut state = VaultMetaState::from_stored_records(slice::from_ref(&auth))?;
@@ -296,7 +295,7 @@ mod tests {
                 password: password.to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
             Ok((
                 id,
                 (
@@ -316,7 +315,7 @@ mod tests {
                 title: title.to_owned(),
                 note: "private note body".to_owned(),
             });
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?.as_str())?;
             Ok((
                 id,
                 (
@@ -428,7 +427,7 @@ mod tests {
             .first()
             .unwrap_or_else(|| panic!("search page must contain one record"));
         assert_eq!(record.id.as_str(), "secret_c0000000000");
-        assert_eq!(record.secret_type(), SecretType::SecureNote);
+        assert_eq!(SecretType::from(record), SecretType::SecureNote);
         Ok(())
     }
 

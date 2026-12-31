@@ -222,9 +222,9 @@ impl LastPassTypedNote {
             separator: ", ",
         }
         .joined();
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: vec![
-                PersonalImportPart::person(PersonFields {
+                PersonalImportPart::from(PersonFields {
                     given_name: self.field("first name"),
                     middle_name: self.field("middle name"),
                     family_name: self.field("last name"),
@@ -236,7 +236,7 @@ impl LastPassTypedNote {
                     home_phone: &self.phone("evening phone"),
                     work_phone: "",
                 }),
-                PersonalImportPart::address(AddressFields {
+                PersonalImportPart::from(AddressFields {
                     label: name,
                     address_line1: self.field("address 1"),
                     address_line2: &address_line2,
@@ -246,12 +246,11 @@ impl LastPassTypedNote {
                     country: self.field("country"),
                 }),
             ],
-        }
-        .disposition()
+        })
     }
 
     fn bank_account(&self) -> ImportItemDisposition {
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: PersonalImportPart::banks(&BankImportFields {
                 account_holder: "",
                 bank_name: self.field("bank name"),
@@ -260,13 +259,12 @@ impl LastPassTypedNote {
                 account_number: self.field("account number"),
                 routing_number: self.field("routing number"),
             }),
-        }
-        .disposition()
+        })
     }
 
     fn document(&self, kind: IdentityDocumentKind) -> ImportItemDisposition {
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind,
                 number: self.field("number"),
                 issuer: self.field("issuing authority"),
@@ -275,13 +273,12 @@ impl LastPassTypedNote {
                 expiry_date: &self.document_date("expiration date"),
                 name_as_printed: self.field("name"),
             })],
-        }
-        .disposition()
+        })
     }
 
     fn social_security(&self) -> ImportItemDisposition {
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::SocialSecurity,
                 number: self.field("number"),
                 issuer: "",
@@ -290,14 +287,13 @@ impl LastPassTypedNote {
                 expiry_date: "",
                 name_as_printed: self.field("name"),
             })],
-        }
-        .disposition()
+        })
     }
 
     /// The membership start date is its issue date.
     fn membership(&self) -> ImportItemDisposition {
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Membership,
                 number: self.field("membership number"),
                 issuer: self.field("organization"),
@@ -306,8 +302,7 @@ impl LastPassTypedNote {
                 expiry_date: &self.document_date("expiration date"),
                 name_as_printed: self.field("member name"),
             })],
-        }
-        .disposition()
+        })
     }
 
     /// Card expiry is `Month,Year` (`January,2030`).
@@ -321,7 +316,7 @@ impl LastPassTypedNote {
             ),
             None => (String::new(), String::new()),
         };
-        CreditCardSecret::from_fields(CreditCardFields {
+        CreditCardSecret::try_from(CreditCardFields {
             title: name,
             cardholder_name: self.field("name on card"),
             number: self.field("number"),
@@ -365,7 +360,7 @@ mod tests {
             "Home",
             "NoteType:Address\nLanguage:en-US\nTitle:\nFirst Name:Ada\nMiddle Name:\nLast Name:Lovelace\nUsername:\nGender:\nBirthday:December,10,1815\nCompany:\nAddress 1:12 Analytical Row\nAddress 2:Flat 3\nAddress 3:\nCity / Town:London\nCounty:\nState:Greater London\nZip / Postal Code:W1 1AA\nCountry:GB\nTimezone:\nEmail Address:ada@example.com\nPhone:{\"num\":\"2079460958\",\"ext\":\"\",\"cc3l\":\"GBR\"}\nEvening Phone:\nMobile Phone:\nFax:\nNotes:",
         )]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         assert_eq!(usize::from(plan.source_count), 1);
         let [SecretValue::Person(person), SecretValue::Address(address)] = plan.items.as_slice()
         else {
@@ -383,7 +378,7 @@ mod tests {
     fn unmapped_fields_and_free_text_also_keep_the_whole_secure_note() -> anyhow::Result<()> {
         let extra = "NoteType:Address\nLanguage:en-US\nFirst Name:Ada\nLast Name:Lovelace\nGender:f\nAddress 1:12 Analytical Row\nCity / Town:London\nPhone:\nMobile Phone:{\"num\":\"7700900000\",\"ext\":\"\",\"cc3l\":\"GBR\"}\nEvening Phone:{\"num\":\"2079460958\",\"ext\":\"\",\"cc3l\":\"GBR\"}\nNotes:Gate code 1234";
         let text = csv(&[("Home", extra)]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         let [
@@ -422,7 +417,7 @@ mod tests {
                 "NoteType:Credit Card\nName on Card:Ada Lovelace\nType:\nNumber:4111111111111111\nSecurity Code:123\nStart Date:,\nExpiration Date:July,2031\nNotes:billing\nsecond line",
             ),
         ]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         assert_eq!(usize::from(plan.source_count), 4);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         let [
@@ -462,7 +457,7 @@ mod tests {
                 "NoteType:Passport\nName:ADA LOVELACE\nCountry:GB\nNumber:X1234567\nIssuing Authority:HM Passport Office\nIssued Date:January,15,2020\nExpiration Date:January,,2030\nNotes:",
             ),
         ]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         let [
             SecretValue::IdentityDocument(ssn),
@@ -490,7 +485,7 @@ mod tests {
             "Home",
             "NoteType:Address\nFirst Name:Ada\nAddress 1:1 Main St\nPhone:{\"num\":\"5550100\",\"ext\":\"\",\"cc3l\":\"USA\"}\nMobile Phone:{\"num\":\"5550199\",\"ext\":\"\",\"cc3l\":\"USA\"}\nEvening Phone:{\"num\":\"5550142\",\"ext\":\"\",\"cc3l\":\"USA\"}\nNotes:",
         )]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         let [
             SecretValue::Person(person),
             SecretValue::Address(_),
@@ -512,7 +507,7 @@ mod tests {
             "Transatlantic",
             "NoteType:Bank Account\nBank Name:Transatlantic Bank\nRouting Number:021000021\nAccount Number:000123456789\nSWIFT Code:NWBKGB2L\nIBAN Number:GB82WEST12345698765432\nNotes:",
         )]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         assert!(matches!(
             plan.items.as_slice(),
             [
@@ -529,7 +524,7 @@ mod tests {
             "License",
             "NoteType:Driver's License\nNumber:D1234567\nState:CA\nCountry:\nNotes:",
         )]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         let [
             SecretValue::IdentityDocument(license),
             SecretValue::SecureNote(note),
@@ -562,7 +557,7 @@ mod tests {
                 "NoteType:Insurance\nCompany:Example Mutual\nPolicy Number:P-1\nNotes:",
             ),
         ]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         assert_eq!(usize::from(plan.source_count), 4);
         assert_eq!(usize::from(plan.skipped_unsupported), 3);
         let [SecretValue::SecureNote(note)] = plan.items.as_slice() else {

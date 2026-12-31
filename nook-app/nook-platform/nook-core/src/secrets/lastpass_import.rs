@@ -45,8 +45,10 @@ pub struct LastPassImportPlan {
 struct LastPassColumns {
     indexes: HashMap<&'static str, usize>,
 }
-impl LastPassColumns {
-    fn admit(headers: &StringRecord) -> Result<Self, LastPassImportError> {
+impl TryFrom<&StringRecord> for LastPassColumns {
+    type Error = LastPassImportError;
+
+    fn try_from(headers: &StringRecord) -> Result<Self, Self::Error> {
         let mut indexes = HashMap::with_capacity(REQUIRED_COLUMNS.len() + OPTIONAL_COLUMNS.len());
         for (index, header) in headers.iter().enumerate() {
             let normalized = header
@@ -144,6 +146,46 @@ impl LastPassUrl<'_> {
     }
 }
 
+impl From<LastPassRecord<'_>> for ImportItemDisposition {
+    fn from(row: LastPassRecord<'_>) -> Self {
+        if row.record.iter().all(|value| value.trim().is_empty()) {
+            return Self::Skipped(ImportSkipReason::EmptyRecord);
+        }
+        let url = row.field("url").trim();
+        let name = row.field("name").trim();
+        let mut notes = row.field("extra").to_owned();
+
+        if (LastPassUrl { url }).is_secure_note() {
+            let typed = LastPassTypedNote::parse(&notes)
+                .and_then(|note| note.disposition(name).map(|records| (note, records)));
+            return match typed {
+                Some((note, records)) if note.has_unmapped_values() => {
+                    records.with_record(row.secure_note(name))
+                }
+                Some((_, records)) => records,
+                None => Self::Imported(row.secure_note(name)),
+            };
+        }
+
+        let website_url = if url.is_empty() { name } else { url }.to_owned();
+        LastPassMetadata {
+            name,
+            website_url: &website_url,
+            grouping: row.field("grouping"),
+            favorite: row.field("fav"),
+            totp: row.field("totp"),
+        }
+        .append_to(&mut notes);
+
+        Self::Imported(SecretValue::Login(LoginSecret {
+            website_url,
+            username: row.field("username").to_owned(),
+            password: row.field("password").to_owned(),
+            notes,
+        }))
+    }
+}
+
 impl LastPassRecord<'_> {
     /// The whole secure note, with its original text and `LastPass` metadata.
     fn secure_note(&self, name: &str) -> SecretValue {
@@ -161,44 +203,6 @@ impl LastPassRecord<'_> {
             note,
         })
     }
-
-    fn convert(&self) -> ImportItemDisposition {
-        if self.record.iter().all(|value| value.trim().is_empty()) {
-            return ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord);
-        }
-        let url = self.field("url").trim();
-        let name = self.field("name").trim();
-        let mut notes = self.field("extra").to_owned();
-
-        if (LastPassUrl { url }).is_secure_note() {
-            let typed = LastPassTypedNote::parse(&notes)
-                .and_then(|note| note.disposition(name).map(|records| (note, records)));
-            return match typed {
-                Some((note, records)) if note.has_unmapped_values() => {
-                    records.with_record(self.secure_note(name))
-                }
-                Some((_, records)) => records,
-                None => ImportItemDisposition::Imported(self.secure_note(name)),
-            };
-        }
-
-        let website_url = if url.is_empty() { name } else { url }.to_owned();
-        LastPassMetadata {
-            name,
-            website_url: &website_url,
-            grouping: self.field("grouping"),
-            favorite: self.field("fav"),
-            totp: self.field("totp"),
-        }
-        .append_to(&mut notes);
-
-        ImportItemDisposition::Imported(SecretValue::Login(LoginSecret {
-            website_url,
-            username: self.field("username").to_owned(),
-            password: self.field("password").to_owned(),
-            notes,
-        }))
-    }
 }
 
 /// Parse a plaintext `LastPass` generic CSV export in memory. The canonical
@@ -207,14 +211,14 @@ impl LastPassRecord<'_> {
 ///
 /// ```
 /// use nook_core::LastPassCsvInput;
-/// let input = LastPassCsvInput::new("url,username,password,extra,name,grouping,fav\n");
+/// let input = LastPassCsvInput::from("url,username,password,extra,name,grouping,fav\n");
 /// assert!(input.plan().is_ok());
 /// ```
 ///
 /// The input cannot be reused after planning.
 /// ```compile_fail,E0382
 /// use nook_core::LastPassCsvInput;
-/// let input = LastPassCsvInput::new("");
+/// let input = LastPassCsvInput::from("");
 /// let _first = input.plan();
 /// let _second = input.plan();
 /// ```
@@ -223,34 +227,31 @@ impl LastPassRecord<'_> {
 /// ```compile_fail,E0502
 /// use nook_core::LastPassCsvInput;
 /// let mut csv = String::new();
-/// let input = LastPassCsvInput::new(&csv);
+/// let input = LastPassCsvInput::from(csv.as_str());
 /// csv.clear();
 /// let _result = input.plan();
 /// ```
 ///
 /// ```compile_fail,E0599
 /// use nook_core::LastPassCsvInput;
-/// let input = LastPassCsvInput::new("");
+/// let input = LastPassCsvInput::from("");
 /// let _copy = input.clone();
 /// ```
 ///
 /// The checked state cannot be obtained through a public unchecked route.
 /// ```compile_fail,E0624
 /// use nook_core::LastPassCsvInput;
-/// let _checked = LastPassCsvInput::new("").check();
+/// let _checked = LastPassCsvInput::from("").check();
 /// ```
 /// The admitted reader and schema are not externally constructible.
 /// ```compile_fail,E0603
 /// use nook_core::lastpass_import::CheckedLastPassCsv;
 /// ```
+#[derive(derive_more::From)]
 pub struct LastPassCsvInput<'a> {
     text: &'a str,
 }
 impl<'a> LastPassCsvInput<'a> {
-    #[must_use]
-    pub fn new(text: &'a str) -> Self {
-        Self { text }
-    }
     pub fn plan(self) -> Result<LastPassImportPlan, LastPassImportError> {
         self.check()?.collect()
     }
@@ -263,7 +264,7 @@ impl<'a> LastPassCsvInput<'a> {
             .trim(Trim::Headers)
             .from_reader(self.text.as_bytes());
         let headers = reader.headers()?.clone();
-        let columns = LastPassColumns::admit(&headers)?;
+        let columns = LastPassColumns::try_from(&headers)?;
         Ok(CheckedLastPassCsv { reader, columns })
     }
 }
@@ -283,11 +284,10 @@ impl CheckedLastPassCsv<'_> {
                 continue;
             }
             source_count += 1;
-            skipped_unsupported += LastPassRecord {
+            skipped_unsupported += ImportItemDisposition::from(LastPassRecord {
                 record: &record,
                 columns: &self.columns,
-            }
-            .convert()
+            })
             .append(&mut items);
         }
         Ok(LastPassImportPlan {
@@ -317,7 +317,7 @@ mod tests {
                 "missing required columns: username, password, extra, name, grouping, fav",
             ),
         ] {
-            assert!(matches!(LastPassCsvInput::new(csv).plan(),
+            assert!(matches!(LastPassCsvInput::from(csv).plan(),
                 Err(LastPassImportError::InvalidHeader(message)) if message == expected));
         }
     }
@@ -329,7 +329,7 @@ mod tests {
             " 密碼 , user , https://example.com , note ,https://example.com,,\n",
             ",,,,,,\n",
         );
-        let checked = LastPassCsvInput::new(csv).check()?;
+        let checked = LastPassCsvInput::from(csv).check()?;
         let plan = checked.collect()?;
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
@@ -352,7 +352,7 @@ mod tests {
             " HTTP://SN/// ,,, raw note , Title , Group , YeS , raw-totp \n",
             "https://sn,,,note,Title,,false,\n",
         );
-        let plan = LastPassCsvInput::new(csv).plan()?;
+        let plan = LastPassCsvInput::from(csv).plan()?;
         assert_eq!(
             *plan
                 .items
@@ -377,7 +377,7 @@ mod tests {
             "url,username,password,extra,name,grouping,fav\n{}",
             ",,,,,,\n".repeat(100_001)
         );
-        let plan = LastPassCsvInput::new(&csv).plan()?;
+        let plan = LastPassCsvInput::from(csv.as_str()).plan()?;
         assert!(plan.items.is_empty());
         assert_eq!(usize::from(plan.source_count), 0);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
@@ -391,7 +391,7 @@ mod tests {
             "https://github.com/login,alice,secret,\"Recovery codes,\nelsewhere\",GitHub,Work,1\n",
             "http://sn,,,\"# Private note\n\nKeep offline\",Recovery,Personal,0\n",
         );
-        let plan = LastPassCsvInput::new(export).plan()?;
+        let plan = LastPassCsvInput::from(export).plan()?;
         assert_eq!(usize::from(plan.source_count), 2);
         assert_eq!(usize::from(plan.skipped_unsupported), 0);
         assert_eq!(
@@ -424,7 +424,7 @@ mod tests {
             "Router,router-secret,,note,admin,false,Home,otpauth://totp/router?secret=ABC,value\n",
             ",,,,,,,,\n",
         );
-        let plan = LastPassCsvInput::new(export).plan()?;
+        let plan = LastPassCsvInput::from(export).plan()?;
         assert_eq!(usize::from(plan.source_count), 1);
         assert_eq!(
             plan.items,
@@ -444,14 +444,14 @@ mod tests {
 
     #[test]
     fn rejects_missing_duplicate_and_malformed_headers() {
-        let missing = LastPassCsvInput::new("url,username,password\n").plan();
+        let missing = LastPassCsvInput::from("url,username,password\n").plan();
         assert!(matches!(
             missing,
             Err(LastPassImportError::InvalidHeader(_))
         ));
 
         let duplicate =
-            LastPassCsvInput::new("url,username,password,extra,name,grouping,fav,url\n").plan();
+            LastPassCsvInput::from("url,username,password,extra,name,grouping,fav,url\n").plan();
         assert!(matches!(
             duplicate,
             Err(LastPassImportError::InvalidHeader(_))
@@ -462,7 +462,7 @@ mod tests {
     fn rejects_oversized_exports_before_parsing() {
         let export = "x".repeat(MAX_EXPORT_BYTES + 1);
         assert!(matches!(
-            LastPassCsvInput::new(&export).plan(),
+            LastPassCsvInput::from(export.as_str()).plan(),
             Err(LastPassImportError::ExportTooLarge)
         ));
     }

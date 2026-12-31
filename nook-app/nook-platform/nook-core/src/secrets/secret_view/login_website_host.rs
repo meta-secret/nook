@@ -128,8 +128,8 @@ mod tests {
     use super::*;
     use crate::{
         CredentialKind, FocusedLoginFillError, FocusedLoginFillOrigin, FocusedLoginFillProjection,
-        LoginHostMatchRequest, LoginSecret, SecretId, SecretRecord, SecretSearchCatalog,
-        SecretType, SecretValue, StoredRecordPayload, VaultCrypto, VaultKeys,
+        LoginHostMatchRequest, LoginSecret, SecretId, SecretPayloadYaml, SecretRecord,
+        SecretSearchCatalog, SecretType, SecretValue, StoredRecordPayload, VaultCrypto, VaultKeys,
         WebsiteLoginSaveCandidate, WebsiteLoginSaveDecision, WebsiteLoginSaveRequest,
     };
     use std::collections::HashMap;
@@ -174,7 +174,8 @@ mod tests {
             };
             let keys = VaultKeys::generate()?;
             let crypto = VaultCrypto::new(&keys.secrets_key)?;
-            let ciphertext = crypto.encrypt_value(record.data.to_yaml()?.as_str())?;
+            let ciphertext =
+                crypto.encrypt_value(SecretPayloadYaml::try_from(&record.data)?.as_str())?;
             let records = HashMap::from([(
                 id,
                 (

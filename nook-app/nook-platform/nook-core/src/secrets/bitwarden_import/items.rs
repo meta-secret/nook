@@ -197,7 +197,7 @@ impl BitwardenItems {
             let credentials = item.take_passkeys();
             skipped_passkeys += credentials.skipped;
             if credentials.keep_login {
-                skipped_unsupported += item.convert().append(&mut converted);
+                skipped_unsupported += ImportItemDisposition::from(item).append(&mut converted);
             }
             converted.extend(credentials.records);
         }
@@ -294,7 +294,7 @@ impl BitwardenItem {
             metadata.insert(0, ("brand".to_owned(), String::from(card.brand)));
         }
         BitwardenNotes { notes: &mut notes }.append(metadata);
-        CreditCardSecret::from_fields(CreditCardFields {
+        CreditCardSecret::try_from(CreditCardFields {
             title: self.name.trim(),
             cardholder_name: card.cardholder_name.trim(),
             number: card.number.trim(),
@@ -309,28 +309,26 @@ impl BitwardenItem {
         )
     }
 }
-impl BitwardenItem {
-    fn convert(self) -> ImportItemDisposition {
-        match self.item_type {
-            BitwardenItemKind::Login => self.login(),
+impl From<BitwardenItem> for ImportItemDisposition {
+    fn from(item: BitwardenItem) -> Self {
+        match item.item_type {
+            BitwardenItemKind::Login => item.login(),
             BitwardenItemKind::Note => {
-                let mut notes = String::from(self.notes);
+                let mut notes = String::from(item.notes);
                 BitwardenNotes { notes: &mut notes }.append(
                     BitwardenFields {
-                        fields: self.fields,
+                        fields: item.fields,
                     }
                     .metadata(),
                 );
-                ImportItemDisposition::Imported(SecretValue::SecureNote(SecureNoteSecret {
-                    title: self.name.trim().to_owned(),
+                Self::Imported(SecretValue::SecureNote(SecureNoteSecret {
+                    title: item.name.trim().to_owned(),
                     note: notes,
                 }))
             }
-            BitwardenItemKind::Card => self.card(),
-            BitwardenItemKind::Identity => self.identity.disposition(&self.name),
-            BitwardenItemKind::Unsupported => {
-                ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
-            }
+            BitwardenItemKind::Card => item.card(),
+            BitwardenItemKind::Identity => item.identity.disposition(&item.name),
+            BitwardenItemKind::Unsupported => Self::Skipped(ImportSkipReason::UnsupportedKind),
         }
     }
 }

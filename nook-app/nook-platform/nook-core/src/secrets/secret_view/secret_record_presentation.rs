@@ -45,16 +45,16 @@ impl SecretValue {
                 mime_type: value.mime_type.clone(),
                 size_bytes: value.size_bytes,
             },
-            SecretValue::Person(value) => SecretListItemData::Person(value.list_item()),
-            SecretValue::Address(value) => SecretListItemData::Address(value.list_item()),
+            SecretValue::Person(value) => SecretListItemData::Person(value.into()),
+            SecretValue::Address(value) => SecretListItemData::Address(value.into()),
             SecretValue::IdentityDocument(value) => {
-                SecretListItemData::IdentityDocument(value.list_item())
+                SecretListItemData::IdentityDocument(value.into())
             }
             SecretValue::InternationalAccount(value) => {
-                SecretListItemData::InternationalAccount(value.list_item())
+                SecretListItemData::InternationalAccount(value.into())
             }
             SecretValue::DomesticAccount(value) => {
-                SecretListItemData::DomesticAccount(value.list_item())
+                SecretListItemData::DomesticAccount(value.into())
             }
         };
         SecretListItem {
@@ -64,17 +64,18 @@ impl SecretValue {
     }
 }
 
-impl SecretRecord {
+impl From<&SecretRecord> for SecretListItem {
     /// Build the secret-free list representation that may cross into UI state.
     ///
     /// Credentials, login notes, seed words, and secure-note bodies are
     /// intentionally absent. Callers must request the full record separately
     /// for an explicit reveal, secret copy, or edit action.
-    #[must_use]
-    pub fn list_item(&self) -> SecretListItem {
-        self.data.list_item_for_id(&self.id)
+    fn from(record: &SecretRecord) -> Self {
+        record.data.list_item_for_id(&record.id)
     }
+}
 
+impl SecretRecord {
     /// Primary label for list rows (website URL, account name, note title, …).
     #[must_use]
     #[allow(clippy::match_same_arms)]
@@ -92,7 +93,7 @@ impl SecretRecord {
             | SecretValue::Address(_)
             | SecretValue::IdentityDocument(_)
             | SecretValue::InternationalAccount(_)
-            | SecretValue::DomesticAccount(_) => self.list_item().display_title(),
+            | SecretValue::DomesticAccount(_) => SecretListItem::from(self).display_title(),
         }
     }
 
@@ -120,10 +121,10 @@ impl SecretRecord {
     #[must_use]
     pub fn group_key(&self) -> String {
         match &self.data {
-            SecretValue::Login(value) => WebsiteHost::normalize(&value.website_url)
-                .map_or_else(|_| "No Website".to_owned(), WebsiteHost::into_string),
-            SecretValue::ApiKey(value) => WebsiteHost::normalize(&value.website_url)
-                .map_or_else(|_| "No Website".to_owned(), WebsiteHost::into_string),
+            SecretValue::Login(value) => WebsiteHost::try_from(value.website_url.as_str())
+                .map_or_else(|_| "No Website".to_owned(), String::from),
+            SecretValue::ApiKey(value) => WebsiteHost::try_from(value.website_url.as_str())
+                .map_or_else(|_| "No Website".to_owned(), String::from),
             SecretValue::SeedPhrase(value) => {
                 let name = value.name.trim();
                 if name.is_empty() {
@@ -162,7 +163,7 @@ impl SecretRecord {
             | SecretValue::Address(_)
             | SecretValue::IdentityDocument(_)
             | SecretValue::InternationalAccount(_)
-            | SecretValue::DomesticAccount(_) => self.list_item().group_key(),
+            | SecretValue::DomesticAccount(_) => SecretListItem::from(self).group_key(),
         }
     }
 
@@ -207,7 +208,7 @@ impl SecretRecord {
             | SecretValue::Address(_)
             | SecretValue::IdentityDocument(_)
             | SecretValue::InternationalAccount(_)
-            | SecretValue::DomesticAccount(_) => self.list_item().summary(),
+            | SecretValue::DomesticAccount(_) => SecretListItem::from(self).summary(),
         }
     }
 
@@ -218,7 +219,9 @@ impl SecretRecord {
         if needle.is_empty() {
             return true;
         }
-        self.list_item().normalized_search_text().contains(&needle)
+        SecretListItem::from(self)
+            .normalized_search_text()
+            .contains(&needle)
     }
 }
 
@@ -242,8 +245,8 @@ mod tests {
             data: SecretValue::Login(LoginSecret {
                 website_url: "https://www.github.com/login".to_owned(),
                 username: "alice".to_owned(),
-                password: "secret".to_owned(),
-                notes: String::new(),
+                password: "synthetic-login-password".to_owned(),
+                notes: "synthetic-login-notes".to_owned(),
             }),
         }
     }
@@ -255,8 +258,10 @@ mod tests {
 
     #[test]
     fn list_item_keeps_login_metadata_and_drops_sensitive_fields() {
-        let item = login_record().list_item();
-        assert_eq!(item.secret_type(), SecretType::Login);
+        let record = login_record();
+        let item = SecretListItem::from(&record);
+        assert_eq!(item.id, record.id);
+        assert_eq!(SecretType::from(&item), SecretType::Login);
         assert_eq!(item.website_host(), "github.com");
         assert_eq!(item.group_key(), "github.com");
         assert_eq!(item.summary(), "alice");
@@ -267,7 +272,9 @@ mod tests {
                 username: "alice".to_owned(),
             }
         );
-        assert!(!format!("{item:?}").contains("correct horse battery staple"));
+        let debug = format!("{item:?}");
+        assert!(!debug.contains("synthetic-login-password"));
+        assert!(!debug.contains("synthetic-login-notes"));
     }
 
     #[test]
@@ -280,7 +287,7 @@ mod tests {
                 seed: "abandon ability able about above absent absorb abstract absurd abuse access accident".to_owned(),
             }),
         };
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::SeedPhrase {
@@ -296,7 +303,7 @@ mod tests {
         let record = SecretRecord {
             id: SecretId::from_vault_record("secret_card"),
             secret_type: SecretType::CreditCard,
-            data: SecretValue::CreditCard(CreditCardSecret::from_fields(CreditCardFields {
+            data: SecretValue::CreditCard(CreditCardSecret::try_from(CreditCardFields {
                 title: "Personal Visa",
                 cardholder_name: "Ada Lovelace",
                 number: "4111 1111 1111 1111",
@@ -306,8 +313,8 @@ mod tests {
                 notes: "work",
             })?),
         };
-        let item = record.list_item();
-        assert_eq!(item.secret_type(), SecretType::CreditCard);
+        let item = SecretListItem::from(&record);
+        assert_eq!(SecretType::from(&item), SecretType::CreditCard);
         assert_eq!(item.group_key(), "Personal Visa");
         assert_eq!(item.summary(), "•••• 1111");
         assert_eq!(
@@ -356,8 +363,8 @@ mod tests {
                 backup_state: false,
             }),
         };
-        let item = record.list_item();
-        assert_eq!(item.secret_type(), SecretType::Passkey);
+        let item = SecretListItem::from(&record);
+        assert_eq!(SecretType::from(&item), SecretType::Passkey);
         assert_eq!(item.group_key(), "login.example.com");
         assert_eq!(item.summary(), "Alice");
         assert!(item.display_title().contains("example.com"));
@@ -383,8 +390,8 @@ mod tests {
             secret_type: SecretType::Authenticator,
             data: SecretValue::Authenticator(value),
         };
-        let item = record.list_item();
-        assert_eq!(item.secret_type(), SecretType::Authenticator);
+        let item = SecretListItem::from(&record);
+        assert_eq!(SecretType::from(&item), SecretType::Authenticator);
         assert_eq!(item.group_key(), "Example");
         assert_eq!(item.summary(), "alice@example.com");
         assert_eq!(
