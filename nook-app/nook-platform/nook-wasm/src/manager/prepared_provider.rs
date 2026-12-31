@@ -19,6 +19,7 @@ use nook_core::{
 };
 
 use crate::NookError;
+use crate::storage::checked_event_write::EventWriteProvider;
 use crate::storage::drive_events::DriveEventStore;
 use crate::storage::drive_namespace::DriveNamespace;
 use crate::storage::event_store::RemoteEventStore;
@@ -49,6 +50,17 @@ pub(in crate::manager) struct PreparedRemote {
     /// The keyring folder each vault was found in or filed under here,
     /// learned while this provider stays prepared.
     placements: RefCell<BTreeMap<StoreId, PlacedNamespace>>,
+}
+
+impl From<&PreparedRemote> for EventWriteProvider {
+    fn from(remote: &PreparedRemote) -> Self {
+        match &remote.provider {
+            RemoteProvider::Github(_) => Self::GitHub,
+            RemoteProvider::GoogleDrive(_) => Self::Drive,
+            RemoteProvider::ICloud(_) => Self::CloudKit,
+            RemoteProvider::S3(_) => Self::S3,
+        }
+    }
 }
 
 /// One remote provider kind, prepared.
@@ -242,16 +254,6 @@ impl PreparedRemote {
                     connection: &s3.connection,
                 },
             }),
-        }
-    }
-
-    /// Names the provider in a refused write ("GitHub event parse: …").
-    pub(in crate::manager) fn label(&self) -> &'static str {
-        match &self.provider {
-            RemoteProvider::Github(_) => "GitHub",
-            RemoteProvider::GoogleDrive(_) => "Drive",
-            RemoteProvider::ICloud(_) => "CloudKit",
-            RemoteProvider::S3(_) => "S3",
         }
     }
 

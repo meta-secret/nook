@@ -2,7 +2,8 @@
 use super::diagnostics::{CloudKitRequest, ServerError};
 use crate::NookError;
 use nook_core::{
-    AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderFailureCause,
+    AnswerDefect, EventId, EventStorageText, ICloudRequest, ICloudViolation, ProtocolViolation,
+    ProviderFailureCause,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -31,13 +32,6 @@ impl TryFrom<String> for RecordKind {
 pub(super) enum Comparator {
     Equals,
     BeginsWith,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum RecordOperation {
-    Create,
-    ForceDelete,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,10 +76,9 @@ pub(super) struct ICloudDelete {
     pub(super) operations: Vec<ICloudDeleteOperation>,
 }
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ICloudDeleteOperation {
-    pub(super) operation_type: RecordOperation,
-    pub(super) record: ICloudRecordReference,
+#[serde(tag = "operationType", rename_all = "camelCase")]
+pub(super) enum ICloudDeleteOperation {
+    ForceDelete { record: ICloudRecordReference },
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,29 +89,36 @@ pub(super) struct ICloudQueryPage {
     pub(super) continuation_marker: QueryContinuation,
 }
 #[derive(Serialize)]
-pub(super) struct ICloudCreate {
-    pub(super) operations: [ICloudCreateOperation; 1],
+pub(super) struct ICloudCreate<'a> {
+    pub(super) operations: [ICloudCreateOperation<'a>; 1],
+}
+#[derive(Serialize)]
+#[serde(tag = "operationType", rename_all = "camelCase")]
+pub(super) enum ICloudCreateOperation<'a> {
+    Create { record: ICloudCreateRecord<'a> },
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ICloudCreateOperation {
-    pub(super) operation_type: RecordOperation,
-    pub(super) record: ICloudCreateRecord,
-}
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ICloudCreateRecord {
+pub(super) struct ICloudCreateRecord<'a> {
     pub(super) record_type: RecordKind,
-    pub(super) record_name: String,
-    pub(super) fields: ICloudEventFields,
+    pub(super) record_name: &'a str,
+    pub(super) fields: ICloudEventFields<'a>,
     /// Every event record is a child of the share root, so it joins the share.
     pub(super) parent: ICloudRecordReference,
 }
 #[derive(Serialize)]
-pub(super) struct ICloudEventFields {
+pub(super) struct ICloudEventFields<'a> {
     pub(super) location: ICloudTextField,
-    pub(super) event_id: ICloudTextField,
-    pub(super) content: ICloudTextField,
+    pub(super) event_id: ICloudEventIdentity<'a>,
+    pub(super) content: ICloudEventContent<'a>,
+}
+#[derive(Serialize)]
+pub(super) struct ICloudEventIdentity<'a> {
+    pub(super) value: &'a EventId,
+}
+#[derive(Serialize)]
+pub(super) struct ICloudEventContent<'a> {
+    pub(super) value: EventStorageText<'a>,
 }
 #[derive(Serialize)]
 pub(super) struct ICloudTextField {

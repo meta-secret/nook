@@ -16,7 +16,7 @@ use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::DirectLog;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
+    CheckedKeyringWrite, CountedVaultNamespace, ListedVault, ObservedVault, ProviderLocation,
 };
 use std::slice;
 
@@ -39,7 +39,8 @@ impl GitHubRepository<'_> {
 
 impl ProviderLocation for GitHubRepository<'_> {
     type Namespace = PlacedNamespace;
-    const PROVIDER: &'static str = "GitHub";
+    const PROVIDER: crate::storage::checked_event_write::EventWriteProvider =
+        crate::storage::checked_event_write::EventWriteProvider::GitHub;
 
     async fn namespaces(
         &self,
@@ -101,7 +102,7 @@ impl ProviderLocation for GitHubRepository<'_> {
         future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
     }
 
-    async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {
+    async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
         let mut discovery = GitHubDiscovery::default();
         let listing = self
             .discover(GitHubDiscoveryRequest {
@@ -122,7 +123,8 @@ impl ProviderLocation for GitHubRepository<'_> {
                 approved: &listing.ids,
                 discovery: &mut discovery,
             })
-            .await?;
-        floor.published(&confirmed).await
+            .await?
+            .publish(&floor)
+            .await
     }
 }

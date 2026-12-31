@@ -200,11 +200,11 @@ impl NookVaultManager {
         let checked = events
             .iter()
             .map(|(event_id, bytes)| {
-                CheckedEventWrite::parse(CheckedEventWriteRequest {
-                    bytes: bytes.as_ref(),
+                CheckedEventWrite::try_from(CheckedEventWriteRequest {
+                    bytes: std::borrow::Cow::Borrowed(bytes),
                     event_id,
                     location,
-                    provider: remote.label(),
+                    provider: remote.into(),
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;

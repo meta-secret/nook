@@ -77,7 +77,7 @@ impl GitHubDiscovery {
                 if !observed.inventory.blobs.is_empty()
                     && matches!(observed.inventory.placement, VaultPlacement::Filed(_)) =>
             {
-                ResumeEvidence::Available(Sha256Hex::from_bytes(observed.commit.0.as_bytes()))
+                ResumeEvidence::Available(Sha256Hex::from(&observed.commit))
             }
             _ => ResumeEvidence::Cold,
         }
@@ -167,11 +167,11 @@ mod tests {
         let store = repo.store(&place);
         let current = GitHubDiscovery::Complete(Box::new(ObservedListing {
             scope: Scope::new(&repo, place.location())?,
-            commit: GitSha("a".repeat(40)),
-            tree: GitSha("b".repeat(40)),
+            commit: GitSha::try_from("a".repeat(40))?,
+            tree: GitSha::try_from("b".repeat(40))?,
             inventory: Inventory {
                 placement: VaultPlacement::Filed(place.clone()),
-                blobs: [(id.clone(), GitSha("c".repeat(40)))].into(),
+                blobs: [(id.clone(), GitSha::try_from("c".repeat(40))?)].into(),
             },
         }));
         let ResumeEvidence::Available(snapshot) = current.checkpoint()? else {
@@ -200,7 +200,9 @@ mod tests {
         let other = GitHubRepository::prepared(&token, "different/repo");
         assert!(GitHubDiscovery::restore(snapshot.clone(), &other.store(&place), &ids).is_err());
         let mut duplicate = snapshot.curr();
-        duplicate.entries.push((id, GitSha("f".repeat(40))));
+        duplicate
+            .entries
+            .push((id, GitSha::try_from("f".repeat(40))?));
         assert!(
             GitHubDiscovery::restore(GitHubCheckpointVersions::V1(duplicate), &store, &ids)
                 .is_err()
@@ -230,11 +232,11 @@ mod tests {
         let mut original = StoredCursor {
             version: WireTag::V1,
             target: Sha256Hex::from_bytes(b"owner/repo"),
-            commit: GitSha("a".repeat(40)),
-            tree: GitSha("b".repeat(40)),
+            commit: GitSha::try_from("a".repeat(40))?,
+            tree: GitSha::try_from("b".repeat(40))?,
             entries: vec![(
                 EventId::from_sha256_hex(&"ad".repeat(32))?,
-                GitSha("c".repeat(40)),
+                GitSha::try_from("c".repeat(40))?,
             )],
         };
         let encoded = serde_json::to_vec(&original)?;

@@ -13,6 +13,7 @@ use super::{
 };
 use crate::NookError;
 use crate::storage::checked_event_write::CheckedEventWrite;
+use crate::storage::remote_event::{ConfirmedHistory, PublicationObservation};
 
 pub(crate) struct ICloudPublication<'a> {
     pub(crate) events: &'a [CheckedEventWrite<'a>],
@@ -37,18 +38,23 @@ impl ICloudEventStore<'_> {
     pub(crate) async fn publish_events(
         &self,
         request: ICloudPublication<'_>,
-    ) -> Result<(), NookError> {
+    ) -> Result<ConfirmedHistory, NookError> {
         let ICloudPublication {
             events,
             approved,
             discovery,
         } = request;
         let location = self.placed.location();
-        let mut submitted = BTreeSet::new();
-        for event in events {
-            if event.location() != location || !submitted.insert(event.event_id()) {
-                return Err(NookError::CloudInventoryConflict);
-            }
+        let writes = events
+            .iter()
+            .map(|event| self.bind(event))
+            .collect::<Result<Vec<_>, _>>()?;
+        let submitted = writes
+            .iter()
+            .map(|write| write.event_id())
+            .collect::<BTreeSet<_>>();
+        if submitted.len() != events.len() {
+            return Err(NookError::CloudInventoryConflict);
         }
         let cloud = ICloudLocation {
             token: self.web_auth_token,
@@ -71,15 +77,14 @@ impl ICloudEventStore<'_> {
         }
         // Validate every replay before creating anything. A partial previous
         // attempt can only be resumed with the exact same checked events.
-        for event in events {
-            if current.ids.contains(event.event_id()) {
-                self.confirm_event(event).await?;
-            }
+        let (replays, creates): (Vec<_>, Vec<_>) = writes
+            .into_iter()
+            .partition(|write| current.ids.contains(write.event_id()));
+        for replay in replays {
+            replay.confirm().await?;
         }
-        for event in events {
-            if !current.ids.contains(event.event_id()) {
-                self.create_event(event).await?;
-            }
+        for addition in creates {
+            addition.create().await?;
         }
         // Do not advance a cursor from a modify acknowledgement. Drain the
         // feed again to detect concurrent publication and revoked access.
@@ -89,17 +94,15 @@ impl ICloudEventStore<'_> {
                 discovery,
             })
             .await?;
-        if !matches!(after.placement, VaultPlacement::Filed(ref placed) if placed == self.placed)
-            || !current.ids.is_subset(&after.ids)
-            || !submitted.iter().all(|id| after.ids.contains(*id))
-            || after
-                .ids
-                .difference(&current.ids)
-                .any(|id| !submitted.contains(id))
-        {
-            return Err(NookError::CloudInventoryConflict);
+        match after.placement {
+            VaultPlacement::Filed(placed) if &placed == self.placed => PublicationObservation {
+                approved,
+                submitted: events,
+                observed: after.ids,
+            }
+            .try_into(),
+            _ => Err(NookError::CloudInventoryConflict),
         }
-        Ok(())
     }
 }
 
@@ -134,17 +137,11 @@ mod tests {
         }
 
         fn record(store: &ICloudEventStore<'_>, fixture: &EventFixture) -> anyhow::Result<String> {
-            let namespace = store.namespace();
-            let name = ICloudEventStore::icloud_event_record_name(&namespace, &fixture.event_id);
-            let body = ICloudEventStore::icloud_event_create_body(
-                store.target,
-                &namespace,
-                &fixture.event_id,
-                &name,
-                str::from_utf8(&fixture.bytes)?,
-            );
-            let [operation] = body.payload.operations;
-            Ok(serde_json::to_string(&operation.record)?)
+            let checked = fixture.checked(store.placed.location())?;
+            let write = store.bind(&checked)?;
+            let [super::super::wire::ICloudCreateOperation::Create { record }] =
+                write.create_body()?.payload.operations;
+            Ok(serde_json::to_string(&record)?)
         }
     }
 

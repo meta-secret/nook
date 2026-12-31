@@ -1,8 +1,9 @@
 //! GitHub REST response decoding and status mapping.
 
-use super::discovery::{GitHubDirectoryListing, GitHubVaultDiscovery, GitHubVaultFile};
 use super::{GitHubOwner, Sha256Hex};
 use crate::NookError;
+use crate::storage::remote_event::RemoteEventRead;
+use nook_core::{EventStorageBytes, EventStorageText};
 use reqwest::StatusCode;
 use serde::Deserialize;
 
@@ -23,55 +24,14 @@ pub(super) enum RepositoryLookup {
     Missing,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct GitHubStorageClientGithubDirectoryListing<'a> {
-    pub(crate) status: StatusCode,
-    pub(crate) text: &'a str,
-    pub(crate) path: &'a str,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct GitHubStorageClientGithubFileResponse<'a> {
-    pub(crate) status: StatusCode,
-    pub(crate) text: &'a str,
-}
-
-impl GitHubApiResponses {
-    fn base64_decode(input: &str) -> Result<Vec<u8>, NookError> {
-        use base64::{Engine as _, engine::general_purpose};
-        general_purpose::STANDARD
-            .decode(input)
-            .map_err(|_| Operation::FileRead.malformed(AnswerDefect::UnexpectedShape))
-    }
+pub(in crate::storage) struct GitHubContentsResponse<'a> {
+    pub(in crate::storage) status: StatusCode,
+    pub(in crate::storage) text: &'a str,
 }
 
 #[derive(Deserialize)]
 struct GitHubFileResponse {
     content: String,
-}
-
-#[derive(Deserialize, Debug, PartialEq, Eq, strum::EnumString)]
-#[strum(serialize_all = "lowercase")]
-#[serde(from = "String")]
-enum ContentsKind {
-    File,
-    Dir,
-    Symlink,
-    Submodule,
-    Other,
-}
-
-impl From<String> for ContentsKind {
-    fn from(value: String) -> Self {
-        value.parse().unwrap_or(Self::Other)
-    }
-}
-
-#[derive(Deserialize)]
-struct GitHubDirEntry {
-    name: String,
-    #[serde(rename = "type")]
-    entry_type: ContentsKind,
 }
 
 #[derive(Deserialize)]
@@ -133,57 +93,26 @@ impl GitHubApiResponses {
     }
 }
 
-impl GitHubApiResponses {
-    pub(super) fn github_directory_listing(
-        request: GitHubStorageClientGithubDirectoryListing<'_>,
-    ) -> Result<GitHubDirectoryListing, NookError> {
-        let GitHubStorageClientGithubDirectoryListing { status, text, path } = request;
-        match status {
-            StatusCode::NOT_FOUND => return Ok(GitHubDirectoryListing::DirectoryUnavailable),
-            success if success.is_success() => {}
-            other => return Err(Operation::DirectoryList.answered(other)),
-        }
-        let entries: Vec<GitHubDirEntry> = serde_json::from_str(text)
-            .map_err(|_| Operation::DirectoryList.malformed(AnswerDefect::UnexpectedShape))?;
+impl TryFrom<GitHubContentsResponse<'_>> for RemoteEventRead {
+    type Error = NookError;
 
-        Ok(
-            if entries
-                .iter()
-                .any(|item| item.name == path && item.entry_type == ContentsKind::File)
-            {
-                GitHubDirectoryListing::FileListed
-            } else {
-                GitHubDirectoryListing::FileUnlisted
-            },
-        )
-    }
-}
-
-impl GitHubApiResponses {
-    pub(super) fn github_file_response(
-        request: GitHubStorageClientGithubFileResponse<'_>,
-    ) -> Result<GitHubVaultDiscovery, NookError> {
-        let GitHubStorageClientGithubFileResponse { status, text } = request;
-        match status {
-            StatusCode::NOT_FOUND => return Ok(GitHubVaultDiscovery::FileMissing),
+    fn try_from(response: GitHubContentsResponse<'_>) -> Result<Self, Self::Error> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        match response.status {
+            StatusCode::NOT_FOUND => return Ok(Self::Unavailable),
             success if success.is_success() => {}
             other => return Err(Operation::FileRead.answered(other)),
         }
-        let parsed: GitHubFileResponse = serde_json::from_str(text)
+        let file: GitHubFileResponse = serde_json::from_str(response.text)
             .map_err(|_| Operation::FileRead.malformed(AnswerDefect::UnexpectedShape))?;
-
-        let cleaned_content = parsed
-            .content
-            .replace('\n', "")
-            .replace('\r', "")
-            .replace(' ', "");
-        let decoded_bytes = GitHubApiResponses::base64_decode(&cleaned_content)?;
-        let vault_content = String::from_utf8(decoded_bytes)
+        let bytes = EventStorageBytes::from(
+            STANDARD
+                .decode(file.content.replace(['\n', '\r', ' '], ""))
+                .map_err(|_| Operation::FileRead.malformed(AnswerDefect::UnexpectedShape))?,
+        );
+        EventStorageText::try_from(&bytes)
             .map_err(|_| Operation::FileRead.malformed(AnswerDefect::NotUtf8))?;
-
-        Ok(GitHubVaultDiscovery::FileLoaded(GitHubVaultFile {
-            content: vault_content,
-        }))
+        Ok(Self::Retrieved(bytes))
     }
 }
 
@@ -192,45 +121,6 @@ mod tests {
     use super::*;
     use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn base64_decode_reports_success_and_serialization_failures() -> anyhow::Result<()> {
-        assert_eq!(GitHubApiResponses::base64_decode("bm9vaw==")?, b"nook");
-        assert!(matches!(
-            GitHubApiResponses::base64_decode("not base64!"),
-            Err(NookError::Provider(ProviderFailure {
-                cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
-                ..
-            }))
-        ));
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn github_response_shapes_decode_expected_file_and_user_fields() -> anyhow::Result<()> {
-        let file: GitHubFileResponse = serde_json::from_str(r#"{"content":"bm9vaw=="}"#)?;
-        assert_eq!(file.content, "bm9vaw==");
-
-        let user: GitHubUserResponse =
-            serde_json::from_str(r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#)?;
-        assert_eq!(user.login, "nook");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn github_directory_entries_preserve_wire_shape() -> anyhow::Result<()> {
-        let entries: Vec<GitHubDirEntry> = serde_json::from_str(
-            r#"[{"name":"vault.yaml","type":"file"},{"name":"events","type":"dir"}]"#,
-        )?;
-        let [first, second] = entries.as_slice() else {
-            anyhow::bail!("file and directory fixtures must be present");
-        };
-        assert_eq!(first.name, "vault.yaml");
-        assert_eq!(first.entry_type, ContentsKind::File);
-        assert_eq!(second.entry_type, ContentsKind::Dir);
-
-        Ok(())
-    }
 
     #[wasm_bindgen_test]
     fn a_reassigned_login_cannot_inherit_account_bound_cursors() -> anyhow::Result<()> {
@@ -341,94 +231,19 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn github_directory_listing_covers_missing_errors_and_file_matching() -> anyhow::Result<()> {
-        assert_eq!(
-            GitHubApiResponses::github_directory_listing(
-                GitHubStorageClientGithubDirectoryListing {
-                    status: StatusCode::NOT_FOUND,
-                    text: "",
-                    path: "vault.yaml"
-                }
-            )?,
-            GitHubDirectoryListing::DirectoryUnavailable
-        );
-
-        let Err(unavailable) = GitHubApiResponses::github_directory_listing(
-            GitHubStorageClientGithubDirectoryListing {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                text: "",
-                path: "vault.yaml",
-            },
-        ) else {
-            anyhow::bail!("directory status failures must fail closed");
-        };
-        assert_eq!(
-            NookFailure::from(&unavailable),
-            NookFailure::Provider(ProviderFailure {
-                request: ProviderRequest::GitHub(Operation::DirectoryList),
-                cause: ProviderFailureCause::Answered(StatusCode::INTERNAL_SERVER_ERROR.into()),
-            })
-        );
-
-        let Err(malformed) = GitHubApiResponses::github_directory_listing(
-            GitHubStorageClientGithubDirectoryListing {
-                status: StatusCode::OK,
-                text: "not-json",
-                path: "vault.yaml",
-            },
-        ) else {
-            anyhow::bail!("malformed directory JSON must fail closed");
-        };
-        assert!(matches!(
-            malformed,
-            NookError::Provider(ProviderFailure {
-                cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
-                ..
-            })
-        ));
-
-        let listing = r#"[
-            {"name":"vault.yaml","type":"file"},
-            {"name":"events","type":"dir"}
-        ]"#;
-        assert_eq!(
-            GitHubApiResponses::github_directory_listing(
-                GitHubStorageClientGithubDirectoryListing {
-                    status: StatusCode::OK,
-                    text: listing,
-                    path: "vault.yaml"
-                }
-            )?,
-            GitHubDirectoryListing::FileListed
-        );
-        assert_eq!(
-            GitHubApiResponses::github_directory_listing(
-                GitHubStorageClientGithubDirectoryListing {
-                    status: StatusCode::OK,
-                    text: listing,
-                    path: "missing.yaml"
-                }
-            )?,
-            GitHubDirectoryListing::FileUnlisted
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
     fn github_file_response_covers_missing_protocol_decode_and_utf8_errors() -> anyhow::Result<()> {
         assert!(matches!(
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
+            RemoteEventRead::try_from(GitHubContentsResponse {
                 status: StatusCode::NOT_FOUND,
                 text: "",
             })?,
-            GitHubVaultDiscovery::FileMissing
+            RemoteEventRead::Unavailable
         ));
 
-        let unavailable =
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
-                status: StatusCode::SERVICE_UNAVAILABLE,
-                text: "",
-            });
+        let unavailable = RemoteEventRead::try_from(GitHubContentsResponse {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            text: "",
+        });
         let Err(rejection) = unavailable else {
             anyhow::bail!("expected a rejected request")
         };
@@ -440,11 +255,10 @@ mod tests {
             })
         );
 
-        let malformed =
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
-                status: StatusCode::OK,
-                text: "not-json",
-            });
+        let malformed = RemoteEventRead::try_from(GitHubContentsResponse {
+            status: StatusCode::OK,
+            text: "not-json",
+        });
         assert!(matches!(
             malformed,
             Err(NookError::Provider(ProviderFailure {
@@ -453,11 +267,20 @@ mod tests {
             }))
         ));
 
-        let invalid_utf8 =
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
+        assert!(matches!(
+            RemoteEventRead::try_from(GitHubContentsResponse {
                 status: StatusCode::OK,
-                text: r#"{"content":"/w=="}"#,
-            });
+                text: r#"{"content":"not base64!"}"#,
+            }),
+            Err(NookError::Provider(ProviderFailure {
+                cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
+                ..
+            }))
+        ));
+        let invalid_utf8 = RemoteEventRead::try_from(GitHubContentsResponse {
+            status: StatusCode::OK,
+            text: r#"{"content":"/w=="}"#,
+        });
         assert!(matches!(
             invalid_utf8,
             Err(NookError::Provider(ProviderFailure {
@@ -466,15 +289,14 @@ mod tests {
             }))
         ));
 
-        let GitHubVaultDiscovery::FileLoaded(file) =
-            GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
-                status: StatusCode::OK,
-                text: r#"{"content":" b m 9 v a w = =\n"}"#,
-            })?
+        let RemoteEventRead::Retrieved(file) = RemoteEventRead::try_from(GitHubContentsResponse {
+            status: StatusCode::OK,
+            text: r#"{"content":" b m 9 v a w = =\n"}"#,
+        })?
         else {
-            panic!("valid file payload must decode")
+            anyhow::bail!("valid file payload must decode")
         };
-        assert_eq!(file.content, "nook");
+        assert_eq!(file, EventStorageBytes::from(b"nook".to_vec()));
         Ok(())
     }
 }

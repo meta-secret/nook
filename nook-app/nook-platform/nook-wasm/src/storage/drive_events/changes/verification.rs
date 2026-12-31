@@ -13,7 +13,7 @@ use super::{
     NookError,
 };
 use crate::storage::drive_events::{
-    ListedEventFiles, ListedEventRead, ParsedLogEvent, VerifiedDriveWrite,
+    ListedEventFiles, ListedEventRead, LogDocument, VerifiedDriveWrite,
 };
 
 struct Copies {
@@ -37,21 +37,21 @@ impl DriveDiscovery {
     // Apply the observed file before the feed so later moves and removals win.
     pub(in crate::storage::drive_events) fn with_verified_write(
         self,
-        id: &EventId,
         write: VerifiedDriveWrite,
     ) -> Result<Self, NookError> {
+        let id = write.event_id().clone();
         let DiscoveryState::Current(mut index) = self.0 else {
             return Err(NookError::CloudInventoryConflict);
         };
         if index
             .verified
-            .get(id)
-            .is_some_and(|prior| prior != &write.digest)
+            .get(&id)
+            .is_some_and(|prior| prior != write.digest())
         {
             return Err(DriveRequest::ChangesList.protocol(ProtocolViolation::EventContentDiverged));
         }
-        index.verified.insert(id.clone(), write.digest);
-        for (file, checksum) in write.files {
+        index.verified.insert(id.clone(), write.digest().clone());
+        for (file, checksum) in write.into_files() {
             if index
                 .files
                 .insert(
@@ -61,7 +61,7 @@ impl DriveDiscovery {
                         checksum,
                     },
                 )
-                .is_some_and(|prior| prior.id != *id)
+                .is_some_and(|prior| prior.id != id)
             {
                 return Err(NookError::CloudInventoryConflict);
             }
@@ -133,7 +133,7 @@ impl Copies {
         if let DriveChecksum::Known(digest) = self.shared_checksum
             && match &local {
                 LocalEventBytes::UnknownEvent => true,
-                LocalEventBytes::Stored(bytes) => Sha256Hex::from_bytes(bytes.as_ref()) == digest,
+                LocalEventBytes::Stored(bytes) => Sha256Hex::from(bytes) == digest,
             }
         {
             return Ok(digest);
@@ -147,13 +147,22 @@ impl Copies {
             .await?
             .bytes;
         if let LocalEventBytes::Stored(local) = local
-            && ParsedLogEvent::parse(local.as_ref(), store.location)?.compare_copy(
-                &ParsedLogEvent::parse_provider(bytes.as_ref(), store.location)?,
+            && (LogDocument {
+                bytes: &local,
+                location: store.location,
+            })
+            .current()?
+            .compare_copy(
+                &LogDocument {
+                    bytes: &bytes,
+                    location: store.location,
+                }
+                .provider()?,
             ) == nook_core::EventCopyComparison::Diverged
         {
             return Err(DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged));
         }
-        Ok(Sha256Hex::from_bytes(bytes.as_ref()))
+        Ok(Sha256Hex::from(&bytes))
     }
 }
 
@@ -184,32 +193,33 @@ mod tests {
         let store = fixture.store("vault");
         let mut discovery = DriveDiscovery::default();
         let event = EventFixture::new()?;
-        let digest = Sha256Hex::from_bytes(&event.bytes);
         let stub = FetchStub::install(vec![
             Fixture::start()?,
             Fixture::empty()?,
             Fixture::idle("initial")?,
+            Fixture::empty()?,
+            Fixture::created_event(&event)?,
+            FetchRoute::ok(
+                "GET",
+                "files/created?alt=media",
+                str::from_utf8(&event.bytes)?,
+            ),
             Fixture::remove("warm", "created", "after")?,
         ])?;
-        assert!(store.discover_event_ids(&mut discovery).await?.is_empty());
-        discovery = discovery.with_verified_write(
-            &event.event_id,
-            VerifiedDriveWrite {
-                files: BTreeMap::from([(
-                    DriveFileId::try_from("created".to_owned())?,
-                    DriveChecksum::Known(digest.clone()),
-                )]),
-                digest,
-            },
-        )?;
         assert!(matches!(
-            store.discover_event_ids(&mut discovery).await,
+            store
+                .publish_events(crate::storage::drive_events::DrivePublication {
+                    events: &[event.checked(store.location)?],
+                    approved: &BTreeSet::new(),
+                    discovery: &mut discovery,
+                })
+                .await,
             Err(NookError::Provider(nook_core::ProviderFailure {
                 cause: nook_core::ProviderFailureCause::Protocol(ProtocolViolation::MissingEvent),
                 ..
             }))
         ));
-        assert_eq!(stub.calls().len(), 4);
+        assert_eq!(stub.calls().len(), 7);
         Ok(())
     }
 

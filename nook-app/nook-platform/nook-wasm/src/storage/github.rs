@@ -11,10 +11,7 @@ mod response_mapping;
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 use response_mapping::GitHubApiResponses;
-use response_mapping::{
-    GitHubStorageClientGithubDirectoryListing, GitHubStorageClientGithubFileResponse,
-    GitHubStorageClientGithubUsernameResponse, RepositoryLookup,
-};
+use response_mapping::{GitHubStorageClientGithubUsernameResponse, RepositoryLookup};
 
 use js_sys::Date;
 use nook_core::{ProviderSecretText, Sha256Hex};
@@ -71,18 +68,7 @@ impl<'a> GitHubStorageClient<'a> {
     }
 }
 
-pub(crate) struct GitHubStorageClientFetchGithubFileAtPath<'a> {
-    pub(crate) repo: &'a str,
-    pub(crate) path: &'a str,
-}
-mod discovery;
-use discovery::GitHubDirectoryListing;
-pub(crate) use discovery::{
-    GitHubRootDiscovery, GitHubStorageClientFetchGithubVault, GitHubVaultDiscovery,
-};
-// -------------------------------------------------------------
-// GitHub API Storage Functions (via reqwest Client)
-// -------------------------------------------------------------
+pub(super) use response_mapping::GitHubContentsResponse;
 
 impl GitHubStorageClient<'_> {
     pub(super) fn github_cache_bust_url(url: &str) -> String {
@@ -178,89 +164,6 @@ impl GitHubStorageClient<'_> {
     }
 }
 
-impl GitHubStorageClient<'_> {
-    async fn fetch_github_file_at_path(
-        &self,
-        request: GitHubStorageClientFetchGithubFileAtPath<'_>,
-    ) -> Result<GitHubVaultDiscovery, NookError> {
-        let GitHubStorageClientFetchGithubFileAtPath { repo, path } = request;
-        let url = GitHubStorageClient::github_cache_bust_url(&format!(
-            "https://api.github.com/repos/{repo}/contents/{path}"
-        ));
-        let file_response = self
-            .call(GitHubRequest {
-                method: Method::GET,
-                url: &url,
-            })
-            .send()
-            .await
-            .map_err(|error| Operation::FileRead.transport(error))?;
-
-        let status = file_response.status();
-        let text = Operation::FileRead.response_text(file_response).await?;
-        GitHubApiResponses::github_file_response(GitHubStorageClientGithubFileResponse {
-            status,
-            text: &text,
-        })
-    }
-}
-
-impl GitHubStorageClient<'_> {
-    pub(crate) async fn fetch_github_vault(
-        &self,
-        request: GitHubStorageClientFetchGithubVault<'_>,
-    ) -> Result<GitHubVaultDiscovery, NookError> {
-        let GitHubStorageClientFetchGithubVault { repo, path, root } = request;
-        if matches!(root, GitHubRootDiscovery::KnownUnavailable) {
-            return Ok(GitHubVaultDiscovery::DirectoryUnavailable);
-        }
-
-        // Event files and other nested paths are not listed under the repo root.
-        if path.contains('/') {
-            return self
-                .fetch_github_file_at_path(GitHubStorageClientFetchGithubFileAtPath { repo, path })
-                .await;
-        }
-
-        // List repo root first so a missing vault file does not produce fetch 404
-        // noise in the browser console (Chrome logs failed fetch responses).
-        let list_url = GitHubStorageClient::github_cache_bust_url(&format!(
-            "https://api.github.com/repos/{repo}/contents/"
-        ));
-        let list_response = self
-            .call(GitHubRequest {
-                method: Method::GET,
-                url: &list_url,
-            })
-            .send()
-            .await
-            .map_err(|error| Operation::DirectoryList.transport(error))?;
-
-        let list_status = list_response.status();
-        let list_text = Operation::DirectoryList
-            .response_text(list_response)
-            .await?;
-        let listing = GitHubApiResponses::github_directory_listing(
-            GitHubStorageClientGithubDirectoryListing {
-                status: list_status,
-                text: &list_text,
-
-                path,
-            },
-        )?;
-        match listing {
-            GitHubDirectoryListing::DirectoryUnavailable => {
-                return Ok(GitHubVaultDiscovery::DirectoryUnavailable);
-            }
-            GitHubDirectoryListing::FileUnlisted => return Ok(GitHubVaultDiscovery::FileMissing),
-            GitHubDirectoryListing::FileListed => {}
-        }
-
-        self.fetch_github_file_at_path(GitHubStorageClientFetchGithubFileAtPath { repo, path })
-            .await
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,28 +213,6 @@ mod tests {
                 .map(HeaderValue::as_bytes),
             Some(&b"Bearer TEST-ONLY-pat"[..])
         );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    async fn root_empty_short_circuits_vault_lookup() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("token")?;
-        let result = GitHubStorageClient::new(&token)?
-            .fetch_github_vault(GitHubStorageClientFetchGithubVault {
-                repo: "owner/repo",
-                path: "vault.yaml",
-                root: GitHubRootDiscovery::KnownUnavailable,
-            })
-            .await?;
-        assert!(matches!(result, GitHubVaultDiscovery::DirectoryUnavailable));
-
         Ok(())
     }
 }
