@@ -117,8 +117,8 @@ impl NookVaultManager {
                 &validated_new,
                 input.secret_type,
                 &ciphertext,
-                identity_fingerprint,
-                fingerprint,
+                identity_fingerprint.into(),
+                fingerprint.into(),
             ),
         }])
         .await?;
@@ -305,8 +305,8 @@ impl NookVaultManager {
                 &id,
                 secret_type,
                 armored.as_str(),
-                identity_fingerprint,
-                fingerprint,
+                identity_fingerprint.into(),
+                fingerprint.into(),
             ),
         }])
         .await?;
@@ -501,8 +501,8 @@ mod wasm_tests {
                         &SecretId::parse(secret_id)?,
                         SecretType::Login,
                         ciphertext.as_str(),
-                        identity,
-                        version,
+                        identity.into(),
+                        version.into(),
                     ),
                 }],
                 created_at: TS,

@@ -292,8 +292,8 @@ mod tests {
                 id,
                 SecretType::Passkey,
                 encrypted.as_str(),
-                identity,
-                fingerprint,
+                identity.into(),
+                fingerprint.into(),
             ))
         }
 

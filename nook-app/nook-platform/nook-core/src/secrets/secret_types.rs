@@ -12,7 +12,7 @@ use super::personal_data::{
 };
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use crate::vault_wire::SecretPayloadYaml;
-use crate::{AuthenticatorSecret, CreditCardSecret, SecretId};
+use crate::{AuthenticatorSecret, CreditCardSecret, DecryptedPlaintext, SecretId};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -609,6 +609,18 @@ pub enum SecretValue {
     IdentityDocument(IdentityDocumentSecret),
     InternationalAccount(InternationalAccountSecret),
     DomesticAccount(DomesticAccountSecret),
+}
+
+/// Borrow decrypted bytes only for decoding the declared payload.
+pub(super) struct DecryptedSecretYaml<'a> {
+    pub(super) kind: SecretType,
+    pub(super) plaintext: &'a DecryptedPlaintext,
+}
+
+impl DecryptedSecretYaml<'_> {
+    pub(super) fn decode(self) -> SecretPayloadResult<SecretValue> {
+        SecretValue::from_yaml_str(self.kind, self.plaintext.as_ref())
+    }
 }
 
 impl SecretValue {

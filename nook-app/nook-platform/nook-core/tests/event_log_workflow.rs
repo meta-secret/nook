@@ -267,8 +267,8 @@ impl SecureNoteFixture<'_> {
                 &SecretId::from_vault_record(secret_id),
                 SecretType::SecureNote,
                 ciphertext.as_str(),
-                identity_fingerprint,
-                fingerprint,
+                identity_fingerprint.into(),
+                fingerprint.into(),
             ),
         };
         Ok(device.append_signed(vec![operation])?.device)

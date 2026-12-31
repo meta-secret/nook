@@ -116,8 +116,8 @@ mod tests {
                     &right,
                     SecretType::Login,
                     encrypted.as_str(),
-                    offline.identity_fingerprint(key)?,
-                    offline.fingerprint(key)?,
+                    offline.identity_fingerprint(key)?.into(),
+                    offline.fingerprint(key)?.into(),
                 ),
             };
             let parents = manager

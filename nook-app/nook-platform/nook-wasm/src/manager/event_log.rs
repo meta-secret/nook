@@ -7,9 +7,10 @@ use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest, Vaul
 use crate::storage::keyring::LocalKeyringSigner;
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    EventError, IsoTimestamp, StoreId, VaultError, VaultMetaGraphProjection,
-    VaultMetaOperationApplier, VaultMetaOperationRequest, VaultMetaState, VaultNameRef,
-    VaultProjection, VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
+    EventError, ImportProjection, IsoTimestamp, LiveSecretIndex, StoreId, VaultError,
+    VaultMetaGraphProjection, VaultMetaOperationApplier, VaultMetaOperationRequest, VaultMetaState,
+    VaultNameRef, VaultProjection, VaultSessionProjection, VaultStoreIdentityRef,
+    VaultVersionWrite,
 };
 mod extension_import;
 pub(in crate::manager) use extension_import::ExtensionImportTargets;
@@ -56,31 +57,14 @@ impl VaultSessionState {
 }
 
 impl NookVaultManager {
-    pub(in crate::manager) async fn live_secret_dedup_state(
-        &self,
-    ) -> Result<
-        Vec<(
-            nook_core::StoredSecretRecord,
-            nook_core::SecretFingerprint,
-            nook_core::SecretFingerprint,
-        )>,
-        NookError,
-    > {
+    pub(in crate::manager) async fn live_secret_index(&self) -> Result<LiveSecretIndex, NookError> {
         let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
         let graph = store.load_graph(&self.vault.store_id)?;
         let projection = VaultProjection::from_graph(&graph, &self.vault.store_id)?;
-        Ok(projection
-            .secrets
-            .values()
-            .filter(|secret| secret.is_live(&graph))
-            .map(|secret| {
-                (
-                    secret.record.clone(),
-                    secret.identity_fingerprint.clone(),
-                    secret.fingerprint.clone(),
-                )
-            })
-            .collect())
+        Ok(LiveSecretIndex::from(ImportProjection {
+            projection,
+            graph: &graph,
+        }))
     }
 
     fn validate_event_record_id(

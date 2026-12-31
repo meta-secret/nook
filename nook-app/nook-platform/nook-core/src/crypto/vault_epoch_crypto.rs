@@ -66,8 +66,8 @@ impl<'a> SecretEpochReencryption<'a> {
                 id: record.key.clone(),
                 secret_type,
                 ciphertext: OpaqueCiphertext::from_trusted(ciphertext.as_str().to_owned()),
-                identity_fingerprint,
-                fingerprint,
+                identity_fingerprint: identity_fingerprint.into(),
+                fingerprint: fingerprint.into(),
             });
         }
         Ok(out)

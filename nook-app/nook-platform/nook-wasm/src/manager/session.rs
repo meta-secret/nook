@@ -6,8 +6,8 @@ use crate::ConfiguredVaultApplication;
 use nook_core::{
     EventGraph, EventId, SentinelConfiguration, SentinelGenesisPhase, SentinelPolicy,
     StorageConnection, StorageMode, StoreId, StoredSecretRecord, VaultArchitecture,
-    VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultSessionProjection, VaultType,
-    VaultUserRecordBatch,
+    VaultMetaGraphProjection, VaultMetaState, VaultProjection, VaultSessionCrypto,
+    VaultSessionProjection, VaultType, VaultUserRecordBatch,
 };
 
 use secrecy::{ExposeSecret, SecretString};
@@ -30,33 +30,25 @@ impl StorageSession {
 
 pub(in crate::manager) enum VaultCryptoState {
     Locked,
-    Unlocked(UnlockedVault),
-}
-
-/// The cryptographic capability and validated keys are installed and dropped together.
-pub(in crate::manager) struct UnlockedVault {
-    crypto: nook_core::VaultCrypto,
-    keys: nook_core::VaultKeys,
+    Unlocked(VaultSessionCrypto),
 }
 
 impl VaultCryptoState {
     pub(in crate::manager) fn unlock(keys: nook_core::VaultKeys) -> Result<Self, NookError> {
-        let crypto = nook_core::VaultCrypto::new(&keys.secrets_key)?;
-        Ok(Self::Unlocked(UnlockedVault { crypto, keys }))
+        Ok(Self::Unlocked(VaultSessionCrypto::try_from(keys)?))
     }
 
     pub(in crate::manager) fn keys(&self) -> Result<&nook_core::VaultKeys, NookError> {
-        match self {
-            Self::Unlocked(session) => Ok(&session.keys),
-            Self::Locked => Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultLocked,
-            )),
-        }
+        Ok(self.session()?.keys())
     }
 
     pub(in crate::manager) fn get(&self) -> Result<&nook_core::VaultCrypto, NookError> {
+        Ok(self.session()?.crypto())
+    }
+
+    pub(in crate::manager) fn session(&self) -> Result<&VaultSessionCrypto, NookError> {
         match self {
-            Self::Unlocked(session) => Ok(&session.crypto),
+            Self::Unlocked(session) => Ok(session),
             Self::Locked => Err(NookError::Precondition(
                 nook_core::EnginePrecondition::VaultLocked,
             )),

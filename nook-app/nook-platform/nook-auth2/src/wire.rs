@@ -129,6 +129,22 @@ impl fmt::Debug for SymmetricKey {
 #[serde(try_from = "String")]
 pub struct AgeArmoredCiphertext(String);
 
+/// UTF-8 bytes occupied by one armored record, including its framing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArmoredRecordSize(usize);
+
+impl From<&AgeArmoredCiphertext> for ArmoredRecordSize {
+    fn from(AgeArmoredCiphertext(armor): &AgeArmoredCiphertext) -> Self {
+        Self(armor.len())
+    }
+}
+
+impl From<ArmoredRecordSize> for usize {
+    fn from(ArmoredRecordSize(bytes): ArmoredRecordSize) -> Self {
+        bytes
+    }
+}
+
 impl AgeArmoredCiphertext {
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -265,6 +281,12 @@ impl AsRef<str> for MemberLabel {
 #[tsify(type = "string")]
 #[serde(from = "String")]
 pub struct OpaqueCiphertext(String);
+
+impl From<AgeArmoredCiphertext> for OpaqueCiphertext {
+    fn from(AgeArmoredCiphertext(armor): AgeArmoredCiphertext) -> Self {
+        Self(armor)
+    }
+}
 
 impl OpaqueCiphertext {
     #[must_use]

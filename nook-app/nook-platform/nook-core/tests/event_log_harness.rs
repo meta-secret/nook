@@ -164,8 +164,8 @@ impl EventLogDevice {
                     &SecretId::from_vault_record(secret_id),
                     SecretType::Login,
                     ciphertext.as_str(),
-                    identity,
-                    version,
+                    identity.into(),
+                    version.into(),
                 ),
             })
         })();

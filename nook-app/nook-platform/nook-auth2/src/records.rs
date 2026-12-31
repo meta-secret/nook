@@ -9,8 +9,8 @@
 
 // The signed row pins this Serde callback path.
 use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
-use crate::SecretId;
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
+use crate::{AgeArmoredCiphertext, SecretId, ValidationError};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -137,6 +137,14 @@ impl SecretTypeV1 {
 #[tsify(type = "string")]
 #[serde(transparent)]
 pub struct StoredRecordPayload(String);
+
+impl TryFrom<&StoredRecordPayload> for AgeArmoredCiphertext {
+    type Error = ValidationError;
+
+    fn try_from(StoredRecordPayload(payload): &StoredRecordPayload) -> Result<Self, Self::Error> {
+        Self::parse(payload)
+    }
+}
 
 impl StoredRecordPayload {
     #[must_use]

@@ -70,6 +70,12 @@ pub use device_access::{
 pub use nook_auth2::MemberLabelState;
 pub use nook_auth2::SecretCategory;
 pub use nook_auth2::{RecordTypeDeclaration, RecordTypeDeclarationV1};
+pub use secrets::secret_fingerprint::import::{
+    CoalescedSecretImport, ImportCatalog, ImportCatalogMode, ImportProjection, ImportTarget,
+    IncomingSecretImport, LiveSecretIndex, PreparedSecretImport, SecretImportChanges,
+    SecretImportDuplicateCount, SecretImportError, SecretImportStep,
+};
+pub use secrets::secret_fingerprint::{IdentityFingerprint, VersionFingerprint};
 pub(crate) use secrets::{
     apple_passwords_import, authenticator, authenticator_issuer_hosts, bip39, bitwarden_import,
     chrome_passwords_import, credit_card, dashlane_import, google_authenticator_import,
@@ -540,7 +546,7 @@ pub use vault_connect::{
     LoadedVault, UnlockedVault, UnlockedVaultMaterial, VaultAccessStatus, VaultContent,
     VaultContentMetadata,
 };
-pub use vault_crypto::VaultCrypto;
+pub use vault_crypto::{VaultCrypto, VaultSessionCrypto};
 pub use vault_epoch_crypto::{
     MembersCheckpointHash, SecretEpochReencryption, VaultKeyRotation, VaultMetaRecordRewrap,
     VaultMetaRewrap, VaultNameEpochReencryption,

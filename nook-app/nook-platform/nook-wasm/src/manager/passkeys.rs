@@ -288,8 +288,8 @@ impl NookVaultManager {
             id,
             SecretType::Passkey,
             ciphertext.as_str(),
-            identity_fingerprint,
-            fingerprint,
+            identity_fingerprint.into(),
+            fingerprint.into(),
         ))
     }
 }

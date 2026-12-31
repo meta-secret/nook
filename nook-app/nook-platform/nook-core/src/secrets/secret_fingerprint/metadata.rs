@@ -127,11 +127,7 @@ impl ImportMetadataMarker {
         normalized
             .match_indices(heading)
             .filter_map(move |(index, _)| {
-                let prefix: String = normalized
-                    .char_indices()
-                    .take_while(|(position, _)| *position < index)
-                    .map(|(_, character)| character)
-                    .collect();
+                let prefix = normalized.get(..index)?;
                 if index != 0 && !prefix.ends_with("\n\n") {
                     return None;
                 }
@@ -157,15 +153,11 @@ impl ProviderNotes<'_> {
             .flat_map(|marker| marker.section_indices(&normalized))
             .min();
         match marker_index {
-            Some(index) => Zeroizing::new(
-                normalized
-                    .char_indices()
-                    .take_while(|(position, _)| *position < index)
-                    .map(|(_, character)| character)
-                    .collect::<String>()
-                    .trim_end()
-                    .to_owned(),
-            ),
+            Some(index) => {
+                // The offset comes from match_indices on this exact normalized text.
+                let (body, _) = normalized.split_at(index);
+                Zeroizing::new(body.trim_end().to_owned())
+            }
             None => normalized,
         }
     }
@@ -188,11 +180,9 @@ impl ProviderNotes<'_> {
             }
             .neutral();
             if existing_base == incoming_base {
-                let incoming_metadata = incoming
-                    .chars()
-                    .skip(incoming_base.chars().count())
-                    .collect::<String>();
-                let incoming_metadata = incoming_metadata.trim();
+                // The normalized base is always a prefix, including for Unicode notes.
+                let (_, metadata) = incoming.split_at(incoming_base.len());
+                let incoming_metadata = metadata.trim();
                 if incoming_metadata.is_empty() || existing.contains(incoming_metadata) {
                     existing.as_str().to_owned()
                 } else {
