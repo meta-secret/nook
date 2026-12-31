@@ -6,7 +6,7 @@
 //! Password-encrypted enrollment envelope representation and key derivation.
 use super::super::domain_numbers::EnrollmentKeyDerivation;
 use super::EnrollmentCodeEnvelope;
-use crate::{EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentResult};
+use crate::{EnrollmentError, EnrollmentResult};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 mod admission;
 mod issuance;
@@ -16,8 +16,6 @@ pub(crate) use issuance::EnrollmentTransfer;
 pub use issuance::{CheckedEnrollmentIssuance, EnrollmentIssuance};
 pub use links::EnrollmentLinkInput;
 
-const PBKDF2_ITERATIONS: EnrollmentKeyDerivationIterations =
-    EnrollmentKeyDerivationIterations::CURRENT;
 const SALT_LEN: usize = 16;
 const IV_LEN: usize = 12;
 

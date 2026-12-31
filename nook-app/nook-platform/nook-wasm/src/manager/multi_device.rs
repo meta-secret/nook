@@ -9,7 +9,7 @@ use super::NookVaultManager;
 use crate::BrowserTimestamp;
 use crate::NookError;
 use crate::{NookJoinRequest, NookVaultMember};
-use approval::JoinApproval;
+use approval::{ApprovalSession, JoinApproval};
 use nook_core::{
     AppId, DevicePublicKey, DeviceSigningPublicKey, MemberLabel, MultiDeviceError, VaultMetaState,
     VaultOperation, VaultType,
@@ -73,16 +73,9 @@ impl NookVaultManager {
         if self.vault.architecture.vault_type == VaultType::Sentinel {
             return Err(MultiDeviceError::SentinelGenesisRosterFull.into());
         }
-        let join_device = AppId::parse(&join_device_id)?;
-        let join = self
-            .vault
-            .meta
-            .joins
-            .get(&join_device)
-            .cloned()
-            .ok_or_else(|| NookError::Database("Join request not found.".to_owned()))?;
-        JoinApproval::Pending(join)
-            .stage(self)
+        let session = ApprovalSession::try_from(self)?;
+        session
+            .pending(&AppId::parse(&join_device_id)?)
             .await?
             .commit()
             .await?;
@@ -102,20 +95,21 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         self.application
             .validate_extension_approval(self.vault.architecture.vault_type)?;
+        let session = ApprovalSession::try_from(self)?;
         let join = nook_core::JoinRequest {
             device_id: AppId::parse(&join_device_id)?,
             public_key: DevicePublicKey::try_from(join_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
             requested_at: BrowserTimestamp::now().into_iso_string(),
         };
-        JoinApproval::Extension {
-            join,
-            label: MemberLabel::from(label),
-        }
-        .stage(self)
-        .await?
-        .commit()
-        .await?;
+        session
+            .stage(JoinApproval::Extension {
+                join,
+                label: MemberLabel::from(label),
+            })
+            .await?
+            .commit()
+            .await?;
         Ok(())
     }
 }
@@ -181,7 +175,7 @@ mod browser_tests {
             Ok(other)
         }
 
-        async fn signed_applicant(&mut self) -> anyhow::Result<AppKey> {
+        async fn signed_applicant(&mut self) -> anyhow::Result<Self> {
             let mut applicant = Self::new();
             WasmFixture::js(applicant.begin_local_keyring_creation("New device").await)?;
             WasmFixture::js(applicant.protect_passkey_fixture().await)?;
@@ -192,7 +186,7 @@ mod browser_tests {
                     .await,
             )?;
             self.apply_event_projection_to_session().await?;
-            Ok(applicant.device_identity()?)
+            Ok(applicant)
         }
 
         async fn approval_event_ids(&self) -> anyhow::Result<Vec<EventId>> {
@@ -309,7 +303,7 @@ mod browser_tests {
         assert_eq!(WasmFixture::js(manager.list_pending_joins())?.len(), 1);
 
         manager
-            .approve_join_request(joiner.app_id().to_string())
+            .approve_join_request(joiner.device.id.clone())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
@@ -318,7 +312,7 @@ mod browser_tests {
         assert!(
             members
                 .iter()
-                .any(|member| member.device_id() == joiner.app_id().to_string())
+                .any(|member| member.device_id() == joiner.device.id)
         );
         manager
             .rename_vault_member(owner_auth_id.clone(), "Work laptop".to_owned())
@@ -376,7 +370,8 @@ mod browser_tests {
     async fn another_tab_can_deny_or_replace_a_staged_join() -> anyhow::Result<()> {
         let mut owner = NookVaultManager::approval_fixture().await?;
         let applicant = owner.signed_applicant().await?;
-        let device_id = applicant.app_id();
+        let app_key = applicant.device_identity()?;
+        let device_id = app_key.app_id();
         let mut other = owner.other_approval_tab().await?;
         let before = owner.vault.meta.clone();
         let heads = owner.event_log.heads.clone();
@@ -384,11 +379,11 @@ mod browser_tests {
             .joins
             .get(device_id)
             .ok_or_else(|| anyhow::anyhow!("signed application is missing"))?;
-        let staged = JoinApproval::Pending(request.clone())
-            .stage(&mut owner)
+        let staged = ApprovalSession::try_from(&mut owner)?
+            .pending(device_id)
             .await?;
 
-        WasmFixture::js(other.deny_join_request(device_id.to_string()).await)?;
+        WasmFixture::js(other.deny_join_request(applicant.device.id.clone()).await)?;
         let denied = other.approval_event_ids().await?;
         assert!(
             matches!(staged.commit().await, Err(NookError::Database(reason))
@@ -396,7 +391,7 @@ mod browser_tests {
         );
         assert!(
             owner
-                .approve_join_request(device_id.to_string())
+                .approve_join_request(applicant.device.id.clone())
                 .await
                 .is_err()
         );
@@ -406,7 +401,7 @@ mod browser_tests {
         other
             .append_vault_operations(vec![VaultOperation::JoinRequested {
                 device_id: device_id.clone(),
-                encryption_public_key: applicant.public_key(),
+                encryption_public_key: app_key.public_key(),
                 signing_public_key: signer.public_key(),
                 label: MemberLabel::from("Replacement".to_owned()),
             }])
@@ -421,7 +416,7 @@ mod browser_tests {
         assert_ne!(replacement.signing_public_key, request.signing_public_key);
         assert!(
             owner
-                .approve_join_request(device_id.to_string())
+                .approve_join_request(applicant.device.id.clone())
                 .await
                 .is_err()
         );
@@ -449,15 +444,23 @@ mod browser_tests {
         };
         let (late, _) = SigningIdentity::generate()?;
         let (first, _) = SigningIdentity::generate()?;
-        let staged = extension(&late).stage(&mut owner).await?;
-        extension(&first).stage(&mut other).await?.commit().await?;
+        let staged = ApprovalSession::try_from(&mut owner)?
+            .stage(extension(&late))
+            .await?;
+        ApprovalSession::try_from(&mut other)?
+            .stage(extension(&first))
+            .await?
+            .commit()
+            .await?;
         let committed = other.approval_event_ids().await?;
         assert!(
             matches!(staged.commit().await, Err(NookError::Database(reason))
             if reason == "Vault changed before the event could commit.")
         );
         assert!(matches!(
-            extension(&late).stage(&mut owner).await,
+            ApprovalSession::try_from(&mut owner)?
+                .stage(extension(&late))
+                .await,
             Err(NookError::MultiDevice(MultiDeviceError::InvalidMemberId))
         ));
         assert_eq!(owner.approval_event_ids().await?, committed);

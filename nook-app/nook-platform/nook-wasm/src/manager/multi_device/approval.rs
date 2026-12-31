@@ -4,9 +4,25 @@
 use super::NookVaultManager;
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    EventId, ExtensionJoinApproval, JoinRequest, JoinRequestApproval, MemberLabel,
+    AppId, AppKey, EventId, ExtensionJoinApproval, JoinRequest, JoinRequestApproval, MemberLabel,
     MultiDeviceError, VaultMetaGraphProjection, VaultMetaState, VaultOperation,
 };
+
+/// Admit the installation before parsing applicant input. The same manager
+/// stays borrowed through grant verification and publication.
+pub(super) struct ApprovalSession<'a> {
+    manager: &'a mut NookVaultManager,
+    approver: AppKey,
+}
+
+impl<'a> TryFrom<&'a mut NookVaultManager> for ApprovalSession<'a> {
+    type Error = NookError;
+
+    fn try_from(manager: &'a mut NookVaultManager) -> Result<Self, Self::Error> {
+        let approver = manager.device_identity()?;
+        Ok(Self { manager, approver })
+    }
+}
 
 pub(super) enum JoinApproval {
     Pending(JoinRequest),
@@ -24,12 +40,24 @@ pub(super) struct StagedApproval<'a> {
     operation: VaultOperation,
 }
 
-impl JoinApproval {
+impl<'a> ApprovalSession<'a> {
+    pub(super) async fn pending(self, id: &AppId) -> Result<StagedApproval<'a>, NookError> {
+        let join = self
+            .manager
+            .vault
+            .meta
+            .joins
+            .get(id)
+            .cloned()
+            .ok_or_else(|| NookError::Database("Join request not found.".to_owned()))?;
+        self.stage(JoinApproval::Pending(join)).await
+    }
+
     pub(super) async fn stage(
         self,
-        manager: &mut NookVaultManager,
-    ) -> Result<StagedApproval<'_>, NookError> {
-        let approver = manager.device_identity()?;
+        approval: JoinApproval,
+    ) -> Result<StagedApproval<'a>, NookError> {
+        let Self { manager, approver } = self;
         manager.ensure_event_log_ready().await?;
         let store_id = &manager.vault.store_id;
         let store = NookDatabase::load_local_event_store_strict(store_id).await?;
@@ -38,8 +66,8 @@ impl JoinApproval {
         let mut projected = VaultMetaState::default();
         VaultMetaGraphProjection::new(&graph)
             .materialize_unlocked(&mut projected, &keys.members_key)?;
-        let approved = match self {
-            Self::Pending(join) => {
+        let approved = match approval {
+            JoinApproval::Pending(join) => {
                 // The session supplies the request the user reviewed. The
                 // projection independently checks all fields, including the
                 // signing key and timestamp, before issuing any envelopes.
@@ -49,15 +77,20 @@ impl JoinApproval {
                     join,
                 })?
             }
-            Self::Extension { join, label } => {
+            JoinApproval::Extension { join, label } => {
                 // An extension is an out-of-band addition. Refuse an in-band
                 // application seen locally even if another tab has denied it.
-                if let Some(pending) = manager.vault.meta.joins.get(&join.device_id) {
-                    return Err(match projected.joins.get(&join.device_id) {
-                        Some(current) if current == pending => MultiDeviceError::InvalidMemberId,
-                        Some(_) | None => MultiDeviceError::DeviceNotFound,
+                match (
+                    manager.vault.meta.joins.get(&join.device_id),
+                    projected.joins.get(&join.device_id),
+                ) {
+                    (Some(pending), Some(current)) if current == pending => {
+                        return Err(MultiDeviceError::InvalidMemberId.into());
                     }
-                    .into());
+                    (Some(_), Some(_) | None) => {
+                        return Err(MultiDeviceError::DeviceNotFound.into());
+                    }
+                    (None, Some(_) | None) => {}
                 }
                 projected.approve_extension_join(ExtensionJoinApproval {
                     approval: JoinRequestApproval {

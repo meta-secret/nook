@@ -5,7 +5,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS};
+use super::{EnrollmentKeyDerivation, IV_LEN};
+use crate::EnrollmentKeyDerivationIterations;
 use crate::auth::enrollment::{
     DecryptedEnrollmentPayload, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
     EnrollmentKdf, EnrollmentProviderPayload,
@@ -71,10 +72,10 @@ impl CheckedEnrollmentEnvelope {
     /// transport must not choose arbitrary CPU work on the receiving device.
     pub fn parse_current(code: &str) -> EnrollmentResult<Self> {
         let checked = Self::parse(code)?;
-        if checked.envelope.iterations != PBKDF2_ITERATIONS {
-            return Err(EnrollmentError::UnsupportedEncryptionParameters);
+        match checked.envelope.iterations {
+            EnrollmentKeyDerivationIterations::CURRENT => Ok(checked),
+            _ => Err(EnrollmentError::UnsupportedEncryptionParameters),
         }
-        Ok(checked)
     }
 
     /// Parse the wire envelope and check its structural parameters.
@@ -152,7 +153,7 @@ impl CheckedEnrollmentEnvelope {
                 return Err(EnrollmentError::UnsupportedEncryptionParameters);
             }
         }
-        if envelope.iterations == crate::EnrollmentKeyDerivationIterations::from(0) {
+        if envelope.iterations == EnrollmentKeyDerivationIterations::from(0) {
             return Err(EnrollmentError::MissingKdfParameters);
         }
         if envelope.entry_id.is_empty() {
