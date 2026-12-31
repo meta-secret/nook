@@ -151,14 +151,13 @@ impl<'a> TryFrom<&'a [u8]> for AdmittedDatabase<'a> {
                 return Err(ErrorKind::Invalid);
             }
             match (id, value) {
-                (1, _) => (),
                 (2, value) if value.len() == 16 => (),
                 (4, value) if value.len() == 32 => (),
                 (7, value) if matches!(value.len(), 12 | 16) => (),
                 (3, [1, 0, 0, 0]) if bytes.len() > Self::MAX_COMPRESSED_FILE => {
                     return Err(ErrorKind::TooLarge);
                 }
-                (3, [0 | 1, 0, 0, 0]) => (),
+                (1, _) | (3, [0 | 1, 0, 0, 0]) => (),
                 (11, parameters) => Parameters::admit(parameters)?,
                 _ => return Err(ErrorKind::Unsupported),
             }
@@ -181,9 +180,9 @@ impl<'a> TryFrom<&'a [u8]> for AdmittedDatabase<'a> {
 impl AdmittedDatabase<'_> {
     pub(super) fn open(self, password: &str) -> Result<AuthenticatedDatabase, ErrorKind> {
         let Self(bytes) = self;
-        if let "" = password {
+        let 1.. = password.len() else {
             return Err(ErrorKind::PasswordRequired);
-        }
+        };
         // get_xml verifies the encrypted file before handing back XML. Check
         // resource limits before the reader can expand legacy XML attachments
         // or recurse through nested groups. Drop the temporary before reopening.

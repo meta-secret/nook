@@ -52,7 +52,7 @@ impl<'a> BoundedExport<'a> {
         let Self(bytes) = self;
         // The armor path checks the password before decoding any untrusted text.
         match bytes.strip_prefix(PreparedExport::HEADER) {
-            Some(_) => PreparedExport::encrypted(ArmoredProtonExport {
+            Some(_) => PreparedExport::try_from(ArmoredProtonExport {
                 armor: bytes,
                 password,
             }),

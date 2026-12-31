@@ -5,7 +5,9 @@
 )]
 //! Proton’s `WebClients` module `packages/pass/lib/crypto/utils/export.ts` emits one
 //! armored message encrypted with an iterated and salted password.
-use super::{ProtonPassExport, ProtonPassImportError as Error, ProtonPassImportPlan};
+use super::{
+    ProtonPassExport, ProtonPassImportError as Error, ProtonPassImportInput, ProtonPassImportPlan,
+};
 use crate::secrets::import_support::archive::ArchiveEntry;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{cmp::Ordering, str};
@@ -60,25 +62,27 @@ pub(in crate::secrets) struct AdmittedProtonPackets<'a> {
     password: &'a str,
 }
 
-impl<'a> PreparedExport<'a> {
+impl PreparedExport<'_> {
     const MAX_PACKET_BYTES: usize = 65 * 1024 * 1024;
     pub(in crate::secrets) const HEADER: &'static [u8] = b"-----BEGIN PGP MESSAGE-----";
 
     pub(in crate::secrets) fn plain(json: &str) -> Result<Self, Error> {
+        ProtonPassImportInput::check_file_size(json.len())?;
         ProtonPassExport::try_from(json)
             .map(ProtonPassExport::plan)
             .map(Self::Plain)
     }
+}
 
-    pub(in crate::secrets) fn encrypted(
-        export: ArmoredProtonExport<'_, 'a>,
-    ) -> Result<Self, Error> {
+impl<'a> TryFrom<ArmoredProtonExport<'_, 'a>> for PreparedExport<'a> {
+    type Error = Error;
+    fn try_from(export: ArmoredProtonExport<'_, 'a>) -> Result<Self, Error> {
         let ArmoredProtonExport { armor, password } = export;
-        if let "" = password {
-            return Err(Error::EncryptedExport);
-        }
-        if let 4097.. = password.len() {
-            return Err(Error::InvalidPassword);
+        ProtonPassImportInput::check_file_size(armor.len())?;
+        match password.len() {
+            0 => return Err(Error::EncryptedExport),
+            1..=4096 => (),
+            _ => return Err(Error::InvalidPassword),
         }
         let armored = str::from_utf8(armor).map_err(|_| Error::UnsupportedEncryption)?;
         let mut lines = armored.trim_ascii_end().lines();
@@ -124,7 +128,9 @@ impl<'a> PreparedExport<'a> {
         Self::check_packets(&bytes)?;
         Ok(Self::Encrypted(AdmittedProtonPackets { bytes, password }))
     }
+}
 
+impl PreparedExport<'_> {
     // Only Proton's OpenPGP.js profile. Reject public-key, legacy SED, multiple
     // password packets and attacker-selected KDF parameters before decryption.
     fn check_packets(bytes: &[u8]) -> Result<(), Error> {
@@ -261,7 +267,7 @@ mod tests {
         fn authenticate(&self, request: ProbeRequest<'_>) -> Result<ProtonPassPlaintext, Error> {
             self.0.set(self.0.get() + 1);
             let PreparedExport::Encrypted(expected) =
-                PreparedExport::encrypted(ArmoredProtonExport {
+                PreparedExport::try_from(ArmoredProtonExport {
                     armor: SYNTHETIC,
                     password: PASSWORD,
                 })?
@@ -314,7 +320,7 @@ mod tests {
     #[test]
     fn only_single_authenticated_proton_profile_is_admitted() -> anyhow::Result<()> {
         let PreparedExport::Encrypted(super::AdmittedProtonPackets { bytes, .. }) =
-            PreparedExport::encrypted(ArmoredProtonExport {
+            PreparedExport::try_from(ArmoredProtonExport {
                 armor: SYNTHETIC,
                 password: PASSWORD,
             })?

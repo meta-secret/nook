@@ -126,7 +126,7 @@ impl KeeperRecord<'_> {
         }
         .collect(record);
 
-        let OptionalLogin::Login(password) = password.keeper(LoginIdentity {
+        let OptionalLogin::Login(password) = password.keeper(&LoginIdentity {
             username: &login,
             website_url: &website,
         }) else {

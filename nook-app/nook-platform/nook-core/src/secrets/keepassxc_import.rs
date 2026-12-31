@@ -217,7 +217,7 @@ impl KeePassFields<'_> {
             notes,
             totp,
         } = self;
-        let login = password.keepass(LoginIdentity {
+        let login = password.keepass(&LoginIdentity {
             username,
             website_url: url,
         });
