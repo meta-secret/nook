@@ -5,7 +5,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_auth2::Sha256Hex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{fmt, str, string::FromUtf8Error};
+use std::{fmt, str};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct CanonicalEventBodyBytes(Vec<u8>);
@@ -112,10 +112,12 @@ impl TryFrom<&EventStorageBytes> for EventStorageDocument {
 }
 
 impl TryFrom<EventStorageBytes> for EventStorageDocument {
-    type Error = FromUtf8Error;
+    type Error = str::Utf8Error;
 
     fn try_from(EventStorageBytes(bytes): EventStorageBytes) -> Result<Self, Self::Error> {
-        String::from_utf8(bytes).map(Self)
+        String::from_utf8(bytes)
+            .map(Self)
+            .map_err(|error| error.utf8_error())
     }
 }
 

@@ -68,13 +68,14 @@ impl DriveEventStore<'_> {
     pub(crate) async fn discover_with_probe(
         &self,
         discovery: &mut DriveDiscovery,
-        probe: DriveProbe<'_>,
+        probe: DriveProbe,
     ) -> Result<BTreeSet<EventId>, NookError> {
         let client = Client::new();
         let mut dirty = BTreeSet::new();
         let result = match mem::take(&mut discovery.0) {
             DiscoveryState::Restored(index) | DiscoveryState::Current(index)
-                if index.parent == self.parent && index.location == *self.location =>
+                if &index.parent == self.target.event_parent()
+                    && &index.location == self.target.placement().location() =>
             {
                 match self.drain_changes(&client, index, &mut dirty).await? {
                     // A refused cursor is no longer evidence. Discard partial pages
@@ -192,8 +193,6 @@ mod tests {
             let approved = store.discover_event_ids(&mut discovery).await?;
             store
                 .publish_events(DrivePublication {
-                    root: &fixture.root,
-                    placed: &fixture.placed,
                     approved: &approved,
                     discovery: &mut discovery,
                     events: &[event.checked(fixture.placed.location())?],
@@ -246,8 +245,6 @@ mod tests {
             assert!(matches!(
                 store
                     .publish_events(DrivePublication {
-                        root: &fixture.root,
-                        placed: &fixture.placed,
                         approved: &approved,
                         discovery: &mut discovery,
                         events: &checked
@@ -259,8 +256,6 @@ mod tests {
             assert!(matches!(
                 store
                     .publish_events(DrivePublication {
-                        root: &fixture.root,
-                        placed: &fixture.placed,
                         approved: &Fixture::ids(&[SECOND])?,
                         discovery: &mut discovery,
                         events: &checked
@@ -302,8 +297,6 @@ mod tests {
             ])?;
             store
                 .publish_events(DrivePublication {
-                    root: &fixture.root,
-                    placed: &fixture.placed,
                     events: &[event.checked(fixture.placed.location())?],
                     discovery: &mut DriveDiscovery::default(),
                     approved: &BTreeSet::new(),
@@ -410,6 +403,7 @@ mod tests {
 
     use super::{DiscoveryState, DriveEventStore};
     use crate::storage::drive_events::DriveDiscovery;
+    use crate::storage::drive_namespace::ResolvedDriveFolder;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
@@ -522,8 +516,8 @@ mod tests {
 
     pub(super) struct Fixture {
         token: ProviderSecretText,
-        pub(super) root: DriveEventParent,
-        pub(super) placed: PlacedNamespace,
+        root: DriveEventParent,
+        placed: PlacedNamespace,
     }
 
     impl Fixture {
@@ -533,7 +527,7 @@ mod tests {
         fn for_store(id: &str) -> anyhow::Result<Self> {
             Ok(Self {
                 token: WasmFixture::secret("drive-test")?,
-                root: DriveEventParent::shared_folder_id("root"),
+                root: DriveEventParent::shared_folder_id("root-folder"),
                 placed: PlacedNamespace::vault(
                     KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::parse(id)?,
@@ -544,8 +538,7 @@ mod tests {
         pub(super) fn store(&self, folder: &str) -> DriveEventStore<'_> {
             DriveEventStore {
                 token: &self.token,
-                parent: DriveEventParent::shared_folder_id(folder),
-                location: self.placed.location(),
+                target: ResolvedDriveFolder::fixture(&self.root, &self.placed, folder),
             }
         }
 

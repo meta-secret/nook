@@ -106,7 +106,8 @@ impl DriveIndex {
                 }
                 continue;
             };
-            let local = NookDatabase::local_event_bytes(store.location, id).await?;
+            let local =
+                NookDatabase::local_event_bytes(store.target.placement().location(), id).await?;
             let digest = copies.resolve(store, id, local).await?;
             if let Some(prior) = self.verified.insert(id.clone(), digest.clone())
                 && prior != digest
@@ -149,13 +150,13 @@ impl Copies {
         if let LocalEventBytes::Stored(local) = local
             && (LogDocument {
                 bytes: &local,
-                location: store.location,
+                location: store.target.placement().location(),
             })
             .current()?
             .compare_copy(
                 &LogDocument {
                     bytes: &bytes,
-                    location: store.location,
+                    location: store.target.placement().location(),
                 }
                 .provider()?,
             ) == nook_core::EventCopyComparison::Diverged
@@ -171,10 +172,14 @@ mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::drive_events::DriveFileId;
+    use crate::storage::drive_namespace::ResolvedDriveFolder;
     use crate::storage::event_db::EventDbSaveEventBytes;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{DriveEventParent, Ed25519Signature, EventLogLocation, StoreId, VaultEvent};
+    use nook_core::{
+        DriveEventParent, Ed25519Signature, EventLogLocation, KeyringId, PlacedNamespace, StoreId,
+        VaultEvent,
+    };
     use std::str;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -209,9 +214,7 @@ mod tests {
         assert!(matches!(
             store
                 .publish_events(crate::storage::drive_events::DrivePublication {
-                    root: &fixture.root,
-                    placed: &fixture.placed,
-                    events: &[event.checked(store.location)?],
+                    events: &[event.checked(store.target.placement().location())?],
                     approved: &BTreeSet::new(),
                     discovery: &mut discovery,
                 })
@@ -241,8 +244,11 @@ mod tests {
         let token = WasmFixture::secret("drive-test")?;
         let store = DriveEventStore {
             token: &token,
-            parent: DriveEventParent::shared_folder_id("vault"),
-            location: &location,
+            target: ResolvedDriveFolder::fixture(
+                &DriveEventParent::shared_folder_id("root-folder"),
+                &PlacedNamespace::vault(KeyringId::parse("idn_abcdefghijk")?, store_id.clone()),
+                "vault",
+            ),
         };
         NookDatabase::save_event_bytes(EventDbSaveEventBytes {
             store_id: store_id.as_str(),

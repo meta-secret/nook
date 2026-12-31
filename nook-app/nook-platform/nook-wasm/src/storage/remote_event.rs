@@ -86,12 +86,9 @@ impl DriveEventStore<'_> {
         &self,
         request: DrivePublication<'_>,
     ) -> Result<ConfirmedHistory, NookError> {
-        if request.placed.location() != self.location {
-            return Err(NookError::CloudInventoryConflict);
-        }
         let pending = PublicationTarget {
-            provider: format!("drive:{}", request.root.folder_id),
-            placed: request.placed.clone(),
+            provider: format!("drive:{}", self.target.root().folder_id),
+            placed: self.target.placement().clone(),
         }
         .pending(request.approved, request.events);
         self.publish_scoped(request, pending).await

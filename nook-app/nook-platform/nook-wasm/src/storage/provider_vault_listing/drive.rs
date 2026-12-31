@@ -16,28 +16,26 @@ impl DriveVaultListing<'_> {
         } = vault;
         let listing = DriveEventStore {
             token: self.token,
-            parent: folder.folder.clone(),
-            location: folder.placed.location(),
+            target: folder.target.clone(),
         }
         .vault_event_listing()
         .await?;
         let observation = ProviderVaultObservation {
             store_id,
-            keyring: folder.placed.keyring().clone(),
+            keyring: folder.target.placement().keyring().clone(),
             namespace_created: folder.created.provider_time()?,
-            events: listing.times(self.floor(&folder.placed)).await?,
+            events: listing.times(self.floor(folder.target.placement())).await?,
         };
         Ok(ObservedVault {
             observation,
             read: Box::pin(async move {
                 let store = DriveEventStore {
                     token: self.token,
-                    parent: folder.folder,
-                    location: folder.placed.location(),
+                    target: folder.target,
                 };
                 let events = listing.read(&store).await?;
                 self.admit_events(DirectLog {
-                    placed: &folder.placed,
+                    placed: store.target.placement(),
                     events: &events,
                 })
                 .await?;
@@ -52,6 +50,7 @@ mod tests {
     use super::super::{ProviderLocation, UnheldVault, VaultInspection};
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::drive_namespace::ResolvedDriveFolder;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use nook_core::{
         AppKey, DriveEventParent, DriveRequest, EventId, InspectedVaults, KeyringId, ListingAppKey,
@@ -149,8 +148,7 @@ mod tests {
             Ok(ListedVault {
                 store_id: store_id.clone(),
                 namespace: ListedNamespaceFolder {
-                    placed: placed.clone(),
-                    folder: DriveEventParent::shared_folder_id("observed-vault"),
+                    target: ResolvedDriveFolder::fixture(&listing.root, &placed, "observed-vault"),
                     created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
                 },
             })

@@ -50,10 +50,41 @@ enum DriveFolderLookup {
     Absent,
 }
 
+/// Only the two-level Drive lookup or the full hierarchy listing can bind
+/// a folder ID to both its provider root and its filing keyring.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ResolvedDriveFolder {
+    root: DriveEventParent,
+    placed: PlacedNamespace,
+    folder: DriveEventParent,
+}
+
+impl ResolvedDriveFolder {
+    pub(super) fn root(&self) -> &DriveEventParent {
+        &self.root
+    }
+
+    pub(crate) fn placement(&self) -> &PlacedNamespace {
+        &self.placed
+    }
+
+    pub(crate) fn event_parent(&self) -> &DriveEventParent {
+        &self.folder
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture(root: &DriveEventParent, placed: &PlacedNamespace, folder: &str) -> Self {
+        Self {
+            root: root.clone(),
+            placed: placed.clone(),
+            folder: DriveEventParent::shared_folder_id(folder),
+        }
+    }
+}
+
 /// One namespace folder listed under a provider's root.
 pub(crate) struct ListedNamespaceFolder {
-    pub(crate) placed: PlacedNamespace,
-    pub(crate) folder: DriveEventParent,
+    pub(crate) target: ResolvedDriveFolder,
     pub(crate) created: CreatedTime,
 }
 
@@ -278,14 +309,17 @@ impl DriveNamespace<'_> {
                             .protocol(ProtocolViolation::AmbiguousNamespace));
                     }
                     listed.push(ListedNamespaceFolder {
-                        placed,
-                        folder: Self::child_parent(folder_id.to_owned()),
+                        target: ResolvedDriveFolder {
+                            root: root.clone(),
+                            placed,
+                            folder: Self::child_parent(folder_id.to_owned()),
+                        },
                         created: folder.created_time,
                     });
                 }
             }
         }
-        listed.sort_by(|left, right| left.placed.cmp(&right.placed));
+        listed.sort_by(|left, right| left.target.placed.cmp(&right.target.placed));
         Ok(listed)
     }
 
@@ -298,18 +332,24 @@ impl DriveNamespace<'_> {
         Ok(Self::list_folders(token, root, kind)
             .await?
             .into_iter()
-            .map(|folder| folder.placed)
+            .map(|folder| folder.target.placed)
             .collect())
     }
 
     /// Resolve or create the namespace's folder inside its keyring's folder;
     /// a duplicate at either level fails closed.
-    pub(crate) async fn resolve(&self) -> Result<DriveEventParent, NookError> {
+    pub(crate) async fn resolve(&self) -> Result<ResolvedDriveFolder, NookError> {
         let keyring_folder = self
             .ensure(self.parent, self.placed.keyring().as_str())
             .await?;
-        self.ensure(&keyring_folder, self.placed.folder_name())
-            .await
+        let folder = self
+            .ensure(&keyring_folder, self.placed.folder_name())
+            .await?;
+        Ok(ResolvedDriveFolder {
+            root: self.parent.clone(),
+            placed: self.placed.clone(),
+            folder,
+        })
     }
 }
 
@@ -373,8 +413,8 @@ mod fetch_tests {
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::storage::remote_event::RemoteEventRead;
     use crate::test_fixtures::WasmFixture;
+    use nook_core::EventId;
     use nook_core::StoreId;
-    use nook_core::{EventId, EventLogLocation};
     use std::str;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -424,7 +464,15 @@ mod fetch_tests {
         }
         .resolve()
         .await?;
-        assert_eq!(resolved, DriveEventParent::shared_folder_id("existing"));
+        assert_eq!(
+            resolved.root,
+            DriveEventParent::shared_folder_id("root-folder")
+        );
+        assert_eq!(resolved.placed, placed);
+        assert_eq!(
+            resolved.folder,
+            DriveEventParent::shared_folder_id("existing")
+        );
         let calls = stub.calls();
         let [root, keyring, continuation] = calls.as_slice() else {
             anyhow::bail!("expected three namespace lookups")
@@ -462,7 +510,12 @@ mod fetch_tests {
         }
         .resolve()
         .await?;
-        assert_eq!(resolved, DriveEventParent::shared_folder_id("created"));
+        assert_eq!(resolved.root, root);
+        assert_eq!(resolved.placed, placed);
+        assert_eq!(
+            resolved.folder,
+            DriveEventParent::shared_folder_id("created")
+        );
         assert_eq!(stub.calls().len(), 6);
 
         drop(stub);
@@ -620,8 +673,11 @@ mod fetch_tests {
         // The store's parent is the namespace folder itself.
         let store = DriveEventStore {
             token: &token,
-            parent: DriveEventParent::shared_folder_id("doomed"),
-            location: placed.location(),
+            target: ResolvedDriveFolder::fixture(
+                &DriveEventParent::shared_folder_id("root-folder"),
+                &placed,
+                "doomed",
+            ),
         };
         let stub = FetchStub::install(vec![FetchRoute::ok("DELETE", "drive/v3/files/doomed", "")])?;
         store.delete_events().await?;
@@ -650,8 +706,11 @@ mod fetch_tests {
         let placed = placed()?;
         let store = DriveEventStore {
             token: &token,
-            parent: DriveEventParent::shared_folder_id("vault"),
-            location: placed.location(),
+            target: ResolvedDriveFolder::fixture(
+                &DriveEventParent::shared_folder_id("root-folder"),
+                &placed,
+                "vault",
+            ),
         };
         let event_id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let _stub = FetchStub::install(vec![FetchRoute::ok("GET", LIST, r#"{"files":[]}"#)])?;
@@ -670,11 +729,17 @@ mod fetch_tests {
     async fn an_attested_event_reads_its_signed_bytes_by_file_id() -> anyhow::Result<()> {
         let token = WasmFixture::secret("drive-token")?;
         let fixture = EventFixture::new()?;
-        let location = EventLogLocation::Vault(StoreId::parse("store_testtoken11")?);
+        let placed = PlacedNamespace::vault(
+            KeyringId::parse(KEYRING)?,
+            StoreId::parse("store_testtoken11")?,
+        );
         let store = DriveEventStore {
             token: &token,
-            parent: DriveEventParent::shared_folder_id("vault"),
-            location: &location,
+            target: ResolvedDriveFolder::fixture(
+                &DriveEventParent::shared_folder_id("root-folder"),
+                &placed,
+                "vault",
+            ),
         };
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
