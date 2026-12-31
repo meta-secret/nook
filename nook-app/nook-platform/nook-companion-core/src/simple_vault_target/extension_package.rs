@@ -6,6 +6,7 @@
 //! downloads rule here, so the vault on each host offers that host's package.
 
 use serde::Serialize;
+use std::fmt;
 use thiserror::Error;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -53,8 +54,8 @@ pub struct ExtensionMetadataFileName {
     scope: ExtensionIdentityScope,
 }
 
-impl std::fmt::Display for ExtensionMetadataFileName {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for ExtensionMetadataFileName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "extension{}.json", self.scope.downloads_suffix())
     }
 }

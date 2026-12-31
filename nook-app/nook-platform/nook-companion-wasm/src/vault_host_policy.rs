@@ -5,7 +5,7 @@ use nook_companion_core::{
     VaultAppBaseSelection, VaultHostObservation, VaultHostPolicy,
 };
 use tsify::{Ts, Tsify};
-use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
 #[must_use]
@@ -116,7 +116,7 @@ pub fn resolve_simple_vault_target(
 ) -> Result<Ts<SimpleVaultBaseUrl>, wasm_bindgen::JsError> {
     SimpleVaultBaseUrl::try_from(input.parse::<SimpleVaultTarget>()?)?
         .into_ts()
-        .map_err(|_| wasm_bindgen::JsError::new("Vault base URL could not be encoded."))
+        .map_err(|_| JsError::new("Vault base URL could not be encoded."))
 }
 
 /// Download file-name suffix for a build's vault target (`""` or `"-<name>"`).
@@ -210,7 +210,7 @@ pub fn normalize_simple_vault_base_url(
 ) -> Result<Ts<SimpleVaultBaseUrl>, wasm_bindgen::JsError> {
     SimpleVaultBaseUrl::try_from(value)?
         .into_ts()
-        .map_err(|_| wasm_bindgen::JsError::new("Vault base URL could not be encoded."))
+        .map_err(|_| JsError::new("Vault base URL could not be encoded."))
 }
 
 #[wasm_bindgen]

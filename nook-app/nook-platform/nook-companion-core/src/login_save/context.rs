@@ -3,7 +3,7 @@ use super::outcome::{LoginAuthFieldPresence, LoginControlLabel};
 use crate::LoginSubmissionOrigin;
 use crate::browser_tab_target::WebScheme;
 use crate::{AuthenticationWorkflowKind, CompanionEpochMilliseconds};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de};
 use tsify::Tsify;
 use url::Url;
 
@@ -124,7 +124,7 @@ impl LoginSubmissionPageUrl {
     pub(crate) fn deserialize_origin<'de, D: serde::Deserializer<'de>>(
         decoder: D,
     ) -> Result<Url, D::Error> {
-        Self::parse_input(&String::deserialize(decoder)?).map_err(serde::de::Error::custom)
+        Self::parse_input(&String::deserialize(decoder)?).map_err(de::Error::custom)
     }
 
     fn parse_input(value: &str) -> Result<Url, LoginSaveContextError> {

@@ -5,6 +5,7 @@
 
 use crate::recovery_code_language::{AuthenticationCodeHint, AuthenticationCodeSubject};
 use serde::Serialize;
+use std::fmt;
 use tsify::Tsify;
 use zeroize::Zeroizing;
 
@@ -30,8 +31,8 @@ const MIN_CODE_LEN: usize = 6;
 #[tsify(type = "string[]")]
 pub struct BackupCodeCandidates(Vec<BackupCodeToken>);
 
-impl std::fmt::Debug for BackupCodeCandidates {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for BackupCodeCandidates {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("[REDACTED]")
     }
 }

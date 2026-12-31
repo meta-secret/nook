@@ -23,6 +23,7 @@ use nook_auth2::StoreId;
 use secrecy::SecretBox;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::mem;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
@@ -95,7 +96,7 @@ impl SessionSecretText {
     /// duplicating or resizing the credential buffer.
     pub(super) fn protect(mut self) -> SecretBox<String> {
         let Self(value) = &mut self;
-        SecretBox::new(Box::new(std::mem::take(value)))
+        SecretBox::new(Box::new(mem::take(value)))
     }
 }
 

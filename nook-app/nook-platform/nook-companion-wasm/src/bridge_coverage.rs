@@ -13,8 +13,8 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     use nook_companion_core::VaultHostPolicy;
     use nook_companion_core::{
-        ExtensionEventCount, ExtensionReadySetup, ExtensionReadySetupStatus,
-        ExtensionSyncProviderCount,
+        BackupCodeCandidates, ExtensionEventCount, ExtensionReadySetup, ExtensionReadySetupStatus,
+        ExtensionSyncProviderCount, SimpleVaultBaseUrl,
     };
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -23,13 +23,8 @@ mod tests {
         assert!(page_has_backup_code_hint("Save your recovery codes"));
         assert!(contains_backup_code_candidate("A1B2-C3D4-E5F6"));
         assert!(contains_backup_code_candidate("1234 5678"));
-        assert!(
-            nook_companion_core::BackupCodeCandidates::DECL
-                .contains("BackupCodeCandidates = string[]")
-        );
-        assert!(
-            nook_companion_core::SimpleVaultBaseUrl::DECL.contains("SimpleVaultBaseUrl = string")
-        );
+        assert!(BackupCodeCandidates::DECL.contains("BackupCodeCandidates = string[]"));
+        assert!(SimpleVaultBaseUrl::DECL.contains("SimpleVaultBaseUrl = string"));
         let page = "A1B2-C3D4-E5F6\n1234 5678\n- AB12-CD34";
         let root = "https://simple.nokey.sh/root";
         #[cfg(target_arch = "wasm32")]
@@ -51,8 +46,8 @@ mod tests {
                 serde_json::to_value(&codes).map_err(|error| error.to_string())?
                     == serde_json::json!(["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"])
             );
-            let normalized = nook_companion_core::SimpleVaultBaseUrl::try_from(root)
-                .map_err(|error| error.to_string())?;
+            let normalized =
+                SimpleVaultBaseUrl::try_from(root).map_err(|error| error.to_string())?;
             assert_eq!(
                 serde_json::to_value(&normalized).map_err(|error| error.to_string())?,
                 "https://simple.nokey.sh/root/"

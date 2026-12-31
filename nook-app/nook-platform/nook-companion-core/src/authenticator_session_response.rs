@@ -198,7 +198,7 @@ mod tests {
             "123456 ",
         ] {
             let wire: AuthenticatorCodeSessionWire = serde_json::from_value(
-                serde_json::json!({"ok":true, "code":code, "expiresAt":1700000030000_u64}),
+                serde_json::json!({"ok":true, "code":code, "expiresAt":1_700_000_030_000_u64}),
             )?;
             assert!(matches!(
                 AuthenticatorCodeSessionResponse::try_from(wire),

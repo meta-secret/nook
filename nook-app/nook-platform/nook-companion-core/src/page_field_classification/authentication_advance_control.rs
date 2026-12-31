@@ -678,13 +678,13 @@ pub mod tests {
 
         for change in [
             |control: &mut AuthenticationAdvanceControlObservation| {
-                control.form_identity = "signup".to_owned()
+                control.form_identity = "signup".to_owned();
             },
             |control: &mut AuthenticationAdvanceControlObservation| {
-                control.password_field_count = 1.into()
+                control.password_field_count = 1.into();
             },
             |control: &mut AuthenticationAdvanceControlObservation| {
-                control.submission_method = PageControlSubmissionMethod::Get
+                control.submission_method = PageControlSubmissionMethod::Get;
             },
         ] {
             let mut rejected = observation.clone();
