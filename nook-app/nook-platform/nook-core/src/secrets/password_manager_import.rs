@@ -9,6 +9,7 @@ use crate::{
 };
 use admission::AdmittedDatabase;
 use keepass::{Database, DatabaseKey};
+use std::cmp::Ordering;
 use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,17 +73,16 @@ impl PasswordManagerExport<'_> {
         )
     )]
     pub fn check_file_size(prefix: &[u8], size: usize) -> Result<(), ErrorKind> {
-        if prefix.len() < size.min(Self::PREFIX_LENGTH) {
+        if let Ordering::Less = prefix.len().cmp(&size.min(Self::PREFIX_LENGTH)) {
             return Err(ErrorKind::Invalid);
         }
-        if prefix.starts_with(&Self::DATABASE_MAGIC) {
-            if size > admission::MAX_FILE {
-                return Err(ErrorKind::TooLarge);
-            }
-        } else if size > BoundedCsv::MAX_BYTES {
-            return Err(ErrorKind::CsvTooLarge);
+        match prefix.first_chunk() {
+            Some(&Self::DATABASE_MAGIC) => match size {
+                0..=AdmittedDatabase::MAX_FILE => Ok(()),
+                _ => Err(ErrorKind::TooLarge),
+            },
+            _ => BoundedCsv::check_size(size).map_err(|_| ErrorKind::CsvTooLarge),
         }
-        Ok(())
     }
 
     pub fn plan(self) -> Result<PasswordManagerImportPlan, ErrorKind> {
@@ -101,10 +101,7 @@ enum AdmittedExport<'a> {
 impl<'a> TryFrom<PasswordManagerExport<'a>> for AdmittedExport<'a> {
     type Error = ErrorKind;
     fn try_from(input: PasswordManagerExport<'a>) -> Result<Self, ErrorKind> {
-        if input
-            .bytes
-            .starts_with(&PasswordManagerExport::DATABASE_MAGIC)
-        {
+        if let Some(&PasswordManagerExport::DATABASE_MAGIC) = input.bytes.first_chunk() {
             return Ok(Self::Database {
                 database: AdmittedDatabase::try_from(input.bytes)?,
                 password: input.password,
@@ -118,17 +115,34 @@ impl<'a> TryFrom<PasswordManagerExport<'a>> for AdmittedExport<'a> {
         })
     }
 }
+impl From<KeeperImportError> for ErrorKind {
+    fn from(error: KeeperImportError) -> Self {
+        match error {
+            KeeperImportError::CsvTooLarge | KeeperImportError::TooManyRecords => Self::CsvTooLarge,
+            KeeperImportError::MissingColumn(_) | KeeperImportError::InvalidCsv(_) => Self::Invalid,
+        }
+    }
+}
+impl From<KeePassXcImportError> for ErrorKind {
+    fn from(error: KeePassXcImportError) -> Self {
+        match error {
+            KeePassXcImportError::CsvTooLarge | KeePassXcImportError::TooManyRecords => {
+                Self::CsvTooLarge
+            }
+            KeePassXcImportError::MissingColumn(_)
+            | KeePassXcImportError::InvalidCsv(_)
+            | KeePassXcImportError::InvalidIssuerCatalog(_) => Self::Invalid,
+        }
+    }
+}
 impl AdmittedExport<'_> {
     fn plan(self) -> Result<PasswordManagerImportPlan, ErrorKind> {
         match self {
-            Self::Database { database, password } => database.open(password)?.plan(),
+            Self::Database { database, password } => {
+                PasswordManagerImportPlan::try_from(database.open(password)?)
+            }
             Self::Keeper(csv) => {
-                let plan = csv.plan().map_err(|error| match error {
-                    KeeperImportError::CsvTooLarge | KeeperImportError::TooManyRecords => {
-                        ErrorKind::CsvTooLarge
-                    }
-                    _ => ErrorKind::Invalid,
-                })?;
+                let plan = csv.plan()?;
                 Ok(PasswordManagerImportPlan {
                     items: plan.items,
                     source_count: plan.source_count,
@@ -136,12 +150,7 @@ impl AdmittedExport<'_> {
                 })
             }
             Self::KeePassXc(csv) => {
-                let plan = csv.plan().map_err(|error| match error {
-                    KeePassXcImportError::CsvTooLarge | KeePassXcImportError::TooManyRecords => {
-                        ErrorKind::CsvTooLarge
-                    }
-                    _ => ErrorKind::Invalid,
-                })?;
+                let plan = csv.plan()?;
                 Ok(PasswordManagerImportPlan {
                     items: plan.items,
                     source_count: plan.source_count,

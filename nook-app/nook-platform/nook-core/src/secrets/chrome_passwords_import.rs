@@ -9,8 +9,8 @@
 use crate::secrets::import_support::CsvExportColumn;
 
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvRow, CsvRowPolicy, CsvSchema, LoginFields, RequiredPasswordColumn,
-    RequiredPasswordHeader,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, LoginFields,
+    RequiredPasswordColumn, RequiredPasswordHeader,
 };
 use csv::StringRecord;
 use thiserror::Error;
@@ -92,8 +92,8 @@ impl CsvSchema for ChromePasswordColumns {
     type Selection = ();
     const ROWS: CsvRowPolicy<Self::Error> =
         CsvRowPolicy::CountAll(ChromePasswordsImportError::TooManyRecords);
-    fn admit(headers: &StringRecord, (): ()) -> Result<Self, Self::Error> {
-        Self::try_from(headers)
+    fn admit(source: CsvAdmission<'_, Self>) -> Result<Self, Self::Error> {
+        Self::try_from(source.headers)
     }
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, Self::Error> {
         let csv_fields = CsvRecordFields::from(record);

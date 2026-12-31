@@ -79,7 +79,7 @@ impl From<CsvExportError> for DashlaneImportError {
     fn from(error: CsvExportError) -> Self {
         match error {
             CsvExportError::Archive(ArchiveError::TooLarge) => Self::ExportTooLarge,
-            CsvExportError::Archive(error) => Self::archive(error),
+            CsvExportError::Archive(error @ ArchiveError::Invalid) => Self::archive(error),
             CsvExportError::InvalidText => {
                 Self::InvalidArchive("expected UTF-8 CSV or a Dashlane CSV ZIP archive".to_owned())
             }

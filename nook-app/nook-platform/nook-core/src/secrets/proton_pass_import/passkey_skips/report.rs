@@ -34,65 +34,65 @@ impl ProtonPassPasskeySkip {
     /// phrases may be interpolated. No decoder text or export content enters.
     #[must_use]
     pub fn message(self, catalog_json: &str) -> TranslationLookup {
-        CountedPasskeyReport::render(self, catalog_json)
-    }
-}
-
-// The count owner can fill the catalog slot but cannot construct a template
-// or read a partial report. Only this module publishes a completed line.
-pub(in crate::secrets) struct PasskeyReportTemplate(String);
-pub(in crate::secrets) struct CountedPasskeyReport(String);
-
-impl PasskeyReportTemplate {
-    pub(in crate::secrets) fn fill_count(self, count: &str) -> CountedPasskeyReport {
-        let Self(template) = self;
-        CountedPasskeyReport(template.replace("{count}", count))
-    }
-}
-
-impl ProtonPassProtocolIdentifier {
-    fn fill_report(self, report: CountedPasskeyReport) -> CountedPasskeyReport {
-        let Self(name) = self;
-        report.with_detail(name)
-    }
-}
-
-impl ProtonPassPasskeyFormatVersion {
-    fn fill_report(self, report: CountedPasskeyReport) -> CountedPasskeyReport {
-        let Self(version) = self;
-        report.with_detail(&version.to_string())
-    }
-}
-
-impl CountedPasskeyReport {
-    fn with_detail(self, detail: &str) -> Self {
-        let Self(text) = self;
-        Self(text.replace("{detail}", detail))
-    }
-
-    fn render(skip: ProtonPassPasskeySkip, catalog_json: &str) -> TranslationLookup {
         let lookup = |key| {
             TranslationCatalog::lookup_translation(LookupTranslationRequest { catalog_json, key })
         };
-        let template = lookup(skip.translation_key());
-        let TranslationLookup::Found(text) = template else {
+        let template = lookup(self.translation_key());
+        let TranslationLookup::Found(mut text) = template else {
             return template;
         };
-        let report = skip.count.fill_report(PasskeyReportTemplate(text));
-        let Self(message) = match skip.reason.label() {
-            ProtonPassPasskeySkipLabel::Plain(_) => report,
-            ProtonPassPasskeySkipLabel::Detailed { detail, .. } => match detail {
-                ProtonPassPasskeySkipDetail::Identifier(id) => id.fill_report(report),
-                ProtonPassPasskeySkipDetail::Version(version) => version.fill_report(report),
-                ProtonPassPasskeySkipDetail::Phrase(key) => match lookup(key) {
-                    TranslationLookup::Found(phrase) => report.with_detail(&phrase),
-                    failure @ (TranslationLookup::Missing | TranslationLookup::InvalidCatalog) => {
-                        return failure;
-                    }
-                },
+        let report = self.count.fill_report(PasskeyReportTemplate(&mut text));
+        match self.reason.label() {
+            ProtonPassPasskeySkipLabel::Plain(_) => (),
+            ProtonPassPasskeySkipLabel::Detailed {
+                detail: ProtonPassPasskeySkipDetail::Identifier(id),
+                ..
+            } => id.fill_report(report),
+            ProtonPassPasskeySkipLabel::Detailed {
+                detail: ProtonPassPasskeySkipDetail::Version(version),
+                ..
+            } => version.fill_report(report),
+            ProtonPassPasskeySkipLabel::Detailed {
+                detail: ProtonPassPasskeySkipDetail::Phrase(key),
+                ..
+            } => match lookup(key) {
+                TranslationLookup::Found(phrase) => report.fill_detail(&phrase),
+                failure @ (TranslationLookup::Missing | TranslationLookup::InvalidCatalog) => {
+                    return failure;
+                }
             },
-        };
-        TranslationLookup::Found(message)
+        }
+        TranslationLookup::Found(text)
+    }
+}
+
+// Only this module can lend a catalog line to the count and detail owners.
+// Neither stage exposes its text or allows a second substitution.
+pub(in crate::secrets) struct PasskeyReportTemplate<'a>(&'a mut String);
+pub(in crate::secrets) struct CountedPasskeyReport<'a>(&'a mut String);
+impl<'a> PasskeyReportTemplate<'a> {
+    pub(in crate::secrets) fn fill_count(self, count: &str) -> CountedPasskeyReport<'a> {
+        let Self(text) = self;
+        *text = text.replace("{count}", count);
+        CountedPasskeyReport(text)
+    }
+}
+impl CountedPasskeyReport<'_> {
+    fn fill_detail(self, detail: &str) {
+        let Self(text) = self;
+        *text = text.replace("{detail}", detail);
+    }
+}
+impl ProtonPassProtocolIdentifier {
+    fn fill_report(self, report: CountedPasskeyReport<'_>) {
+        let Self(name) = self;
+        report.fill_detail(name);
+    }
+}
+impl ProtonPassPasskeyFormatVersion {
+    fn fill_report(self, report: CountedPasskeyReport<'_>) {
+        let Self(version) = self;
+        report.fill_detail(&version.to_string());
     }
 }
 

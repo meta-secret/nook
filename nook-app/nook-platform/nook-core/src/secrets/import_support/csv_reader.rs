@@ -49,16 +49,25 @@ impl<'a> BoundedCsv<'a> {
             .flexible(true)
             .trim(Trim::Headers)
             .from_reader(self.text.as_bytes());
-        let schema = S::admit(reader.headers()?, selection)?;
+        let schema = S::admit(CsvAdmission {
+            headers: reader.headers()?,
+            selection,
+        })?;
         Ok(BoundCsv { reader, schema })
     }
+}
+
+/// Headers and the format's own selection belong to a single source.
+pub(crate) struct CsvAdmission<'a, S: CsvSchema> {
+    pub(crate) headers: &'a StringRecord,
+    pub(crate) selection: S::Selection,
 }
 
 /// Each format owns its schema, its admission errors and its row interpretation.
 pub(crate) trait CsvSchema: Sized {
     type Error: From<csv::Error>;
     type Selection;
-    fn admit(headers: &StringRecord, selection: Self::Selection) -> Result<Self, Self::Error>;
+    fn admit(source: CsvAdmission<'_, Self>) -> Result<Self, Self::Error>;
     const ROWS: CsvRowPolicy<Self::Error>;
 
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, Self::Error>;
@@ -67,6 +76,38 @@ pub(crate) trait CsvSchema: Sized {
 pub(crate) enum CsvRowPolicy<E> {
     CountAll(E),
     LastPass,
+}
+
+struct PendingCsvRecord {
+    source_count: SecretImportSourceRecordCount,
+    record: Result<StringRecord, csv::Error>,
+}
+enum AdmittedCsvRecord {
+    Data(StringRecord),
+    Padding,
+}
+
+impl<E: From<csv::Error>> CsvRowPolicy<E> {
+    fn admit(self, pending: PendingCsvRecord) -> Result<AdmittedCsvRecord, E> {
+        let PendingCsvRecord {
+            source_count,
+            record,
+        } = pending;
+        match self {
+            Self::CountAll(error) => {
+                // Exhaustion wins even when the next record itself fails decoding.
+                source_count.admit_next(error)?;
+                return Ok(AdmittedCsvRecord::Data(record?));
+            }
+            Self::LastPass => (),
+        }
+        match record? {
+            row if row.iter().all(|field| field.trim().is_empty()) => {
+                Ok(AdmittedCsvRecord::Padding)
+            }
+            row => Ok(AdmittedCsvRecord::Data(row)),
+        }
+    }
 }
 
 pub(crate) struct BoundCsv<'a, S> {
@@ -80,16 +121,12 @@ impl<S: CsvSchema> BoundCsv<'_, S> {
         let mut source_count = SecretImportSourceRecordCount::default();
         let mut skipped_unsupported = SecretImportUnsupportedRecordCount::default();
         for record in self.reader.records() {
-            // Exhaustion wins even when the next record itself fails decoding.
-            let record = match S::ROWS {
-                CsvRowPolicy::CountAll(error) => {
-                    source_count.admit_next(error)?;
-                    record?
-                }
-                CsvRowPolicy::LastPass => match record? {
-                    row if row.iter().all(|field| field.trim().is_empty()) => continue,
-                    row => row,
-                },
+            let AdmittedCsvRecord::Data(record) = S::ROWS.admit(PendingCsvRecord {
+                source_count,
+                record,
+            })?
+            else {
+                continue;
             };
             let row = self.schema.convert(&record)?;
             source_count = source_count.plus(1.into());
@@ -220,19 +257,23 @@ impl<'a> From<&'a EntryRef<'_>> for OptionalPassword<'a> {
         Self(entry.get_password().unwrap_or_default())
     }
 }
+pub(crate) struct LoginIdentity<'a> {
+    pub(crate) username: &'a str,
+    pub(crate) website_url: &'a str,
+}
 pub(crate) enum OptionalLogin<'a> {
     Login(OptionalPassword<'a>),
     Note,
 }
 impl<'a> OptionalPassword<'a> {
-    pub(crate) fn keeper(self, login: &str, website: &str) -> OptionalLogin<'a> {
-        match (self.0.trim(), login, website) {
+    pub(crate) fn keeper(self, identity: LoginIdentity<'_>) -> OptionalLogin<'a> {
+        match (self.0.trim(), identity.username, identity.website_url) {
             ("", "", "") => OptionalLogin::Note,
             _ => OptionalLogin::Login(self),
         }
     }
-    pub(crate) fn keepass(self, username: &str, url: &str) -> OptionalLogin<'a> {
-        match (self.0, username, url) {
+    pub(crate) fn keepass(self, identity: LoginIdentity<'_>) -> OptionalLogin<'a> {
+        match (self.0, identity.username, identity.website_url) {
             ("", "", "") => OptionalLogin::Note,
             _ => OptionalLogin::Login(self),
         }
@@ -296,7 +337,8 @@ impl CsvCredential<'_> {
                 }
                 ExportedOtp::Imported(authenticator.apply_inferred_website_url_if_empty()?)
             }
-            other => other,
+            ExportedOtp::Absent => ExportedOtp::Absent,
+            ExportedOtp::Unsupported => ExportedOtp::Unsupported,
         };
         let mut row = CsvRow::from(password.login(fields));
         match authenticator {

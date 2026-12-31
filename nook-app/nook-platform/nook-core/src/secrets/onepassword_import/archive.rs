@@ -99,16 +99,15 @@ impl OnePasswordEntry {
         self,
         archive: &mut OpenedArchive<'_>,
     ) -> Result<zeroize::Zeroizing<String>, OnePasswordImportError> {
-        archive
-            .read(ArchiveEntry::OnePassword(self))
-            .map_err(|error| match error {
-                EntryError::Missing(name) => OnePasswordImportError::MissingEntry(name),
-                EntryError::TooLarge => match self {
-                    Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
-                    Self::Data => OnePasswordImportError::ExportDataTooLarge,
-                },
-                EntryError::Invalid => OnePasswordImportError::archive(error),
-            })
+        match archive.read(ArchiveEntry::OnePassword(self)) {
+            Ok(text) => Ok(text),
+            Err(EntryError::Missing(name)) => Err(OnePasswordImportError::MissingEntry(name)),
+            Err(EntryError::TooLarge) => Err(match self {
+                Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
+                Self::Data => OnePasswordImportError::ExportDataTooLarge,
+            }),
+            Err(error @ EntryError::Invalid) => Err(OnePasswordImportError::archive(error)),
+        }
     }
 }
 
@@ -116,7 +115,7 @@ impl OnePasswordEntry {
 mod tests {
     use super::super::tests::OnePasswordArchiveFixture;
     use super::{OnePasswordArchive, OnePasswordImportError};
-    use crate::secrets::import_support::archive::MAX_EXPORT_DATA_BYTES;
+    use crate::secrets::import_support::archive::ArchiveEntry;
 
     #[test]
     fn invalid_data_is_reported_after_valid_attributes() -> anyhow::Result<()> {
@@ -183,7 +182,7 @@ mod tests {
 
     #[test]
     fn oversized_data_is_rejected_only_after_attribute_admission() -> anyhow::Result<()> {
-        let data = "x".repeat(usize::try_from(MAX_EXPORT_DATA_BYTES)? + 1);
+        let data = "x".repeat(usize::try_from(ArchiveEntry::MAX_EXPORT_DATA_BYTES)? + 1);
         let bytes = OnePasswordArchiveFixture {
             attributes: OnePasswordArchiveFixture::current_attributes(),
             data: &data,

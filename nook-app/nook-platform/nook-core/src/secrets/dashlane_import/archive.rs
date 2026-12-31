@@ -69,7 +69,9 @@ impl<'a> DashlaneArchive<'a> {
             .read(ArchiveEntry::Csv(index))
             .map_err(|error| match error {
                 EntryError::TooLarge => DashlaneImportError::CsvTooLarge,
-                other => DashlaneImportError::archive(other),
+                other @ (EntryError::Invalid | EntryError::Missing(_)) => {
+                    DashlaneImportError::archive(other)
+                }
             })?;
         Ok(ReadDashlaneEntry { archive: self, csv })
     }

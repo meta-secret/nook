@@ -66,7 +66,9 @@ impl<'a> SafariArchive<'a> {
             .read(ArchiveEntry::Csv(candidate.index))
             .map_err(|error| match error {
                 EntryError::TooLarge => ApplePasswordsImportError::CsvTooLarge,
-                other => ApplePasswordsImportError::archive(other),
+                other @ (EntryError::Invalid | EntryError::Missing(_)) => {
+                    ApplePasswordsImportError::archive(other)
+                }
             })?;
         Ok(ReadSafariCandidate { archive: self, csv })
     }

@@ -4,7 +4,7 @@
 //! crates/bitwarden-fido/src/lib.rs (UUID and b64. credential identifiers).
 
 use super::BitwardenItemsWire;
-use crate::SecretValue;
+use crate::PasskeySecret;
 use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, de::IgnoredAny};
@@ -89,28 +89,30 @@ pub(super) struct ExportedCredential {
 
 #[derive(Default)]
 pub(super) struct ConvertedCredentials {
-    pub(super) records: Vec<SecretValue>,
+    pub(super) records: Vec<PasskeySecret>,
     pub(super) skipped: usize,
 }
 
 impl BitwardenPasskeys {
     pub(super) fn convert(self, username: &str) -> ConvertedCredentials {
         let mut result = ConvertedCredentials::default();
-        match self {
-            Self::Entries(entries) => {
-                for entry in entries {
-                    let record = match entry {
-                        CredentialEntry::Credential(credential) => credential.convert(username),
-                        CredentialEntry::Malformed(_) => None,
-                    };
-                    match record {
-                        Some(key) => result.records.push(key),
-                        None => result.skipped += 1,
-                    }
-                }
+        let entries = match self {
+            Self::Entries(entries) => entries,
+            Self::Malformed(_) => {
+                result.skipped += 1;
+                return result;
             }
-            Self::Malformed(_) => result.skipped += 1,
-            Self::Absent(()) => {}
+            Self::Absent(()) => return result,
+        };
+        for entry in entries {
+            let record = match entry {
+                CredentialEntry::Credential(credential) => credential.convert(username),
+                CredentialEntry::Malformed(_) => None,
+            };
+            match record {
+                Some(key) => result.records.push(key),
+                None => result.skipped += 1,
+            }
         }
         result
     }
@@ -137,7 +139,7 @@ impl ExportedCredential {
         Some(URL_SAFE_NO_PAD.encode(hex::decode(raw).ok()?))
     }
 
-    fn convert(&self, login_name: &str) -> Option<SecretValue> {
+    fn convert(&self, login_name: &str) -> Option<PasskeySecret> {
         let Self {
             key_type: CredentialLabel::PublicKey,
             key_algorithm: CredentialLabel::Ecdsa,
@@ -180,14 +182,13 @@ impl ExportedCredential {
         }
         .into_secret()
         .ok()
-        .map(SecretValue::Passkey)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BitwardenExport, BitwardenExportAccess, BitwardenImportPlan};
+    use crate::{BitwardenExport, BitwardenExportAccess, BitwardenImportPlan, SecretValue};
 
     // Bitwarden's JsonFido2Credential wire shape, deliberately independent
     // of our deserializer. Key material is generated afresh for each test.
