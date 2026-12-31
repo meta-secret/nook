@@ -7,8 +7,8 @@
 
 use ed25519_dalek::SigningKey;
 use nook_auth2::{
-    AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, StoreId, SymmetricKey,
-    VaultKeys,
+    AppId, DeviceSigningPublicKey, IsoTimestamp, KeyringId, KeyringInviteId, SealableKeyringName,
+    StoreId, SymmetricKey, VaultKeys,
 };
 use std::collections::BTreeSet;
 use std::iter;
@@ -66,6 +66,16 @@ pub struct KeyringNaming<'a> {
     pub name: &'a str,
     /// A member joining in the same event, who must be able to read it too.
     pub joining: Option<&'a KeyringMemberKeys>,
+}
+
+/// A private name sealed to the current members, optionally including
+/// the member receiving an approval in this same event.
+pub enum KeyringResealing<'a> {
+    Members(&'a SealableKeyringName),
+    Joining {
+        name: &'a SealableKeyringName,
+        member: &'a KeyringMemberKeys,
+    },
 }
 
 /// Named values required to register a vault with its owning keyring.
@@ -404,18 +414,31 @@ impl KeyringControlState {
         &self,
         naming: &KeyringNaming<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        let name = naming.name.trim();
-        if name.is_empty() {
-            return Err(EventError::KeyringControlInvalid(
-                "a keyring name must not be blank".to_owned(),
-            ));
-        }
+        let name = SealableKeyringName::try_from(naming.name)
+            .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?;
+        self.resealing_operation(match naming.joining {
+            Some(member) => KeyringResealing::Joining {
+                name: &name,
+                member,
+            },
+            None => KeyringResealing::Members(&name),
+        })
+    }
+
+    pub fn resealing_operation(
+        &self,
+        request: KeyringResealing<'_>,
+    ) -> EventResult<KeyringControlOperation> {
+        let (name, joining) = match request {
+            KeyringResealing::Members(name) => (name, None),
+            KeyringResealing::Joining { name, member } => (name, Some(member)),
+        };
         let mut recipients = Vec::with_capacity(self.members.len() + 1);
         for keys in self
             .members
             .iter()
             .map(|member| &member.keys)
-            .chain(naming.joining)
+            .chain(joining)
         {
             if recipients
                 .iter()
@@ -425,9 +448,8 @@ impl KeyringControlState {
             }
             recipients.push(MemberSealedName {
                 app_id: keys.app_id.clone(),
-                name_ciphertext: keys
-                    .encryption_public_key
-                    .seal_bytes(name.as_bytes())
+                name_ciphertext: name
+                    .seal_for(&keys.encryption_public_key)
                     .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?,
             });
         }

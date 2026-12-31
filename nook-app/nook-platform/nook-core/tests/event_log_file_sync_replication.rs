@@ -8,15 +8,13 @@
 #[path = "event_log_harness.rs"]
 mod harness;
 
-use nook_core::{EventId, LocalEventStore, SecretFingerprint};
+use nook_core::{EventId, LocalEventStore, SecretId, VaultResult};
 
 use harness::{
-    EventLogDevice, ProviderBuckets, approve_join, live_secret_ids, missing_provider_bucket,
-    pull_provider_into_device, request_join,
+    EventLogDevice, JoinApplicant, LoginFixture, LoginReplacement, ProviderBuckets,
+    live_secret_ids, missing_provider_bucket, pull_provider_into_device,
 };
-use nook_core::{
-    EncryptedSecretPayload, OpaqueCiphertext, SecretId, SecretType, VaultOperation, VaultResult,
-};
+
 use std::collections::{BTreeSet, HashMap};
 
 const VAULT_A: &str = "vault-a";
@@ -46,14 +44,17 @@ fn enrolled_pair_with_file_providers()
     let mut device_b = EventLogDevice::replica_of(&device_a)?;
     device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
     let device_b_identity = device_b.identity.clone();
-    let outcome = request_join(device_b, &device_b_identity, "device-b")?;
+    let outcome = device_b.request_join(JoinApplicant {
+        key: &device_b_identity,
+        label: "device-b",
+    })?;
     device_b = outcome.device;
     let join = outcome.join;
     providers = device_b.events_for(VAULT_A).write_to(providers)?;
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
 
     device_a = pull_provider_into_device(device_a, &providers, VAULT_A)?;
-    device_a = approve_join(device_a, &join, "device-b")?;
+    device_a = join.approve(device_a)?.device;
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
     device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
@@ -77,7 +78,8 @@ fn disconnected_pair_with_shared_head()
 }
 
 #[test]
-fn disconnect_then_concurrent_same_identity_logins_both_survive_on_reconnect() -> VaultResult<()> {
+fn disconnect_then_concurrent_same_identity_logins_both_survive_on_reconnect() -> anyhow::Result<()>
+{
     // 1–4. device-a owns vault-a; device-b joins and has its own file-sync target.
     let (mut device_a, mut device_b, mut providers, shared_head) =
         disconnected_pair_with_shared_head()?;
@@ -87,29 +89,33 @@ fn disconnect_then_concurrent_same_identity_logins_both_survive_on_reconnect() -
 
     // 6–7. Concurrent offline creates of the same login identity, different passwords.
     device_a.session.heads = vec![shared_head.clone()];
-    device_a = device_a
-        .append_login(
-            "secret_logina1aaaa",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "password-from-device-a",
-            "created offline on device-a",
-        )?
-        .device;
+    let login_a = LoginFixture {
+        id: "secret_logina1aaaa",
+        website_url: LOGIN_SITE,
+        username: LOGIN_USER,
+        password: "password-from-device-a",
+        notes: "created offline on device-a",
+    };
+    device_a = login_a.append_to(device_a)?;
     device_b.session.heads = vec![shared_head];
-    device_b = device_b
-        .append_login(
-            "secret_logina1bbbb",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "password-from-device-b",
-            "created offline on device-b",
-        )?
-        .device;
+    let login_b = LoginFixture {
+        id: "secret_logina1bbbb",
+        website_url: LOGIN_SITE,
+        username: LOGIN_USER,
+        password: "password-from-device-b",
+        notes: "created offline on device-b",
+    };
+    device_b = login_b.append_to(device_b)?;
 
     // While disconnected, device-b can still write its local backup; vault-a stays empty.
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
     assert_eq!(provider_event_count(&providers, VAULT_A)?, 0);
+
+    device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
+    assert_eq!(
+        live_secret_ids(&device_b)?,
+        BTreeSet::from(["secret_logina1bbbb".to_owned()])
+    );
 
     // 8. device-b reconnects by attaching a fresh file-sync provider to vault-a.yaml.
     // Seed vault-a from device-a's offline history, then pull into device-b.
@@ -132,14 +138,10 @@ fn disconnect_then_concurrent_same_identity_logins_both_survive_on_reconnect() -
     assert!(live_a.contains("secret_logina1aaaa"));
     assert!(live_a.contains("secret_logina1bbbb"));
 
-    let passwords_a = device_a.decrypt_live_login_passwords()?;
-    let passwords_b = device_b.decrypt_live_login_passwords()?;
-    let expected = BTreeSet::from([
-        "password-from-device-a".to_owned(),
-        "password-from-device-b".to_owned(),
-    ]);
-    assert_eq!(passwords_a, expected, "neither password may be dropped");
-    assert_eq!(passwords_b, expected);
+    for device in [&device_a, &device_b] {
+        login_a.assert_on(device)?;
+        login_b.assert_on(device)?;
+    }
 
     let identities_a = device_a.live_identity_fingerprints()?;
     let identities_b = device_b.live_identity_fingerprints()?;
@@ -163,30 +165,28 @@ fn disconnect_then_concurrent_same_identity_logins_both_survive_on_reconnect() -
 }
 
 #[test]
-fn reconnect_keeps_identical_password_duplicates_as_separate_records() -> VaultResult<()> {
+fn reconnect_keeps_identical_password_duplicates_as_separate_records() -> anyhow::Result<()> {
     let (mut device_a, mut device_b, mut providers, shared_head) =
         disconnected_pair_with_shared_head()?;
 
     device_a.session.heads = vec![shared_head.clone()];
-    device_a = device_a
-        .append_login(
-            "secret_samepwdaaaa",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "same-password",
-            "device-a",
-        )?
-        .device;
+    let login_a = LoginFixture {
+        id: "secret_samepwdaaaa",
+        website_url: LOGIN_SITE,
+        username: LOGIN_USER,
+        password: "same-password",
+        notes: "device-a",
+    };
+    device_a = login_a.append_to(device_a)?;
     device_b.session.heads = vec![shared_head];
-    device_b = device_b
-        .append_login(
-            "secret_samepwdbbbb",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "same-password",
-            "device-b",
-        )?
-        .device;
+    let login_b = LoginFixture {
+        id: "secret_samepwdbbbb",
+        website_url: LOGIN_SITE,
+        username: LOGIN_USER,
+        password: "same-password",
+        notes: "device-b",
+    };
+    device_b = login_b.append_to(device_b)?;
 
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
     device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
@@ -194,59 +194,54 @@ fn reconnect_keeps_identical_password_duplicates_as_separate_records() -> VaultR
     device_a = pull_provider_into_device(device_a, &providers, VAULT_A)?;
 
     assert_eq!(live_secret_ids(&device_a)?.len(), 2);
-    assert_eq!(
-        device_a.decrypt_live_login_passwords()?,
-        BTreeSet::from(["same-password".to_owned()])
-    );
+    login_a.assert_on(&device_a)?;
+    login_b.assert_on(&device_a)?;
     // Sync does not coalesce by version fingerprint the way import enrich does.
     assert_eq!(device_a.live_identity_fingerprints()?.len(), 2);
     Ok(())
 }
 
 #[test]
-fn reconnect_after_mixed_offline_edits_converges_without_losing_either_branch() -> VaultResult<()> {
+fn reconnect_after_mixed_offline_edits_converges_without_losing_either_branch() -> anyhow::Result<()>
+{
     let (mut device_a, mut device_b, mut providers, shared_head) =
         disconnected_pair_with_shared_head()?;
 
     device_a.session.heads = vec![shared_head.clone()];
-    device_a = device_a
-        .append_login(
-            "secret_logina1aaaa",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "password-from-device-a",
-            "",
-        )?
-        .device;
-    device_a = device_a
-        .append_login(
-            "secret_onlyonaaaaa",
-            "https://only-a.example.com",
-            "bob",
-            "only-a-password",
-            "",
-        )?
-        .device;
+    let login_a = LoginFixture {
+        id: "secret_logina1aaaa",
+        website_url: LOGIN_SITE,
+        username: LOGIN_USER,
+        password: "password-from-device-a",
+        notes: "",
+    };
+    device_a = login_a.append_to(device_a)?;
+    let extra_a = LoginFixture {
+        id: "secret_onlyonaaaaa",
+        website_url: "https://only-a.example.com",
+        username: "bob",
+        password: "only-a-password",
+        notes: "",
+    };
+    device_a = extra_a.append_to(device_a)?;
 
     device_b.session.heads = vec![shared_head];
-    device_b = device_b
-        .append_login(
-            "secret_logina1bbbb",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "password-from-device-b",
-            "",
-        )?
-        .device;
-    device_b = device_b
-        .append_login(
-            "secret_onlyonbbbbb",
-            "https://only-b.example.com",
-            "carol",
-            "only-b-password",
-            "",
-        )?
-        .device;
+    let login_b = LoginFixture {
+        id: "secret_logina1bbbb",
+        website_url: LOGIN_SITE,
+        username: LOGIN_USER,
+        password: "password-from-device-b",
+        notes: "",
+    };
+    device_b = login_b.append_to(device_b)?;
+    let extra_b = LoginFixture {
+        id: "secret_onlyonbbbbb",
+        website_url: "https://only-b.example.com",
+        username: "carol",
+        password: "only-b-password",
+        notes: "",
+    };
+    device_b = extra_b.append_to(device_b)?;
 
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
     device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
@@ -257,69 +252,24 @@ fn reconnect_after_mixed_offline_edits_converges_without_losing_either_branch() 
     let live = live_secret_ids(&device_a)?;
     assert_eq!(live.len(), 4);
     assert_eq!(live_secret_ids(&device_b)?, live);
-    assert_eq!(
-        device_a.decrypt_live_login_passwords()?,
-        BTreeSet::from([
-            "password-from-device-a".to_owned(),
-            "password-from-device-b".to_owned(),
-            "only-a-password".to_owned(),
-            "only-b-password".to_owned(),
-        ])
-    );
+    for expected in [&login_a, &extra_a, &login_b, &extra_b] {
+        expected.assert_on(&device_a)?;
+    }
     Ok(())
 }
 
 #[test]
-fn device_b_local_backup_alone_cannot_heal_cleared_shared_vault() -> VaultResult<()> {
-    let (mut device_a, mut device_b, mut providers, shared_head) =
-        disconnected_pair_with_shared_head()?;
-    device_a.session.heads = vec![shared_head.clone()];
-    device_a = device_a
-        .append_login(
-            "secret_logina1aaaa",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "password-from-device-a",
-            "",
-        )?
-        .device;
-    device_b.session.heads = vec![shared_head];
-    device_b = device_b
-        .append_login(
-            "secret_logina1bbbb",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "password-from-device-b",
-            "",
-        )?
-        .device;
-    providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
-
-    // Pulling an empty shared vault must not erase device-b's local offline secret.
-    device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
-    assert_eq!(live_secret_ids(&device_b)?.len(), 1);
-    assert!(live_secret_ids(&device_b)?.contains("secret_logina1bbbb"));
-
-    // Healing requires reseeding vault-a from a device that still has the missing events.
-    providers = device_a.events_for(VAULT_A).write_to(providers)?;
-    device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
-    assert_eq!(live_secret_ids(&device_b)?.len(), 2);
-    Ok(())
-}
-
-#[test]
-fn concurrent_replace_of_shared_secret_surfaces_conflict_group_after_reconnect() -> VaultResult<()>
-{
+fn concurrent_replace_of_shared_secret_surfaces_conflict_group_after_reconnect()
+-> anyhow::Result<()> {
     let (mut device_a, mut device_b, mut providers) = enrolled_pair_with_file_providers()?;
-    device_a = device_a
-        .append_login(
-            "secret_sharedlogin",
-            LOGIN_SITE,
-            LOGIN_USER,
-            "shared-password",
-            "",
-        )?
-        .device;
+    let original = LoginFixture {
+        id: "secret_sharedlogin",
+        website_url: LOGIN_SITE,
+        username: LOGIN_USER,
+        password: "shared-password",
+        notes: "",
+    };
+    device_a = original.append_to(device_a)?;
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
     device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
     providers = device_b.events_for(VAULT_A_DEVICE_B).write_to(providers)?;
@@ -335,35 +285,25 @@ fn concurrent_replace_of_shared_secret_surfaces_conflict_group_after_reconnect()
         .ok_or_else(|| missing_provider_bucket(VAULT_A))? = LocalEventStore::new();
 
     device_a.session.heads = vec![shared_head.clone()];
-    device_a = device_a
-        .append_signed(vec![VaultOperation::SecretReplaced {
-            old_id: SecretId::from_vault_record("secret_sharedlogin"),
-            new_secret: EncryptedSecretPayload {
-                id: SecretId::from_vault_record("secret_replaceaaaa"),
-                secret_type: SecretType::Login,
-                ciphertext: OpaqueCiphertext::from_trusted("cipher-replace-a".to_owned()),
-                identity_fingerprint: SecretFingerprint::from_trusted(
-                    "test:replace-a-identity".to_owned(),
-                ),
-                fingerprint: SecretFingerprint::from_trusted("test:replace-a-version".to_owned()),
-            },
-        }])?
-        .device;
+    let replacement_a = LoginFixture {
+        id: "secret_replaceaaaa",
+        password: "changed-on-a",
+        ..original
+    };
+    device_a = replacement_a.replace_on(LoginReplacement {
+        device: device_a,
+        original: &original,
+    })?;
     device_b.session.heads = vec![shared_head];
-    device_b = device_b
-        .append_signed(vec![VaultOperation::SecretReplaced {
-            old_id: SecretId::from_vault_record("secret_sharedlogin"),
-            new_secret: EncryptedSecretPayload {
-                id: SecretId::from_vault_record("secret_replacebbbb"),
-                secret_type: SecretType::Login,
-                ciphertext: OpaqueCiphertext::from_trusted("cipher-replace-b".to_owned()),
-                identity_fingerprint: SecretFingerprint::from_trusted(
-                    "test:replace-b-identity".to_owned(),
-                ),
-                fingerprint: SecretFingerprint::from_trusted("test:replace-b-version".to_owned()),
-            },
-        }])?
-        .device;
+    let replacement_b = LoginFixture {
+        id: "secret_replacebbbb",
+        password: "changed-on-b",
+        ..original
+    };
+    device_b = replacement_b.replace_on(LoginReplacement {
+        device: device_b,
+        original: &original,
+    })?;
 
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
     device_b = pull_provider_into_device(device_b, &providers, VAULT_A)?;
@@ -371,11 +311,13 @@ fn concurrent_replace_of_shared_secret_surfaces_conflict_group_after_reconnect()
     device_a = pull_provider_into_device(device_a, &providers, VAULT_A)?;
 
     let projection = device_a.project()?;
+    replacement_a.assert_on(&device_a)?;
+    replacement_b.assert_on(&device_a)?;
     assert!(projection.has_blocking_conflicts());
     assert!(
         projection
             .replacement_conflicts
-            .contains_key(&SecretId::from_vault_record("secret_sharedlogin"))
+            .contains_key(&SecretId::parse(original.id)?)
     );
     assert_eq!(live_secret_ids(&device_a)?.len(), 2);
     assert_eq!(live_secret_ids(&device_b)?, live_secret_ids(&device_a)?);
@@ -383,7 +325,7 @@ fn concurrent_replace_of_shared_secret_surfaces_conflict_group_after_reconnect()
 }
 
 #[test]
-fn three_way_file_provider_fanout_keeps_concurrent_logins() -> VaultResult<()> {
+fn three_way_file_provider_fanout_keeps_concurrent_logins() -> anyhow::Result<()> {
     let (mut device_a, mut device_b, mut providers) = enrolled_pair_with_file_providers()?;
     providers.insert("vault-a-backup".to_owned(), LocalEventStore::new());
     providers = device_a.events_for("vault-a-backup").write_to(providers)?;
@@ -398,35 +340,32 @@ fn three_way_file_provider_fanout_keeps_concurrent_logins() -> VaultResult<()> {
         .unwrap_or_else(|| panic!("genesis head must exist"));
 
     device_a.session.heads = vec![shared_head.clone()];
-    device_a = device_a
-        .append_login(
-            "secret_threewayaaa",
-            "https://a.example.com",
-            "a",
-            "pw-a",
-            "",
-        )?
-        .device;
+    let login_a = LoginFixture {
+        id: "secret_threewayaaa",
+        website_url: "https://a.example.com",
+        username: "a",
+        password: "pw-a",
+        notes: "",
+    };
+    device_a = login_a.append_to(device_a)?;
     device_b.session.heads = vec![shared_head.clone()];
-    device_b = device_b
-        .append_login(
-            "secret_threewaybbb",
-            "https://b.example.com",
-            "b",
-            "pw-b",
-            "",
-        )?
-        .device;
+    let login_b = LoginFixture {
+        id: "secret_threewaybbb",
+        website_url: "https://b.example.com",
+        username: "b",
+        password: "pw-b",
+        notes: "",
+    };
+    device_b = login_b.append_to(device_b)?;
     device_c.session.heads = vec![shared_head];
-    device_c = device_c
-        .append_login(
-            "secret_threewayccc",
-            "https://c.example.com",
-            "c",
-            "pw-c",
-            "",
-        )?
-        .device;
+    let login_c = LoginFixture {
+        id: "secret_threewayccc",
+        website_url: "https://c.example.com",
+        username: "c",
+        password: "pw-c",
+        notes: "",
+    };
+    device_c = login_c.append_to(device_c)?;
 
     // Each device publishes its offline branch into the shared vault (and backups).
     providers = device_a.events_for(VAULT_A).write_to(providers)?;
@@ -443,10 +382,9 @@ fn three_way_file_provider_fanout_keeps_concurrent_logins() -> VaultResult<()> {
 
     for device in [&device_a, &device_b, &device_c] {
         assert_eq!(live_secret_ids(device)?.len(), 3);
-        assert_eq!(
-            device.decrypt_live_login_passwords()?,
-            BTreeSet::from(["pw-a".to_owned(), "pw-b".to_owned(), "pw-c".to_owned()])
-        );
+        login_a.assert_on(device)?;
+        login_b.assert_on(device)?;
+        login_c.assert_on(device)?;
     }
     assert_eq!(
         provider_event_count(&providers, VAULT_A)?,

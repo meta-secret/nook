@@ -16,16 +16,17 @@
 
 use nook_auth2::{
     AppId, AppKey, KeyringConnectionKey, KeyringDirectory, KeyringId, KeyringInvitationBinding,
-    KeyringInvitationBindingRequest, KeyringPublicName, LocalKeyringLog, MultiDeviceError,
+    KeyringInvitationBindingRequest, LocalKeyringLog, MultiDeviceError,
 };
 use nook_event_log::{
-    EventError, KeyringApprovalRequest, KeyringControlOperation, KeyringControlState,
-    KeyringMemberAddition, KeyringMemberKeys, KeyringNaming, MemberDevice, SigningIdentity,
+    EventError, KeyringControlOperation, KeyringControlState, KeyringMemberKeys, SigningIdentity,
 };
 
-use super::keyring_control::ReplicatedKeyringStanding;
-use super::opened_keyring_vaults::OpenedKeyringVaults;
+mod admission;
+use super::keyring_control::InstallationStanding;
+use super::opened_keyring_vaults::Applicant;
 use crate::errors::VaultResult;
+use admission::{OpenedGrants, RespondingInstallation, RespondingMember};
 
 /// A member's answer to one installation asking to join its keyring.
 pub struct KeyringJoinAnswer<'a> {
@@ -37,46 +38,23 @@ pub struct KeyringJoinAnswer<'a> {
 }
 
 impl KeyringJoinAnswer<'_> {
-    fn require_member(&self) -> VaultResult<()> {
-        if self.state.member(self.approver.app_id()).is_none() {
-            return Err(EventError::KeyringControlInvalid(
-                "only a member of the keyring answers its join requests".to_owned(),
-            )
-            .into());
-        }
-        Ok(())
-    }
-
     /// Approve the request: admit the app key with every vault DEK wrapped
     /// to it, and re-seal the keyring's name so the joiner reads it too.
     pub fn approval(&self) -> VaultResult<Vec<KeyringControlOperation>> {
-        self.require_member()?;
-        let opened = OpenedKeyringVaults::open(self.state, self.approver)?;
-        let vaults = opened.deks();
-        let mut operations = vec![self.state.approval_operation(&KeyringApprovalRequest {
-            app_id: self.app_id,
-            vaults: &vaults,
-        })?];
-        if let KeyringPublicName::Unpublished = self.state.public_name
-            && let Some(sealed) = self.state.sealed_name_for(self.approver.app_id())
-        {
-            let name = self.approver.open_utf8(sealed)?;
-            let joining = self
-                .state
-                .pending_join(self.app_id)
-                .map(|request| &request.member);
-            operations.push(self.state.naming_operation(&KeyringNaming {
-                name: name.as_str(),
-                joining,
-            })?);
-        }
-        Ok(operations)
+        let member = RespondingMember::try_from(RespondingInstallation {
+            state: self.state,
+            key: self.approver,
+        })?;
+        OpenedGrants::try_from(member)?.grant(Applicant::Requested(self.app_id))
     }
 
     /// Deny the request. The app key stays outside the keyring.
     pub fn denial(&self) -> VaultResult<KeyringControlOperation> {
-        self.require_member()?;
-        Ok(self.state.denial_operation(self.app_id)?)
+        RespondingMember::try_from(RespondingInstallation {
+            state: self.state,
+            key: self.approver,
+        })?
+        .deny(self.app_id)
     }
 }
 
@@ -95,31 +73,11 @@ impl KeyringMemberAdd<'_> {
     /// the adding member's device, as the browser extension runs in the
     /// browser of the web app it connects to, so it adds no device.
     pub fn addition(&self) -> VaultResult<Vec<KeyringControlOperation>> {
-        let answer = KeyringJoinAnswer {
+        let member = RespondingMember::try_from(RespondingInstallation {
             state: self.state,
-            approver: self.approver,
-            app_id: &self.member.app_id,
-        };
-        answer.require_member()?;
-        let opened = OpenedKeyringVaults::open(self.state, self.approver)?;
-        let vaults = opened.deks();
-        let mut operations = vec![self.state.addition_operation(&KeyringMemberAddition {
-            member: self.member,
-            vaults: &vaults,
-            device: &MemberDevice::SameAs {
-                app_id: self.approver.app_id().clone(),
-            },
-        })?];
-        if let KeyringPublicName::Unpublished = self.state.public_name
-            && let Some(sealed) = self.state.sealed_name_for(self.approver.app_id())
-        {
-            let name = self.approver.open_utf8(sealed)?;
-            operations.push(self.state.naming_operation(&KeyringNaming {
-                name: name.as_str(),
-                joining: Some(self.member),
-            })?);
-        }
-        Ok(operations)
+            key: self.approver,
+        })?;
+        OpenedGrants::try_from(member)?.grant(Applicant::SameDevice(self.member))
     }
 }
 
@@ -178,14 +136,12 @@ pub enum KeyringJoinProgress {
 impl KeyringJoinProgress {
     #[must_use]
     pub fn of(state: &KeyringControlState, app_id: &AppId) -> Self {
-        match ReplicatedKeyringStanding::of(state, app_id) {
-            ReplicatedKeyringStanding::ActiveMember => Self::Approved,
-            ReplicatedKeyringStanding::Revoked => Self::Revoked,
-            ReplicatedKeyringStanding::PendingJoin => Self::Pending,
-            ReplicatedKeyringStanding::NotListed if state.denied_joins.contains(app_id) => {
-                Self::Denied
-            }
-            ReplicatedKeyringStanding::NotListed => Self::NotRequested,
+        match InstallationStanding::resolve(state, app_id) {
+            InstallationStanding::Active(_) => Self::Approved,
+            InstallationStanding::Revoked => Self::Revoked,
+            InstallationStanding::Pending => Self::Pending,
+            InstallationStanding::Denied => Self::Denied,
+            InstallationStanding::NotListed => Self::NotRequested,
         }
     }
 }
@@ -219,14 +175,10 @@ impl KeyringJoinCompletion<'_> {
     /// Decide the completion. A removed key, a log without its request, or a
     /// local keyring that already belongs elsewhere is refused.
     pub fn plan(&self) -> VaultResult<KeyringJoinCompletionPlan> {
-        match KeyringJoinProgress::of(self.state, self.app_key.app_id()) {
-            KeyringJoinProgress::Pending => Ok(KeyringJoinCompletionPlan::Pending),
-            KeyringJoinProgress::Denied => Ok(KeyringJoinCompletionPlan::Denied),
-            KeyringJoinProgress::Approved => {
-                let member = self
-                    .state
-                    .member(self.app_key.app_id())
-                    .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
+        match InstallationStanding::resolve(self.state, self.app_key.app_id()) {
+            InstallationStanding::Pending => Ok(KeyringJoinCompletionPlan::Pending),
+            InstallationStanding::Denied => Ok(KeyringJoinCompletionPlan::Denied),
+            InstallationStanding::Active(member) => {
                 if member.keys.signing_public_key != self.signer.public_key() {
                     return Err(MultiDeviceError::PasskeySignerNotListed {
                         keyring_id: self.state.keyring_id.to_string(),
@@ -242,11 +194,11 @@ impl KeyringJoinCompletion<'_> {
                         })?,
                 ))
             }
-            KeyringJoinProgress::Revoked => Err(EventError::KeyringControlInvalid(
+            InstallationStanding::Revoked => Err(EventError::KeyringControlInvalid(
                 "this app key was removed from the keyring".to_owned(),
             )
             .into()),
-            KeyringJoinProgress::NotRequested => Err(EventError::KeyringControlInvalid(
+            InstallationStanding::NotListed => Err(EventError::KeyringControlInvalid(
                 "the keyring log holds no join request from this app key".to_owned(),
             )
             .into()),
@@ -270,7 +222,9 @@ mod tests {
         AdoptedKeyringLabel, IsoTimestamp, KeyringCreation, KeyringVaultKeyOpening, MemberLabel,
         MemberLabelState, ReplicatedKeyringAdoption, ReplicatedKeyringMembership,
     };
+    use nook_auth2::{KeyringPublicName, SealableKeyringName};
     use nook_auth2::{StoreId, VaultKeys};
+    use nook_event_log::KeyringNaming;
     use nook_event_log::MemberVaultDek;
     use nook_event_log::{EventId, KeyringVaultDekLookup, OpenedVaultDek};
 
@@ -292,7 +246,7 @@ mod tests {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(label.to_owned()),
+                label: MemberLabel::from(label.to_owned()),
             }
         }
     }
@@ -308,7 +262,7 @@ mod tests {
     impl JoiningKeyring {
         fn with_two_vaults() -> anyhow::Result<Self> {
             let founder = Device::new()?;
-            let at = IsoTimestamp::from_trusted("2026-10-27T09:00:00Z".to_owned());
+            let at = IsoTimestamp::parse("2026-10-27T09:00:00Z")?;
             let keyring_id = KeyringId::generate()?;
             let log = KeyringControlLog::new(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
@@ -561,7 +515,10 @@ mod tests {
         let sealed = state
             .sealed_name_for(asking.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the joiner must hold the keyring name"))?;
-        assert_eq!(asking.app.open_utf8(sealed)?.as_str(), "Family");
+        assert_eq!(
+            SealableKeyringName::try_from(asking.app.open_utf8(sealed)?)?,
+            SealableKeyringName::try_from("Family")?
+        );
         Ok(())
     }
 
@@ -603,7 +560,10 @@ mod tests {
         let sealed = state
             .sealed_name_for(extension.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the added app must hold the keyring name"))?;
-        assert_eq!(extension.app.open_utf8(sealed)?.as_str(), "Family");
+        assert_eq!(
+            SealableKeyringName::try_from(extension.app.open_utf8(sealed)?)?,
+            SealableKeyringName::try_from("Family")?
+        );
         assert_eq!(
             KeyringJoinProgress::of(&state, extension.app.app_id()),
             KeyringJoinProgress::Approved
@@ -705,8 +665,9 @@ mod tests {
     fn a_denied_request_adds_nothing() -> anyhow::Result<()> {
         let mut keyring = JoiningKeyring::with_two_vaults()?;
         let asking = Device::new()?;
-        keyring.receive_request(&asking)?;
         let browser = Browser::with_keyring_in_use_and(&asking)?;
+        assert!(browser.completion(&asking, &keyring.state()?).is_err());
+        keyring.receive_request(&asking)?;
         assert_eq!(
             browser.completion(&asking, &keyring.state()?)?,
             KeyringJoinCompletionPlan::Pending
@@ -885,15 +846,6 @@ mod tests {
             joined.completion(&asking, &state)?,
             KeyringJoinCompletionPlan::Join(KeyringInvitationBinding::AlreadyBound)
         );
-        Ok(())
-    }
-
-    #[test]
-    fn a_log_without_this_keys_request_completes_nothing() -> anyhow::Result<()> {
-        let keyring = JoiningKeyring::with_two_vaults()?;
-        let asking = Device::new()?;
-        let browser = Browser::with_keyring_in_use_and(&asking)?;
-        assert!(browser.completion(&asking, &keyring.state()?).is_err());
         Ok(())
     }
 

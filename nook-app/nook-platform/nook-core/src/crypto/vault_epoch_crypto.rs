@@ -7,7 +7,7 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
 use crate::RecordTypeDeclarationV1;
-use crate::{EncryptedSecretPayload, SecretValue};
+use crate::{EncryptedSecretPayload, SecretValue, VaultCryptoError};
 use nook_auth2::{BuildMembersRecordsRequest, ResolveMemberRosterRequest, VaultMember};
 
 use crate::errors::{VaultEpochError, VaultEpochResult, VaultResult};
@@ -54,8 +54,8 @@ impl<'a> SecretEpochReencryption<'a> {
                     key: record.key.to_string(),
                 });
             };
-            let armored =
-                AgeArmoredCiphertext::from_trusted_armored(record.value.as_str().to_owned());
+            let armored = AgeArmoredCiphertext::try_from(&record.value)
+                .map_err(|error| VaultCryptoError::DecryptSetup(error.to_string()))?;
             let plaintext = old_crypto.decrypt_value(&armored)?;
             let value = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
             let identity_fingerprint = value.identity_fingerprint(new_secrets_key)?;
@@ -65,7 +65,7 @@ impl<'a> SecretEpochReencryption<'a> {
             out.push(EncryptedSecretPayload {
                 id: record.key.clone(),
                 secret_type,
-                ciphertext: OpaqueCiphertext::from_trusted(ciphertext.as_str().to_owned()),
+                ciphertext: OpaqueCiphertext::from(ciphertext),
                 identity_fingerprint,
                 fingerprint,
             });
@@ -100,14 +100,23 @@ impl<'a> VaultNameEpochReencryption<'a> {
         let crate::ProjectedVaultName::Named(name) = self.name else {
             return Ok(crate::EpochVaultName::Unnamed);
         };
-        let armored = AgeArmoredCiphertext::from_trusted_armored(name.as_str().to_owned());
-        let mut plaintext = VaultCrypto::new(self.old_secrets_key)?.decrypt_value(&armored)?;
+        let armored = AgeArmoredCiphertext::try_from(name)
+            .map_err(|error| VaultCryptoError::DecryptSetup(error.to_string()))?;
+        let plaintext = VaultCrypto::new(self.old_secrets_key)?.decrypt_value(&armored)?;
         let ciphertext = VaultCrypto::new(self.new_secrets_key)?.encrypt_value(&plaintext)?;
-        plaintext.zeroize_plaintext();
-        Ok(crate::EpochVaultName::Named(
-            OpaqueCiphertext::from_trusted(ciphertext.as_str().to_owned()),
-        ))
+        drop(plaintext);
+        Ok(crate::EpochVaultName::Named(OpaqueCiphertext::from(
+            ciphertext,
+        )))
     }
+}
+
+/// New key owners and the full set of payloads encrypted for those keys.
+/// Only a completed rotation yields this pair.
+#[non_exhaustive]
+pub struct RotatedVaultSecrets {
+    pub keys: VaultKeys,
+    pub secrets: Vec<EncryptedSecretPayload>,
 }
 
 /// Rotate vault keys and rebuild encrypted secret payloads for a new epoch.
@@ -125,7 +134,7 @@ impl<'a> VaultKeyRotation<'a> {
         }
     }
 
-    pub fn rotate(self) -> VaultEpochResult<(VaultKeys, Vec<EncryptedSecretPayload>)> {
+    pub fn rotate(self) -> VaultEpochResult<RotatedVaultSecrets> {
         let Self {
             user_records,
             old_secrets_key,
@@ -134,7 +143,10 @@ impl<'a> VaultKeyRotation<'a> {
         let secrets =
             SecretEpochReencryption::new(user_records, old_secrets_key, &new_keys.secrets_key)
                 .reencrypt()?;
-        Ok((new_keys, secrets))
+        Ok(RotatedVaultSecrets {
+            keys: new_keys,
+            secrets,
+        })
     }
 }
 
@@ -232,50 +244,6 @@ impl<'a> VaultMetaRecordRewrap<'a> {
     }
 }
 
-/// Replace auth + member meta rows in the typed session meta state after epoch rotation.
-pub struct VaultMetaRewrap<'a> {
-    state: &'a mut crate::VaultMetaState,
-    records_snapshot: &'a [StoredSecretRecord],
-    old_members_key: &'a SymmetricKey,
-    new_keys: &'a VaultKeys,
-}
-
-impl<'a> VaultMetaRewrap<'a> {
-    #[must_use]
-    pub fn new(
-        state: &'a mut crate::VaultMetaState,
-        records_snapshot: &'a [StoredSecretRecord],
-        old_members_key: &'a SymmetricKey,
-        new_keys: &'a VaultKeys,
-    ) -> Self {
-        Self {
-            state,
-            records_snapshot,
-            old_members_key,
-            new_keys,
-        }
-    }
-
-    pub fn apply(self) -> VaultResult<()> {
-        let Self {
-            state,
-            records_snapshot,
-            old_members_key,
-            new_keys,
-        } = self;
-        let records =
-            VaultMetaRecordRewrap::new(records_snapshot, old_members_key, new_keys).rewrap()?;
-        let mut replacement = state.clone();
-        replacement.auth.clear();
-        replacement.members.clear();
-        for record in &records {
-            replacement.apply_record(record)?;
-        }
-        *state = replacement;
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::{EpochMetadataState, SecretType, VaultMetaState};
@@ -288,7 +256,6 @@ mod tests {
         ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
         JoinRequestIssuance, PendingJoinForDeviceRequest, SecretId, SecretValue,
         VaultMetaOperationApplier, VaultMetaOperationRequest, VaultOperation, VaultRecordView,
-        VaultResult,
     };
 
     #[test]
@@ -299,23 +266,18 @@ mod tests {
         let new_key = SymmetricKey::parse(
             "cafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe",
         )?;
-        let named = crate::ProjectedVaultName::Named(OpaqueCiphertext::from_trusted(
-            VaultCrypto::new(&old_key)?
-                .encrypt_value("Family")?
-                .as_str()
-                .to_owned(),
-        ));
+        let original = VaultCrypto::new(&old_key)?.encrypt_value("Family")?;
+        let expected = VaultCrypto::new(&old_key)?.decrypt_value(&original)?;
+        let named = crate::ProjectedVaultName::Named(OpaqueCiphertext::from(original));
         let crate::EpochVaultName::Named(carried) =
             VaultNameEpochReencryption::new(&named, &old_key, &new_key).reencrypt()?
         else {
             anyhow::bail!("a named vault must carry its name into the new epoch");
         };
-        let armored = AgeArmoredCiphertext::from_trusted_armored(carried.as_str().to_owned());
+        let armored = AgeArmoredCiphertext::try_from(&carried)?;
         assert_eq!(
-            VaultCrypto::new(&new_key)?
-                .decrypt_value(&armored)?
-                .as_str(),
-            "Family"
+            VaultCrypto::new(&new_key)?.decrypt_value(&armored)?,
+            expected
         );
         assert!(VaultCrypto::new(&old_key)?.decrypt_value(&armored).is_err());
 
@@ -346,66 +308,31 @@ mod tests {
                 )?,
             ),
         };
-        let new_key = SymmetricKey::parse(
-            "cafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe",
-        )?;
-        let payloads = SecretEpochReencryption::new(&[record], &old_key, &new_key).reencrypt()?;
-        let new_crypto = VaultCrypto::new(&new_key)?;
-        let plaintext = new_crypto.decrypt_value(&AgeArmoredCiphertext::from_trusted_armored(
-            payloads
-                .first()
-                .unwrap_or_else(|| panic!("reencryption fixture must contain one payload"))
-                .ciphertext
-                .as_str()
-                .to_owned(),
-        ))?;
-        assert!(plaintext.as_str().contains("hunter2"));
+        let original = AgeArmoredCiphertext::try_from(&record.value)?;
+        let expected = VaultCrypto::new(&old_key)?.decrypt_value(&original)?;
+        let rotated = VaultKeyRotation::new(&[record], &old_key).rotate()?;
+        let [payload] = rotated.secrets.as_slice() else {
+            anyhow::bail!("a rotation must preserve the one encrypted secret");
+        };
+        let carried = AgeArmoredCiphertext::try_from(&payload.ciphertext)?;
+        let current = VaultCrypto::new(&rotated.keys.secrets_key)?;
+        assert_eq!(current.decrypt_value(&carried)?, expected);
+        assert!(VaultCrypto::new(&old_key)?.decrypt_value(&carried).is_err());
         Ok(())
     }
 
     #[test]
-    fn members_checkpoint_hash_produces_hex_digest() -> VaultResult<()> {
-        let keys = VaultKeys::generate()?;
-        let new_keys = VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
-        let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
-        records.extend(VaultMember::genesis_members_records(
-            GenesisMembersRecordsRequest {
-                identity: &identity,
-                members_key: &keys.members_key,
-                enrolled_at: "2026-06-28T00:00:00Z",
-            },
-        )?);
-        let hash = MembersCheckpointHash::new(&records, &keys.members_key, &new_keys.members_key)
-            .compute()?;
-        assert_eq!(hash.as_str().len(), 64);
-        assert!(hash.as_str().chars().all(|c| c.is_ascii_hexdigit()));
-        Ok(())
-    }
-
-    #[test]
-    fn rewrap_vault_meta_updates_auth_and_member_rows() -> VaultResult<()> {
-        let old_keys = VaultKeys::generate()?;
-        let new_keys = VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
-        let mut records = vec![identity.auth_record(&old_keys.secrets_key, &old_keys.members_key)?];
-        records.extend(VaultMember::genesis_members_records(
-            GenesisMembersRecordsRequest {
-                identity: &identity,
-                members_key: &old_keys.members_key,
-                enrolled_at: "2026-06-28T00:00:00Z",
-            },
-        )?);
-        let mut state = VaultMetaState::from_stored_records(&records)?;
-        let old_auth_envelopes = state.auth.get(&identity.auth_id()).cloned();
-
-        VaultMetaRewrap::new(&mut state, &records, &old_keys.members_key, &new_keys).apply()?;
-
-        assert_ne!(
-            state.auth.get(&identity.auth_id()),
-            old_auth_envelopes.as_ref()
+    fn an_empty_roster_commits_to_the_canonical_empty_array() -> anyhow::Result<()> {
+        let old = VaultKeys::generate()?;
+        let new = VaultKeys::generate()?;
+        let digest =
+            MembersCheckpointHash::new(&[], &old.members_key, &new.members_key).compute()?;
+        assert_eq!(
+            digest,
+            Sha256Hex::try_from(
+                "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945".to_owned()
+            )?
         );
-        assert!(!state.members.is_empty());
         Ok(())
     }
 
@@ -451,16 +378,24 @@ mod tests {
         let rotated_meta_records =
             VaultMetaRecordRewrap::new(&records, &old_keys.members_key, &new_keys).rewrap()?;
         let mut state = VaultMetaState::from_stored_records(&records)?;
+        let old_grants = state.auth.clone();
         let requested_at = IsoTimestamp::parse("2026-06-28T00:02:00Z")?;
         VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
             operation: &VaultOperation::EpochCheckpoint {
                 vault_name: crate::EpochVaultName::Unnamed,
                 secrets: Vec::new(),
-                members_checkpoint_hash: Sha256Hex::from_bytes(b"members"),
+                members_checkpoint_hash: MembersCheckpointHash::new(
+                    &records,
+                    &old_keys.members_key,
+                    &new_keys.members_key,
+                )
+                .compute()?,
                 rotated_meta_records: EpochMetadataState::from(rotated_meta_records),
             },
             requested_at: &requested_at,
         })?;
+        assert_ne!(state.auth, old_grants);
+        assert_eq!(state.members.len(), 2);
         let replayed = state.to_stored_records();
         for identity in [&owner, &joiner] {
             assert_eq!(

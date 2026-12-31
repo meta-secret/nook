@@ -16,8 +16,8 @@ mod wire;
 
 pub use builder::{
     KeyringApprovalRequest, KeyringEventSigning, KeyringGenesisRequest, KeyringInviteIssue,
-    KeyringInviteJoin, KeyringMemberAddition, KeyringNaming, KeyringVaultRegistration,
-    OpenedVaultDek,
+    KeyringInviteJoin, KeyringMemberAddition, KeyringNaming, KeyringResealing,
+    KeyringVaultRegistration, OpenedVaultDek,
 };
 pub use graph::{
     KeyringControlInsertion, KeyringControlLog, KeyringControlRejection, KeyringEventInsertStatus,

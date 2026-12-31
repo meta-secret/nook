@@ -577,25 +577,25 @@ mod secret_import_browser_tests {
                 manager
                     .import_proton_pass(b"-----BEGIN PGP MESSAGE-----".to_vec(), String::new())
                     .await,
-                keys::PasswordImportKey::PasswordRequired.as_str(),
+                keys::PasswordImportKey::PasswordRequired,
             ),
             (
                 manager
                     .import_proton_pass(malformed.clone(), "fixture".to_owned())
                     .await,
-                keys::PasswordImportKey::InvalidExport.as_str(),
+                keys::PasswordImportKey::InvalidExport,
             ),
             (
                 manager
                     .import_keeper(malformed.clone(), "fixture".to_owned())
                     .await,
-                keys::PasswordImportKey::InvalidExport.as_str(),
+                keys::PasswordImportKey::InvalidExport,
             ),
             (
                 manager
                     .import_keepassxc(malformed, "fixture".to_owned())
                     .await,
-                keys::PasswordImportKey::InvalidExport.as_str(),
+                keys::PasswordImportKey::InvalidExport,
             ),
         ] {
             let Err(error) = result else {
@@ -604,7 +604,7 @@ mod secret_import_browser_tests {
             let report = error
                 .failure()
                 .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed));
-            assert_eq!(report.message_key.as_str(), expected);
+            assert_eq!(report.message_key, nook_core::MessageKey::of(expected));
             assert!(!String::from(error.message()).contains("fixture"));
         }
         assert!(manager.drain_status_log().is_empty());

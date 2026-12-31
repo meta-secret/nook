@@ -248,10 +248,6 @@ mod tests {
 
     #[test]
     fn every_browser_and_sign_in_failure_is_translated_in_both_catalogs() {
-        use nook_i18n::{
-            BundledLookupRequest, CatalogApplication, SupportedAppLocale, TranslationLookup,
-        };
-
         let operation = MessageKey::of(keys::JoinKey::InviteNotAccepted);
         for failure in BrowserFailure::iter()
             .map(NookFailure::Browser)
@@ -259,18 +255,7 @@ mod tests {
         {
             let report = failure.clone().report(operation.clone());
             assert_eq!(report.failure, failure);
-            for locale in SupportedAppLocale::ALL {
-                assert!(
-                    matches!(
-                        CatalogApplication::Full.lookup(BundledLookupRequest {
-                            locale,
-                            key: report.message_key.as_str(),
-                        }),
-                        TranslationLookup::Found(message) if !message.is_empty()
-                    ),
-                    "{locale:?}: {report:?}"
-                );
-            }
+            report.message_key.assert_translated();
         }
     }
 }

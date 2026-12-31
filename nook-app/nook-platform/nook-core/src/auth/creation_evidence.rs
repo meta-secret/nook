@@ -24,6 +24,41 @@ pub struct VaultRegistrationEvidence<'a> {
     pub state: &'a KeyringControlState,
 }
 
+/// Only a matching event and recipient population may be signed. The
+/// padded observation exists once per operation and is wiped after sealing.
+struct SealedCreation<'a> {
+    event: KeyringEvent,
+    signing: ProvenanceSigning<'a>,
+}
+
+struct PaddedPlatform(Zeroizing<Vec<u8>>);
+
+impl TryFrom<PasskeyObservedPlatform> for PaddedPlatform {
+    type Error = EventError;
+
+    fn try_from(platform: PasskeyObservedPlatform) -> Result<Self, Self::Error> {
+        let mut bytes = Zeroizing::new(serde_json::to_vec(&platform)?);
+        bytes.resize(32, b' ');
+        Ok(Self(bytes))
+    }
+}
+
+impl PaddedPlatform {
+    fn seal_for(&self, member: &KeyringMemberKeys) -> VaultResult<MemberSealedPlatform> {
+        let Self(bytes) = self;
+        Ok(MemberSealedPlatform {
+            app_id: member.app_id.clone(),
+            ciphertext: member.encryption_public_key.seal_bytes(bytes)?,
+        })
+    }
+}
+
+impl SealedCreation<'_> {
+    fn sign(self) -> VaultResult<KeyringEvent> {
+        Ok(self.event.with_provenance(self.signing)?)
+    }
+}
+
 impl KeyringCreationEvidence<'_> {
     /// The founder is the only app at genesis.
     pub fn record(self, genesis: KeyringEvent) -> VaultResult<KeyringEvent> {
@@ -34,49 +69,43 @@ impl KeyringCreationEvidence<'_> {
                 EventError::KeyringControlInvalid("expected keyring genesis".to_owned()).into(),
             );
         };
-        let recipient = self.seal_for(founder)?;
-        Ok(genesis.with_provenance(ProvenanceSigning {
-            origin: self.origin,
-            rp_id: self.rp_id,
-            recipients: vec![recipient],
-            signer: self.signer,
-        })?)
+        let recipient = PaddedPlatform::try_from(self.platform)?.seal_for(founder)?;
+        SealedCreation {
+            event: genesis,
+            signing: ProvenanceSigning {
+                origin: self.origin,
+                rp_id: self.rp_id,
+                recipients: vec![recipient],
+                signer: self.signer,
+            },
+        }
+        .sign()
     }
 
     /// Seal only to active app members at registration, never recovery keys.
     pub fn register(self, request: VaultRegistrationEvidence<'_>) -> VaultResult<KeyringEvent> {
         let VaultRegistrationEvidence { event, state } = request;
-        match &event.body.keyring_id {
-            id if id == &state.keyring_id => {}
-            _ => {
-                return Err(EventError::KeyringControlInvalid(
-                    "registration belongs to another keyring".to_owned(),
-                )
-                .into());
-            }
+        if event.body.keyring_id != state.keyring_id {
+            return Err(EventError::KeyringControlInvalid(
+                "registration belongs to another keyring".to_owned(),
+            )
+            .into());
         }
+        let observation = PaddedPlatform::try_from(self.platform)?;
         let recipients = state
             .app_members()
-            .map(|(member, _)| self.seal_for(&member.keys))
-            .collect::<VaultResult<Vec<_>>>()?;
-        Ok(event.with_provenance(ProvenanceSigning {
-            origin: self.origin,
-            rp_id: self.rp_id,
-            recipients,
-            signer: self.signer,
-        })?)
-    }
-
-    fn seal_for(&self, member: &KeyringMemberKeys) -> VaultResult<MemberSealedPlatform> {
-        // Pad the small JSON value so its encrypted length cannot distinguish
-        // an Android device from a Mac, for example.
-        let mut bytes =
-            Zeroizing::new(serde_json::to_vec(&self.platform).map_err(EventError::from)?);
-        bytes.resize(32, b' ');
-        Ok(MemberSealedPlatform {
-            app_id: member.app_id.clone(),
-            ciphertext: member.encryption_public_key.seal_bytes(&bytes)?,
-        })
+            .map(|(member, _)| observation.seal_for(&member.keys))
+            .collect::<VaultResult<_>>()?;
+        SealedCreation {
+            event,
+            signing: ProvenanceSigning {
+                origin: self.origin,
+                rp_id: self.rp_id,
+                recipients,
+                signer: self.signer,
+            },
+        }
+        .sign()
     }
 }
 
@@ -120,7 +149,7 @@ impl CreatorDevice {
         let Ok(plaintext) = app_key.open_utf8(&sealed.ciphertext) else {
             return Self::Unreadable;
         };
-        match serde_json::from_str(plaintext.as_str()) {
+        match PasskeyObservedPlatform::try_from(plaintext) {
             Ok(PasskeyObservedPlatform::Unknown) => Self::Unavailable,
             Ok(platform) => Self::Observed { platform },
             Err(_) => Self::Unreadable,
@@ -163,7 +192,7 @@ mod tests {
                 app_id: self.key.app_id().clone(),
                 encryption_public_key: self.key.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
             }
         }
 
@@ -265,8 +294,7 @@ mod tests {
         let event = log.build_append(vec![add], &founder.signing())?;
         log = log.insert(event)?.log;
         let recovery = RecoverySecret::generate()?;
-        let recovery_signer =
-            SigningIdentity::from_seed_hex_stored(recovery.signing_seed().as_str())?;
+        let recovery_signer = SigningIdentity::try_from(recovery.signing_seed())?;
         let strength = RecoveryStrength::Standard;
         let recovery_ops = KeyringControlState::project(&log)?.recovery_addition_operations(
             &KeyringRecoveryAddition {
@@ -274,7 +302,7 @@ mod tests {
                     app_id: recovery.app_key().app_id().clone(),
                     encryption_public_key: recovery.app_key().public_key(),
                     signing_public_key: recovery_signer.public_key(),
-                    label: MemberLabel::from_trusted(String::new()),
+                    label: MemberLabel::from(String::new()),
                 },
                 sealed_secret: &recovery.seal(&RecoveryPhrase::generate(strength)?)?,
                 strength,

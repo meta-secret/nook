@@ -13,7 +13,8 @@ use crate::storage::keyring::{
 use nook_core::VaultEvent;
 use nook_core::{
     EpochMetadataState, EventId, KeyringVaultEventId, MembersCheckpointHash, ProjectionEpoch,
-    StoreId, SymmetricKey, VaultKeyRotation, VaultMetaGraphProjection, VaultMetaRecordRewrap,
+    RotatedVaultSecrets, StoreId, SymmetricKey, VaultKeyRotation, VaultMetaGraphProjection,
+    VaultMetaRecordRewrap,
 };
 use serde::Deserialize;
 
@@ -136,8 +137,11 @@ impl NookVaultManager {
         let old_keys = self.vault.crypto.keys()?;
         let records_snapshot = self.stored_records_snapshot();
         let user_records = nook_core::VaultRecordView::new(&records_snapshot).user_records()?;
-        let (new_keys, secrets) =
-            VaultKeyRotation::new(&user_records, &old_keys.secrets_key).rotate()?;
+        let RotatedVaultSecrets {
+            keys: new_keys,
+            secrets,
+            ..
+        } = VaultKeyRotation::new(&user_records, &old_keys.secrets_key).rotate()?;
         let members_checkpoint_hash = MembersCheckpointHash::new(
             &records_snapshot,
             &old_keys.members_key,

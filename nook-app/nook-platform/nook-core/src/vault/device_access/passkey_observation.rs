@@ -17,19 +17,7 @@ pub enum PasskeyObservedBrowser {
     Other,
 }
 
-#[wasm_bindgen]
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PasskeyObservedPlatform {
-    #[default]
-    Unknown,
-    Android,
-    AppleMobile,
-    MacOs,
-    Windows,
-    Linux,
-    Other,
-}
+pub use nook_auth2::PasskeyObservedPlatform;
 
 #[wasm_bindgen]
 #[derive(

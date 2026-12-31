@@ -13,22 +13,20 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use std::fmt;
-
+pub use nook_auth2::SealableKeyringName as RecoveredKeyringName;
 use nook_auth2::{
     AdoptedKeyringLabel, AppId, AppKey, IsoTimestamp, KeyringPublicName, MemberLabel,
     RecoveryPassphraseError, RecoveryPhrase, RecoverySecret, RecoveryStrength, TypedRecoveryWords,
 };
 use nook_event_log::{
     EventError, KeyringControlLog, KeyringControlOperation, KeyringControlState, KeyringEvent,
-    KeyringEventInsertStatus, KeyringEventSigning, KeyringMemberKeys, KeyringNaming,
-    KeyringRecoveryAddition, KeyringRecoveryApproval, SigningIdentity,
+    KeyringEventInsertStatus, KeyringEventSigning, KeyringMemberKeys, KeyringResealing,
+    SigningIdentity,
 };
 use secrecy::SecretString;
-use zeroize::ZeroizeOnDrop;
 
 use super::keyring_join::KeyringJoinProgress;
-use super::opened_keyring_vaults::OpenedKeyringVaults;
+use super::opened_keyring_vaults::{Applicant, OpenedKeyringVaults, RecoveryEnrollment};
 use crate::errors::VaultResult;
 
 /// The member keys a recovery secret publishes, under its label.
@@ -39,7 +37,7 @@ struct RecoveryMemberKeys<'a> {
 
 impl RecoveryMemberKeys<'_> {
     fn keys(&self) -> VaultResult<KeyringMemberKeys> {
-        let signer = SigningIdentity::from_seed_hex_stored(self.secret.signing_seed().as_str())?;
+        let signer = SigningIdentity::try_from(self.secret.signing_seed())?;
         Ok(KeyringMemberKeys {
             app_id: self.secret.app_key().app_id().clone(),
             encryption_public_key: self.secret.app_key().public_key(),
@@ -77,7 +75,7 @@ impl PendingRecoveryPassphrase {
     pub fn begin(start: &RecoveryPassphraseStart<'_>) -> VaultResult<Self> {
         let label = match start.label.trim() {
             "" => return Err(RecoveryPassphraseError::LabelRequired.into()),
-            label => MemberLabel::from_trusted(label.to_owned()),
+            label => MemberLabel::from(label.to_owned()),
         };
         Ok(Self {
             label,
@@ -90,41 +88,45 @@ impl PendingRecoveryPassphrase {
     /// always sealed with the canonical words, independent of presentation.
     #[must_use]
     pub fn display(&self) -> SecretString {
-        self.words().join("-").into()
+        self.phrase.words().join("-").into()
     }
 
-    /// The individual words in their original order.
-    #[must_use]
-    pub fn words(&self) -> Vec<&'static str> {
-        self.phrase.words()
+    /// A failed attempt leaves the same enrollment pending. The proof borrows
+    /// only that enrollment so typed input may be wiped before loading the log.
+    pub fn confirm(
+        &self,
+        typed: &TypedRecoveryWords,
+    ) -> Result<ConfirmedRecoveryPassphrase<'_>, RecoveryPassphraseError> {
+        self.phrase.confirm(typed)?;
+        Ok(ConfirmedRecoveryPassphrase { pending: self })
     }
+}
 
-    /// Check the words typed back. Until they match, nothing is recorded.
-    pub fn confirm(&self, typed: &TypedRecoveryWords) -> Result<(), RecoveryPassphraseError> {
-        self.phrase.confirm(typed)
-    }
+/// Recording consumes proof of the words for this particular enrollment.
+/// The member still has to open every current vault at recording time.
+pub struct ConfirmedRecoveryPassphrase<'a> {
+    pending: &'a PendingRecoveryPassphrase,
+}
 
+impl ConfirmedRecoveryPassphrase<'_> {
     /// The operations that record this passphrase: the recovery member with
     /// its keys sealed under the words, and every vault's current DEK wrapped
     /// to it. The adding member must open every vault.
     pub fn recording(
-        &self,
+        self,
         recording: &RecoveryPassphraseRecording<'_>,
     ) -> VaultResult<Vec<KeyringControlOperation>> {
         let vaults = OpenedKeyringVaults::open(recording.state, recording.adder)?;
         let member = RecoveryMemberKeys {
-            secret: &self.secret,
-            label: &self.label,
+            secret: &self.pending.secret,
+            label: &self.pending.label,
         }
         .keys()?;
-        Ok(recording
-            .state
-            .recovery_addition_operations(&KeyringRecoveryAddition {
-                member: &member,
-                sealed_secret: &self.secret.seal(&self.phrase)?,
-                strength: self.phrase.strength(),
-                vaults: &vaults.deks(),
-            })?)
+        vaults.enroll(RecoveryEnrollment {
+            member: &member,
+            sealed_secret: self.pending.secret.seal(&self.pending.phrase)?,
+            strength: self.pending.phrase.strength(),
+        })
     }
 }
 
@@ -141,24 +143,6 @@ pub struct RecoveryPassphraseUse<'a> {
     /// The new device's own event signer, which re-seals the keyring's name.
     pub device_signer: &'a SigningIdentity,
     pub created_at: &'a IsoTimestamp,
-}
-
-/// The keyring's name, as the recovery passphrase opened it.
-#[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
-pub struct RecoveredKeyringName(String);
-
-impl fmt::Debug for RecoveredKeyringName {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("RecoveredKeyringName([REDACTED])")
-    }
-}
-
-impl RecoveredKeyringName {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        let Self(name) = self;
-        name
-    }
 }
 
 /// The keyring's name as the recovery passphrase opens it.
@@ -210,7 +194,7 @@ impl RecoveredKeyring {
             Self::Named { name, .. }
             | Self::AlreadyMember {
                 label: RecoveredKeyringLabel::Named(name),
-            } => AdoptedKeyringLabel::Invited(name.as_str()),
+            } => AdoptedKeyringLabel::Recovered(name),
             Self::Unnamed { .. }
             | Self::AlreadyMember {
                 label: RecoveredKeyringLabel::Unnamed,
@@ -253,17 +237,34 @@ impl RecoveryPassphraseUse<'_> {
     /// nothing. Wrong words fail closed with
     /// [`RecoveryPassphraseError::WrongWords`]; every event must apply to the
     /// log.
-    pub fn approval(&self) -> VaultResult<RecoveredKeyring> {
-        let state = KeyringControlState::project(self.log)?;
-        let (member, recovery) = state.recovery_member(self.recovery).ok_or_else(|| {
+    pub fn approval(self) -> VaultResult<RecoveredKeyring> {
+        VerifiedRecovery::try_from(self)?.recover()
+    }
+}
+
+/// The words opened this log's exact recovery member. Neither an existing
+/// membership nor an available name allows bypassing those key checks.
+struct VerifiedRecovery<'a> {
+    request: RecoveryPassphraseUse<'a>,
+    state: KeyringControlState,
+    secret: RecoverySecret,
+    signer: SigningIdentity,
+}
+
+impl<'a> TryFrom<RecoveryPassphraseUse<'a>> for VerifiedRecovery<'a> {
+    type Error = crate::VaultError;
+
+    fn try_from(request: RecoveryPassphraseUse<'a>) -> VaultResult<Self> {
+        let state = KeyringControlState::project(request.log)?;
+        let (member, recovery) = state.recovery_member(request.recovery).ok_or_else(|| {
             EventError::KeyringControlInvalid(format!(
                 "{} is not a recovery passphrase of this keyring",
-                self.recovery
+                request.recovery
             ))
         })?;
-        let phrase = RecoveryPhrase::parse(self.typed, recovery.strength)?;
+        let phrase = RecoveryPhrase::parse(request.typed, recovery.strength)?;
         let secret = recovery.sealed_secret.unseal(&phrase)?;
-        let signer = SigningIdentity::from_seed_hex_stored(secret.signing_seed().as_str())?;
+        let signer = SigningIdentity::try_from(secret.signing_seed())?;
         if secret.app_key().app_id() != &member.keys.app_id
             || signer.public_key() != member.keys.signing_public_key
         {
@@ -272,88 +273,104 @@ impl RecoveryPassphraseUse<'_> {
             )
             .into());
         }
-        let label = RecoveryNameOpening {
-            state: &state,
-            recovery: self.recovery,
-            secret: &secret,
+        Ok(Self {
+            request,
+            state,
+            secret,
+            signer,
+        })
+    }
+}
+
+impl VerifiedRecovery<'_> {
+    fn label(&self) -> VaultResult<RecoveredKeyringLabel> {
+        if let KeyringPublicName::Published(_) = self.state.public_name {
+            return Ok(RecoveredKeyringLabel::Unnamed);
         }
-        .label()?;
-        if KeyringJoinProgress::of(&state, &self.member.app_id) == KeyringJoinProgress::Approved {
+        let Some(sealed) = self.state.sealed_name_for(self.request.recovery) else {
+            return Ok(RecoveredKeyringLabel::Unnamed);
+        };
+        let opened = self.secret.app_key().open_utf8(sealed)?;
+        Ok(match RecoveredKeyringName::try_from(opened) {
+            Ok(name) => RecoveredKeyringLabel::Named(name),
+            Err(_) => RecoveredKeyringLabel::Unnamed,
+        })
+    }
+
+    fn recover(self) -> VaultResult<RecoveredKeyring> {
+        let label = self.label()?;
+        let request = self.request;
+        if KeyringJoinProgress::of(&self.state, &request.member.app_id)
+            == KeyringJoinProgress::Approved
+        {
             return Ok(RecoveredKeyring::AlreadyMember { label });
         }
-        let vaults = OpenedKeyringVaults::open(&state, secret.app_key())?;
-        let operation = state.recovery_approval_operation(&KeyringRecoveryApproval {
-            recovery: self.recovery,
-            member: self.member,
-            vaults: &vaults.deks(),
-        })?;
-        let approval = self.log.build_append(
+        let vaults = OpenedKeyringVaults::open(&self.state, self.secret.app_key())?;
+        let operation = vaults.approve(Applicant::Recovered(request.member))?;
+        drop(self.secret);
+        let approval = request.log.build_append(
             vec![operation],
             &KeyringEventSigning {
-                signing_key: signer.signing_key(),
-                created_at: self.created_at,
+                signing_key: self.signer.signing_key(),
+                created_at: request.created_at,
             },
         )?;
+        drop(self.signer);
         let approved = AppliedAppend {
-            log: self.log,
+            log: request.log,
             event: &approval,
         }
         .insert()?;
         let RecoveredKeyringLabel::Named(name) = label else {
             return Ok(RecoveredKeyring::Unnamed { approval });
         };
-        let naming = approved.build_append(
-            vec![
-                KeyringControlState::project(&approved)?.naming_operation(&KeyringNaming {
-                    name: name.as_str(),
-                    joining: None,
-                })?,
-            ],
+        ApprovedNamedRecovery {
+            approved,
+            approval,
+            name,
+            device_signer: request.device_signer,
+            created_at: request.created_at,
+        }
+        .reseal()
+    }
+}
+
+/// Only the post-approval log can include the new device as a recipient.
+struct ApprovedNamedRecovery<'a> {
+    approved: KeyringControlLog,
+    approval: KeyringEvent,
+    name: RecoveredKeyringName,
+    device_signer: &'a SigningIdentity,
+    created_at: &'a IsoTimestamp,
+}
+
+impl ApprovedNamedRecovery<'_> {
+    fn reseal(self) -> VaultResult<RecoveredKeyring> {
+        let recipients = KeyringControlState::project(&self.approved)?;
+        let naming = self.approved.build_append(
+            vec![recipients.resealing_operation(KeyringResealing::Members(&self.name))?],
             &KeyringEventSigning {
                 signing_key: self.device_signer.signing_key(),
                 created_at: self.created_at,
             },
         )?;
         AppliedAppend {
-            log: &approved,
+            log: &self.approved,
             event: &naming,
         }
         .insert()?;
         Ok(RecoveredKeyring::Named {
-            approval,
+            approval: self.approval,
             naming: Box::new(naming),
-            name,
+            name: self.name,
         })
-    }
-}
-
-/// The recovery member opens the keyring's name sealed to it.
-struct RecoveryNameOpening<'a> {
-    state: &'a KeyringControlState,
-    recovery: &'a AppId,
-    secret: &'a RecoverySecret,
-}
-
-impl RecoveryNameOpening<'_> {
-    fn label(&self) -> VaultResult<RecoveredKeyringLabel> {
-        if let KeyringPublicName::Published(_) = self.state.public_name {
-            return Ok(RecoveredKeyringLabel::Unnamed);
-        }
-        let Some(sealed) = self.state.sealed_name_for(self.recovery) else {
-            return Ok(RecoveredKeyringLabel::Unnamed);
-        };
-        Ok(
-            match self.secret.app_key().open_utf8(sealed)?.as_str().trim() {
-                "" => RecoveredKeyringLabel::Unnamed,
-                name => RecoveredKeyringLabel::Named(RecoveredKeyringName(name.to_owned())),
-            },
-        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::too_many_lines)]
+    use nook_event_log::KeyringNaming;
 
     use super::*;
     use crate::VaultError;
@@ -385,7 +402,7 @@ mod tests {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(label.to_owned()),
+                label: MemberLabel::from(label.to_owned()),
             }
         }
     }
@@ -401,7 +418,7 @@ mod tests {
     impl Keyring {
         fn founded() -> anyhow::Result<Self> {
             let laptop = Device::new()?;
-            let at = IsoTimestamp::from_trusted("2026-11-05T00:00:00Z".to_owned());
+            let at = IsoTimestamp::parse("2026-11-05T00:00:00Z")?;
             let keyring_id = KeyringId::generate()?;
             let log = KeyringControlLog::new(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
@@ -463,8 +480,8 @@ mod tests {
                 label,
                 strength: RecoveryStrength::Standard,
             })?;
-            pending.confirm(&typed(&pending.words().join(" ")))?;
-            let operations = pending.recording(&RecoveryPassphraseRecording {
+            let confirmed = pending.confirm(&typed(pending.display().expose_secret()))?;
+            let operations = confirmed.recording(&RecoveryPassphraseRecording {
                 state: &self.state()?,
                 adder: &self.laptop.app,
             })?;
@@ -523,7 +540,7 @@ mod tests {
             label: " Paper in the safe ",
             strength: RecoveryStrength::High,
         })?;
-        let words = pending.words();
+        let words = pending.phrase.words();
         assert_eq!(words.len(), 5);
         // Other list words, a slip, or a missing word are refused.
         let other = RecoveryPhrase::generate(RecoveryStrength::High)?;
@@ -543,10 +560,9 @@ mod tests {
         ));
         let display = pending.display();
         assert!(display.expose_secret().split('-').eq(words.iter().copied()));
-        pending.confirm(&typed(&words.join(" ")))?;
-        pending.confirm(&typed(&display.expose_secret().to_uppercase()))?;
+        let confirmed = pending.confirm(&typed(&display.expose_secret().to_uppercase()))?;
 
-        let operations = pending.recording(&RecoveryPassphraseRecording {
+        let operations = confirmed.recording(&RecoveryPassphraseRecording {
             state: &keyring.state()?,
             adder: &keyring.laptop.app,
         })?;
@@ -588,7 +604,7 @@ mod tests {
         let recovered = RecoveryPassphraseUse {
             log: &provider_log,
             recovery: &recovery,
-            typed: &typed(&pending.words().concat()),
+            typed: &typed(&pending.phrase.words().concat()),
             member: &phone.keys("Phone"),
             device_signer: &phone.signer,
             created_at: &keyring.at,
@@ -597,28 +613,38 @@ mod tests {
         let RecoveredKeyring::Named { name, .. } = &recovered else {
             anyhow::bail!("the named keyring is recovered with its name");
         };
-        assert_eq!(name.as_str(), "Personal");
-        let recovered = recovered
+        assert_eq!(name, &RecoveredKeyringName::try_from("Personal")?);
+        let applied = recovered
             .events()
             .into_iter()
             .try_fold(provider_log, |log, event| {
                 log.insert(event.clone()).map(|inserted| inserted.log)
             })?;
-        let state = KeyringControlState::project(&recovered)?;
+        let state = KeyringControlState::project(&applied)?;
         // The phone reads the name with every other device lost.
         let sealed = state
             .sealed_name_for(phone.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the name is sealed to the phone"))?;
-        assert_eq!(phone.app.open_utf8(sealed)?.as_str(), "Personal");
+        assert_eq!(
+            &RecoveredKeyringName::try_from(phone.app.open_utf8(sealed)?)?,
+            name
+        );
         assert_eq!(state.vaults.len(), 3);
-        let opened = OpenedKeyringVaults::open(&state, &phone.app)?;
-        let opened = opened.vaults();
         for (store_id, keys) in &keyring.vaults {
-            let vault = opened
+            let vault = state
+                .vaults
                 .iter()
                 .find(|vault| &vault.store_id == store_id)
-                .ok_or_else(|| anyhow::anyhow!("the phone opens {store_id}"))?;
-            assert_eq!(&vault.keys, keys);
+                .ok_or_else(|| anyhow::anyhow!("missing registered vault {store_id}"))?;
+            let KeyringVaultDekLookup::Granted(dek) = vault.current_dek_for(phone.app.app_id())
+            else {
+                anyhow::bail!("the phone lacks its envelope for {store_id}");
+            };
+            let opened = VaultKeys {
+                secrets_key: phone.app.decrypt_envelope(&dek.secrets_key_ciphertext)?,
+                members_key: phone.app.decrypt_envelope(&dek.members_key_ciphertext)?,
+            };
+            assert!(opened == *keys, "the phone opens both current keys");
         }
         let member = state
             .member(phone.app.app_id())
@@ -627,7 +653,7 @@ mod tests {
             member.approved_by,
             KeyringMemberApprover::RecoveryPassphrase {
                 app_id: recovery.clone(),
-                label: MemberLabel::from_trusted("Paper in the safe".to_owned()),
+                label: MemberLabel::from("Paper in the safe".to_owned()),
             }
         );
         // Two devices now: the lost laptop and the phone. The passphrase is none.
@@ -661,7 +687,7 @@ mod tests {
             ))
         ));
         // Words outside the list and a wrong count are refused before scrypt.
-        let words = pending.words();
+        let words = pending.phrase.words();
         assert!(matches!(
             attempt(&format!("qzqzq {}", words.iter().skip(1).copied().collect::<Vec<_>>().join(" "))),
             Err(VaultError::RecoveryPassphrase(
@@ -737,12 +763,12 @@ mod tests {
         };
         assert_eq!(
             label,
-            &RecoveredKeyringLabel::Named(RecoveredKeyringName("Personal".to_owned()))
+            &RecoveredKeyringLabel::Named(RecoveredKeyringName::try_from("Personal")?)
         );
         assert!(recovered.events().is_empty());
         assert_eq!(
             recovered.adopted_label(),
-            AdoptedKeyringLabel::Invited("Personal")
+            AdoptedKeyringLabel::Recovered(&RecoveredKeyringName::try_from("Personal")?)
         );
         Ok(())
     }
@@ -811,7 +837,7 @@ mod tests {
             RecoveryPassphraseUse {
                 log: &keyring.on_provider()?,
                 recovery: &recovery,
-                typed: &typed(&pending.words().join(" ")),
+                typed: &typed(&pending.phrase.words().join(" ")),
                 member: &phone.keys("Phone"),
                 device_signer: &phone.signer,
                 created_at: &keyring.at,

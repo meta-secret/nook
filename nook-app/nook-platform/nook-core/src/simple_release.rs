@@ -1,10 +1,9 @@
 //! The document identifies the running build. The independently published catalog
 //! supplies same-origin navigation targets and the ordering of available releases.
+mod catalog;
 pub mod compatibility;
 mod milestones;
-use crate::{VaultGenerationFormat, VaultGenerationLineage};
-use milestones::{Publication, StableArchive};
-use std::collections::BTreeMap;
+use crate::VaultGenerationFormat;
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -210,7 +209,21 @@ impl TryFrom<String> for Release {
     type Error = InvalidSimpleReleaseTag;
 
     fn try_from(tag: String) -> Result<Self, Self::Error> {
-        Self::parse(&tag).ok_or(InvalidSimpleReleaseTag)
+        Self::try_from(tag.as_str())
+    }
+}
+
+impl TryFrom<&str> for Release {
+    type Error = InvalidSimpleReleaseTag;
+
+    fn try_from(tag: &str) -> Result<Self, Self::Error> {
+        let tag = tag.strip_prefix('v').ok_or(InvalidSimpleReleaseTag)?;
+        let version = Version::parse(tag).map_err(|_| InvalidSimpleReleaseTag)?;
+        version
+            .cmp_precedence(&Self::BASELINE)
+            .is_ge()
+            .then_some(Self(version))
+            .ok_or(InvalidSimpleReleaseTag)
     }
 }
 
@@ -218,17 +231,13 @@ impl Release {
     const BASELINE: Version = Version::new(3, 0, 1);
     const BASELINE_COMMIT: &'static str = "26cd6aac9ffdca3125ac17f1d8fd23314e7588d5";
 
-    fn parse(tag: &str) -> Option<Self> {
-        let version = Version::parse(tag.strip_prefix('v')?).ok()?;
-        (version.cmp_precedence(&Self::BASELINE).is_ge()).then_some(Self(version))
-    }
-
     fn is_baseline(&self) -> bool {
-        self.0 == Self::BASELINE
+        let Self(version) = self;
+        *version == Self::BASELINE
     }
 
     fn channel_version(&self, commit: &str) -> SimpleBuildVersion {
-        let version = &self.0;
+        let Self(version) = self;
         let separator = if version.build.is_empty() { "+" } else { "." };
         SimpleBuildVersion::Known {
             display: version.to_string(),
@@ -240,7 +249,8 @@ impl Release {
         if self.is_baseline() {
             "/simple/".to_owned()
         } else {
-            format!("/releases/v{}/", self.0)
+            let Self(version) = self;
+            format!("/releases/v{version}/")
         }
     }
 }
@@ -278,7 +288,7 @@ impl Stamp {
                 commit,
                 ..
             } if Self::valid_commit(&commit) => {
-                let release = Release::parse(&tag)?;
+                let release = Release::try_from(tag.as_str()).ok()?;
                 if tag.strip_prefix('v') != Some(version.as_str()) {
                     return None;
                 }
@@ -321,115 +331,31 @@ impl Stamp {
     }
 }
 
-impl Catalog {
-    fn validate(&self, build: &SimpleReleaseBuild) -> Option<SimpleReleaseCatalog> {
-        let mut rows = BTreeMap::new();
-        let mut stable = Vec::new();
-        let single_draft = self
-            .releases
-            .iter()
-            .filter(|entry| entry.publication_pending.as_bool() == Some(true))
-            .take(2)
-            .count()
-            == 1;
-        for entry in &self.releases {
-            let release = Release::parse(&entry.tag)?;
-            let path = release.path();
-            if path != entry.path || !Stamp::valid_commit(&entry.commit) {
-                return None;
-            }
-            let baseline_tag = release.is_baseline();
-            let original = baseline_tag && entry.commit == Release::BASELINE_COMMIT;
-            let target = if original && entry.vault_format_lineage.is_null() {
-                Some(VaultGenerationFormat::Baseline)
-            } else {
-                serde_json::from_value::<VaultGenerationLineage>(entry.vault_format_lineage.clone())
-                    .ok()
-                    .and_then(|lineage| lineage.verified_target())
-            };
-            let baseline = original && target == Some(VaultGenerationFormat::Baseline);
-            if release.0.pre.is_empty() {
-                stable.push(StableArchive {
-                    target: if baseline_tag && !baseline {
-                        None
-                    } else {
-                        target
-                    },
-                    tag: entry.tag.clone(),
-                    publication: Publication::from_catalog(
-                        &entry.released_at,
-                        &entry.publication_pending,
-                        single_draft,
-                    ),
-                });
-            }
-            let active = matches!(build, SimpleReleaseBuild::Tagged {tag,commit,..} if tag == &entry.tag && commit == &entry.commit);
-            let row = SimpleReleaseRow {
-                tag: entry.tag.clone(),
-                commit: entry.commit.clone(),
-                path,
-                active,
-                latest: false,
-                baseline,
-                migration: SimpleReleaseMigration::Ordinary,
-            };
-            if rows.insert(release, row).is_some() {
-                return None;
-            }
-        }
-        let mut migrations = StableArchive::first_migrations(&stable);
-        // SemVer orders the archive; publication time determines each format's first stable release.
-        let mut ordered: Vec<_> = rows.into_iter().rev().collect();
-        let unique_max = match ordered.as_slice() {
-            [(first, _), (second, _), ..] => first.0.cmp_precedence(&second.0).is_gt(),
-            _ => true,
-        };
-        if let Some((_, row)) = ordered.first_mut() {
-            row.latest = unique_max;
-        }
-        let mut releases = Vec::with_capacity(ordered.len());
-        let mut milestones = Vec::new();
-        for (_, mut row) in ordered {
-            row.migration = migrations
-                .remove(&row.tag)
-                .unwrap_or(SimpleReleaseMigration::Ordinary);
-            if row.baseline
-                || row.latest
-                || matches!(row.migration, SimpleReleaseMigration::Boundary { .. })
-            {
-                milestones.push(row.clone());
-            }
-            releases.push(row);
-        }
-        Some(SimpleReleaseCatalog::Available {
-            releases,
-            milestones,
-        })
-    }
-}
-
 struct BuildDocument<'a> {
     build_json: &'a str,
     mount: &'a str,
 }
 
-impl BuildDocument<'_> {
-    fn identify(self) -> SimpleReleaseBuild {
-        serde_json::from_str::<Stamp>(self.build_json)
+impl From<BuildDocument<'_>> for SimpleReleaseBuild {
+    fn from(document: BuildDocument<'_>) -> Self {
+        serde_json::from_str::<Stamp>(document.build_json)
             .ok()
-            .and_then(|stamp| stamp.identify(self.mount))
-            .unwrap_or(SimpleReleaseBuild::Unknown)
+            .and_then(|stamp| stamp.identify(document.mount))
+            .unwrap_or(Self::Unknown)
     }
 }
 
 impl SimpleReleaseSwitcher {
     #[must_use]
     pub fn read(build_json: &str, catalog_json: &str, mount: &str) -> Self {
-        let build = BuildDocument { build_json, mount }.identify();
-        let catalog = serde_json::from_str::<Catalog>(catalog_json)
-            .ok()
-            .and_then(|catalog| catalog.validate(&build))
-            .unwrap_or(SimpleReleaseCatalog::Unavailable);
+        let build = SimpleReleaseBuild::from(BuildDocument { build_json, mount });
+        let catalog = match serde_json::from_str::<Catalog>(catalog_json) {
+            Ok(catalog) => match catalog.validate(&build) {
+                Ok(ranked) => SimpleReleaseCatalog::from(ranked),
+                Err(_) => SimpleReleaseCatalog::Unavailable,
+            },
+            Err(_) => SimpleReleaseCatalog::Unavailable,
+        };
         Self { build, catalog }
     }
 }

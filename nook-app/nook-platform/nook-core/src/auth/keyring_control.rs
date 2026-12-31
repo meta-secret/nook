@@ -9,11 +9,11 @@
 use crate::errors::VaultResult;
 use nook_auth2::{
     AppId, AppKey, AuthKeyId, KeyringDirectory, KeyringId, KeyringMember, KeyringPublicName,
-    MemberLabelState, MultiDeviceResult, ReplicatedVaultGrant, StoreId,
+    MemberLabelState, MultiDeviceResult, ReplicatedVaultGrant, SealableKeyringName, StoreId,
 };
 use nook_event_log::{
-    KeyringControlOperation, KeyringControlState, KeyringMemberKeys, KeyringNaming,
-    KeyringVaultDekLookup, VaultAuthorizedRoster,
+    KeyringControlMember, KeyringControlOperation, KeyringControlState, KeyringMemberKeys,
+    KeyringResealing, KeyringVaultDekLookup, VaultAuthorizedRoster,
 };
 
 /// Replicated membership expressed in local directory terms.
@@ -63,11 +63,7 @@ impl ReplicatedMembershipRequest<'_> {
             auth_id: keys.encryption_public_key.auth_id()?,
             public_key: keys.encryption_public_key.clone(),
             signing_public_key: keys.signing_public_key.clone(),
-            label: if keys.label.as_str().trim().is_empty() {
-                MemberLabelState::Unnamed
-            } else {
-                MemberLabelState::Named(keys.label.as_str().to_owned())
-            },
+            label: MemberLabelState::from(&keys.label),
         })
     }
 
@@ -112,17 +108,40 @@ pub enum ReplicatedKeyringStanding {
     NotListed,
 }
 
-impl ReplicatedKeyringStanding {
-    #[must_use]
-    pub fn of(state: &KeyringControlState, app_id: &AppId) -> Self {
-        if state.member(app_id).is_some() {
-            Self::ActiveMember
+/// Preserve the matching member until a signer check consumes the evidence.
+/// The public standing projects just the status a mount needs to display.
+pub(super) enum InstallationStanding<'a> {
+    Active(&'a KeyringControlMember),
+    Revoked,
+    Pending,
+    Denied,
+    NotListed,
+}
+
+impl<'a> InstallationStanding<'a> {
+    pub(super) fn resolve(state: &'a KeyringControlState, app_id: &AppId) -> Self {
+        if let Some(member) = state.member(app_id) {
+            Self::Active(member)
         } else if state.revoked.contains(app_id) {
             Self::Revoked
         } else if state.pending_join(app_id).is_some() {
-            Self::PendingJoin
+            Self::Pending
+        } else if state.denied_joins.contains(app_id) {
+            Self::Denied
         } else {
             Self::NotListed
+        }
+    }
+}
+
+impl ReplicatedKeyringStanding {
+    #[must_use]
+    pub fn of(state: &KeyringControlState, app_id: &AppId) -> Self {
+        match InstallationStanding::resolve(state, app_id) {
+            InstallationStanding::Active(_) => Self::ActiveMember,
+            InstallationStanding::Revoked => Self::Revoked,
+            InstallationStanding::Pending => Self::PendingJoin,
+            InstallationStanding::Denied | InstallationStanding::NotListed => Self::NotListed,
         }
     }
 }
@@ -239,28 +258,27 @@ impl KeyringNameStatus<'_> {
         {
             return Ok(None);
         }
-        let everyone_holds_it = self
-            .state
-            .members
-            .iter()
-            .all(|member| self.state.sealed_name_for(&member.keys.app_id).is_some());
-        let opened;
         let name = match self.state.sealed_name_for(self.app_key.app_id()) {
-            Some(_) if everyone_holds_it => return Ok(None),
-            Some(sealed) => {
-                opened = self.app_key.open_utf8(sealed)?;
-                opened.as_str()
+            Some(_)
+                if self
+                    .state
+                    .members
+                    .iter()
+                    .all(|member| self.state.sealed_name_for(&member.keys.app_id).is_some()) =>
+            {
+                return Ok(None);
             }
-            None if self.state.sealed_name.is_empty() => self.name.trim(),
+            Some(sealed) => SealableKeyringName::try_from(self.app_key.open_utf8(sealed)?),
+            None if self.state.sealed_name.is_empty() => SealableKeyringName::try_from(self.name),
             None => return Ok(None),
         };
-        if name.trim().is_empty() {
+        let Ok(name) = name else {
             return Ok(None);
-        }
-        Ok(Some(self.state.naming_operation(&KeyringNaming {
-            name,
-            joining: None,
-        })?))
+        };
+        Ok(Some(
+            self.state
+                .resealing_operation(KeyringResealing::Members(&name))?,
+        ))
     }
 }
 
@@ -329,7 +347,7 @@ mod tests {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(label.to_owned()),
+                label: MemberLabel::from(label.to_owned()),
             }
         }
     }
@@ -347,7 +365,7 @@ mod tests {
         fn approved() -> anyhow::Result<Self> {
             let founder = Member::new()?;
             let joiner = Member::new()?;
-            let at = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
+            let at = IsoTimestamp::parse("2026-10-12T00:00:00Z")?;
             let keyring_id = KeyringId::generate()?;
             let store_id = StoreId::generate()?;
             let keys = VaultKeys::generate()?;
@@ -469,7 +487,7 @@ mod tests {
     #[test]
     fn the_log_name_wins_and_reaches_every_member() -> anyhow::Result<()> {
         let scenario = Scenario::approved()?;
-        let at = IsoTimestamp::from_trusted("2026-10-14T00:00:00Z".to_owned());
+        let at = IsoTimestamp::parse("2026-10-14T00:00:00Z")?;
         let status = |log: &KeyringControlLog, member: &Member, name: &str| {
             KeyringNameStatus {
                 state: &KeyringControlState::project(log)?,
@@ -499,7 +517,10 @@ mod tests {
             let sealed = state
                 .sealed_name_for(member.app.app_id())
                 .ok_or_else(|| anyhow::anyhow!("every member must hold the name"))?;
-            assert_eq!(member.app.open_utf8(sealed)?.as_str(), "Personal");
+            assert_eq!(
+                SealableKeyringName::try_from(member.app.open_utf8(sealed)?)?,
+                SealableKeyringName::try_from("Personal")?
+            );
         }
         assert!(status(&named, &scenario.founder, "Personal")?.is_none());
         // Another device's own name never overwrites the log's.
@@ -534,12 +555,10 @@ mod tests {
             .find(|sealed| &sealed.app_id == scenario.joiner.app.app_id())
             .ok_or_else(|| anyhow::anyhow!("the joiner must be a recipient"))?;
         assert_eq!(
-            scenario
-                .joiner
-                .app
-                .open_utf8(&resealed.name_ciphertext)?
-                .as_str(),
-            "Personal"
+            SealableKeyringName::try_from(
+                scenario.joiner.app.open_utf8(&resealed.name_ciphertext)?
+            )?,
+            SealableKeyringName::try_from("Personal")?
         );
         Ok(())
     }
@@ -548,7 +567,7 @@ mod tests {
     fn keyring_revocation_is_due_only_where_the_vault_still_authorizes_the_app()
     -> anyhow::Result<()> {
         let scenario = Scenario::approved()?;
-        let at = IsoTimestamp::from_trusted("2026-10-13T00:00:00Z".to_owned());
+        let at = IsoTimestamp::parse("2026-10-13T00:00:00Z")?;
         let revoke = KeyringControlState::project(&scenario.log)?
             .revocation_operation(scenario.joiner.app.app_id())?;
         let log = scenario
@@ -567,7 +586,7 @@ mod tests {
             device_id: member.app.app_id().clone(),
             encryption_public_key: member.app.public_key(),
             signing_public_key: member.signer.public_key(),
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
         };
         let roster = VaultAuthorizedRoster {
             members: vec![
@@ -651,46 +670,31 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_registered_vault_records_its_removal() -> anyhow::Result<()> {
+    fn deletion_only_broadcasts_a_closed_vault_owned_by_this_keyring() -> anyhow::Result<()> {
         let scenario = Scenario::approved()?;
         let state = KeyringControlState::project(&scenario.log)?;
         let other = StoreId::generate()?;
-        let plan = VaultDeletionRequest {
-            state: &state,
-            store_id: &scenario.store_id,
-            open_store_id: Some(&other),
-        }
-        .plan();
-        assert_eq!(plan, VaultDeletionPlan::RecordRemoval);
-        Ok(())
-    }
-
-    #[test]
-    fn deleting_the_open_vault_is_refused() -> anyhow::Result<()> {
-        let scenario = Scenario::approved()?;
-        let state = KeyringControlState::project(&scenario.log)?;
-        let plan = VaultDeletionRequest {
-            state: &state,
-            store_id: &scenario.store_id,
-            open_store_id: Some(&scenario.store_id),
-        }
-        .plan();
-        assert_eq!(plan, VaultDeletionPlan::RefuseOpen);
-        Ok(())
-    }
-
-    #[test]
-    fn deleting_an_unregistered_vault_stays_local() -> anyhow::Result<()> {
-        let scenario = Scenario::approved()?;
-        let state = KeyringControlState::project(&scenario.log)?;
-        let unregistered = StoreId::generate()?;
-        let plan = VaultDeletionRequest {
-            state: &state,
-            store_id: &unregistered,
-            open_store_id: None,
-        }
-        .plan();
-        assert_eq!(plan, VaultDeletionPlan::LocalOnly);
+        let deletion = |store_id, open_store_id| {
+            VaultDeletionRequest {
+                state: &state,
+                store_id,
+                open_store_id,
+            }
+            .plan()
+        };
+        assert_eq!(
+            deletion(&scenario.store_id, Some(&other)),
+            VaultDeletionPlan::RecordRemoval
+        );
+        assert_eq!(deletion(&other, None), VaultDeletionPlan::LocalOnly);
+        assert_eq!(
+            deletion(&scenario.store_id, Some(&scenario.store_id)),
+            VaultDeletionPlan::RefuseOpen
+        );
+        assert_eq!(
+            deletion(&other, Some(&other)),
+            VaultDeletionPlan::RefuseOpen
+        );
         Ok(())
     }
 }

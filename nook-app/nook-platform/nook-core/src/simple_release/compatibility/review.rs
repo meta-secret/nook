@@ -1,0 +1,339 @@
+//! Decisions for one physical copy. Only a corroborated archived reader or
+//! the compiled reader can enter a header check. A migration recommendation
+//! additionally proves that the intervening destinations are unused.
+use super::guidance::ArchiveDestination;
+use super::{
+    HeaderProfile, SimpleCompatibilityContext, SimpleKeyringHeader, SimpleLocalContents,
+    SimpleLocalGeneration, SimpleLocalMigration, SimpleLocalState, SimpleReleaseCapabilities,
+};
+use crate::VaultGenerationFormat;
+use crate::simple_release::catalog::{ArchiveFormat, RankedArchive, RankedCatalog};
+use crate::simple_release::{Entry, SimpleReleaseRow};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+pub(super) enum ReaderCatalog {
+    Unavailable,
+    Reviewed(Vec<ArchiveReader>),
+}
+
+impl ReaderCatalog {
+    pub(super) fn archives(&self) -> &[ArchiveReader] {
+        match self {
+            Self::Reviewed(readers) => readers,
+            Self::Unavailable => &[],
+        }
+    }
+}
+
+pub(super) struct ArchiveReader {
+    pub(super) row: SimpleReleaseRow,
+    evidence: ReaderEvidence,
+}
+
+enum ReaderEvidence {
+    Verified(VerifiedReader),
+    Unverified,
+}
+
+struct VerifiedReader {
+    profile: SimpleReleaseCapabilities,
+}
+
+/// Published digests use canonical lower-case hex with no surrounding whitespace.
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(try_from = "String")]
+struct ArchiveDigest(String);
+
+#[derive(Debug, thiserror::Error)]
+#[error("invalid archive source digest")]
+struct InvalidArchiveDigest;
+
+impl TryFrom<String> for ArchiveDigest {
+    type Error = InvalidArchiveDigest;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        if text.len() == 64
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            Ok(Self(text))
+        } else {
+            Err(InvalidArchiveDigest)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PublishedEvidence<'a> {
+    tag: &'a str,
+    commit: &'a str,
+    path: &'a str,
+    source_sha256: ArchiveDigest,
+}
+
+#[derive(Deserialize)]
+struct HistoricalReader {
+    tag: String,
+    commit: String,
+    path: String,
+    sources: Vec<ArchiveDigest>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoricalReaders {
+    vault_capabilities: SimpleReleaseCapabilities,
+    readers: Vec<HistoricalReader>,
+}
+
+struct ReaderClaim<'a> {
+    entry: &'a Entry,
+    profile: SimpleReleaseCapabilities,
+    digest: ArchiveDigest,
+}
+
+impl<'a> TryFrom<&RankedArchive<'a>> for ReaderClaim<'a> {
+    type Error = ReaderRefusal;
+
+    fn try_from(listing: &RankedArchive<'a>) -> Result<Self, Self::Error> {
+        let ArchiveFormat::Known(target) = listing.format else {
+            return Err(ReaderRefusal::InsufficientEvidence);
+        };
+        let entry = listing.entry;
+        let profile = SimpleReleaseCapabilities::deserialize(&entry.vault_capabilities)
+            .map_err(|_| ReaderRefusal::InsufficientEvidence)?;
+        if profile != profile.reader_profile.capabilities(target) {
+            return Err(ReaderRefusal::InsufficientEvidence);
+        }
+        let digest = ArchiveDigest::deserialize(&entry.source_sha256)
+            .map_err(|_| ReaderRefusal::InsufficientEvidence)?;
+        Ok(Self {
+            entry,
+            profile,
+            digest,
+        })
+    }
+}
+
+impl HistoricalReaders {
+    fn examine(&self, listing: RankedArchive<'_>) -> ArchiveReader {
+        let evidence = match ReaderClaim::try_from(&listing) {
+            Ok(claim) => self.verify(claim),
+            Err(_) => ReaderEvidence::Unverified,
+        };
+        ArchiveReader {
+            row: listing.row,
+            evidence,
+        }
+    }
+
+    fn verify(&self, claim: ReaderClaim<'_>) -> ReaderEvidence {
+        let ReaderClaim {
+            entry,
+            digest,
+            profile,
+        } = claim;
+        if !entry.vault_capability_evidence.is_null() {
+            let Ok(proof) = PublishedEvidence::deserialize(&entry.vault_capability_evidence) else {
+                return ReaderEvidence::Unverified;
+            };
+            if proof.tag != entry.tag
+                || proof.commit != entry.commit
+                || proof.path != entry.path
+                || proof.source_sha256 != digest
+            {
+                return ReaderEvidence::Unverified;
+            }
+        }
+
+        // Original binaries predate embedded reports. Their pinned identities
+        // remain authoritative even when a new tag reuses a measured digest.
+        if let Some(original) = self
+            .readers
+            .iter()
+            .find(|reader| reader.tag == entry.tag || reader.sources.contains(&digest))
+        {
+            if original.tag != entry.tag
+                || original.commit != entry.commit
+                || original.path != entry.path
+                || !original.sources.contains(&digest)
+                || self.vault_capabilities != profile
+            {
+                return ReaderEvidence::Unverified;
+            }
+        } else if entry.vault_capability_evidence.is_null() {
+            return ReaderEvidence::Unverified;
+        }
+        ReaderEvidence::Verified(VerifiedReader { profile })
+    }
+}
+
+impl RankedCatalog<'_> {
+    pub(super) fn review(self, context: &SimpleCompatibilityContext) -> ReaderCatalog {
+        let Ok(historical) =
+            serde_json::from_str::<HistoricalReaders>(include_str!("../historical-readers.json"))
+        else {
+            return ReaderCatalog::Unavailable;
+        };
+        let mut readers = Vec::new();
+        for listing in self.releases {
+            match context.destination(&listing.row) {
+                ArchiveDestination::FailedBuild => {}
+                ArchiveDestination::Candidate => readers.push(historical.examine(listing)),
+            }
+        }
+        ReaderCatalog::Reviewed(readers)
+    }
+}
+
+pub(super) struct CopyReview<'a> {
+    pub(super) generation: &'a SimpleLocalGeneration,
+    pub(super) observed: &'a BTreeMap<VaultGenerationFormat, SimpleLocalGeneration>,
+}
+
+/// The source and reader are kept together from header matching through
+/// destination selection. No caller can substitute another generation.
+struct ReadableSource<'a> {
+    copy: &'a CopyReview<'a>,
+    reader: &'a VerifiedReader,
+}
+
+pub(super) enum ReaderVerdict {
+    Direct,
+    Migration(VaultGenerationFormat),
+    Incompatible,
+    Unknown,
+}
+
+enum ReaderRefusal {
+    Incompatible,
+    InsufficientEvidence,
+}
+
+impl From<ReaderRefusal> for ReaderVerdict {
+    fn from(reason: ReaderRefusal) -> Self {
+        match reason {
+            ReaderRefusal::Incompatible => Self::Incompatible,
+            ReaderRefusal::InsufficientEvidence => Self::Unknown,
+        }
+    }
+}
+
+impl ArchiveReader {
+    pub(super) fn assess(&self, copy: &CopyReview<'_>) -> ReaderVerdict {
+        match &self.evidence {
+            ReaderEvidence::Verified(reader) => reader.assess(copy),
+            ReaderEvidence::Unverified => ReaderVerdict::Unknown,
+        }
+    }
+}
+
+impl CopyReview<'_> {
+    pub(super) fn compiled(&self, format: VaultGenerationFormat) -> ReaderVerdict {
+        VerifiedReader {
+            profile: SimpleReleaseCapabilities::from(format),
+        }
+        .assess(self)
+    }
+}
+
+impl VerifiedReader {
+    fn assess(&self, copy: &CopyReview<'_>) -> ReaderVerdict {
+        match self.admit(copy) {
+            Ok(source) => source.resolve(),
+            Err(reason) => reason.into(),
+        }
+    }
+
+    fn admit<'a>(&'a self, copy: &'a CopyReview<'_>) -> Result<ReadableSource<'a>, ReaderRefusal> {
+        use HeaderProfile::{BrowserKeyringV1, BrowserKeyringV2};
+        use SimpleKeyringHeader::{Absent, Other, PasskeyV1, Unknown, V2};
+        let generation = copy.generation;
+        let (SimpleLocalState::Active | SimpleLocalState::Retained) = generation.state else {
+            return Err(ReaderRefusal::InsufficientEvidence);
+        };
+        match generation.contents {
+            SimpleLocalContents::Vault if generation.keyring == Absent => {}
+            SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring => {
+                match generation.keyring {
+                    V2 if self.profile.reader_profile == BrowserKeyringV2 => {}
+                    PasskeyV1 if generation.format == VaultGenerationFormat::Baseline => {
+                        let required = match self.profile.reader_profile {
+                            BrowserKeyringV1 => VaultGenerationFormat::Baseline,
+                            BrowserKeyringV2 => VaultGenerationFormat::Isolated,
+                        };
+                        if self.profile.direct != required {
+                            return Err(ReaderRefusal::Incompatible);
+                        }
+                    }
+                    Absent | Unknown => return Err(ReaderRefusal::InsufficientEvidence),
+                    V2 | PasskeyV1 | Other(_) => return Err(ReaderRefusal::Incompatible),
+                }
+            }
+            SimpleLocalContents::Vault
+            | SimpleLocalContents::Other
+            | SimpleLocalContents::None
+            | SimpleLocalContents::Unknown => return Err(ReaderRefusal::InsufficientEvidence),
+        }
+        Ok(ReadableSource { copy, reader: self })
+    }
+}
+
+impl ReadableSource<'_> {
+    fn resolve(self) -> ReaderVerdict {
+        let source = self.copy.generation.format;
+        match self.reader.profile.direct {
+            direct if direct == source => ReaderVerdict::Direct,
+            target if self.reader.profile.migration_sources.contains(&source) => {
+                self.review_migration(target)
+            }
+            _ => ReaderVerdict::Incompatible,
+        }
+    }
+
+    fn review_migration(self, target: VaultGenerationFormat) -> ReaderVerdict {
+        let source = self.copy.generation;
+        // The reader prioritizes its own namespace and then the newest live predecessor.
+        let lineage = target.lineage();
+        for format in lineage
+            .formats()
+            .iter()
+            .rev()
+            .take_while(|format| **format != source.format)
+        {
+            let Some(peer) = self.copy.observed.get(format) else {
+                return ReaderVerdict::Unknown;
+            };
+            match peer.state {
+                SimpleLocalState::Active | SimpleLocalState::Retained => {
+                    return ReaderVerdict::Incompatible;
+                }
+                SimpleLocalState::Retired
+                    if peer.contents == SimpleLocalContents::None
+                        && peer.keyring == SimpleKeyringHeader::Absent =>
+                {
+                    return ReaderVerdict::Incompatible;
+                }
+                SimpleLocalState::Missing | SimpleLocalState::Empty
+                    if peer.contents == SimpleLocalContents::None
+                        && peer.keyring == SimpleKeyringHeader::Absent => {}
+                SimpleLocalState::Missing
+                | SimpleLocalState::Empty
+                | SimpleLocalState::Retired
+                | SimpleLocalState::Staged
+                | SimpleLocalState::Unknown => return ReaderVerdict::Unknown,
+            }
+        }
+        match source.migration {
+            SimpleLocalMigration::NoKnownBlocker if source.state == SimpleLocalState::Active => {
+                ReaderVerdict::Migration(target)
+            }
+            SimpleLocalMigration::NoKnownBlocker
+            | SimpleLocalMigration::Blocked
+            | SimpleLocalMigration::Unknown => ReaderVerdict::Unknown,
+        }
+    }
+}

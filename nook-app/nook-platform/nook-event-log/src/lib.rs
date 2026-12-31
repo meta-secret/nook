@@ -78,10 +78,11 @@ pub use keyring_control::{
     KeyringMemberKeys, KeyringMemberKind, KeyringMountTarget, KeyringMountTargetV1,
     KeyringMountTargetVersions, KeyringNaming, KeyringProvenance, KeyringProvenanceV2,
     KeyringProvenanceVersions, KeyringProviderMount, KeyringQuarantineReason,
-    KeyringRecoveryAddition, KeyringRecoveryApproval, KeyringRecoveryMember, KeyringVaultDekGrant,
-    KeyringVaultDekLookup, KeyringVaultEpochDeks, KeyringVaultRegistration, MemberDevice,
-    MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberSealedPlatform, MemberVaultDek,
-    ObservedRpId, OpenedVaultDek, ProvenanceSigning, ProviderMountId, S3MountTarget,
+    KeyringRecoveryAddition, KeyringRecoveryApproval, KeyringRecoveryMember, KeyringResealing,
+    KeyringVaultDekGrant, KeyringVaultDekLookup, KeyringVaultEpochDeks, KeyringVaultRegistration,
+    MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberSealedPlatform,
+    MemberVaultDek, ObservedRpId, OpenedVaultDek, ProvenanceSigning, ProviderMountId,
+    S3MountTarget,
 };
 pub use location::{
     EventLogLocation, EventLogNamespaceKind, KEYRING_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,

@@ -144,51 +144,11 @@ fn vault_without_auth_envelope_fails_to_resolve_secrets_key() -> anyhow::Result<
     let records = encrypt_user_secrets(&db, &crypto)?;
 
     let device = AppKey::generate()?;
-    assert!(VaultRecordView::new(&records).secrets_key(&device).is_err());
-    Ok(())
-}
-
-#[test]
-fn yaml_roundtrip_preserves_secrets_and_members_key_resolution() -> anyhow::Result<()> {
-    let keys = VaultKeys::generate()?;
-    let (genesis, records) = genesis_vault(&keys)?;
-
-    let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
-    let loaded = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
-
-    assert_eq!(
-        VaultRecordView::new(&loaded).secrets_key(&genesis)?,
-        keys.secrets_key
-    );
-    assert_eq!(
-        VaultRecordView::new(&loaded).members_key(&genesis)?,
-        keys.members_key
-    );
-    Ok(())
-}
-
-#[test]
-fn resolve_members_key_fails_without_auth_envelope() -> anyhow::Result<()> {
-    let device = AppKey::generate()?;
-    assert!(VaultRecordView::new(&[]).members_key(&device).is_err());
-    Ok(())
-}
-
-#[test]
-fn member_roster_entries_expose_pk_id_and_public_key() -> anyhow::Result<()> {
-    let keys = VaultKeys::generate()?;
-    let (device, records) = genesis_vault(&keys)?;
-    let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-        records: &records,
-        members_key: &keys.members_key,
-    })?;
-    assert_eq!(roster.len(), 1);
-    let member = roster
-        .first()
-        .unwrap_or_else(|| panic!("roster fixture must contain one member"));
-    assert_eq!(member.auth_id, device.auth_id());
-    assert_eq!(member.public_key, device.public_key());
-    assert_eq!(member.device_id, device.app_id().to_owned());
+    for records in [records.as_slice(), &[]] {
+        let view = VaultRecordView::new(records);
+        assert!(view.secrets_key(&device).is_err());
+        assert!(view.members_key(&device).is_err());
+    }
     Ok(())
 }
 
@@ -263,14 +223,16 @@ fn rename_member_label_survives_yaml_roundtrip() -> anyhow::Result<()> {
         records: &loaded,
         members_key: &keys.members_key,
     })?;
-    assert_eq!(roster.len(), 1);
+    let [member] = roster.as_slice() else {
+        anyhow::bail!("the renamed device must still be the only member");
+    };
     assert_eq!(
-        roster
-            .first()
-            .unwrap_or_else(|| panic!("roster fixture must contain one member"))
-            .label,
+        member.label,
         MemberLabelState::Named("Kitchen iPad".to_owned())
     );
+    assert_eq!(member.auth_id, device.auth_id());
+    assert_eq!(member.public_key, device.public_key());
+    assert_eq!(&member.device_id, device.app_id());
     Ok(())
 }
 
@@ -309,6 +271,7 @@ fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<(
     let loaded = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
 
     assert!(VaultRecordView::new(&loaded).secrets_key(&joiner).is_err());
+    assert!(VaultRecordView::new(&loaded).members_key(&joiner).is_err());
     assert_eq!(
         VaultRecordView::new(&loaded).secrets_key(&genesis)?,
         keys.secrets_key
