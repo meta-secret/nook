@@ -51,7 +51,7 @@ fn projected_epoch_keys_use_the_current_auth_envelopes() -> anyhow::Result<()> {
 fn another_vaults_events_in_the_folder_stop_sync_with_their_message() -> anyhow::Result<()> {
     for classification in [
         RemoteEventLogClassification::DifferentStore {
-            local_store_id: StoreId::parse("store_local123450")?,
+            local_store_id: StoreId::parse("store_local123450")?.into(),
             remote_store_id: StoreId::parse("store_remote12340")?,
         },
         RemoteEventLogClassification::MultipleStores {
@@ -61,8 +61,7 @@ fn another_vaults_events_in_the_folder_stop_sync_with_their_message() -> anyhow:
             ],
         },
     ] {
-        let Err(error) = NookVaultManager::guard_remote_event_log_classification(&classification)
-        else {
+        let Err(error) = AdmittedFolder::try_from(&classification) else {
             anyhow::bail!("another vault's events must stop sync");
         };
         assert!(matches!(
@@ -87,20 +86,26 @@ fn another_vaults_events_in_the_folder_stop_sync_with_their_message() -> anyhow:
 )]
 fn remote_union_rejects_another_signed_store_and_mismatched_id() -> anyhow::Result<()> {
     let (id, bytes, _) = event_fixture()?;
-    let active = RemoteStoreIdentity::Identified("store_local123450");
     let signed = [(id, bytes.clone())];
-    let classification = RemoteEventBatch::new(&signed).classify(active)?;
-    assert!(matches!(
-        NookVaultManager::guard_remote_event_log_classification(&classification),
-        Err(NookError::Refusal(
-            nook_core::Refusal::VaultFolderHoldsAnotherVault
-        ))
-    ));
     let forged = [(EventId::from_sha256_hex(&"00".repeat(32))?, bytes)];
-    assert!(matches!(
-        RemoteEventBatch::new(&forged).classify(active),
-        Err(EventError::RemoteEventIdMismatch { .. })
-    ));
+    for selected in ["store_local12345", "store_local123450"] {
+        let active = RemoteStoreIdentity::Identified(selected);
+        let classification = RemoteEventBatch::from(signed.as_slice()).classify(active)?;
+        assert!(matches!(
+            classification,
+            RemoteEventLogClassification::DifferentStore { .. }
+        ));
+        assert!(matches!(
+            AdmittedFolder::try_from(&classification),
+            Err(NookError::Refusal(
+                nook_core::Refusal::VaultFolderHoldsAnotherVault
+            ))
+        ));
+        assert!(matches!(
+            RemoteEventBatch::from(forged.as_slice()).classify(active),
+            Err(EventError::RemoteEventIdMismatch { .. })
+        ));
+    }
     Ok(())
 }
 
@@ -112,7 +117,7 @@ fn empty_and_same_store_classifications_sync_on() -> anyhow::Result<()> {
             store_id: StoreId::parse("store_same1234500")?,
         },
     ] {
-        NookVaultManager::guard_remote_event_log_classification(&classification)?;
+        AdmittedFolder::try_from(&classification)?;
     }
     Ok(())
 }

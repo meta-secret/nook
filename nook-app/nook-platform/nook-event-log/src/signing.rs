@@ -32,6 +32,14 @@ impl TryFrom<&SigningSeedHex> for SigningIdentity {
     }
 }
 
+impl TryFrom<&str> for SigningIdentity {
+    type Error = EventError;
+
+    fn try_from(raw: &str) -> EventResult<Self> {
+        Self::try_from(&SigningSeedHex::parse(raw)?)
+    }
+}
+
 impl SigningIdentity {
     pub fn generate() -> EventResult<(Self, SigningSeedHex)> {
         let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
@@ -43,7 +51,7 @@ impl SigningIdentity {
     }
 
     pub fn from_seed_hex_stored(seed_hex: &str) -> EventResult<Self> {
-        Self::try_from(&SigningSeedHex::parse(seed_hex)?)
+        Self::try_from(seed_hex)
     }
 
     #[must_use]
@@ -104,7 +112,7 @@ mod tests {
         let _key: &dyn zeroize::ZeroizeOnDrop = identity.signing_key();
         assert_eq!(format!("{identity:?}"), "SigningIdentity([REDACTED])");
         let invalid = "private-input-marker";
-        let Err(error) = SigningIdentity::from_seed_hex_stored(invalid) else {
+        let Err(error) = SigningIdentity::try_from(invalid) else {
             anyhow::bail!("malformed seed was accepted");
         };
         assert!(!error.to_string().contains(invalid));

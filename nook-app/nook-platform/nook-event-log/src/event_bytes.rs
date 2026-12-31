@@ -1,7 +1,8 @@
 //! Typed byte representations owned by the signed event protocol.
 
-use crate::{EventError, EventResult};
+use crate::{Ed25519Signature, EventError, EventResult};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use nook_auth2::Sha256Hex;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -16,7 +17,23 @@ impl fmt::Debug for CanonicalEventBodyBytes {
     }
 }
 
+pub(crate) struct CanonicalVerification<'a> {
+    pub(crate) key: &'a VerifyingKey,
+    pub(crate) signature: Signature,
+}
+
 impl CanonicalEventBodyBytes {
+    pub(crate) fn sign(&self, signing_key: &SigningKey) -> Ed25519Signature {
+        signing_key.sign(&self.0).into()
+    }
+
+    pub(crate) fn verify(&self, check: CanonicalVerification<'_>) -> EventResult<()> {
+        check
+            .key
+            .verify(&self.0, &check.signature)
+            .map_err(|_| EventError::SignatureVerificationFailed)
+    }
+
     pub fn from_json(value: &Value) -> EventResult<Self> {
         let canonical = Self::canonical_value(value);
         serde_json::to_vec(&canonical)

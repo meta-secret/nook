@@ -105,7 +105,8 @@ pub use store::{
     CheckedRemoteEvent, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
     LocalEventStore, LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval,
     LocalOutboxRemovalResult, LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion,
-    LocalRemoteUnionOutcome, RemoteEventBatch, RemoteEventLogClassification, RemoteStoreIdentity,
+    LocalRemoteUnionOutcome, LocalStoreClaim, RemoteEventBatch, RemoteEventLogClassification,
+    RemoteStoreIdentity,
 };
 
 // Re-export typed wire values that appear in the event-log public API.

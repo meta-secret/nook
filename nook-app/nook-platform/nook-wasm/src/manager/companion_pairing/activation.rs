@@ -109,7 +109,7 @@ impl NookPrevalidatedCompanionPairingApproval {
                 .map_err(|_| CompanionPairingPreparationFailure::RecordInvalid)?;
             let checked = CheckedRemoteEvent::parse(&event_id, &bytes)
                 .map_err(|_| CompanionPairingPreparationFailure::RecordInvalid)?;
-            if !checked.belongs_to_store(store_id.as_str()) {
+            if checked.store_id() != &store_id {
                 return Err(CompanionPairingPreparationFailure::VaultMismatch);
             }
             event_store = event_store.put_event(nook_core::LocalEventWrite { event_id, bytes });

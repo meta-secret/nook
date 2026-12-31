@@ -100,10 +100,14 @@ impl From<ConcurrentEpochRotations> for EpochOverlap {
     fn from(request: ConcurrentEpochRotations) -> Self {
         use EpochRotationReason::{AccessGrant, ConcurrentVaultMutation, DeviceRevoked, Genesis};
         match (request.left, request.right) {
-            (Genesis, _) | (_, Genesis) => Self::Compatible,
-            (DeviceRevoked, _) | (_, DeviceRevoked) => Self::SecurityConflict(request),
-            (AccessGrant | ConcurrentVaultMutation, AccessGrant | ConcurrentVaultMutation) => {
+            (Genesis, Genesis | DeviceRevoked | AccessGrant | ConcurrentVaultMutation)
+            | (DeviceRevoked | AccessGrant | ConcurrentVaultMutation, Genesis)
+            | (AccessGrant | ConcurrentVaultMutation, AccessGrant | ConcurrentVaultMutation) => {
                 Self::Compatible
+            }
+            (DeviceRevoked, DeviceRevoked | AccessGrant | ConcurrentVaultMutation)
+            | (AccessGrant | ConcurrentVaultMutation, DeviceRevoked) => {
+                Self::SecurityConflict(request)
             }
         }
     }

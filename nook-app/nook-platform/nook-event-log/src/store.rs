@@ -26,8 +26,8 @@ mod remote;
 use crate::{EventError, EventResult, EventStorageBytes};
 use nook_replication::{ReplicaEventBytes, ReplicaStore};
 pub use remote::{
-    CheckedRemoteEvent, LocalRemoteUnion, LocalRemoteUnionOutcome, RemoteEventBatch,
-    RemoteEventLogClassification, RemoteStoreIdentity,
+    CheckedRemoteEvent, LocalRemoteUnion, LocalRemoteUnionOutcome, LocalStoreClaim,
+    RemoteEventBatch, RemoteEventLogClassification, RemoteStoreIdentity,
 };
 use std::collections::BTreeSet;
 
@@ -197,14 +197,11 @@ mod tests {
 
     #[test]
     fn stored_address_must_match_valid_signed_event() -> anyhow::Result<()> {
-        let genesis = SignedEventFixture {
+        let fixture = SignedEventFixture {
             signing_key: &signing_key(),
-        }
-        .genesis()?;
-        let child = SignedEventFixture {
-            signing_key: &signing_key(),
-        }
-        .signed_child(genesis.id()?, "secret_child12345")?;
+        };
+        let genesis = fixture.genesis()?;
+        let child = fixture.signed_child(genesis.id()?, "secret_child12345")?;
         let wrong = child.validate_envelope(&StoreId::parse(STORE)?)?;
         assert_ne!(genesis.validate_envelope(&StoreId::parse(STORE)?)?, wrong);
         let local = LocalEventStore::new().put_event(LocalEventWrite {
@@ -300,7 +297,8 @@ mod tests {
     #[test]
     fn classify_remote_event_log_allows_empty_provider() -> EventResult<()> {
         assert_eq!(
-            RemoteEventBatch::new(&[]).classify(RemoteStoreIdentity::Identified(STORE))?,
+            RemoteEventBatch::from([].as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::Empty
         );
         Ok(())
@@ -318,7 +316,7 @@ mod tests {
         ];
 
         assert_eq!(
-            RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Empty)?,
+            RemoteEventBatch::from(remote.as_slice()).classify(RemoteStoreIdentity::Empty)?,
             RemoteEventLogClassification::SameStore {
                 store_id: StoreId::parse("store_otherstore1")?
             }
@@ -338,12 +336,20 @@ mod tests {
         ];
 
         assert_eq!(
-            RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Identified(STORE))?,
+            RemoteEventBatch::from(remote.as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::DifferentStore {
-                local_store_id: StoreId::parse(STORE)?,
+                local_store_id: StoreId::parse(STORE)?.into(),
                 remote_store_id: StoreId::parse("store_otherstore1")?
             }
         );
+        assert!(matches!(
+            RemoteEventBatch::from(remote.as_slice())
+                .classify(RemoteStoreIdentity::Identified("store_local12345"))?,
+            RemoteEventLogClassification::DifferentStore {
+                local_store_id: LocalStoreClaim::Malformed(_), remote_store_id,
+            } if remote_store_id == StoreId::parse("store_otherstore1")?
+        ));
         Ok(())
     }
 
@@ -362,7 +368,7 @@ mod tests {
         .remote_record()?;
 
         assert_eq!(
-            RemoteEventBatch::new(&[local, remote])
+            RemoteEventBatch::from([local, remote].as_slice())
                 .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::MultipleStores {
                 store_ids: vec![StoreId::parse("store_otherstore1")?, StoreId::parse(STORE)?]
@@ -374,10 +380,11 @@ mod tests {
     #[test]
     fn classify_remote_event_log_fails_closed_on_unreadable_event() -> anyhow::Result<()> {
         let event_id = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
-        let err = RemoteEventBatch::new(&[(event_id, b"not event yaml".to_vec().into())])
-            .classify(RemoteStoreIdentity::Identified(STORE))
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
+        let err =
+            RemoteEventBatch::from([(event_id, b"not event yaml".to_vec().into())].as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))
+                .err()
+                .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
         assert!(matches!(err, EventError::ParseRemoteEvent(_)));
         assert_eq!(
             err.to_string(),

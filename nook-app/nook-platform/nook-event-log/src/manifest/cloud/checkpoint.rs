@@ -76,7 +76,7 @@ impl CloudInventory {
         checkpoint: CloudInventoryCheckpoint,
         expected: CloudInventoryUpdate<'_>,
     ) -> EventResult<Self> {
-        let placement = ManifestPlacement::from(expected.placement);
+        let placement = ManifestPlacement::try_from(expected.placement)?;
         if checkpoint.target != *expected.scope
             || checkpoint.placement != placement.0.0
             || checkpoint.partitions.len() > MAX_SHARDS
@@ -309,7 +309,7 @@ mod tests {
         };
         assert!(CloudInventory::restore(saved.clone(), wrong).is_err());
         let mut swapped = saved.clone();
-        swapped.placement = ManifestPlacement::from(&other).0.0;
+        swapped.placement = ManifestPlacement::try_from(&other)?.0.0;
         assert!(CloudInventory::restore(swapped, wrong).is_err());
         assert!(
             CloudInventory::restore(
@@ -357,7 +357,7 @@ mod tests {
             .first()
             .ok_or(EventError::InvalidManifestChange)?;
         let actor = ManifestPublisher(ManifestDigest(ManifestActorDigest::try_from(key)?.digest))
-            .actor(&ManifestPlacement::from(&fixture.placement));
+            .actor(&ManifestPlacement::try_from(&fixture.placement)?);
         let mut document = Automerge::new().with_actor(actor.clone());
         for marker in [false, true] {
             let mut transaction = document.transaction();
