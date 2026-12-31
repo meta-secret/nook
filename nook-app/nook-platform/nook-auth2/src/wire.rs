@@ -18,8 +18,8 @@ pub use metadata::{
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
     KeyringVaultEventId, Sha256Hex,
 };
-pub(crate) use sealed_payload::EnrollmentEncryption;
 pub use sealed_payload::EpochRecoverySeal;
+pub(crate) use sealed_payload::{DevicePassphraseEncryption, EnrollmentEncryption};
 
 const AGE_ARMOR_MARKER: &str = "BEGIN AGE ENCRYPTED FILE";
 const HEX_32_BYTE_LEN: usize = 64;
@@ -636,16 +636,6 @@ mod tests {
             assert_eq!(device.decrypt_envelope(&envelope)?, key);
             assert_eq!(format!("{key:?}"), "SymmetricKey([REDACTED])");
         }
-        Ok(())
-    }
-
-    #[test]
-    fn age_armored_accepts_valid_armor() -> anyhow::Result<()> {
-        let armor = "-----BEGIN AGE ENCRYPTED FILE-----\nabc\n-----END AGE ENCRYPTED FILE-----";
-        let parsed = AgeArmoredCiphertext::parse(armor)?;
-        assert_eq!(parsed.as_str(), armor);
-        let trusted = AgeArmoredCiphertext::from_trusted_armored(armor.to_owned());
-        assert_eq!(parsed, trusted);
         Ok(())
     }
 

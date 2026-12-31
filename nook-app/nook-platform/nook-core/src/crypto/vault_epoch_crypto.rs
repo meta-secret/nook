@@ -286,9 +286,9 @@ mod tests {
     use super::*;
     use crate::{
         ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
-        JoinRequestIssuance, PendingJoinForDeviceRequest, ReplaceMemberRecordsRequest, SecretId,
-        SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest, VaultOperation,
-        VaultRecordView, VaultResult,
+        JoinRequestIssuance, PendingJoinForDeviceRequest, SecretId, SecretValue,
+        VaultMetaOperationApplier, VaultMetaOperationRequest, VaultOperation, VaultRecordView,
+        VaultResult,
     };
 
     #[test]
@@ -440,20 +440,12 @@ mod tests {
                 return Err(io::Error::other("join request must exist").into());
             }
         };
-        let (joiner_auth, join_key, member_records) = JoinRequestApproval::new(
-            &old_keys.secrets_key,
-            &old_keys.members_key,
+        records = JoinRequestApproval {
+            keys: &old_keys,
+            approver: &owner,
             join,
-            &owner,
-            &records,
-        )
-        .approve()?;
-        records.retain(|record| record.key.as_str() != join_key);
-        records.push(joiner_auth);
-        VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-            records: &mut records,
-            member_records,
-        })?;
+        }
+        .approve(records)?;
 
         let rotated_meta_records =
             VaultMetaRecordRewrap::new(&records, &old_keys.members_key, &new_keys).rewrap()?;

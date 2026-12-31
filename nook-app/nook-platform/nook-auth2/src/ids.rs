@@ -123,6 +123,24 @@ impl AsRef<str> for AppId {
     }
 }
 
+/// The released device-passphrase format authenticates its purpose and the
+/// exact app id in this order. Both sealing and opening use the same binding.
+pub(crate) struct DevicePassphraseBinding(Vec<u8>);
+
+impl From<&AppId> for DevicePassphraseBinding {
+    fn from(AppId(id): &AppId) -> Self {
+        const PURPOSE: &[u8] = b"nook/device-identity/v3/word-pin/scrypt-18-8-1/aes-256-gcm\0";
+        Self([PURPOSE, id.as_bytes()].concat())
+    }
+}
+
+impl DevicePassphraseBinding {
+    pub(crate) fn payload<'a>(&'a self, msg: &'a [u8]) -> aes_gcm::aead::Payload<'a, 'a> {
+        let Self(aad) = self;
+        aes_gcm::aead::Payload { msg, aad }
+    }
+}
+
 /// Vault store identifier (`store_{compact_token}`).
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
@@ -205,6 +223,13 @@ impl AsRef<str> for StoreId {
 #[tsify(type = "string")]
 #[serde(try_from = "String")]
 pub struct SecretId(String);
+
+/// Pending join rows occupy the app-id namespace in vault storage.
+impl From<&AppId> for SecretId {
+    fn from(AppId(id): &AppId) -> Self {
+        Self(id.clone())
+    }
+}
 
 impl TryFrom<String> for SecretId {
     type Error = ValidationError;

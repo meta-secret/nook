@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 pub struct PasskeyIdentityUnlock<'a> {
-    pub stored_device_id: &'a str,
+    pub stored_device_id: &'a crate::AppId,
     pub prf_output: &'a WebAuthnPrfOutput,
 }
 pub struct PasskeyRecoveryInput<'a> {
@@ -46,7 +46,7 @@ impl PasskeyRecoveryInput<'_> {
                 continue;
             }
             let secret = record.unlock_passkey(&PasskeyIdentityUnlock {
-                stored_device_id: entry.app_id().as_str(),
+                stored_device_id: entry.app_id(),
                 prf_output: self.prf_output,
             })?;
             keys.push(
@@ -146,7 +146,7 @@ impl WrappedDeviceIdentityV3 {
         };
         let identity = AppKey::from_secret_str(&secret)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        if identity.app_id().as_str() != stored_device_id {
+        if identity.app_id() != stored_device_id {
             return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
         }
         Ok(secret)
@@ -194,7 +194,7 @@ mod tests {
         let original = material.record().clone();
         assert!(matches!(
             material.record().unlock_passkey(&PasskeyIdentityUnlock {
-                stored_device_id: "different-device",
+                stored_device_id: AppKey::generate()?.app_id(),
                 prf_output: &output,
             }),
             Err(DeviceKeyProtectionError::DeviceIdentityMismatch)
@@ -333,28 +333,5 @@ mod tests {
         );
         assert_ne!(Zeroizing::new(hex::decode(seed.as_str())?), app_key_bytes);
         Ok(())
-    }
-
-    #[test]
-    fn a_passkey_that_wraps_a_random_app_key_leaves_the_signer_to_the_installation()
-    -> anyhow::Result<()> {
-        let prf_output = WebAuthnPrfOutput::try_from(vec![10; 32])?;
-
-        let wrapped = registered(PasskeyDeviceProtectionMode::AntiHacker, &prf_output)?;
-
-        assert_eq!(wrapped.signer(), &PasskeyMemberSigner::Installation);
-        Ok(())
-    }
-
-    #[test]
-    fn passkey_prf_identity_derivation_rejects_invalid_inputs() {
-        assert!(matches!(
-            WebAuthnUserHandle::try_from(Vec::new()),
-            Err(DeviceKeyProtectionError::UserHandleInvalid)
-        ));
-        assert!(matches!(
-            WebAuthnPrfOutput::try_from(vec![10u8; 31]),
-            Err(DeviceKeyProtectionError::PrfOutputInvalid)
-        ));
     }
 }

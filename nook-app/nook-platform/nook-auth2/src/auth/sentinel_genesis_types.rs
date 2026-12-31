@@ -47,10 +47,8 @@ pub struct SentinelGenesisPolicy {
 
 impl SentinelGenesisPolicy {
     pub fn validate(self) -> MultiDeviceResult<()> {
-        if u8::from(self.threshold) < 2
-            || u8::from(self.participant_count) < 2
-            || u8::from(self.participant_count) > 16
-            || u8::from(self.threshold) > u8::from(self.participant_count)
+        if !self.participant_count.is_supported_quorum()
+            || !self.threshold.is_valid_for(self.participant_count)
         {
             return Err(MultiDeviceError::InvalidSentinelThreshold);
         }

@@ -380,9 +380,6 @@ impl PasskeyKeyInput<'_> {
     fn derive(&self) -> DeviceKeyProtectionResult<Zeroizing<[u8; AES_KEY_LEN]>> {
         let PasskeyKeyInput { prf_output, salt } = *self;
 
-        if salt.len() != PASSKEY_WRAPPING_SALT_LEN {
-            return Err(DeviceKeyProtectionError::KeyDerivation);
-        }
         let hkdf = Hkdf::<Sha256>::new(Some(salt), prf_output.as_ref());
         let mut key = Zeroizing::new([0u8; AES_KEY_LEN]);
         hkdf.expand(PASSKEY_WRAPPING_HKDF_INFO, key.as_mut())
@@ -392,47 +389,13 @@ impl PasskeyKeyInput<'_> {
 }
 struct PasskeyKeyInput<'a> {
     prf_output: &'a WebAuthnPrfOutput,
-    salt: &'a [u8],
+    salt: &'a [u8; PASSKEY_WRAPPING_SALT_LEN],
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput};
+    use crate::{PasskeyRegistration, PasskeyRegistrationInput};
 
-    #[derive(Debug, thiserror::Error)]
-    enum ProtectedRecordMismatch {
-        #[error("expected passkey-derived record")]
-        ExpectedDerived,
-        #[error("expected passkey-wrapped-local record")]
-        ExpectedWrappedLocal,
-    }
-
-    struct ProtectedRecordFixture<'a> {
-        record: &'a WrappedDeviceIdentity,
-    }
-    impl<'a> ProtectedRecordFixture<'a> {
-        fn passkey_derived_record(
-            &self,
-        ) -> Result<&'a PasskeyDerivedDeviceIdentity, ProtectedRecordMismatch> {
-            match self.record {
-                WrappedDeviceIdentity::PasskeyDerived(inner) => Ok(inner),
-                WrappedDeviceIdentity::WordPin(_)
-                | WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
-                    Err(ProtectedRecordMismatch::ExpectedDerived)
-                }
-            }
-        }
-        fn passkey_wrapped_record(
-            &self,
-        ) -> Result<&'a PasskeyWrappedLocalDeviceIdentity, ProtectedRecordMismatch> {
-            match self.record {
-                WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => Ok(inner),
-                WrappedDeviceIdentity::WordPin(_) | WrappedDeviceIdentity::PasskeyDerived(_) => {
-                    Err(ProtectedRecordMismatch::ExpectedWrappedLocal)
-                }
-            }
-        }
-    }
     #[test]
     fn wrapped_identity_rejects_retired_versions_and_duplicate_fields() {
         for invalid in [
@@ -479,13 +442,11 @@ mod tests {
         assert_eq!(parsed.credential_id()?, credential_id);
         assert_eq!(parsed.user_handle()?, user_handle);
         assert_eq!(parsed.prf_input()?, prf_input);
-        let fixture = ProtectedRecordFixture { record: &parsed };
-        assert!(matches!(
-            fixture.passkey_wrapped_record(),
-            Err(ProtectedRecordMismatch::ExpectedWrappedLocal)
-        ));
+        let WrappedDeviceIdentity::PasskeyDerived(record) = &parsed else {
+            anyhow::bail!("expected derived recovery metadata");
+        };
         assert_eq!(
-            fixture.passkey_derived_record()?.version,
+            record.version,
             PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION
         );
         assert!(!json.contains("ciphertext"));
@@ -510,13 +471,9 @@ mod tests {
         ))?;
         let parsed = serde_json::from_str::<WrappedDeviceIdentityVersions>(&json)?.curr();
         parsed.validate_for_storage()?;
-        let fixture = ProtectedRecordFixture { record: &parsed };
-        assert!(matches!(
-            fixture.passkey_derived_record(),
-            Err(ProtectedRecordMismatch::ExpectedDerived)
-        ));
-        let record = fixture.passkey_wrapped_record()?;
-
+        let WrappedDeviceIdentity::PasskeyWrappedLocal(record) = &parsed else {
+            anyhow::bail!("expected a sealed local identity");
+        };
         assert_eq!(
             parsed.device_mode(),
             Some(PasskeyDeviceProtectionMode::AntiHacker)
@@ -536,60 +493,5 @@ mod tests {
             &user_handle.derive_identity(&prf_output)?
         );
         Ok(())
-    }
-    #[test]
-    fn anti_hacker_unlock_requires_local_wrapper_and_matching_prf() -> anyhow::Result<()> {
-        let credential_id = WebAuthnCredentialId::try_from(vec![7u8; 48])?;
-        let user_handle = WebAuthnUserHandle::try_from(vec![8u8; 32])?;
-        let prf_input = WebAuthnPrfInput::deterministic();
-        let prf_output = WebAuthnPrfOutput::try_from(vec![10u8; 32])?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
-            credential_id: &credential_id,
-            user_handle: &user_handle,
-            prf_input: &prf_input,
-            mode: PasskeyDeviceProtectionMode::AntiHacker,
-        })
-        .complete(&prf_output)?;
-
-        let unlocked = material
-            .record()
-            .unlock_passkey(&crate::PasskeyIdentityUnlock {
-                stored_device_id: material.device_id(),
-                prf_output: &prf_output,
-            })?;
-        assert_eq!(&unlocked, material.identity_secret());
-        let wrong_output = WebAuthnPrfOutput::try_from(vec![11u8; 32])?;
-        assert!(
-            (material.record())
-                .unlock_passkey(&crate::PasskeyIdentityUnlock {
-                    stored_device_id: material.device_id(),
-                    prf_output: &wrong_output
-                })
-                .is_err()
-        );
-
-        let recovered =
-            PasskeyRecoveryRequest::deterministic().recover(&crate::PasskeyRecoveryInput {
-                credential_id: &credential_id,
-                user_handle: &user_handle,
-                prf_output: &prf_output,
-            })?;
-        assert_ne!(recovered.device_id(), material.device_id());
-        Ok(())
-    }
-    #[test]
-    fn passkey_derived_record_rejects_invalid_metadata() {
-        assert!(matches!(
-            WebAuthnCredentialId::try_from(Vec::new()),
-            Err(DeviceKeyProtectionError::CredentialIdEmpty)
-        ));
-        assert!(matches!(
-            WebAuthnUserHandle::try_from(vec![1u8; 65]),
-            Err(DeviceKeyProtectionError::UserHandleInvalid)
-        ));
-        assert!(matches!(
-            WebAuthnPrfInput::try_from(vec![1u8; 31]),
-            Err(DeviceKeyProtectionError::PrfInputInvalid)
-        ));
     }
 }

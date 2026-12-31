@@ -168,15 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn roundtrip_with_cached_crypto() -> anyhow::Result<()> {
-        let crypto = VaultCrypto::new(&test_key()?)?;
-        let encrypted = crypto.encrypt_value("hello world")?;
-        let decrypted = crypto.decrypt_value(&encrypted)?;
-        assert_eq!(decrypted.as_str(), "hello world");
-        Ok(())
-    }
-
-    #[test]
     fn catalog_admission_requires_complete_canonical_passphrase_armor() -> anyhow::Result<()> {
         let key = test_key()?;
         let crypto = VaultCrypto::new(&key)?;

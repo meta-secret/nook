@@ -78,31 +78,22 @@ impl NookVaultManager {
             .into_iter()
             .find(|entry| entry.device_id == join_device)
             .ok_or_else(|| NookError::Database("Join request not found.".to_owned()))?;
-        // The signed event and encrypted roster each retain this public identity tuple.
-        let event_device_id = join.device_id.clone();
-        let event_public_key = join.public_key.clone();
-        let event_signing_public_key = join.signing_public_key.clone();
-        let keys = self.vault.crypto.keys()?;
-        let (auth_record, join_key, member_records) = nook_core::JoinRequestApproval::new(
-            &keys.secrets_key,
-            &keys.members_key,
-            join,
-            &identity,
-            &records,
-        )
-        .approve()?;
-        self.vault.meta.remove_key(&join_key);
-        self.vault.meta.apply_record(&auth_record)?;
-        self.vault.meta.replace_member_records(&member_records)?;
-        let envelopes: nook_core::AuthEnvelopes = serde_json::from_str(auth_record.value.as_str())
-            .map_err(|e| NookError::Serialization(e.to_string()))?;
+        let approved = self
+            .vault
+            .meta
+            .approve_pending_join(nook_core::JoinRequestApproval {
+                keys: self.vault.crypto.keys()?,
+                join,
+                approver: &identity,
+            })?;
+        self.vault.meta = approved.state;
         self.persist_vault_change(vec![VaultOperation::JoinApproved {
-            device_id: event_device_id,
-            encryption_public_key: event_public_key,
-            signing_public_key: event_signing_public_key,
+            device_id: approved.join.device_id,
+            encryption_public_key: approved.join.public_key,
+            signing_public_key: approved.join.signing_public_key,
             label: MemberLabel::from_trusted(String::new()),
-            secrets_key_ciphertext: envelopes.secrets_key,
-            members_key_ciphertext: envelopes.members_key,
+            secrets_key_ciphertext: approved.envelopes.secrets_key,
+            members_key_ciphertext: approved.envelopes.members_key,
         }])
         .await?;
         Ok(())
@@ -122,37 +113,28 @@ impl NookVaultManager {
         self.application
             .validate_extension_approval(self.vault.architecture.vault_type)?;
         let identity = self.device_identity()?;
-        let records = self.stored_records_snapshot();
         let join = nook_core::JoinRequest {
             device_id: AppId::parse(&join_device_id)?,
             public_key: DevicePublicKey::try_from(join_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
             requested_at: BrowserTimestamp::now().into_iso_string(),
         };
-        // The signed event and encrypted roster each retain this public identity tuple.
-        let event_device_id = join.device_id.clone();
-        let event_public_key = join.public_key.clone();
-        let event_signing_public_key = join.signing_public_key.clone();
-        let keys = self.vault.crypto.keys()?;
-        let (auth_record, _join_key, member_records) = nook_core::JoinRequestApproval::new(
-            &keys.secrets_key,
-            &keys.members_key,
-            join,
-            &identity,
-            &records,
-        )
-        .approve()?;
-        self.vault.meta.apply_record(&auth_record)?;
-        self.vault.meta.replace_member_records(&member_records)?;
-        let envelopes: nook_core::AuthEnvelopes = serde_json::from_str(auth_record.value.as_str())
-            .map_err(|e| NookError::Serialization(e.to_string()))?;
+        let approved = self
+            .vault
+            .meta
+            .approve_extension_join(nook_core::JoinRequestApproval {
+                keys: self.vault.crypto.keys()?,
+                join,
+                approver: &identity,
+            })?;
+        self.vault.meta = approved.state;
         let operations = vec![VaultOperation::JoinApproved {
-            device_id: event_device_id,
-            encryption_public_key: event_public_key,
-            signing_public_key: event_signing_public_key,
+            device_id: approved.join.device_id,
+            encryption_public_key: approved.join.public_key,
+            signing_public_key: approved.join.signing_public_key,
             label: MemberLabel::from_trusted(label),
-            secrets_key_ciphertext: envelopes.secrets_key,
-            members_key_ciphertext: envelopes.members_key,
+            secrets_key_ciphertext: approved.envelopes.secrets_key,
+            members_key_ciphertext: approved.envelopes.members_key,
         }];
         self.persist_vault_change(operations).await?;
         Ok(())

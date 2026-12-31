@@ -5,12 +5,12 @@
 )]
 
 use super::{
-    AppKey, AuthRecordIssuance, DeviceSigningPublicKey, JoinRequest, StoredRecordPayload,
-    StoredSecretRecord, SymmetricKey,
+    AppKey, AuthEnvelopes, DeviceSigningPublicKey, JoinRequest, StoredRecordPayload,
+    StoredSecretRecord, VaultKeys, VaultMetaRecord, VaultMetaState,
 };
 use crate::RecordTypeDeclarationV1;
 use crate::errors::{MultiDeviceError, MultiDeviceResult};
-use crate::{AppId, SecretId};
+use crate::{AppId, AuthKeyId, ReplaceMemberRecordsRequest, SecretId};
 use crate::{
     BuildMembersRecordsRequest, ResolveMemberRosterRequest, RosterAddMemberRequest, VaultMember,
 };
@@ -46,7 +46,7 @@ impl<'a> JoinRequestIssuance<'a> {
         };
         request.validate()?;
         Ok(StoredSecretRecord {
-            key: SecretId::from_vault_record(self.identity.app_id().as_str()),
+            key: SecretId::from(self.identity.app_id()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from_trusted(
                 serde_json::to_string(&request).map_err(MultiDeviceError::JoinRequestSerialize)?,
@@ -55,41 +55,36 @@ impl<'a> JoinRequestIssuance<'a> {
     }
 }
 
-/// Borrowed vault state and pending request awaiting consuming approval.
+/// The caller supplies both vault keys as a single pair. Authority still
+/// depends on an intact roster, a listed approver and a checked applicant.
 pub struct JoinRequestApproval<'a> {
-    secrets_key: &'a SymmetricKey,
-    members_key: &'a SymmetricKey,
-    join: JoinRequest,
-    approver: &'a AppKey,
-    records: &'a [StoredSecretRecord],
+    pub keys: &'a VaultKeys,
+    pub approver: &'a AppKey,
+    pub join: JoinRequest,
 }
 
-impl<'a> JoinRequestApproval<'a> {
-    #[must_use]
-    pub fn new(
-        secrets_key: &'a SymmetricKey,
-        members_key: &'a SymmetricKey,
-        join: JoinRequest,
-        approver: &'a AppKey,
-        records: &'a [StoredSecretRecord],
-    ) -> Self {
-        Self {
-            secrets_key,
-            members_key,
-            join,
-            approver,
-            records,
-        }
-    }
+/// A completed transition for publishing the matching signed approval event.
+pub struct JoinedVault {
+    pub state: VaultMetaState,
+    pub join: JoinRequest,
+    pub envelopes: AuthEnvelopes,
+}
 
-    /// Consume the approval state into the auth row, removed join key, and member rows.
-    pub fn approve(
-        self,
-    ) -> MultiDeviceResult<(StoredSecretRecord, String, Vec<StoredSecretRecord>)> {
-        self.join.validate()?;
+/// Only roster admission below constructs this one-use grant. No new
+/// applicant, member rows or recipient keys can be supplied at commit.
+struct ApprovedJoin {
+    join: JoinRequest,
+    auth_id: AuthKeyId,
+    envelopes: AuthEnvelopes,
+    member_records: Vec<StoredSecretRecord>,
+}
+
+impl JoinRequestApproval<'_> {
+    fn authorize(self, records: &[StoredSecretRecord]) -> MultiDeviceResult<ApprovedJoin> {
+        let member = VaultMember::try_from(self.join.clone())?;
         let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-            records: self.records,
-            members_key: self.members_key,
+            records,
+            members_key: &self.keys.members_key,
         })?;
         let approver_id = self.approver.auth_id();
         let approver_key = self.approver.public_key();
@@ -99,24 +94,86 @@ impl<'a> JoinRequestApproval<'a> {
         {
             return Err(MultiDeviceError::KeyringEnrollmentRequired);
         }
-        let pk_id = self.join.public_key.auth_id()?;
-        let auth_record = AuthRecordIssuance::new(
-            &pk_id,
-            self.secrets_key,
-            self.members_key,
-            &self.join.public_key,
-        )
-        .issue()?;
-        let join_key = self.join.device_id.to_string();
-        let roster = VaultMember::roster_add_member(RosterAddMemberRequest {
-            roster,
-            member: VaultMember::try_from(self.join)?,
-        });
+        let auth_id = member.auth_id.clone();
+        let envelopes = AuthEnvelopes {
+            secrets_key: self.keys.secrets_key.seal_for(&member.public_key)?,
+            members_key: self.keys.members_key.seal_for(&member.public_key)?,
+        };
+        let roster = VaultMember::roster_add_member(RosterAddMemberRequest { roster, member });
         let member_records = VaultMember::build_members_records(BuildMembersRecordsRequest {
             roster,
-            members_key: self.members_key,
+            members_key: &self.keys.members_key,
         })?;
-        Ok((auth_record, join_key, member_records))
+        Ok(ApprovedJoin {
+            join: self.join,
+            auth_id,
+            envelopes,
+            member_records,
+        })
+    }
+
+    /// Check the exact stored request before replacing its row and roster.
+    pub fn approve(
+        self,
+        records: Vec<StoredSecretRecord>,
+    ) -> MultiDeviceResult<Vec<StoredSecretRecord>> {
+        let requests = super::VaultRecordView::new(&records).list_join_requests()?;
+        if !requests.contains(&self.join) {
+            return Err(MultiDeviceError::DeviceNotFound);
+        }
+        self.authorize(&records)?.commit(records)
+    }
+}
+
+impl ApprovedJoin {
+    fn commit(
+        self,
+        mut records: Vec<StoredSecretRecord>,
+    ) -> MultiDeviceResult<Vec<StoredSecretRecord>> {
+        let join_key = SecretId::from(&self.join.device_id);
+        records.retain(|record| record.key != join_key);
+        records.push(VaultMetaRecord::Auth(self.auth_id, self.envelopes).to_stored()?);
+        VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
+            records: &mut records,
+            member_records: self.member_records,
+        })?;
+        Ok(records)
+    }
+
+    fn project(self, mut state: VaultMetaState) -> MultiDeviceResult<JoinedVault> {
+        state.replace_member_records(&self.member_records)?;
+        state.auth.insert(self.auth_id, self.envelopes.clone());
+        Ok(JoinedVault {
+            state,
+            join: self.join,
+            envelopes: self.envelopes,
+        })
+    }
+}
+
+impl VaultMetaState {
+    /// A pending application consumes only the exact request in this snapshot.
+    pub fn approve_pending_join(
+        &self,
+        approval: JoinRequestApproval<'_>,
+    ) -> MultiDeviceResult<JoinedVault> {
+        if self.joins.get(&approval.join.device_id) != Some(&approval.join) {
+            return Err(MultiDeviceError::DeviceNotFound);
+        }
+        let approved = approval.authorize(&self.to_stored_records())?;
+        let mut state = self.clone();
+        state.joins.remove(&approved.join.device_id);
+        approved.project(state)
+    }
+
+    /// An out-of-band extension application never cancels a pending request.
+    pub fn approve_extension_join(
+        &self,
+        approval: JoinRequestApproval<'_>,
+    ) -> MultiDeviceResult<JoinedVault> {
+        approval
+            .authorize(&self.to_stored_records())?
+            .project(self.clone())
     }
 }
 
@@ -137,10 +194,10 @@ impl<'a> JoinRequestDenial<'a> {
 
     #[must_use]
     pub fn apply(self) -> Vec<StoredSecretRecord> {
-        let join_key = self.join_device_id.to_string();
+        let join_key = SecretId::from(self.join_device_id);
         self.records
             .iter()
-            .filter(|record| record.key.as_str() != join_key)
+            .filter(|record| record.key != join_key)
             .cloned()
             .collect()
     }
@@ -150,6 +207,49 @@ impl<'a> JoinRequestDenial<'a> {
 mod tests {
     use super::*;
     use crate::{MEMBER_RECORD_PREFIX, VaultKeys, VaultRecordView};
+
+    #[test]
+    fn only_the_matching_pending_approval_removes_a_request() -> anyhow::Result<()> {
+        let keys = VaultKeys::generate()?;
+        let (owner, mut records) =
+            super::super::fixtures::EnrollmentFixture { keys: &keys }.genesis_vault()?;
+        let joiner = AppKey::generate()?;
+        let signer = DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
+        records.push(
+            JoinRequestIssuance::with_signing_key(&joiner, "2026-06-21T00:00:00Z", &signer)
+                .issue()?,
+        );
+        let state = VaultMetaState::from_stored_records(&records)?;
+        let join = state
+            .joins
+            .get(joiner.app_id())
+            .ok_or_else(|| anyhow::anyhow!("missing join request"))?;
+        let approval = |join| JoinRequestApproval {
+            keys: &keys,
+            approver: &owner,
+            join,
+        };
+        let mut changed = join.clone();
+        changed.signing_public_key = DeviceSigningPublicKey::parse(&"cd".repeat(32))?;
+        assert!(matches!(
+            state.approve_pending_join(approval(changed)),
+            Err(MultiDeviceError::DeviceNotFound)
+        ));
+        let extension = state.approve_extension_join(approval(join.clone()))?;
+        assert_eq!(extension.state.joins, state.joins);
+        let accepted = state.approve_pending_join(approval(join.clone()))?;
+        assert!(accepted.state.joins.is_empty());
+        assert_eq!(&accepted.join, join);
+        assert_eq!(
+            accepted.state.auth.get(&joiner.auth_id()),
+            Some(&accepted.envelopes)
+        );
+        assert_eq!(
+            joiner.decrypt_envelope(&accepted.envelopes.members_key)?,
+            keys.members_key
+        );
+        Ok(())
+    }
 
     #[test]
     fn approval_requires_an_intact_roster_and_matching_approver() -> anyhow::Result<()> {
@@ -167,14 +267,12 @@ mod tests {
             .pop()
             .ok_or_else(|| anyhow::anyhow!("expected one request"))?;
         let approve = |approver: &AppKey, records: &[StoredSecretRecord]| {
-            JoinRequestApproval::new(
-                &keys.secrets_key,
-                &keys.members_key,
-                join.clone(),
+            JoinRequestApproval {
+                keys: &keys,
+                join: join.clone(),
                 approver,
-                records,
-            )
-            .approve()
+            }
+            .approve(records.to_vec())
         };
         assert!(matches!(
             approve(&AppKey::generate()?, &records),

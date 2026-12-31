@@ -8,16 +8,16 @@
 //! are shared with recovery. This operation never creates a recovery member.
 use super::{
     AES_GCM_NONCE_LEN, AES_KEY_LEN, Aead, Aes256Gcm, Array, Deserialize, DeviceIdentitySecret,
-    DeviceKeyProtectionError, DeviceKeyProtectionResult, Engine, KeyInit, Payload, ProtectionField,
+    DeviceKeyProtectionError, DeviceKeyProtectionResult, Engine, KeyInit, ProtectionField,
     Serialize, URL_SAFE_NO_PAD, WrappedDeviceIdentity, WrappedDeviceIdentityV3, Zeroizing,
 };
-use crate::{AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
+use crate::ids::DevicePassphraseBinding;
+use crate::{AppId, AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
 use scrypt::{Params, scrypt};
 use secrecy::SecretString;
 use std::str;
 
 const SALT_LEN: usize = 32;
-const PURPOSE: &[u8] = b"nook/device-identity/v3/word-pin/scrypt-18-8-1/aes-256-gcm\0";
 
 /// An enrollment challenge can only originate from a fresh random draw.
 pub struct GeneratedDevicePassphrase(Zeroizing<String>);
@@ -35,7 +35,7 @@ pub enum DevicePassphraseEntry {
 }
 
 pub struct DevicePassphraseUnlock<'a> {
-    pub stored_device_id: &'a str,
+    pub stored_device_id: &'a AppId,
     pub pin: &'a str,
 }
 
@@ -130,10 +130,6 @@ impl DevicePassphraseCipher<'_> {
         Aes256Gcm::new_from_slice(key.as_slice())
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
     }
-
-    fn aad(app_id: &str) -> Vec<u8> {
-        [PURPOSE, app_id.as_bytes()].concat()
-    }
 }
 
 impl ConfirmedDevicePassphrase {
@@ -158,15 +154,11 @@ impl ConfirmedDevicePassphrase {
             salt: &salt,
         }
         .derive()?;
-        let ciphertext = cipher
-            .encrypt(
-                &Array(nonce),
-                Payload {
-                    msg: app_key.secret_string().as_str().as_bytes(),
-                    aad: &DevicePassphraseCipher::aad(app_key.app_id().as_str()),
-                },
-            )
-            .map_err(|_| DeviceKeyProtectionError::Encrypt)?;
+        let ciphertext = crate::wire::DevicePassphraseEncryption {
+            cipher: &cipher,
+            nonce: &Array(nonce),
+        }
+        .seal(app_key)?;
         Ok(WrappedDeviceIdentity::WordPin(WordPinEnvelope {
             salt: URL_SAFE_NO_PAD.encode(salt),
             nonce: URL_SAFE_NO_PAD.encode(nonce),
@@ -226,10 +218,8 @@ impl WrappedDeviceIdentityV3 {
             cipher
                 .decrypt(
                     &Array(sealed.nonce),
-                    Payload {
-                        msg: &sealed.ciphertext,
-                        aad: &DevicePassphraseCipher::aad(input.stored_device_id),
-                    },
+                    DevicePassphraseBinding::from(input.stored_device_id)
+                        .payload(&sealed.ciphertext),
                 )
                 .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
         );
@@ -239,7 +229,7 @@ impl WrappedDeviceIdentityV3 {
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
         let app = AppKey::from_secret_str(&secret)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        if app.app_id().as_str() != input.stored_device_id {
+        if app.app_id() != input.stored_device_id {
             return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
         }
         Ok(secret)
@@ -346,7 +336,7 @@ mod tests {
         let entry = loaded.entry(&id).require_protected()?;
         let mut wrapped = entry.wrapped_app_key();
         let input = DevicePassphraseUnlock {
-            stored_device_id: entry.app_id().as_str(),
+            stored_device_id: entry.app_id(),
             pin: &words,
         };
         let opened = wrapped.unlock_device_passphrase(&input)?;
@@ -371,7 +361,7 @@ mod tests {
         assert!(
             wrapped
                 .unlock_device_passphrase(&DevicePassphraseUnlock {
-                    stored_device_id: "different",
+                    stored_device_id: AppKey::generate()?.app_id(),
                     ..input
                 })
                 .is_err()

@@ -69,20 +69,12 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         .list_join_requests()?
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
-    let (auth_two, join_key, member_records) = JoinRequestApproval::new(
-        &keys.secrets_key,
-        &keys.members_key,
-        join_two,
-        &genesis,
-        &records,
-    )
-    .approve()?;
-    records.retain(|record| record.key.as_str() != join_key);
-    records.push(auth_two);
-    VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-        records: &mut records,
-        member_records,
-    })?;
+    records = JoinRequestApproval {
+        keys: &keys,
+        approver: &genesis,
+        join: join_two,
+    }
+    .approve(records)?;
 
     let device_three = AppKey::generate()?;
     records.push(
@@ -97,20 +89,12 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         .list_join_requests()?
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
-    let (auth_three, join_key, member_records) = JoinRequestApproval::new(
-        &keys.secrets_key,
-        &keys.members_key,
-        join_three,
-        &genesis,
-        &records,
-    )
-    .approve()?;
-    records.retain(|record| record.key.as_str() != join_key);
-    records.push(auth_three);
-    VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-        records: &mut records,
-        member_records,
-    })?;
+    records = JoinRequestApproval {
+        keys: &keys,
+        approver: &genesis,
+        join: join_three,
+    }
+    .approve(records)?;
 
     let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
     let yaml_str = yaml.as_str();
@@ -224,18 +208,17 @@ fn approve_join_writes_distinct_secrets_and_members_envelopes() -> anyhow::Resul
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
 
-    let (auth, join_key, _) = JoinRequestApproval::new(
-        &keys.secrets_key,
-        &keys.members_key,
+    records = JoinRequestApproval {
+        keys: &keys,
+        approver: &genesis,
         join,
-        &genesis,
-        &records,
-    )
-    .approve()?;
-    records.retain(|r| r.key.as_str() != join_key);
-    records.push(auth.clone());
-
-    let env = nook_core::AuthEnvelopes::parse(auth.value.as_str())?;
+    }
+    .approve(records)?;
+    let state = nook_core::VaultMetaState::from_stored_records(&records)?;
+    let env = state
+        .auth
+        .get(&joiner.auth_id())
+        .ok_or_else(|| io::Error::other("missing approved envelopes"))?;
     assert_ne!(env.secrets_key, env.members_key);
     assert_eq!(joiner.decrypt_envelope(&env.secrets_key)?, keys.secrets_key);
     assert_eq!(joiner.decrypt_envelope(&env.members_key)?, keys.members_key);
@@ -293,20 +276,12 @@ fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<(
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
 
-    let (auth, join_key, member_records) = JoinRequestApproval::new(
-        &keys.secrets_key,
-        &keys.members_key,
+    records = JoinRequestApproval {
+        keys: &keys,
+        approver: &genesis,
         join,
-        &genesis,
-        &records,
-    )
-    .approve()?;
-    records.retain(|r| r.key.as_str() != join_key);
-    records.push(auth);
-    VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-        records: &mut records,
-        member_records,
-    })?;
+    }
+    .approve(records)?;
 
     let revoked = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
         records: &records,

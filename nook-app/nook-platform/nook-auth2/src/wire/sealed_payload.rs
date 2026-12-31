@@ -1,20 +1,37 @@
 //! The only encoders for vault keys are private to these two encryption operations.
 
-use super::SymmetricKey;
-use crate::auth::enrollment::EnrollmentProviderPayload;
+use super::{DeviceIdentitySecret, SymmetricKey};
+use crate::auth::enrollment::EnrollmentTransfer;
+use crate::ids::DevicePassphraseBinding;
 use crate::{
-    AgeArmoredCiphertext, AppKey, EnrollmentError, EnrollmentInvite, EnrollmentInviteVault,
+    AgeArmoredCiphertext, AppKey, EnrollmentError, EnrollmentInviteVault, EnrollmentKeyringTarget,
     EnrollmentProviders, EnrollmentResult, InviteSigningSeed, KeyringInviteId, KeyringVaultEventId,
     MultiDeviceError, MultiDeviceResult, StoreId,
 };
 use aes_gcm::{
     Aes256Gcm,
-    aead::{AeadInOut, Nonce, Tag},
+    aead::{Aead, AeadInOut, Nonce, Tag},
 };
 use serde::Serialize;
 use serde_json::Error as JsonError;
 use std::io::{self, ErrorKind, Write};
 use zeroize::Zeroizing;
+
+pub(crate) struct DevicePassphraseEncryption<'a> {
+    pub(crate) cipher: &'a Aes256Gcm,
+    pub(crate) nonce: &'a Nonce<Aes256Gcm>,
+}
+
+impl DevicePassphraseEncryption<'_> {
+    pub(crate) fn seal(self, app: &AppKey) -> crate::DeviceKeyProtectionResult<Vec<u8>> {
+        let secret = app.secret_string();
+        let DeviceIdentitySecret(encoded) = &secret;
+        let binding = DevicePassphraseBinding::from(app.app_id());
+        self.cipher
+            .encrypt(self.nonce, binding.payload(encoded.as_bytes()))
+            .map_err(|_| crate::DeviceKeyProtectionError::Encrypt)
+    }
+}
 
 // The remote derive creates a private encoder without implementing Serialize on the key.
 #[derive(Serialize)]
@@ -98,9 +115,17 @@ pub(crate) struct EnrollmentEncryption<'a> {
     pub(crate) nonce: &'a Nonce<Aes256Gcm>,
 }
 
-impl EnrollmentProviderPayload<&EnrollmentProviders, &EnrollmentInvite> {
+#[derive(Serialize)]
+struct EnrollmentPlaintext<'a> {
+    providers: &'a EnrollmentProviders,
+    #[serde(rename = "identity")]
+    keyring: EnrollmentKeyringTarget,
+    invite: EnrollmentInvitePayload<'a>,
+}
+
+impl EnrollmentTransfer<'_> {
     fn encode(self) -> EnrollmentResult<Zeroizing<Vec<u8>>> {
-        let payload = EnrollmentProviderPayload {
+        let payload = EnrollmentPlaintext {
             providers: self.providers,
             keyring: self.keyring,
             invite: EnrollmentInvitePayload {
@@ -164,8 +189,9 @@ impl EpochRecoverySeal<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::enrollment::EnrollmentProviderPayload;
     use crate::{
-        DecryptedPlaintext, EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviderDataRef,
+        DecryptedPlaintext, EnrollmentInvite, EnrollmentProvider, EnrollmentProviderDataRef,
         SharedEnrollmentProvider, SharedEnrollmentProviderData,
     };
     use serde_json::json;
@@ -177,7 +203,7 @@ mod tests {
             "joiner@example.com".to_owned(),
             "shared-folder-abc".to_owned(),
         ));
-        let payload = EnrollmentProviderPayload {
+        let payload = EnrollmentTransfer {
             providers: &EnrollmentProviders::single(provider),
             keyring: EnrollmentKeyringTarget::fixture("Shared keyring"),
             invite: &EnrollmentInvite::fixture()?,
@@ -201,16 +227,17 @@ mod tests {
         assert!(!wire.contains("access_token"));
         assert!(!wire.contains("refresh_token"));
 
-        let invalid = json!({
-            "providers": [{
-                "onboardingType": "shared-provider-grant",
-                "provider": {
-                    "type": "oauth-file",
-                    "preset": "google-drive",
-                    "access_token": "owner-token"
-                }
-            }]
-        });
+        let mut invalid: serde_json::Value = serde_json::from_slice(&encoded)?;
+        *invalid
+            .get_mut("providers")
+            .ok_or_else(|| anyhow::anyhow!("missing providers"))? = json!([{
+            "onboardingType": "shared-provider-grant",
+            "provider": {
+                "type": "oauth-file",
+                "preset": "google-drive",
+                "access_token": "owner-token"
+            }
+        }]);
         assert!(serde_json::from_value::<EnrollmentProviderPayload>(invalid).is_err());
         Ok(())
     }

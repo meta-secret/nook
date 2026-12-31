@@ -601,7 +601,7 @@ impl NookVaultManager {
         }?;
         let typed_prf_output = prf_output?;
         let secret = record.unlock_passkey(&nook_core::PasskeyIdentityUnlock {
-            stored_device_id: stored_device_id.as_str(),
+            stored_device_id: &stored_device_id,
             prf_output: &typed_prf_output,
         })?;
         let app_key = AppKey::from_secret_str(&secret)?;

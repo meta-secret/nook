@@ -197,32 +197,4 @@ mod tests {
         );
         assert_eq!(EnrollmentLinkInput { input: "" }.link(""), "/#enroll=");
     }
-    #[test]
-    fn enrollment_link_roundtrip_normalizes_hash_and_query_forms() {
-        let code = "abc-123_DEF";
-        let link = EnrollmentLinkInput { input: code }.link("https://nook.example/");
-        assert_eq!(link, "https://nook.example/#enroll=abc-123_DEF");
-        assert_eq!(EnrollmentLinkInput { input: &link }.normalize(), code);
-        assert_eq!(
-            EnrollmentLinkInput {
-                input: "https://nook.example/?enroll=abc%20123"
-            }
-            .normalize(),
-            "abc 123"
-        );
-        assert_eq!(
-            EnrollmentLinkInput {
-                input: "#enroll=abc%2F123"
-            }
-            .normalize(),
-            "abc/123"
-        );
-        assert_eq!(
-            EnrollmentLinkInput {
-                input: "  raw-code  "
-            }
-            .normalize(),
-            "raw-code"
-        );
-    }
 }

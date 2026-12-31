@@ -5,6 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+mod roster;
 use super as genesis;
 use super::super::multi_device;
 use super::{
@@ -24,6 +25,7 @@ use crate::{
 };
 use ed25519_dalek::{Signer, SigningKey};
 use multi_device::VaultMetaRecord;
+use roster::{CompletedGenesis, ParticipantLabel, Roster, Submission};
 
 use super::payload::{SentinelPayloadClassification, SentinelPayloadHeader};
 
@@ -66,8 +68,8 @@ use super::payload::{SentinelPayloadClassification, SentinelPayloadHeader};
 /// Public request data cannot construct a collecting capability.
 /// ```compile_fail,E0451
 /// use nook_auth2::{SentinelGenesisSession, SentinelGenesisRequest};
-/// let forge = |request: SentinelGenesisRequest| {
-///     let _ = SentinelGenesisSession { request, participants: Vec::new() };
+/// let forge = |session: SentinelGenesisSession, request: SentinelGenesisRequest| {
+///     let _ = SentinelGenesisSession { request, ..session };
 /// };
 /// ```
 ///
@@ -90,7 +92,7 @@ use super::payload::{SentinelPayloadClassification, SentinelPayloadHeader};
 #[derive(Debug)]
 pub struct SentinelGenesisSession {
     request: SentinelGenesisRequest,
-    participants: Vec<SentinelGenesisParticipant>,
+    participants: Roster,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,11 +127,11 @@ impl SentinelGenesisRejection {
 /// ```
 ///
 /// ```compile_fail,E0451
-/// use nook_auth2::{SentinelGenesisSession, ReadySentinelGenesis};
+/// use nook_auth2::ReadySentinelGenesis;
 /// use ed25519_dalek::SigningKey;
-/// let forge = |session: SentinelGenesisSession, signing_key: &SigningKey| {
-///     let _ = ReadySentinelGenesis { session, signing_key };
-/// };
+/// fn substitute<'a>(ready: ReadySentinelGenesis<'a>, signing_key: &'a SigningKey) {
+///     let _ = ReadySentinelGenesis { signing_key, ..ready };
+/// }
 /// ```
 ///
 /// ```compile_fail,E0061
@@ -150,7 +152,7 @@ impl SentinelGenesisRejection {
 /// let decode = |json: &str| serde_json::from_str::<ReadySentinelGenesis<'_>>(json);
 /// ```
 pub struct ReadySentinelGenesis<'signing> {
-    session: SentinelGenesisSession,
+    session: CompletedGenesis,
     signing_key: &'signing SigningKey,
 }
 
@@ -187,7 +189,7 @@ impl SentinelGenesisSession {
             .and_then(genesis::CheckedSentinelGenesisResponse::sign)?;
         let session = Self {
             request,
-            participants: Vec::new(),
+            participants: Roster::empty(),
         };
         session
             .collect(response)
@@ -197,67 +199,20 @@ impl SentinelGenesisSession {
     pub fn request(&self) -> &SentinelGenesisRequest {
         &self.request
     }
-    #[must_use]
-    pub fn participants(&self) -> &[SentinelGenesisParticipant] {
-        &self.participants
-    }
-    #[must_use]
-    pub fn readiness(&self) -> SentinelGenesisReadiness {
-        if self.participants.len() == usize::from(u8::from(self.request.policy.participant_count)) {
-            SentinelGenesisReadiness::Complete
-        } else {
-            SentinelGenesisReadiness::Collecting
-        }
-    }
     fn reject(self, error: MultiDeviceError) -> SentinelGenesisRejection {
         SentinelGenesisRejection {
             session: Box::new(self),
             error,
         }
     }
-    fn validate_response(
-        &self,
-        response: &SentinelGenesisParticipantResponse,
-    ) -> MultiDeviceResult<()> {
-        self.request.validate()?;
-        if response.version != GENESIS_VERSION || response.session_id != self.request.session_id {
-            return Err(MultiDeviceError::InvalidSentinelGenesisSession);
-        }
-        response.participant.validate_for(&response.session_id)?;
-        response.verify_signature()?;
-        self.validate_roster_admission(&response.participant)
-    }
-    fn validate_roster_admission(
-        &self,
-        participant: &SentinelGenesisParticipant,
-    ) -> MultiDeviceResult<()> {
-        if self.participants.iter().any(|existing| {
-            existing.device_id == participant.device_id
-                || existing.encryption_public_key == participant.encryption_public_key
-                || existing.signing_public_key == participant.signing_public_key
-        }) {
-            Err(MultiDeviceError::DuplicateSentinelGenesisParticipant {
-                device_id: participant.device_id.to_string(),
-            })
-        } else if self.participants.len()
-            >= usize::from(u8::from(self.request.policy.participant_count))
-        {
-            Err(MultiDeviceError::SentinelGenesisRosterFull)
-        } else {
-            Ok(())
-        }
-    }
     pub fn collect(
-        mut self,
+        self,
         response: SentinelGenesisParticipantResponse,
     ) -> Result<Self, SentinelGenesisRejection> {
-        match self.validate_response(&response) {
-            Ok(()) => {
-                self.participants.push(response.participant);
-                Ok(self)
-            }
-            Err(error) => Err(self.reject(error)),
-        }
+        self.submit(Submission {
+            response,
+            label: ParticipantLabel::Signed,
+        })
     }
     fn response_from_payload(
         payload: &str,
@@ -284,138 +239,15 @@ impl SentinelGenesisSession {
             return Err(self.reject(MultiDeviceError::DeviceNameTooLong));
         }
         match Self::response_from_payload(payload) {
-            Ok(response) => {
-                let mut next = self.collect(response)?;
-                if !label.is_empty() {
-                    let Some(participant) = next.participants.last_mut() else {
-                        return Err(next.reject(MultiDeviceError::InvalidSentinelGenesisSession));
-                    };
-                    label.clone_into(&mut participant.label);
-                }
-                Ok(next)
-            }
-            Err(error) => Err(self.reject(error)),
-        }
-    }
-    fn validate_issuance(&self, signing_key: &SigningKey) -> MultiDeviceResult<()> {
-        match self.readiness() {
-            SentinelGenesisReadiness::Collecting => {
-                Err(MultiDeviceError::SentinelGenesisIncomplete {
-                    required: self.request.policy.participant_count,
-                    available: SentinelParticipantCount::try_from_len(self.participants.len())
-                        .map_err(|_| MultiDeviceError::SentinelParticipantCountOverflow)?,
-                })
-            }
-            SentinelGenesisReadiness::Complete => {
-                self.validate_issuer(signing_key)?;
-                self.request.validate()
-            }
-        }
-    }
-    fn validate_issuer(&self, signing_key: &SigningKey) -> MultiDeviceResult<()> {
-        if DeviceSigningPublicKey::from_signing_key(signing_key)
-            != self.request.initiator_signing_public_key
-            || !self.participants.iter().any(|participant| {
-                participant.device_id == self.request.initiator_device_id
-                    && participant.signing_public_key == self.request.initiator_signing_public_key
-            })
-        {
-            Err(MultiDeviceError::InvalidSentinelGenesisSignature)
-        } else {
-            Ok(())
-        }
-    }
-    pub fn prepare(
-        self,
-        signing_key: &SigningKey,
-    ) -> Result<ReadySentinelGenesis<'_>, SentinelGenesisRejection> {
-        match self.validate_issuance(signing_key) {
-            Ok(()) => Ok(ReadySentinelGenesis {
-                session: self,
-                signing_key,
+            Ok(response) => self.submit(Submission {
+                response,
+                label: match label {
+                    "" => ParticipantLabel::Signed,
+                    name => ParticipantLabel::Owner(name),
+                },
             }),
             Err(error) => Err(self.reject(error)),
         }
-    }
-}
-impl ReadySentinelGenesis<'_> {
-    pub fn issue(self, store_id: &StoreId) -> MultiDeviceResult<SentinelGenesisIssued> {
-        let Self {
-            session,
-            signing_key: initiator_signing_key,
-        } = self;
-        let recipients = session
-            .participants
-            .iter()
-            .map(|participant| {
-                (
-                    participant.device_id.clone(),
-                    participant.encryption_public_key.clone(),
-                )
-            })
-            .collect::<Vec<_>>();
-        let (keys, share_records) =
-            SentinelShareEnvelope::create_sentinel_root_share_records_for_recipients(
-                CreateSentinelRootShareRecordsForRecipientsRequest {
-                    recipients: &recipients,
-                    threshold: session.request.policy.threshold,
-                },
-            )?;
-        // Construction is all-or-nothing: only publish the result after every
-        // record has parsed and every delivery has been signed.
-        let mut deliveries = Vec::with_capacity(share_records.len());
-        for (participant, record) in session.participants.iter().zip(&share_records) {
-            let VaultMetaRecord::SentinelShare(device_id, share) = (record).classify()? else {
-                return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
-            };
-            if device_id != participant.device_id {
-                return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
-            }
-            let mut delivery = SentinelGenesisShareDelivery {
-                version: GENESIS_VERSION,
-                session_id: session.request.session_id.clone(),
-                store_id: store_id.clone(),
-                policy: session.request.policy,
-                device_id,
-                encryption_public_key: participant.encryption_public_key.clone(),
-                share,
-                initiator_signing_public_key: session.request.initiator_signing_public_key.clone(),
-                signature: String::new(),
-            };
-            delivery.signature = hex::encode(
-                initiator_signing_key
-                    .sign(&delivery.signing_bytes()?)
-                    .to_bytes(),
-            );
-            deliveries.push(delivery);
-        }
-        let roster = session
-            .participants
-            .iter()
-            .map(|participant| {
-                Ok(VaultMember {
-                    auth_id: participant.encryption_public_key.auth_id()?,
-                    device_id: participant.device_id.clone(),
-                    public_key: participant.encryption_public_key.clone(),
-                    enrolled_at: String::new(),
-                    label: if participant.label.is_empty() {
-                        MemberLabelState::Unnamed
-                    } else {
-                        MemberLabelState::Named(participant.label.clone())
-                    },
-                })
-            })
-            .collect::<MultiDeviceResult<Vec<_>>>()?;
-        let mut records = VaultMember::build_members_records(BuildMembersRecordsRequest {
-            roster: roster,
-            members_key: &keys.members_key,
-        })?;
-        records.extend(share_records);
-        Ok(SentinelGenesisIssued {
-            records,
-            participants: session.participants,
-            deliveries,
-        })
     }
 }
 
@@ -532,28 +364,6 @@ mod tests {
             .into_parts();
         assert!(matches!(error, MultiDeviceError::SentinelGenesisRosterFull));
         assert_eq!(session.participants().len(), 2);
-        Ok(())
-    }
-    #[test]
-    fn oversized_internal_roster_is_rejected_without_reconstruction() -> anyhow::Result<()> {
-        let signer = SigningKey::from_bytes(&[1; 32]);
-        let mut session = Fixture::start(&signer)?;
-        let participant = session
-            .participants
-            .first()
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("genesis session must contain its owner"))?;
-        session.participants = vec![participant; usize::from(u8::MAX) + 1];
-        let (session, error) = session
-            .prepare(&signer)
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("oversized roster admitted"))?
-            .into_parts();
-        assert!(matches!(
-            error,
-            MultiDeviceError::SentinelParticipantCountOverflow
-        ));
-        assert_eq!(session.participants().len(), usize::from(u8::MAX) + 1);
         Ok(())
     }
 }

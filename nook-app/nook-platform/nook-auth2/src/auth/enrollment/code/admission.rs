@@ -74,7 +74,7 @@ impl CheckedEnrollmentEnvelope {
     /// transport must not choose arbitrary CPU work on the receiving device.
     pub fn parse_current(code: &str) -> EnrollmentResult<Self> {
         let checked = Self::parse(code)?;
-        if u32::from(checked.envelope.iterations) != PBKDF2_ITERATIONS {
+        if checked.envelope.iterations != PBKDF2_ITERATIONS {
             return Err(EnrollmentError::UnsupportedEncryptionParameters);
         }
         Ok(checked)
@@ -159,7 +159,7 @@ impl CheckedEnrollmentEnvelope {
                 return Err(EnrollmentError::UnsupportedEncryptionParameters);
             }
         }
-        if u32::from(envelope.iterations) == 0 {
+        if envelope.iterations == crate::EnrollmentKeyDerivationIterations::from(0) {
             return Err(EnrollmentError::MissingKdfParameters);
         }
         if envelope.entry_id.is_empty() {

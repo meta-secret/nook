@@ -18,6 +18,7 @@ use crate::{
     ListingAppKey, ListingKeyring, ListingLocalKeyring, LocalEventStore, LocalEventWrite,
     LocalKeyStore, LocalKeyringLog, StoreId, VaultMetaGraphProjection, VaultMetaState,
 };
+use nook_auth2::LocalKeyringState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tsify::Tsify;
@@ -70,20 +71,20 @@ impl BrowserVaultKeys<'_> {
         else {
             return ListingKeyring::NoKeyringInUse;
         };
-        let fresh = self
+        let local = match self
             .directory
             .keyrings()
             .iter()
             .find(|keyring| &keyring.keyring_id == selected)
-            .is_some_and(|keyring| keyring.is_fresh_local_keyring(local_log));
+            .map(|keyring| keyring.local_state(local_log))
+        {
+            Some(LocalKeyringState::Provisional(_)) => ListingLocalKeyring::Fresh,
+            Some(LocalKeyringState::Established(_)) | None => ListingLocalKeyring::InUse,
+        };
         ListingKeyring::InUse(ListingAppKey {
             app_id: entry.app_id().clone(),
             keyring_id: selected.clone(),
-            local: if fresh {
-                ListingLocalKeyring::Fresh
-            } else {
-                ListingLocalKeyring::InUse
-            },
+            local,
         })
     }
 

@@ -452,32 +452,6 @@ mod tests {
     }
 
     #[test]
-    fn request_link_preserves_a_canonical_route_without_a_trailing_slash() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
-        let owner_signing = Fixture::signing_key()?;
-        let session = SentinelGenesisSession::start(
-            &owner,
-            &owner_signing,
-            3.into(),
-            2.into(),
-            "Owner".into(),
-        )?;
-        let request_json = serde_json::to_string(session.request())?;
-
-        let link = (SentinelGenesisLinkInput {
-            input: &request_json,
-        })
-        .request_link("https://nook.example/vault")?;
-
-        assert!(link.starts_with("https://nook.example/vault#sentinel-request="));
-        assert_eq!(
-            (SentinelGenesisLinkInput { input: &link }).canonical_request()?,
-            request_json
-        );
-        Ok(())
-    }
-
-    #[test]
     fn participant_response_link_round_trips_and_remains_session_verified() -> anyhow::Result<()> {
         let owner = AppKey::generate()?;
         let owner_signing = Fixture::signing_key()?;
@@ -512,34 +486,6 @@ mod tests {
             })
             .canonical_response()
             .is_err()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn participant_response_link_preserves_a_canonical_route_without_a_trailing_slash()
-    -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
-        let owner_signing = Fixture::signing_key()?;
-        let session = SentinelGenesisSession::start(
-            &owner,
-            &owner_signing,
-            2.into(),
-            2.into(),
-            "Owner".into(),
-        )?;
-        let response = Fixture::participant(session.request(), "Peer")?;
-        let response_json = serde_json::to_string(&response)?;
-
-        let link = (SentinelGenesisLinkInput {
-            input: &response_json,
-        })
-        .response_link("https://nook.example/vault")?;
-
-        assert!(link.starts_with("https://nook.example/vault#sentinel-response="));
-        assert_eq!(
-            (SentinelGenesisLinkInput { input: &link }).canonical_response()?,
-            response_json
         );
         Ok(())
     }

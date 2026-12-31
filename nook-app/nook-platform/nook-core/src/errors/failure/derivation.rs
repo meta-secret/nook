@@ -72,11 +72,11 @@ mod tests {
     }
 
     #[test]
-    fn membership_refusals_a_person_acts_on_become_refusals() {
+    fn membership_refusals_a_person_acts_on_become_refusals() -> anyhow::Result<()> {
         for (error, failure) in [
             (
                 MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: "idn_private".to_owned(),
+                    keyring_id: crate::KeyringId::generate()?,
                 },
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse)),
             ),
@@ -91,5 +91,6 @@ mod tests {
         ] {
             assert_eq!(NookFailure::from(&VaultError::MultiDevice(error)), failure);
         }
+        Ok(())
     }
 }

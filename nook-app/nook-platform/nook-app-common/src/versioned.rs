@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::any::{TypeId, type_name};
-use std::cmp::Ordering;
+mod migration;
 use std::fmt;
 use std::num::{NonZeroU32, TryFromIntError};
 use strum::EnumString;
@@ -221,40 +221,7 @@ pub trait VersionFamily: Sized {
     /// # Errors
     /// Reject a mismatched source, unsupported path or wrong destination.
     fn migrate(self, migration: Migration) -> Result<Self, MigrationError> {
-        let mut actual = self.version();
-        match actual.cmp(&migration.from) {
-            Ordering::Equal => {}
-            Ordering::Less | Ordering::Greater => {
-                return Err(MigrationError::SourceMismatch {
-                    declared: migration.from,
-                    actual,
-                });
-            }
-        }
-        match migration.to.cmp(&Current::<Self>::VERSION) {
-            Ordering::Greater => return Err(MigrationError::Unsupported(migration)),
-            Ordering::Less | Ordering::Equal => {}
-        }
-        let mut value = self;
-        loop {
-            match actual.cmp(&migration.to) {
-                Ordering::Equal => return Ok(value),
-                Ordering::Greater => return Err(MigrationError::Unsupported(migration)),
-                Ordering::Less => {}
-            }
-            let previous = actual;
-            value = value.advance();
-            actual = value.version();
-            match actual.cmp(&previous) {
-                Ordering::Greater => {}
-                Ordering::Less | Ordering::Equal => {
-                    return Err(MigrationError::TargetMismatch {
-                        requested: migration.to,
-                        actual,
-                    });
-                }
-            }
-        }
+        migration.resolve(self)
     }
 }
 
@@ -586,23 +553,6 @@ mod tests {
     }
 
     #[test]
-    fn version_lookup_returns_the_declared_revision_for_each_variant() {
-        const ORIGINAL: ObjectVersion = VersionedObject::version_of(&ModeV1);
-        const CURRENT: ObjectVersion = VersionedObject::version_of(&ModeV4 {
-            location: Location::Cloud,
-        });
-
-        assert_eq!(ORIGINAL, ModeV1::VERSION);
-        assert_eq!(CURRENT, ModeV4::VERSION);
-        assert_eq!(ModeVersions::V1(ModeV1).version(), ORIGINAL);
-        assert_eq!(ModeVersions::V2(ModeV2::Online).version(), ModeV2::VERSION);
-        let current = ModeVersions::V4(ModeV4 {
-            location: Location::Local,
-        });
-        assert_eq!(current.version(), CURRENT);
-    }
-
-    #[test]
     fn traverses_adjacent_steps_and_can_stop_at_a_requested_intermediate()
     -> Result<(), MigrationError> {
         let original = ModeVersions::V1(ModeV1);
@@ -611,6 +561,11 @@ mod tests {
             to: ModeV2::VERSION,
         })?;
         assert_eq!(at_v2, ModeVersions::V2(ModeV2::Offline));
+        let unchanged = at_v2.migrate(Migration {
+            from: ModeV2::VERSION,
+            to: ModeV2::VERSION,
+        })?;
+        assert_eq!(unchanged, ModeVersions::V2(ModeV2::Offline));
         let mode: ModeV4 = ModeVersions::V1(ModeV1).curr();
         assert_eq!(mode.location, Location::Local);
         let migrated = ModeVersions::V1(ModeV1).migrate(Migration {
@@ -692,13 +647,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_future_tag_even_when_the_payload_shape_matches() {
-        let wire = r#"{"version":"V2","data":"Personal"}"#;
-        assert!(serde_json::from_str::<LabelVersions>(wire).is_err());
-    }
-
-    #[test]
     fn rejects_numeric_pairs_unknown_tags_and_ambiguous_fields() {
+        let future = r#"{"version":"V2","data":"Personal"}"#;
+        assert!(serde_json::from_str::<LabelVersions>(future).is_err());
         for invalid in [
             r#"[2,"Online"]"#,
             "[1,null]",
@@ -749,12 +700,6 @@ mod tests {
         assert_eq!(mode.location, Location::Stalled);
         assert_eq!(label, LabelV1::Personal);
         Ok(())
-    }
-
-    #[test]
-    fn selects_the_concrete_current_payload_from_an_older_variant() {
-        let mode: ModeV4 = ModeVersions::V2(ModeV2::Online).curr();
-        assert_eq!(mode.location, Location::Cloud);
     }
 
     #[test]

@@ -148,7 +148,10 @@ async fn invited_device_reuses_passkey_without_reusing_membership()
         .await?;
     let id = manager.device_id();
     let signer = manager.ensure_signing_identity().await?.public_key();
-    assert_ne!(id, existing.device_id());
+    assert_ne!(
+        &nook_core::AppId::parse(&id).map_err(crate::NookError::from)?,
+        existing.device_id()
+    );
     assert_ne!(signer, original.public_key());
     assert_eq!(
         manager.device_protection_device_mode().await?,

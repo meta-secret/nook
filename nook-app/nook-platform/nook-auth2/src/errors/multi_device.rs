@@ -3,7 +3,7 @@
 use super::age_crypto::AgeCryptoError;
 use super::validation::ValidationError;
 use super::vault_crypto::VaultCryptoError;
-use crate::{SentinelParticipantCount, SentinelShareCount, SentinelThreshold};
+use crate::{KeyringId, SentinelParticipantCount, SentinelShareCount, SentinelThreshold};
 use thiserror::Error;
 
 pub type MultiDeviceResult<T> = Result<T, MultiDeviceError>;
@@ -66,20 +66,20 @@ pub enum MultiDeviceError {
 
     #[error("Keyring {keyring_id} is already in use; it keeps its name.")]
     #[strum_discriminants(serde(rename = "identityAlreadyInUse"))]
-    KeyringAlreadyInUse { keyring_id: String },
+    KeyringAlreadyInUse { keyring_id: KeyringId },
 
     #[error("Keyring {keyring_id} lists a signer for this key that its passkey does not derive.")]
     PasskeySignerNotListed { keyring_id: String },
 
     #[error("Keyring {keyring_id} already exists on this installation.")]
     #[strum_discriminants(serde(rename = "replicatedIdentityAlreadyLocal"))]
-    ReplicatedKeyringAlreadyLocal { keyring_id: String },
+    ReplicatedKeyringAlreadyLocal { keyring_id: KeyringId },
 
     #[error(
         "This key already belongs to keyring {keyring_id}; join another keyring with its own key."
     )]
     #[strum_discriminants(serde(rename = "appKeyBelongsToAnotherIdentity"))]
-    AppKeyBelongsToAnotherKeyring { keyring_id: String },
+    AppKeyBelongsToAnotherKeyring { keyring_id: KeyringId },
 
     #[error("Vault DEK epoch is stale: expected {expected}, found {actual}.")]
     StaleVaultDekEpoch { expected: String, actual: String },
@@ -147,7 +147,7 @@ pub enum MultiDeviceError {
     InvalidSentinelGenesisSignature,
 
     #[error("Sentinel genesis participant already exists: {device_id}.")]
-    DuplicateSentinelGenesisParticipant { device_id: String },
+    DuplicateSentinelGenesisParticipant { device_id: crate::AppId },
 
     #[error("Sentinel genesis roster is full.")]
     SentinelGenesisRosterFull,

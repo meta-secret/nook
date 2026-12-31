@@ -16,7 +16,7 @@ pub(super) use compressed_json::DeflatedJson;
 pub use state::*;
 
 pub use access::{ConnectAccessStatus, DeviceJoinStatus};
-pub use join::{JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance};
+pub use join::{JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance, JoinedVault};
 pub use key_actions::{AuthRecordIssuance, VaultRecordView};
 
 pub use sentinel::{
@@ -75,7 +75,7 @@ mod fixtures {
         ) -> anyhow::Result<Vec<StoredSecretRecord>> {
             let PendingEnrollment {
                 approver,
-                mut records,
+                records,
                 joiner,
             } = request;
             let join = match VaultMetaState::pending_join_for_device(PendingJoinForDeviceRequest {
@@ -87,20 +87,12 @@ mod fixtures {
                     return Err(io::Error::other("pending join fixture must exist").into());
                 }
             };
-            let (auth_record, join_key, member_records) = JoinRequestApproval::new(
-                &self.keys.secrets_key,
-                &self.keys.members_key,
-                join,
+            let records = JoinRequestApproval {
+                keys: self.keys,
                 approver,
-                &records,
-            )
-            .approve()?;
-            records.retain(|record| record.key.as_str() != join_key);
-            records.push(auth_record);
-            VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-                records: &mut records,
-                member_records,
-            })?;
+                join,
+            }
+            .approve(records)?;
             Ok(records)
         }
     }
@@ -130,24 +122,12 @@ mod tests {
     use crate::errors::{MultiDeviceError, VaultCryptoError};
 
     #[test]
-    fn genesis_device_can_decrypt_vault_keys() -> anyhow::Result<()> {
-        let keys = VaultKeys::generate()?;
-        let (genesis, records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        assert_eq!(
-            VaultRecordView::new(&records).secrets_key(&genesis)?,
-            keys.secrets_key
-        );
-        assert_eq!(
-            VaultRecordView::new(&records).members_key(&genesis)?,
-            keys.members_key
-        );
-        Ok(())
-    }
-
-    #[test]
     fn second_device_join_request_and_approval_roundtrips_key_access() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
+        let owner = VaultRecordView::new(&records);
+        assert_eq!(owner.secrets_key(&genesis)?, keys.secrets_key);
+        assert_eq!(owner.members_key(&genesis)?, keys.members_key);
 
         let joiner = AppKey::generate()?;
         records.push(
@@ -367,14 +347,12 @@ mod tests {
         };
 
         assert!(matches!(
-            JoinRequestApproval::new(
-                &keys.secrets_key,
-                &keys.members_key,
-                join.clone(),
-                &genesis,
-                &records
-            )
-            .approve(),
+            JoinRequestApproval {
+                keys: &keys,
+                join: join.clone(),
+                approver: &genesis
+            }
+            .approve(records.clone()),
             Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
 
@@ -387,14 +365,12 @@ mod tests {
             },
         )?);
         assert!(matches!(
-            JoinRequestApproval::new(
-                &keys.secrets_key,
-                &keys.members_key,
+            JoinRequestApproval {
+                keys: &keys,
                 join,
-                &genesis,
-                &records
-            )
-            .approve(),
+                approver: &genesis
+            }
+            .approve(records),
             Err(MultiDeviceError::VaultCrypto(VaultCryptoError::Decrypt(_)))
         ));
         Ok(())
@@ -407,9 +383,7 @@ pub use roster::{
     ReplaceMemberRecordsRequest, ResolveMemberRosterRequest, RevokeVaultMemberRequest,
 };
 
-pub use access::{
-    AssessConnectAccessRequest, DeviceIsEnrolledRequest, PendingJoinForDeviceRequest,
-};
+pub use access::{AssessConnectAccessRequest, PendingJoinForDeviceRequest};
 
 pub use roster::RosterAddMemberRequest;
 

@@ -476,9 +476,9 @@ mod tests {
     #[wasm_bindgen_test]
     fn an_existing_app_key_has_its_own_actionable_failure() -> Result<(), NookRejection> {
         let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-            keyring_id: "secret-identity".to_owned(),
+            keyring_id: nook_core::KeyringId::parse("idn_abcdefghijk").map_err(NookError::from)?,
         });
-        assert!(!String::from(rejection.message()).contains("secret-identity"));
+        assert!(!String::from(rejection.message()).contains("idn_abcdefghijk"));
         let failure = read_nook_failure(&rejection)?;
         assert!(!failure_ends_invite(&failure)?);
         let report = failure

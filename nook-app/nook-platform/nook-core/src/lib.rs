@@ -151,20 +151,18 @@ pub use device_key_protection::{
     PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock,
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
-    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
-    WrappedDeviceIdentity,
+    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, WebAuthnCredentialId,
+    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 pub use enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload, DriveInvite,
     DriveInvitePassphrase, DriveInviteRecipient, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
     EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance, EnrollmentIssueInput,
     EnrollmentKeyringTarget, EnrollmentLinkInput, EnrollmentProvider, EnrollmentProviderDataRef,
-    EnrollmentProviders, EnrollmentState, GithubEnrollmentToken, InviteSigningSeed,
-    OAuthAccountIdentity, OAuthFileEnrollment, PersonalCredentialTransfer,
-    PersonalEnrollmentProvider, PersonalEnrollmentProviderData, S3EnrollmentConnection,
-    S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider, SharedEnrollmentProviderData,
-    SharedProviderGrant, TypedEnrollmentProvider,
+    EnrollmentProviders, GithubEnrollmentToken, InviteSigningSeed, OAuthAccountIdentity,
+    OAuthFileEnrollment, PersonalEnrollmentProvider, PersonalEnrollmentProviderData,
+    S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
+    SharedEnrollmentProviderData,
 };
 pub use errors::{
     AgeCryptoError, AgeCryptoErrorKind, AnswerDefect, AppProtectionFailure, BrowserFailure,
@@ -351,12 +349,11 @@ pub use nook_auth2::{
     KeyringConnectionKeyRequest, KeyringCreation, KeyringDirectory, KeyringDirectoryRejection,
     KeyringDirectoryResolution, KeyringDirectoryVaultKeys, KeyringId, KeyringInvitationBinding,
     KeyringInvitationBindingRequest, KeyringInviteId, KeyringMember, KeyringMemberSigningUpdate,
-    KeyringMemberVaultGrant, KeyringPublicName, KeyringRejection, KeyringSelection,
-    KeyringVaultBinding, KeyringVaultDek, KeyringVaultDekEpoch, KeyringVaultEventId,
-    KeyringVaultKeyOpening, KeyringVaultKeys, LocalKeyRetirement, LocalKeyringLog,
-    MemberDekEnvelope, PublicKeyringLabel, RecoveryRetirement, ReplicatedKeyringAddition,
-    ReplicatedKeyringAdoption, ReplicatedKeyringMembership, ReplicatedVaultGrant,
-    SentinelShareEnvelope, VaultMember,
+    KeyringPublicName, KeyringRejection, KeyringSelection, KeyringVaultBinding, KeyringVaultDek,
+    KeyringVaultDekEpoch, KeyringVaultEventId, KeyringVaultKeyOpening, KeyringVaultKeys,
+    LocalKeyRetirement, LocalKeyringLog, MemberDekEnvelope, PublicKeyringLabel, RecoveryRetirement,
+    ReplicatedKeyringAddition, ReplicatedKeyringAdoption, ReplicatedKeyringMembership,
+    ReplicatedVaultGrant, SentinelShareEnvelope, VaultMember,
 };
 
 pub use auth::creation_evidence::{
@@ -364,10 +361,10 @@ pub use auth::creation_evidence::{
 };
 pub use multi_device::{
     AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, JoinRequest, JoinRequestApproval,
-    JoinRequestDenial, JoinRequestIssuance, MEMBER_RECORD_PREFIX, MemberEntry, OpenedSentinelShare,
-    SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction, SentinelParticipantEntry,
-    SentinelShareOpening, SentinelShareVersion, VaultKeys, VaultMetaRecord, VaultMetaState,
-    VaultRecordView,
+    JoinRequestDenial, JoinRequestIssuance, JoinedVault, MEMBER_RECORD_PREFIX, MemberEntry,
+    OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction,
+    SentinelParticipantEntry, SentinelShareOpening, SentinelShareVersion, VaultKeys,
+    VaultMetaRecord, VaultMetaState, VaultRecordView,
 };
 pub use nook_event_log::{
     CreationOrigin, CreationRpId, EventCopyComparison, KeyringProvenance, ObservedRpId,
@@ -653,10 +650,9 @@ mod test_support {
 
 pub use nook_auth2::{
     AssessConnectAccessRequest, BuildMembersRecordsRequest, DecryptMemberEntryRequest,
-    DeviceIsEnrolledRequest, EncryptMemberEntryRequest, GenesisMembersRecordsRequest,
-    KeyringVaultGenesisRecordsRequest, MemberFromIdentityRequest, PendingJoinForDeviceRequest,
-    RenameVaultMemberRequest, ReplaceMemberRecordsRequest, ResolveMemberRosterRequest,
-    RevokeVaultMemberRequest,
+    EncryptMemberEntryRequest, GenesisMembersRecordsRequest, KeyringVaultGenesisRecordsRequest,
+    MemberFromIdentityRequest, PendingJoinForDeviceRequest, RenameVaultMemberRequest,
+    ReplaceMemberRecordsRequest, ResolveMemberRosterRequest, RevokeVaultMemberRequest,
 };
 
 pub use nook_auth2::RosterAddMemberRequest;

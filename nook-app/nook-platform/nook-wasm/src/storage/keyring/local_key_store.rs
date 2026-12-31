@@ -389,7 +389,7 @@ impl NookDatabase {
         {
             return Err(NookDatabase::map_domain_error(
                 MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: local_keyring_id.to_string(),
+                    keyring_id: local_keyring_id.clone(),
                 },
             ));
         }
