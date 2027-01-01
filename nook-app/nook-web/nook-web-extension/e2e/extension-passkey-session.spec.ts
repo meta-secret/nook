@@ -23,6 +23,7 @@ import {
   registerWebsitePasskeyThroughExtension,
   setupPasskeyExtensionPopup,
   simpleVaultBaseUrl,
+  SimpleVaultFirstRun,
   startLoginServer,
   stopExtensionServiceWorker,
   waitForExtensionPairingReady,
@@ -691,8 +692,16 @@ test("approves the extension into an existing local vault's keyring without even
     // Connect from the extension. Unlock must work without a pairing grant.
     const popupPage = await setupPasskeyExtensionPopup(context)
     const simplePage = await context.newPage()
-    await simplePage.goto(simpleVaultBaseUrl)
-    await createLocalVaultOnLogin(simplePage, vaultName, 'authenticated-shell')
+    try {
+      await new SimpleVaultFirstRun(simplePage).open()
+      await createLocalVaultOnLogin(
+        simplePage,
+        vaultName,
+        'authenticated-shell',
+      )
+    } finally {
+      await attachNookLogsForTest(simplePage, testInfo)
+    }
 
     const worker = await getServiceWorker(context)
     const extensionId = new URL(worker.url()).host
