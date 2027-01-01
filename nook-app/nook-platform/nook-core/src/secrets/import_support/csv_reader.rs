@@ -1,8 +1,9 @@
 //! A size-checked source binds the header layout to exactly one CSV cursor.
 use super::{
-    CsvHeaders, ImportItemDisposition, ImportSkipReason, SecretImportSourceRecordCount,
-    SecretImportUnsupportedRecordCount,
+    CsvExportColumn, CsvHeaders, ImportItemDisposition, ImportSkipReason,
+    SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount,
 };
+use crate::secrets::lastpass_import::LastPassColumn;
 use crate::{
     AuthenticatorIssuerHostsError, AuthenticatorSecret, LoginSecret, SecretValue, ValidationError,
 };
@@ -167,6 +168,14 @@ pub(crate) enum RequiredPasswordHeader<'a> {
     Standard(&'a CsvHeaders),
     Browser(&'a CsvHeaders),
 }
+impl RequiredPasswordHeader<'_> {
+    pub(crate) fn find(self) -> CsvExportColumn {
+        match self {
+            Self::Standard(headers) => headers.find(&["password"]),
+            Self::Browser(headers) => headers.find(&["password", "secret"]),
+        }
+    }
+}
 
 #[derive(Debug, Error)]
 #[error("missing exported password column")]
@@ -177,11 +186,7 @@ pub(crate) struct RequiredPasswordColumn(usize);
 impl TryFrom<RequiredPasswordHeader<'_>> for RequiredPasswordColumn {
     type Error = MissingPasswordColumn;
     fn try_from(header: RequiredPasswordHeader<'_>) -> Result<Self, Self::Error> {
-        let column = match header {
-            RequiredPasswordHeader::Standard(headers) => headers.find(&["password"]),
-            RequiredPasswordHeader::Browser(headers) => headers.find(&["password", "secret"]),
-        };
-        column.required(MissingPasswordColumn).map(Self)
+        header.find().required(MissingPasswordColumn).map(Self)
     }
 }
 impl RequiredPasswordColumn {
@@ -225,8 +230,8 @@ pub(crate) struct OptionalPasswordColumn(usize);
 impl TryFrom<&CsvHeaders> for OptionalPasswordColumn {
     type Error = MissingPasswordColumn;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
-        headers
-            .find(&["password"])
+        RequiredPasswordHeader::Standard(headers)
+            .find()
             .required(MissingPasswordColumn)
             .map(Self)
     }
@@ -237,9 +242,10 @@ impl TryFrom<&StringRecord> for OptionalPasswordColumn {
         lastpass
             .iter()
             .position(|name| {
-                name.trim_start_matches('\u{feff}')
-                    .trim()
-                    .eq_ignore_ascii_case("password")
+                matches!(
+                    name.trim_start_matches('\u{feff}').trim().parse(),
+                    Ok(LastPassColumn::Password)
+                )
             })
             .map(Self)
             .ok_or(MissingPasswordColumn)
