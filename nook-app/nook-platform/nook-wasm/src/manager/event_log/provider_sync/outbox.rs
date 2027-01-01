@@ -133,7 +133,10 @@ mod tests {
             pending.publish(&mut manager, &BTreeSet::new()).await,
             Err(NookError::Serialization(_))
         ));
-        assert_eq!(provider_id.load_outbox().await?, vec![(id.clone(), bytes)]);
+        assert!(matches!(
+            provider_id.load_outbox().await?.as_slice(),
+            [row] if row.event_id == id && row.bytes == bytes
+        ));
         provider_id.acknowledge(&id).await?;
         Ok(())
     }

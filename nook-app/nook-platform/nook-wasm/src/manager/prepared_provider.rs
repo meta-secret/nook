@@ -121,9 +121,7 @@ impl From<&GithubRepositoryPath> for ProviderCacheRef {
 
 impl From<&GithubRepositoryPath> for ProviderFloorRef {
     fn from(GithubRepositoryPath(path): &GithubRepositoryPath) -> Self {
-        Self {
-            target: format!("github:{}:", path.to_ascii_lowercase()),
-        }
+        Self::github(path)
     }
 }
 
@@ -575,10 +573,10 @@ mod tests {
             ProviderCacheRef::from(github),
             ProviderCacheRef::from("github:Owner/Repo:")
         );
-        assert!(matches!(
-            ProviderFloorRef::try_from(github),
-            Ok(ProviderFloorRef { target }) if target == "github:owner/repo:"
-        ));
+        assert_eq!(
+            Sha256Hex::from(&ProviderFloorRef::try_from(github)?),
+            Sha256Hex::from_bytes(b"github:owner/repo:")
+        );
         let PreparedProvider::Remote(drive) = &drive else {
             anyhow::bail!("a Drive fixture is remote");
         };

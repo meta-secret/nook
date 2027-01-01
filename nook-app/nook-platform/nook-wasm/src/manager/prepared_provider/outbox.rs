@@ -3,14 +3,16 @@
 use super::ProviderCacheRef;
 use crate::manager::event_log::QueuedVaultEvent;
 use crate::{EventDbQueueOutboxEntry, EventDbRemoveOutboxEntry, NookDatabase, NookError};
-use nook_core::{EventId, EventStorageBytes};
+use nook_core::{EventId, LocalEventWrite};
 
 impl ProviderCacheRef {
-    pub(in crate::manager) async fn load_outbox(
-        &self,
-    ) -> Result<Vec<(EventId, EventStorageBytes)>, NookError> {
+    pub(in crate::manager) async fn load_outbox(&self) -> Result<Vec<LocalEventWrite>, NookError> {
         let Self(provider_id) = self;
-        NookDatabase::load_outbox(provider_id).await
+        Ok(NookDatabase::load_outbox(provider_id)
+            .await?
+            .into_iter()
+            .map(|(event_id, bytes)| LocalEventWrite { event_id, bytes })
+            .collect())
     }
 
     pub(in crate::manager) async fn queue(

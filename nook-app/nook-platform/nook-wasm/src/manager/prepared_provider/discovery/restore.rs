@@ -37,7 +37,7 @@ impl PreparedRemote {
             // resuming a zone token, even for identical private target names.
             RemoteProvider::ICloud(provider) => (
                 &provider.token,
-                Sha256Hex::from_bytes(ProviderFloorRef::try_from(self)?.target.as_bytes()),
+                Sha256Hex::from(&ProviderFloorRef::try_from(self)?),
             ),
             RemoteProvider::S3(_) => return Err(NookError::CloudInventoryConflict),
         };
@@ -61,7 +61,7 @@ impl PreparedRemote {
         if matches!(self.provider, RemoteProvider::S3(_)) {
             return Ok(());
         }
-        let ProviderFloorRef { target } = ProviderFloorRef::try_from(self)?;
+        let target = ProviderFloorRef::try_from(self)?;
         let location = request.location;
         let state = request.inventories.native.log(&target, location);
         let interrupted = state.begin();
@@ -115,7 +115,7 @@ impl PreparedRemote {
             &ids,
         )?;
         let expected = CloudInventoryUpdate {
-            scope: &Sha256Hex::from_bytes(target.as_bytes()),
+            scope: &Sha256Hex::from(&target),
             placement: &placed,
             ids: &ids,
         };
