@@ -148,11 +148,12 @@ pub use auth::sentinel_unlock::{
 pub use crypto::vault_crypto::VaultCrypto;
 pub use errors::{
     AgeCryptoError, AgeCryptoErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind,
-    DeviceKeyProtectionResult, EnrollmentError, EnrollmentErrorKind, EnrollmentResult,
-    MultiDeviceError, MultiDeviceErrorKind, MultiDeviceResult, PasswordError, PasswordErrorKind,
-    PasswordResult, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
-    UnsupportedProtocolVersion, ValidationError, ValidationKind, ValidationResult,
-    VaultCryptoError, VaultCryptoErrorKind, VaultCryptoResult,
+    DeviceKeyProtectionField, DeviceKeyProtectionResult, EncodedDeviceKeyProtectionField,
+    EnrollmentError, EnrollmentErrorKind, EnrollmentField, EnrollmentResult, MultiDeviceError,
+    MultiDeviceErrorKind, MultiDeviceResult, PasswordError, PasswordErrorKind, PasswordResult,
+    SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult, UnsupportedProtocolVersion,
+    ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,
+    VaultCryptoResult,
 };
 pub use ids::{
     AUTH_KEY_ID_PREFIX, AppId, AuthKeyId, CompactToken, SECRET_ID_PREFIX, STORE_ID_PREFIX,

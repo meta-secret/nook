@@ -15,6 +15,7 @@ use super::{
     WrappedDeviceIdentityV3,
 };
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
+use crate::DeviceKeyProtectionField;
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -142,7 +143,9 @@ impl WrappedDeviceIdentityV3 {
 
         let secret = match record {
             WrappedDeviceIdentity::WordPin(_) => {
-                return Err(DeviceKeyProtectionError::InvalidField("protection"));
+                return Err(DeviceKeyProtectionError::InvalidField(
+                    DeviceKeyProtectionField::Protection,
+                ));
             }
             WrappedDeviceIdentity::PasskeyDerived(inner) => {
                 if inner.version != PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION {
@@ -231,7 +234,11 @@ mod tests {
                 stored_device_id: material.device_id(),
                 prf_output: &output,
             }),
-            Err(DeviceKeyProtectionError::InvalidField("userHandle"))
+            Err(DeviceKeyProtectionError::InvalidField(
+                DeviceKeyProtectionField::Encoded(
+                    crate::EncodedDeviceKeyProtectionField::UserHandle
+                )
+            ))
         ));
         Ok(())
     }

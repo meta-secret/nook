@@ -5,6 +5,29 @@ use thiserror::Error;
 
 pub type DeviceKeyProtectionResult<T> = Result<T, DeviceKeyProtectionError>;
 
+/// Fields in a stored protection record whose contents require base64url decoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "camelCase")]
+pub enum EncodedDeviceKeyProtectionField {
+    CredentialId,
+    UserHandle,
+    PrfInput,
+    HkdfSalt,
+    Salt,
+    Nonce,
+    Ciphertext,
+}
+
+/// Only the name of the rejected field can enter a diagnostic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "camelCase")]
+pub enum DeviceKeyProtectionField {
+    Protection,
+    DevicePassphrase,
+    #[strum(transparent)]
+    Encoded(EncodedDeviceKeyProtectionField),
+}
+
 #[derive(Debug, Error, strum::EnumDiscriminants)]
 #[strum_discriminants(name(DeviceKeyProtectionErrorKind))]
 #[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
@@ -30,7 +53,7 @@ pub enum DeviceKeyProtectionError {
     UnsupportedVersion(DeviceKeyProtectionVersion),
 
     #[error("Invalid device-key protection field: {0}.")]
-    InvalidField(&'static str),
+    InvalidField(DeviceKeyProtectionField),
 
     #[error("Failed to generate device-key protection random bytes: {0}")]
     RandomBytes(String),

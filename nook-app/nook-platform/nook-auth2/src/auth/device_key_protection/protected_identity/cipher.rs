@@ -11,6 +11,7 @@ use super::{
     PasskeyKeyInput, PasskeyWrappedLocalDeviceIdentity, Payload, WebAuthnPrfOutput,
     WrappedDeviceIdentityV3, Zeroize, Zeroizing,
 };
+use crate::{DeviceKeyProtectionField::Encoded, EncodedDeviceKeyProtectionField};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::str;
 
@@ -71,17 +72,17 @@ impl WrappedDeviceIdentityV3 {
             Self::PasskeyWrappedLocal(record) => record,
         };
         ProtectionField {
-            name: "hkdfSalt",
+            name: EncodedDeviceKeyProtectionField::HkdfSalt,
             encoded: &record.hkdf_salt,
         }
         .fixed::<PASSKEY_WRAPPING_SALT_LEN>()?;
         ProtectionField {
-            name: "nonce",
+            name: EncodedDeviceKeyProtectionField::Nonce,
             encoded: &record.nonce,
         }
         .fixed::<AES_GCM_NONCE_LEN>()?;
         ProtectionField {
-            name: "ciphertext",
+            name: EncodedDeviceKeyProtectionField::Ciphertext,
             encoded: &record.ciphertext,
         }
         .fixed::<SEALED_IDENTITY_LEN>()?;
@@ -105,17 +106,17 @@ impl PasskeyWrappedLocalDeviceIdentity {
             return Err(DeviceKeyProtectionError::UnsupportedVersion(record.version));
         }
         let salt = (ProtectionField {
-            name: "hkdfSalt",
+            name: EncodedDeviceKeyProtectionField::HkdfSalt,
             encoded: &record.hkdf_salt,
         })
         .fixed::<PASSKEY_WRAPPING_SALT_LEN>()?;
         let nonce = (ProtectionField {
-            name: "nonce",
+            name: EncodedDeviceKeyProtectionField::Nonce,
             encoded: &record.nonce,
         })
         .fixed::<AES_GCM_NONCE_LEN>()?;
         let ciphertext = (ProtectionField {
-            name: "ciphertext",
+            name: EncodedDeviceKeyProtectionField::Ciphertext,
             encoded: &record.ciphertext,
         })
         .decode()?;
@@ -134,7 +135,7 @@ impl PasskeyWrappedLocalDeviceIdentity {
     }
 }
 pub(super) struct ProtectionField<'a> {
-    pub(super) name: &'static str,
+    pub(super) name: EncodedDeviceKeyProtectionField,
     pub(super) encoded: &'a str,
 }
 impl ProtectionField<'_> {
@@ -143,7 +144,7 @@ impl ProtectionField<'_> {
 
         URL_SAFE_NO_PAD
             .decode(encoded)
-            .map_err(|_| DeviceKeyProtectionError::InvalidField(name))
+            .map_err(|_| DeviceKeyProtectionError::InvalidField(Encoded(name)))
     }
     pub(super) fn fixed<const N: usize>(&self) -> DeviceKeyProtectionResult<[u8; N]> {
         let Self { name, encoded } = *self;
@@ -153,7 +154,7 @@ impl ProtectionField<'_> {
             Ok(length) if length == N => Ok(fixed),
             Ok(_) | Err(_) => {
                 fixed.zeroize();
-                Err(DeviceKeyProtectionError::InvalidField(name))
+                Err(DeviceKeyProtectionError::InvalidField(Encoded(name)))
             }
         }
     }
@@ -208,6 +209,7 @@ mod tests {
         WebAuthnUserHandle,
     };
     use super::*;
+    use crate::EncodedDeviceKeyProtectionField::{Ciphertext, HkdfSalt, Nonce};
     use crate::{AppKey, WrappedDeviceIdentity};
 
     struct EncryptedIdentityFixture {
@@ -311,7 +313,7 @@ mod tests {
         record.ciphertext = URL_SAFE_NO_PAD.encode([42; 32]);
         assert!(matches!(
             protected.validate_for_storage(),
-            Err(DeviceKeyProtectionError::InvalidField("ciphertext"))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(Ciphertext)))
         ));
         Ok(())
     }
@@ -421,29 +423,40 @@ mod tests {
             Err(DeviceKeyProtectionError::UnsupportedVersion(_))
         ));
         record.version = PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION;
+        let Err(error) = record.prepare(&fixture.output) else {
+            anyhow::bail!("accepted invalid passkey salt");
+        };
         assert!(matches!(
-            record.prepare(&fixture.output),
-            Err(DeviceKeyProtectionError::InvalidField("hkdfSalt"))
+            error,
+            DeviceKeyProtectionError::InvalidField(Encoded(HkdfSalt))
         ));
+        assert_eq!(
+            error.to_string(),
+            "Invalid device-key protection field: hkdfSalt."
+        );
+        assert_eq!(
+            serde_json::to_value(crate::DeviceKeyProtectionErrorKind::from(&error))?,
+            "invalidField"
+        );
         record.hkdf_salt = Engine::encode(&URL_SAFE_NO_PAD, [0u8; PASSKEY_WRAPPING_SALT_LEN - 1]);
         assert!(matches!(
             record.prepare(&fixture.output),
-            Err(DeviceKeyProtectionError::InvalidField("hkdfSalt"))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(HkdfSalt)))
         ));
         record.hkdf_salt.clone_from(&fixture.record.hkdf_salt);
         assert!(matches!(
             record.prepare(&fixture.output),
-            Err(DeviceKeyProtectionError::InvalidField("nonce"))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(Nonce)))
         ));
         record.nonce.clone_from(&fixture.record.nonce);
         assert!(matches!(
             record.prepare(&fixture.output),
-            Err(DeviceKeyProtectionError::InvalidField("ciphertext"))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(Ciphertext)))
         ));
         let wrapped = WrappedDeviceIdentity::PasskeyWrappedLocal(record);
         assert!(matches!(
             wrapped.validate_for_storage(),
-            Err(DeviceKeyProtectionError::InvalidField("ciphertext"))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(Ciphertext)))
         ));
         Ok(())
     }

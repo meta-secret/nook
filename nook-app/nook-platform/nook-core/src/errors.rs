@@ -24,7 +24,8 @@ pub use failure::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKi
 pub use failure::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};
 pub use nook_auth2::{
     AgeCryptoError, AgeCryptoErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind,
-    EnrollmentError, EnrollmentErrorKind, MultiDeviceError, MultiDeviceErrorKind,
+    DeviceKeyProtectionField, EncodedDeviceKeyProtectionField, EnrollmentError,
+    EnrollmentErrorKind, EnrollmentField, MultiDeviceError, MultiDeviceErrorKind,
     MultiDeviceResult, PasswordError, PasswordErrorKind, PasswordResult, RecoveryPassphraseError,
     RecoveryPassphraseErrorKind, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
     ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,

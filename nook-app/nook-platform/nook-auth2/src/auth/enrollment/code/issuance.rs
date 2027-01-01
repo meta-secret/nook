@@ -226,13 +226,13 @@ impl CheckedEnrollmentIssuance<'_> {
 #[cfg(test)]
 mod tests {
     use super::{CheckedEnrollmentIssuance, EnrollmentIssuance};
-    use crate::EnrollmentError;
     use crate::auth::enrollment::{
         CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentInvite, EnrollmentIssueInput,
         EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviders, GithubEnrollmentToken,
         OAuthAccountIdentity, OAuthFileEnrollment, PersonalEnrollmentProvider,
         S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
     };
+    use crate::{EnrollmentError, EnrollmentField};
     use crate::{IsoTimestamp, ProviderSecretText, S3KeyPrefix, SymmetricKey};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use ed25519_dalek::SigningKey;
@@ -272,9 +272,7 @@ mod tests {
     impl EnrollmentIssuance<'_> {
         fn expect_rejection(self, expected: &EnrollmentError) -> anyhow::Result<()> {
             match self.check() {
-                Err(actual) => {
-                    assert_eq!(actual.to_string(), expected.to_string());
-                }
+                Err(actual) => actual.assert_rejection(expected),
                 Ok(_) => anyhow::bail!("expected issuance rejection"),
             }
             Ok(())
@@ -322,7 +320,7 @@ mod tests {
             entry_label: "",
         }
         .expect_rejection(&EnrollmentError::MissingField {
-            field: "identity_label",
+            field: EnrollmentField::IdentityLabel,
         })?;
         Ok(())
     }
@@ -636,7 +634,7 @@ mod tests {
             }
             .check(),
             Err(EnrollmentError::MissingField {
-                field: "invite_vaults"
+                field: EnrollmentField::InviteVaults
             })
         ));
         Ok(())

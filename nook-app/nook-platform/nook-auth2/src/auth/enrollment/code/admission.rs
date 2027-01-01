@@ -11,7 +11,7 @@ use crate::auth::enrollment::{
     DecryptedEnrollmentPayload, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
     EnrollmentKdf, EnrollmentProviderPayload,
 };
-use crate::errors::{EnrollmentError, EnrollmentResult};
+use crate::errors::{EnrollmentError, EnrollmentField, EnrollmentResult};
 use aes_gcm::aead::{Aead, array::Array};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
@@ -164,10 +164,10 @@ impl CheckedEnrollmentEnvelope {
             return Err(EnrollmentError::InvalidEntryLabel);
         }
         for (field, value) in [
-            ("salt", envelope.salt.as_str()),
-            ("iv", envelope.iv.as_str()),
-            ("ct", envelope.ct.as_str()),
-            ("issued_at", envelope.issued_at.as_str()),
+            (EnrollmentField::Salt, &envelope.salt),
+            (EnrollmentField::InitializationVector, &envelope.iv),
+            (EnrollmentField::Ciphertext, &envelope.ct),
+            (EnrollmentField::IssuedAt, &envelope.issued_at),
         ] {
             if value.is_empty() {
                 return Err(EnrollmentError::MissingField { field });
@@ -183,9 +183,8 @@ mod tests {
         CheckedEnrollmentEnvelope, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
         EnrollmentKdf,
     };
-    use crate::errors::EnrollmentError;
+    use crate::errors::{EnrollmentError, EnrollmentErrorKind, EnrollmentField};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-    use std::mem;
 
     struct EnrollmentDecryptionRejection<'a> {
         password: &'a str,
@@ -216,10 +215,7 @@ mod tests {
             match CheckedEnrollmentEnvelope::parse(&encoded)
                 .and_then(|checked| checked.decrypt(password))
             {
-                Err(actual) => {
-                    assert_eq!(mem::discriminant(&actual), mem::discriminant(expected));
-                    assert_eq!(actual.to_string(), expected.to_string());
-                }
+                Err(actual) => actual.assert_rejection(expected),
                 Ok(_) => anyhow::bail!("expected enrollment rejection"),
             }
             Ok(())
@@ -279,22 +275,40 @@ mod tests {
         wire.entry_label = EnrollmentEntryLabel::Unlabeled;
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: " ",
-            expected: &EnrollmentError::MissingField { field: "salt" },
+            expected: &EnrollmentError::MissingField {
+                field: EnrollmentField::Salt,
+            },
         })?;
         wire.salt = "AA".to_owned();
-        wire.expect_decryption_error(&EnrollmentDecryptionRejection {
-            password: " ",
-            expected: &EnrollmentError::MissingField { field: "iv" },
-        })?;
+        let Err(error) = CheckedEnrollmentEnvelope::parse(&wire.encode()?)
+            .and_then(|checked| checked.decrypt(" "))
+        else {
+            anyhow::bail!("accepted enrollment without an initialization vector");
+        };
+        assert!(matches!(
+            error,
+            EnrollmentError::MissingField {
+                field: EnrollmentField::InitializationVector,
+            }
+        ));
+        assert_eq!(error.to_string(), "Enrollment code is missing iv.");
+        assert_eq!(
+            serde_json::to_value(EnrollmentErrorKind::from(&error))?,
+            "missingField"
+        );
         wire.iv = "AA".to_owned();
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: " ",
-            expected: &EnrollmentError::MissingField { field: "ct" },
+            expected: &EnrollmentError::MissingField {
+                field: EnrollmentField::Ciphertext,
+            },
         })?;
         wire.ct = "AA".to_owned();
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: " ",
-            expected: &EnrollmentError::MissingField { field: "issued_at" },
+            expected: &EnrollmentError::MissingField {
+                field: EnrollmentField::IssuedAt,
+            },
         })?;
         wire.issued_at = "present".to_owned();
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {

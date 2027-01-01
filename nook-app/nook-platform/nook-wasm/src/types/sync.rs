@@ -302,7 +302,7 @@ impl NookEnrollmentIssueInput {
             keyring: nook_core::EnrollmentKeyringTarget {
                 keyring_id: nook_core::KeyringId::parse(&self.keyring_id).map_err(|_| {
                     nook_core::EnrollmentError::MissingField {
-                        field: "keyring_id",
+                        field: nook_core::EnrollmentField::KeyringId,
                     }
                 })?,
                 label: self.keyring_label.clone(),
@@ -607,7 +607,12 @@ mod tests {
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         assert_eq!(malformed.entry_id(), "entry-1");
         assert_eq!(malformed.issued_at(), "2026-01-01");
-        assert!(malformed.to_core(invite()?).is_err());
+        assert!(matches!(
+            malformed.to_core(invite()?),
+            Err(nook_core::EnrollmentError::MissingField {
+                field: nook_core::EnrollmentField::KeyringId
+            })
+        ));
         let keyring_id = nook_core::KeyringId::generate()?;
         let named = NookEnrollmentIssueInput::for_keyring(
             vec![provider, NookEnrollmentProvider::local()],

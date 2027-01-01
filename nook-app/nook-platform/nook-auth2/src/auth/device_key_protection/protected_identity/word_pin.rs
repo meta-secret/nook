@@ -12,7 +12,10 @@ use super::{
     Serialize, URL_SAFE_NO_PAD, WrappedDeviceIdentity, WrappedDeviceIdentityV3, Zeroizing,
 };
 use crate::ids::DevicePassphraseEncryption;
-use crate::{AppId, AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
+use crate::{
+    AppId, AppKey, DeviceKeyProtectionField, EncodedDeviceKeyProtectionField, RecoveryPhrase,
+    RecoveryStrength, TypedRecoveryWords,
+};
 use scrypt::{Params, scrypt};
 use secrecy::{ExposeSecret, SecretBox, SecretString};
 
@@ -34,7 +37,9 @@ impl TryFrom<SecretBox<String>> for DevicePassphraseDisplay {
         let text = words.expose_secret();
         let canonical = GeneratedDevicePassphrase::canonical(text)?;
         let true = &*canonical == text else {
-            return Err(DeviceKeyProtectionError::InvalidField("devicePassphrase"));
+            return Err(DeviceKeyProtectionError::InvalidField(
+                DeviceKeyProtectionField::DevicePassphrase,
+            ));
         };
         Ok(Self(GeneratedDevicePassphrase::format_words(text)))
     }
@@ -193,17 +198,17 @@ impl WordPinEnvelope {
     fn decode(&self) -> DeviceKeyProtectionResult<SealedDevicePassphraseIdentity> {
         Ok(SealedDevicePassphraseIdentity {
             salt: ProtectionField {
-                name: "salt",
+                name: EncodedDeviceKeyProtectionField::Salt,
                 encoded: &self.salt,
             }
             .fixed()?,
             nonce: ProtectionField {
-                name: "nonce",
+                name: EncodedDeviceKeyProtectionField::Nonce,
                 encoded: &self.nonce,
             }
             .fixed()?,
             ciphertext: ProtectionField {
-                name: "ciphertext",
+                name: EncodedDeviceKeyProtectionField::Ciphertext,
                 encoded: &self.ciphertext,
             }
             .fixed()?,
@@ -221,7 +226,9 @@ impl WrappedDeviceIdentityV3 {
         input: &DevicePassphraseUnlock<'_>,
     ) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
         let Self::WordPin(envelope) = self else {
-            return Err(DeviceKeyProtectionError::InvalidField("protection"));
+            return Err(DeviceKeyProtectionError::InvalidField(
+                DeviceKeyProtectionField::Protection,
+            ));
         };
         let sealed = envelope.decode()?;
         let words = GeneratedDevicePassphrase::canonical(input.pin)?;
@@ -263,7 +270,12 @@ mod tests {
             serde_json::from_slice::<&str>(&wire)?.eq(display),
             "serialized device passphrase differs from the displayed phrase"
         );
-        assert!(admit(display).is_err());
+        assert!(matches!(
+            admit(display),
+            Err(DeviceKeyProtectionError::InvalidField(
+                DeviceKeyProtectionField::DevicePassphrase
+            ))
+        ));
         for spelling in [challenge.expose(), display] {
             assert_eq!(challenge.check(spelling), DevicePassphraseEntry::Matches);
         }
@@ -331,7 +343,12 @@ mod tests {
             crate::DeviceProtectionMode::from(&wrapped),
             crate::DeviceProtectionMode::WordPin
         );
-        assert!(crate::PasskeyAssertionRequest::try_from(&wrapped).is_err());
+        assert!(matches!(
+            crate::PasskeyAssertionRequest::try_from(&wrapped),
+            Err(DeviceKeyProtectionError::InvalidField(
+                DeviceKeyProtectionField::Protection
+            ))
+        ));
         let id = KeyringId::generate()?;
         let seed = crate::SigningSeedHex::try_from("11".repeat(32))?;
         let entry = app
@@ -408,25 +425,33 @@ mod tests {
         ] {
             assert!(serde_json::from_str::<WrappedDeviceIdentityVersions>(&invalid).is_err());
         }
-        for invalid in [
-            WordPinEnvelope {
-                salt: String::new(),
-                ..envelope.clone()
-            },
-            WordPinEnvelope {
-                nonce: String::new(),
-                ..envelope.clone()
-            },
-            WordPinEnvelope {
-                ciphertext: String::new(),
-                ..envelope
-            },
+        for (invalid, expected) in [
+            (
+                WordPinEnvelope {
+                    salt: String::new(),
+                    ..envelope.clone()
+                },
+                EncodedDeviceKeyProtectionField::Salt,
+            ),
+            (
+                WordPinEnvelope {
+                    nonce: String::new(),
+                    ..envelope.clone()
+                },
+                EncodedDeviceKeyProtectionField::Nonce,
+            ),
+            (
+                WordPinEnvelope {
+                    ciphertext: String::new(),
+                    ..envelope
+                },
+                EncodedDeviceKeyProtectionField::Ciphertext,
+            ),
         ] {
-            assert!(
-                WrappedDeviceIdentity::WordPin(invalid)
-                    .validate_for_storage()
-                    .is_err()
-            );
+            assert!(matches!(
+                WrappedDeviceIdentity::WordPin(invalid).validate_for_storage(),
+                Err(DeviceKeyProtectionError::InvalidField(DeviceKeyProtectionField::Encoded(field))) if field == expected
+            ));
         }
         Ok(())
     }

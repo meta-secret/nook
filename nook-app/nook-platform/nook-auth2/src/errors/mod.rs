@@ -11,9 +11,10 @@ mod vault_crypto;
 
 pub use age_crypto::{AgeCryptoError, AgeCryptoErrorKind};
 pub use device_key_protection::{
-    DeviceKeyProtectionError, DeviceKeyProtectionErrorKind, DeviceKeyProtectionResult,
+    DeviceKeyProtectionError, DeviceKeyProtectionErrorKind, DeviceKeyProtectionField,
+    DeviceKeyProtectionResult, EncodedDeviceKeyProtectionField,
 };
-pub use enrollment::{EnrollmentError, EnrollmentErrorKind, EnrollmentResult};
+pub use enrollment::{EnrollmentError, EnrollmentErrorKind, EnrollmentField, EnrollmentResult};
 pub use multi_device::{MultiDeviceError, MultiDeviceErrorKind, MultiDeviceResult};
 pub use password::{PasswordError, PasswordErrorKind, PasswordResult};
 pub use secret_payload::{SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult};

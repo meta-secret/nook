@@ -13,7 +13,7 @@ use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
 use strum::{EnumString, IntoStaticStr};
 
-use crate::errors::{EnrollmentError, EnrollmentResult};
+use crate::errors::{EnrollmentError, EnrollmentField, EnrollmentResult};
 
 mod code;
 mod providers;
@@ -346,11 +346,11 @@ impl EnrollmentKeyringTarget {
         self.keyring_id
             .check_encoding()
             .map_err(|_| EnrollmentError::MissingField {
-                field: "identity_id",
+                field: EnrollmentField::IdentityId,
             })?;
         if self.label.trim().is_empty() {
             return Err(EnrollmentError::MissingField {
-                field: "identity_label",
+                field: EnrollmentField::IdentityLabel,
             });
         }
         Ok(())
@@ -480,7 +480,7 @@ impl EnrollmentInvite {
         stores.dedup();
         if stores.len() != self.vaults.len() {
             return Err(EnrollmentError::MissingField {
-                field: "invite_vaults",
+                field: EnrollmentField::InviteVaults,
             });
         }
         Ok(())

@@ -4,6 +4,22 @@ use thiserror::Error;
 
 pub type EnrollmentResult<T> = Result<T, EnrollmentError>;
 
+/// Stable enrollment diagnostics distinguish the stored identity from the keyring input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "snake_case")]
+pub enum EnrollmentField {
+    Salt,
+    #[strum(serialize = "iv")]
+    InitializationVector,
+    #[strum(serialize = "ct")]
+    Ciphertext,
+    IssuedAt,
+    IdentityId,
+    IdentityLabel,
+    InviteVaults,
+    KeyringId,
+}
+
 #[derive(Debug, Error, strum::EnumDiscriminants)]
 #[strum_discriminants(name(EnrollmentErrorKind))]
 #[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
@@ -35,7 +51,7 @@ pub enum EnrollmentError {
     InvalidEntryLabel,
 
     #[error("Enrollment code is missing {field}.")]
-    MissingField { field: &'static str },
+    MissingField { field: EnrollmentField },
 
     #[error("Enrollment code is missing provider details.")]
     MissingProviderDetails,
@@ -66,4 +82,24 @@ pub enum EnrollmentError {
 
     #[error("Failed to parse enrollment code JSON")]
     Json(#[source] serde_json::Error),
+}
+
+#[cfg(test)]
+impl EnrollmentError {
+    pub(crate) fn assert_rejection(&self, expected: &Self) {
+        assert_eq!(
+            EnrollmentErrorKind::from(self),
+            EnrollmentErrorKind::from(expected)
+        );
+        if let (
+            Self::MissingField { field },
+            Self::MissingField {
+                field: expected_field,
+            },
+        ) = (self, expected)
+        {
+            assert_eq!(field, expected_field);
+        }
+        assert_eq!(self.to_string(), expected.to_string());
+    }
 }

@@ -119,8 +119,8 @@ pub(crate) use vault::{
 };
 
 pub use apple_passwords_import::{
-    ApplePasswordsCsvInput, ApplePasswordsExportInput, ApplePasswordsImportError,
-    ApplePasswordsImportPlan,
+    ApplePasswordsColumn, ApplePasswordsCsvInput, ApplePasswordsExportInput,
+    ApplePasswordsImportError, ApplePasswordsImportPlan,
 };
 pub use authenticator::{
     AuthenticatorEnrollmentError, AuthenticatorEnrollmentErrorKind, AuthenticatorEnrollmentSave,
@@ -146,10 +146,13 @@ pub use bitwarden_import::{
     BitwardenExport, BitwardenExportAccess, BitwardenImportError, BitwardenImportPlan,
 };
 pub use chrome_passwords_import::{
-    ChromePasswordsCsvInput, ChromePasswordsImportError, ChromePasswordsImportPlan,
+    ChromePasswordsColumn, ChromePasswordsCsvInput, ChromePasswordsImportError,
+    ChromePasswordsImportPlan,
 };
 pub use credit_card::{CreditCardFields, CreditCardSecret};
-pub use dashlane_import::{DashlaneExport, DashlaneImportError, DashlaneImportPlan};
+pub use dashlane_import::{
+    DashlaneColumn, DashlaneExport, DashlaneImportError, DashlaneImportPlan,
+};
 pub use database::{Database, SecretRemoval};
 pub use device_key_protection::{
     AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, DeviceIdentityProtection,
@@ -174,8 +177,9 @@ pub use enrollment::{
 pub use errors::{
     AgeCryptoError, AgeCryptoErrorKind, AnswerDefect, AppProtectionFailure, BrowserFailure,
     CryptoFailure, DatabaseError, DatabaseErrorKind, DeviceKeyProtectionError,
-    DeviceKeyProtectionErrorKind, DriveRequest, EngineFailure, EnginePrecondition, EnrollmentError,
-    EnrollmentErrorKind, EventError, EventErrorKind, EventResult, FailureReport,
+    DeviceKeyProtectionErrorKind, DeviceKeyProtectionField, DriveRequest,
+    EncodedDeviceKeyProtectionField, EngineFailure, EnginePrecondition, EnrollmentError,
+    EnrollmentErrorKind, EnrollmentField, EventError, EventErrorKind, EventResult, FailureReport,
     FailureReportRequest, FlowFailure, ForeignErrorClass, ForeignThrow, FormatFailure,
     GitHubRequest, ICloudRequest, InviteContinuation, InviteGrant, InviteJoinFailure,
     InviteJoinStep, InviteRefusal, LocalStoreFailure, MessageKey, MultiDeviceError,
@@ -199,8 +203,10 @@ pub use import_support::{
     ImportedRecordCount, SecretImportCounts, SecretImportDuplicateCount, SecretImportLogContext,
     SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount,
 };
-pub use keepassxc_import::{KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan};
-pub use keeper_import::{KeeperCsvInput, KeeperImportError, KeeperImportPlan};
+pub use keepassxc_import::{
+    KeePassXcColumn, KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan,
+};
+pub use keeper_import::{KeeperColumn, KeeperCsvInput, KeeperImportError, KeeperImportPlan};
 pub use keyring_health::{
     BrowserExtensionInstallation, BrowserExtensionMembership, KeyringChecklistState,
     KeyringExtensionStep, KeyringHealth, KeyringHealthAssessment, KeyringHealthStage,
@@ -208,7 +214,9 @@ pub use keyring_health::{
     KeyringProtectionStep, KeyringProtectionStepCount, KeyringProtectionTask,
     KeyringProtectionTaskState,
 };
-pub use lastpass_import::{LastPassCsvInput, LastPassImportError, LastPassImportPlan};
+pub use lastpass_import::{
+    LastPassColumn, LastPassCsvInput, LastPassHeaderError, LastPassImportError, LastPassImportPlan,
+};
 pub use nook_auth2::{
     CloudKitWebAuthToken, ContextBoundSentinelUnlock, CredentialGeneration,
     LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore, LocalKeyStoreEntry,
@@ -251,8 +259,8 @@ pub use nook_companion_core::{
 };
 pub use nook_i18n::{AppLocale, SupportedAppLocale};
 pub use onepassword_import::{
-    OnePasswordExport, OnePasswordImportError, OnePasswordImportPlan,
-    UnsupportedOnePasswordExportVersion,
+    OnePasswordArchiveError, OnePasswordEntry, OnePasswordExport, OnePasswordImportError,
+    OnePasswordImportPlan, UnsupportedOnePasswordExportVersion,
 };
 pub use passkey_authenticator::{
     CheckedPasskeyAssertion, CheckedPasskeyRegistration,
