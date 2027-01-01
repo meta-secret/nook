@@ -373,8 +373,10 @@ mod tests {
             ProjectionMatch::Changed
         ));
         assert!(
-            VaultFormatDocument::from(&annotated).deserialize_yaml()?
-                == VaultFormatDocument::from(&plain).deserialize_yaml()?
+            VaultFormatDocument::from(&annotated)
+                .deserialize_yaml()?
+                .eq(&VaultFormatDocument::from(&plain).deserialize_yaml()?),
+            "the leading YAML comment changed the encrypted records"
         );
         Ok(())
     }
