@@ -299,10 +299,8 @@ impl SegmentCache {
             return db.finish().await;
         }
         prior.validate(&current, lineage)?;
-        let pins: Array = current
-            .iter()
-            .map(|digest| JsString::from(digest.to_string()))
-            .collect();
+        let pins = serde_wasm_bindgen::to_value(&current)
+            .map_err(|_| NookError::IndexedDb("S3 receipt transaction failed".into()))?;
         db.rows
             .put(&pins, Some(&RemovalSnapshot::key(&scope)))
             .await

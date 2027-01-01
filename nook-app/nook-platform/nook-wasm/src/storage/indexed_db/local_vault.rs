@@ -314,7 +314,8 @@ struct BucketChange<'a> {
 impl VaultCacheKey {
     #[cfg(test)]
     pub(super) fn assert_address(&self, expected: &str) {
-        assert_eq!(self.0, expected);
+        let Self(address) = self;
+        assert_eq!(address, expected);
     }
 
     async fn seed(request: SeedSecretSearchCatalogRequest<'_>) -> Result<(), NookError> {
@@ -706,7 +707,8 @@ impl VaultCacheKey {
     }
 
     pub(super) async fn delete_from(self, store: &rexie::Store) -> Result<(), rexie::Error> {
-        store.delete(self.0.into()).await
+        let Self(key) = self;
+        store.delete(key.into()).await
     }
 
     async fn delete_snapshot(store_id: &str) -> Result<(), NookError> {
