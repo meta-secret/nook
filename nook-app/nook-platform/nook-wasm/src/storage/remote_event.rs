@@ -1,9 +1,9 @@
 //! Outcome of reading content-addressed event bytes from a provider.
 use super::checked_event_write::CheckedEventWrite;
-use super::cloud_floor::CloudFloor;
+use super::cloud_floor::{CloudFloor, ProviderFloorRef};
 use super::drive_events::{DriveEventStore, DrivePublication};
 use super::github_events::{GitHubEventStore, GitHubPublication};
-use super::icloud::{ICloudEventStore, ICloudFloorRef, ICloudLocation, ICloudPublication};
+use super::icloud::{ICloudEventStore, ICloudLocation, ICloudPublication};
 use crate::NookError;
 use nook_core::{
     CloudInventory, CloudInventoryUpdate, EventId, EventStorageBytes, PlacedNamespace, Sha256Hex,
@@ -20,7 +20,7 @@ pub(crate) enum RemoteEventRead {
 /// A confirmation covers one resolved provider and namespace, even if another
 /// destination holds exactly the same set of events.
 struct PublicationTarget {
-    provider: String,
+    provider: ProviderFloorRef,
     placed: PlacedNamespace,
 }
 
@@ -58,7 +58,7 @@ impl GitHubEventStore<'_> {
         request: &GitHubPublication<'_>,
     ) -> PendingPublication {
         PublicationTarget {
-            provider: format!("github:{}:", self.repo.to_ascii_lowercase()),
+            provider: ProviderFloorRef::github(self.repo),
             placed: self.placed.clone(),
         }
         .pending(PublicationBatch {
@@ -78,7 +78,7 @@ impl ICloudEventStore<'_> {
             share: Cow::Borrowed(self.target),
         };
         Ok(PublicationTarget {
-            provider: ICloudFloorRef::try_from(&cloud)?.target,
+            provider: ProviderFloorRef::try_from(&cloud)?,
             placed: self.placed.clone(),
         }
         .pending(PublicationBatch {
@@ -91,7 +91,7 @@ impl ICloudEventStore<'_> {
 impl DriveEventStore<'_> {
     pub(super) fn pending_publication(&self, request: &DrivePublication<'_>) -> PendingPublication {
         PublicationTarget {
-            provider: format!("drive:{}", self.target.root().folder_id),
+            provider: ProviderFloorRef::from(self.target.root()),
             placed: self.target.placement().clone(),
         }
         .pending(PublicationBatch {
@@ -119,7 +119,7 @@ impl PendingPublication {
 impl ConfirmedHistory {
     pub(crate) fn reconcile(self, next: CloudInventory) -> Result<CloudInventory, NookError> {
         next.confirm(CloudInventoryUpdate {
-            scope: &Sha256Hex::from_bytes(self.target.provider.as_bytes()),
+            scope: &Sha256Hex::from(&self.target.provider),
             placement: &self.target.placed,
             ids: &self.ids,
         })

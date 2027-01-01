@@ -156,7 +156,7 @@ impl NookVaultManager {
             }
             return Ok(());
         }
-        let ProviderFloorRef { target } = ProviderFloorRef::try_from(remote)?;
+        let target = ProviderFloorRef::try_from(remote)?;
         let VaultPlacement::Filed(placed) = placement else {
             return CloudFloor::require_unfiled(&target, location).await;
         };

@@ -36,7 +36,7 @@ mod diagnostics;
 mod event_write;
 mod namespace;
 mod publication;
-pub(crate) use publication::{ICloudFloorRef, ICloudPublication};
+pub(crate) use publication::ICloudPublication;
 mod vault_listing;
 pub(crate) use vault_listing::ICloudLocation;
 mod wire;
@@ -48,7 +48,7 @@ use wire::{
 #[cfg(test)]
 use wire::{ICloudFieldValue, ICloudRecord, RecordFields};
 
-const ICLOUD_CONTAINER_ID: &str = match option_env!("NOOK_ICLOUD_CONTAINER_ID") {
+pub(super) const ICLOUD_CONTAINER_ID: &str = match option_env!("NOOK_ICLOUD_CONTAINER_ID") {
     Some(value) => value,
     None => "iCloud.metasecret.project.com",
 };
@@ -56,7 +56,7 @@ const ICLOUD_API_TOKEN: &str = match option_env!("NOOK_ICLOUD_API_TOKEN") {
     Some(value) => value,
     None => "c31649c685f5f589c1c66f867ab2c013b6765d01e6bda454ec28d246ca4dc7d0",
 };
-const ICLOUD_ENVIRONMENT: &str = match option_env!("NOOK_ICLOUD_ENVIRONMENT") {
+pub(super) const ICLOUD_ENVIRONMENT: &str = match option_env!("NOOK_ICLOUD_ENVIRONMENT") {
     Some(value) => value,
     None => "production",
 };

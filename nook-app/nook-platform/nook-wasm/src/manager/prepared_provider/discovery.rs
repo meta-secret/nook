@@ -230,7 +230,7 @@ impl PreparedRemote {
             }
             _ => return Err(NookError::CloudInventoryConflict),
         };
-        let ProviderFloorRef { target } = ProviderFloorRef::try_from(self)?;
+        let target = ProviderFloorRef::try_from(self)?;
         let state = inventories.native.log(&target, location);
         match placement {
             VaultPlacement::Filed(placed) => {
@@ -308,7 +308,7 @@ impl ProviderInventories {
             placed,
             ids,
         } = request;
-        let ProviderFloorRef { target } = ProviderFloorRef::try_from(remote)?;
+        let target = ProviderFloorRef::try_from(remote)?;
         let action = match &device {
             CheckpointDevice::Unavailable => CheckpointAction::FloorOnly,
             CheckpointDevice::Unlocked(device) => {
@@ -335,7 +335,11 @@ impl ProviderInventories {
             .await
     }
 
-    pub(in crate::manager) fn retire(&mut self, target: String, location: &EventLogLocation) {
+    pub(in crate::manager) fn retire(
+        &mut self,
+        target: ProviderFloorRef,
+        location: &EventLogLocation,
+    ) {
         self.native.retire(target, location);
         self.invalidate(location);
     }
@@ -351,7 +355,7 @@ impl ProviderInventories {
             approved,
             events,
         } = request;
-        let ProviderFloorRef { target } = ProviderFloorRef::try_from(remote)?;
+        let target = ProviderFloorRef::try_from(remote)?;
         let slot = self.native.log(&target, placed.location());
         let batch = events
             .iter()

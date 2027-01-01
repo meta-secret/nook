@@ -4,8 +4,9 @@ use super::checkpoint::{CheckpointAction, Origin, Receipt};
 use super::{PreparedRemote, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeRevision;
+pub(in crate::manager) use crate::storage::cloud_floor::ProviderFloorRef;
 use crate::storage::cloud_floor::{CloudFloor, CloudGuard};
-use crate::storage::icloud::{ICloudFloorRef, ICloudLocation};
+use crate::storage::icloud::ICloudLocation;
 use nook_core::{
     CloudInventory, CloudInventoryUpdate, EventId, EventLogLocation, PlacedNamespace, Sha256Hex,
 };
@@ -13,36 +14,25 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
-/// The durable rollback floor uses a case-insensitive GitHub repository name.
-pub(in crate::manager) struct ProviderFloorRef {
-    pub(in crate::manager) target: String,
-}
-
 impl TryFrom<&PreparedRemote> for ProviderFloorRef {
     type Error = NookError;
 
     fn try_from(remote: &PreparedRemote) -> Result<Self, Self::Error> {
-        let target = match &remote.provider {
-            RemoteProvider::Github(github) => return Ok(Self::from(&github.repository)),
-            RemoteProvider::ICloud(icloud) => {
-                ICloudFloorRef::try_from(&ICloudLocation {
-                    token: &icloud.token,
-                    share: Cow::Borrowed(&icloud.share),
-                })?
-                .target
-            }
-            RemoteProvider::GoogleDrive(drive) => format!("drive:{}", drive.root.folder_id),
-            RemoteProvider::S3(_) => {
-                return Err(NookError::Database("S3 uses publisher tips.".to_owned()));
-            }
-        };
-        Ok(Self { target })
+        match &remote.provider {
+            RemoteProvider::Github(github) => Ok(Self::from(&github.repository)),
+            RemoteProvider::ICloud(icloud) => Self::try_from(&ICloudLocation {
+                token: &icloud.token,
+                share: Cow::Borrowed(&icloud.share),
+            }),
+            RemoteProvider::GoogleDrive(drive) => Ok(Self::from(&drive.root)),
+            RemoteProvider::S3(_) => Err(NookError::Database("S3 uses publisher tips.".to_owned())),
+        }
     }
 }
 
 #[derive(Default)]
 pub(super) struct NativeInventories {
-    logs: BTreeMap<(String, EventLogLocation), NativeLog>,
+    logs: BTreeMap<(ProviderFloorRef, EventLogLocation), NativeLog>,
 }
 
 #[derive(Default)]
@@ -91,18 +81,22 @@ enum FloorState {
 
 #[derive(Clone, Copy)]
 pub(super) struct NativeScope<'a> {
-    pub(super) target: &'a str,
+    pub(super) target: &'a ProviderFloorRef,
     pub(super) placed: &'a PlacedNamespace,
 }
 
 impl NativeInventories {
-    pub(super) fn log(&mut self, target: &str, location: &EventLogLocation) -> &mut NativeLog {
+    pub(super) fn log(
+        &mut self,
+        target: &ProviderFloorRef,
+        location: &EventLogLocation,
+    ) -> &mut NativeLog {
         self.logs
-            .entry((target.to_owned(), location.clone()))
+            .entry((target.clone(), location.clone()))
             .or_default()
     }
 
-    pub(super) fn retire(&mut self, target: String, location: &EventLogLocation) {
+    pub(super) fn retire(&mut self, target: ProviderFloorRef, location: &EventLogLocation) {
         self.logs.remove(&(target, location.clone()));
     }
 }
@@ -119,7 +113,7 @@ impl NativeLog {
 
     pub(super) async fn unfiled(
         &mut self,
-        target: &str,
+        target: &ProviderFloorRef,
         location: &EventLogLocation,
     ) -> Result<(), NookError> {
         self.observation = mem::take(&mut self.observation).abandon();
@@ -143,7 +137,7 @@ impl NativeLog {
     ) -> Result<(), NookError> {
         if self.admitted.require_empty().is_err() {
             self.admitted.observe(CloudInventoryUpdate {
-                scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
+                scope: &Sha256Hex::from(scope.target),
                 placement: scope.placed,
                 ids,
             })?;
@@ -189,7 +183,7 @@ impl NativeLog {
     ) -> Result<BTreeSet<EventId>, NookError> {
         self.observation = mem::take(&mut self.observation).abandon();
         let next = self.admitted.observe(CloudInventoryUpdate {
-            scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
+            scope: &Sha256Hex::from(scope.target),
             placement: scope.placed,
             ids,
         })?;
@@ -264,7 +258,7 @@ impl NativeLog {
             staged
         };
         Ok(base.append(CloudInventoryUpdate {
-            scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
+            scope: &Sha256Hex::from(scope.target),
             placement: scope.placed,
             ids: batch,
         })?)
@@ -310,7 +304,7 @@ mod tests {
     -> anyhow::Result<()> {
         let placed = PlacedNamespace::vault(KeyringId::generate()?, StoreId::generate()?);
         let scope = NativeScope {
-            target: "github:owner/test:",
+            target: &ProviderFloorRef::github("owner/test"),
             placed: &placed,
         };
         let ids = BTreeSet::from([EventId::from_sha256_hex(&"42".repeat(32))?]);

@@ -6,12 +6,9 @@ use std::collections::BTreeSet;
 
 use super::diagnostics::CloudKitRequest;
 use super::event_write::CloudKitWrite;
-use nook_core::{EventId, ICloudRequest, ICloudViolation, VaultPlacement};
+use nook_core::{EventId, VaultPlacement};
 
-use super::{
-    ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT, ICloudDiscovery, ICloudDiscoveryRequest,
-    ICloudEventStore, ICloudLocation,
-};
+use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudEventStore, ICloudLocation};
 use crate::NookError;
 use crate::storage::checked_event_write::CheckedEventWrite;
 use crate::storage::remote_event::ConfirmedHistory;
@@ -20,26 +17,6 @@ pub(crate) struct ICloudPublication<'a> {
     pub(crate) events: &'a [CheckedEventWrite<'a>],
     pub(crate) approved: &'a BTreeSet<EventId>,
     pub(crate) discovery: &'a mut ICloudDiscovery,
-}
-
-/// Stable, credential-free scope for the manager's denial-only floor.
-pub(crate) struct ICloudFloorRef {
-    pub(crate) target: String,
-}
-
-impl TryFrom<&ICloudLocation<'_>> for ICloudFloorRef {
-    type Error = NookError;
-
-    fn try_from(location: &ICloudLocation<'_>) -> Result<Self, Self::Error> {
-        let target = serde_json::to_string(&(
-            "icloud",
-            ICLOUD_CONTAINER_ID,
-            ICLOUD_ENVIRONMENT,
-            location.share.as_ref(),
-        ))
-        .map_err(|_| ICloudRequest::ZoneLookup.violation(ICloudViolation::InvalidShareScope))?;
-        Ok(Self { target })
-    }
 }
 
 impl ICloudEventStore<'_> {
@@ -115,11 +92,13 @@ impl ICloudEventStore<'_> {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::super::wire::{ICloudCreate, ICloudCreateOperation, ZoneRequest};
+    use super::super::{ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT};
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
+    use crate::storage::cloud_floor::ProviderFloorRef;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use nook_core::ProviderSecretText;
-    use nook_core::{KeyringId, PlacedNamespace, StoreId};
+    use nook_core::{KeyringId, PlacedNamespace, Sha256Hex, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -137,14 +116,15 @@ mod tests {
             token: &token,
             share: Cow::Borrowed(&share),
         };
-        let scope = ICloudFloorRef::try_from(&location)?;
+        let scope = ProviderFloorRef::try_from(&location)?;
         let container = serde_json::to_string(ICLOUD_CONTAINER_ID)?;
         let environment = serde_json::to_string(ICLOUD_ENVIRONMENT)?;
+        let expected = format!(
+            r#"["icloud",{container},{environment},{{"role":"owner","zoneName":"zone","ownerRecordName":"owner","rootRecordName":"root","shortGuid":"guid"}}]"#
+        );
         assert_eq!(
-            scope.target,
-            format!(
-                r#"["icloud",{container},{environment},{{"role":"owner","zoneName":"zone","ownerRecordName":"owner","rootRecordName":"root","shortGuid":"guid"}}]"#
-            )
+            Sha256Hex::from(&scope),
+            Sha256Hex::from_bytes(expected.as_bytes())
         );
         Ok(())
     }

@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 
 use super::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest, EventWriteProvider};
-use super::cloud_floor::CloudFloor;
+use super::cloud_floor::{CloudFloor, ProviderFloorRef};
 use super::drive_events::{DriveDiscovery, DriveEventStore, DrivePublication};
 use super::drive_namespace::{DriveNamespace, ListedNamespaceFolder};
 use super::event_store::EventStore;
@@ -561,7 +561,7 @@ impl crate::DriveStorageClient<'_> {
 
 impl DriveVaultListing<'_> {
     fn floor(&self, placed: &PlacedNamespace) -> CloudFloor {
-        CloudFloor::new(&format!("drive:{}", self.root.folder_id), placed)
+        CloudFloor::new(&ProviderFloorRef::from(self.root.as_ref()), placed)
     }
 
     async fn admit_events(&self, log: DirectLog<'_>) -> Result<(), NookError> {
