@@ -73,10 +73,14 @@ Validate the inner numeric version independently of the outer tag.
 
 The Rust field `device_mode` uses `WrappedDeviceMode::AntiHacker`.
 Both records use `PasskeyKdf::HkdfSha256`. Only the wrapped record uses
-`DeviceCipher::Aes256Gcm`. For a borrowed `record: &WrappedDeviceIdentity`,
-read the mode with `Option::<PasskeyDeviceProtectionMode>::from(record)`.
-Check the version and decoded lengths. Decoding alone cannot
-authenticate a record.
+`DeviceCipher::Aes256Gcm`. Check the version and decoded lengths.
+Decoding alone cannot authenticate a record.
+
+For `record: &WrappedDeviceIdentity`, match `DeviceProtectionMode::from(record)`.
+
+- `DeviceProtectionMode::Passkey(mode)` carries a `PasskeyDeviceProtectionMode`.
+  A derived key uses `Standard`. A wrapped local key uses `AntiHacker`.
+- `DeviceProtectionMode::WordPin` identifies a device passphrase.
 
 ### Device passphrase
 
@@ -98,8 +102,9 @@ sealed signer before activating the session.
 For passkey wrapping, preserve the [additional authenticated data](../../../src/auth/device_key_protection/protected_identity/cipher.rs)
 byte for byte. Write the context without a prefix. Prefix every subsequent
 field with its byte length. Lengths and versions are
-four-byte big-endian integers. Call `.as_bytes()` directly on typed mode,
-KDF and cipher values. Keep text as stored UTF-8 without JSON quotes.
+four-byte big-endian integers. Keep the mode, KDF and cipher typed until
+the authenticated data writer encodes their labels. Preserve the stored
+UTF-8 text without JSON quotes.
 
 The passkey-wrapped local record starts with
 `nook/device-identity-passkey-wrapped-local/v1`,

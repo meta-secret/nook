@@ -26,9 +26,14 @@ including storage, JavaScript, WASM and FFI.
   or complete the required effect directly, such as writing a record
   in its published format. Never hand the raw value to the caller.
 
-These illustrative test fragments assume `struct VaultContentHash(String);`
-with `PartialEq` and two hashes, `actual` and `expected`. The prohibited
-implementation violates the rule even if Rust accepts it.
+These test fragments compare `actual` and `expected` using this illustrative type.
+
+```rust
+#[derive(Debug, PartialEq)]
+struct VaultContentHash(String);
+```
+
+Exposing the underlying string violates the rule even when the code compiles.
 
 ```rust
 // Prohibited
@@ -37,12 +42,12 @@ impl From<VaultContentHash> for String {
         hash
     }
 }
-assert!(String::from(actual) == String::from(expected));
+assert_eq!(String::from(actual), String::from(expected));
 ```
 
 ```rust
 // Required. Compare the typed hashes directly.
-assert!(actual == expected);
+assert_eq!(actual, expected);
 ```
 
 ### Use From and TryFrom for conversions
@@ -443,7 +448,7 @@ Reachable external reexports and inherited methods must pass before staged crate
 - [x] authenticator codes — `TotpUnixSeconds` for code-generation instants
 - [ ] `multi_device` — `SentinelShareVersion`
 - [ ] `multi_device` — `MemberEntry.enrolled_at: IsoTimestamp`, `label: Option<MemberLabel>`
-- [ ] `vault_sync` — `VaultContentHash` for revision hashes
+- [x] `vault_sync` — `VaultContentHash` for computed snapshot hashes
 - [x] `vault_sync` — `VaultSyncUnixMilliseconds` for successful-sync timestamps
 - [x] `vault diagnostics` — `VaultEncryptedPayloadCount` for event payload counts
 - [x] search catalog — `SecretSearchCatalogChangeCount` for reconciliation outcomes
