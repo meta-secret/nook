@@ -40,13 +40,13 @@ pub(crate) use publication::ICloudPublication;
 mod vault_listing;
 pub(crate) use vault_listing::ICloudLocation;
 mod wire;
-use wire::{
-    EventIdentity, FieldText, ICloudFilter, ICloudLookup, ICloudQuery, ICloudQueryPage,
-    ICloudQueryResponse, ICloudQueryResult, ICloudRecordReference, ICloudRecordsResponse,
-    ICloudTextField, ICloudZone, QueryCompletion, QueryPages, RecordLookup, ZoneRequest,
-};
 #[cfg(test)]
-use wire::{ICloudFieldValue, ICloudRecord, RecordFields};
+use wire::{EventField, ICloudFieldValue, ICloudRecord, RecordFields, ReturnedField};
+use wire::{
+    EventIdentity, FieldText, ICloudLookup, ICloudQuery, ICloudQueryPage, ICloudQueryResponse,
+    ICloudQueryResult, ICloudRecordReference, ICloudRecordsResponse, ICloudZone, QueryCompletion,
+    QueryPages, RecordLookup, ZoneRequest,
+};
 
 pub(super) const ICLOUD_CONTAINER_ID: &str = match option_env!("NOOK_ICLOUD_CONTAINER_ID") {
     Some(value) => value,
@@ -61,11 +61,6 @@ pub(super) const ICLOUD_ENVIRONMENT: &str = match option_env!("NOOK_ICLOUD_ENVIR
     None => "production",
 };
 const ICLOUD_EVENT_RECORD_TYPE: wire::RecordKind = wire::RecordKind::NookLogEvent;
-const ICLOUD_CONTENT_FIELD: &str = "content";
-const ICLOUD_EVENT_ID_FIELD: &str = "event_id";
-/// Queryable field naming the log a record belongs to: `vault:<store>` or
-/// `identity:<id>` (the location's namespace tag).
-const ICLOUD_LOCATION_FIELD: &str = "location";
 
 /// An owner share every adapter test routes through.
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -159,13 +154,7 @@ impl ICloudEventStore<'_> {
                 ICloudQueryPage {
                     query: ICloudQuery {
                         record_type: ICLOUD_EVENT_RECORD_TYPE,
-                        filter_by: vec![ICloudFilter {
-                            comparator: wire::Comparator::Equals,
-                            field_name: ICLOUD_LOCATION_FIELD,
-                            field_value: ICloudTextField {
-                                value: namespace.clone(),
-                            },
-                        }],
+                        filter_by: vec![wire::Comparator::Equals.on_location(namespace.clone())],
                     },
                     results_limit: 200,
                     continuation_marker: pages.current.clone(),
@@ -293,6 +282,12 @@ mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
 
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct QuerySelector {
+        field_name: EventField,
+    }
+
     /// `CloudKit`'s answers: a query page may omit its records and its marker,
     /// a record may omit its fields; a lookup or modify answer always names
     /// its records, and a field object always carries its value.
@@ -322,6 +317,20 @@ mod tests {
         let null: ICloudQueryResponse =
             serde_json::from_str(r#"{"records":null,"continuationMarker":null}"#)?;
         assert_eq!(null.continuation_marker, QueryCompletion::Complete);
+        // Provider extensions are distinct and still require a text value.
+        let extended: ICloudRecord = serde_json::from_str(
+            r#"{"recordName":"r","fields":{"location":{"value":"share-root"},"eventId":{"value":"future"},"extra":{"value":"another"}}}"#,
+        )?;
+        assert_eq!(
+            extended.location(),
+            FieldText::Text("share-root".to_owned())
+        );
+        assert_eq!(extended.event_id(), EventIdentity::Missing);
+        assert!(matches!(extended.fields, RecordFields::Declared(fields) if fields.len() == 3));
+        assert!(
+            serde_json::from_str::<ICloudRecord>(r#"{"recordName":"r","fields":{"extra":{}}}"#)
+                .is_err()
+        );
         assert!(serde_json::from_str::<ICloudRecordsResponse>("{}").is_err());
         assert!(
             serde_json::from_str::<ICloudRecordsResponse>(
@@ -380,6 +389,11 @@ mod tests {
             &shared,
         );
         assert_eq!(zoned.zone, zone);
+        for comparator in [wire::Comparator::Equals, wire::Comparator::BeginsWith] {
+            let filter = comparator.on_location("vault:store_abcdefghijk".to_owned());
+            let selector: QuerySelector = serde_json::from_str(&serde_json::to_string(&filter)?)?;
+            assert_eq!(selector.field_name, EventField::Location);
+        }
 
         let token = ProviderSecretText::try_from("  web-token  ".to_owned())?;
         let request = Client::new()
@@ -397,7 +411,8 @@ mod tests {
         );
         assert_eq!(query.next(), None);
 
-        let event_id = EventId::parse(&format!("sha256u:{digest}"))?;
+        let raw_id = format!("sha256u:{digest}");
+        let event_id = EventId::parse(&raw_id)?;
         // The same event in two logs gets two records.
         let record_name =
             ICloudEventStore::icloud_event_record_name("vault:store_abcdefghijk", &event_id);
@@ -413,19 +428,17 @@ mod tests {
             record_name: record_name.clone(),
             fields: RecordFields::Declared(collections::HashMap::from([
                 (
-                    ICLOUD_CONTENT_FIELD.to_owned(),
+                    ReturnedField::Event(EventField::Content),
                     ICloudFieldValue {
                         value: "encrypted".to_owned(),
                     },
                 ),
                 (
-                    ICLOUD_EVENT_ID_FIELD.to_owned(),
-                    ICloudFieldValue {
-                        value: event_id.to_string(),
-                    },
+                    ReturnedField::Event(EventField::EventId),
+                    ICloudFieldValue { value: raw_id },
                 ),
                 (
-                    ICLOUD_LOCATION_FIELD.to_owned(),
+                    ReturnedField::Event(EventField::Location),
                     ICloudFieldValue {
                         value: "vault:store_abcdefghijk".to_owned(),
                     },

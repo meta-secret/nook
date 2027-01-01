@@ -19,12 +19,10 @@ use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 
 use super::wire::{
-    EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone, RecordKind,
+    EventField, EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone,
+    RecordKind,
 };
-use super::{
-    ICLOUD_CONTENT_FIELD, ICLOUD_EVENT_ID_FIELD, ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD,
-    ICloudEventStore, ICloudLocation,
-};
+use super::{ICLOUD_EVENT_RECORD_TYPE, ICloudEventStore, ICloudLocation};
 use crate::NookError;
 use crate::storage::event_store::EventStore;
 
@@ -101,7 +99,7 @@ impl ZoneHistory {
 #[serde(rename_all = "camelCase")]
 struct ChangesRequest<'a> {
     zones: [RequestedZone<'a>; 1],
-    desired_keys: [&'static str; 3],
+    desired_keys: [EventField; 3],
     desired_record_types: [RecordKind; 1],
     results_limit: u16,
 }
@@ -281,9 +279,9 @@ impl<'a> From<&'a ZoneIndex> for ChangesRequest<'a> {
                 since: &index.since,
             }],
             desired_keys: [
-                ICLOUD_LOCATION_FIELD,
-                ICLOUD_EVENT_ID_FIELD,
-                ICLOUD_CONTENT_FIELD,
+                EventField::Location,
+                EventField::EventId,
+                EventField::Content,
             ],
             desired_record_types: [ICLOUD_EVENT_RECORD_TYPE],
             results_limit: 200,

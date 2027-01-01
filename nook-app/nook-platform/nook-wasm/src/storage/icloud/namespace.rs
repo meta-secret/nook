@@ -12,11 +12,10 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use super::wire::{
-    FieldText, ICloudDelete, ICloudDeleteOperation, ICloudFilter, ICloudQuery, ICloudQueryPage,
-    ICloudQueryResult, ICloudRecord, ICloudRecordReference, ICloudTextField, QueryCompletion,
-    QueryPages,
+    FieldText, ICloudDelete, ICloudDeleteOperation, ICloudQuery, ICloudQueryPage,
+    ICloudQueryResult, ICloudRecord, ICloudRecordReference, QueryCompletion, QueryPages,
 };
-use super::{ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD, ICloudEventStore};
+use super::{ICLOUD_EVENT_RECORD_TYPE, ICloudEventStore};
 use crate::NookError;
 use nook_core::{EventLogNamespaceKind, ICloudSharedTarget, PlacedNamespace, StoreId};
 
@@ -71,13 +70,7 @@ impl ICloudEventStore<'_> {
                 ICloudQueryPage {
                     query: ICloudQuery {
                         record_type: ICLOUD_EVENT_RECORD_TYPE,
-                        filter_by: vec![ICloudFilter {
-                            comparator,
-                            field_name: ICLOUD_LOCATION_FIELD,
-                            field_value: ICloudTextField {
-                                value: location.to_owned(),
-                            },
-                        }],
+                        filter_by: vec![comparator.on_location(location.to_owned())],
                     },
                     results_limit: 200,
                     continuation_marker: pages.current.clone(),
