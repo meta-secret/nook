@@ -20,8 +20,7 @@ impl From<VaultEncryptedPayloadCount> for usize {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultKeyAccessDiagnosticStatus {
     EnrolledDecryptable,
@@ -33,8 +32,7 @@ pub enum VaultKeyAccessDiagnosticStatus {
     CorruptCiphertext,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultRecordDecryptabilityStatus {
     Decryptable,
@@ -47,8 +45,7 @@ pub enum VaultRecordDecryptabilityStatus {
     CorruptCiphertext,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultEpochDiagnosticStatus {
     CurrentEpoch,
