@@ -91,7 +91,8 @@ impl NookVaultManager {
             }
         }
         let provider_id = ProviderCacheRef::from(&self.storage.provider);
-        let pending = NookDatabase::load_outbox((&provider_id).into())
+        let pending = provider_id
+            .load_outbox()
             .await?
             .into_iter()
             .map(|(id, _)| id)
@@ -328,7 +329,8 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("rename fixture"))?;
         manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         assert!(
-            NookDatabase::load_outbox((&ProviderCacheRef::from(&manager.storage.provider)).into())
+            ProviderCacheRef::from(&manager.storage.provider)
+                .load_outbox()
                 .await?
                 .is_empty()
         );

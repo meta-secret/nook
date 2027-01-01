@@ -16,6 +16,7 @@ mod s3;
 mod s3_service;
 
 pub use github::*;
+pub use nook_auth2::{GithubPat, GithubPatMask, ProviderTargetKey};
 pub use s3::{
     S3AccessKey, S3Connection, S3ConnectionDraft, S3DraftField, S3DraftFieldError,
     S3DraftValidation, S3KeyDraft, S3Location,
@@ -143,5 +144,26 @@ impl DriveEventParent {
     }
 }
 
-mod target;
-pub use target::ProviderTargetKey;
+impl GoogleDriveFolderId {
+    pub(crate) fn target_for(
+        &self,
+        principal: nook_auth2::ProviderPrincipal<'_>,
+    ) -> ProviderTargetKey {
+        let Self(folder) = self;
+        principal.at(format!("oauth-file:google-drive:shared:{folder}"))
+    }
+}
+
+impl From<&GoogleDriveFolderId> for nook_event_log::KeyringMountTargetV1 {
+    fn from(GoogleDriveFolderId(folder): &GoogleDriveFolderId) -> Self {
+        Self::GoogleDrive {
+            folder_id: folder.clone(),
+        }
+    }
+}
+
+impl From<&GoogleDriveFolderId> for DriveEventParent {
+    fn from(GoogleDriveFolderId(folder): &GoogleDriveFolderId) -> Self {
+        Self::shared_folder_id(folder)
+    }
+}

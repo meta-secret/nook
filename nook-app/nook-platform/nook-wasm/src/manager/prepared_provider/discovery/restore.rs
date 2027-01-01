@@ -9,7 +9,7 @@ use crate::NookError;
 use crate::storage::CheckpointDevice;
 use crate::storage::cloud_floor::{CloudFloor, CloudResume, Cursor, Restoration, Restored};
 use crate::storage::drive_events::DriveDiscovery;
-use crate::storage::github_events::{GitHubDiscovery, GitHubEventStore};
+use crate::storage::github_events::GitHubDiscovery;
 use crate::storage::icloud::ICloudDiscovery;
 use nook_core::{CloudInventory, CloudInventoryUpdate, EventId, PlacedNamespace, Sha256Hex};
 use std::collections::BTreeSet;
@@ -157,11 +157,7 @@ impl LogInventories {
             (RemoteProvider::Github(github), Cursor::Github { account, state })
                 if account == github.account =>
             {
-                let store = GitHubEventStore {
-                    token: &github.token,
-                    repo: (&github.repository).into(),
-                    placed,
-                };
+                let store = github.store(placed);
                 let inventory = GitHubDiscovery::restore(state, &store, ids)?;
                 InventoryCursor::Github(inventory)
             }

@@ -3,7 +3,9 @@ use crate::NookError;
 use crate::{NookEnrollmentProvider, NookProviderReplicationCapability, NookVaultArchitecture};
 use crate::{TypedInput, TypedOutput};
 use nook_core::{EnrollmentAudience, ProviderEnrollmentRequest, SharedEnrollmentAudience};
-use nook_core::{ICloudShareRole, ICloudSharedTarget, ProviderDraft, VaultArchitecture};
+use nook_core::{
+    ICloudShareRole, ICloudShareTargetId, ICloudSharedTarget, ProviderDraft, VaultArchitecture,
+};
 use nook_core::{
     OnboardingType, ProviderReplicationCapability, ProviderSelectionPolicy,
     ProviderSelectionRequest,
@@ -69,18 +71,19 @@ pub fn bind_icloud_share(
     owner_record_name: &str,
     root_record_name: &str,
     short_guid: &str,
-) -> Result<String, crate::NookRejection> {
+) -> Result<tsify::Ts<ICloudShareTargetId>, crate::NookRejection> {
     let role = role.trim();
     let role = role
         .parse::<ICloudShareRole>()
         .map_err(|_| NookError::invariant(&format!("Unknown iCloud share role: {role}")))?;
-    Ok(String::try_from(&ICloudSharedTarget::new(
+    let share = ICloudShareTargetId::try_from(&ICloudSharedTarget::new(
         role,
         zone_name,
         owner_record_name,
         root_record_name,
         short_guid,
-    )?)?)
+    )?)?;
+    Ok(share.encode()?)
 }
 
 #[wasm_bindgen]

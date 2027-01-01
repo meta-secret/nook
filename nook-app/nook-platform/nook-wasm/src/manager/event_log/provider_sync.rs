@@ -4,7 +4,6 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::EventDbQueueOutboxEntry;
 use crate::EventDbSaveKeyEpoch;
 use crate::VaultSnapshotLookup;
 use crate::manager::prepared_provider::S3Pull;
@@ -52,11 +51,10 @@ impl VaultPull {
         match self {
             Self::Ordinary => Ok(()),
             Self::ManifestCurrent
-                if NookDatabase::load_outbox(
-                    (&ProviderCacheRef::from(&manager.storage.provider)).into(),
-                )
-                .await?
-                .is_empty() =>
+                if ProviderCacheRef::from(&manager.storage.provider)
+                    .load_outbox()
+                    .await?
+                    .is_empty() =>
             {
                 Ok(())
             }
@@ -195,12 +193,7 @@ impl NookVaultManager {
             (PreparedProvider::ThisBrowser, SyncOutbox::Bound(target)) => &target.provider,
             (PreparedProvider::ThisBrowser, SyncOutbox::Unbound) => return Ok(()),
         };
-        NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
-            provider_id: provider.into(),
-            event_id: event.event_id,
-            bytes: event.bytes,
-        })
-        .await
+        provider.queue(event).await
     }
 
     async fn fetch_current_provider_events(

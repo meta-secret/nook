@@ -11,6 +11,7 @@
 //! Each account signs in with its own token, which never leaves its browser
 //! except in the same-browser companion handoff.
 
+use nook_auth2::ProviderPrincipal;
 use nook_event_log::KeyringMountTarget;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -86,32 +87,22 @@ impl From<&OAuthFileProvider> for ProviderTargetKey {
     /// One shared target of one account is one provider; a sign-in that named
     /// no account is told apart by its token.
     fn from(oauth: &OAuthFileProvider) -> Self {
-        let account = OAuthFileProvider::account_or(oauth.account(), oauth.token().expose().trim());
+        let principal = ProviderPrincipal::OAuth {
+            account: oauth.account(),
+            token: oauth.token(),
+        };
         match oauth {
-            OAuthFileProvider::GoogleDrive(drive) => format!(
-                "oauth-file:google-drive:shared:{}:{account}",
-                drive.folder_id.as_str()
-            ),
-            OAuthFileProvider::ICloud(icloud) => {
-                format!(
-                    "oauth-file:icloud:{}:{account}",
-                    icloud.share_target.as_str()
-                )
-            }
+            OAuthFileProvider::GoogleDrive(drive) => drive.folder_id.target_for(principal),
+            OAuthFileProvider::ICloud(icloud) => icloud.share_target.target_for(principal),
         }
-        .into()
     }
 }
 
 impl From<&OAuthFileProvider> for nook_event_log::KeyringMountTargetV1 {
     fn from(oauth: &OAuthFileProvider) -> Self {
         match oauth {
-            OAuthFileProvider::GoogleDrive(drive) => KeyringMountTarget::GoogleDrive {
-                folder_id: drive.folder_id.as_str().to_owned(),
-            },
-            OAuthFileProvider::ICloud(icloud) => KeyringMountTarget::ICloud {
-                share_target: icloud.share_target.as_str().to_owned(),
-            },
+            OAuthFileProvider::GoogleDrive(drive) => KeyringMountTarget::from(&drive.folder_id),
+            OAuthFileProvider::ICloud(icloud) => KeyringMountTarget::from(&icloud.share_target),
         }
     }
 }
@@ -238,7 +229,7 @@ mod tests {
                 "root-record",
                 "short-guid",
             )?;
-            Ok(Self::try_from(String::try_from(&target)?)?)
+            Ok(Self::try_from(&target)?)
         }
     }
 

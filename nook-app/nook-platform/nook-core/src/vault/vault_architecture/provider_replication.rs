@@ -9,7 +9,7 @@
 )]
 
 use super::{ReplicationType, VaultArchitecture};
-use crate::errors::{ValidationError, ValidationResult};
+use crate::errors::ValidationResult;
 use crate::{OAuthFilePreset, ProviderKind};
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
@@ -110,12 +110,7 @@ impl ProviderReplicationCapability {
     pub fn validate(self, replication: ReplicationType) -> ValidationResult<Self> {
         match self.supports(replication) {
             ReplicationSupport::Supported => Ok(self),
-            ReplicationSupport::Unsupported => {
-                Err(ValidationError::UnsupportedProviderReplication {
-                    provider: <&str>::from(self.kind).to_owned(),
-                    replication_type: <&str>::from(replication).to_owned(),
-                })
-            }
+            ReplicationSupport::Unsupported => Err(self.kind.unsupported_replication(replication)),
         }
     }
 }
@@ -133,6 +128,7 @@ impl VaultArchitecture {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::errors::ValidationError;
     use crate::vault::vault_architecture::{DeviceMode, SentinelPolicy};
 
     #[test]

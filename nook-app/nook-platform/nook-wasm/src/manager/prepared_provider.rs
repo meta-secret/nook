@@ -5,6 +5,7 @@ mod checkpoint;
 mod cloud;
 pub(in crate::manager) use cloud::ProviderFloorRef;
 mod discovery;
+mod outbox;
 pub(in crate::manager) use discovery::{CloudPublication, InventoryRead, NativeAdmission};
 mod wake;
 pub(in crate::manager) use discovery::{ProviderInventories, PullDiscovery};
@@ -84,9 +85,54 @@ pub(in crate::manager) struct PreparedGithub {
 /// checked repository name.
 pub(in crate::manager) struct GithubRepositoryPath(String);
 
-impl<'a> From<&'a GithubRepositoryPath> for &'a str {
-    fn from(GithubRepositoryPath(path): &'a GithubRepositoryPath) -> Self {
-        path
+struct GithubEventAccess<'a> {
+    token: &'a ProviderSecretText,
+    placed: &'a PlacedNamespace,
+}
+
+impl GithubRepositoryPath {
+    async fn ensure(&self, token: &ProviderSecretText) -> Result<(), NookError> {
+        let Self(path) = self;
+        GitHubStorageClient::new(token)?
+            .ensure_github_repo_exists(path)
+            .await
+    }
+
+    fn open<'a>(&'a self, token: &'a ProviderSecretText) -> GitHubRepository<'a> {
+        let Self(path) = self;
+        GitHubRepository::prepared(token, path)
+    }
+
+    fn store<'a>(&'a self, access: GithubEventAccess<'a>) -> GitHubEventStore<'a> {
+        let Self(repo) = self;
+        GitHubEventStore {
+            token: access.token,
+            repo,
+            placed: access.placed,
+        }
+    }
+}
+
+impl From<&GithubRepositoryPath> for ProviderCacheRef {
+    fn from(GithubRepositoryPath(path): &GithubRepositoryPath) -> Self {
+        Self(format!("github:{path}:"))
+    }
+}
+
+impl From<&GithubRepositoryPath> for ProviderFloorRef {
+    fn from(GithubRepositoryPath(path): &GithubRepositoryPath) -> Self {
+        Self {
+            target: format!("github:{}:", path.to_ascii_lowercase()),
+        }
+    }
+}
+
+impl PreparedGithub {
+    fn store<'a>(&'a self, placed: &'a PlacedNamespace) -> GitHubEventStore<'a> {
+        self.repository.store(GithubEventAccess {
+            token: &self.token,
+            placed,
+        })
     }
 }
 
@@ -117,12 +163,6 @@ pub(in crate::manager) struct PreparedS3 {
 /// local vault cache and the outbox rows.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::manager) struct ProviderCacheRef(String);
-
-impl<'a> From<&'a ProviderCacheRef> for &'a str {
-    fn from(ProviderCacheRef(name): &'a ProviderCacheRef) -> Self {
-        name
-    }
-}
 
 impl ProviderCacheRef {
     /// Whether moving from this storage to `next` leaves it.
@@ -164,9 +204,7 @@ impl PreparedProvider {
                     .await?;
                 let repository = GithubRepositoryPath(format!("{}/{name}", owner.login));
                 drop(status.send("GITHUB_REPO_ENSURE".to_owned()));
-                GitHubStorageClient::new(token)?
-                    .ensure_github_repo_exists((&repository).into())
-                    .await?;
+                repository.ensure(token).await?;
                 RemoteProvider::Github(PreparedGithub {
                     account: owner.account,
                     token: token.clone(),
@@ -179,7 +217,7 @@ impl PreparedProvider {
                 RemoteProvider::GoogleDrive(PreparedGoogleDrive {
                     account,
                     token: token.clone(),
-                    root: DriveEventParent::shared_folder_id(folder_id.as_str()),
+                    root: DriveEventParent::from(folder_id),
                     folders: RefCell::default(),
                 })
             }
@@ -241,14 +279,12 @@ impl From<&PreparedRemote> for ProviderCacheRef {
     /// The same names the local vault cache and the outbox rows have always
     /// used; the GitHub form keeps its empty trailing path.
     fn from(remote: &PreparedRemote) -> Self {
-        Self(match &remote.provider {
-            RemoteProvider::Github(github) => {
-                format!("github:{}:", <&str>::from(&github.repository))
-            }
-            RemoteProvider::GoogleDrive(drive) => format!("drive:{}", drive.root.folder_id),
-            RemoteProvider::ICloud(icloud) => format!("icloud:{}", icloud.target.as_str()),
-            RemoteProvider::S3(s3) => format!("s3:{}", s3.connection.location_identity()),
-        })
+        match &remote.provider {
+            RemoteProvider::Github(github) => Self::from(&github.repository),
+            RemoteProvider::GoogleDrive(drive) => Self(format!("drive:{}", drive.root.folder_id)),
+            RemoteProvider::ICloud(icloud) => Self(format!("icloud:{}", icloud.target.as_str())),
+            RemoteProvider::S3(s3) => Self(format!("s3:{}", s3.connection.location_identity())),
+        }
     }
 }
 
@@ -256,10 +292,7 @@ impl<'a> From<&'a PreparedRemote> for OpenedLocation<'a> {
     /// The provider as a location the listings, checks and joins read.
     fn from(remote: &'a PreparedRemote) -> Self {
         match &remote.provider {
-            RemoteProvider::Github(github) => Self::Github(GitHubRepository::prepared(
-                &github.token,
-                (&github.repository).into(),
-            )),
+            RemoteProvider::Github(github) => Self::Github(github.repository.open(&github.token)),
             RemoteProvider::GoogleDrive(drive) => Self::GoogleDrive(DriveVaultListing {
                 token: &drive.token,
                 root: Cow::Borrowed(&drive.root),
@@ -286,9 +319,7 @@ impl PreparedRemote {
     ) -> Result<Vec<PlacedNamespace>, NookError> {
         match &self.provider {
             RemoteProvider::Github(github) => {
-                GitHubRepository::prepared(&github.token, (&github.repository).into())
-                    .namespaces(kind)
-                    .await
+                github.repository.open(&github.token).namespaces(kind).await
             }
             RemoteProvider::GoogleDrive(drive) => {
                 DriveNamespace::list_placed(&drive.token, &drive.root, kind).await
@@ -425,11 +456,7 @@ impl PreparedRemote {
         placed: &'a PlacedNamespace,
     ) -> Result<RemoteEventStore<'a>, NookError> {
         Ok(match &self.provider {
-            RemoteProvider::Github(github) => RemoteEventStore::Github(GitHubEventStore {
-                token: &github.token,
-                repo: (&github.repository).into(),
-                placed,
-            }),
+            RemoteProvider::Github(github) => RemoteEventStore::Github(github.store(placed)),
             RemoteProvider::GoogleDrive(drive) => RemoteEventStore::GoogleDrive(DriveEventStore {
                 token: &drive.token,
                 target: drive.namespace_folder(placed).await?,
@@ -539,9 +566,10 @@ mod tests {
         let PreparedProvider::Remote(github) = &github else {
             anyhow::bail!("a GitHub fixture is remote");
         };
+        let expected_token = ProviderSecretText::try_from("github-token".to_owned())?;
         assert!(matches!(
             OpenedLocation::from(github),
-            OpenedLocation::Github(repo) if repo.path() == "Owner/Repo"
+            OpenedLocation::Github(repo) if repo == GitHubRepository::prepared(&expected_token, "Owner/Repo")
         ));
         assert_eq!(
             ProviderCacheRef::from(github),

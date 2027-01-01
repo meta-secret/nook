@@ -406,7 +406,7 @@ mod browser_tests {
             ))
         }
         fn shared_icloud_provider() -> Result<StorageProvider, NookError> {
-            let share = String::try_from(&ICloudSharedTarget::new(
+            let share = ICloudShareTargetId::try_from(&ICloudSharedTarget::new(
                 ICloudShareRole::Owner,
                 "zone",
                 "owner-record",
@@ -418,7 +418,7 @@ mod browser_tests {
                 StoredProvider::OauthFile(OAuthFileProvider::ICloud(ICloudProvider {
                     web_auth_token: ProviderSecretText::try_from("access-token".to_owned())?,
                     account: OAuthAccountIdentity::Unknown,
-                    share_target: ICloudShareTargetId::try_from(share)?,
+                    share_target: share,
                 })),
             ))
         }
@@ -573,8 +573,13 @@ mod browser_tests {
             "root-record",
             "short-guid",
         )?;
+        let wire = r#"icloud-share-v1:{"role":"owner","zoneName":"zone","ownerRecordName":"owner-record","rootRecordName":"root-record","shortGuid":"short-guid"}"#;
         assert_eq!(
-            super::parse_icloud_shared_storage_target(&target)?
+            target.decode()?,
+            ICloudShareTargetId::try_from(wire.to_owned())?
+        );
+        assert_eq!(
+            super::parse_icloud_shared_storage_target(wire)?
                 .decode()?
                 .zone_name,
             "zone"

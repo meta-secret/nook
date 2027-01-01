@@ -191,18 +191,8 @@ impl From<RemoteSetup> for StorageConnection {
     /// metadata, expiry and spare S3 keys together with the setup.
     fn from(remote: RemoteSetup) -> Self {
         match remote {
-            RemoteSetup::Github(github) => Self::Github {
-                repo: github.repository.name().to_owned(),
-                token: github.token,
-            },
-            RemoteSetup::OAuth(OAuthFileProvider::GoogleDrive(drive)) => Self::GoogleDrive {
-                token: drive.authorization.access_token,
-                folder_id: drive.folder_id,
-            },
-            RemoteSetup::OAuth(OAuthFileProvider::ICloud(icloud)) => Self::ICloud {
-                token: icloud.web_auth_token,
-                share_target: icloud.share_target,
-            },
+            RemoteSetup::Github(github) => Self::from(github),
+            RemoteSetup::OAuth(oauth) => Self::from(oauth),
             RemoteSetup::S3(mut connection) => {
                 connection.spare_keys.clear();
                 Self::S3 { connection }
@@ -224,12 +214,15 @@ mod tests {
         let github = ProviderSetup::<StoredGithubRepository>::try_from(ProviderDraft::from(
             ProviderKind::Github,
         ))?;
-        let entered = github.with_github_token(GithubPat::parse(" github_pat_TEST-ONLY ")?)?;
+        let entered = github.with_github_token(GithubPat::try_from(" github_pat_TEST-ONLY ")?)?;
         assert_eq!(
             entered.token,
             crate::ProviderSecretText::try_from("github_pat_TEST-ONLY".to_owned())?
         );
-        assert_eq!(GithubPat::parse(" "), Err(ValidationError::GithubPatEmpty));
+        assert_eq!(
+            GithubPat::try_from(" "),
+            Err(ValidationError::GithubPatEmpty)
+        );
         assert!(matches!(
             ProviderSetup::<StoredGithubRepository>::try_from(ProviderDraft::from(
                 StoredProvider::Github(entered)

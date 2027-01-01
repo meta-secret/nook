@@ -7,8 +7,8 @@
 //! Race the first writer on one immutable key, independent of filing keyring.
 //! This record establishes a path, never authority to read or publish an event.
 use bytes::Bytes;
-use http::Request;
 use http::header::{IF_MATCH, IF_NONE_MATCH};
+use http::{Request, StatusCode};
 use quick_xml::de;
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +87,39 @@ struct Entry {
     tag: String,
 }
 
+impl S3Response {
+    fn resolve_placement(self, store: &StoreId) -> Result<VaultPlacement, S3RequestFailure> {
+        if self.status == StatusCode::NOT_FOUND {
+            return Ok(VaultPlacement::Unfiled);
+        }
+        self.require_success()?;
+        S3HeadPayload::Marker.check_chunk(&[], &self.body)?;
+        let record: Record =
+            serde_json::from_slice(&self.body).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        if record.store != *store
+            || Bytes::from(
+                serde_json::to_vec(&record).map_err(|_| S3RequestFailure::MalformedResponse)?,
+            ) != self.body
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(VaultPlacement::Filed(PlacedNamespace::vault(
+            record.keyring,
+            record.store,
+        )))
+    }
+}
+
+impl TryFrom<S3Response> for Listing {
+    type Error = S3RequestFailure;
+
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        response.require_success()?;
+        S3HeadPayload::Listing.check_chunk(&[], &response.body)?;
+        de::from_reader(response.body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)
+    }
+}
+
 impl From<S3HeadNamespace<'_>> for S3Placement {
     fn from(namespace: S3HeadNamespace<'_>) -> Self {
         match namespace.placed.location() {
@@ -142,23 +175,7 @@ impl S3PlacementClaim {
         store: &StoreId,
         response: S3Response,
     ) -> Result<VaultPlacement, S3RequestFailure> {
-        if response.status.as_u16() == 404 {
-            return Ok(VaultPlacement::Unfiled);
-        }
-        let body = Bytes::try_from(response)?;
-        S3HeadPayload::Marker.check_chunk(&[], &body)?;
-        let record: Record =
-            serde_json::from_slice(&body).map_err(|_| S3RequestFailure::MalformedResponse)?;
-        if record.store != *store
-            || serde_json::to_vec(&record).map_err(|_| S3RequestFailure::MalformedResponse)?
-                != body.as_ref()
-        {
-            return Err(S3RequestFailure::MalformedResponse);
-        }
-        Ok(VaultPlacement::Filed(PlacedNamespace::vault(
-            record.keyring,
-            record.store,
-        )))
+        response.resolve_placement(store)
     }
 
     pub fn create(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
@@ -184,10 +201,7 @@ impl S3PlacementClaim {
     }
 
     pub fn removal(self, response: S3Response) -> Result<S3PlacementRemoval, S3RequestFailure> {
-        let body = Bytes::try_from(response)?;
-        S3HeadPayload::Listing.check_chunk(&[], &body)?;
-        let mut listing: Listing =
-            de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        let mut listing = Listing::try_from(response)?;
         if listing.truncated || listing.entries.len() > 1 {
             return Err(S3RequestFailure::MalformedResponse);
         }

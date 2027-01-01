@@ -1,9 +1,9 @@
 //! Confirm an extra wake comparison only after a complete, successful vault pull.
 //! Every ordinary read or publication refreshes the exact namespace's manifests.
 use super::ProviderCacheRef;
+use crate::NookError;
 use crate::manager::NookVaultManager;
 use crate::storage::s3::{S3Discovery, S3EventStore, S3Storage};
-use crate::{NookDatabase, NookError};
 use nook_core::{EventLogLocation, PlacedNamespace, S3Connection};
 use std::collections::BTreeMap;
 
@@ -100,9 +100,7 @@ impl NookVaultManager {
             return Ok(true);
         };
         if placed.location() != &EventLogLocation::try_from(&self.vault)?
-            || !NookDatabase::load_outbox((&provider).into())
-                .await?
-                .is_empty()
+            || !provider.load_outbox().await?.is_empty()
         {
             return Ok(true);
         }

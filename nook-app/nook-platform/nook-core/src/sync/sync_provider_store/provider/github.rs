@@ -5,12 +5,13 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 //! A repository of the token's GitHub account.
 
+use nook_auth2::ProviderPrincipal;
 use nook_event_log::KeyringMountTarget;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::{
-    DEFAULT_GITHUB_REPO_NAME, GithubPat, ProviderSecretText, ProviderTargetKey, StorageConnection,
+    DEFAULT_GITHUB_REPO_NAME, ProviderSecretText, ProviderTargetKey, StorageConnection,
     StoredGithubRepository,
 };
 
@@ -46,12 +47,10 @@ impl From<&GithubProvider> for ProviderTargetKey {
     /// One repository of one token is one target; repository names compare
     /// without case.
     fn from(github: &GithubProvider) -> Self {
-        format!(
-            "github:{}:{}",
-            github.repository.name().to_lowercase(),
-            github.token.expose().trim()
-        )
-        .into()
+        ProviderPrincipal::Github(&github.token).at(format!(
+            "github:{}",
+            github.repository.name().to_lowercase()
+        ))
     }
 }
 
@@ -76,11 +75,7 @@ impl GithubProvider {
     /// The detail line: the repository and a hint of its token.
     #[must_use]
     pub fn storage_detail(&self) -> String {
-        format!(
-            "{} · {}",
-            self.repository.name(),
-            GithubPat::hint(&self.token)
-        )
+        self.token.github_storage_detail(self.repository.name())
     }
 
     pub(crate) fn transition_secrets<E>(
@@ -144,7 +139,10 @@ mod tests {
         let StorageConnection::Github { token, repo } = StorageConnection::from(named) else {
             anyhow::bail!("a GitHub row connects to GitHub");
         };
-        assert_eq!(token.expose(), "github_pat_11AAAAAAAAAAAAAA");
+        assert_eq!(
+            token,
+            ProviderSecretText::try_from("github_pat_11AAAAAAAAAAAAAA".to_owned())?
+        );
         assert_eq!(repo, "Team-Vault");
         Ok(())
     }

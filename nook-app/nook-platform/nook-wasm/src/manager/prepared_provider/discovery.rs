@@ -11,7 +11,7 @@ use crate::storage::checked_event_write::CheckedEventWrite;
 use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DriveProbe, DrivePublication};
 use crate::storage::event_store::{EventStore, RemoteEventStore};
 use crate::storage::github_events::{
-    GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication, GitHubRepository,
+    GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication,
 };
 use crate::storage::icloud::{
     ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing, ICloudLocation, ICloudPublication,
@@ -201,13 +201,14 @@ impl PreparedRemote {
         let log = inventories.logs.entry(location.clone()).or_default();
         let (placement, ids) = match (&self.provider, log.scoped(self)?) {
             (RemoteProvider::Github(github), InventoryCursor::Github(discovery)) => {
-                let listing: GitHubListing =
-                    GitHubRepository::prepared(&github.token, (&github.repository).into())
-                        .discover(GitHubDiscoveryRequest {
-                            location,
-                            discovery,
-                        })
-                        .await?;
+                let listing: GitHubListing = github
+                    .repository
+                    .open(&github.token)
+                    .discover(GitHubDiscoveryRequest {
+                        location,
+                        discovery,
+                    })
+                    .await?;
                 (listing.placement, listing.ids)
             }
             (RemoteProvider::ICloud(icloud), InventoryCursor::ICloud(discovery)) => {

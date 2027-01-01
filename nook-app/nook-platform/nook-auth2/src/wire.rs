@@ -14,6 +14,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 mod keyring;
 mod metadata;
+mod provider_credentials;
 mod provider_names;
 mod sealed_payload;
 pub use keyring::{BlankKeyringName, PasskeyObservedPlatform, SealableKeyringName};
@@ -21,6 +22,7 @@ pub use metadata::{
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
     DriveEnrollmentHint, IsoTimestamp, KeyringVaultEventId, Sha256Hex,
 };
+pub use provider_credentials::{GithubPat, GithubPatMask, ProviderPrincipal, ProviderTargetKey};
 pub use provider_names::{MemberSealedName, ProjectedVaultName};
 pub(crate) use sealed_payload::EnrollmentEncryption;
 pub use sealed_payload::EpochRecoverySeal;

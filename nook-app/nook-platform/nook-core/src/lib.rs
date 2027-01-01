@@ -520,9 +520,10 @@ pub use sync_provider_store::{
 pub use validation::{
     DEFAULT_GITHUB_REPO_NAME, DriveEventParent, GithubPat, GithubPatMask, GithubRepoName,
     GoogleDriveFolderId, ICloudShareRole, ICloudShareTargetId, ICloudSharedTarget, OAuthFilePreset,
-    OauthAccessToken, ProviderKind, ProviderSetupNameRequest, ProviderTargetKey, S3AccessKey,
-    S3Connection, S3ConnectionDraft, S3DraftField, S3DraftFieldError, S3DraftValidation,
-    S3EndpointService, S3KeyDraft, S3KnownService, S3Location, S3ServiceGuide, StorageMode,
+    OauthAccessToken, ProviderKind, ProviderSetupHeading, ProviderSetupNameRequest,
+    ProviderTargetKey, S3AccessKey, S3Connection, S3ConnectionDraft, S3DraftField,
+    S3DraftFieldError, S3DraftValidation, S3EndpointService, S3KeyDraft, S3KnownService,
+    S3Location, S3ServiceGuide, StorageMode,
 };
 pub use vault::passkey_device_hint::PasskeyDeviceHint;
 pub use vault_access_check::{

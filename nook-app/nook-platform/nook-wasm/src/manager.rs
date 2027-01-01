@@ -199,7 +199,7 @@ impl NookVaultManager {
         self.ensure_vault_crypto_from_cache().await?;
         let ciphertext = self.vault.crypto.get()?.encrypt_value(trimmed)?;
         self.persist_vault_change(vec![VaultOperation::VaultNamed {
-            name: nook_core::OpaqueCiphertext::from(ciphertext.as_str().to_owned()),
+            name: nook_core::OpaqueCiphertext::from(ciphertext),
         }])
         .await?;
         Ok(())
@@ -776,7 +776,10 @@ mod tests {
             ProviderCacheRef::from(&manager.storage.provider)
         );
         assert_eq!(target.connection, connection);
-        assert!(!<&str>::from(&target.provider).contains("device-a"));
+        assert_eq!(
+            target.provider,
+            ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
+        );
 
         manager
             .prepare_storage(&StorageConnection::Local)

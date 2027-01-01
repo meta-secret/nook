@@ -168,10 +168,10 @@ pub use wire::{
     AgeArmoredCiphertext, ArmoredRecordSize, BlankKeyringName, CloudKitWebAuthToken,
     CredentialGeneration, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
-    DriveEnrollmentHint, EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId, MemberLabel,
-    MemberSealedName, OpaqueCiphertext, PasskeyObservedPlatform, ProjectedVaultName,
-    ProviderDisplayName, ProviderSecretText, SealableKeyringName, Sha256Hex, SigningSeedHex,
-    SymmetricKey,
+    DriveEnrollmentHint, EpochRecoverySeal, GithubPat, GithubPatMask, IsoTimestamp,
+    KeyringVaultEventId, MemberLabel, MemberSealedName, OpaqueCiphertext, PasskeyObservedPlatform,
+    ProjectedVaultName, ProviderDisplayName, ProviderPrincipal, ProviderSecretText,
+    ProviderTargetKey, SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
 };
 
 pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;
