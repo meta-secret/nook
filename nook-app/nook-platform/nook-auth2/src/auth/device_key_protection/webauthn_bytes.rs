@@ -222,6 +222,45 @@ impl AsRef<[u8]> for WebAuthnPrfInput {
     }
 }
 
+/// The credential ID sent to the browser for a passkey assertion.
+#[derive(derive_more::From, tsify::Tsify)]
+#[tsify(type = "Uint8Array")]
+pub struct BrowserCredentialId<'a> {
+    credential_id: &'a WebAuthnCredentialId,
+}
+
+impl serde::Serialize for BrowserCredentialId<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.credential_id.0)
+    }
+}
+
+/// The user handle sent to the browser for passkey registration.
+#[derive(derive_more::From, tsify::Tsify)]
+#[tsify(type = "Uint8Array")]
+pub struct BrowserUserHandle<'a> {
+    user_handle: &'a WebAuthnUserHandle,
+}
+
+impl serde::Serialize for BrowserUserHandle<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.user_handle.0)
+    }
+}
+
+/// The PRF input sent to WebAuthn. The secret PRF result has no such projection.
+#[derive(derive_more::From, tsify::Tsify)]
+#[tsify(type = "Uint8Array")]
+pub struct BrowserPrfInput<'a> {
+    prf_input: &'a WebAuthnPrfInput,
+}
+
+impl serde::Serialize for BrowserPrfInput<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.prf_input.0)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, ZeroizeOnDrop)]
 pub struct WebAuthnPrfOutput([u8; PRF_OUTPUT_LEN]);
 

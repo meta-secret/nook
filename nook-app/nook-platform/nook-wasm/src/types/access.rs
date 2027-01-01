@@ -1,7 +1,10 @@
-use crate::TypedOutput;
 use crate::passkey_browser::{self, AssertionOptions, RegistrationOptions};
 use crate::{BrowserCredentialCreationOptions, BrowserCredentialRequestOptions};
+use crate::{TypedBoundaryError, TypedOutput};
+use js_sys::Uint8Array;
+use nook_auth2::{BrowserCredentialId, BrowserPrfInput, BrowserUserHandle};
 use nook_core::PasskeyAssertionRequest;
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -13,27 +16,21 @@ pub struct NookPasskeySetup {
 #[wasm_bindgen]
 impl NookPasskeySetup {
     #[wasm_bindgen(getter, js_name = userHandle)]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: exchanges `user_handle` bytes with JavaScript as a Uint8Array"
-        )
-    )]
-    pub fn user_handle(&self) -> Vec<u8> {
-        self.setup.user_handle().as_ref().to_vec()
+    pub fn user_handle(&self) -> Result<Uint8Array, crate::NookRejection> {
+        Ok(BrowserUserHandle::from(self.setup.user_handle())
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = prfInput)]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: exchanges `prf_input` bytes with JavaScript as a Uint8Array"
-        )
-    )]
-    pub fn prf_input(&self) -> Vec<u8> {
-        self.setup.prf_input().as_ref().to_vec()
+    pub fn prf_input(&self) -> Result<Uint8Array, crate::NookRejection> {
+        Ok(BrowserPrfInput::from(self.setup.prf_input())
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen]
@@ -82,27 +79,21 @@ impl TryFrom<&nook_auth2::WrappedDeviceIdentityV3> for NookPasskeyUnlockOptions 
 #[wasm_bindgen]
 impl NookPasskeyUnlockOptions {
     #[wasm_bindgen(getter, js_name = credentialId)]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: exchanges `credential_id` bytes with JavaScript as a Uint8Array"
-        )
-    )]
-    pub fn credential_id(&self) -> Vec<u8> {
-        self.request.credential_id().as_ref().to_vec()
+    pub fn credential_id(&self) -> Result<Uint8Array, crate::NookRejection> {
+        Ok(BrowserCredentialId::from(self.request.credential_id())
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = prfInput)]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: exchanges `prf_input` bytes with JavaScript as a Uint8Array"
-        )
-    )]
-    pub fn prf_input(&self) -> Vec<u8> {
-        self.request.prf_input().as_ref().to_vec()
+    pub fn prf_input(&self) -> Result<Uint8Array, crate::NookRejection> {
+        Ok(BrowserPrfInput::from(self.request.prf_input())
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen]
@@ -214,20 +205,36 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn access_wrappers_project_owned_bytes_and_metadata() -> anyhow::Result<()> {
+    fn passkey_getters_return_independent_uint8_arrays() -> Result<(), crate::NookRejection> {
         let setup = NookPasskeySetup::from(nook_core::DeviceKeyProtectionSetup::new(
             vec![1; 32].try_into()?,
             vec![4; 32].try_into()?,
         )?);
-        assert_eq!(setup.user_handle(), vec![1; 32]);
-        assert_eq!(setup.prf_input(), vec![4; 32]);
+        let user = setup.user_handle()?;
+        let registration_input = setup.prf_input()?;
+        assert!(user.is_instance_of::<Uint8Array>());
+        assert!(registration_input.is_instance_of::<Uint8Array>());
+        assert_eq!(user.to_vec(), [1; 32]);
+        assert_eq!(registration_input.to_vec(), [4; 32]);
+        user.set_index(0, 0);
+        registration_input.set_index(0, 0);
+        assert_eq!(setup.user_handle()?.get_index(0), 1);
+        assert_eq!(setup.prf_input()?.get_index(0), 4);
 
         let unlock = NookPasskeyUnlockOptions::from(PasskeyAssertionRequest::new(
             vec![9, 8].try_into()?,
             vec![7; 32].try_into()?,
         ));
-        assert_eq!(unlock.credential_id(), vec![9, 8]);
-        assert_eq!(unlock.prf_input(), vec![7; 32]);
+        let credential = unlock.credential_id()?;
+        let assertion_input = unlock.prf_input()?;
+        assert!(credential.is_instance_of::<Uint8Array>());
+        assert!(assertion_input.is_instance_of::<Uint8Array>());
+        assert_eq!(credential.to_vec(), [9, 8]);
+        assert_eq!(assertion_input.to_vec(), [7; 32]);
+        credential.set_index(0, 0);
+        assertion_input.set_index(0, 0);
+        assert_eq!(unlock.credential_id()?.get_index(0), 9);
+        assert_eq!(unlock.prf_input()?.get_index(0), 7);
 
         Ok(())
     }

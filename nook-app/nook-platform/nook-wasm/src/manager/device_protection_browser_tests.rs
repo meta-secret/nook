@@ -21,8 +21,8 @@ async fn device_protection_projection_and_material_guards_fail_closed()
         nook_core::DeviceProtectionStatus::Missing
     );
     let setup = manager.begin_device_protection().await?;
-    assert!(!setup.user_handle().is_empty());
-    assert!(!setup.prf_input().is_empty());
+    assert_eq!(setup.user_handle()?.length(), 32);
+    assert_eq!(setup.prf_input()?.length(), 32);
     assert!(
         manager
             .device_access_snapshot_request()?

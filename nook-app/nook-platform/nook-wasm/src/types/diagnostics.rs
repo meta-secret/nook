@@ -1,7 +1,11 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::NookError;
+use crate::{TypedBoundaryError, TypedOutput};
+use js_sys::JsString;
 use nook_core::DiagnosticEpoch;
+use tsify::Ts;
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// How far a keyring is protected against loss.
@@ -339,18 +343,26 @@ impl NookVaultSecretAccessDiagnostic {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn status(&self) -> String {
-        <&str>::from(self.status).to_owned()
+    pub fn status(
+        &self,
+    ) -> Result<Ts<nook_core::VaultRecordDecryptabilityStatus>, crate::NookRejection> {
+        Ok(self.status.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
-    pub fn epoch_status(&self) -> String {
-        <&str>::from(self.epoch_status).to_owned()
+    pub fn epoch_status(
+        &self,
+    ) -> Result<Ts<nook_core::VaultEpochDiagnosticStatus>, crate::NookRejection> {
+        Ok(self.epoch_status.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = epochId)]
-    pub fn epoch_id(&self) -> Result<String, crate::NookRejection> {
-        Ok(DiagnosticEpochId::try_from(&self.epoch)?.value.to_owned())
+    pub fn epoch_id(&self) -> Result<JsString, crate::NookRejection> {
+        Ok(DiagnosticEpochId::try_from(&self.epoch)?
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = epochState)]
@@ -387,8 +399,10 @@ impl NookVaultEventAccessDiagnostic {
     }
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
-    pub fn epoch_status(&self) -> String {
-        <&str>::from(self.epoch_status).to_owned()
+    pub fn epoch_status(
+        &self,
+    ) -> Result<Ts<nook_core::VaultEpochDiagnosticStatus>, crate::NookRejection> {
+        Ok(self.epoch_status.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = encryptedPayloads)]
@@ -491,8 +505,10 @@ impl NookVaultAccessReport {
     }
 
     #[wasm_bindgen(getter, js_name = keyStatus)]
-    pub fn key_status(&self) -> String {
-        <&str>::from(self.key_status).to_owned()
+    pub fn key_status(
+        &self,
+    ) -> Result<Ts<nook_core::VaultKeyAccessDiagnosticStatus>, crate::NookRejection> {
+        Ok(self.key_status.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = keyExplanation)]
@@ -501,10 +517,12 @@ impl NookVaultAccessReport {
     }
 
     #[wasm_bindgen(getter, js_name = currentEpoch)]
-    pub fn current_epoch(&self) -> Result<String, crate::NookRejection> {
+    pub fn current_epoch(&self) -> Result<JsString, crate::NookRejection> {
         Ok(DiagnosticEpochId::try_from(&self.current_epoch)?
-            .value
-            .to_owned())
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = currentEpochState)]
@@ -547,6 +565,9 @@ impl From<&DiagnosticEpoch> for NookDiagnosticEpochState {
     }
 }
 
+#[derive(serde::Serialize, tsify::Tsify)]
+#[serde(transparent)]
+#[tsify(type = "string")]
 struct DiagnosticEpochId<'a> {
     value: &'a str,
 }
@@ -632,7 +653,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn diagnostic_projection_getters_cover_known_and_unknown_epochs() {
+    fn diagnostic_projection_getters_cover_known_and_unknown_epochs()
+    -> Result<(), crate::NookRejection> {
         let health = assessed([1, 0, 1, 10]);
         assert_eq!(health.stage(), NookKeyringHealthStage::CopyKept);
         assert_eq!(health.next_step(), NookKeyringNextStep::AddCloudProvider);
@@ -658,8 +680,8 @@ mod browser_tests {
         };
         assert_eq!(secret_unknown.secret_id(), "secret-1");
         assert_eq!(secret_unknown.secret_type(), nook_core::SecretType::Login);
-        assert_eq!(secret_unknown.status(), "unknown_epoch");
-        assert_eq!(secret_unknown.epoch_status(), "unknown_epoch");
+        assert_eq!(secret_unknown.status()?.js_value(), "unknown_epoch");
+        assert_eq!(secret_unknown.epoch_status()?.js_value(), "unknown_epoch");
         assert_eq!(
             secret_unknown.epoch_state(),
             NookDiagnosticEpochState::Unknown
@@ -672,7 +694,7 @@ mod browser_tests {
             ..secret_unknown
         };
         assert_eq!(secret_known.epoch_state(), NookDiagnosticEpochState::Known);
-        assert_eq!(secret_known.epoch_id().unwrap(), "epoch-2");
+        assert_eq!(secret_known.epoch_id()?, "epoch-2");
 
         let event = NookVaultEventAccessDiagnostic {
             event_id: "event-1".into(),
@@ -683,7 +705,7 @@ mod browser_tests {
         };
         assert_eq!(event.event_id(), "event-1");
         assert_eq!(event.key_epoch(), "epoch-2");
-        assert_eq!(event.epoch_status(), "current_epoch");
+        assert_eq!(event.epoch_status()?.js_value(), "current_epoch");
         assert_eq!(event.encrypted_payloads(), 3);
         assert_eq!(event.explanation(), "available");
 
@@ -701,9 +723,9 @@ mod browser_tests {
         };
         assert_eq!(report.device_id(), "device-1");
         assert_eq!(report.auth_id(), "auth-1");
-        assert_eq!(report.key_status(), "enrolled_decryptable");
+        assert_eq!(report.key_status()?.js_value(), "enrolled_decryptable");
         assert_eq!(report.key_explanation(), "authorized");
-        assert_eq!(report.current_epoch().unwrap(), "epoch-2");
+        assert_eq!(report.current_epoch()?, "epoch-2");
         assert_eq!(
             report.current_epoch_state(),
             NookDiagnosticEpochState::Known
@@ -713,5 +735,15 @@ mod browser_tests {
         assert_eq!(report.secrets().len(), 1);
         assert_eq!(report.events().len(), 1);
         assert_eq!(report.warnings(), vec!["warning"]);
+        let unknown = NookVaultAccessReport {
+            current_epoch: DiagnosticEpoch::Unknown,
+            ..report
+        };
+        assert_eq!(
+            unknown.current_epoch_state(),
+            NookDiagnosticEpochState::Unknown
+        );
+        assert!(unknown.current_epoch().is_err());
+        Ok(())
     }
 }

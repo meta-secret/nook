@@ -48,9 +48,8 @@ impl NookSecretHistory {
 
     /// RFC 3339 time of the item's first recorded version.
     #[wasm_bindgen(getter, js_name = originAt)]
-    #[must_use]
-    pub fn origin_at(&self) -> String {
-        self.history.origin.at().to_string()
+    pub fn origin_at(&self) -> Result<tsify::Ts<nook_core::IsoTimestamp>, crate::NookRejection> {
+        Ok(self.history.origin.at().encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = originDeviceState)]
@@ -95,12 +94,15 @@ impl NookSecretHistory {
 
     /// RFC 3339 time of the current version when `Revised`.
     #[wasm_bindgen(getter, js_name = modifiedAt)]
-    #[must_use]
-    pub fn modified_at(&self) -> String {
-        match &self.history.revision {
-            SecretRevision::Original => String::new(),
-            SecretRevision::Revised { at, .. } => at.to_string(),
-        }
+    pub fn modified_at(&self) -> Result<JsString, crate::NookRejection> {
+        let SecretRevision::Revised { at, .. } = &self.history.revision else {
+            return Ok(JsString::from(""));
+        };
+        Ok(at
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = modifiedDeviceLabelKey)]
@@ -135,11 +137,11 @@ mod tests {
     fn history_wrapper_projects_origin_and_revision_rows() -> Result<(), crate::NookRejection> {
         let created = NookSecretHistory::from(SecretHistory {
             origin: SecretHistoryOrigin::Created {
-                at: IsoTimestamp::from_trusted("2026-01-02T03:04:05Z".to_owned()),
+                at: IsoTimestamp::try_from("2026-01-02T03:04:05Z".to_owned())?,
                 device: SecretHistoryDevice::ThisDevice,
             },
             revision: SecretRevision::Revised {
-                at: IsoTimestamp::from_trusted("2026-03-01T00:00:00Z".to_owned()),
+                at: IsoTimestamp::try_from("2026-03-01T00:00:00Z".to_owned())?,
                 device: SecretHistoryDevice::Unrecorded,
             },
         });
@@ -147,7 +149,7 @@ mod tests {
             created.origin_label_key()?.to_rust()?,
             CatalogMessage::from(keys::VaultKey::FieldsHistoryCreated)
         );
-        assert_eq!(created.origin_at(), "2026-01-02T03:04:05Z");
+        assert_eq!(created.origin_at()?.js_value(), "2026-01-02T03:04:05Z");
         assert_eq!(
             created.origin_device_state(),
             NookSecretOriginDeviceState::Recorded
@@ -159,7 +161,7 @@ mod tests {
             CatalogMessage::from(keys::VaultKey::FieldsHistoryDeviceThis)
         );
         assert_eq!(created.revision_state(), NookSecretRevisionState::Revised);
-        assert_eq!(created.modified_at(), "2026-03-01T00:00:00Z");
+        assert_eq!(created.modified_at()?, "2026-03-01T00:00:00Z");
         assert_eq!(
             serde_wasm_bindgen::from_value::<CatalogMessage>(
                 created.modified_device_label_key()?.into()
@@ -170,7 +172,7 @@ mod tests {
 
         let carried = NookSecretHistory::from(SecretHistory {
             origin: SecretHistoryOrigin::CarriedForwardSince {
-                at: IsoTimestamp::from_trusted("2026-05-05T00:00:00Z".to_owned()),
+                at: IsoTimestamp::try_from("2026-05-05T00:00:00Z".to_owned())?,
             },
             revision: SecretRevision::Original,
         });
@@ -185,7 +187,7 @@ mod tests {
         assert_eq!(carried.origin_device_label_key()?, "");
         assert_eq!(carried.origin_device_value(), "");
         assert_eq!(carried.revision_state(), NookSecretRevisionState::Original);
-        assert_eq!(carried.modified_at(), "");
+        assert_eq!(carried.modified_at()?, "");
         assert_eq!(carried.modified_device_label_key()?, "");
         Ok(())
     }

@@ -385,8 +385,14 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
         .passkey_unlock_options()
         .await
         .map_err(|error| anyhow::anyhow!("read retained passkey options: {error:?}"))?;
-    assert_eq!(options.credential_id(), first_credential);
-    assert_eq!(options.prf_input(), first_prf_input);
+    assert_eq!(
+        WasmFixture::js(options.credential_id())?.to_vec(),
+        first_credential
+    );
+    assert_eq!(
+        WasmFixture::js(options.prf_input())?.to_vec(),
+        first_prf_input
+    );
     assert_eq!(
         manager
             .local_keyring_recovery_app_id()
