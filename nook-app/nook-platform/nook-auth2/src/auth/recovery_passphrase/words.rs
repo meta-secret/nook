@@ -117,10 +117,9 @@ impl RecoveryWordDraw {
         }
     }
 
-    fn random() -> Result<Self, RecoveryPassphraseError> {
+    fn random() -> Result<Self, getrandom::Error> {
         let mut bytes = Zeroizing::new([0_u8; 2]);
-        getrandom::fill(bytes.as_mut_slice())
-            .map_err(|error| RecoveryPassphraseError::Random(error.to_string()))?;
+        getrandom::fill(bytes.as_mut_slice())?;
         Ok(Self(u16::from_le_bytes(*bytes)))
     }
 }
@@ -128,6 +127,10 @@ impl RecoveryWordDraw {
 impl RecoveryWord {
     /// A word drawn uniformly from the list.
     pub fn generate() -> Result<Self, RecoveryPassphraseError> {
+        Ok(Self::draw()?)
+    }
+
+    pub(super) fn draw() -> Result<Self, getrandom::Error> {
         loop {
             match RecoveryWordDraw::random()?.sample() {
                 RecoveryWordSample::Accepted(word) => return Ok(word),
