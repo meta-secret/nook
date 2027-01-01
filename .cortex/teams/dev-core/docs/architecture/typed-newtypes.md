@@ -235,8 +235,9 @@ Use `Result<T, E>` for fallible operations throughout Nook. Define domain
 errors with `thiserror::Error` in the crate that owns the operation.
 This applies to private helpers, libraries, WASM, binaries, examples,
 preflight, generators, tools and build scripts. A `build.rs` that derives
-errors needs `thiserror` in `[build-dependencies]`. Keep infallible
-operations infallible.
+errors needs `thiserror` in `[build-dependencies]`. Infallible operations
+such as `AppKey::generate()` must return the value directly. Never wrap
+it in a `Result` that can only succeed.
 
 **Prohibited.** A catch-all message compiles but loses the distinction
 between failure cases. Never classify errors by parsing display text.
@@ -272,14 +273,26 @@ enum MigrationError {
 }
 ```
 
-- Preserve safe causes with `#[from]` and `?`. Use `#[source]` and
-  `map_err` when the caller must distinguish operations with the same
-  source type. A JSON-only helper can return `serde_json::Result<T>`.
-- If a cause can expose sensitive input, classify it immediately and
-  discard the unsafe details. Keep them out of `Debug`, `Display`,
-  source chains, browser exceptions and logs.
+- Preserve every safe cause in the `Error::source()` chain. Never discard
+  it with `.ok()`, stringify it or replace it with context. Use `#[from]`
+  with `?` for direct conversions. Use `#[source]` with `map_err` to
+  distinguish operations that share a source type.
+  - **Prohibited.** `reader.read().map_err(|_| ImportError::Read)?`
+    can compile with a unit variant but discards the read error.
+  - **Required.** For a safe `ReadError`, define `Read(#[source] ReadError)`
+    and use `reader.read().map_err(ImportError::Read)?`.
+- `#[error(transparent)]` delegates `source()` to the wrapped error,
+  skipping that error in the chain. When callers need the immediate
+  cause, use an explicit message with `#[source]` or `#[from]`.
+- When input validation fails without an underlying error, report the
+  precise typed reason at the boundary. Never invent a source.
+- If a cause could expose sensitive input, classify it at the point of
+  failure. Retain only safe typed facts. Keep sensitive details out of
+  `Debug`, `Display`, source chains, JavaScript exceptions and logs.
 - Honor error types required by Rust traits and foreign interfaces at
   the adapter. Convert to the owning domain's error before propagation.
+  Preserve published diagnostics and wire formats.
+  A JSON-only helper can return `serde_json::Result<T>`.
   See [WASM failures](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#vault-failures).
 - Only tests may use `anyhow`. Declare it under `[dev-dependencies]`.
   Propagate setup failures and assert the expected error variant.
