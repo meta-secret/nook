@@ -4,7 +4,7 @@ use super::{
     ALL_STORES, CONTROL, GenerationConnection, GenerationDatabase, GenerationState, JsCast,
     JsString, MigrationChoice, NookDatabase, NookError, SOURCE_DATABASE, SimpleGeneration,
     SimpleVaultMigrationStatus, Transaction, TransactionMode, VaultGenerationFormat,
-    VaultGenerationImage, VaultGenerationStore,
+    VaultGenerationImage,
 };
 use nook_core::{VaultGenerationFormatV1, VaultGenerationMigrationError, VaultMigrationPlan};
 
@@ -346,7 +346,9 @@ impl GenerationRoute {
 mod tests {
     use super::*;
     use crate::storage::generation::browser_tests::BrowserFixture;
-    use nook_core::{VaultGenerationMigrationError as Error, VaultGenerationValue};
+    use nook_core::{
+        VaultGenerationMigrationError as Error, VaultGenerationStore, VaultGenerationValue,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct Fixture;
