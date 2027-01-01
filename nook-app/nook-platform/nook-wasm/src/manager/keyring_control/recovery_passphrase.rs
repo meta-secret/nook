@@ -275,10 +275,9 @@ impl NookVaultManager {
         let keyring_id = KeyringId::parse(&keyring_id)?;
         let (log, _) = self.keyring_log_at(&source, &keyring_id).await?;
         let passphrases = NookRecoveryPassphrases {
-            passphrases: KeyringControlState::project(&log)?
-                .recovery_members()
-                .map(KeyringRecoveryPassphraseView::from)
-                .collect(),
+            passphrases: KeyringRecoveryPassphraseView::select(
+                KeyringControlState::project(&log)?.members,
+            ),
         };
         Ok(passphrases.encode()?)
     }

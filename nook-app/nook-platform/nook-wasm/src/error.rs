@@ -13,9 +13,9 @@ use nook_core::{
     EnrollmentError, EventError, InviteGrant, InviteJoinStep, MultiDeviceError,
     PasskeyAuthenticatorError, PasswordError, PasswordManagerImportError, ProtonPassImportError,
     ProviderDraftGap, ProviderFailure, ProviderSyncOrigin, RecoveryPassphraseError, Refusal,
-    S3Request, S3RequestFailure, SecretPayloadError, SessionError, StorageMode, ValidationError,
-    VaultCryptoError, VaultEpochError, VaultError, VaultFormatError, VaultSyncError,
-    WebsiteHostError,
+    S3Request, S3RequestFailure, SecretImportError, SecretPayloadError, SessionError, StorageMode,
+    ValidationError, VaultCryptoError, VaultEpochError, VaultError, VaultFormatError,
+    VaultSyncError, WebsiteHostError,
 };
 
 use crate::types::TypedBoundaryError;
@@ -57,6 +57,8 @@ pub enum NookError {
     RecoveryPassphrase(#[from] RecoveryPassphraseError),
     #[error(transparent)]
     PasswordImport(#[from] PasswordManagerImportError),
+    #[error("Database error: {0}")]
+    SecretImport(#[source] SecretImportError),
     #[error(transparent)]
     ProtonPassImport(#[from] ProtonPassImportError),
     #[error(transparent)]
