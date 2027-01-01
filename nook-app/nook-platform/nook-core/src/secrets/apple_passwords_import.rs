@@ -12,6 +12,15 @@ use archive::SafariArchive;
 pub use records::ApplePasswordsCsvInput;
 use thiserror::Error;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+pub enum ApplePasswordsColumn {
+    Title,
+    #[strum(serialize = "URL")]
+    Url,
+    Username,
+    Password,
+}
+
 #[derive(Debug, Error)]
 pub enum ApplePasswordsImportError {
     #[error("The Apple Passwords or Safari export is too large to import safely.")]
@@ -25,7 +34,7 @@ pub enum ApplePasswordsImportError {
     #[error("This is not a valid Safari browsing-data ZIP archive: {0}")]
     InvalidArchive(String),
     #[error("This is not an Apple Passwords CSV export. The {0} column is missing.")]
-    MissingColumn(&'static str),
+    MissingColumn(ApplePasswordsColumn),
     #[error("The Apple Passwords CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]

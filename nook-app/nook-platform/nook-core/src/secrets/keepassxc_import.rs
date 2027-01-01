@@ -9,7 +9,8 @@
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
     BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, LoginFields,
-    LoginIdentity, OptionalLogin, OptionalPassword, OptionalPasswordColumn,
+    LoginIdentity, MissingPasswordColumn, OptionalLogin, OptionalPassword, OptionalPasswordColumn,
+    RequiredPasswordHeader,
 };
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use csv::StringRecord;
@@ -21,6 +22,42 @@ use crate::{
     ValidationError,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+pub enum KeePassXcColumn {
+    Group,
+    Title,
+    Username,
+    Password,
+    #[strum(serialize = "URL")]
+    Url,
+    Notes,
+}
+
+impl KeePassXcColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Group => headers.find(&["Group"]),
+            Self::Title => headers.find(&["Title"]),
+            Self::Username => headers.find(&["Username"]),
+            Self::Password => RequiredPasswordHeader::Standard(headers).find(),
+            Self::Url => headers.find(&["URL"]),
+            Self::Notes => headers.find(&["Notes"]),
+        }
+    }
+}
+
+enum OptionalKeePassXcColumn {
+    Totp,
+}
+
+impl OptionalKeePassXcColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Totp => headers.find(&["TOTP"]),
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum KeePassXcImportError {
     #[error("The KeePassXC CSV export is too large to import safely.")]
@@ -28,11 +65,17 @@ pub enum KeePassXcImportError {
     #[error("The KeePassXC CSV contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This is not a KeePassXC CSV export. The {0} column is missing.")]
-    MissingColumn(&'static str),
+    MissingColumn(KeePassXcColumn),
     #[error("The KeePassXC CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]
     InvalidIssuerCatalog(#[from] AuthenticatorIssuerHostsError),
+}
+
+impl From<MissingPasswordColumn> for KeePassXcImportError {
+    fn from(_: MissingPasswordColumn) -> Self {
+        Self::MissingColumn(KeePassXcColumn::Password)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,25 +100,19 @@ impl TryFrom<&StringRecord> for KeePassXcColumns {
     type Error = KeePassXcImportError;
     fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
         let headers = CsvHeaders::from(record);
+        let required = |column: KeePassXcColumn| {
+            column
+                .find(&headers)
+                .required(KeePassXcImportError::MissingColumn(column))
+        };
         Ok(Self {
-            group: headers
-                .find(&["Group"])
-                .required(KeePassXcImportError::MissingColumn("Group"))?,
-            title: headers
-                .find(&["Title"])
-                .required(KeePassXcImportError::MissingColumn("Title"))?,
-            username: headers
-                .find(&["Username"])
-                .required(KeePassXcImportError::MissingColumn("Username"))?,
-            password: OptionalPasswordColumn::try_from(&headers)
-                .map_err(|_| KeePassXcImportError::MissingColumn("Password"))?,
-            url: headers
-                .find(&["URL"])
-                .required(KeePassXcImportError::MissingColumn("URL"))?,
-            notes: headers
-                .find(&["Notes"])
-                .required(KeePassXcImportError::MissingColumn("Notes"))?,
-            totp: headers.find(&["TOTP"]),
+            group: required(KeePassXcColumn::Group)?,
+            title: required(KeePassXcColumn::Title)?,
+            username: required(KeePassXcColumn::Username)?,
+            password: OptionalPasswordColumn::try_from(&headers)?,
+            url: required(KeePassXcColumn::Url)?,
+            notes: required(KeePassXcColumn::Notes)?,
+            totp: OptionalKeePassXcColumn::Totp.find(&headers),
         })
     }
 }
@@ -351,14 +388,14 @@ impl CheckedKeePassXcCsv<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{KeePassXcCsvInput, KeePassXcImportError};
+    use super::{KeePassXcColumn, KeePassXcCsvInput, KeePassXcImportError};
     use crate::{LoginSecret, SecretValue, SecureNoteSecret};
 
     #[test]
     fn checked_headers_keep_first_duplicates_and_password_bytes() -> anyhow::Result<()> {
         let csv = concat!(
-            "Password,Password,Notes,URL,Username,Title,Group\n",
-            " 密碼 ,wrong, note ,https://example.com, user ,https://example.com,\n",
+            "Password,Password,Notes,URL,Username,Title,Group,T-OTP,TOTP\n",
+            " 密碼 ,wrong, note ,https://example.com, user ,https://example.com,,,ignored\n",
         );
         let checked = KeePassXcCsvInput::from(csv).check()?;
         let plan = checked.collect()?;
@@ -521,14 +558,28 @@ mod tests {
 
     #[test]
     fn rejects_missing_required_columns() {
-        assert!(matches!(
-            KeePassXcCsvInput::from("Group,Password\n").plan(),
-            Err(KeePassXcImportError::MissingColumn("Title"))
-        ));
-        assert!(matches!(
-            KeePassXcCsvInput::from("url,username,password\nhttps://example.com,alice,secret\n")
-                .plan(),
-            Err(KeePassXcImportError::MissingColumn("Group"))
-        ));
+        for (csv, expected) in [
+            (
+                "url,username,password\nhttps://example.com,alice,secret\n",
+                KeePassXcColumn::Group,
+            ),
+            ("Group,Password\n", KeePassXcColumn::Title),
+            ("Group,Title\n", KeePassXcColumn::Username),
+            ("Group,Title,Username\n", KeePassXcColumn::Password),
+            (
+                "Group,Title,Username,secret,URL,Notes\n",
+                KeePassXcColumn::Password,
+            ),
+            ("Group,Title,Username,Password\n", KeePassXcColumn::Url),
+            (
+                "Group,Title,Username,Password,URL\n",
+                KeePassXcColumn::Notes,
+            ),
+        ] {
+            assert!(matches!(
+                KeePassXcCsvInput::from(csv).plan(),
+                Err(KeePassXcImportError::MissingColumn(column)) if column == expected
+            ));
+        }
     }
 }
