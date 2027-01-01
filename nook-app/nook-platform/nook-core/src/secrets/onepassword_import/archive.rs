@@ -5,9 +5,11 @@
 )]
 //! Bounded archive reads and format admission bound to the original ZIP.
 use super::items::ExportData;
-use super::{OnePasswordImportError, OnePasswordImportPlan};
+use super::{
+    OnePasswordArchiveError, OnePasswordEntry, OnePasswordImportError, OnePasswordImportPlan,
+};
 use crate::secrets::import_support::archive::{
-    ArchiveEntry, ArchiveError, BoundedExport, EntryError, OnePasswordEntry, OpenedArchive,
+    ArchiveEntry, ArchiveError, BoundedExport, EntryError, OpenedArchive,
 };
 use serde::Deserialize;
 #[derive(Debug, Deserialize)]
@@ -58,9 +60,7 @@ impl<'a> TryFrom<&'a [u8]> for OnePasswordArchive<'a> {
             .and_then(BoundedExport::open)
             .map_err(|error| match error {
                 ArchiveError::TooLarge => OnePasswordImportError::ArchiveTooLarge,
-                ArchiveError::Invalid => {
-                    OnePasswordImportError::InvalidArchive("invalid export contents".to_owned())
-                }
+                ArchiveError::Invalid => OnePasswordArchiveError::InvalidContents.into(),
             })?;
         Ok(Self { archive })
     }
@@ -71,9 +71,7 @@ impl<'a> OnePasswordArchive<'a> {
         let attributes: ExportAttributes = serde_json::from_str(&attributes_json)
             .map_err(|_| OnePasswordImportError::InvalidAttributes)?;
         if let ExportDescription::Unsupported = attributes.description {
-            return Err(OnePasswordImportError::InvalidArchive(
-                "export.attributes has an unexpected description".to_owned(),
-            ));
+            return Err(OnePasswordArchiveError::UnexpectedDescription.into());
         }
         if let ExportVersion::Unsupported(version) = attributes.version {
             return Err(OnePasswordImportError::UnsupportedVersion(version));
@@ -104,14 +102,12 @@ impl OnePasswordEntry {
         archive
             .read(ArchiveEntry::OnePassword(self))
             .map_err(|error| match error {
-                EntryError::Missing(name) => OnePasswordImportError::MissingEntry(name),
+                EntryError::Missing(entry) => OnePasswordImportError::MissingEntry(entry),
                 EntryError::TooLarge => match self {
                     Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
                     Self::Data => OnePasswordImportError::ExportDataTooLarge,
                 },
-                EntryError::Invalid => {
-                    OnePasswordImportError::InvalidArchive("invalid export contents".to_owned())
-                }
+                EntryError::Invalid => OnePasswordArchiveError::InvalidContents.into(),
             })
     }
 }
@@ -119,7 +115,7 @@ impl OnePasswordEntry {
 #[cfg(test)]
 mod tests {
     use super::super::tests::OnePasswordArchiveFixture;
-    use super::{OnePasswordArchive, OnePasswordImportError};
+    use super::{OnePasswordArchive, OnePasswordArchiveError, OnePasswordImportError};
     use crate::secrets::import_support::archive::ArchiveEntry;
 
     #[test]
@@ -161,12 +157,17 @@ mod tests {
             data: "invalid data",
         }
         .build()?;
-        match OnePasswordArchive::try_from(bytes.as_slice())?.check() {
-            Err(OnePasswordImportError::InvalidArchive(message)) => {
-                assert_eq!(message, "export.attributes has an unexpected description");
-            }
-            _ => anyhow::bail!("description must reject first"),
-        }
+        let Err(error) = OnePasswordArchive::try_from(bytes.as_slice())?.check() else {
+            anyhow::bail!("description must reject first");
+        };
+        assert!(matches!(
+            error,
+            OnePasswordImportError::InvalidArchive(OnePasswordArchiveError::UnexpectedDescription)
+        ));
+        assert_eq!(
+            error.to_string(),
+            "This is not a valid 1Password 1PUX archive: export.attributes has an unexpected description"
+        );
         Ok(())
     }
 

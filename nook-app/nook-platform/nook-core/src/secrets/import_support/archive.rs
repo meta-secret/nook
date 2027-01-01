@@ -6,12 +6,13 @@ use crate::secrets::proton_pass_import::{
 use std::{
     borrow::Cow,
     cmp::Ordering,
+    fmt,
     io::{Cursor, Read},
     str,
 };
 use thiserror::Error;
 use zeroize::Zeroizing;
-use zip::{ZipArchive, result::ZipError};
+use zip::{ZipArchive, read::ZipFile, result::ZipError};
 
 #[derive(Debug, Error)]
 pub(crate) enum ArchiveError {
@@ -74,10 +75,39 @@ pub(crate) enum ExportRoute<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct ArchiveIndex(usize);
 
-#[derive(Clone, Copy)]
-pub(crate) enum OnePasswordEntry {
+/// The named members of a 1Password 1PUX export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnePasswordEntry {
     Attributes,
     Data,
+}
+
+impl OnePasswordEntry {
+    const ATTRIBUTES: &'static str = "export.attributes";
+    const DATA: &'static str = "export.data";
+
+    fn open<'archive, 'bytes>(
+        self,
+        source: &'archive mut OpenedArchive<'bytes>,
+    ) -> Result<ZipFile<'archive, Cursor<&'bytes [u8]>>, EntryError> {
+        let file = match self {
+            Self::Attributes => source.archive.by_name(Self::ATTRIBUTES),
+            Self::Data => source.archive.by_name(Self::DATA),
+        };
+        file.map_err(|error| match error {
+            ZipError::FileNotFound => EntryError::Missing(self),
+            _ => EntryError::Invalid,
+        })
+    }
+}
+
+impl fmt::Display for OnePasswordEntry {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Attributes => formatter.write_str(Self::ATTRIBUTES),
+            Self::Data => formatter.write_str(Self::DATA),
+        }
+    }
 }
 
 pub(crate) enum ArchiveEntry {
@@ -93,7 +123,7 @@ impl ArchiveEntry {
 
 enum EntryAddress {
     Index(ArchiveIndex),
-    Name(&'static str),
+    OnePassword(OnePasswordEntry),
 }
 struct EntrySpecification {
     address: EntryAddress,
@@ -110,13 +140,12 @@ impl From<ArchiveEntry> for EntrySpecification {
                 address: EntryAddress::Index(index),
                 limit: ArchiveEntry::MAX_EXPORT_DATA_BYTES,
             },
-            ArchiveEntry::OnePassword(OnePasswordEntry::Attributes) => Self {
-                address: EntryAddress::Name("export.attributes"),
-                limit: ArchiveEntry::MAX_ATTRIBUTES_BYTES,
-            },
-            ArchiveEntry::OnePassword(OnePasswordEntry::Data) => Self {
-                address: EntryAddress::Name("export.data"),
-                limit: ArchiveEntry::MAX_EXPORT_DATA_BYTES,
+            ArchiveEntry::OnePassword(entry) => Self {
+                address: EntryAddress::OnePassword(entry),
+                limit: match entry {
+                    OnePasswordEntry::Attributes => ArchiveEntry::MAX_ATTRIBUTES_BYTES,
+                    OnePasswordEntry::Data => ArchiveEntry::MAX_EXPORT_DATA_BYTES,
+                },
             },
         }
     }
@@ -127,7 +156,7 @@ pub(crate) enum EntryError {
     #[error("invalid export contents")]
     Invalid,
     #[error("missing archive member")]
-    Missing(&'static str),
+    Missing(OnePasswordEntry),
     #[error("export member exceeds its size limit")]
     TooLarge,
 }
@@ -157,11 +186,7 @@ impl OpenedArchive<'_> {
                 .archive
                 .by_index(index)
                 .map_err(|_| EntryError::Invalid)?,
-            EntryAddress::Name(name) => match self.archive.by_name(name) {
-                Ok(file) => file,
-                Err(ZipError::FileNotFound) => return Err(EntryError::Missing(name)),
-                Err(_) => return Err(EntryError::Invalid),
-            },
+            EntryAddress::OnePassword(entry) => entry.open(self)?,
         };
         if let Ordering::Greater = file.size().cmp(&limit) {
             return Err(EntryError::TooLarge);
