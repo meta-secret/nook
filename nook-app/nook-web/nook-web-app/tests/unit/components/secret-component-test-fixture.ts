@@ -4,13 +4,14 @@ import {
   type NookSecretListItem,
   type NookSecretRecord,
 } from '$lib/nook'
-import type { PersonalDataView } from '$app-wasm'
+import { secret_type_name, type PersonalDataView } from '$app-wasm'
 
 /** Owns complete generated secret projections used by component tests. */
 export class SecretComponentTestFixture {
   static listItem(
     fields: Partial<NookSecretListItem> = {},
   ): NookSecretListItem {
+    const overrides = { type: SecretType.Login, ...fields }
     return {
       account: '',
       backupCodeCount: 0,
@@ -35,12 +36,11 @@ export class SecretComponentTestFixture {
       sizeBytes: 0,
       summary: '',
       title: '',
-      type: SecretType.Login,
-      typeName: '',
+      typeName: secret_type_name(overrides.type),
       username: '',
       websiteHost: '',
       websiteUrl: '',
-      ...fields,
+      ...overrides,
     }
   }
 
