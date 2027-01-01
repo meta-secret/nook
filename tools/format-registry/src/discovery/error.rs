@@ -1,7 +1,7 @@
 //! Compiler, declaration and codec failures discovered while tracing persisted types.
 use std::{path::PathBuf, sync::Arc};
 
-use nook_app_common::{HistoryKeyError, ObjectVersion};
+use nook_app_common::{ObjectId, ObjectVersion};
 use thiserror::Error;
 
 use crate::custom::CodecError;
@@ -48,8 +48,8 @@ pub enum DiscoveryError {
     Compiler { command: String, stderr: String },
     #[error("ambiguous local library target {name}")]
     AmbiguousTarget { name: String },
-    #[error(transparent)]
-    Identity(#[from] HistoryKeyError),
+    #[error("duplicate family ID {id:?}")]
+    DuplicateFamilyId { id: ObjectId },
     #[error("native and WebAssembly contracts disagree for {rust_type}")]
     TargetMismatch { rust_type: String },
     #[error("expected Serde wire type literal")]

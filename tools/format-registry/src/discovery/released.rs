@@ -5,7 +5,6 @@ use std::{
     path::Path,
 };
 
-use nook_app_common::HistoryKey;
 use nook_auth2::WrappedDeviceIdentityV2;
 use nook_event_log::Ed25519Signature;
 use serde_json::{Value, json};
@@ -514,10 +513,7 @@ impl CurrentInventory<'_> {
             match graph.versions.get(&dependency) {
                 Some(child) if dependency != path => {
                     let id = graph.family(&child.family)?.id;
-                    definitions.insert(
-                        archived.to_owned(),
-                        json!({"versioned": HistoryKey::from(id)}),
-                    );
+                    definitions.insert(archived.to_owned(), json!({"versioned": id}));
                     continue;
                 }
                 Some(_) | None => {}
