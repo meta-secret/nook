@@ -195,13 +195,13 @@ impl NookEnrollmentProvider {
     }
 
     #[wasm_bindgen(getter, js_name = sharedJoinerIdentityKind)]
-    pub fn shared_joiner_identity_kind(&self) -> Result<String, crate::NookRejection> {
+    pub fn shared_joiner_identity_kind(&self) -> Result<js_sys::JsString, crate::NookRejection> {
         let Self(provider) = self;
         match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
-                joiner_identity_kind,
+                joiner_identity_kind: nook_auth2::JoinerIdentityKind::Email,
                 ..
-            }) => Ok(<&str>::from(*joiner_identity_kind).to_owned()),
+            }) => Ok("email".into()),
             _ => Err(NookError::invariant(
                 "enrollment provider does not require a shared joiner identity",
             )

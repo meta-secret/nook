@@ -683,24 +683,24 @@ mod tests {
             ..observation()
         };
         assert_eq!(
-            u8::from(AuthenticationFormObservationPriority::from(username)),
-            1
+            AuthenticationFormObservationPriority::from(username),
+            AuthenticationFormObservationPriority::UsernameOrPasskeyOnly
         );
         assert_eq!(
-            u8::from(AuthenticationFormObservationPriority::from(signup)),
-            2
+            AuthenticationFormObservationPriority::from(signup),
+            AuthenticationFormObservationPriority::PasswordForm
         );
         assert_eq!(
-            u8::from(AuthenticationFormObservationPriority::from(generic_login)),
-            3
+            AuthenticationFormObservationPriority::from(generic_login),
+            AuthenticationFormObservationPriority::GenericPassword
         );
         assert_eq!(
-            u8::from(AuthenticationFormObservationPriority::from(current_login)),
-            4
+            AuthenticationFormObservationPriority::from(current_login),
+            AuthenticationFormObservationPriority::CurrentPassword
         );
         assert_eq!(
-            u8::from(AuthenticationFormObservationPriority::from(code)),
-            5
+            AuthenticationFormObservationPriority::from(code),
+            AuthenticationFormObservationPriority::OneTimeCode
         );
     }
 

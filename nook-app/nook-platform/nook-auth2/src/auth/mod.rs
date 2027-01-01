@@ -725,8 +725,8 @@ pub mod mock_passkey {
 
             assert_eq!(recovered_identity, original_identity);
             assert_eq!(
-                WebAuthnCredentialId::try_from(&recovered_record)?.as_ref(),
-                registration.credential_id()
+                WebAuthnCredentialId::try_from(&recovered_record)?,
+                WebAuthnCredentialId::try_from(registration.credential_id().to_vec())?
             );
             Ok(())
         }

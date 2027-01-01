@@ -317,11 +317,11 @@ mod browser_tests {
             .rename_vault_member(owner_auth_id.clone(), "Work laptop".to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        assert!(
-            WasmFixture::js(manager.list_vault_members())?
-                .iter()
-                .any(|member| member.auth_id() == owner_auth_id && member.label() == "Work laptop")
-        );
+        let renamed = WasmFixture::js(manager.list_vault_members())?
+            .into_iter()
+            .find(|member| member.auth_id() == owner_auth_id)
+            .ok_or_else(|| anyhow::anyhow!("renamed owner is missing from roster"))?;
+        assert_eq!(WasmFixture::js(renamed.label())?.js_value(), "Work laptop");
 
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
@@ -354,7 +354,10 @@ mod browser_tests {
             .into_iter()
             .find(|member| member.device_id() == joiner.app_id().to_string())
             .ok_or_else(|| anyhow::anyhow!("approved extension is missing from roster"))?;
-        assert_eq!(extension_member.label(), "Browser extension");
+        assert_eq!(
+            WasmFixture::js(extension_member.label())?.js_value(),
+            "Browser extension"
+        );
         assert!(
             WasmFixture::js(manager.list_vault_members())?
                 .into_iter()

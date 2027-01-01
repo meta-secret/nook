@@ -84,9 +84,8 @@ impl From<NookSecretTypeFilter> for SecretTypeFilter {
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn secret_type_name(secret_type: nook_core::SecretType) -> String {
-    <&str>::from(secret_type).to_owned()
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn secret_type_name(secret_type: nook_core::SecretType) -> Result<tsify::Ts<nook_core::SecretType>, crate::NookRejection> {
+    Ok(secret_type.encode()?)
 }
 
 /// Vault section (secrets or personal data) that lists and creates a type.
@@ -163,8 +162,10 @@ impl NookSecretListItem {
     }
 
     #[wasm_bindgen(getter, js_name = typeName)]
-    pub fn secret_type_name(&self) -> String {
-        <&str>::from(SecretType::from(&self.item)).to_owned()
+    pub fn secret_type_name(
+        &self,
+    ) -> Result<tsify::Ts<nook_core::SecretType>, crate::NookRejection> {
+        secret_type_name(SecretType::from(&self.item))
     }
 
     #[wasm_bindgen(getter, js_name = displayTitle)]
@@ -789,7 +790,8 @@ mod browser_projection_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn secret_adapters_project_filters_names_and_backup_code_modes_in_wasm() {
+    fn secret_adapters_project_filters_names_and_backup_code_modes_in_wasm()
+    -> Result<(), crate::NookRejection> {
         for filter in [
             NookSecretTypeFilter::All,
             NookSecretTypeFilter::Login,
@@ -825,7 +827,7 @@ mod browser_projection_tests {
             SecretType::InternationalAccount,
             SecretType::DomesticAccount,
         ] {
-            assert!(!secret_type_name(secret_type).is_empty());
+            assert_eq!(secret_type_name(secret_type)?.decode()?, secret_type);
         }
         assert_eq!(
             normalize_backup_codes(vec!["ABCD-1234".into(), "EFGH 5678".into()]).unwrap(),
@@ -849,5 +851,6 @@ mod browser_projection_tests {
         assert!(authenticator_setup_key_changed("JBSWY3DPEHPK3PXP", "JBSWY3DPEHPK3PXY").unwrap());
         assert!(!authenticator_setup_key_changed("JBSWY3DPEHPK3PXP", "JBSWY3DPEHPK3PXP").unwrap());
         assert!(preview_otpauth_uri("otpauth://totp/example:alice?secret=bad").is_err());
+        Ok(())
     }
 }

@@ -15,7 +15,7 @@ use crate::{
     NookAuthenticationPageObservations, NookAuthenticationWorkflowMatch,
     NookBrowserExtensionInstallation, NookBrowserExtensionMembership, NookKeyringHealth,
 };
-use nook_core::{AuthenticationOutcomeObservation, AuthenticationWorkflowMatch};
+use nook_core::AuthenticationOutcomeObservation;
 use nook_core::{KeyringHealth, KeyringHealthAssessment};
 use nook_i18n::TranslationLookup;
 use nook_i18n::{AppLocale, SupportedAppLocale};
@@ -99,11 +99,7 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_workflow_snapshot(
     observations: &NookAuthenticationPageObservations,
 ) -> NookAuthenticationWorkflowMatch {
-    NookAuthenticationWorkflowMatch::from(
-        AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
-            observations.into(),
-        ),
-    )
+    NookAuthenticationWorkflowMatch::from(observations)
 }
 
 #[wasm_bindgen]

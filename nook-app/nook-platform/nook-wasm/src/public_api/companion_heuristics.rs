@@ -1,6 +1,7 @@
 //! Thin WASM exports for portable auth-companion heuristics and host policy.
 
-use crate::{NookAuthenticationPageObservation, NookAuthenticationPageObservations, TypedOutput};
+pub use crate::types::authentication_page_observations_are_valid;
+use crate::{NookAuthenticationPageObservation, TypedOutput};
 use nook_companion_core::{
     AuthenticationAdvanceControlObservation, AuthenticationFormObservationPriority,
     BrowserOAuthLocation, BrowserOAuthLocationEvidence,
@@ -167,29 +168,10 @@ impl NookLoginContextObservation {
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[cfg_attr(
-    dylint_lib = "nook_domain_api",
-    expect(
-        raw_numeric_public_api,
-        reason = "FFI boundary: projects the authentication-form ranking as a JavaScript Number scalar"
-    )
-)]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_form_observation_priority(
     observation: &NookAuthenticationPageObservation,
-) -> u8 {
-    AuthenticationFormObservationPriority::from(AuthenticationPageObservation::from(observation))
-        .into()
-}
-
-#[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_page_observations_are_valid(
-    observations: &NookAuthenticationPageObservations,
-) -> bool {
-    AuthenticationPageObservation::authentication_page_observations_are_valid(
-        observations.into(),
-    )
+) -> Result<Ts<AuthenticationFormObservationPriority>, crate::NookRejection> {
+    Ok(AuthenticationFormObservationPriority::from(AuthenticationPageObservation::from(observation)).encode()?)
 }
 
 #[wasm_bindgen]
@@ -477,7 +459,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn page_form_wasm_exports_match_core_policy() {
+    fn page_form_wasm_exports_match_core_policy() -> Result<(), crate::NookRejection> {
         let otp = NookPageInputFieldObservation::new(
             PageInputType::Text,
             false,
@@ -509,10 +491,15 @@ mod tests {
 
         let login =
             NookAuthenticationPageObservation::new(1, 1, 0, 0, 0, false, false, false, false, 0);
-        assert_eq!(authentication_form_observation_priority(&login), 4);
-        let mut observations = NookAuthenticationPageObservations::new();
+        assert_eq!(
+            authentication_form_observation_priority(&login)?.js_value(),
+            wasm_bindgen::JsValue::from(4)
+        );
+        let mut observations = crate::NookAuthenticationPageObservations::new();
+        assert!(!authentication_page_observations_are_valid(&observations));
         observations.add(&login);
         assert!(authentication_page_observations_are_valid(&observations));
+        Ok(())
     }
 }
 

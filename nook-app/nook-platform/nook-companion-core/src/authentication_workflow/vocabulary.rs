@@ -28,19 +28,6 @@ pub enum AuthenticationWorkflowKind {
     Manual,
 }
 
-impl From<AuthenticationWorkflowKind> for &'static str {
-    fn from(kind: AuthenticationWorkflowKind) -> Self {
-        match kind {
-            AuthenticationWorkflowKind::Login => "login",
-            AuthenticationWorkflowKind::Signup => "signup",
-            AuthenticationWorkflowKind::PasswordChange => "password-change",
-            AuthenticationWorkflowKind::TotpChallenge => "totp-challenge",
-            AuthenticationWorkflowKind::TotpEnrollment => "totp-enrollment",
-            AuthenticationWorkflowKind::Manual => "manual",
-        }
-    }
-}
-
 impl From<AuthenticationWorkflowKind> for u32 {
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -86,19 +73,6 @@ pub enum AuthenticationWorkflowStage {
     Setup,
     Recovery,
     Manual,
-}
-
-impl From<AuthenticationWorkflowStage> for &'static str {
-    fn from(stage: AuthenticationWorkflowStage) -> Self {
-        match stage {
-            AuthenticationWorkflowStage::Credentials => "credentials",
-            AuthenticationWorkflowStage::SecondFactor => "second-factor",
-            AuthenticationWorkflowStage::Verification => "verification",
-            AuthenticationWorkflowStage::Setup => "setup",
-            AuthenticationWorkflowStage::Recovery => "recovery",
-            AuthenticationWorkflowStage::Manual => "manual",
-        }
-    }
 }
 
 impl From<AuthenticationWorkflowStage> for u32 {
@@ -162,21 +136,6 @@ pub enum AuthenticationSavedLoginCapability {
 pub enum AuthenticationPilotPresentationCapability {
     Hidden,
     ProposeAction,
-}
-
-impl From<AuthenticationWorkflowAction> for &'static str {
-    fn from(action: AuthenticationWorkflowAction) -> Self {
-        match action {
-            AuthenticationWorkflowAction::ContinueWithNook => "continue-with-nook",
-            AuthenticationWorkflowAction::GeneratePassword => "generate-password",
-            AuthenticationWorkflowAction::FillTotp => "fill-totp",
-            AuthenticationWorkflowAction::EnrollAuthenticator => "enroll-authenticator",
-            AuthenticationWorkflowAction::UsePasskey => "use-passkey",
-            AuthenticationWorkflowAction::CreatePasskey => "create-passkey",
-            AuthenticationWorkflowAction::TakeOver => "take-over",
-            AuthenticationWorkflowAction::SaveBackupCodes => "save-backup-codes",
-        }
-    }
 }
 
 impl From<AuthenticationWorkflowAction> for u32 {

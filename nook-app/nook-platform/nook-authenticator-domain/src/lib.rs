@@ -68,16 +68,6 @@ impl TryFrom<&str> for TotpAlgorithm {
     }
 }
 
-impl From<TotpAlgorithm> for &'static str {
-    fn from(value: TotpAlgorithm) -> Self {
-        match value {
-            TotpAlgorithm::Sha1 => "SHA1",
-            TotpAlgorithm::Sha256 => "SHA256",
-            TotpAlgorithm::Sha512 => "SHA512",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, tsify::Tsify)]
 #[tsify(type = "number")]
 #[serde(try_from = "u32")]
@@ -178,7 +168,8 @@ impl TotpPeriod {
     #[must_use]
     pub fn autofill_delivery(self, since_epoch: Duration) -> TotpDelivery {
         // Reserve the final second for transport and page revalidation.
-        let elapsed = Duration::new(since_epoch.as_secs() % self.0, since_epoch.subsec_nanos());
+        let Self(seconds) = self;
+        let elapsed = Duration::new(since_epoch.as_secs() % seconds, since_epoch.subsec_nanos());
         let remaining = Duration::from(self).saturating_sub(elapsed);
         match remaining {
             delay if delay <= Duration::from_secs(1) => TotpDelivery::Wait(delay),
@@ -250,7 +241,15 @@ mod tests {
             serde_json::to_string(&BackupCodeAttachMode::Merge)?,
             r#""merge""#
         );
-        assert_eq!(<&str>::from(TotpAlgorithm::Sha512), "SHA512");
+        for (algorithm, label) in [
+            (TotpAlgorithm::Sha1, "SHA1"),
+            (TotpAlgorithm::Sha256, "SHA256"),
+            (TotpAlgorithm::Sha512, "SHA512"),
+        ] {
+            let wire = serde_json::to_value(algorithm)?;
+            assert_eq!(wire, label);
+            assert_eq!(serde_json::from_value::<TotpAlgorithm>(wire)?, algorithm);
+        }
         for digits in [TotpDigits::Six, TotpDigits::Seven, TotpDigits::Eight] {
             let encoded = serde_json::to_string(&digits)?;
             assert_eq!(encoded, digits.to_string());

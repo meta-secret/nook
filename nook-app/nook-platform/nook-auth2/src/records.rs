@@ -93,29 +93,23 @@ impl SecretTypeV1 {
     }
 }
 
-impl From<SecretTypeV1> for &'static str {
-    fn from(value: SecretTypeV1) -> Self {
-        match value {
-            SecretTypeV1::Login => "login",
-            SecretTypeV1::ApiKey => "api-key",
-            SecretTypeV1::SeedPhrase => "seed-phrase",
-            SecretTypeV1::SecureNote => "secure-note",
-            SecretTypeV1::Passkey => "passkey",
-            SecretTypeV1::Authenticator => "authenticator",
-            SecretTypeV1::CreditCard => "credit-card",
-            SecretTypeV1::FileAttachment => "file-attachment",
-            SecretTypeV1::Person => "person",
-            SecretTypeV1::Address => "address",
-            SecretTypeV1::IdentityDocument => "identity-document",
-            SecretTypeV1::InternationalAccount => "international-account",
-            SecretTypeV1::DomesticAccount => "domestic-account",
-        }
-    }
-}
-
 impl fmt::Display for SecretTypeV1 {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str((*self).into())
+        match self {
+            Self::Login => formatter.write_str("login"),
+            Self::ApiKey => formatter.write_str("api-key"),
+            Self::SeedPhrase => formatter.write_str("seed-phrase"),
+            Self::SecureNote => formatter.write_str("secure-note"),
+            Self::Passkey => formatter.write_str("passkey"),
+            Self::Authenticator => formatter.write_str("authenticator"),
+            Self::CreditCard => formatter.write_str("credit-card"),
+            Self::FileAttachment => formatter.write_str("file-attachment"),
+            Self::Person => formatter.write_str("person"),
+            Self::Address => formatter.write_str("address"),
+            Self::IdentityDocument => formatter.write_str("identity-document"),
+            Self::InternationalAccount => formatter.write_str("international-account"),
+            Self::DomesticAccount => formatter.write_str("domestic-account"),
+        }
     }
 }
 
@@ -376,8 +370,8 @@ mod tests {
         ];
         for (tag, expected) in cases {
             assert_eq!(SecretType::parse(tag)?, expected);
-            assert_eq!(<&str>::from(expected), tag);
             let encoded = serde_json::to_string(&expected)?;
+            assert_eq!(encoded, serde_json::to_string(tag)?);
             assert_eq!(serde_json::from_str::<SecretType>(&encoded)?, expected);
         }
         assert!(SecretType::parse("totp").is_err());

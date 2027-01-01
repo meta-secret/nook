@@ -6,6 +6,7 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
 use super::AuthenticatorSecret;
+use crate::TotpAlgorithm;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use std::fmt::{self, Write};
 use zeroize::Zeroizing;
@@ -43,11 +44,19 @@ impl AuthenticatorSecret {
         let mut uri = Zeroizing::new(String::with_capacity(self.otpauth_uri_capacity()));
         write!(
             uri,
-            "otpauth://totp/:{account}?secret={secret}&issuer={issuer}&algorithm={algorithm}&digits={digits}&period={period}",
+            "otpauth://totp/:{account}?secret={secret}&issuer={issuer}&algorithm=",
             account = utf8_percent_encode(&self.account, OTPAUTH_COMPONENT),
             secret = utf8_percent_encode(self.secret.as_str(), OTPAUTH_COMPONENT),
             issuer = utf8_percent_encode(&self.issuer, OTPAUTH_COMPONENT),
-            algorithm = <&str>::from(self.algorithm),
+        )?;
+        match self.algorithm {
+            TotpAlgorithm::Sha1 => uri.push_str("SHA1"),
+            TotpAlgorithm::Sha256 => uri.push_str("SHA256"),
+            TotpAlgorithm::Sha512 => uri.push_str("SHA512"),
+        }
+        write!(
+            uri,
+            "&digits={digits}&period={period}",
             digits = self.digits,
             period = self.period,
         )?;

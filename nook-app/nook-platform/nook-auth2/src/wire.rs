@@ -532,14 +532,18 @@ impl TryFrom<String> for AgeArmoredCiphertext {
     }
 }
 
-impl DeviceIdentitySecret {
-    pub(crate) fn parse_identity(&self) -> MultiDeviceResult<Identity> {
-        let Self(encoded) = self;
+impl TryFrom<&DeviceIdentitySecret> for crate::AppKey {
+    type Error = MultiDeviceError;
+
+    fn try_from(DeviceIdentitySecret(encoded): &DeviceIdentitySecret) -> MultiDeviceResult<Self> {
         encoded
             .parse::<Identity>()
+            .map(Self::derive_app_id)
             .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))
     }
+}
 
+impl DeviceIdentitySecret {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         Self::validate(raw.trim()).map(|secret| Self(secret.to_owned()))
     }

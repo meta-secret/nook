@@ -16,11 +16,11 @@ impl MemberLabelState {
 }
 
 /// The browser exposes an unnamed roster entry as an empty display label.
-impl From<MemberLabelState> for String {
+impl From<MemberLabelState> for crate::MemberLabel {
     fn from(label: MemberLabelState) -> Self {
         match label {
-            MemberLabelState::Named(label) => label,
-            MemberLabelState::Unnamed => Self::new(),
+            MemberLabelState::Named(label) => Self::from(label),
+            MemberLabelState::Unnamed => Self::from(String::new()),
         }
     }
 }
@@ -79,7 +79,10 @@ mod tests {
             roster_member
         );
         assert!(!label.is_unnamed());
-        assert_eq!(String::from(label), "Laptop");
+        assert_eq!(
+            crate::MemberLabel::from(label),
+            crate::MemberLabel::from("Laptop".to_owned())
+        );
         Ok(())
     }
 
@@ -126,7 +129,10 @@ mod tests {
             MemberLabelState::Unnamed
         );
         assert!(label.is_unnamed());
-        assert!(String::from(label).is_empty());
+        assert_eq!(
+            crate::MemberLabel::from(label),
+            crate::MemberLabel::from(String::new())
+        );
         Ok(())
     }
 }

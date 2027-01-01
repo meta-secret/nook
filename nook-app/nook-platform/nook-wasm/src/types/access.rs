@@ -1,3 +1,4 @@
+use crate::TypedOutput;
 use crate::passkey_browser::{self, AssertionOptions, RegistrationOptions};
 use crate::{BrowserCredentialCreationOptions, BrowserCredentialRequestOptions};
 use nook_core::PasskeyAssertionRequest;
@@ -121,7 +122,7 @@ impl NookPasskeyUnlockOptions {
 #[derive(Clone)]
 pub struct NookJoinRequest {
     device_id: String,
-    public_key: String,
+    public_key: nook_core::DevicePublicKey,
     requested_at: String,
 }
 
@@ -129,7 +130,7 @@ impl From<nook_core::JoinRequest> for NookJoinRequest {
     fn from(join: nook_core::JoinRequest) -> Self {
         Self {
             device_id: join.device_id.to_string(),
-            public_key: String::from(join.public_key),
+            public_key: join.public_key,
             requested_at: join.requested_at,
         }
     }
@@ -143,8 +144,10 @@ impl NookJoinRequest {
     }
 
     #[wasm_bindgen(getter, js_name = publicKey)]
-    pub fn public_key(&self) -> String {
-        self.public_key.clone()
+    pub fn public_key(
+        &self,
+    ) -> Result<tsify::Ts<nook_core::DevicePublicKey>, crate::NookRejection> {
+        Ok(self.public_key.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = requestedAt)]
@@ -158,9 +161,9 @@ impl NookJoinRequest {
 pub struct NookVaultMember {
     auth_id: String,
     device_id: String,
-    public_key: String,
+    public_key: nook_core::DevicePublicKey,
     enrolled_at: String,
-    label: String,
+    label: nook_core::MemberLabel,
 }
 
 impl From<nook_core::VaultMember> for NookVaultMember {
@@ -168,9 +171,9 @@ impl From<nook_core::VaultMember> for NookVaultMember {
         Self {
             auth_id: member.auth_id.to_string(),
             device_id: member.device_id.to_string(),
-            public_key: String::from(member.public_key),
+            public_key: member.public_key,
             enrolled_at: member.enrolled_at,
-            label: String::from(member.label),
+            label: member.label.into(),
         }
     }
 }
@@ -188,8 +191,10 @@ impl NookVaultMember {
     }
 
     #[wasm_bindgen(getter, js_name = publicKey)]
-    pub fn public_key(&self) -> String {
-        self.public_key.clone()
+    pub fn public_key(
+        &self,
+    ) -> Result<tsify::Ts<nook_core::DevicePublicKey>, crate::NookRejection> {
+        Ok(self.public_key.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = enrolledAt)]
@@ -198,8 +203,8 @@ impl NookVaultMember {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn label(&self) -> String {
-        self.label.clone()
+    pub fn label(&self) -> Result<tsify::Ts<nook_core::MemberLabel>, crate::NookRejection> {
+        Ok(self.label.encode()?)
     }
 }
 
@@ -224,27 +229,39 @@ mod tests {
         assert_eq!(unlock.credential_id(), vec![9, 8]);
         assert_eq!(unlock.prf_input(), vec![7; 32]);
 
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn access_wrappers_project_key_and_label_strings() -> Result<(), crate::NookRejection> {
+        use crate::TypedInput;
+        let app = nook_core::AppKey::generate()?;
         let join = NookJoinRequest {
             device_id: "device-1".into(),
-            public_key: "public-key".into(),
+            public_key: app.public_key(),
             requested_at: "2026-01-01".into(),
         };
         assert_eq!(join.device_id(), "device-1");
-        assert_eq!(join.public_key(), "public-key");
+        assert_eq!(join.public_key()?.decode()?, app.public_key());
         assert_eq!(join.requested_at(), "2026-01-01");
 
         let member = NookVaultMember {
             auth_id: "auth-1".into(),
             device_id: "device-1".into(),
-            public_key: "public-key".into(),
+            public_key: app.public_key(),
             enrolled_at: "2026-01-02".into(),
-            label: "Alice".into(),
+            label: nook_core::MemberLabelState::Named("Alice".to_owned()).into(),
         };
         assert_eq!(member.auth_id(), "auth-1");
         assert_eq!(member.device_id(), "device-1");
-        assert_eq!(member.public_key(), "public-key");
+        assert_eq!(member.public_key()?.decode()?, app.public_key());
         assert_eq!(member.enrolled_at(), "2026-01-02");
-        assert_eq!(member.label(), "Alice");
+        assert_eq!(member.label()?.js_value(), "Alice");
+        let unnamed = NookVaultMember {
+            label: nook_core::MemberLabelState::Unnamed.into(),
+            ..member
+        };
+        assert_eq!(unnamed.label()?.js_value(), "");
         Ok(())
     }
 }

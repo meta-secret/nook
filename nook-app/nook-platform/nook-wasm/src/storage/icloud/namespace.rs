@@ -112,7 +112,10 @@ impl ICloudEventStore<'_> {
         Self::namespaces_tagged(TaggedNamespaces {
             web_auth_token,
             target,
-            prefix: kind.into(),
+            prefix: match kind {
+                EventLogNamespaceKind::Vault => "vault:",
+                EventLogNamespaceKind::Keyring => "identity:",
+            },
         })
         .await
     }

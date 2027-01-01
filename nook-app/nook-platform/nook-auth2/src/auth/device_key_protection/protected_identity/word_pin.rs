@@ -327,7 +327,10 @@ mod tests {
         let words = Zeroizing::new(challenge.expose().to_owned());
         let display = challenge.display();
         let (app, wrapped) = challenge.confirm(display.expose_secret())?.protect()?;
-        assert!(Option::<crate::PasskeyDeviceProtectionMode>::from(&wrapped).is_none());
+        assert_eq!(
+            crate::DeviceProtectionMode::from(&wrapped),
+            crate::DeviceProtectionMode::WordPin
+        );
         assert!(crate::PasskeyAssertionRequest::try_from(&wrapped).is_err());
         let id = KeyringId::generate()?;
         let seed = crate::SigningSeedHex::try_from("11".repeat(32))?;

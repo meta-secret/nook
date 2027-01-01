@@ -9,6 +9,7 @@ use crate::storage::keyring;
 use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::storage::keyring::ProtectedLocalKeyring;
 use crate::storage::keyring::StoredKeyringProtection;
+use nook_auth2::{DeviceProtectionMode, PasskeyDeviceProtectionMode};
 use nook_core::AppId;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use nook_core::PasskeyRecordMetadata;
@@ -59,6 +60,18 @@ pub enum DeviceProtectionDeviceModeState {
     DevicePassphrase = 4,
 }
 
+impl From<DeviceProtectionMode> for DeviceProtectionDeviceModeState {
+    fn from(mode: DeviceProtectionMode) -> Self {
+        match mode {
+            DeviceProtectionMode::WordPin => Self::DevicePassphrase,
+            DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::Standard) => Self::Standard,
+            DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::AntiHacker) => {
+                Self::AntiHacker
+            }
+        }
+    }
+}
+
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 impl NookDatabase {
     async fn device_identity_device_mode() -> Result<DeviceProtectionDeviceModeState, NookError> {
@@ -67,17 +80,7 @@ impl NookDatabase {
         else {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
-        let ProtectedLocalKeyring {
-            wrapped_identity: wrapped,
-            ..
-        } = *identity;
-        Ok(match wrapped {
-            WrappedDeviceIdentity::WordPin(_) => DeviceProtectionDeviceModeState::DevicePassphrase,
-            WrappedDeviceIdentity::PasskeyDerived(_) => DeviceProtectionDeviceModeState::Standard,
-            WrappedDeviceIdentity::PasskeyWrappedLocal(_) => {
-                DeviceProtectionDeviceModeState::AntiHacker
-            }
-        })
+        Ok(DeviceProtectionMode::from(&identity.wrapped_identity).into())
     }
 }
 
@@ -205,8 +208,8 @@ mod tests {
             DeviceProtectionStatus::Passkey
         );
         assert_eq!(
-            Option::<nook_core::PasskeyDeviceProtectionMode>::from(&reloaded),
-            Some(nook_core::PasskeyDeviceProtectionMode::Standard)
+            DeviceProtectionMode::from(&reloaded),
+            DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::Standard)
         );
         assert_eq!(
             NookDatabase::device_identity_device_mode().await?,

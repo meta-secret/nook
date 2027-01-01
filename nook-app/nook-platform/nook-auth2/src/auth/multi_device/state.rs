@@ -418,21 +418,11 @@ pub struct AppKey {
 }
 
 impl AppKey {
-    fn derive_app_id(identity: Identity) -> Self {
+    pub(crate) fn derive_app_id(identity: Identity) -> Self {
         let app_id = super::key_actions::AppKeyDerivation::app_id(&identity.to_public());
         Self { identity, app_id }
     }
-}
 
-impl TryFrom<&DeviceIdentitySecret> for AppKey {
-    type Error = MultiDeviceError;
-
-    fn try_from(secret: &DeviceIdentitySecret) -> MultiDeviceResult<Self> {
-        secret.parse_identity().map(Self::derive_app_id)
-    }
-}
-
-impl AppKey {
     pub fn generate() -> MultiDeviceResult<Self> {
         Ok(Self::derive_app_id(Identity::generate()))
     }
