@@ -231,7 +231,8 @@ pub struct BrowserCredentialId<'a> {
 
 impl serde::Serialize for BrowserCredentialId<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(&self.credential_id.0)
+        let WebAuthnCredentialId(bytes) = self.credential_id;
+        serializer.serialize_bytes(bytes)
     }
 }
 
@@ -244,7 +245,8 @@ pub struct BrowserUserHandle<'a> {
 
 impl serde::Serialize for BrowserUserHandle<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(&self.user_handle.0)
+        let WebAuthnUserHandle(bytes) = self.user_handle;
+        serializer.serialize_bytes(bytes)
     }
 }
 
@@ -257,7 +259,8 @@ pub struct BrowserPrfInput<'a> {
 
 impl serde::Serialize for BrowserPrfInput<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(&self.prf_input.0)
+        let WebAuthnPrfInput(bytes) = self.prf_input;
+        serializer.serialize_bytes(bytes)
     }
 }
 
