@@ -35,8 +35,18 @@ impl SecretImportSourceRecordCount {
 }
 
 /// Number of unsupported source records skipped while preparing a secret import.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, derive_more::From)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, derive_more::From, tsify::Tsify,
+)]
+#[tsify(type = "number")]
 pub struct SecretImportUnsupportedRecordCount(usize);
+
+impl serde::Serialize for SecretImportUnsupportedRecordCount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(count) = self;
+        serializer.serialize_u32(u32::try_from(*count).unwrap_or(u32::MAX))
+    }
+}
 
 impl SecretImportUnsupportedRecordCount {
     pub(super) fn fill_report(

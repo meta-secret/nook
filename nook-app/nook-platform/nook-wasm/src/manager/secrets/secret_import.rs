@@ -654,7 +654,10 @@ mod secret_import_browser_tests {
                 .await,
         )?;
         assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
-        assert_eq!(result.skipped_unsupported(), 1);
+        assert_eq!(
+            WasmFixture::js(result.skipped_unsupported())?.js_value(),
+            1_u32
+        );
         assert_eq!(result.skipped_passkeys(), 1);
         assert_eq!(
             WasmFixture::js(result.skipped_duplicates())?.js_value(),
@@ -724,7 +727,10 @@ mod secret_import_browser_tests {
         )?;
         assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
         assert_eq!(result.skipped_passkeys(), 2);
-        assert_eq!(result.skipped_unsupported(), 2);
+        assert_eq!(
+            WasmFixture::js(result.skipped_unsupported())?.js_value(),
+            2_u32
+        );
         let [reason] = result
             .passkey_skips()
             .try_into()
@@ -782,7 +788,10 @@ mod secret_import_browser_tests {
                 .await,
         )?;
         assert_eq!(WasmFixture::js(result.imported())?.js_value(), 4_u32);
-        assert_eq!(result.skipped_unsupported(), 1);
+        assert_eq!(
+            WasmFixture::js(result.skipped_unsupported())?.js_value(),
+            1_u32
+        );
         assert_eq!(
             WasmFixture::js(result.skipped_duplicates())?.js_value(),
             0_u32
