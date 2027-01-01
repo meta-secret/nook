@@ -573,7 +573,7 @@ mod sentinel_genesis_storage_tests {
         let _ = Rexie::delete("nook_db").await;
         let store_id = "store_abcdefghijk";
         let destination = nook_core::StoreId::parse(store_id)?;
-        let key = nook_core::AppKey::generate()?;
+        let key = nook_core::AppKey::generate();
         let first = key.public_key().seal_bytes(b"first")?;
         let third = key.public_key().seal_bytes(b"third")?;
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {

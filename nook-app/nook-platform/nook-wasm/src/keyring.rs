@@ -601,7 +601,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn keyring_snapshot_enumerates_public_members_and_vault_ids() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let mut record = Keyring::create_with_app_key(
             "Personal",
             &app_key,
@@ -701,7 +701,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn unmatched_live_session_does_not_select_persisted_keyring() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let record = Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let persisted = KeyringSelection::Selected(record.keyring_id);
         let live = UnmatchedSession::Live;

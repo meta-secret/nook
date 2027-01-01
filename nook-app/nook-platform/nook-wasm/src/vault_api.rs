@@ -826,7 +826,7 @@ mod projection_tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
     fn provider_and_version_helpers_cover_valid_inputs() -> Result<(), crate::NookRejection> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let snapshot = AuthProvidersSnapshot::default();
         let sealed = seal_auth_providers_for_device_public_key(
             &String::from(identity.public_key()),
@@ -892,7 +892,7 @@ mod projection_tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
 
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager
             .connect_fresh(&tsify::Tsify::into_ts(

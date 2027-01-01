@@ -540,7 +540,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         drop(Rexie::delete("nook_db").await);
         let setup = DeviceKeyProtectionSetup::generate()?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let current_credential = [8u8; 32];
         let typed_credential =
             nook_core::WebAuthnCredentialId::try_from(current_credential.to_vec())?;
@@ -632,8 +632,7 @@ mod tests {
     async fn app_scoped_passkey_update_ignores_another_tabs_shared_selection()
     -> Result<(), NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let first_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let first_key = AppKey::generate();
         let first_setup = DeviceKeyProtectionSetup::generate()?;
         let first_credential = [31u8; 32];
         let typed_credential =
@@ -652,8 +651,7 @@ mod tests {
             label: "Personal",
         })
         .await?;
-        let companion_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let companion_key = AppKey::generate();
         let companion_id = companion_key.app_id().clone();
         let companion_store = nook_core::StoreId::generate()
             .map_err(|error| NookError::Database(error.to_string()))?;
@@ -671,8 +669,7 @@ mod tests {
                 .iter()
                 .any(|access| access.device_id == companion_id)
         );
-        let second_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let second_key = AppKey::generate();
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &second_key,

@@ -243,7 +243,7 @@ mod tests {
             NookDatabase::clear_local_key_store_for_test().await?;
             NookDatabase::clear_keyring_directory_for_test().await?;
             Ok(Self {
-                identity: AppKey::generate()?,
+                identity: AppKey::generate(),
                 snapshot: AuthProvidersSnapshot {
                     providers: vec![WasmFixture::github_row("publication", credential, "nook")?],
                     active_vault_store_id: ActiveVaultScope::Unselected,
@@ -417,8 +417,8 @@ mod tests {
     )]
     #[wasm_bindgen_test]
     async fn presealed_snapshot_uses_explicit_recipient_app_id() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let first_existing = AuthProvidersSnapshot::try_from(GithubSnapshotFixture {
             id: "gh-wasm",
             pat: "github_pat_first_old",
@@ -482,7 +482,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn presealed_save_replaces_the_vaults_local_row_and_keeps_mounts() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let existing = VaultRowsFixture::existing()?.snapshot(&identity)?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
@@ -531,7 +531,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn presealed_save_rejects_existing_plaintext_provider_rows() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             snapshot: &AuthProvidersSnapshot::try_from(GithubSnapshotFixture {
@@ -584,7 +584,7 @@ mod tests {
     async fn presealed_empty_save_clears_only_the_incoming_vaults_local_row() -> anyhow::Result<()>
     {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let existing = VaultRowsFixture::existing()?.snapshot(&identity)?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),

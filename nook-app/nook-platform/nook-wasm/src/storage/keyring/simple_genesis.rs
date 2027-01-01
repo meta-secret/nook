@@ -276,14 +276,14 @@ mod tests {
     #[wasm_bindgen_test]
     async fn pending_genesis_survives_selection_change() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let pending = OrdinarySimpleGenesisRequest {
             app_key: &app_key,
             label: "Personal",
         }
         .begin_or_resume()
         .await?;
-        let another_key = AppKey::generate()?;
+        let another_key = AppKey::generate();
         let selected_key = another_key.clone();
         NookDatabase::update_keyring_directory(move |mut directory| {
             let resolved_keyring = directory
@@ -329,7 +329,7 @@ mod tests {
     async fn cleanup_preserves_marker_when_any_completion_keyring_differs() -> Result<(), NookError>
     {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let pending = OrdinarySimpleGenesisRequest {
             app_key: &app_key,
             label: "Personal",

@@ -356,7 +356,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn keyring_events_round_trip_through_indexed_db() -> anyhow::Result<()> {
         let keyring_id = KeyringId::generate()?;
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         let at = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
         let genesis = KeyringEvent::genesis(KeyringGenesisRequest {

@@ -160,7 +160,7 @@ mod extension_pairing_provider_tests {
     fn pairing_provider_admission_is_unknown_and_returns_generated_payload() -> anyhow::Result<()> {
         assert!(ExtensionPairingStorageProviderAdmission::DECL.ends_with(" = unknown;"));
         assert!(ExtensionPairingStorageProviderPayload::DECL.ends_with(" = StorageProvider;"));
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let sealed = identity.seal_utf8("fixture")?;
         let row = StorageProvider::never_synced(
             "github".to_owned(),

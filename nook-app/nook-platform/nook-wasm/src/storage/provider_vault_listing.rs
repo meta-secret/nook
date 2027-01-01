@@ -909,8 +909,8 @@ mod tests {
     async fn a_different_device_can_publish_signed_bytes_but_must_confirm_the_head()
     -> anyhow::Result<()> {
         let keyring_id = KeyringId::generate()?;
-        let founder = AppKey::generate()?;
-        let publisher = AppKey::generate()?;
+        let founder = AppKey::generate();
+        let publisher = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         let created_at = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
         let event = KeyringEvent::genesis(KeyringGenesisRequest {

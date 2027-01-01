@@ -339,7 +339,7 @@ mod tests {
                     KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::generate()?,
                 ),
-                device: AppKey::generate()?,
+                device: AppKey::generate(),
                 ids: BTreeSet::from([EventId::from_sha256_hex(&"bd".repeat(32))?]),
             })
         }
@@ -477,7 +477,7 @@ mod tests {
         let writer = data.floor(data.restart().await?.guard);
         writer.checkpoint(data.proposal("cursor")?).await?;
         let wrong =
-            CloudFloor::open_at(&data.target, data.placed.location(), &AppKey::generate()?).await?;
+            CloudFloor::open_at(&data.target, data.placed.location(), &AppKey::generate()).await?;
         assert!(matches!(wrong.restored, Restoration::Cold));
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
         db.rows

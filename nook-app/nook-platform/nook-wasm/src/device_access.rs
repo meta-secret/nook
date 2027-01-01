@@ -396,8 +396,8 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn scopes_verified_access_to_each_local_keyring_profile() -> anyhow::Result<()> {
-        let personal_key = AppKey::generate()?;
-        let work_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
+        let work_key = AppKey::generate();
         let personal_store = StoreId::parse("store_abcdefghijk")?;
         let work_store = StoreId::parse("store_lmnopqrstuv")?;
         let mut personal =
@@ -494,8 +494,7 @@ mod browser_tests {
     -> Result<(), crate::NookError> {
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let first_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let first_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &first_key,
@@ -503,8 +502,7 @@ mod browser_tests {
             label: "Personal",
         })
         .await?;
-        let second_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let second_key = AppKey::generate();
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &second_key,
@@ -543,7 +541,7 @@ mod browser_tests {
     async fn companion_session_projects_verified_vault_evidence_from_its_profile()
     -> Result<(), crate::NookError> {
         NookDatabase::clear_vault_db().await?;
-        let companion_key = AppKey::generate()?;
+        let companion_key = AppKey::generate();
         let companion_id = companion_key.app_id().clone();
         let store_id = nook_core::StoreId::generate()?;
         let mut keyring =

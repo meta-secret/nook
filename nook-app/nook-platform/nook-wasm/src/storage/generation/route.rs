@@ -518,7 +518,7 @@ mod tests {
             KeyringDirectory, MemberLabelState, PasskeyProtectionInput, WebAuthnCredentialId,
             WebAuthnPrfOutput,
         };
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let keyring = KeyringDirectory::empty()
             .create_keyring(KeyringCreation {
                 label: "Protected",

@@ -266,8 +266,8 @@ mod tests {
     use super::*;
     #[test]
     fn checked_signer_rejects_protection_by_another_app() -> Result<(), NookError> {
-        let owner = AppKey::generate()?;
-        let other = AppKey::generate()?;
+        let owner = AppKey::generate();
+        let other = AppKey::generate();
         let signer = KeyringMemberSigner {
             keyring_id: &KeyringId::generate()?,
             app_key: &owner,
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn existing_keyring_cannot_replace_a_missing_protected_signer() -> Result<(), NookError> {
         let keyring_id = KeyringId::generate()?;
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         let established = DeviceSigningPublicKey::from(&signer);
         for history in [

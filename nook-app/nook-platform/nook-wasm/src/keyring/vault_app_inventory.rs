@@ -75,7 +75,7 @@ pub mod tests {
             .connect_fresh(&nook_core::StorageConnection::Local.encode()?)
             .await
             .map_err(|error| anyhow::anyhow!("create vault: {error:?}"))?;
-        let extension = AppKey::generate()?;
+        let extension = AppKey::generate();
         let signing_key = manager
             .device_signing_public_key_js()
             .await

@@ -99,8 +99,8 @@ pub mod tests {
     #[wasm_bindgen_test]
     async fn retiring_an_app_key_removes_only_its_providers() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let retired = AppKey::generate()?;
-        let kept = AppKey::generate()?;
+        let retired = AppKey::generate();
+        let kept = AppKey::generate();
         ProviderSnapshotPublication {
             identity: &retired,
             snapshot: &github_snapshot("github_pat_retired")?,

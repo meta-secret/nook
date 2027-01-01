@@ -219,8 +219,8 @@ mod wasm_idb_tests {
 
     #[wasm_bindgen_test]
     async fn provider_snapshots_are_scoped_to_their_local_app_keys() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         ProviderSnapshotPublication {
             identity: &first,
             snapshot: &github_snapshot("github_pat_first")?,
@@ -258,7 +258,7 @@ mod wasm_idb_tests {
     #[wasm_bindgen_test]
     async fn load_rejects_plaintext_and_unreadable_snapshots() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             snapshot: &github_snapshot("github_pat_33PLAINTEXT")?,
@@ -283,7 +283,7 @@ mod wasm_idb_tests {
     #[wasm_bindgen_test]
     async fn save_seals_oauth_tokens_in_indexed_db() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let github_pat = "github_pat_44WASMgithubSECRET";
         let access = "ya29.wasm-oauth-access";
         ProviderSnapshotPublication {

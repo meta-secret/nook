@@ -222,7 +222,7 @@ mod tests {
     }
     impl PinningFixture {
         async fn new() -> Result<Self, NookError> {
-            let app_key = AppKey::generate()?;
+            let app_key = AppKey::generate();
             let wrapped = NookDatabase::passkey_fixture(&app_key)?;
             NookDatabase::save_new_protected_local_keyring(
                 crate::KeyringDbSaveNewProtectedLocalKeyring {
@@ -305,7 +305,7 @@ mod tests {
         assert_ne!(different_keyring.keyring_id, fixture.pending.keyring_id);
         assert_ne!(different_time.created_at, fixture.pending.created_at);
         // A signer cannot be reassigned before preparation or in a concurrent tab.
-        let other_app = AppKey::generate()?;
+        let other_app = AppKey::generate();
         assert!(matches!(
             fixture.pending.prepare_event(SimpleGenesisEventInput {
                 app_key: &other_app,
