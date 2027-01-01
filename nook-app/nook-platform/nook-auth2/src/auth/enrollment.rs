@@ -7,7 +7,7 @@
 
 use crate::{
     EnrollmentKeyDerivationIterations, IsoTimestamp, ProviderSecretText, S3KeyPrefix,
-    SigningSeedHex, ValidationError, ValidationResult,
+    SigningSeedHex, SymmetricKeyError, ValidationError, ValidationResult,
 };
 use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
@@ -378,15 +378,15 @@ impl TryFrom<String> for InviteSigningSeed {
     fn try_from(value: String) -> ValidationResult<Self> {
         SigningSeedHex::try_from(value)
             .map(Self)
-            .map_err(|_| ValidationError::SymmetricKeyInvalid)
+            .map_err(ValidationError::for_invite_seed)
     }
 }
 
 impl InviteSigningSeed {
     pub fn generate() -> ValidationResult<Self> {
-        SigningSeedHex::generate()
+        Ok(SigningSeedHex::generate()
             .map(Self)
-            .map_err(|_| ValidationError::SymmetricKeyInvalid)
+            .map_err(SymmetricKeyError::Random)?)
     }
 }
 
@@ -394,7 +394,7 @@ impl TryFrom<&InviteSigningSeed> for SigningKey {
     type Error = ValidationError;
 
     fn try_from(InviteSigningSeed(seed): &InviteSigningSeed) -> ValidationResult<Self> {
-        Self::try_from(seed).map_err(|_| ValidationError::SymmetricKeyInvalid)
+        Self::try_from(seed).map_err(ValidationError::for_invite_seed)
     }
 }
 

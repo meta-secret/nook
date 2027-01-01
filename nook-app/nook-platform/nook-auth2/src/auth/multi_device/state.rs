@@ -470,7 +470,7 @@ impl AppKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{JoinRequestIssuance, ValidationError};
+    use crate::{JoinRequestIssuance, SymmetricKeyError, ValidationError};
     use std::cmp::Ordering;
 
     #[test]
@@ -481,7 +481,7 @@ mod tests {
         assert!(matches!(
             key.decrypt_envelope(&envelope),
             Err(MultiDeviceError::Validation(
-                ValidationError::SymmetricKeyInvalid
+                ValidationError::SymmetricKeyInvalid(SymmetricKeyError::Encoding)
             ))
         ));
         let mut opened = key.open_utf8(&envelope)?;

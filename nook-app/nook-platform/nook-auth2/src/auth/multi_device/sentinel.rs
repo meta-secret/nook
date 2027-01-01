@@ -158,8 +158,7 @@ impl SentinelShareEnvelope {
             }
         }
         let mut root = Zeroizing::new([0_u8; 32]);
-        getrandom::fill(root.as_mut_slice())
-            .map_err(|error| MultiDeviceError::GenerateKey(error.to_string()))?;
+        getrandom::fill(root.as_mut_slice()).map_err(MultiDeviceError::GenerateKey)?;
         let keys = SentinelVaultKeyDerivation::from(&root).derive()?;
         let mut shares = slip39::SentinelSecretSplitRequest::new(
             &root,
