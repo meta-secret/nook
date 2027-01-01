@@ -202,10 +202,10 @@ impl TryFrom<Vec<u8>> for WebAuthnPrfInput {
         )
     )]
     fn try_from(value: Vec<u8>) -> DeviceKeyProtectionResult<Self> {
-        value
-            .try_into()
-            .map(Self)
-            .map_err(|_| DeviceKeyProtectionError::PrfInputInvalid)
+        match value.try_into() {
+            Ok(input) => Ok(Self(input)),
+            Err(_rejected_bytes) => Err(DeviceKeyProtectionError::PrfInputInvalid),
+        }
     }
 }
 
@@ -285,11 +285,7 @@ impl TryFrom<Vec<u8>> for WebAuthnPrfOutput {
     )]
     fn try_from(value: Vec<u8>) -> DeviceKeyProtectionResult<Self> {
         let bytes = Zeroizing::new(value);
-        bytes
-            .as_slice()
-            .try_into()
-            .map(Self)
-            .map_err(|_| DeviceKeyProtectionError::PrfOutputInvalid)
+        Ok(Self(bytes.as_slice().try_into()?))
     }
 }
 
@@ -316,7 +312,7 @@ mod tests {
         for length in [0, PRF_OUTPUT_LEN - 1, PRF_OUTPUT_LEN + 1] {
             assert!(matches!(
                 WebAuthnPrfOutput::try_from(vec![42; length]),
-                Err(DeviceKeyProtectionError::PrfOutputInvalid)
+                Err(DeviceKeyProtectionError::PrfOutputInvalid(_))
             ));
         }
         Ok(())

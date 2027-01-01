@@ -11,14 +11,20 @@ mod vault_crypto;
 
 pub use age_crypto::{AgeCryptoError, AgeCryptoErrorKind};
 pub use device_key_protection::{
+    DeviceIdentityError, DeviceKeyDecryptionError, DeviceKeyDerivationError,
     DeviceKeyProtectionError, DeviceKeyProtectionErrorKind, DeviceKeyProtectionField,
-    DeviceKeyProtectionResult, EncodedDeviceKeyProtectionField,
+    DeviceKeyProtectionResult, DeviceKeyRandomError, EncodedDeviceKeyProtectionField,
+    ProtectionFieldError,
 };
-pub use enrollment::{EnrollmentError, EnrollmentErrorKind, EnrollmentField, EnrollmentResult};
+pub use enrollment::{
+    EnrollmentError, EnrollmentErrorKind, EnrollmentField, EnrollmentRandomError, EnrollmentResult,
+};
 pub use multi_device::{MultiDeviceError, MultiDeviceErrorKind, MultiDeviceResult};
 pub use password::{PasswordError, PasswordErrorKind, PasswordResult};
 pub use secret_payload::{SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult};
-pub use validation::{ValidationError, ValidationKind, ValidationResult};
+pub use validation::{
+    SigningSeedError, SymmetricKeyError, ValidationError, ValidationKind, ValidationResult,
+};
 pub use vault_crypto::{VaultCryptoError, VaultCryptoErrorKind, VaultCryptoResult};
 
 /// The protocol whose numeric version was rejected at the wire boundary.

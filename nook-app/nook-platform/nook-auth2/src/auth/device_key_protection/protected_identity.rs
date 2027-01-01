@@ -14,7 +14,10 @@ use super::{
     URL_SAFE_NO_PAD, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
     Zeroize, Zeroizing,
 };
-use crate::{DeviceKeyProtectionField, EncodedDeviceKeyProtectionField};
+use crate::{
+    DeviceKeyDerivationError, DeviceKeyProtectionField, DeviceKeyRandomError,
+    EncodedDeviceKeyProtectionField,
+};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -354,10 +357,8 @@ impl<'a> DeviceIdentityProtection<'a> {
 
         let mut salt = [0u8; PASSKEY_WRAPPING_SALT_LEN];
         let mut nonce = [0u8; AES_GCM_NONCE_LEN];
-        getrandom::fill(&mut salt)
-            .map_err(|error| DeviceKeyProtectionError::RandomBytes(error.to_string()))?;
-        getrandom::fill(&mut nonce)
-            .map_err(|error| DeviceKeyProtectionError::RandomBytes(error.to_string()))?;
+        getrandom::fill(&mut salt).map_err(DeviceKeyRandomError::Bytes)?;
+        getrandom::fill(&mut nonce).map_err(DeviceKeyRandomError::Bytes)?;
 
         let mut record = PasskeyWrappedLocalDeviceIdentity {
             version: PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION,
@@ -376,8 +377,7 @@ impl<'a> DeviceIdentityProtection<'a> {
             salt: &salt,
         })
         .derive()?;
-        let cipher = Aes256Gcm::new_from_slice(key.as_ref())
-            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
+        let cipher = Aes256Gcm::new((&*key).into());
         let aad = DeviceIdentityAssociatedData::passkey(&record);
         let ciphertext = cipher
             .encrypt(
@@ -387,7 +387,7 @@ impl<'a> DeviceIdentityProtection<'a> {
                     aad: &aad,
                 },
             )
-            .map_err(|_| DeviceKeyProtectionError::Encrypt)?;
+            .map_err(DeviceKeyProtectionError::Encrypt)?;
         record.ciphertext = Engine::encode(&URL_SAFE_NO_PAD, &ciphertext);
         Ok(WrappedDeviceIdentity::PasskeyWrappedLocal(record))
     }
@@ -410,13 +410,12 @@ impl From<PasskeyRecordMetadata<'_>> for WrappedDeviceIdentityV3 {
     }
 }
 impl PasskeyKeyInput<'_> {
-    fn derive(&self) -> DeviceKeyProtectionResult<Zeroizing<[u8; AES_KEY_LEN]>> {
+    fn derive(&self) -> Result<Zeroizing<[u8; AES_KEY_LEN]>, DeviceKeyDerivationError> {
         let PasskeyKeyInput { prf_output, salt } = *self;
 
         let hkdf = Hkdf::<Sha256>::new(Some(salt), prf_output.as_ref());
         let mut key = Zeroizing::new([0u8; AES_KEY_LEN]);
-        hkdf.expand(PASSKEY_WRAPPING_HKDF_INFO, key.as_mut())
-            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
+        hkdf.expand(PASSKEY_WRAPPING_HKDF_INFO, key.as_mut())?;
         Ok(key)
     }
 }
@@ -457,7 +456,7 @@ mod tests {
             });
             assert!(matches!(
                 record.validate_for_storage(),
-                Err(DeviceKeyProtectionError::InvalidField(DeviceKeyProtectionField::Encoded(field))) if field == expected
+                Err(DeviceKeyProtectionError::InvalidField(DeviceKeyProtectionField::Encoded(field, _))) if field == expected
             ));
         }
     }

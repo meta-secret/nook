@@ -1,6 +1,9 @@
 //! Typed key-access and crypto strings.
 
-use crate::errors::{MultiDeviceError, MultiDeviceResult, ValidationError, ValidationResult};
+use crate::errors::{
+    MultiDeviceError, MultiDeviceResult, SigningSeedError, SymmetricKeyError, ValidationError,
+    ValidationResult,
+};
 use age::pq::{Identity, Recipient};
 use age::scrypt;
 use age::secrecy::{ExposeSecret, SecretString};
@@ -12,11 +15,13 @@ use std::str::Utf8Error;
 use std::{fmt, mem};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+mod device_identity;
 mod keyring;
 mod metadata;
 mod provider_credentials;
 mod provider_names;
 mod sealed_payload;
+pub(crate) use device_identity::UnlockedDeviceIdentity;
 pub use keyring::{BlankKeyringName, PasskeyObservedPlatform, SealableKeyringName};
 pub use metadata::{
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
@@ -51,13 +56,13 @@ impl SymmetricKey {
     fn validate(key: &str) -> ValidationResult<()> {
         match key.len() {
             HEX_32_BYTE_LEN if key.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(()),
-            _ => Err(ValidationError::SymmetricKeyInvalid),
+            _ => Err(SymmetricKeyError::Encoding.into()),
         }
     }
 
     pub fn generate() -> ValidationResult<Self> {
         let mut bytes = Zeroizing::new([0u8; 32]);
-        getrandom::fill(bytes.as_mut_slice()).map_err(|_| ValidationError::SymmetricKeyInvalid)?;
+        getrandom::fill(bytes.as_mut_slice()).map_err(SymmetricKeyError::Random)?;
         Ok(Self(hex::encode(bytes.as_slice())))
     }
 
@@ -70,8 +75,7 @@ impl SymmetricKey {
     /// Callers supply their own domain separation and canonical message framing.
     pub fn hmac_sha256(&self) -> ValidationResult<Hmac<Sha256>> {
         let Self(material) = self;
-        Hmac::<Sha256>::new_from_slice(material.as_bytes())
-            .map_err(|_| ValidationError::SymmetricKeyInvalid)
+        Ok(Hmac::<Sha256>::new_from_slice(material.as_bytes()).map_err(SymmetricKeyError::Hmac)?)
     }
 
     /// Independent roles must not reuse the same bytes under different hex casing.
@@ -83,7 +87,7 @@ impl SymmetricKey {
         let Self(left) = self;
         let Self(right) = other;
         match left.eq_ignore_ascii_case(right) {
-            true => Err(ValidationError::SymmetricKeyInvalid),
+            true => Err(SymmetricKeyError::Reused.into()),
             false => Ok(()),
         }
     }
@@ -673,9 +677,9 @@ impl fmt::Debug for ProviderSecretText {
 }
 
 impl SigningSeedHex {
-    pub(crate) fn generate() -> ValidationResult<Self> {
+    pub(crate) fn generate() -> Result<Self, getrandom::Error> {
         let mut bytes = Zeroizing::new([0u8; 32]);
-        getrandom::fill(bytes.as_mut_slice()).map_err(|_| ValidationError::SigningSeedInvalid)?;
+        getrandom::fill(bytes.as_mut_slice())?;
         Ok(Self(hex::encode(bytes.as_slice())))
     }
 
@@ -691,10 +695,11 @@ impl SigningSeedHex {
         Ok(Self(seed.to_owned()))
     }
 
-    fn validate(seed: &str) -> ValidationResult<()> {
+    fn validate(seed: &str) -> Result<(), SigningSeedError> {
         match seed.len() {
             HEX_32_BYTE_LEN if seed.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(()),
-            _ => Err(ValidationError::SigningSeedInvalid),
+            HEX_32_BYTE_LEN => Err(SigningSeedError::InvalidEncoding),
+            _ => Err(SigningSeedError::InvalidLength),
         }
     }
 }
@@ -713,8 +718,7 @@ impl TryFrom<&SigningSeedHex> for SigningKey {
 
     fn try_from(SigningSeedHex(encoded): &SigningSeedHex) -> ValidationResult<Self> {
         let mut seed = Zeroizing::new([0u8; 32]);
-        hex::decode_to_slice(encoded, seed.as_mut_slice())
-            .map_err(|_| ValidationError::SigningSeedInvalid)?;
+        hex::decode_to_slice(encoded, seed.as_mut_slice()).map_err(SigningSeedError::from)?;
         Ok(Self::from_bytes(&seed))
     }
 }
@@ -859,13 +863,15 @@ mod tests {
 
     #[test]
     fn sealing_preserves_key_text_but_role_separation_compares_material() -> anyhow::Result<()> {
-        let device = AppKey::generate()?;
+        let device = AppKey::generate();
         let mixed = SymmetricKey::try_from(format!(" {} ", "aB".repeat(32)))?;
         let lower = SymmetricKey::parse(&"ab".repeat(32))?;
         assert_ne!(mixed, lower);
         assert_eq!(
             mixed.require_distinct(&lower),
-            Err(ValidationError::SymmetricKeyInvalid)
+            Err(ValidationError::SymmetricKeyInvalid(
+                SymmetricKeyError::Reused
+            ))
         );
         mixed.require_distinct(&SymmetricKey::parse(&"cd".repeat(32))?)?;
         for key in [mixed, SymmetricKey::generate()?] {
@@ -898,10 +904,12 @@ mod tests {
     fn invalid_key_and_ciphertext_strings_fail_validation() -> anyhow::Result<()> {
         assert!(SymmetricKey::parse("short").is_err());
         assert!(SymmetricKey::parse(&"zz".repeat(32)).is_err());
-        assert_eq!(
+        assert!(matches!(
             InviteSigningSeed::try_from("short".to_owned()),
-            Err(ValidationError::SymmetricKeyInvalid)
-        );
+            Err(ValidationError::SymmetricKeyInvalid(
+                SymmetricKeyError::InviteSeed(SigningSeedError::InvalidLength)
+            ))
+        ));
         assert!(AgeArmoredCiphertext::parse("plain text").is_err());
         assert!(DevicePublicKey::parse("not-an-age-recipient").is_err());
         assert!(DeviceIdentitySecret::parse("not-an-age-secret").is_err());
