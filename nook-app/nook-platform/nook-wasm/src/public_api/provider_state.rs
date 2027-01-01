@@ -322,7 +322,7 @@ pub fn github_draft_with_token(
 ) -> Result<tsify::Ts<ProviderDraft>, crate::NookRejection> {
     let draft = draft.decode()?;
     let invitation = ProviderSetup::<StoredGithubRepository>::try_from(draft)?;
-    let github = invitation.with_github_token(GithubPat::parse(token)?)?;
+    let github = invitation.with_github_token(GithubPat::try_from(token)?)?;
     Ok(ProviderDraft::from(StoredProvider::Github(github)).encode()?)
 }
 
@@ -343,7 +343,7 @@ pub fn provider_draft_gap_translation_key(
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn mask_github_pat_hint(token: &str) -> NookGithubPatHint {
-    NookGithubPatHint(GithubPat::mask(token))
+    NookGithubPatHint(GithubPatMask::from(token))
 }
 
 #[cfg(all(test, target_arch = "wasm32"))]

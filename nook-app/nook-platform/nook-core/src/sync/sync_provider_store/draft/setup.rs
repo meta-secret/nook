@@ -214,12 +214,15 @@ mod tests {
         let github = ProviderSetup::<StoredGithubRepository>::try_from(ProviderDraft::from(
             ProviderKind::Github,
         ))?;
-        let entered = github.with_github_token(GithubPat::parse(" github_pat_TEST-ONLY ")?)?;
+        let entered = github.with_github_token(GithubPat::try_from(" github_pat_TEST-ONLY ")?)?;
         assert_eq!(
             entered.token,
             crate::ProviderSecretText::try_from("github_pat_TEST-ONLY".to_owned())?
         );
-        assert_eq!(GithubPat::parse(" "), Err(ValidationError::GithubPatEmpty));
+        assert_eq!(
+            GithubPat::try_from(" "),
+            Err(ValidationError::GithubPatEmpty)
+        );
         assert!(matches!(
             ProviderSetup::<StoredGithubRepository>::try_from(ProviderDraft::from(
                 StoredProvider::Github(entered)

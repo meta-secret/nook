@@ -258,6 +258,24 @@ impl ICloudSharedTarget {
 #[tsify(type = "string")]
 pub struct ICloudShareTargetId(String);
 
+impl ICloudShareTargetId {
+    pub(crate) fn target_for(
+        &self,
+        principal: nook_auth2::ProviderPrincipal<'_>,
+    ) -> ProviderTargetKey {
+        let Self(id) = self;
+        principal.at(format!("oauth-file:icloud:{id}"))
+    }
+}
+
+impl From<&ICloudShareTargetId> for nook_event_log::KeyringMountTargetV1 {
+    fn from(ICloudShareTargetId(id): &ICloudShareTargetId) -> Self {
+        Self::ICloud {
+            share_target: id.clone(),
+        }
+    }
+}
+
 impl TryFrom<&ICloudShareTargetId> for ICloudSharedTarget {
     type Error = ValidationError;
 
@@ -419,9 +437,9 @@ mod tests {
     fn validate_oauth_access_token_rejects_empty() -> anyhow::Result<()> {
         assert!(OauthAccessToken::parse(" ").is_err());
         let oauth = OauthAccessToken::parse(" token ")?;
-        let pat = GithubPat::parse(" token ")?;
-        let both_trimmed = oauth.as_str() == "token" && pat.as_str() == "token";
-        assert!(both_trimmed);
+        let pat = GithubPat::try_from(" token ")?;
+        assert_eq!(oauth, OauthAccessToken::parse("token")?);
+        assert_eq!(pat, GithubPat::try_from("token")?);
         assert!(!format!("{oauth} {oauth:?} {pat} {pat:?}").contains("token"));
         Ok(())
     }
