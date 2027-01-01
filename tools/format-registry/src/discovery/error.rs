@@ -4,6 +4,8 @@ use std::{path::PathBuf, sync::Arc};
 use nook_app_common::{ObjectId, ObjectVersion};
 use thiserror::Error;
 
+use super::keyring::KeyringMember;
+use super::{KeyringRename, ProtectionParameter, VersionMember};
 use crate::custom::CodecError;
 
 #[derive(Debug, Error)]
@@ -204,7 +206,7 @@ pub enum DiscoveryError {
     #[error("generic implementation needs a concrete descriptor: {owner}")]
     GenericImplementation { owner: String },
     #[error("missing {name} on {owner}")]
-    MissingMember { name: String, owner: String },
+    MissingMember { name: VersionMember, owner: String },
     #[error("{owner} must derive CURRENT from its Current payload")]
     ExplicitCurrentVersion { owner: String },
     #[error("expected a concrete Current on {owner}")]
@@ -215,11 +217,10 @@ pub enum DiscoveryError {
     DuplicateImplementation { owner: String },
     #[error("ambiguous Rust type path {path}")]
     AmbiguousPath { path: String },
-    #[error("{owner}::{member} must retain its exact published Serde name {wire}")]
+    #[error("{owner}::{} must retain its exact published Serde name {rename}", KeyringMember::from(.rename))]
     KeyringRename {
         owner: String,
-        member: &'static str,
-        wire: &'static str,
+        rename: KeyringRename,
     },
     #[error("no payload {owner}")]
     MissingParentPayload { owner: String },
@@ -240,10 +241,10 @@ pub enum DiscoveryError {
     MissingReleasedKey { path: &'static str },
     #[error("missing released record {path}")]
     MissingReleasedRecord { path: String },
-    #[error("missing protection field {path}")]
-    MissingProtectionField { path: String },
-    #[error("expected protection field of type {path}")]
-    ProtectionFieldType { path: String },
+    #[error("missing protection field {parameter}")]
+    MissingProtectionField { parameter: ProtectionParameter },
+    #[error("expected protection field of type {parameter}")]
+    ProtectionFieldType { parameter: ProtectionParameter },
     #[error("missing Serde descriptor for {name}")]
     MissingSerdeDescriptor { name: String },
 }

@@ -128,96 +128,122 @@ pub(super) fn published_path(path: &str) -> &str {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Rename {
-    member: &'static str,
-    published: &'static str,
-    wire: &'static str,
+/// The published Serde spelling required by a particular source rename.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumString, strum::Display)]
+pub enum KeyringRename {
+    #[strum(serialize = "identity_id")]
+    Id,
+    #[strum(serialize = "identityId")]
+    IdCamelCase,
+    #[strum(serialize = "identities")]
+    Directory,
+    #[strum(serialize = "has_remaining_local_identities")]
+    RemainingLocal,
+    #[strum(serialize = "identity-created")]
+    Created,
+    #[strum(serialize = "identity-named")]
+    Named,
+    #[strum(serialize = "identity-public-name-set")]
+    PublicNameSet,
 }
 
-const KEYRING_ID: Rename = Rename {
-    member: "keyring_id",
-    published: "identity_id",
-    wire: "identity_id",
-};
+/// Match source names in rustdoc and archive their original Rust names.
+#[derive(Clone, Copy, Eq, PartialEq, strum::EnumString, strum::Display, serde::Serialize)]
+pub(super) enum KeyringMember {
+    #[strum(serialize = "keyring_id")]
+    #[serde(rename = "identity_id")]
+    Id,
+    #[strum(serialize = "keyrings")]
+    #[serde(rename = "identities")]
+    Directory,
+    #[strum(serialize = "has_remaining_local_keyrings")]
+    #[serde(rename = "has_remaining_local_identities")]
+    RemainingLocal,
+    #[serde(rename = "IdentityCreated")]
+    KeyringCreated,
+    #[serde(rename = "IdentityNamed")]
+    KeyringNamed,
+    #[serde(rename = "IdentityPublicNameSet")]
+    KeyringPublicNameSet,
+}
 
-pub(super) fn archive_members(owner: &str, definition: &mut Value) -> Result<()> {
-    let renames: &[Rename] = match owner {
-        "nook_auth2::auth::keyring::Keyring"
-        | "nook_event_log::keyring_control::wire::KeyringEventBody" => &[KEYRING_ID],
-        "nook_auth2::auth::local_key_store::LocalKeyStoreEntryV2"
-        | "nook_wasm::storage::keyring::simple_genesis::PendingSimpleGenesisV1" => &[Rename {
-            wire: "identityId",
-            ..KEYRING_ID
-        }],
-        "nook_auth2::auth::keyring_directory::KeyringDirectoryV1" => &[Rename {
-            member: "keyrings",
-            published: "identities",
-            wire: "identities",
-        }],
-        "nook_wasm::storage::keyring::recovery::cleanup::LocalKeyringRecoveryV1" => &[Rename {
-            member: "has_remaining_local_keyrings",
-            published: "has_remaining_local_identities",
-            wire: "has_remaining_local_identities",
-        }],
-        "nook_event_log::keyring_control::wire::KeyringControlOperationV1" => &[
-            Rename {
-                member: "KeyringCreated",
-                published: "IdentityCreated",
-                wire: "identity-created",
-            },
-            Rename {
-                member: "KeyringNamed",
-                published: "IdentityNamed",
-                wire: "identity-named",
-            },
-            Rename {
-                member: "KeyringPublicNameSet",
-                published: "IdentityPublicNameSet",
-                wire: "identity-public-name-set",
-            },
-        ],
-        _ => return Ok(()),
-    };
-    for rename in renames {
-        rename.apply(owner, definition)?;
+impl From<&KeyringRename> for KeyringMember {
+    fn from(rename: &KeyringRename) -> Self {
+        match rename {
+            KeyringRename::Id | KeyringRename::IdCamelCase => Self::Id,
+            KeyringRename::Directory => Self::Directory,
+            KeyringRename::RemainingLocal => Self::RemainingLocal,
+            KeyringRename::Created => Self::KeyringCreated,
+            KeyringRename::Named => Self::KeyringNamed,
+            KeyringRename::PublicNameSet => Self::KeyringPublicNameSet,
+        }
     }
-    Ok(())
 }
 
-impl Rename {
+impl KeyringRename {
+    pub(super) fn archive_members(owner: &str, definition: &mut Value) -> Result<()> {
+        let renames: &[Self] = match owner {
+            "nook_auth2::auth::keyring::Keyring"
+            | "nook_event_log::keyring_control::wire::KeyringEventBody" => &[Self::Id],
+            "nook_auth2::auth::local_key_store::LocalKeyStoreEntryV2"
+            | "nook_wasm::storage::keyring::simple_genesis::PendingSimpleGenesisV1" => {
+                &[Self::IdCamelCase]
+            }
+            "nook_auth2::auth::keyring_directory::KeyringDirectoryV1" => &[Self::Directory],
+            "nook_wasm::storage::keyring::recovery::cleanup::LocalKeyringRecoveryV1" => {
+                &[Self::RemainingLocal]
+            }
+            "nook_event_log::keyring_control::wire::KeyringControlOperationV1" => {
+                &[Self::Created, Self::Named, Self::PublicNameSet]
+            }
+            _ => return Ok(()),
+        };
+        for rename in renames {
+            rename.apply(owner, definition)?;
+        }
+        Ok(())
+    }
+
     fn apply(self, owner: &str, definition: &mut Value) -> Result<()> {
-        let Self {
-            member,
-            published,
-            wire,
-        } = self;
         let mismatch = || DiscoveryError::KeyringRename {
             owner: owner.into(),
-            member,
-            wire,
+            rename: self,
         };
         let list = match definition["kind"].as_str() {
             Some("enum") => "/variants",
             Some("struct") => "/body/fields",
             _ => return Err(mismatch()),
         };
+        let member = KeyringMember::from(&self);
         let index = definition
             .pointer(list)
             .and_then(Value::as_array)
-            .and_then(|members| members.iter().position(|item| item["name"] == member))
+            .and_then(|members| {
+                members.iter().position(|item| {
+                    item["name"].as_str().and_then(|name| name.parse().ok()) == Some(member)
+                })
+            })
             .ok_or_else(mismatch)?;
         // An alias, default, hook, or directional rename changes the contract.
         // Only remove the annotation needed for this precise source rename.
         let names = &definition["serdeNames"][index];
-        if names["read"] != wire || names["write"] != wire {
-            return Err(mismatch());
+        for value in [&names["read"], &names["write"]] {
+            if value.as_str().and_then(|name| name.parse().ok()) != Some(self) {
+                return Err(mismatch());
+            }
         }
         let item = &mut definition.pointer_mut(list).ok_or_else(mismatch)?[index];
-        if item["attrs"] != json!([format!(r#"#[serde(rename = "{wire}")]"#)]) {
+        let Some([Value::String(attribute)]) = item["attrs"].as_array().map(Vec::as_slice) else {
+            return Err(mismatch());
+        };
+        let wire = attribute
+            .strip_prefix(r#"#[serde(rename = ""#)
+            .and_then(|name| name.strip_suffix(r#"")]"#))
+            .and_then(|name| name.parse().ok());
+        if wire != Some(self) {
             return Err(mismatch());
         }
-        item["name"] = published.into();
+        item["name"] = json!(member);
         item["attrs"] = json!([]);
         Ok(())
     }
@@ -285,18 +311,24 @@ mod tests {
             let mut changed = descriptor.clone();
             changed["serdeNames"][0][direction] = "keyring_id".into();
             assert!(matches!(
-                archive_members(owner, &mut changed),
-                Err(DiscoveryError::KeyringRename { .. })
+                KeyringRename::archive_members(owner, &mut changed),
+                Err(DiscoveryError::KeyringRename {
+                    rename: KeyringRename::Id,
+                    ..
+                })
             ));
         }
         let mut alias = descriptor.clone();
         alias["body"]["fields"][0]["attrs"][0] =
             r#"#[serde(rename = "identity_id", alias = "keyring_id")]"#.into();
         assert!(matches!(
-            archive_members(owner, &mut alias),
-            Err(DiscoveryError::KeyringRename { .. })
+            KeyringRename::archive_members(owner, &mut alias),
+            Err(DiscoveryError::KeyringRename {
+                rename: KeyringRename::Id,
+                ..
+            })
         ));
-        archive_members(owner, &mut descriptor)?;
+        KeyringRename::archive_members(owner, &mut descriptor)?;
         assert_eq!(
             descriptor["body"]["fields"][0],
             json!({"name":"identity_id","attrs":[],"ty":{"primitive":"u32"}})
@@ -315,7 +347,7 @@ mod tests {
             "kind":"enum","attrs":[],"name":"KeyringControlOperationV1","variants":variants
         }))?;
         let signed_names = descriptor["serdeNames"].clone();
-        archive_members(
+        KeyringRename::archive_members(
             "nook_event_log::keyring_control::wire::KeyringControlOperationV1",
             &mut descriptor,
         )?;

@@ -8,6 +8,19 @@ use super::{DiscoveryError, Result, conversions::Conversion};
 
 pub(super) const OBJECT_VERSION: &str = "nook_app_common::versioned::ObjectVersion";
 
+/// Required members of the version traits, using their exact rustdoc spelling.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumString, strum::Display)]
+pub enum VersionMember {
+    #[strum(serialize = "curr")]
+    Curr,
+    #[strum(serialize = "ID")]
+    Id,
+    Current,
+    Family,
+    #[strum(serialize = "VERSION")]
+    Version,
+}
+
 #[derive(Clone, Copy, Eq, PartialEq, strum::AsRefStr)]
 #[strum(serialize_all = "snake_case")]
 pub(super) enum ShapeKind {
@@ -493,27 +506,28 @@ impl Doc<'_> {
             .iter()
             .map(|id| self.index(id))
             .collect::<Result<Vec<_>>>()?;
-        let member = |name: &str| {
+        let member = |name: VersionMember| {
             members
                 .iter()
-                .find(|item| item["name"] == name)
+                .find(|item| item["name"].as_str().and_then(|s| s.parse().ok()) == Some(name))
                 .copied()
                 .ok_or_else(|| DiscoveryError::MissingMember {
-                    name: name.to_string(),
+                    name,
                     owner: owner.to_string(),
                 })
         };
         match path.as_str() {
             "nook_app_common::versioned::VersionFamily" => {
-                member("curr")?;
+                member(VersionMember::Curr)?;
                 if members.iter().any(|item| item["name"] == "CURRENT") {
                     return Err(DiscoveryError::ExplicitCurrentVersion {
                         owner: owner.to_string(),
                     });
                 }
-                let id =
-                    Family::identity(string(&member("ID")?["inner"]["assoc_const"]["value"])?)?;
-                let selected = &member("Current")?["inner"]["assoc_type"]["type"]["resolved_path"];
+                let id = Family::identity(string(
+                    &member(VersionMember::Id)?["inner"]["assoc_const"]["value"],
+                )?)?;
+                let selected = &member(VersionMember::Current)?["inner"]["assoc_type"]["type"]["resolved_path"];
                 if !selected["args"].is_null() {
                     return Err(DiscoveryError::GenericCurrent {
                         owner: owner.to_string(),
@@ -542,9 +556,10 @@ impl Doc<'_> {
             }
             _ => {
                 let family = self.path(
-                    &member("Family")?["inner"]["assoc_type"]["type"]["resolved_path"]["id"],
+                    &member(VersionMember::Family)?["inner"]["assoc_type"]["type"]["resolved_path"]
+                        ["id"],
                 )?;
-                let version = self.version((item, member("VERSION")?))?;
+                let version = self.version((item, member(VersionMember::Version)?))?;
                 let declaration = Declaration { family, version };
                 if graph.versions.insert(owner.clone(), declaration).is_some() {
                     return Err(DiscoveryError::DuplicateImplementation {
@@ -730,6 +745,26 @@ mod tests {
             assert!(Family::identity(value).is_err());
         }
         Ok(())
+    }
+
+    #[test]
+    fn rustdoc_member_names_are_case_sensitive() {
+        let facts = json!({
+            "paths":{
+                "1":{"path":["nook_app_common","versioned","VersionFamily"]},
+                "2":{"path":["example","Family"]}
+            },
+            "index":{"3":{"name":"curr"},"4":{"name":"Id"}}
+        });
+        let implementation = json!({"inner":{"impl":{
+            "trait":{"id":1},"for":{"resolved_path":{"id":2}},
+            "generics":{"params":[]},"items":[3,4]
+        }}});
+        let doc = Doc(&facts, Path::new("."));
+        assert!(matches!(
+            doc.read_impl(&mut Graph::default(), &implementation),
+            Err(DiscoveryError::MissingMember { name: VersionMember::Id, owner }) if owner == "example::Family"
+        ));
     }
 
     #[test]
