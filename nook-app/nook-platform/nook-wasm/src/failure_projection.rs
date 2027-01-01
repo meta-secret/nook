@@ -105,6 +105,7 @@ impl From<&NookError> for NookFailure {
             | NookError::ExtensionSession(_)
             | NookError::EmptyLocalKeyringLabel
             | NookError::InvalidSyncTimestamp
+            | NookError::SecretImport(_)
             | NookError::Database(_) => Self::Engine(EngineFailure::Precondition(
                 EnginePrecondition::StateInvariant,
             )),
@@ -388,10 +389,31 @@ mod tests {
     use crate::storage::provider_request::ProviderRequestExt;
     use nook_core::{
         DriveRequest, InviteGrant, InviteJoinStep, MessageKey, MultiDeviceError, ProviderJoinStep,
-        StorageMode, TokenSource,
+        SecretId, SecretImportError, StorageMode, TokenSource,
     };
     use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn import_invariants_keep_their_typed_cause_inside_rust() -> anyhow::Result<()> {
+        for cause in [
+            SecretImportError::MissingType(SecretId::generate()?),
+            SecretImportError::AmbiguousPasskey,
+            SecretImportError::InvalidBatchPosition,
+            SecretImportError::MismatchedRecord,
+        ] {
+            let error = NookError::from(cause);
+            assert!(matches!(error, NookError::SecretImport(_)));
+            let rejection = NookRejection::from(error);
+            assert_eq!(
+                NookFailure::from(&rejection),
+                NookFailure::Engine(EngineFailure::Precondition(
+                    EnginePrecondition::StateInvariant
+                ))
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn boundary_errors_keep_their_public_category_without_untrusted_input() -> anyhow::Result<()> {

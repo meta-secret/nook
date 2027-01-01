@@ -7,10 +7,11 @@
 
 use std::iter;
 
-use nook_auth2::{KeyringId, RecoveryStrength};
+use nook_auth2::{AppId, KeyringId, MemberLabel, RecoveryStrength};
 use nook_event_log::{
-    KeyringControlMember, KeyringJoinRequest, KeyringMemberApprover, KeyringMountTarget,
-    KeyringProviderMount, KeyringRecoveryMember, KeyringVaultDekLookup, MemberDevice,
+    KeyringControlMember, KeyringControlState, KeyringJoinRequest, KeyringMemberApprover,
+    KeyringMemberKind, KeyringMountTarget, KeyringProviderMount, KeyringVaultDekLookup,
+    MemberDevice,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -101,18 +102,29 @@ impl From<&KeyringMemberApprover> for KeyringMemberApprovalView {
 #[serde(rename_all = "camelCase")]
 pub struct KeyringRecoveryPassphraseView {
     /// The recovery member's id, which removing it names.
-    pub id: String,
-    pub label: String,
+    #[tsify(type = "string")]
+    pub id: AppId,
+    #[tsify(type = "string")]
+    pub label: MemberLabel,
     pub strength: RecoveryStrength,
 }
 
-impl From<(&KeyringControlMember, &KeyringRecoveryMember)> for KeyringRecoveryPassphraseView {
-    fn from((member, recovery): (&KeyringControlMember, &KeyringRecoveryMember)) -> Self {
-        Self {
-            id: member.keys.app_id.as_str().to_owned(),
-            label: member.keys.label.as_str().to_owned(),
-            strength: recovery.strength,
+impl KeyringRecoveryPassphraseView {
+    /// Select only recovery members, preserving the signed labels and roster order.
+    #[must_use]
+    pub fn select(members: Vec<KeyringControlMember>) -> Vec<Self> {
+        let mut passphrases = Vec::new();
+        for member in members {
+            match member.kind {
+                KeyringMemberKind::App { .. } => {}
+                KeyringMemberKind::Recovery(recovery) => passphrases.push(Self {
+                    id: member.keys.app_id,
+                    label: member.keys.label,
+                    strength: recovery.strength,
+                }),
+            }
         }
+        passphrases
     }
 }
 
@@ -368,10 +380,9 @@ impl KeyringControlSnapshot {
                 .iter()
                 .map(|mount| KeyringMountView::from_mount(mount, providers))
                 .collect(),
-            recovery_passphrases: state
-                .recovery_members()
-                .map(KeyringRecoveryPassphraseView::from)
-                .collect(),
+            recovery_passphrases: KeyringRecoveryPassphraseView::select(
+                KeyringControlState::from(verified).members,
+            ),
         })
     }
 }
@@ -380,11 +391,33 @@ impl KeyringControlSnapshot {
 mod tests {
     use std::slice;
 
-    use super::{KeyringMountProvider, KeyringMountView};
+    use super::{
+        AppId, KeyringMountProvider, KeyringMountView, KeyringRecoveryPassphraseView, MemberLabel,
+        RecoveryStrength,
+    };
     use crate::{
         KeyringMountTarget, KeyringProviderMount, ProviderMountId, S3Connection, StorageProvider,
         StoredProvider,
     };
+
+    #[test]
+    fn recovery_passphrase_wire_preserves_id_label_and_strength() -> anyhow::Result<()> {
+        let view = KeyringRecoveryPassphraseView {
+            id: AppId::parse("0123456789abcdef")?,
+            label: MemberLabel::from(" Paper in the safe ".to_owned()),
+            strength: RecoveryStrength::High,
+        };
+        let encoded = serde_json::to_string(&view)?;
+        assert_eq!(
+            encoded,
+            r#"{"id":"0123456789abcdef","label":" Paper in the safe ","strength":"high"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<KeyringRecoveryPassphraseView>(&encoded)?,
+            view
+        );
+        Ok(())
+    }
 
     #[test]
     fn an_s3_mount_shows_its_location_and_whether_this_app_connects_it() -> anyhow::Result<()> {

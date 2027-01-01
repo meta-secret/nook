@@ -299,10 +299,6 @@ mod tests {
         ));
         // The exact copied code and hyphenated words also work in manual enrollment.
         let payload = checked.decrypt(password.as_str())?;
-        let copied = DriveInvitePassphrase::from(password.as_str().to_owned());
-        assert!(copied.decrypt(&file)?.eq(&payload));
-        let spaced = DriveInvitePassphrase::from(password.as_str().replace('-', " "));
-        assert!(spaced.decrypt(&file)?.eq(&payload));
         DriveInvite::check_grant(&payload.providers)?;
         assert_eq!(payload.providers.first(), &DriveInvite::grant());
         assert_eq!(payload.keyring.label, "Private keyring");
@@ -317,6 +313,27 @@ mod tests {
         for time in ["2026-10-31T11:59:59Z", "T-invalid"] {
             let clock = IsoTimestamp::parse(time)?;
             assert!(DriveInvite::open(&file, &owner, &clock).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn copied_and_space_separated_words_open_the_same_drive_invite() -> anyhow::Result<()> {
+        let input = DriveInvite::input()?;
+        let now = IsoTimestamp::parse(ISSUED)?;
+        let account = AuthorizedAccountEmail::try_from(OWNER)?;
+        let copied = "one-two-three-four-five";
+        let file = EnrollmentIssuance {
+            input: &input,
+            password: copied,
+            entry_label: "",
+        }
+        .check_drive(account.drive_hint(&now))?
+        .issue()?;
+        let manual = CheckedEnrollmentEnvelope::parse(&file)?.decrypt(copied)?;
+        for typed in [copied, "one two three four five"] {
+            let phrase = DriveInvitePassphrase::from(typed.to_owned());
+            assert!(phrase.decrypt(&file)?.eq(&manual));
         }
         Ok(())
     }

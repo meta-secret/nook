@@ -98,6 +98,12 @@ pub(crate) struct VerifiedKeyring<'a> {
     founder: &'a KeyringMemberKeys,
 }
 
+impl From<VerifiedKeyring<'_>> for KeyringControlState {
+    fn from(verified: VerifiedKeyring<'_>) -> Self {
+        verified.state
+    }
+}
+
 pub(super) enum MemberAccess<'a> {
     Granted(OpeningMember<'a>),
     Denied,

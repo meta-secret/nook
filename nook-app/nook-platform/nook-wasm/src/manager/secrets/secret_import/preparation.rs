@@ -17,7 +17,7 @@ impl From<SecretImportError> for NookError {
             SecretImportError::MissingType(_)
             | SecretImportError::AmbiguousPasskey
             | SecretImportError::InvalidBatchPosition
-            | SecretImportError::MismatchedRecord => Self::Database(error.to_string()),
+            | SecretImportError::MismatchedRecord => Self::SecretImport(error),
         }
     }
 }
@@ -78,11 +78,16 @@ mod tests {
         )
     )]
     fn missing_stored_type_reports_the_record_id() -> anyhow::Result<()> {
-        let id = SecretId::generate()?;
+        let id = SecretId::parse("secret_abcdefghijk")?;
         let error = NookError::from(SecretImportError::MissingType(id.clone()));
-        assert!(
-            matches!(error, NookError::Database(message) if message == format!("Secret {id} is missing its type."))
+        assert_eq!(
+            error.to_string(),
+            "Database error: Secret secret_abcdefghijk is missing its type."
         );
+        assert!(matches!(
+            error,
+            NookError::SecretImport(SecretImportError::MissingType(missing)) if missing == id
+        ));
         Ok(())
     }
 

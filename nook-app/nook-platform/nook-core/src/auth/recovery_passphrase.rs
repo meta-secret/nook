@@ -472,12 +472,11 @@ mod tests {
         }
 
         fn passphrase_id(&self, label: &str) -> anyhow::Result<AppId> {
-            self.state()?
-                .recovery_members()
-                .map(KeyringRecoveryPassphraseView::from)
-                .find(|listed| listed.label == label)
-                .map(|listed| AppId::parse(&listed.id))
-                .transpose()?
+            let expected = MemberLabel::from(label.to_owned());
+            KeyringRecoveryPassphraseView::select(self.state()?.members)
+                .into_iter()
+                .find(|listed| listed.label == expected)
+                .map(|listed| listed.id)
                 .ok_or_else(|| anyhow::anyhow!("the keyring lists {label}"))
         }
     }
@@ -545,15 +544,14 @@ mod tests {
             adder: &keyring.laptop.app,
         });
         let keyring = keyring.append(write.operations?)?;
-        let listed = keyring
-            .state()?
-            .recovery_members()
-            .map(KeyringRecoveryPassphraseView::from)
-            .collect::<Vec<_>>();
+        let listed = KeyringRecoveryPassphraseView::select(keyring.state()?.members);
         let [passphrase] = listed.as_slice() else {
             anyhow::bail!("the keyring lists one passphrase");
         };
-        assert_eq!(passphrase.label, "Paper in the safe");
+        assert_eq!(
+            passphrase.label,
+            MemberLabel::from("Paper in the safe".to_owned())
+        );
         assert_eq!(passphrase.strength, RecoveryStrength::High);
         // The log holds neither the words nor the recovery keys in the clear.
         for (_, bytes) in keyring.log.storage_bytes()? {
@@ -847,11 +845,6 @@ mod tests {
         let remove = keyring.state()?.revocation_operation(&recovery)?;
         let mut keyring = keyring.append(vec![remove])?;
         let state = keyring.state()?;
-        let remaining = state
-            .recovery_members()
-            .map(KeyringRecoveryPassphraseView::from);
-        assert!(remaining.map(|view| view.label).eq(["Desk drawer"]));
-
         // Each vault is due to rotate: the removed passphrase still knows the
         // DEK of its current epoch, though it is on no vault roster.
         let vaults = state.vaults.clone();
@@ -886,6 +879,13 @@ mod tests {
                 VaultHolderRotation::NotDue
             );
         }
+        let remaining = KeyringRecoveryPassphraseView::select(state.members);
+        assert!(
+            remaining
+                .into_iter()
+                .map(|view| view.label)
+                .eq([MemberLabel::from("Desk drawer".to_owned())])
+        );
         // The passphrase left holds every rotated DEK; the removed one holds
         // none and approves no device.
         let state = keyring.state()?;
