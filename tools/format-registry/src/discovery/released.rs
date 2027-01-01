@@ -10,7 +10,7 @@ use nook_event_log::Ed25519Signature;
 use serde_json::{Value, json};
 
 use super::document::{Graph, Shape, ShapeKind, array};
-use super::{DiscoveryError, ROOTS, Result, Traversal, keyring, serde_model};
+use super::{DiscoveryError, KeyringRename, ROOTS, Result, Traversal, serde_model};
 use crate::{DiscoveredType, HistoricalPayload, TypeKind};
 
 const PROTECTED: &str = "nook_auth2::auth::device_key_protection::protected_identity";
@@ -20,24 +20,20 @@ const SEARCH_ENTRY: &str = "nook_core::vault::vault_search_catalog::SecretSearch
 const SIGNING_CODEC: &str = r#"#[serde(try_from = "String", into = "String")]"#;
 const PARAMETER_CODEC: &str = r#"#[serde(try_from = "String", into = "&'static str")]"#;
 
-#[derive(Clone, Copy, strum::AsRefStr)]
-enum Parameter {
+/// Scalar fields allowed in the released device protection records.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumString)]
+pub enum ProtectionParameter {
+    #[strum(serialize = "kdf")]
     PasskeyKdf,
+    #[strum(serialize = "cipher")]
     DeviceCipher,
+    #[strum(serialize = "device_mode")]
     WrappedDeviceMode,
 }
 
-impl Parameter {
-    fn field(self) -> &'static str {
-        match self {
-            Self::PasskeyKdf => "kdf",
-            Self::DeviceCipher => "cipher",
-            Self::WrappedDeviceMode => "device_mode",
-        }
-    }
-
-    fn path(self) -> String {
-        format!("{PROTECTED}::{}", self.as_ref())
+impl std::fmt::Display for ProtectionParameter {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(DerivedCodec::from(*self).path)
     }
 }
 
@@ -45,6 +41,51 @@ struct DerivedCodec<'a> {
     path: &'a str,
     attribute: &'a str,
     links: &'a [&'a str],
+}
+
+impl From<ProtectionParameter> for DerivedCodec<'static> {
+    fn from(parameter: ProtectionParameter) -> Self {
+        use ProtectionParameter::{DeviceCipher, PasskeyKdf, WrappedDeviceMode};
+        Self {
+            path: match parameter {
+                PasskeyKdf => {
+                    "nook_auth2::auth::device_key_protection::protected_identity::PasskeyKdf"
+                }
+                DeviceCipher => {
+                    "nook_auth2::auth::device_key_protection::protected_identity::DeviceCipher"
+                }
+                WrappedDeviceMode => {
+                    "nook_auth2::auth::device_key_protection::protected_identity::WrappedDeviceMode"
+                }
+            },
+            attribute: PARAMETER_CODEC,
+            links: &[STRING],
+        }
+    }
+}
+
+impl DerivedCodec<'static> {
+    fn project_parameter(
+        parameter: ProtectionParameter,
+        fields: &mut [Value],
+        links: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        let codec = Self::from(parameter);
+        let field = fields
+            .iter_mut()
+            .find(|field| {
+                field["name"].as_str().and_then(|name| name.parse().ok()) == Some(parameter)
+            })
+            .ok_or(DiscoveryError::MissingProtectionField { parameter })?;
+        if field["ty"] != json!({"path":codec.path,"args":null})
+            || !array(&field["attrs"])?.is_empty()
+            || !links.remove(codec.path)
+        {
+            return Err(DiscoveryError::ProtectionFieldType { parameter });
+        }
+        field["ty"] = json!({"path":STRING,"args":null});
+        Ok(())
+    }
 }
 
 impl Graph {
@@ -264,12 +305,8 @@ impl Graph {
         Ok(shape)
     }
 
-    fn check_parameter(&self, parameter: Parameter) -> Result<()> {
-        let atom = self.derived(DerivedCodec {
-            path: &parameter.path(),
-            attribute: PARAMETER_CODEC,
-            links: &[STRING],
-        })?;
+    fn check_parameter(&self, parameter: ProtectionParameter) -> Result<()> {
+        let atom = self.derived(parameter.into())?;
         let [variant] = array(&atom.definition["variants"])?.as_slice() else {
             return Err(DiscoveryError::ParameterCount);
         };
@@ -318,7 +355,7 @@ impl ReleasedGraph {
 impl TryFrom<Graph> for ReleasedGraph {
     type Error = DiscoveryError;
     fn try_from(mut graph: Graph) -> Result<Self> {
-        use Parameter::{DeviceCipher, PasskeyKdf, WrappedDeviceMode};
+        use ProtectionParameter::{DeviceCipher, PasskeyKdf, WrappedDeviceMode};
 
         graph.released_search_cache()?;
         graph.released_credential_label()?;
@@ -373,7 +410,7 @@ impl TryFrom<Graph> for ReleasedGraph {
 impl Shape {
     // V2 keeps the protection tag on the enum. Only verified parameter
     // codecs are represented by their wire scalar.
-    fn released_record(mut self, parameters: &[Parameter]) -> Result<Self> {
+    fn released_record(mut self, parameters: &[ProtectionParameter]) -> Result<Self> {
         let fields = self.definition["body"]["fields"]
             .as_array_mut()
             .ok_or(DiscoveryError::MissingProtectionFields)?;
@@ -384,24 +421,8 @@ impl Shape {
         {
             return Err(DiscoveryError::ProtectionDiscriminator);
         }
-        let scalar = json!({"path":STRING,"args":null});
-        for parameter in parameters {
-            let path = parameter.path();
-            let field = fields
-                .iter_mut()
-                .find(|field| field["name"] == parameter.field())
-                .ok_or_else(|| DiscoveryError::MissingProtectionField {
-                    path: path.to_string(),
-                })?;
-            if field["ty"] != json!({"path":path,"args":null})
-                || !array(&field["attrs"])?.is_empty()
-                || !self.links.remove(&path)
-            {
-                return Err(DiscoveryError::ProtectionFieldType {
-                    path: path.to_string(),
-                });
-            }
-            field["ty"] = scalar.clone();
+        for &parameter in parameters {
+            DerivedCodec::project_parameter(parameter, fields, &mut self.links)?;
         }
         Ok(self)
     }
@@ -487,7 +508,7 @@ impl CurrentInventory<'_> {
         }
         serde_model::check_hooks(archived, &sh.definition)?;
         let mut value = serde_model::definition(&sh.definition)?;
-        keyring::archive_members(dependency, &mut value)?;
+        KeyringRename::archive_members(dependency, &mut value)?;
         graph.archive_references(&mut value)?;
         if let Some(name) = archived.rsplit("::").next() {
             value["name"] = name.into();
@@ -756,7 +777,9 @@ mod tests {
         for mut record in protection_records() {
             let token = record["kdf"]
                 .as_str()
-                .ok_or_else(|| DiscoveryError::MissingProtectionField { path: "kdf".into() })?;
+                .ok_or(DiscoveryError::MissingProtectionField {
+                    parameter: ProtectionParameter::PasskeyKdf,
+                })?;
             let object = json!({(token):null});
             for invalid in [object, json!("unknown"), Value::Null] {
                 record["kdf"] = invalid;
@@ -768,7 +791,7 @@ mod tests {
 
     #[test]
     fn only_the_declared_passkey_scalar_slot_can_be_projected() -> Result<()> {
-        let parameter = Parameter::PasskeyKdf;
+        let parameter = ProtectionParameter::PasskeyKdf;
         let shape = |ty: String| Shape {
             kind: ShapeKind::Struct,
             links: BTreeSet::from([ty.clone()]),
@@ -780,10 +803,23 @@ mod tests {
                 ]}
             }),
         };
-        for invalid in [STRING.into(), Parameter::DeviceCipher.path()] {
-            assert!(shape(invalid).released_record(&[parameter]).is_err());
+        for invalid in [STRING.into(), format!("{PROTECTED}::DeviceCipher")] {
+            assert!(matches!(
+                shape(invalid).released_record(&[parameter]),
+                Err(DiscoveryError::ProtectionFieldType {
+                    parameter: ProtectionParameter::PasskeyKdf
+                })
+            ));
         }
-        let restored = shape(parameter.path()).released_record(&[parameter])?;
+        let mut missing = shape(format!("{PROTECTED}::PasskeyKdf"));
+        missing.definition["body"]["fields"][1]["name"] = "PasskeyKdf".into();
+        assert!(matches!(
+            missing.released_record(&[parameter]),
+            Err(DiscoveryError::MissingProtectionField {
+                parameter: ProtectionParameter::PasskeyKdf
+            })
+        ));
+        let restored = shape(format!("{PROTECTED}::PasskeyKdf")).released_record(&[parameter])?;
         let descriptor = super::super::serde_model::definition(&restored.definition)?;
         assert_eq!(descriptor["serdeNames"][1]["read"], "kdf");
         assert_eq!(descriptor["body"]["fields"][1]["ty"]["path"], STRING);
