@@ -146,10 +146,10 @@ impl CloudKitWrite<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::wire::{ICloudFieldValue, ICloudRecordReference, ICloudZone};
-    use super::super::{ICLOUD_CONTENT_FIELD, ICLOUD_LOCATION_FIELD, SharedTargetFixture};
+    use super::super::SharedTargetFixture;
+    use super::super::wire::{EventField, ICloudFieldValue, ICloudRecordReference, ICloudZone};
     use super::*;
-    use nook_core::ICloudShareRole;
+    use nook_core::{EventId, ICloudShareRole};
     use serde::Deserialize;
     use std::collections;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -171,7 +171,7 @@ mod tests {
     #[derive(Deserialize)]
     struct CreateRecord {
         parent: ICloudRecordReference,
-        fields: collections::HashMap<String, ICloudFieldValue>,
+        fields: collections::HashMap<EventField, ICloudFieldValue>,
     }
 
     #[wasm_bindgen_test]
@@ -210,10 +210,16 @@ mod tests {
         let record = &operation.record;
         let parent = &record.parent;
         assert_eq!(parent.record_name, "shared-root");
+        let identity = record
+            .fields
+            .get(&EventField::EventId)
+            .map(|field| EventId::parse(&field.value))
+            .transpose()?;
+        assert_eq!(identity.as_ref(), Some(&fixture.event_id));
         assert_eq!(
             record
                 .fields
-                .get(ICLOUD_CONTENT_FIELD)
+                .get(&EventField::Content)
                 .ok_or_else(|| anyhow::anyhow!("content field must be present"))?
                 .value,
             std::str::from_utf8(&fixture.bytes)?
@@ -223,7 +229,7 @@ mod tests {
         assert_eq!(
             record
                 .fields
-                .get(ICLOUD_LOCATION_FIELD)
+                .get(&EventField::Location)
                 .ok_or_else(|| anyhow::anyhow!("location field must be present"))?
                 .value,
             "vault:store_testtoken11:idn_abcdefghijk"
