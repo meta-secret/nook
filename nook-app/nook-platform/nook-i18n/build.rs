@@ -112,14 +112,23 @@ impl Catalogs {
         let mut file = BufWriter::new(File::create(output.join("message_keys.rs"))?);
         for (category, entries) in categories {
             let key = format!("{}Key", Self::pascal_case(category));
-            writeln!(file, "impl From<keys::{key}> for CatalogMessage {{")?;
-            writeln!(file, "    fn from(key: keys::{key}) -> Self {{")?;
-            writeln!(file, "        Self(Cow::Borrowed(match key {{")?;
+            let projection = format!("FROM_{}", category.to_ascii_uppercase());
+            writeln!(file, "impl CatalogMessage {{")?;
+            writeln!(
+                file,
+                "    const {projection}: fn(keys::{key}) -> Self = |key| match key {{"
+            )?;
             for (leaf, path) in entries {
                 let variant = Self::pascal_case(leaf);
-                writeln!(file, "            keys::{key}::{variant} => {path:?},")?;
+                writeln!(
+                    file,
+                    "        keys::{key}::{variant} => Self(Cow::Borrowed({path:?})),"
+                )?;
             }
-            writeln!(file, "        }}))\n    }}\n}}")?;
+            writeln!(file, "    }};\n}}")?;
+            writeln!(file, "impl From<keys::{key}> for CatalogMessage {{")?;
+            writeln!(file, "    fn from(key: keys::{key}) -> Self {{")?;
+            writeln!(file, "        Self::{projection}(key)\n    }}\n}}")?;
         }
         file.flush()
     }
