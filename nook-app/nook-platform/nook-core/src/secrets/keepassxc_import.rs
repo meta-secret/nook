@@ -33,7 +33,7 @@ pub enum KeePassXcColumn {
     Notes,
 }
 
-#[derive(PartialEq, Eq, strum::EnumString)]
+#[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
 #[strum(ascii_case_insensitive)]
 enum OptionalKeePassXcColumn {
     Totp,

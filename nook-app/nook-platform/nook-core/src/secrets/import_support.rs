@@ -166,7 +166,7 @@ impl From<&StringRecord> for CsvHeaders {
 }
 
 impl CsvHeaders {
-    pub(super) fn find_variant<C: FromStr + Eq>(&self, variant: C) -> CsvExportColumn {
+    pub(super) fn find_variant<C: FromStr + Eq + Copy>(&self, variant: C) -> CsvExportColumn {
         match self
             .names
             .iter()
