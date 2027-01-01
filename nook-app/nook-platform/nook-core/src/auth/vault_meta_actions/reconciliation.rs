@@ -193,7 +193,7 @@ mod tests {
     use super::*;
     use crate::{
         EventInsertStatus, MemberLabel, MultiDeviceError, SigningIdentity, SymmetricKey,
-        ValidationError, VaultOperation,
+        SymmetricKeyError, ValidationError, VaultOperation,
     };
 
     #[test]
@@ -238,7 +238,7 @@ mod tests {
         assert!(matches!(
             VerifiedVaultReconciliation::verify(VaultReconciliationRequest::from(&vault)),
             Err(MultiDeviceError::Validation(
-                ValidationError::SymmetricKeyInvalid
+                ValidationError::SymmetricKeyInvalid(SymmetricKeyError::Reused)
             ))
         ));
         Ok(())

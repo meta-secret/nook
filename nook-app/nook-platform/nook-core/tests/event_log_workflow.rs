@@ -4,7 +4,7 @@ use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::{
     AppId, LocalEventStore, ObservedHeads, SecretPayloadYaml, SigningIdentity, SymmetricKey,
-    VaultCrypto, VaultError, VaultEventSession, VaultKeys,
+    SymmetricKeyError, ValidationError, VaultCrypto, VaultError, VaultEventSession, VaultKeys,
 };
 
 use std::slice;
@@ -191,7 +191,9 @@ impl RotationFixture<'_> {
         };
         assert!(matches!(
             rejection.cause,
-            VaultError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)
+            VaultError::Validation(ValidationError::SymmetricKeyInvalid(
+                SymmetricKeyError::Reused
+            ))
         ));
         assert_eq!(rejection.session.key_epoch, before.key_epoch);
         assert_eq!(rejection.session.heads, before.heads);
