@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn directory_storage_requires_sealed_member_and_secret_keys() -> anyhow::Result<()> {
         use crate::{AppKey, KeyringCreation, KeyringVaultKeyOpening, MemberLabelState, StoreId};
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &app_key,

@@ -11,7 +11,8 @@ use crate::auth::enrollment::{
 };
 use crate::wire::EnrollmentEncryption;
 use crate::{
-    DriveEnrollmentHint, EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentResult,
+    DriveEnrollmentHint, EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentRandomError,
+    EnrollmentResult,
 };
 use aes_gcm::aead::array::Array;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -196,8 +197,8 @@ impl CheckedEnrollmentIssuance<'_> {
     pub fn issue(self) -> EnrollmentResult<String> {
         let mut salt = [0u8; SALT_LEN];
         let mut iv = [0u8; IV_LEN];
-        getrandom::fill(&mut salt).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
-        getrandom::fill(&mut iv).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
+        getrandom::fill(&mut salt).map_err(EnrollmentRandomError::Bytes)?;
+        getrandom::fill(&mut iv).map_err(EnrollmentRandomError::Bytes)?;
 
         let cipher =
             EnrollmentKeyDerivationIterations::CURRENT.cipher(EnrollmentKeyDerivation {

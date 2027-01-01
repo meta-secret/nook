@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn creates_and_selects_independent_keyrings() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let mut directory = KeyringDirectory::empty();
         let resolved_keyring = directory.create_keyring(KeyringCreation {
             label: " Personal ",
@@ -488,7 +488,7 @@ mod tests {
 
     #[test]
     fn rejects_empty_labels_and_unknown_selection() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let mut directory = KeyringDirectory::empty();
         let rejected = match directory.create_keyring(KeyringCreation {
             label: "   ",
@@ -509,7 +509,7 @@ mod tests {
 
     #[test]
     fn directory_read_preserves_omitted_and_scalar_signing_keys() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let record = Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let key = crate::DeviceSigningPublicKey::parse(&"11".repeat(32))?;
         let signed =
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_persisted_state() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let record = Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let invalid = KeyringDirectoryV1 {
             keyrings: vec![record.clone(), record.clone()],
@@ -562,7 +562,7 @@ mod tests {
 
     #[test]
     fn replacement_cannot_change_selected_keyring() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let mut directory = KeyringDirectory::empty();
         let resolved_keyring = directory.create_keyring(KeyringCreation {
             label: "Personal",
@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn genesis_retry_reopens_original_owner_after_selection_changes() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let mut directory = KeyringDirectory::empty();
         let resolved_keyring = directory.create_keyring(KeyringCreation {
             label: "Personal",
@@ -615,7 +615,7 @@ mod tests {
         assert!(owner.owns_vault(&store_id));
         assert_eq!(directory.selected()?.label, "Work");
 
-        let unenrolled = AppKey::generate()?;
+        let unenrolled = AppKey::generate();
         assert!(matches!(
             directory.validate_vault_enrollment(&unenrolled, &store_id),
             Err(MultiDeviceError::KeyringEnrollmentRequired)

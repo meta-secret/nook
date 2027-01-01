@@ -156,7 +156,7 @@ pub(super) struct RandomBytes;
 
 impl RandomBytes {
     pub(super) fn fill(bytes: &mut [u8]) -> MultiDeviceResult<()> {
-        getrandom::fill(bytes).map_err(|error| MultiDeviceError::GenerateKey(error.to_string()))
+        getrandom::fill(bytes).map_err(MultiDeviceError::GenerateKey)
     }
 }
 

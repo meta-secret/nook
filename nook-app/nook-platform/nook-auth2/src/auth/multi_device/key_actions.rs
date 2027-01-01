@@ -31,8 +31,7 @@ impl CompactToken {
     /// Generate the compact, URL-safe random suffix used by persisted ids.
     pub fn generate() -> MultiDeviceResult<Self> {
         let mut bytes = [0u8; 8];
-        getrandom::fill(&mut bytes)
-            .map_err(|error| MultiDeviceError::GenerateId(error.to_string()))?;
+        getrandom::fill(&mut bytes).map_err(MultiDeviceError::GenerateId)?;
         Self::parse(&URL_SAFE_NO_PAD.encode(bytes)).map_err(MultiDeviceError::Validation)
     }
 }

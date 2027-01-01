@@ -4,6 +4,16 @@ use thiserror::Error;
 
 pub type EnrollmentResult<T> = Result<T, EnrollmentError>;
 
+/// Drive invitations keep their fixed public diagnostic even on a platform failure.
+#[derive(Debug, Error)]
+pub enum EnrollmentRandomError {
+    #[error("{0}")]
+    Bytes(#[source] getrandom::Error),
+
+    #[error("Drive invite")]
+    DriveInvite(#[source] getrandom::Error),
+}
+
 /// Stable enrollment diagnostics distinguish the stored identity from the keyring input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
 #[strum(serialize_all = "snake_case")]
@@ -75,7 +85,7 @@ pub enum EnrollmentError {
     WrongPassword,
 
     #[error("Failed to generate enrollment random bytes: {0}")]
-    RandomBytes(String),
+    RandomBytes(#[from] EnrollmentRandomError),
 
     #[error("Failed to serialize enrollment code")]
     Serialize(#[source] serde_json::Error),
@@ -101,5 +111,41 @@ impl EnrollmentError {
             assert_eq!(field, expected_field);
         }
         assert_eq!(self.to_string(), expected.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EnrollmentError, EnrollmentErrorKind, EnrollmentRandomError};
+    use getrandom::Error as RandomError;
+    use std::error::Error;
+
+    #[test]
+    fn random_failures_keep_the_platform_cause_and_distinct_diagnostics() {
+        let source = RandomError::UNSUPPORTED;
+        for (failure, diagnostic) in [
+            (EnrollmentRandomError::Bytes(source), source.to_string()),
+            (
+                EnrollmentRandomError::DriveInvite(source),
+                "Drive invite".to_owned(),
+            ),
+        ] {
+            let error = EnrollmentError::from(failure);
+            assert_eq!(
+                EnrollmentErrorKind::from(&error),
+                EnrollmentErrorKind::RandomBytes
+            );
+            assert_eq!(
+                error.to_string(),
+                format!("Failed to generate enrollment random bytes: {diagnostic}")
+            );
+            assert_eq!(
+                error
+                    .source()
+                    .and_then(Error::source)
+                    .and_then(|cause| cause.downcast_ref::<RandomError>()),
+                Some(&source)
+            );
+        }
     }
 }

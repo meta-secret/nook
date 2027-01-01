@@ -1,5 +1,6 @@
 //! Input validation and prefixed vault identifier errors.
 
+use hmac::digest::InvalidLength;
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use strum::EnumDiscriminants;
@@ -7,6 +8,26 @@ use thiserror::Error;
 use tsify::Tsify;
 
 pub type ValidationResult<T> = Result<T, ValidationError>;
+
+/// The reason a key failed validation, without the key material.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum SymmetricKeyError {
+    #[error("Invalid symmetric key encoding.")]
+    Encoding,
+
+    #[error("Symmetric keys must be distinct.")]
+    Reused,
+
+    #[error("Failed to generate a symmetric key.")]
+    Random(#[source] getrandom::Error),
+
+    #[error("Invalid HMAC key length.")]
+    Hmac(#[source] InvalidLength),
+
+    #[non_exhaustive]
+    #[error("Invalid invite signing seed.")]
+    InviteSeed(#[source] Box<ValidationError>),
+}
 
 /// Why an input was rejected. [`ValidationKind`] names the same reason
 /// without the rejected text, so it can cross the WASM boundary and be logged.
@@ -306,7 +327,7 @@ pub enum ValidationError {
     RoutingNumberInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationSymmetricKeyInvalid)]
-    SymmetricKeyInvalid,
+    SymmetricKeyInvalid(#[from] SymmetricKeyError),
 
     #[error("{}", keys::ErrorsKey::ValidationIdentityInviteIdInvalid)]
     #[strum_discriminants(serde(rename = "identityInviteIdInvalid"))]
@@ -339,6 +360,17 @@ pub enum ValidationError {
 
     #[error("{}", keys::ErrorsKey::ValidationSigningSeedInvalid)]
     SigningSeedInvalid,
+}
+
+impl ValidationError {
+    /// Invite seeds use the symmetric-key diagnostic. Only the seed rejection
+    /// is safe to retain here because it carries no rejected text.
+    pub(crate) fn for_invite_seed(self) -> Self {
+        match self {
+            Self::SigningSeedInvalid => SymmetricKeyError::InviteSeed(Box::new(self)).into(),
+            other => other,
+        }
+    }
 }
 
 impl From<&ValidationError> for keys::ErrorsKey {
@@ -522,6 +554,51 @@ impl From<ValidationKind> for keys::ErrorsKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::InviteSigningSeed;
+    use getrandom::Error as RandomError;
+    use std::error::Error;
+
+    #[test]
+    fn key_generation_keeps_the_platform_cause_behind_the_catalog_message() {
+        let source = RandomError::UNSUPPORTED;
+        let error = ValidationError::from(SymmetricKeyError::Random(source));
+        assert_eq!(
+            ValidationKind::from(&error),
+            ValidationKind::SymmetricKeyInvalid
+        );
+        assert_eq!(
+            error.to_string(),
+            keys::ErrorsKey::ValidationSymmetricKeyInvalid.to_string()
+        );
+        assert_eq!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(|cause| cause.downcast_ref::<RandomError>()),
+            Some(&source)
+        );
+    }
+
+    #[test]
+    fn malformed_invite_retains_the_seed_rejection_without_its_input() -> anyhow::Result<()> {
+        let Err(error) = InviteSigningSeed::try_from("private-marker".to_owned()) else {
+            anyhow::bail!("accepted invalid invite seed");
+        };
+        assert_eq!(
+            ValidationKind::from(&error),
+            ValidationKind::SymmetricKeyInvalid
+        );
+        assert!(!format!("{error:?}").contains("private-marker"));
+        assert_eq!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(|cause| cause.downcast_ref::<Box<ValidationError>>())
+                .map(Box::as_ref),
+            Some(&ValidationError::SigningSeedInvalid)
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_rejection_names_its_message_without_the_rejected_text() -> anyhow::Result<()> {

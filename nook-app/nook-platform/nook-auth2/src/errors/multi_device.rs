@@ -17,10 +17,10 @@ pub type MultiDeviceResult<T> = Result<T, MultiDeviceError>;
 )]
 pub enum MultiDeviceError {
     #[error("Failed to generate key: {0}")]
-    GenerateKey(String),
+    GenerateKey(#[source] getrandom::Error),
 
     #[error("Failed to generate id: {0}")]
-    GenerateId(String),
+    GenerateId(#[source] getrandom::Error),
 
     #[error("Invalid recipient public key: {0}")]
     InvalidRecipientPublicKey(String),
@@ -236,7 +236,29 @@ pub enum MultiDeviceError {
 
 #[cfg(test)]
 mod tests {
-    use super::MultiDeviceErrorKind;
+    use super::{MultiDeviceError, MultiDeviceErrorKind};
+    use getrandom::Error as RandomError;
+    use std::error::Error;
+
+    #[test]
+    fn key_and_id_generation_retain_the_random_source() {
+        let source = RandomError::UNSUPPORTED;
+        for (error, material) in [
+            (MultiDeviceError::GenerateKey(source), "key"),
+            (MultiDeviceError::GenerateId(source), "id"),
+        ] {
+            assert_eq!(
+                error.to_string(),
+                format!("Failed to generate {material}: {source}")
+            );
+            assert_eq!(
+                error
+                    .source()
+                    .and_then(|cause| cause.downcast_ref::<RandomError>()),
+                Some(&source)
+            );
+        }
+    }
 
     #[test]
     fn keyring_rejections_keep_their_wire_labels() -> serde_json::Result<()> {

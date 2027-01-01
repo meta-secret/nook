@@ -412,9 +412,9 @@ mod tests {
 
     #[test]
     fn replicated_membership_caches_own_grants_and_drops_revoked_members() -> anyhow::Result<()> {
-        let phone = AppKey::generate()?;
-        let laptop = AppKey::generate()?;
-        let tablet = AppKey::generate()?;
+        let phone = AppKey::generate();
+        let laptop = AppKey::generate();
+        let tablet = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &phone,
@@ -496,7 +496,7 @@ mod tests {
 
     #[test]
     fn a_vault_removed_from_the_keyring_leaves_the_cached_grants() -> anyhow::Result<()> {
-        let phone = AppKey::generate()?;
+        let phone = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &phone,
@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn adoption_refuses_a_slot_that_gained_a_vault_or_another_member() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Phone",
             app_key: &app,
@@ -554,7 +554,7 @@ mod tests {
         })?;
         let replicated = KeyringId::generate()?;
         for (members, own_grants) in [
-            (vec![member(&AppKey::generate()?, "Laptop")], Vec::new()),
+            (vec![member(&AppKey::generate(), "Laptop")], Vec::new()),
             (
                 Vec::new(),
                 vec![grant(&app, &StoreId::generate()?, &VaultKeys::generate()?)?],
@@ -592,7 +592,7 @@ mod tests {
 
     #[test]
     fn adoption_renames_the_local_keyring_and_keeps_its_selection() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Phone",
             app_key: &app,
@@ -625,7 +625,7 @@ mod tests {
 
     #[test]
     fn an_invited_adoption_takes_the_name_the_invite_carried() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &app,
@@ -684,7 +684,7 @@ mod tests {
     #[test]
     fn a_replicated_keyring_is_added_beside_the_one_in_use_under_its_own_id() -> anyhow::Result<()>
     {
-        let personal_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &personal_key,
@@ -692,8 +692,8 @@ mod tests {
         })?;
         let personal = created.keyring_id;
         let family = KeyringId::generate()?;
-        let laptop = AppKey::generate()?;
-        let phone = AppKey::generate()?;
+        let laptop = AppKey::generate();
+        let phone = AppKey::generate();
         let store_id = StoreId::generate()?;
         let keys = VaultKeys::generate()?;
 
@@ -728,7 +728,7 @@ mod tests {
         // One passkey's key holds Personal here and is a member of Family,
         // which another browser holds with it. Family comes here under a
         // new key of its own.
-        let passkey_key = AppKey::generate()?;
+        let passkey_key = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &passkey_key,
@@ -736,7 +736,7 @@ mod tests {
         })?;
         let personal = created.keyring_id;
         let family = KeyringId::generate()?;
-        let family_key = AppKey::generate()?;
+        let family_key = AppKey::generate();
         let store_id = StoreId::generate()?;
         let keys = VaultKeys::generate()?;
 
@@ -780,13 +780,13 @@ mod tests {
     #[test]
     fn the_keyring_added_to_an_empty_directory_is_the_one_in_use() -> anyhow::Result<()> {
         let family = KeyringId::generate()?;
-        let laptop = AppKey::generate()?;
+        let laptop = AppKey::generate();
         let keys = VaultKeys::generate()?;
 
         let directory = KeyringDirectory::empty().add_replicated_keyring(&addition(
             &family,
             &laptop,
-            &AppKey::generate()?,
+            &AppKey::generate(),
             (&StoreId::generate()?, &keys),
         )?)?;
 
@@ -796,15 +796,15 @@ mod tests {
 
     #[test]
     fn a_keyring_already_here_or_a_key_another_keyring_holds_adds_nothing() -> anyhow::Result<()> {
-        let personal_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &personal_key,
             member_label: MemberLabelState::Unnamed,
         })?;
         let family = KeyringId::generate()?;
-        let laptop = AppKey::generate()?;
-        let phone = AppKey::generate()?;
+        let laptop = AppKey::generate();
+        let phone = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let directory = created.directory.add_replicated_keyring(&addition(
             &family,

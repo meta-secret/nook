@@ -158,8 +158,7 @@ impl SentinelShareEnvelope {
             }
         }
         let mut root = Zeroizing::new([0_u8; 32]);
-        getrandom::fill(root.as_mut_slice())
-            .map_err(|error| MultiDeviceError::GenerateKey(error.to_string()))?;
+        getrandom::fill(root.as_mut_slice()).map_err(MultiDeviceError::GenerateKey)?;
         let keys = SentinelVaultKeyDerivation::from(&root).derive()?;
         let mut shares = slip39::SentinelSecretSplitRequest::new(
             &root,
@@ -233,11 +232,7 @@ mod tests {
     type SentinelShareFixture = (VaultKeys, [AppKey; 3], Vec<StoredSecretRecord>);
 
     fn sentinel_share_fixture() -> anyhow::Result<SentinelShareFixture> {
-        let identities = [
-            AppKey::generate()?,
-            AppKey::generate()?,
-            AppKey::generate()?,
-        ];
+        let identities = [AppKey::generate(), AppKey::generate(), AppKey::generate()];
         let (keys, records) = SentinelShareEnvelope::create_sentinel_root_share_records(
             CreateSentinelRootShareRecordsRequest {
                 participants: &identities,
@@ -264,10 +259,10 @@ mod tests {
     }
 
     #[test]
-    fn issuance_requires_distinct_recipients_bound_to_their_public_keys() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
-        let third = AppKey::generate()?;
+    fn issuance_requires_distinct_recipients_bound_to_their_public_keys() {
+        let first = AppKey::generate();
+        let second = AppKey::generate();
+        let third = AppKey::generate();
         assert!(matches!(
             SentinelShareEnvelope::create_sentinel_root_share_records(
                 CreateSentinelRootShareRecordsRequest {
@@ -291,7 +286,6 @@ mod tests {
             ),
             Err(MultiDeviceError::InvalidSentinelGenesisPayload)
         ));
-        Ok(())
     }
 
     #[test]

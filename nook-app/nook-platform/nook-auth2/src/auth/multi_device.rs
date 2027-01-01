@@ -58,7 +58,7 @@ mod fixtures {
     impl EnrollmentFixture<'_> {
         pub(super) const ENROLLED_AT: &'static str = "2026-06-21T00:00:00Z";
         pub(super) fn genesis_vault(&self) -> anyhow::Result<(AppKey, Vec<StoredSecretRecord>)> {
-            let genesis = AppKey::generate()?;
+            let genesis = AppKey::generate();
             let mut records =
                 vec![genesis.auth_record(&self.keys.secrets_key, &self.keys.members_key)?];
             records.extend(VaultMember::genesis_members_records(
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!(owner.secrets_key(&genesis)?, keys.secrets_key);
         assert_eq!(owner.members_key(&genesis)?, keys.members_key);
 
-        let joiner = AppKey::generate()?;
+        let joiner = AppKey::generate();
         records.push(
             JoinRequestIssuance::with_signing_key(
                 &joiner,
@@ -179,8 +179,8 @@ mod tests {
     {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let joiner = AppKey::generate()?;
-        let sentinel_participant = AppKey::generate()?;
+        let joiner = AppKey::generate();
+        let sentinel_participant = AppKey::generate();
         let sentinel_record = SentinelShareEnvelope::create_sentinel_root_share_records(
             CreateSentinelRootShareRecordsRequest {
                 participants: &[genesis.clone(), sentinel_participant.clone()],
@@ -284,7 +284,7 @@ mod tests {
             value: "encrypted-user-secret",
         }));
 
-        let stale_joiner = AppKey::generate()?;
+        let stale_joiner = AppKey::generate();
         records.push(
             JoinRequestIssuance::with_signing_key(
                 &stale_joiner,
@@ -295,7 +295,7 @@ mod tests {
         );
         let mut state = VaultMetaState::try_from(records.as_slice())?;
 
-        let fresh_joiner = AppKey::generate()?;
+        let fresh_joiner = AppKey::generate();
         let fresh_records = vec![
             JoinRequestIssuance::with_signing_key(
                 &fresh_joiner,
@@ -324,8 +324,8 @@ mod tests {
     #[test]
     fn approve_join_rejects_missing_and_undecryptable_rosters() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let genesis = AppKey::generate()?;
-        let joiner = AppKey::generate()?;
+        let genesis = AppKey::generate();
+        let joiner = AppKey::generate();
         let mut records = vec![
             JoinRequestIssuance::with_signing_key(
                 &joiner,

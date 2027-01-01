@@ -410,8 +410,9 @@ impl AppKey {
         Self { identity, app_id }
     }
 
-    pub fn generate() -> MultiDeviceResult<Self> {
-        Ok(Self::derive_app_id(Identity::generate()))
+    #[must_use]
+    pub fn generate() -> Self {
+        Self::derive_app_id(Identity::generate())
     }
 
     #[must_use]
@@ -469,18 +470,18 @@ impl AppKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{JoinRequestIssuance, ValidationError};
+    use crate::{JoinRequestIssuance, SymmetricKeyError, ValidationError};
     use std::cmp::Ordering;
 
     #[test]
     fn sealed_text_is_redacted_and_invalid_utf8_does_not_echo_plaintext() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let marker = "private-test-marker";
         let envelope = key.seal_utf8(marker)?;
         assert!(matches!(
             key.decrypt_envelope(&envelope),
             Err(MultiDeviceError::Validation(
-                ValidationError::SymmetricKeyInvalid
+                ValidationError::SymmetricKeyInvalid(SymmetricKeyError::Encoding)
             ))
         ));
         let mut opened = key.open_utf8(&envelope)?;
@@ -498,7 +499,7 @@ mod tests {
 
     #[test]
     fn vault_key_storage_rejects_marker_only_envelopes() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let row = app.auth_record(&SymmetricKey::generate()?, &SymmetricKey::generate()?)?;
         assert!(row.is_protected_for_storage());
         let VaultMetaRecord::Auth(id, mut envelopes) = VaultMetaRecord::try_from(&row)? else {
@@ -513,7 +514,7 @@ mod tests {
 
     #[test]
     fn projecting_a_join_preserves_the_device_signer_and_stored_row() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let signer = DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
         let row =
             JoinRequestIssuance::with_signing_key(&app, "2026-06-21T00:00:00Z", &signer).issue()?;
@@ -527,7 +528,7 @@ mod tests {
         };
         assert_eq!(request.signing_public_key, signer);
         assert_eq!(&JoinRequest::try_from(&row.value)?, request);
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let mismatched = StoredSecretRecord {
             key: SecretId::from(other.app_id()),
             ..row.clone()

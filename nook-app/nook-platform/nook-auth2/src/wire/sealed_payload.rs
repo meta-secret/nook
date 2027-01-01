@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn sealed_epoch_preserves_the_existing_json_and_hex_spelling() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let sealed = EpochRecoverySeal {
             new_secrets_key: &SymmetricKey::parse(&"aB".repeat(32))?,
             new_members_key: &SymmetricKey::parse(&"Cd".repeat(32))?,

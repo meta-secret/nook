@@ -503,7 +503,7 @@ mod tests {
         }
 
         fn new() -> anyhow::Result<Self> {
-            let app_key = AppKey::generate()?;
+            let app_key = AppKey::generate();
             let keyring_id = KeyringId::generate()?;
             let wrapped = Self::wrap(&app_key)?;
             let seed = SigningSeedHex::try_from("11".repeat(32))?;
@@ -572,7 +572,7 @@ mod tests {
 
         assert_eq!(entry.signing_public_key(&app_key)?, signing_public_key);
         ProtectedEntryFixture::expect_invalid_device_identity(
-            entry.open_signing_seed(&AppKey::generate()?),
+            entry.open_signing_seed(&AppKey::generate()),
             "local key store app id does not match the unlocked app key",
         )?;
         Ok(())
@@ -835,7 +835,7 @@ mod tests {
         assert!(
             entry
                 .replace_wrapped_app_key(WrappedAppKeyReplacement {
-                    app_id: AppKey::generate()?.app_id(),
+                    app_id: AppKey::generate().app_id(),
                     wrapped_app_key: replacement
                 })
                 .is_err()
