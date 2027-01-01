@@ -207,6 +207,7 @@ mod tests {
     use super::*;
     use crate::EncodedDeviceKeyProtectionField::{Ciphertext, HkdfSalt, Nonce};
     use crate::{AppKey, DeviceIdentitySecret, WrappedDeviceIdentity};
+    use std::error::Error;
 
     struct EncryptedIdentityFixture {
         identity: DeviceIdentitySecret,
@@ -360,11 +361,14 @@ mod tests {
         let Err(error) = prepared.decrypt() else {
             anyhow::bail!("wrong PRF output decrypted the device identity");
         };
-        let cause = std::error::Error::source(&error)
+        let cause = error
+            .source()
             .and_then(|source| source.downcast_ref::<DeviceKeyDecryptionError>())
             .ok_or_else(|| anyhow::anyhow!("missing device decryption cause"))?;
         assert!(
-            std::error::Error::source(cause).is_some_and(|source| source.is::<aes_gcm::Error>())
+            cause
+                .source()
+                .is_some_and(<dyn Error + 'static>::is::<aes_gcm::Error>)
         );
         assert_eq!(
             error.to_string(),
