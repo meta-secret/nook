@@ -196,7 +196,7 @@ mod tests {
             let opened = snapshot(share.providers.clone())
                 .open_credentials(app)
                 .map_err(MultiDeviceError::from)?;
-            let opened: &AuthProvidersSnapshot = (&opened).into();
+            let opened = AuthProvidersSnapshot::from(opened);
             assert_eq!(secrets(&opened.providers), expected);
         }
         // Another app's copy does not open with this key.

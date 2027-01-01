@@ -272,7 +272,7 @@ mod browser_tests {
         }
         .open_credentials(&extension)
         .map_err(MultiDeviceError::from)?;
-        let opened: &AuthProvidersSnapshot = (&opened).into();
+        let opened = AuthProvidersSnapshot::from(opened);
         assert_eq!(token(&opened.providers, 0)?, &expected);
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())

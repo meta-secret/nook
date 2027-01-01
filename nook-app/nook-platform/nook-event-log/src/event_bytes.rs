@@ -1,6 +1,6 @@
 //! Typed byte representations owned by the signed event protocol.
 
-use crate::{Ed25519Signature, EventError, EventResult};
+use crate::{Ed25519Signature, EventError, EventId, EventResult};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use nook_auth2::Sha256Hex;
@@ -92,6 +92,22 @@ impl AsRef<[u8]> for CanonicalEventBodyBytes {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct EventStorageBytes(Vec<u8>);
+
+/// The complete binary event row in a pairing activation record. The bytes
+/// retain their original sequence and their published JSON array encoding.
+#[derive(Serialize)]
+pub struct EventStorageRow<'a> {
+    event_id: &'a EventId,
+    bytes: &'a [u8],
+}
+
+impl EventStorageBytes {
+    #[must_use]
+    pub fn storage_row<'a>(&'a self, event_id: &'a EventId) -> EventStorageRow<'a> {
+        let Self(bytes) = self;
+        EventStorageRow { event_id, bytes }
+    }
+}
 
 /// A borrowed storage document for a text-only protocol. Keep the original
 /// spelling, including newlines, even when other spellings decode identically.

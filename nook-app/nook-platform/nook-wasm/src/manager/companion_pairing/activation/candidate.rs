@@ -4,7 +4,7 @@
 
 use super::NookPreparedCompanionPairingActivation;
 use crate::manager::event_log::ExternalEventLogRecord;
-use crate::manager::{NookVaultManager, VaultNameState};
+use crate::manager::{NookExternalEventLogRecords, NookVaultManager, VaultNameState};
 use js_sys::Date;
 use nook_companion_core::{
     CompanionPairingApproval, CompanionPairingEpochMilliseconds, CompanionPairingError,
@@ -13,8 +13,8 @@ use nook_companion_core::{
 use nook_core::VaultEvent;
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{
-    AppKey, AuthEnvelopes, AuthProvidersSnapshot, AuthenticatedRecipient, EventId,
-    EventStorageBytes, ProviderCredentials, StoreId, VaultApplication, VaultType,
+    AppKey, AuthEnvelopes, AuthenticatedRecipient, EventId, EventStorageBytes, ProviderRows,
+    StoreId, VaultApplication, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -55,7 +55,7 @@ struct PairingActivationCandidate {
     application: VaultApplication,
     events: Vec<PairingActivationEvent>,
     event_heads: Vec<EventId>,
-    providers: ProviderCredentials<AuthenticatedRecipient>,
+    providers: AuthenticatedRecipient,
     stored_at: CompanionPairingEpochMilliseconds,
 }
 
@@ -255,7 +255,7 @@ impl ActivationClock for BrowserActivationClock {
 struct CurrentActivationBinding<'a> {
     approval: &'a CompanionPairingApproval,
     store_id: &'a StoreId,
-    providers: &'a ProviderCredentials<AuthenticatedRecipient>,
+    providers: &'a AuthenticatedRecipient,
     manager: &'a NookVaultManager,
     observed_at: CompanionPairingEpochMilliseconds,
 }
@@ -307,9 +307,10 @@ impl CurrentActivationBinding<'_> {
         {
             return Err(CompanionPairingCandidateFailure::ManagerBinding);
         }
-        let snapshot: &AuthProvidersSnapshot = self.providers.into();
-        if !matches!(&snapshot.active_vault_store_id, ActiveVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
-            || snapshot.providers.iter().any(|provider| {
+        let active: &ActiveVaultScope = self.providers.into();
+        let rows = ProviderRows::from(self.providers);
+        if !matches!(active, ActiveVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
+            || rows.providers.iter().any(|provider| {
                 !matches!(&provider.store_id, ProviderVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
             })
             || (!self
@@ -317,7 +318,7 @@ impl CurrentActivationBinding<'_> {
                 .request
                 .scopes
                 .contains(&ExtensionConnectScope::SyncProviderCredentials)
-                && !snapshot.providers.is_empty())
+                && !rows.providers.is_empty())
         {
             return Err(CompanionPairingCandidateFailure::ProviderBinding);
         }
@@ -345,9 +346,8 @@ impl NookPreparedCompanionPairingActivation {
         request: &CandidatePreparation<'a, '_>,
     ) -> Result<PairingActivationStorageAdmission<'a>, CompanionPairingCandidateFailure> {
         let observed = request.clock.observe()?;
-        let events = self
-            .records
-            .0
+        let NookExternalEventLogRecords(records) = self.records;
+        let events = records
             .into_iter()
             .map(PairingActivationEvent::try_from)
             .collect::<Result<Vec<_>, CompanionPairingCandidateFailure>>()?;
@@ -397,7 +397,16 @@ impl NookPreparedCompanionPairingActivation {
 mod tests {
     use super::super::tests::ActivationFixture;
     use super::*;
-    use nook_core::{ActiveVaultScope, AppKey, SymmetricKey, VaultKeys};
+    use crate::manager::NookCompanionPairingApprovalAuthority;
+    use crate::test_fixtures::WasmFixture;
+    use nook_companion_core::{
+        CompanionExtensionPairingEndpoint, CompanionPairingApprovalAttempt,
+        CompanionPairingProviderManifestDigest,
+    };
+    use nook_core::{
+        ActiveVaultScope, AppKey, AuthProvidersSnapshot, MultiDeviceError, RecipientEnvelopes,
+        SymmetricKey, VaultKeys,
+    };
     use std::{cell::RefCell, collections::VecDeque};
 
     pub(super) struct DeterministicClock {
@@ -451,6 +460,48 @@ mod tests {
             let prepared = capability
                 .prepare_with_event_log(records)
                 .map_err(|failure| anyhow::anyhow!(failure.to_string()))?;
+            Ok(Self { prepared, manager })
+        }
+
+        pub(super) fn with_sealed_provider() -> anyhow::Result<Self> {
+            let ActivationFixture {
+                capability,
+                records,
+                manager,
+                identity,
+                ..
+            } = ActivationFixture::new()?;
+            let mut row = WasmFixture::github_row("github-1", "github_pat_pairing", "nook")?;
+            row.store_id = ProviderVaultScope::StoreId(manager.vault.store_id.clone());
+            let providers = AuthProvidersSnapshot {
+                providers: vec![row],
+                active_vault_store_id: ActiveVaultScope::StoreId(manager.vault.store_id.clone()),
+            }
+            .seal_credentials_for(&identity.public_key())
+            .map_err(MultiDeviceError::from)?;
+            let providers = AuthProvidersSnapshot::from(providers);
+            let mut approval = CompanionPairingApproval::from(capability.binding);
+            approval
+                .request
+                .scopes
+                .push(ExtensionConnectScope::SyncProviderCredentials);
+            approval.provider_manifest_digest = CompanionPairingProviderManifestDigest::try_from(
+                providers.companion_pairing_manifest_digest()?,
+            )?;
+            let endpoint = CompanionExtensionPairingEndpoint::issue(approval.request.clone())?;
+            let capability = NookCompanionPairingApprovalAuthority {
+                inner: endpoint.take_authority(),
+            }
+            .prevalidate_inner(
+                &manager,
+                CompanionPairingApprovalAttempt {
+                    approval,
+                    observed_at: ActivationFixture::epoch("150")?,
+                },
+                providers,
+            )
+            .map_err(|_| anyhow::anyhow!("sealed pairing approval rejected"))?;
+            let prepared = capability.prepare_with_event_log(records)?;
             Ok(Self { prepared, manager })
         }
 
@@ -535,7 +586,7 @@ mod tests {
                 candidate.vault_store_id,
                 StoreId::parse("store_testtoken11")?
             );
-            let snapshot: &AuthProvidersSnapshot = (&candidate.providers).into();
+            let snapshot = ProviderRows::from(&candidate.providers);
             assert!(snapshot.providers.is_empty());
             Ok(())
         }
@@ -584,7 +635,7 @@ mod tests {
             }
         }
 
-        fn assert_wrong_access_rejected() -> anyhow::Result<()> {
+        fn assert_wrong_access_rejected() {
             let rejected = NookCompanionPairingCandidateOutcome::from(Err(
                 CompanionPairingCandidateFailure::Replay,
             ));
@@ -596,20 +647,6 @@ mod tests {
                 rejected.into_stored(),
                 Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
             ));
-            let stored = NookCompanionPairingCandidateOutcome::from(Ok(
-                storage::StoredPairingActivationCandidate {
-                    _candidate: CandidateFixture::candidate()?,
-                },
-            ));
-            assert_eq!(
-                stored.state(),
-                NookCompanionPairingCandidateOutcomeState::Stored
-            );
-            assert!(matches!(
-                stored.into_failure(),
-                Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
-            ));
-            Ok(())
         }
     }
 
@@ -619,8 +656,8 @@ mod tests {
     }
 
     #[test]
-    fn outcome_accessors_reject_the_wrong_state_without_panicking() -> anyhow::Result<()> {
-        CandidateOutcomeFixture::assert_wrong_access_rejected()
+    fn outcome_accessors_reject_the_wrong_state_without_panicking() {
+        CandidateOutcomeFixture::assert_wrong_access_rejected();
     }
 
     #[test]
@@ -640,10 +677,14 @@ mod tests {
     #[test]
     fn effect_time_provider_scope_is_revalidated() -> anyhow::Result<()> {
         let mut fixture = CandidateFixture::new()?;
-        let original: &AuthProvidersSnapshot = (&fixture.prepared.approval.providers).into();
+        let original = fixture
+            .prepared
+            .approval
+            .providers
+            .reauthenticate_for(&fixture.manager.device_identity()?)?;
         let mut changed = original.clone();
         changed.active_vault_store_id = ActiveVaultScope::StoreId("store_testtoken12".to_owned());
-        fixture.prepared.approval.providers = ProviderCredentials::try_from(changed)
+        fixture.prepared.approval.providers = RecipientEnvelopes::try_from(changed)
             .map_err(|_| anyhow::anyhow!("expected checked provider snapshot"))?
             .authenticate_for(&fixture.manager.device_identity()?)?;
         assert!(matches!(

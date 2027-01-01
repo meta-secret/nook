@@ -12,7 +12,7 @@ use crate::AuthProviderDatabase;
 use crate::NookDatabase;
 use crate::NookError;
 use crate::ProviderDbReadRawSnapshotFromStore;
-use nook_core::{AppId, AppKey, AuthProvidersSnapshot, ProviderCredentials, RecipientEnvelopes};
+use nook_core::{AppId, AppKey, AuthProvidersSnapshot, RecipientEnvelopes};
 use rexie::{Store, Transaction, TransactionMode};
 use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
@@ -69,7 +69,7 @@ impl PresealedProviderSnapshotPublication<'_, AuthProvidersSnapshot> {
     pub(crate) async fn save_import(self) -> Result<(), NookError> {
         PresealedProviderSnapshotPublication {
             app_id: self.app_id,
-            snapshot: ProviderCredentials::try_from(self.snapshot)
+            snapshot: RecipientEnvelopes::try_from(self.snapshot)
                 .map_err(NookError::Precondition)?,
             merge: self.merge,
         }
@@ -77,7 +77,7 @@ impl PresealedProviderSnapshotPublication<'_, AuthProvidersSnapshot> {
         .await
     }
 }
-impl PresealedProviderSnapshotPublication<'_, ProviderCredentials<RecipientEnvelopes>> {
+impl PresealedProviderSnapshotPublication<'_, RecipientEnvelopes> {
     pub(crate) async fn save(self) -> Result<(), NookError> {
         self.prepare().await?.persist().await
     }
@@ -109,7 +109,7 @@ impl PresealedProviderSnapshotPublication<'_, ProviderCredentials<RecipientEnvel
         )
         .await?;
         let existing =
-            ProviderCredentials::try_from(AuthProviderDatabase::decode_stored_snapshot(raw)?)
+            RecipientEnvelopes::try_from(AuthProviderDatabase::decode_stored_snapshot(raw)?)
                 .map_err(NookError::Precondition)?;
         let merged = match merge {
             PresealedProviderMerge::VaultGrants => existing.replace_active_vault_grants(&snapshot),
@@ -151,7 +151,7 @@ struct PreparedProviderSnapshotWrite {
     transaction: Transaction,
     store: Store,
     state_key: String,
-    credentials: ProviderCredentials<RecipientEnvelopes>,
+    credentials: RecipientEnvelopes,
     completion: PublicationCompletion,
 }
 impl PreparedProviderSnapshotWrite {
@@ -185,14 +185,11 @@ struct ProviderSnapshotStore<'a> {
     state_key: &'a str,
 }
 impl ProviderSnapshotStore<'_> {
-    async fn write(
-        self,
-        credentials: &ProviderCredentials<RecipientEnvelopes>,
-    ) -> Result<(), NookError> {
+    async fn write(self, credentials: &RecipientEnvelopes) -> Result<(), NookError> {
         let Self { store, state_key } = self;
         let key = serde_wasm_bindgen::to_value(state_key)
             .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth key error", e)))?;
-        let value = <&AuthProvidersSnapshot>::from(credentials)
+        let value = credentials
             .serialize(&Serializer::json_compatible())
             .map_err(|e| {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_auth serialize error", e))
@@ -214,7 +211,7 @@ mod tests {
     use crate::{AuthProviderDatabase, NookDatabase, NookError, ProviderDbWriteSnapshotAt};
     use nook_core::{
         AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot, MultiDeviceError,
-        ProviderCredentials, ProviderVaultScope, StorageProvider, StoredProvider,
+        ProviderVaultScope, RecipientEnvelopes, StorageProvider, StoredProvider,
     };
     use serde_json::Value;
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -518,7 +515,7 @@ mod tests {
             stored.active_vault_store_id,
             ActiveVaultScope::StoreId(("store-incoming").to_owned())
         );
-        ProviderCredentials::try_from(stored)
+        RecipientEnvelopes::try_from(stored)
             .map_err(NookError::Precondition)?
             .authenticate_for(&identity)?;
         Ok(())

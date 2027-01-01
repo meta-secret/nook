@@ -9,8 +9,8 @@
 )]
 
 use crate::{
-    AgeArmoredCiphertext, AppKey, AuthProvidersSnapshot, DevicePublicKey, ProviderSecretText,
-    Sha256Hex,
+    ActiveVaultScope, AgeArmoredCiphertext, AppKey, AuthProvidersSnapshot, DevicePublicKey,
+    ProviderRows, ProviderSecretText, Sha256Hex,
     errors::{MultiDeviceError, MultiDeviceResult, ValidationError},
 };
 use zeroize::Zeroizing;
@@ -35,77 +35,89 @@ impl From<ProviderCredentialRejection> for MultiDeviceError {
     }
 }
 
-/// The snapshot stays immutable while its credential state is in force.
-/// Only sealing or checking every envelope can produce a storage value.
+/// Structurally checked age envelopes. A locked import cannot verify the recipient.
 ///
 /// ```compile_fail,E0308
-/// use nook_core::{OpenedCredentials, ProviderCredentials, RecipientEnvelopes};
-/// let publish = |stored: ProviderCredentials<RecipientEnvelopes>,
-///                opened: &ProviderCredentials<OpenedCredentials>| {
+/// use nook_core::{OpenedCredentials, RecipientEnvelopes};
+/// let publish = |stored: RecipientEnvelopes, opened: &OpenedCredentials| {
 ///     stored.replace_keyring_providers(opened)
 /// };
 /// ```
-pub struct ProviderCredentials<State> {
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+pub struct RecipientEnvelopes {
     snapshot: AuthProvidersSnapshot,
-    state: State,
 }
 
-/// Complete age recipient envelopes. A locked import cannot verify the recipient.
-pub struct RecipientEnvelopes;
-
-/// Every envelope authenticated for this app. The snapshot still holds ciphertext.
+/// Pairing binds the checked envelopes to the authenticating device. Only
+/// the encrypted snapshot belongs to the persisted candidate format.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
 pub struct AuthenticatedRecipient {
+    envelopes: RecipientEnvelopes,
+    #[serde(skip)]
     public_key: DevicePublicKey,
 }
 
 /// Decrypted, validated credentials for use in the unlocked session.
-pub struct OpenedCredentials;
+pub struct OpenedCredentials {
+    snapshot: AuthProvidersSnapshot,
+}
 
-impl<'a, State> From<&'a ProviderCredentials<State>> for &'a AuthProvidersSnapshot {
-    fn from(credentials: &'a ProviderCredentials<State>) -> Self {
+impl<'a> From<&'a RecipientEnvelopes> for &'a AuthProvidersSnapshot {
+    fn from(credentials: &'a RecipientEnvelopes) -> Self {
         &credentials.snapshot
     }
 }
 
-impl From<ProviderCredentials<OpenedCredentials>> for AuthProvidersSnapshot {
-    fn from(credentials: ProviderCredentials<OpenedCredentials>) -> Self {
+impl<'a> From<&'a AuthenticatedRecipient> for &'a ActiveVaultScope {
+    fn from(recipient: &'a AuthenticatedRecipient) -> Self {
+        &recipient.envelopes.snapshot.active_vault_store_id
+    }
+}
+
+impl<'a> From<&'a AuthenticatedRecipient> for ProviderRows<'a> {
+    fn from(recipient: &'a AuthenticatedRecipient) -> Self {
+        Self {
+            providers: &recipient.envelopes.snapshot.providers,
+        }
+    }
+}
+
+impl From<OpenedCredentials> for AuthProvidersSnapshot {
+    fn from(credentials: OpenedCredentials) -> Self {
         credentials.snapshot
     }
 }
 
-impl From<ProviderCredentials<RecipientEnvelopes>> for AuthProvidersSnapshot {
+impl From<RecipientEnvelopes> for AuthProvidersSnapshot {
     /// Hand off the existing wire object. Crossing the wire loses admission.
-    fn from(credentials: ProviderCredentials<RecipientEnvelopes>) -> Self {
+    fn from(credentials: RecipientEnvelopes) -> Self {
         credentials.snapshot
     }
 }
 
-impl ProviderCredentials<RecipientEnvelopes> {
+impl RecipientEnvelopes {
     /// Authenticate one field at a time without retaining decrypted credentials.
-    pub fn authenticate_for(
-        self,
-        identity: &AppKey,
-    ) -> MultiDeviceResult<ProviderCredentials<AuthenticatedRecipient>> {
+    pub fn authenticate_for(self, identity: &AppKey) -> MultiDeviceResult<AuthenticatedRecipient> {
         self.snapshot.verify_recipient(identity)?;
-        Ok(ProviderCredentials {
-            snapshot: self.snapshot,
-            state: AuthenticatedRecipient {
-                public_key: identity.public_key(),
-            },
+        Ok(AuthenticatedRecipient {
+            envelopes: self,
+            public_key: identity.public_key(),
         })
     }
 }
 
-impl ProviderCredentials<AuthenticatedRecipient> {
+impl AuthenticatedRecipient {
     /// Pairing rechecks the current manager and every envelope at effect time.
     pub fn reauthenticate_for(
         &self,
         identity: &AppKey,
     ) -> MultiDeviceResult<&AuthProvidersSnapshot> {
         match identity.public_key() {
-            public_key if public_key == self.state.public_key => {
-                self.snapshot.verify_recipient(identity)?;
-                Ok(&self.snapshot)
+            public_key if public_key == self.public_key => {
+                self.envelopes.snapshot.verify_recipient(identity)?;
+                Ok(&self.envelopes.snapshot)
             }
             _ => Err(ValidationError::DevicePublicKeyInvalid.into()),
         }
@@ -151,19 +163,16 @@ impl AuthProvidersSnapshot {
     pub fn sealed_credentials_projection(
         &self,
         key: &DevicePublicKey,
-    ) -> MultiDeviceResult<ProviderCredentials<RecipientEnvelopes>> {
+    ) -> MultiDeviceResult<RecipientEnvelopes> {
         let snapshot = self
             .project_credentials(|secret| ProviderCredentialEncoding::from(secret).seal_for(key))?;
-        Ok(ProviderCredentials {
-            snapshot,
-            state: RecipientEnvelopes,
-        })
+        Ok(RecipientEnvelopes { snapshot })
     }
 
     pub fn seal_credentials_for(
         self,
         key: &DevicePublicKey,
-    ) -> Result<ProviderCredentials<RecipientEnvelopes>, ProviderCredentialRejection> {
+    ) -> Result<RecipientEnvelopes, ProviderCredentialRejection> {
         self.sealed_credentials_projection(key)
             .map_err(|cause| ProviderCredentialRejection {
                 snapshot: self,
@@ -176,7 +185,7 @@ impl AuthProvidersSnapshot {
     pub fn open_credentials(
         self,
         identity: &AppKey,
-    ) -> Result<ProviderCredentials<OpenedCredentials>, ProviderCredentialRejection> {
+    ) -> Result<OpenedCredentials, ProviderCredentialRejection> {
         let snapshot = self
             .project_credentials(|secret| {
                 ProviderCredentialEncoding::from(secret).open_for(identity)
@@ -185,10 +194,7 @@ impl AuthProvidersSnapshot {
                 snapshot: self,
                 cause,
             })?;
-        Ok(ProviderCredentials {
-            snapshot,
-            state: OpenedCredentials,
-        })
+        Ok(OpenedCredentials { snapshot })
     }
 
     fn project_credentials(
@@ -225,7 +231,7 @@ impl AuthProvidersSnapshot {
 
 #[cfg(test)]
 mod tests {
-    use super::ProviderCredentials;
+    use super::RecipientEnvelopes;
     use crate::errors::{MultiDeviceError, ValidationError};
     use crate::{
         AGE_ARMOR_MARKER, ActiveVaultScope, AgeArmoredCiphertext, AppKey, AuthProvidersSnapshot,
@@ -357,6 +363,11 @@ mod tests {
         let digest = encrypted.companion_pairing_manifest_digest()?;
         let mut changed = encrypted.clone();
         let authenticated = sealed.authenticate_for(&recipient)?;
+        // Activation persists the original encrypted snapshot, without the
+        // in-memory recipient binding or an extra wrapper.
+        let persisted: AuthProvidersSnapshot =
+            serde_json::from_slice(&serde_json::to_vec(&authenticated)?)?;
+        assert_eq!(persisted, changed);
         assert_eq!(
             authenticated
                 .reauthenticate_for(&recipient)?
@@ -371,7 +382,7 @@ mod tests {
         assert_ne!(changed.companion_pairing_manifest_digest()?, digest);
         let wrong_spare = ProviderSecretText::try_from(other.seal_utf8("wrong-spare")?)?;
         let mixed = changed.with_spare_secret(wrong_spare)?;
-        let admitted = ProviderCredentials::try_from(mixed.clone())
+        let admitted = RecipientEnvelopes::try_from(mixed.clone())
             .map_err(|_| anyhow::anyhow!("every envelope is structurally valid"))?;
         assert!(admitted.authenticate_for(&recipient).is_err());
         let Err(rejected) = mixed.clone().open_credentials(&recipient) else {
@@ -388,7 +399,7 @@ mod tests {
             .sealed_credentials_projection(&recipient.public_key())?;
         let blank = ProviderSecretText::try_from(recipient.seal_utf8("  ")?)?;
         let encrypted = AuthProvidersSnapshot::from(sealed).with_spare_secret(blank)?;
-        let authenticated = ProviderCredentials::try_from(encrypted.clone())
+        let authenticated = RecipientEnvelopes::try_from(encrypted.clone())
             .map_err(|_| anyhow::anyhow!("expected a complete envelope"))?
             .authenticate_for(&recipient)?;
         let Err(rejected) = encrypted.open_credentials(&recipient) else {
@@ -400,7 +411,7 @@ mod tests {
         ));
         assert_eq!(
             &rejected.snapshot,
-            <&AuthProvidersSnapshot>::from(&authenticated)
+            authenticated.reauthenticate_for(&recipient)?
         );
         Ok(())
     }
