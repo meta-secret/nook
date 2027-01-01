@@ -357,9 +357,11 @@ test('sets up the extension device first and sends its public keys to Simple Vau
     const openedVault = context.waitForEvent('page')
     await sidePanel.getByTestId('side-panel-open-vault').click()
     const vaultPage = await openedVault
-    await expect(vaultPage).toHaveURL((url) =>
-      belongs_to_simple_vault(simpleVaultBaseUrl, url.href),
-    )
+    // Check the committed URL before collecting app logs. Playwright's
+    // toHaveURL(predicate) also waits for the document load event.
+    await expect
+      .poll(() => belongs_to_simple_vault(simpleVaultBaseUrl, vaultPage.url()))
+      .toBe(true)
     try {
       // The page event precedes the dynamic app import. The vault becomes
       // observable on mount and canonicalizes its URL during initialization.
