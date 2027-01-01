@@ -257,8 +257,12 @@ mod tests {
             (IdentityDocumentKind::TaxId, "tax-id"),
             (IdentityDocumentKind::Membership, "membership"),
         ] {
-            assert_eq!(<&str>::from(kind), wire);
-            assert_eq!(serde_json::to_string(&kind)?, format!("\"{wire}\""));
+            let encoded = serde_json::to_string(&kind)?;
+            assert_eq!(encoded, format!("\"{wire}\""));
+            assert_eq!(
+                serde_json::from_str::<IdentityDocumentKind>(&encoded)?,
+                kind
+            );
         }
         assert!(serde_json::from_str::<IdentityDocumentKind>("\"visa\"").is_err());
         Ok(())
