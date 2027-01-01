@@ -7,7 +7,7 @@
 )]
 
 use super::proton_pass_import::{CountedPasskeyReport, PasskeyReportTemplate};
-use crate::{CreditCardFields, CreditCardSecret, SecretRecordCount, SecretValue};
+use crate::{CreditCardFields, CreditCardSecret, SecretValue};
 use csv::StringRecord;
 
 pub(crate) mod archive;
@@ -61,12 +61,14 @@ impl From<SecretImportUnsupportedRecordCount> for usize {
 }
 
 /// Number of records committed in this import.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, derive_more::From)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, derive_more::From, tsify::Tsify)]
+#[tsify(type = "number")]
 pub struct ImportedRecordCount(usize);
 
-impl From<ImportedRecordCount> for SecretRecordCount {
-    fn from(ImportedRecordCount(count): ImportedRecordCount) -> Self {
-        Self::from(count)
+impl serde::Serialize for ImportedRecordCount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(count) = self;
+        serializer.serialize_u32(u32::try_from(*count).unwrap_or(u32::MAX))
     }
 }
 
@@ -96,17 +98,23 @@ pub struct SecretImportCounts {
     pub skipped_duplicates: SecretImportDuplicateCount,
 }
 
+/// Static source labels for one completed import.
+pub struct SecretImportLogContext {
+    pub action: &'static str,
+    pub source: &'static str,
+}
+
 impl SecretImportCounts {
     /// Emit only the source labels and aggregate counts, after the commit.
-    pub fn log_completion(&self, action: &'static str, source: &'static str) {
+    pub fn log_completion(&self, context: &SecretImportLogContext) {
         let ImportedRecordCount(imported) = self.imported;
         let SecretImportUnsupportedRecordCount(skipped_unsupported) = self.skipped_unsupported;
         let SecretImportDuplicateCount(skipped_duplicates) = self.skipped_duplicates;
         tracing::info!(
             target: "nook_wasm::manager::secrets::secret_import",
             scope = "wasm-secrets",
-            action = action,
-            import_source = source,
+            action = context.action,
+            import_source = context.source,
             imported = imported,
             skipped_unsupported = skipped_unsupported,
             skipped_duplicates = skipped_duplicates,

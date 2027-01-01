@@ -1,9 +1,9 @@
 use super::{NookError, NookSecretListItem};
 use crate::{TypedInput, TypedOutput};
-use nook_core::SecretImportCounts;
+use nook_core::{ImportedRecordCount, SecretImportCounts};
 use nook_core::{
     ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields, SecretImportDuplicateCount,
-    SecretImportUnsupportedRecordCount, SecretRecordCount, TranslationLookup,
+    SecretImportUnsupportedRecordCount, TranslationLookup,
 };
 use nook_i18n::keys::ImportFeedbackKey;
 use std::mem;
@@ -90,7 +90,7 @@ impl NookSecretPage {
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct NookImportResult {
-    imported: u32,
+    imported: ImportedRecordCount,
     skipped_unsupported: u32,
     skipped_passkeys: u32,
     passkey_skips: Vec<NookPasskeySkip>,
@@ -166,16 +166,8 @@ impl NookImportResult {
 #[wasm_bindgen]
 impl NookImportResult {
     #[wasm_bindgen(getter)]
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: projects `imported` numeric values through JavaScript Number scalars"
-        )
-    )]
-    pub fn imported(&self) -> u32 {
-        self.imported
+    pub fn imported(&self) -> Result<tsify::Ts<ImportedRecordCount>, crate::NookRejection> {
+        Ok(self.imported.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = skippedUnsupported)]
@@ -223,8 +215,7 @@ impl NookImportResult {
 impl From<SecretImportCounts> for NookImportResult {
     fn from(counts: SecretImportCounts) -> Self {
         Self {
-            imported: u32::try_from(usize::from(SecretRecordCount::from(counts.imported)))
-                .unwrap_or(u32::MAX),
+            imported: counts.imported,
             skipped_unsupported: u32::try_from(usize::from(counts.skipped_unsupported))
                 .unwrap_or(u32::MAX),
             skipped_passkeys: 0,
@@ -581,7 +572,13 @@ mod tests {
         });
         assert_eq!(result.skipped_passkeys(), 0);
         let result = result.with_skipped_passkeys(1.into());
-        assert_eq!(result.imported(), 2);
+        assert_eq!(
+            result
+                .imported()
+                .map_err(|_| anyhow::anyhow!("imported count projection failed"))?
+                .js_value(),
+            2_u32
+        );
         assert_eq!(result.skipped_unsupported(), 1);
         assert_eq!(result.skipped_passkeys(), 1);
         assert_eq!(
