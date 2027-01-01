@@ -320,7 +320,7 @@ impl EvaluatedVaultAccess<'_> {
 ///
 /// ```
 /// use nook_core::{AppKey, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
-/// let identity = AppKey::generate()?;
+/// let identity = AppKey::generate();
 /// let report = VaultAccessDiagnosticRequest {
 ///     records: &[], identity: &identity,
 ///     projection: ProjectionDiagnosticInput::Unavailable, events: &[],
@@ -332,7 +332,7 @@ impl EvaluatedVaultAccess<'_> {
 /// Callers cannot obtain or manufacture the internal evaluated state:
 /// ```compile_fail
 /// use nook_core::{AppKey, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
-/// let identity = AppKey::generate()?;
+/// let identity = AppKey::generate();
 /// let request = VaultAccessDiagnosticRequest {
 ///     records: &[], identity: &identity,
 ///     projection: ProjectionDiagnosticInput::Unavailable, events: &[],
@@ -344,7 +344,7 @@ impl EvaluatedVaultAccess<'_> {
 /// Reporting consumes the request:
 /// ```compile_fail
 /// use nook_core::{AppKey, ProjectionDiagnosticInput, VaultAccessDiagnosticRequest};
-/// let identity = AppKey::generate()?;
+/// let identity = AppKey::generate();
 /// let request = VaultAccessDiagnosticRequest {
 ///     records: &[], identity: &identity,
 ///     projection: ProjectionDiagnosticInput::Unavailable, events: &[],
@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn enrolled_device_reports_decryptable_secret() -> VaultResult<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
@@ -508,8 +508,8 @@ mod tests {
 
     #[test]
     fn wrong_device_identity_reports_mismatch() -> VaultResult<()> {
-        let enrolled = AppKey::generate()?;
-        let current = AppKey::generate()?;
+        let enrolled = AppKey::generate();
+        let current = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let records = vec![enrolled.auth_record(&keys.secrets_key, &keys.members_key)?];
 
@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn pending_join_requires_a_valid_request_for_this_device() -> VaultResult<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let signer = crate::DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
         let mut request = crate::JoinRequestIssuance::with_signing_key(
             &identity,
@@ -552,7 +552,7 @@ mod tests {
             status(&request, &identity)?,
             VaultKeyAccessDiagnosticStatus::JoinPending
         );
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         assert_eq!(
             status(&request, &other)?,
             VaultKeyAccessDiagnosticStatus::AuthRowMissing
@@ -569,7 +569,7 @@ mod tests {
 
     #[test]
     fn missing_auth_rows_report_auth_row_missing() -> VaultResult<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
 
         let report = VaultAccessDiagnosticRequest {
             records: &[],
@@ -589,7 +589,7 @@ mod tests {
     #[test]
     fn evaluation_binds_records_and_returns_sorted_metadata_without_mutation() -> anyhow::Result<()>
     {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
@@ -638,7 +638,7 @@ mod tests {
 
     #[test]
     fn unsupported_projection_precedes_corrupt_auth_envelope() -> VaultResult<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let mut auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         auth.value = StoredRecordPayload::from("malformed auth".to_owned());
@@ -671,7 +671,7 @@ mod tests {
         );
         assert_eq!(report.auth_key_ids, vec![identity.auth_id()]);
         assert!(report.secrets.is_empty());
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         assert!(
             VaultAccessDiagnosticRequest {
                 records: &records,
@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn corrupt_secret_ciphertext_is_reported_without_plaintext() -> VaultResult<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.push(StoredSecretRecord {
@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn event_payload_diagnostics_report_current_epoch() -> VaultResult<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let signing_key = SigningKey::from_bytes(&[11_u8; 32]);
         let actor_id = SigningIdentity::actor_id_for_verifying_key(&signing_key.verifying_key())?;
         let store_id = StoreId::parse("store_diagstore11")?;
@@ -770,7 +770,7 @@ mod tests {
 
     #[test]
     fn unresolved_projection_schema_marks_event_payload_epoch_unsupported() -> VaultResult<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let signing_key = SigningKey::from_bytes(&[11_u8; 32]);
         let actor_id = SigningIdentity::actor_id_for_verifying_key(&signing_key.verifying_key())?;
         let store_id = StoreId::parse("store_diagstore12")?;

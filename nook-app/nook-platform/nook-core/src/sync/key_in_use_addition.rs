@@ -158,7 +158,7 @@ mod tests {
     impl Device {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -269,7 +269,7 @@ mod tests {
             member_label: MemberLabelState::Unnamed,
         })?;
         let personal = created.keyring_id;
-        let new_key = AppKey::generate()?;
+        let new_key = AppKey::generate();
         let (new_signing, new_signer) = SigningIdentity::generate()?;
         let mut events = provider.events()?;
         let write = provider

@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn every_credential_seals_and_opens_back_to_its_text() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         let sealed = plain.sealed_credentials_projection(&identity.public_key())?;
         let encrypted: &AuthProvidersSnapshot = (&sealed).into();
@@ -314,8 +314,8 @@ mod tests {
 
     #[test]
     fn opening_refuses_plaintext_and_another_devices_armor_whole() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
-        let other = AppKey::generate()?;
+        let identity = AppKey::generate();
+        let other = AppKey::generate();
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         let Err(rejected) = plain.open_credentials(&identity) else {
             anyhow::bail!("plaintext never opens");
@@ -354,8 +354,8 @@ mod tests {
 
     #[test]
     fn pairing_authenticates_every_credential_for_its_recipient() -> anyhow::Result<()> {
-        let recipient = AppKey::generate()?;
-        let other = AppKey::generate()?;
+        let recipient = AppKey::generate();
+        let other = AppKey::generate();
         let sealed = AuthProvidersSnapshot::credential_fixture()?
             .seal_credentials_for(&recipient.public_key())
             .map_err(MultiDeviceError::from)?;
@@ -394,7 +394,7 @@ mod tests {
 
     #[test]
     fn an_authenticated_but_blank_spare_cannot_open_as_a_credential() -> anyhow::Result<()> {
-        let recipient = AppKey::generate()?;
+        let recipient = AppKey::generate();
         let sealed = AuthProvidersSnapshot::credential_fixture()?
             .sealed_credentials_projection(&recipient.public_key())?;
         let blank = ProviderSecretText::try_from(recipient.seal_utf8("  ")?)?;

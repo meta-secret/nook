@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn sentinel_yaml_rejects_full_device_key_envelopes_before_write() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         let architecture = VaultArchitecture {
             device_mode: DeviceMode::Standard,

@@ -31,7 +31,7 @@ fn genesis_projection_yaml(
 #[test]
 fn session_survives_provider_switch_simulation() -> VaultResult<()> {
     let keys = VaultKeys::generate()?;
-    let identity = AppKey::generate()?;
+    let identity = AppKey::generate();
     let yaml = genesis_projection_yaml(&keys, &identity)?;
 
     // Active session with crypto initialized.

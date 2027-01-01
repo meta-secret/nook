@@ -305,7 +305,7 @@ mod tests {
     #[test]
     fn apply_user_records_preserves_meta_and_replaces_secrets() -> VaultResult<()> {
         let keys = VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         let ciphertext = crypto.encrypt_value(&SecretPayloadYaml::try_from(

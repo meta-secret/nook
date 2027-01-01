@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn migration_preserves_recipient_envelopes() -> anyhow::Result<()> {
         let store = StoreId::parse("store_SMypl8K0w9Y")?;
-        let device = crate::AppKey::generate()?;
+        let device = crate::AppKey::generate();
         let keys = crate::VaultKeys::generate()?;
         let auth = device.auth_record(&keys.secrets_key, &keys.members_key)?;
         let rows = serde_yaml::to_string(&[AuthYamlRecord::try_from(&auth)?])?;

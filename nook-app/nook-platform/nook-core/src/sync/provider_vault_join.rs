@@ -90,7 +90,7 @@ mod tests {
                 bytes: VaultEvent::serialize_event_storage_yaml(&genesis)?,
             })
         };
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let signing = SigningIdentity::generate()?.0;
         let (request, bytes) = ProviderVaultAccessRequest {
             store_id: &store_id,
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn a_vault_without_events_cannot_be_asked_to_join() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let signing = SigningIdentity::generate()?.0;
         assert!(
             ProviderVaultAccessRequest {

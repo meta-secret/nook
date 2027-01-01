@@ -231,7 +231,7 @@ impl Answer {
     /// # Errors
     /// Returns the first failed step or inconsistent replay with its delivery order.
     pub fn check_delivery_orders(&self) -> anyhow::Result<()> {
-        let joiner = AppKey::generate()?;
+        let joiner = AppKey::generate();
         let steps: &[Transfer] = match self {
             Self::Approve => &[
                 Transfer::GenesisPush,

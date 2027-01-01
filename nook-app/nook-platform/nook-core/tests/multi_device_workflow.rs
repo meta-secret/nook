@@ -32,7 +32,7 @@ fn encrypt_user_secrets(
 }
 
 fn genesis_vault(keys: &VaultKeys) -> anyhow::Result<(AppKey, Vec<nook_core::StoredSecretRecord>)> {
-    let genesis = AppKey::generate()?;
+    let genesis = AppKey::generate();
     let mut records = vec![genesis.auth_record(&keys.secrets_key, &keys.members_key)?];
     records.extend(VaultMember::genesis_members_records(
         GenesisMembersRecordsRequest {
@@ -55,7 +55,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
     db.insert(sid("secret_aaaaaaaaaaa"), api_key("hunter2"));
     records.extend(encrypt_user_secrets(&db, &crypto)?);
 
-    let device_two = AppKey::generate()?;
+    let device_two = AppKey::generate();
     records.push(
         JoinRequestIssuance::with_signing_key(
             &device_two,
@@ -76,7 +76,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
     })?;
     records = state.to_stored_records();
 
-    let device_three = AppKey::generate()?;
+    let device_three = AppKey::generate();
     records.push(
         JoinRequestIssuance::with_signing_key(
             &device_three,
@@ -142,7 +142,7 @@ fn vault_without_auth_envelope_fails_to_resolve_secrets_key() -> anyhow::Result<
     db.insert(sid("secret_site0000000"), api_key("secret"));
     let records = encrypt_user_secrets(&db, &crypto)?;
 
-    let device = AppKey::generate()?;
+    let device = AppKey::generate();
     for records in [records.as_slice(), &[]] {
         let view = VaultRecordView::from(records);
         assert!(view.secrets_key(&device).is_err());
@@ -155,8 +155,8 @@ fn vault_without_auth_envelope_fails_to_resolve_secrets_key() -> anyhow::Result<
 fn approve_join_writes_distinct_secrets_and_members_envelopes() -> anyhow::Result<()> {
     let keys = VaultKeys::generate()?;
     let (genesis, mut records) = genesis_vault(&keys)?;
-    let waiting = AppKey::generate()?;
-    let joiner = AppKey::generate()?;
+    let waiting = AppKey::generate();
+    let joiner = AppKey::generate();
     records.push(
         JoinRequestIssuance::with_signing_key(
             &waiting,
@@ -239,7 +239,7 @@ fn rename_member_label_survives_yaml_roundtrip() -> anyhow::Result<()> {
 fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<()> {
     let keys = VaultKeys::generate()?;
     let (genesis, mut records) = genesis_vault(&keys)?;
-    let joiner = AppKey::generate()?;
+    let joiner = AppKey::generate();
     records.push(
         JoinRequestIssuance::with_signing_key(
             &joiner,

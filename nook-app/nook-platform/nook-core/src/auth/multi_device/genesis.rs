@@ -132,8 +132,8 @@ mod tests {
 
     #[test]
     fn simple_keyring_genesis_retains_every_app_key_authorization() -> anyhow::Result<()> {
-        let current = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let current = AppKey::generate();
+        let second = AppKey::generate();
         let (current_signing, _) = SigningIdentity::generate()?;
         let (second_signing, _) = SigningIdentity::generate()?;
         let mut keyring = Keyring::create_with_app_key(

@@ -447,7 +447,7 @@ mod tests {
 
     impl NamedKeyring {
         fn new() -> anyhow::Result<Self> {
-            Self::with_key(AppKey::generate()?)
+            Self::with_key(AppKey::generate())
         }
 
         fn with_key(app_key: AppKey) -> anyhow::Result<Self> {
@@ -749,7 +749,7 @@ mod tests {
     #[test]
     fn another_passkey_opens_no_keyring_and_no_vault() -> anyhow::Result<()> {
         let named = NamedKeyring::new()?;
-        let report = named.check(&AppKey::generate()?).keyring_report()?;
+        let report = named.check(&AppKey::generate()).keyring_report()?;
         assert!(report.opened_keyring().is_none());
 
         let [keyring] = report.keyrings.as_slice() else {

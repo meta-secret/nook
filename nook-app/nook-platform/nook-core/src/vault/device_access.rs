@@ -409,8 +409,8 @@ mod tests {
 
     #[test]
     fn selected_vault_links_only_the_keyring_that_owns_its_dek() -> anyhow::Result<()> {
-        let personal_key = AppKey::generate()?;
-        let work_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
+        let work_key = AppKey::generate();
         let personal_store = StoreId::generate()?;
         let work_store = StoreId::generate()?;
         let mut personal =
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn selected_vault_links_are_empty_when_no_keyring_owns_the_dek() -> anyhow::Result<()> {
-        let personal_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
         let personal_store = StoreId::generate()?;
         let unknown_store = StoreId::generate()?;
         let mut personal =
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn selected_vault_does_not_grant_a_member_after_its_envelopes_are_revoked() -> anyhow::Result<()>
     {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let store_id = StoreId::generate()?;
         let mut keyring =
             Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
@@ -515,7 +515,7 @@ mod tests {
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
         });
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let wrapped_credential = crate::WebAuthnCredentialId::try_from(vec![8; 32])?;
         let wrapped_output = crate::WebAuthnPrfOutput::try_from(vec![9; 32])?;
         let anti_hacker = DeviceIdentityProtection::from(&identity.secret_string()).with_passkey(

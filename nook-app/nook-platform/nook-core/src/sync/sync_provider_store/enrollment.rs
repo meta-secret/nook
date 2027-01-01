@@ -528,7 +528,7 @@ mod tests {
 
     #[test]
     fn a_sealed_row_can_provide_only_the_joiners_location() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let architecture = VaultArchitecture::default();
         for provider in [
             StoredProvider::github_fixture()?,
@@ -577,7 +577,7 @@ mod tests {
             );
         }
         // A sealed spare never travels.
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let sealed = row(s3.provider.transition_secrets(|secret| {
             ProviderSecretText::try_from(
                 identity
@@ -692,7 +692,7 @@ mod tests {
             assert!(!wire.contains("device-a"), "{wire}");
         }
         // A sealed row still names its location: its secret is not read.
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let sealed = row(StoredProvider::s3_fixture()?.transition_secrets(|secret| {
             ProviderSecretText::try_from(
                 identity

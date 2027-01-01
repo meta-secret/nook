@@ -273,7 +273,7 @@ mod tests {
             })?;
         let work = opened.directory.create_keyring(KeyringCreation {
             label: "Work",
-            app_key: &AppKey::generate()?,
+            app_key: &AppKey::generate(),
             member_label: MemberLabelState::Unnamed,
         })?;
         let proof = vault.verified()?;
@@ -316,7 +316,7 @@ mod tests {
             MultiDeviceError::RetiredAppKey
         ));
 
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let owner = vault
             .enrolled_directory()?
             .create_keyring(KeyringCreation {
@@ -340,11 +340,11 @@ mod tests {
     #[test]
     fn forged_peer_material_cannot_receive_or_reuse_a_grant() -> anyhow::Result<()> {
         let mut vault = SignedVault::new()?;
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         vault.approve(&peer)?;
         let directory = vault.directory_with_peer(&peer)?;
         let imported = vault.verified()?.import_into_directory(directory)?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let original = imported.directory.selected()?;
         let member = original
             .members
@@ -393,7 +393,7 @@ mod tests {
     #[test]
     fn reconciliation_rewraps_pending_keys_then_excludes_a_revoked_member() -> anyhow::Result<()> {
         let mut vault = SignedVault::new()?;
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         vault.approve(&peer)?;
         let pending = vault
             .directory_with_peer(&peer)?

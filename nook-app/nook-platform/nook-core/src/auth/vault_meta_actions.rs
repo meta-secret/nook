@@ -621,7 +621,7 @@ mod tests {
     #[test]
     fn malformed_join_leaves_enrollment_and_sentinel_state_intact_until_revocation()
     -> anyhow::Result<()> {
-        let participants = [AppKey::generate()?, AppKey::generate()?];
+        let participants = [AppKey::generate(), AppKey::generate()];
         let [member, _] = &participants;
         let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
             CreateSentinelRootShareRecordsRequest {
@@ -685,8 +685,8 @@ mod tests {
 
     #[test]
     fn mismatched_approval_leaves_the_join_pending() -> anyhow::Result<()> {
-        let applicant = AppKey::generate()?;
-        let other = AppKey::generate()?;
+        let applicant = AppKey::generate();
+        let other = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let requested_at = IsoTimestamp::parse("2026-08-15T00:00:00Z")?;
         let pending = crate::JoinRequestIssuance::with_signing_key(

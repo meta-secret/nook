@@ -107,8 +107,8 @@ mod tests {
     }
     impl OnboardingFixture {
         pub(super) fn new() -> anyhow::Result<Self> {
-            let owner = AppKey::generate()?;
-            let member = AppKey::generate()?;
+            let owner = AppKey::generate();
+            let member = AppKey::generate();
             let owner_signing = SigningIdentity::generate()?.0;
             let member_signing = SigningIdentity::generate()?.0;
             let session = crate::StartSentinelGenesisArgs {

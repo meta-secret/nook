@@ -375,8 +375,8 @@ mod tests {
         }
 
         fn new() -> anyhow::Result<Self> {
-            let personal_key = crate::AppKey::generate()?;
-            let travel_key = crate::AppKey::generate()?;
+            let personal_key = crate::AppKey::generate();
+            let travel_key = crate::AppKey::generate();
             let personal_vault = store("store_personalvlt")?;
             let travel_vault = store("store_travelvault")?;
             let (directory, personal) = Self::keyring(
@@ -467,7 +467,7 @@ mod tests {
     fn a_join_request_then_its_approval_change_where_this_device_stands() -> anyhow::Result<()> {
         let owner = crate::SigningIdentity::generate()?.0;
         let joiner = crate::SigningIdentity::generate()?.0;
-        let joiner_app = crate::AppKey::generate()?;
+        let joiner_app = crate::AppKey::generate();
         let store_id = store("store_requestvlt1")?;
         let epoch = crate::EventId::from_sha256_hex(
             nook_auth2::Sha256Hex::from_trusted("1".repeat(64)).as_str(),

@@ -222,8 +222,8 @@ fn rotations_reject_reused_keys_before_publication() -> VaultResult<()> {
 
 #[test]
 fn rotation_grants_both_new_keys_only_to_surviving_members() -> VaultResult<()> {
-    let survivor = nook_core::AppKey::generate()?;
-    let revoked = nook_core::AppKey::generate()?;
+    let survivor = nook_core::AppKey::generate();
+    let revoked = nook_core::AppKey::generate();
     let device = EventLogDevice::genesis("owner")?
         .grant_for_rotation(&survivor)?
         .grant_for_rotation(&revoked)?;

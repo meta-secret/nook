@@ -80,7 +80,7 @@ mod tests {
             let (signing, _) = SigningIdentity::generate()?;
             Ok(Self {
                 store_id: StoreId::generate()?,
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signing,
             })
         }
@@ -217,7 +217,7 @@ mod tests {
             VaultProjectionRefresh::Hydrate(_)
         ));
         let state = fixture.hydrated(&graph)?;
-        fixture.app = AppKey::generate()?;
+        fixture.app = AppKey::generate();
         assert!(matches!(
             fixture.observe(ProjectionFixtureObservation {
                 state: &state,

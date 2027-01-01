@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn only_the_same_device_target_and_history_can_restore() -> anyhow::Result<()> {
-        let device = AppKey::generate()?;
+        let device = AppKey::generate();
         let target = Sha256Hex::from_bytes(b"provider/log");
         let revision = Sha256Hex::from_bytes(b"approved");
         let cipher = CloudCheckpointCipher {
@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(cipher.open::<String>(&sealed)?, "change-token");
         for other in [
             CloudCheckpointCipher {
-                device: &AppKey::generate()?,
+                device: &AppKey::generate(),
                 ..cipher
             },
             CloudCheckpointCipher {

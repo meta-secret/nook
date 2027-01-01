@@ -226,10 +226,10 @@ mod tests {
 
     impl SentinelCheckpointHistory {
         fn new() -> anyhow::Result<Self> {
-            let owner = AppKey::generate()?;
-            let retired = AppKey::generate()?;
-            let first = AppKey::generate()?;
-            let second = AppKey::generate()?;
+            let owner = AppKey::generate();
+            let retired = AppKey::generate();
+            let first = AppKey::generate();
+            let second = AppKey::generate();
             let (owner_signing, _) = SigningIdentity::generate()?;
             let store_id = StoreId::generate()?;
             let owner_keys = VaultKeys::generate()?;
@@ -335,7 +335,7 @@ mod tests {
         }
 
         fn self_approval(&self, parent: EventId) -> anyhow::Result<VaultEvent> {
-            let joiner = AppKey::generate()?;
+            let joiner = AppKey::generate();
             let (joiner_signing, _) = SigningIdentity::generate()?;
             let joiner_keys = VaultKeys::generate()?;
             let joiner_envelopes = Fixtures::envelopes(
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn sentinel_event_materialization_retains_complete_public_roster() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let operation = VaultOperation::SentinelParticipantEnrolled {
             device_id: identity.app_id().clone(),
@@ -425,8 +425,8 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn extension_access_follows_approval_and_revocation_events() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
-        let extension = AppKey::generate()?;
+        let owner = AppKey::generate();
+        let extension = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = extension.auth_record(&keys.secrets_key, &keys.members_key)?;
@@ -571,7 +571,7 @@ mod tests {
 
     #[test]
     fn metadata_rebuild_discards_state_absent_from_the_accepted_graph() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         let mut meta = VaultMetaState::try_from([auth].as_slice())?;
@@ -595,7 +595,7 @@ mod tests {
 
     #[test]
     fn explicit_empty_checkpoint_metadata_clears_live_grants() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
@@ -634,7 +634,7 @@ mod tests {
 
     #[test]
     fn invalid_checkpoint_sentinel_share_preserves_live_grants() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         let mut meta = VaultMetaState::try_from([auth].as_slice())?;
@@ -711,8 +711,8 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn active_device_envelopes_follow_revocation_and_reapproval() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
-        let extension = AppKey::generate()?;
+        let owner = AppKey::generate();
+        let extension = AppKey::generate();
         let (owner_signing, _) = SigningIdentity::generate()?;
         let (extension_signing, _) = SigningIdentity::generate()?;
         let store_id = crate::StoreId::generate()?;
