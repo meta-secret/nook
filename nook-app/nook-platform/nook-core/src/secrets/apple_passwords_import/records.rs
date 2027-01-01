@@ -19,7 +19,7 @@ use crate::secrets::import_support::csv_reader::{
     RequiredPasswordHeader,
 };
 
-#[derive(PartialEq, Eq, strum::EnumString)]
+#[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
 #[strum(ascii_case_insensitive)]
 enum OptionalApplePasswordsColumn {
     Notes,
