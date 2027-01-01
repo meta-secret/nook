@@ -1,6 +1,10 @@
 //! Passkey-PRF device-key wrapping errors.
 
 use crate::{DeviceKeyProtectionVersion, RecoveryPassphraseError, RecoveryPassphraseErrorKind};
+use bech32::primitives::hrp::Error as HrpError;
+use scrypt::errors::{InvalidOutputLen, InvalidParams};
+use std::array::TryFromSliceError;
+use std::str::Utf8Error;
 use thiserror::Error;
 
 pub type DeviceKeyProtectionResult<T> = Result<T, DeviceKeyProtectionError>;
@@ -82,9 +86,9 @@ pub enum DeviceKeyDerivationError {
     #[error("Failed to expand the device key.")]
     Hkdf(#[from] hkdf::InvalidLength),
     #[error("Invalid device passphrase scrypt parameters.")]
-    ScryptParameters(#[from] scrypt::errors::InvalidParams),
+    ScryptParameters(#[from] InvalidParams),
     #[error("Invalid device passphrase scrypt key length.")]
-    ScryptOutput(#[from] scrypt::errors::InvalidOutputLen),
+    ScryptOutput(#[from] InvalidOutputLen),
 }
 
 #[derive(Debug, Error)]
@@ -106,11 +110,11 @@ pub enum DeviceKeyDecryptionError {
 #[derive(Debug, Error)]
 pub enum DeviceIdentityError {
     #[error("Invalid device identity text.")]
-    Utf8(#[from] std::str::Utf8Error),
+    Utf8(#[from] Utf8Error),
     /// Only the fixed age identity prefix is parsed here.
     #[non_exhaustive]
     #[error("Invalid device identity prefix.")]
-    Prefix(#[source] bech32::primitives::hrp::Error),
+    Prefix(#[source] HrpError),
     #[error("Failed to encode the device identity.")]
     Encoding(#[from] bech32::EncodeError),
     #[error("Invalid age PQ identity.")]
@@ -136,7 +140,7 @@ pub enum DeviceKeyProtectionError {
     PrfInputInvalid,
 
     #[error("Passkey PRF output must contain exactly 32 bytes.")]
-    PrfOutputInvalid(#[from] std::array::TryFromSliceError),
+    PrfOutputInvalid(#[from] TryFromSliceError),
 
     #[error("Unsupported device-key protection version: {0}.")]
     UnsupportedVersion(DeviceKeyProtectionVersion),

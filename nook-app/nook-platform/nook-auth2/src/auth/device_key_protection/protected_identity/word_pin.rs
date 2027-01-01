@@ -261,6 +261,7 @@ mod tests {
     use super::*;
     use crate::{KeyringId, LocalKeyStore, LocalKeyStoreVersions, WrappedDeviceIdentityVersions};
     use nook_app_common::VersionFamily;
+    use std::error::Error;
 
     #[test]
     fn only_a_confirmed_generated_phrase_can_enroll() -> anyhow::Result<()> {
@@ -298,7 +299,8 @@ mod tests {
         let Err(error) = challenge.confirm("123456") else {
             anyhow::bail!("accepted unknown device words");
         };
-        let cause = std::error::Error::source(&error)
+        let cause = error
+            .source()
             .ok_or_else(|| anyhow::anyhow!("missing word rejection"))?;
         assert!(matches!(
             cause.downcast_ref::<DeviceKeyDecryptionError>(),
