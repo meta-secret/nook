@@ -3,7 +3,7 @@ use super::{
     CsvExportColumn, CsvHeaders, ImportItemDisposition, ImportSkipReason,
     SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount,
 };
-use crate::secrets::lastpass_import::LastPassColumn;
+use crate::secrets::lastpass_import::LastPassPasswordHeader;
 use crate::{
     AuthenticatorIssuerHostsError, AuthenticatorSecret, LoginSecret, SecretValue, ValidationError,
 };
@@ -236,19 +236,10 @@ impl TryFrom<&CsvHeaders> for OptionalPasswordColumn {
             .map(Self)
     }
 }
-impl TryFrom<&StringRecord> for OptionalPasswordColumn {
+impl TryFrom<LastPassPasswordHeader<'_>> for OptionalPasswordColumn {
     type Error = MissingPasswordColumn;
-    fn try_from(lastpass: &StringRecord) -> Result<Self, Self::Error> {
-        lastpass
-            .iter()
-            .position(|name| {
-                matches!(
-                    name.trim_start_matches('\u{feff}').trim().parse(),
-                    Ok(LastPassColumn::Password)
-                )
-            })
-            .map(Self)
-            .ok_or(MissingPasswordColumn)
+    fn try_from(header: LastPassPasswordHeader<'_>) -> Result<Self, Self::Error> {
+        header.find().required(MissingPasswordColumn).map(Self)
     }
 }
 impl OptionalPasswordColumn {

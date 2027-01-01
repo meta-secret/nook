@@ -53,7 +53,10 @@ enum LastPassOptionalColumn {
 pub enum LastPassHeaderError {
     Duplicate(LastPassColumn),
     DuplicateTotp,
-    Missing(Vec<LastPassColumn>),
+    Missing {
+        first: LastPassColumn,
+        remaining: Vec<LastPassColumn>,
+    },
 }
 
 impl fmt::Display for LastPassHeaderError {
@@ -67,12 +70,10 @@ impl fmt::Display for LastPassHeaderError {
                 "column `{}` appears more than once",
                 LastPassOptionalColumn::Totp
             ),
-            Self::Missing(columns) => {
-                formatter.write_str("missing required columns: ")?;
-                let mut separator = "";
-                for column in columns {
-                    write!(formatter, "{separator}{column}")?;
-                    separator = ", ";
+            Self::Missing { first, remaining } => {
+                write!(formatter, "missing required columns: {first}")?;
+                for column in remaining {
+                    write!(formatter, ", {column}")?;
                 }
                 Ok(())
             }
@@ -95,6 +96,19 @@ pub struct LastPassImportPlan {
     pub items: Vec<SecretValue>,
     pub source_count: crate::SecretImportSourceRecordCount,
     pub skipped_unsupported: crate::SecretImportUnsupportedRecordCount,
+}
+
+/// Only the strict `LastPass` header pass can supply this password lookup.
+pub(super) struct LastPassPasswordHeader<'a> {
+    indexes: &'a HashMap<LastPassColumn, usize>,
+}
+impl LastPassPasswordHeader<'_> {
+    pub(super) fn find(self) -> CsvExportColumn {
+        self.indexes
+            .get(&LastPassColumn::Password)
+            .copied()
+            .map_or(CsvExportColumn::NotExported, CsvExportColumn::Exported)
+    }
 }
 
 struct LastPassColumns {
@@ -126,18 +140,20 @@ impl TryFrom<&StringRecord> for LastPassColumns {
                 totp = CsvExportColumn::Exported(index);
             }
         }
-        let missing = || {
-            LastPassHeaderError::Missing(
-                LastPassColumn::iter()
-                    .filter(|column| !indexes.contains_key(column))
-                    .collect(),
-            )
+        let missing = |first| LastPassHeaderError::Missing {
+            first,
+            remaining: LastPassColumn::iter()
+                .filter(|column| *column != first && !indexes.contains_key(column))
+                .collect(),
         };
-        let required = |column| indexes.get(&column).copied().ok_or_else(missing);
+        let required = |column| indexes.get(&column).copied().ok_or_else(|| missing(column));
         Ok(Self {
             url: required(LastPassColumn::Url)?,
             username: required(LastPassColumn::Username)?,
-            password: OptionalPasswordColumn::try_from(headers).map_err(|_| missing())?,
+            password: OptionalPasswordColumn::try_from(LastPassPasswordHeader {
+                indexes: &indexes,
+            })
+            .map_err(|_| missing(LastPassColumn::Password))?,
             extra: required(LastPassColumn::Extra)?,
             name: required(LastPassColumn::Name)?,
             grouping: required(LastPassColumn::Grouping)?,
@@ -394,24 +410,40 @@ mod tests {
             },
             Rejection {
                 csv: "url,user_name,password,extra,name,grouping,fav\n",
-                reason: LastPassHeaderError::Missing(vec![LastPassColumn::Username]),
+                reason: LastPassHeaderError::Missing {
+                    first: LastPassColumn::Username,
+                    remaining: vec![],
+                },
                 diagnostic: "missing required columns: username",
             },
             Rejection {
+                csv: "url,username,secret,pass_word,extra,name,grouping,fav\n",
+                reason: LastPassHeaderError::Missing {
+                    first: LastPassColumn::Password,
+                    remaining: vec![],
+                },
+                diagnostic: "missing required columns: password",
+            },
+            Rejection {
                 csv: "url,username,password,extra,name,grouping,favorite\n",
-                reason: LastPassHeaderError::Missing(vec![LastPassColumn::Favorite]),
+                reason: LastPassHeaderError::Missing {
+                    first: LastPassColumn::Favorite,
+                    remaining: vec![],
+                },
                 diagnostic: "missing required columns: fav",
             },
             Rejection {
                 csv: "url\n",
-                reason: LastPassHeaderError::Missing(vec![
-                    LastPassColumn::Username,
-                    LastPassColumn::Password,
-                    LastPassColumn::Extra,
-                    LastPassColumn::Name,
-                    LastPassColumn::Grouping,
-                    LastPassColumn::Favorite,
-                ]),
+                reason: LastPassHeaderError::Missing {
+                    first: LastPassColumn::Username,
+                    remaining: vec![
+                        LastPassColumn::Password,
+                        LastPassColumn::Extra,
+                        LastPassColumn::Name,
+                        LastPassColumn::Grouping,
+                        LastPassColumn::Favorite,
+                    ],
+                },
                 diagnostic: "missing required columns: username, password, extra, name, grouping, fav",
             },
         ] {
