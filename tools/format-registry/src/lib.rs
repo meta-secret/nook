@@ -8,7 +8,8 @@ mod model;
 pub use history::{ArchiveRequest, HistoryError, HistoryPlan, SourceBase};
 
 pub use custom::CodecError;
-pub use discovery::DiscoveryError;
+pub use custom_events::CheckpointField;
+pub use discovery::{DiscoveryError, KeyringRename, ProtectionParameter, VersionMember};
 pub use model::{
     ChangeOperation, DiscoveredType, HistoricalPayload, TypeChange, TypeKind, TypeRecord,
     VariantChange,
