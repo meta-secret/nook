@@ -38,9 +38,7 @@ impl TryFrom<String> for CatalogMessage {
 impl CatalogMessage {
     #[must_use]
     pub fn lookup(&self, locale: SupportedAppLocale) -> TranslationLookup {
-        CatalogApplication::Full.lookup(BundledLookupRequest {
-            locale,
-            key: &self.0,
-        })
+        let Self(key) = self;
+        CatalogApplication::Full.lookup(BundledLookupRequest { locale, key })
     }
 }

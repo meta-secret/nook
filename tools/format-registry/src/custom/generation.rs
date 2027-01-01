@@ -216,15 +216,16 @@ impl StaticNames {
             return Err(CodecError::UnknownStateWriter);
         };
         let label = literal(body).ok_or(CodecError::UnknownStateWriter)?;
-        match self.0.values().find(|name| **name == label) {
+        let Self(names) = self;
+        match names.values().find(|name| **name == label) {
             Some(name) => Ok(json!({"type":"string","literal":name})),
             None => Err(CodecError::MissingStateVariant),
         }
     }
 
     fn retained(&self, body: &Expr) -> Result<Value> {
-        let marker = self
-            .0
+        let Self(names) = self;
+        let marker = names
             .get("Retained")
             .ok_or(CodecError::MissingStateVariant)?;
         let template = format!("{marker}:{{seal}}");
