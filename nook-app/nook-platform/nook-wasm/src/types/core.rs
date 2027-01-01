@@ -7,7 +7,7 @@ use nook_core::{
     SentinelConfiguration, SentinelPolicy, SharedReplication, TotpDigits, VaultArchitecture,
     VaultType,
 };
-use nook_i18n::keys;
+use nook_i18n::{CatalogMessage, keys};
 use std::time::Duration;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -279,12 +279,9 @@ impl NookProviderReplicationCapability {
     /// The translation key of the label a provider picker shows for this
     /// capability; Rust chooses it.
     #[wasm_bindgen(getter, js_name = labelKey)]
-    #[must_use]
-    pub fn label_key(&self) -> String {
+    pub fn label_key(&self) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
         let Self(capability) = self;
-        keys::ProviderPickerKey::from(capability)
-            .as_str()
-            .to_owned()
+        Ok(CatalogMessage::from(keys::ProviderPickerKey::from(capability)).encode()?)
     }
 
     /// Whether the provider replicates vaults of `replication`.
@@ -419,6 +416,10 @@ mod browser_tests {
         ));
         assert_eq!(local.kind()?.to_rust()?, ProviderKind::Local);
         assert_eq!(
+            local.label_key()?.to_rust()?,
+            CatalogMessage::from(keys::ProviderPickerKey::CapabilityPersonalOnly)
+        );
+        assert_eq!(
             local.supports(ReplicationType::Shared),
             ReplicationSupport::Unsupported
         );
@@ -426,6 +427,10 @@ mod browser_tests {
         let drive = NookProviderReplicationCapability::from(ProviderReplicationCapability::from(
             ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive),
         ));
+        assert_eq!(
+            drive.label_key()?.to_rust()?,
+            CatalogMessage::from(keys::ProviderPickerKey::CapabilityPersonalShared)
+        );
         assert_eq!(
             drive.supports(ReplicationType::Personal),
             ReplicationSupport::Supported
