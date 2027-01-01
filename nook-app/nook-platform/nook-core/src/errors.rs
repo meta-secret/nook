@@ -30,6 +30,10 @@ pub use nook_auth2::{
     RecoveryPassphraseErrorKind, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
     ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,
 };
+pub use nook_auth2::{
+    DeviceIdentityError, DeviceKeyDecryptionError, DeviceKeyDerivationError, DeviceKeyRandomError,
+    EnrollmentRandomError, ProtectionFieldError, SymmetricKeyError,
+};
 pub use nook_event_log::{EventError, EventErrorKind, EventResult};
 pub use session::{SessionError, SessionErrorKind, SessionResult};
 pub use vault_epoch::{VaultEpochError, VaultEpochErrorKind, VaultEpochResult};

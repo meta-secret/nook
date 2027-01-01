@@ -194,6 +194,10 @@ pub use errors::{
     VaultError, VaultFailure, VaultFormatError, VaultFormatErrorKind, VaultResult, VaultSyncError,
     VaultSyncErrorKind,
 };
+pub use errors::{
+    DeviceIdentityError, DeviceKeyDecryptionError, DeviceKeyDerivationError, DeviceKeyRandomError,
+    EnrollmentRandomError, ProtectionFieldError, SymmetricKeyError,
+};
 pub use errors::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKind};
 pub use errors::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};
 pub use google_authenticator_import::{
@@ -682,7 +686,7 @@ mod test_support {
 
     pub(crate) fn simple_genesis_projection() -> VaultResult<(VaultKeys, AppKey, StoredVaultYaml)> {
         let keys = crate::VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {

@@ -347,7 +347,7 @@ mod tests {
             let (signing, _) = SigningIdentity::generate()?;
             Ok(Self {
                 store_id: StoreId::generate()?,
-                identity: AppKey::generate()?,
+                identity: AppKey::generate(),
                 signing,
                 keys: VaultKeys::generate()?,
             })

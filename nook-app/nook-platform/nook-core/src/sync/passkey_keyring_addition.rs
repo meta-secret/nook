@@ -339,7 +339,7 @@ mod tests {
     fn browser_with_personal() -> anyhow::Result<(KeyringDirectory, KeyringId)> {
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
-            app_key: &AppKey::generate()?,
+            app_key: &AppKey::generate(),
             member_label: MemberLabelState::Unnamed,
         })?;
         Ok((created.directory, created.keyring_id))
@@ -390,7 +390,7 @@ mod tests {
         let (browser, _) = browser_with_personal()?;
         let before = browser.clone();
         let stranger = LaptopPasskey {
-            app_key: AppKey::generate()?,
+            app_key: AppKey::generate(),
             signer: SigningIdentity::generate()?.1,
         };
 

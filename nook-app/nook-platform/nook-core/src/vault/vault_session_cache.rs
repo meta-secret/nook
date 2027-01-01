@@ -113,8 +113,8 @@ mod tests {
             DeviceMode, SentinelPolicy, StoreId, VaultArchitecture, VaultRecordSet, VaultType,
         };
 
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
             CreateSentinelRootShareRecordsRequest {
                 participants: &[first.clone(), second.clone()],

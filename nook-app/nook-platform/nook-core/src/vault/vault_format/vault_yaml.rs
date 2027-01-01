@@ -600,7 +600,7 @@ secrets:
 
         let device_id = "abc123def4567890";
         let auth_id = format!("key_{}", "a".repeat(64));
-        let joiner = AppKey::generate()?;
+        let joiner = AppKey::generate();
         let join_request = JoinRequest {
             device_id: joiner.app_id().clone(),
             public_key: joiner.public_key(),
@@ -761,8 +761,8 @@ secrets:
 
     #[test]
     fn sentinel_records_use_dedicated_yaml_section() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
             CreateSentinelRootShareRecordsRequest {
                 participants: &[first, second],

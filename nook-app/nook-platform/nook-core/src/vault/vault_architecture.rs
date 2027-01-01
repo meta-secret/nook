@@ -502,8 +502,8 @@ mod tests {
     #[test]
     fn sentinel_record_validation_rejects_full_key_envelopes_and_mixed_share_sets()
     -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let architecture = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,
             SentinelPolicy {
@@ -577,8 +577,8 @@ mod tests {
 
     #[test]
     fn simple_record_validation_rejects_sentinel_shares() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
             CreateSentinelRootShareRecordsRequest {
                 participants: &[first, second],

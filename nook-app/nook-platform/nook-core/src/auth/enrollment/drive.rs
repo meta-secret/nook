@@ -10,7 +10,8 @@
 use crate::{
     AuthorizedAccountEmail, CheckedEnrollmentEnvelope, DecryptedEnrollmentPayload,
     EnrollmentEntryLabel, EnrollmentError, EnrollmentIssuance, EnrollmentIssueInput,
-    EnrollmentProviderDataRef, EnrollmentProviders, IsoTimestamp, SharedEnrollmentProviderData,
+    EnrollmentProviderDataRef, EnrollmentProviders, EnrollmentRandomError, IsoTimestamp,
+    SharedEnrollmentProviderData,
 };
 use nook_auth2::{DriveEnrollmentHint, EnrollmentResult, RecoveryWord};
 use serde::{Deserialize, Serialize};
@@ -50,7 +51,7 @@ impl DriveInvitePassphrase {
         let mut words = [""; 5];
         for word in &mut words {
             *word = RecoveryWord::generate()
-                .map_err(|_| EnrollmentError::RandomBytes("Drive invite".to_owned()))?
+                .map_err(EnrollmentRandomError::DriveInvite)?
                 .text();
         }
         Ok(Self(Zeroizing::new(words.join("-"))))

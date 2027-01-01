@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn a_marker_inside_a_plaintext_credential_never_authorizes_storage() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let marker = ProviderSecretText::try_from(format!("private-token {AGE_ARMOR_MARKER}"))?;
         let snapshot =
             AuthProvidersSnapshot::credential_fixture()?.with_spare_secret(marker.clone())?;
@@ -103,7 +103,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let protected = VaultCrypto::new(&keys.secrets_key)?.encrypt_value("private-token")?;
         let sealed = AuthProvidersSnapshot::credential_fixture()?
-            .sealed_credentials_projection(&AppKey::generate()?.public_key())?;
+            .sealed_credentials_projection(&AppKey::generate().public_key())?;
         let damaged = AuthProvidersSnapshot::from(sealed)
             .with_spare_secret(ProviderSecretText::try_from(protected)?)?;
         assert!(matches!(
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn admission_accepts_sealed_credentials_only() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         let sealed = plain.sealed_credentials_projection(&identity.public_key())?;
         for row in plain.providers {
@@ -141,7 +141,7 @@ mod tests {
             .map_err(|_| anyhow::anyhow!("a grant may contain no providers"))?
             .authenticate_for(&identity)?;
         // With no credentials to open, the original recipient still binds the approval.
-        assert!(bound.reauthenticate_for(&AppKey::generate()?).is_err());
+        assert!(bound.reauthenticate_for(&AppKey::generate()).is_err());
         Ok(())
     }
 }

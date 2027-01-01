@@ -96,7 +96,7 @@ mod tests {
             .delivery
             .encryption_public_key
             .seal_bytes(b"not-json")?;
-        let stranger = AppKey::generate()?;
+        let stranger = AppKey::generate();
         assert!(matches!(
             SentinelOnboardingRecipient {
                 package: &package,

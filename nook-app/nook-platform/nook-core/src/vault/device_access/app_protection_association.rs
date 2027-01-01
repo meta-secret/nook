@@ -30,9 +30,9 @@ mod tests {
     use crate::AppKey;
 
     #[test]
-    fn app_binding_names_matching_and_foreign_app_outcomes() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
-        let foreign = AppKey::generate()?;
+    fn app_binding_names_matching_and_foreign_app_outcomes() {
+        let app = AppKey::generate();
+        let foreign = AppKey::generate();
         assert_eq!(
             AppProtectionAppBindingRequest {
                 observed: app.app_id(),
@@ -49,6 +49,5 @@ mod tests {
             .classify(),
             AppProtectionAppBinding::DifferentApp
         );
-        Ok(())
     }
 }

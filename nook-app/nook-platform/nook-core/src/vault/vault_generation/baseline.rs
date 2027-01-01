@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn archived_passkey_wrap_and_signing_seed_still_open_after_isolation() -> anyhow::Result<()> {
-        let app = crate::AppKey::generate()?;
+        let app = crate::AppKey::generate();
         let keyring = crate::KeyringDirectory::empty()
             .create_keyring(crate::KeyringCreation {
                 label: "Protected",

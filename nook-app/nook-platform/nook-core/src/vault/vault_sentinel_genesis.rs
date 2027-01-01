@@ -231,7 +231,7 @@ mod tests {
             SentinelGenesisPhase::ReadyToFinalize.complete_delivery(),
             Err(SentinelDeliveryNotPending)
         );
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let (owner_signing, _) = SigningIdentity::generate()?;
         let session = StartSentinelGenesisArgs {
             label: "Owner".to_owned(),
@@ -243,7 +243,7 @@ mod tests {
             SentinelGenesisPhase::from(&session),
             SentinelGenesisPhase::CollectingParticipants
         );
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         let (peer_signing, _) = SigningIdentity::generate()?;
         let response: SentinelGenesisParticipantResponse = session
             .request()

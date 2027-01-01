@@ -80,7 +80,7 @@ mod tests {
 
     impl ProtectedFixture {
         pub(in super::super) fn new() -> anyhow::Result<Self> {
-            let app_key = crate::AppKey::generate()?;
+            let app_key = crate::AppKey::generate();
             let keyring = crate::KeyringDirectory::empty()
                 .create_keyring(crate::KeyringCreation {
                     label: "Protected",

@@ -628,8 +628,8 @@ mod tests {
         let owner = HistoryFixture::signer(5);
         let laptop = HistoryFixture::signer(6);
         let removed = HistoryFixture::signer(7);
-        let laptop_identity = AppKey::generate()?;
-        let removed_identity = AppKey::generate()?;
+        let laptop_identity = AppKey::generate();
+        let removed_identity = AppKey::generate();
         let mut fixture = HistoryFixture::new();
         // The last declaration re-binds the laptop key to another device; the
         // first declaration in causal order is the one that counts.

@@ -18,7 +18,7 @@ fn join_denial_converges_across_all_delivery_orders() -> anyhow::Result<()> {
 
 #[test]
 fn rejected_decisions_preserve_the_request_and_world() -> anyhow::Result<()> {
-    let joiner = AppKey::generate()?;
+    let joiner = AppKey::generate();
     let genesis = EventLogDevice::genesis("genesis")?;
     let mut peer = EventLogDevice::replica_of(&genesis)?;
     // Epoch identifiers are typed. A malformed store id still prevents the

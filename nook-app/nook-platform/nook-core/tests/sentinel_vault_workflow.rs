@@ -12,9 +12,9 @@ use nook_core::{
 
 #[test]
 fn sentinel_threshold_shares_block_single_device_and_unlock_with_quorum() -> anyhow::Result<()> {
-    let first = AppKey::generate()?;
-    let second = AppKey::generate()?;
-    let third = AppKey::generate()?;
+    let first = AppKey::generate();
+    let second = AppKey::generate();
+    let third = AppKey::generate();
     let (keys, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
         CreateSentinelRootShareRecordsRequest {
             participants: &[first.clone(), second.clone(), third.clone()],

@@ -406,7 +406,7 @@ mod tests {
         let original = AgeArmoredCiphertext::try_from(&record.value)?;
         let expected = VaultCrypto::new(old_key)?.decrypt_value(&original)?;
         let records = [record];
-        let revoked = AppKey::generate()?;
+        let revoked = AppKey::generate();
         let rotated = VaultKeyRotation {
             records: &records,
             old_keys: &old_keys,
@@ -461,7 +461,7 @@ mod tests {
     fn an_empty_roster_commits_to_the_canonical_empty_array() -> anyhow::Result<()> {
         let old = VaultKeys::generate()?;
         let new = VaultKeys::generate()?;
-        let holder = AppKey::generate()?;
+        let holder = AppKey::generate();
         let contents = EpochCheckpointContents {
             secrets: Vec::new(),
             vault_name: EpochVaultName::Unnamed,
@@ -499,8 +499,8 @@ mod tests {
     impl TwoDeviceVault {
         fn enrolled() -> anyhow::Result<Self> {
             let old_keys = VaultKeys::generate()?;
-            let owner = AppKey::generate()?;
-            let joiner = AppKey::generate()?;
+            let owner = AppKey::generate();
+            let joiner = AppKey::generate();
             let (signing, _) = SigningIdentity::generate()?;
             let mut records =
                 vec![owner.auth_record(&old_keys.secrets_key, &old_keys.members_key)?];
@@ -652,7 +652,7 @@ mod tests {
             records,
         } = TwoDeviceVault::enrolled()?;
         let new_keys = VaultKeys::generate()?;
-        let off_roster = AppKey::generate()?;
+        let off_roster = AppKey::generate();
         let checkpoint = VaultMetaRecordRewrap {
             records_snapshot: &records,
             old_members_key: &old_keys.members_key,

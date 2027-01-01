@@ -258,7 +258,7 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             let (signer, _) = SigningIdentity::generate()?;
             Ok(Self {
-                key: AppKey::generate()?,
+                key: AppKey::generate(),
                 signer,
                 time: IsoTimestamp::parse("2026-10-12T00:00:00Z")?,
             })

@@ -207,7 +207,7 @@ pub mod tests {
 
     impl InventoryFixture {
         fn new() -> anyhow::Result<Self> {
-            let browser = AppKey::generate()?;
+            let browser = AppKey::generate();
             let store_id = StoreId::generate()?;
             let keyring =
                 Keyring::create_with_app_key("Personal", &browser, MemberLabelState::Unnamed)?
@@ -218,7 +218,7 @@ pub mod tests {
             let fixture = Self {
                 keyring: keyring.keyring,
                 browser,
-                extension: AppKey::generate()?,
+                extension: AppKey::generate(),
                 signing,
                 keys: keyring.keys,
                 store_id,

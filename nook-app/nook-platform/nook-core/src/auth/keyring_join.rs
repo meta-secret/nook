@@ -241,7 +241,7 @@ mod tests {
     impl Device {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -385,7 +385,7 @@ mod tests {
 
     impl Browser {
         fn with_keyring_in_use_and(asking: &Device) -> anyhow::Result<Self> {
-            let in_use_key = AppKey::generate()?;
+            let in_use_key = AppKey::generate();
             let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
                 label: "Personal",
                 app_key: &in_use_key,
@@ -644,7 +644,7 @@ mod tests {
             .map(|(store_id, _)| store_id.clone())
             .ok_or_else(|| anyhow::anyhow!("the keyring keeps two vaults"))?;
         let rotated = VaultKeys::generate()?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let recipient = other.public_key();
         keyring.append_by_founder(vec![KeyringControlOperation::VaultDekGranted {
             store_id: store_id.clone(),

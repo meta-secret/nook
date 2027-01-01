@@ -4,7 +4,7 @@ use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::{
     AppId, LocalEventStore, ObservedHeads, SecretPayloadYaml, SigningIdentity, SymmetricKey,
-    VaultCrypto, VaultError, VaultEventSession, VaultKeys,
+    SymmetricKeyError, ValidationError, VaultCrypto, VaultError, VaultEventSession, VaultKeys,
 };
 
 use std::slice;
@@ -191,7 +191,9 @@ impl RotationFixture<'_> {
         };
         assert!(matches!(
             rejection.cause,
-            VaultError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)
+            VaultError::Validation(ValidationError::SymmetricKeyInvalid(
+                SymmetricKeyError::Reused
+            ))
         ));
         assert_eq!(rejection.session.key_epoch, before.key_epoch);
         assert_eq!(rejection.session.heads, before.heads);
@@ -222,8 +224,8 @@ fn rotations_reject_reused_keys_before_publication() -> VaultResult<()> {
 
 #[test]
 fn rotation_grants_both_new_keys_only_to_surviving_members() -> VaultResult<()> {
-    let survivor = nook_core::AppKey::generate()?;
-    let revoked = nook_core::AppKey::generate()?;
+    let survivor = nook_core::AppKey::generate();
+    let revoked = nook_core::AppKey::generate();
     let device = EventLogDevice::genesis("owner")?
         .grant_for_rotation(&survivor)?
         .grant_for_rotation(&revoked)?;
