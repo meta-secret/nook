@@ -3,7 +3,7 @@
 use super::super::{CompanionPairingCandidateFailure, PairingActivationCandidate};
 use nook_app_common::ObjectVersion;
 use nook_companion_core::{CompanionPairingApproval, CompanionPairingEpochMilliseconds};
-use nook_core::{AuthProvidersSnapshot, EventId, Sha256Hex, StoreId, VaultApplication};
+use nook_core::{EventId, ProviderRows, Sha256Hex, StoreId, VaultApplication};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -72,9 +72,9 @@ impl<'a> TryFrom<&'a PairingActivationCandidate> for EncodedCandidate<'a> {
                 ))
             })
             .collect::<Result<Vec<_>, Self::Error>>()?;
-        let snapshot: &AuthProvidersSnapshot = (&candidate.providers).into();
-        let providers =
-            serde_json::to_string(snapshot).map_err(|_| CandidateSchema::integrity())?;
+        let rows = ProviderRows::from(&candidate.providers);
+        let providers = serde_json::to_string(&candidate.providers)
+            .map_err(|_| CandidateSchema::integrity())?;
         Ok(Self {
             gate_key: CandidateSchema::gate_key(&candidate.vault_store_id),
             gate: ActivationGate {
@@ -86,7 +86,7 @@ impl<'a> TryFrom<&'a PairingActivationCandidate> for EncodedCandidate<'a> {
                 event_count: u32::try_from(events.len())
                     .map_err(|_| CandidateSchema::integrity())?,
                 event_heads: &candidate.event_heads,
-                provider_count: u32::try_from(snapshot.providers.len())
+                provider_count: u32::try_from(rows.providers.len())
                     .map_err(|_| CandidateSchema::integrity())?,
                 event_payload_keys: events.iter().map(|(key, _)| key.clone()).collect(),
                 provider_payload_key: format!("{prefix}:providers"),

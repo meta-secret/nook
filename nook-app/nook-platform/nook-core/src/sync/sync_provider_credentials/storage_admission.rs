@@ -8,7 +8,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{ProviderCredentials, RecipientEnvelopes};
+use super::RecipientEnvelopes;
 use crate::{AgeArmoredCiphertext, AuthProvidersSnapshot, EnginePrecondition, StorageProvider};
 
 /// A structurally checked extension row, with no claim about its recipient.
@@ -35,21 +35,18 @@ impl StorageProvider {
     }
 }
 
-impl TryFrom<AuthProvidersSnapshot> for ProviderCredentials<RecipientEnvelopes> {
+impl TryFrom<AuthProvidersSnapshot> for RecipientEnvelopes {
     type Error = EnginePrecondition;
 
     fn try_from(snapshot: AuthProvidersSnapshot) -> Result<Self, Self::Error> {
         for row in &snapshot.providers {
             row.check_credential_envelopes()?;
         }
-        Ok(Self {
-            snapshot,
-            state: RecipientEnvelopes,
-        })
+        Ok(Self { snapshot })
     }
 }
 
-impl ProviderCredentials<RecipientEnvelopes> {
+impl RecipientEnvelopes {
     /// Both merge operations select whole credentials from checked snapshots.
     /// Neither operation proves that a key can open the resulting set.
     #[must_use]
@@ -58,7 +55,6 @@ impl ProviderCredentials<RecipientEnvelopes> {
             snapshot: self
                 .snapshot
                 .replace_active_vault_grants(&incoming.snapshot),
-            state: RecipientEnvelopes,
         }
     }
 
@@ -68,14 +64,13 @@ impl ProviderCredentials<RecipientEnvelopes> {
             snapshot: self
                 .snapshot
                 .replace_keyring_providers(&incoming.snapshot.providers),
-            state: RecipientEnvelopes,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AdmittedProviderRow, ProviderCredentials};
+    use super::{AdmittedProviderRow, RecipientEnvelopes};
     use crate::{
         AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot, EnginePrecondition,
         MultiDeviceError, ProviderSecretText, VaultCrypto, VaultKeys,
@@ -91,7 +86,7 @@ mod tests {
         let encrypted: &AuthProvidersSnapshot = (&sealed).into();
         let damaged = encrypted.clone().with_spare_secret(marker)?;
         assert!(matches!(
-            ProviderCredentials::try_from(damaged),
+            RecipientEnvelopes::try_from(damaged),
             Err(EnginePrecondition::ProviderCredentialUnencrypted)
         ));
         let wire = serde_json::to_string(encrypted)?;
@@ -99,7 +94,7 @@ mod tests {
         let opened = AuthProvidersSnapshot::from(sealed)
             .open_credentials(&identity)
             .map_err(MultiDeviceError::from)?;
-        assert_eq!(<&AuthProvidersSnapshot>::from(&opened), &snapshot);
+        assert_eq!(AuthProvidersSnapshot::from(opened), snapshot);
         Ok(())
     }
 
@@ -112,7 +107,7 @@ mod tests {
         let damaged = AuthProvidersSnapshot::from(sealed)
             .with_spare_secret(ProviderSecretText::try_from(protected)?)?;
         assert!(matches!(
-            ProviderCredentials::try_from(damaged),
+            RecipientEnvelopes::try_from(damaged),
             Err(EnginePrecondition::ProviderCredentialUnencrypted)
         ));
         Ok(())
@@ -135,14 +130,14 @@ mod tests {
         let encrypted: &AuthProvidersSnapshot = (&sealed).into();
         let wire = serde_json::to_vec(encrypted)?;
         let stored: AuthProvidersSnapshot = serde_json::from_slice(&wire)?;
-        let checked = ProviderCredentials::try_from(stored)
+        let checked = RecipientEnvelopes::try_from(stored)
             .map_err(|_| anyhow::anyhow!("complete envelopes must be admitted"))?;
         assert_eq!(<&AuthProvidersSnapshot>::from(&checked), encrypted);
         let empty = AuthProvidersSnapshot {
             providers: Vec::new(),
             active_vault_store_id: ActiveVaultScope::StoreId("store-1".to_owned()),
         };
-        let bound = ProviderCredentials::try_from(empty)
+        let bound = RecipientEnvelopes::try_from(empty)
             .map_err(|_| anyhow::anyhow!("a grant may contain no providers"))?
             .authenticate_for(&identity)?;
         // With no credentials to open, the original recipient still binds the approval.

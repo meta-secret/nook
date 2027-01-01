@@ -8,7 +8,7 @@ use nook_companion_core::{
 };
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{
-    AuthProvidersSnapshot, AuthenticatedRecipient, ProviderCredentials, VaultApplication, VaultType,
+    AuthProvidersSnapshot, AuthenticatedRecipient, RecipientEnvelopes, VaultApplication, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -130,7 +130,7 @@ impl NookCompanionPairingApprovalAuthority {
         if approval.provider_manifest_digest != digest {
             return Err(CompanionPairingFailure::ProviderManifestMismatch);
         }
-        let providers = ProviderCredentials::try_from(providers)
+        let providers = RecipientEnvelopes::try_from(providers)
             .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?
             .authenticate_for(&identity)
             .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?;
@@ -162,7 +162,7 @@ impl From<CompanionPairingFailure> for NookError {
 #[wasm_bindgen]
 pub struct NookPrevalidatedCompanionPairingApproval {
     binding: AdmittedCompanionPairingApproval,
-    providers: ProviderCredentials<AuthenticatedRecipient>,
+    providers: AuthenticatedRecipient,
 }
 
 #[cfg(test)]
@@ -343,7 +343,9 @@ mod tests {
                     &(fixture.providers).into_ts()?,
                 )
                 .map_err(|error| anyhow::anyhow!("unexpected rejection: {error:?}"))?;
-            let snapshot: &AuthProvidersSnapshot = (&admitted.providers).into();
+            let snapshot = admitted
+                .providers
+                .reauthenticate_for(&fixture.manager.device_identity()?)?;
             assert_eq!(
                 snapshot.active_vault_store_id,
                 ActiveVaultScope::StoreId(StoreId::before_genesis_placeholder().into_inner())

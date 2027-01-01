@@ -489,7 +489,7 @@ pub use session::{
 pub(crate) use sync_provider_credentials::ProviderCredentialEncoding;
 pub use sync_provider_credentials::{
     AGE_ARMOR_MARKER, AdmittedProviderRow, AuthenticatedRecipient, OpenedCredentials,
-    ProviderCredentialRejection, ProviderCredentials, RecipientEnvelopes,
+    ProviderCredentialRejection, RecipientEnvelopes,
 };
 pub use sync_provider_store::{
     ActiveProviderCredentialsRequest, ActiveProviderLoginSetup, ActiveVaultProviderRows,

@@ -13,8 +13,8 @@ use nook_companion_core::{
 use nook_core::VaultEvent;
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
 use nook_core::{
-    AppKey, AuthEnvelopes, AuthProvidersSnapshot, AuthenticatedRecipient, EventId,
-    EventStorageBytes, ProviderCredentials, StoreId, VaultApplication, VaultType,
+    AppKey, AuthEnvelopes, AuthenticatedRecipient, EventId, EventStorageBytes, ProviderRows,
+    StoreId, VaultApplication, VaultType,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -55,7 +55,7 @@ struct PairingActivationCandidate {
     application: VaultApplication,
     events: Vec<PairingActivationEvent>,
     event_heads: Vec<EventId>,
-    providers: ProviderCredentials<AuthenticatedRecipient>,
+    providers: AuthenticatedRecipient,
     stored_at: CompanionPairingEpochMilliseconds,
 }
 
@@ -255,7 +255,7 @@ impl ActivationClock for BrowserActivationClock {
 struct CurrentActivationBinding<'a> {
     approval: &'a CompanionPairingApproval,
     store_id: &'a StoreId,
-    providers: &'a ProviderCredentials<AuthenticatedRecipient>,
+    providers: &'a AuthenticatedRecipient,
     manager: &'a NookVaultManager,
     observed_at: CompanionPairingEpochMilliseconds,
 }
@@ -307,9 +307,10 @@ impl CurrentActivationBinding<'_> {
         {
             return Err(CompanionPairingCandidateFailure::ManagerBinding);
         }
-        let snapshot: &AuthProvidersSnapshot = self.providers.into();
-        if !matches!(&snapshot.active_vault_store_id, ActiveVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
-            || snapshot.providers.iter().any(|provider| {
+        let active: &ActiveVaultScope = self.providers.into();
+        let rows = ProviderRows::from(self.providers);
+        if !matches!(active, ActiveVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
+            || rows.providers.iter().any(|provider| {
                 !matches!(&provider.store_id, ProviderVaultScope::StoreId(id) if id == self.approval.vault_store_id.as_str())
             })
             || (!self
@@ -317,7 +318,7 @@ impl CurrentActivationBinding<'_> {
                 .request
                 .scopes
                 .contains(&ExtensionConnectScope::SyncProviderCredentials)
-                && !snapshot.providers.is_empty())
+                && !rows.providers.is_empty())
         {
             return Err(CompanionPairingCandidateFailure::ProviderBinding);
         }
@@ -397,7 +398,7 @@ impl NookPreparedCompanionPairingActivation {
 mod tests {
     use super::super::tests::ActivationFixture;
     use super::*;
-    use nook_core::{ActiveVaultScope, AppKey, SymmetricKey, VaultKeys};
+    use nook_core::{ActiveVaultScope, AppKey, RecipientEnvelopes, SymmetricKey, VaultKeys};
     use std::{cell::RefCell, collections::VecDeque};
 
     pub(super) struct DeterministicClock {
@@ -535,7 +536,7 @@ mod tests {
                 candidate.vault_store_id,
                 StoreId::parse("store_testtoken11")?
             );
-            let snapshot: &AuthProvidersSnapshot = (&candidate.providers).into();
+            let snapshot = ProviderRows::from(&candidate.providers);
             assert!(snapshot.providers.is_empty());
             Ok(())
         }
@@ -640,10 +641,14 @@ mod tests {
     #[test]
     fn effect_time_provider_scope_is_revalidated() -> anyhow::Result<()> {
         let mut fixture = CandidateFixture::new()?;
-        let original: &AuthProvidersSnapshot = (&fixture.prepared.approval.providers).into();
+        let original = fixture
+            .prepared
+            .approval
+            .providers
+            .reauthenticate_for(&fixture.manager.device_identity()?)?;
         let mut changed = original.clone();
         changed.active_vault_store_id = ActiveVaultScope::StoreId("store_testtoken12".to_owned());
-        fixture.prepared.approval.providers = ProviderCredentials::try_from(changed)
+        fixture.prepared.approval.providers = RecipientEnvelopes::try_from(changed)
             .map_err(|_| anyhow::anyhow!("expected checked provider snapshot"))?
             .authenticate_for(&fixture.manager.device_identity()?)?;
         assert!(matches!(
