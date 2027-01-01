@@ -36,7 +36,7 @@ impl KeeperColumn {
             Self::Login => headers.find(&["login", "username", "user name"]),
             Self::Password => RequiredPasswordHeader::Standard(headers).find(),
             Self::WebsiteAddress => headers.find(&[
-                "website address",
+                "websiteaddress",
                 "login url",
                 "url",
                 "website",
