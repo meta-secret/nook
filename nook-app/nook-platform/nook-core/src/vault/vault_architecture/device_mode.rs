@@ -7,10 +7,7 @@ use nook_app_common::{
 use serde::{Deserialize, Serialize};
 
 #[wasm_bindgen(js_name = DeviceMode)]
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize, strum::IntoStaticStr,
-)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
 pub enum DeviceModeV2 {

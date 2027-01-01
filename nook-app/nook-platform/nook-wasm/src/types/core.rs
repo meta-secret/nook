@@ -312,10 +312,13 @@ impl NookProviderReplicationCapability {
 
     #[wasm_bindgen(getter, js_name = sharedJoinerIdentity)]
     pub fn shared_joiner_identity(&self) -> Result<String, crate::NookRejection> {
-        match self.0.shared {
-            SharedReplication::Supported(ProviderJoinerIdentity::Required(kind)) => {
-                Ok(<&str>::from(kind).to_owned())
-            }
+        use nook_core::SharedJoinerIdentityKind;
+
+        let Self(capability) = self;
+        match capability.shared {
+            SharedReplication::Supported(ProviderJoinerIdentity::Required(
+                SharedJoinerIdentityKind::Email,
+            )) => Ok("email".to_owned()),
             SharedReplication::Supported(ProviderJoinerIdentity::NotRequired)
             | SharedReplication::Unsupported => {
                 Err(NookError::invariant("shared joiner identity is not required").into())

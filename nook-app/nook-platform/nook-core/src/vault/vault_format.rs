@@ -327,7 +327,7 @@ mod tests {
     use std::{error, io};
 
     use super::*;
-    use crate::{SecretId, StoredRecordPayload};
+    use crate::{SecretId, StoredRecordPayload, VaultVersion};
 
     type TestResult = Result<(), Box<dyn error::Error>>;
 
@@ -563,10 +563,11 @@ mod tests {
     #[test]
     fn store_id_roundtrip() -> TestResult {
         let records = VaultFormatTestData::sample_records();
+        let version = VaultVersion::from(1);
         let yaml = VaultFormatTestData::serialize_stored_yaml_with_store(
             &records,
             VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
-            VaultVersionWrite::Version(1.into()),
+            VaultVersionWrite::Version(version),
         )?;
         assert!(yaml.as_str().contains("store_id:"));
         assert!(yaml.as_str().starts_with("version: V2\ndata:\n"));
@@ -574,7 +575,7 @@ mod tests {
         assert!(yaml.as_str().contains("vault_version: 1"));
         let document = VaultFormatDocument::from(&yaml);
         assert_eq!(document.schema_version()?, VaultSchemaVersion::CURRENT);
-        assert_eq!(u64::from(document.version()?), 1);
+        assert_eq!(document.version()?, version);
         assert_eq!(
             document.store_id()?,
             VaultStoreIdentity::Assigned("store_SMypl8K0w9Y".to_owned())
@@ -650,11 +651,12 @@ mod tests {
     #[test]
     fn vault_name_roundtrip_and_update() -> TestResult {
         let records = VaultFormatTestData::sample_records();
+        let version = VaultVersion::from(1);
         let yaml = VaultFormatTestData::serialize_stored_yaml_with_name(
             &records,
             VaultStoreIdentityRef::Assigned("store_SMypl8K0w9Y"),
             VaultNameRef::Named("  Personal vault  "),
-            VaultVersionWrite::Version(1.into()),
+            VaultVersionWrite::Version(version),
         )?;
         assert!(yaml.as_str().contains("name:"));
         let document = VaultFormatDocument::from(&yaml);
@@ -667,7 +669,7 @@ mod tests {
         let renamed = document.rename("Work vault")?;
         let document = VaultFormatDocument::from(&renamed);
         assert_eq!(document.name()?, VaultName::Named("Work vault".to_owned()));
-        assert_eq!(u64::from(document.version()?), 1);
+        assert_eq!(document.version()?, version);
         assert_eq!(
             document.store_id()?,
             VaultStoreIdentity::Assigned("store_SMypl8K0w9Y".to_owned())

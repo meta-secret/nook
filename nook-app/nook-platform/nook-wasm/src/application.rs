@@ -6,7 +6,6 @@
 
 use std::cell::Cell;
 
-#[cfg(test)]
 use nook_core::VaultApplication;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,19 +41,29 @@ impl ConfiguredVaultApplication {
                 nook_core::VaultApplication::Simple | nook_core::VaultApplication::UnifiedDevelopment)))
     }
 
-    pub fn configure_vault_application(application: nook_core::VaultApplication) {
-        CONFIGURED_APPLICATION.with(|configured| match configured.get() {
-            ApplicationConfiguration::Unconfigured => configured.set(
+    pub fn configure_vault_application(application: VaultApplication) {
+        match CONFIGURED_APPLICATION.get() {
+            ApplicationConfiguration::Unconfigured => CONFIGURED_APPLICATION.set(
                 ApplicationConfiguration::Configured(ConfiguredVaultApplication { application }),
             ),
             ApplicationConfiguration::Configured(existing)
                 if existing.application == application => {}
             ApplicationConfiguration::Configured(existing) => panic!(
                 "WASM application already configured as {}; cannot change it to {}",
-                <&str>::from(existing.application),
-                <&str>::from(application)
+                match existing.application {
+                    VaultApplication::UnifiedDevelopment => "unified-development",
+                    VaultApplication::Simple => "simple",
+                    VaultApplication::Sentinel => "sentinel",
+                    VaultApplication::Extension => "extension",
+                },
+                match application {
+                    VaultApplication::UnifiedDevelopment => "unified-development",
+                    VaultApplication::Simple => "simple",
+                    VaultApplication::Sentinel => "sentinel",
+                    VaultApplication::Extension => "extension",
+                },
             ),
-        });
+        }
     }
 }
 

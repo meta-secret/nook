@@ -34,7 +34,12 @@ impl ConfiguredVaultApplication {
 /// Return the stable semantic application name used by browser debug hooks.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn configured_vault_application_name() -> String {
-    <&str>::from(ConfiguredVaultApplication::configured_vault_application()).to_owned()
+    match ConfiguredVaultApplication::configured_vault_application() {
+        VaultApplication::UnifiedDevelopment => "unified-development".to_owned(),
+        VaultApplication::Simple => "simple".to_owned(),
+        VaultApplication::Sentinel => "sentinel".to_owned(),
+        VaultApplication::Extension => "extension".to_owned(),
+    }
 }
 
 /// Return whether the configured application is the Simple Vault artifact.

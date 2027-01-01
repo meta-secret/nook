@@ -20,8 +20,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Connect pre-flight status shared by every host adapter.
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VaultAccessStatus {
     NewVault,
     Ready,
@@ -33,7 +32,13 @@ pub enum VaultAccessStatus {
 
 impl fmt::Display for VaultAccessStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str((*self).into())
+        match self {
+            Self::NewVault => f.write_str("new_vault"),
+            Self::Ready => f.write_str("ready"),
+            Self::NeedsEnrollment => f.write_str("needs_enrollment"),
+            Self::JoinPending => f.write_str("join_pending"),
+            Self::RemoteMissing => f.write_str("remote_missing"),
+        }
     }
 }
 
@@ -245,16 +250,25 @@ mod tests {
 
     #[test]
     fn vault_access_status_labels_are_stable_across_host_bindings() {
-        assert_eq!(<&str>::from(VaultAccessStatus::NewVault), "new_vault");
-        assert_eq!(<&str>::from(VaultAccessStatus::Ready), "ready");
         assert_eq!(
-            <&str>::from(VaultAccessStatus::NeedsEnrollment),
-            "needs_enrollment"
+            format!("access: {}", VaultAccessStatus::NewVault),
+            "access: new_vault"
         );
-        assert_eq!(<&str>::from(VaultAccessStatus::JoinPending), "join_pending");
         assert_eq!(
-            <&str>::from(VaultAccessStatus::RemoteMissing),
-            "remote_missing"
+            format!("access: {}", VaultAccessStatus::Ready),
+            "access: ready"
+        );
+        assert_eq!(
+            format!("access: {}", VaultAccessStatus::NeedsEnrollment),
+            "access: needs_enrollment"
+        );
+        assert_eq!(
+            format!("access: {}", VaultAccessStatus::JoinPending),
+            "access: join_pending"
+        );
+        assert_eq!(
+            format!("access: {}", VaultAccessStatus::RemoteMissing),
+            "access: remote_missing"
         );
     }
     use crate::{
