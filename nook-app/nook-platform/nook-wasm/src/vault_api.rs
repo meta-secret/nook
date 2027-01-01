@@ -121,7 +121,8 @@ impl NookProviderSaveOutcome {
     pub fn into_invite(
         self,
     ) -> Result<tsify::Ts<nook_core::GuidedInviteSnapshot>, crate::NookRejection> {
-        let invite = self.0.into_invite().map_err(NookError::Precondition)?;
+        let Self(outcome) = self;
+        let invite = outcome.into_invite().map_err(NookError::Precondition)?;
         Ok(invite.encode()?)
     }
 

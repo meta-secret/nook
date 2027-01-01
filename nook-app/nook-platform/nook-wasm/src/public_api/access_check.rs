@@ -430,7 +430,7 @@ mod browser_tests {
         )?;
         let source = NookRemoteSource::ICloud {
             token: ProviderSecretText::try_from("test-token".to_owned())?,
-            share_target: String::try_from(&target)?.try_into()?,
+            share_target: (&target).try_into()?,
         }
         .encode()?;
         const QUERY: &str = "/shared/records/query";

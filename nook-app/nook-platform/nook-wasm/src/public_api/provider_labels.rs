@@ -1,4 +1,5 @@
 use crate::TypedInput;
+use nook_core::{ProviderSetupHeading, StorageMode};
 use nook_i18n::keys::ToastsKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -17,7 +18,14 @@ pub fn wasm_storage_mode_for_provider(
     kind: &tsify::Ts<nook_core::ProviderKind>,
 ) -> Result<String, crate::NookRejection> {
     let kind = kind.decode()?;
-    Ok(<&str>::from(nook_core::StorageMode::from(kind)).to_owned())
+    Ok(match StorageMode::from(kind) {
+        StorageMode::Local => "local",
+        StorageMode::Github => "github",
+        StorageMode::GoogleDrive => "google-drive",
+        StorageMode::ICloud => "icloud",
+        StorageMode::S3 => "s3",
+    }
+    .to_owned())
 }
 
 /// The label a row of `kind` takes from a detail: a folder name, a
@@ -71,7 +79,11 @@ pub fn provider_setup_name_key(
     request: &tsify::Ts<nook_core::ProviderSetupNameRequest>,
 ) -> Result<String, crate::NookRejection> {
     let request = request.decode()?;
-    Ok(<&str>::from(&request).to_owned())
+    Ok(match ProviderSetupHeading::from(request.kind) {
+        ProviderSetupHeading::ThisBrowser => request.this_browser_key,
+        ProviderSetupHeading::Storage(key) => key.as_str().to_owned(),
+        ProviderSetupHeading::Picker(key) => key.as_str().to_owned(),
+    })
 }
 
 #[cfg(test)]

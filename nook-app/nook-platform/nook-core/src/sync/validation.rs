@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use crate::ReplicationType;
 use crate::errors::{ValidationError, ValidationResult};
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
@@ -33,23 +34,15 @@ pub enum StorageMode {
     S3,
 }
 
-impl From<StorageMode> for &'static str {
-    /// Canonical short tag used at every cross-language boundary (wasm-bindgen
-    /// arguments, `IndexedDB` JSON, GitHub PR descriptions, log lines).
-    fn from(mode: StorageMode) -> Self {
-        match mode {
-            StorageMode::Local => "local",
-            StorageMode::Github => "github",
-            StorageMode::GoogleDrive => "google-drive",
-            StorageMode::ICloud => "icloud",
-            StorageMode::S3 => "s3",
-        }
-    }
-}
-
 impl fmt::Display for StorageMode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str((*self).into())
+        f.write_str(match self {
+            Self::Local => "local",
+            Self::Github => "github",
+            Self::GoogleDrive => "google-drive",
+            Self::ICloud => "icloud",
+            Self::S3 => "s3",
+        })
     }
 }
 
@@ -100,33 +93,23 @@ impl From<ProviderKind> for keys::ToastsKey {
     }
 }
 
-impl From<ProviderKind> for &'static str {
-    /// The name logs and the replication error use.
-    fn from(kind: ProviderKind) -> Self {
-        match kind {
-            ProviderKind::Local => "local",
-            ProviderKind::LocalFolder => "local-folder",
-            ProviderKind::Github => "github",
-            ProviderKind::OauthFile(preset) => preset.into(),
-            ProviderKind::S3 => "s3",
-        }
-    }
-}
-
 impl ProviderKind {
-    /// The name a setup heading gives this provider; this browser's own
-    /// store takes the host's words for it.
-    #[must_use]
-    pub const fn setup_name_key(self, this_browser: &str) -> &str {
-        match self {
-            Self::Local => this_browser,
-            Self::LocalFolder => keys::ProviderPickerKey::LocalFolder.as_str(),
-            Self::Github => keys::AuthStorageKey::Github.as_str(),
-            Self::OauthFile(OAuthFilePreset::GoogleDrive) => {
-                keys::ProviderPickerKey::GoogleDrive.as_str()
+    pub(crate) fn unsupported_replication(self, replication: ReplicationType) -> ValidationError {
+        ValidationError::UnsupportedProviderReplication {
+            provider: match self {
+                Self::Local => "local",
+                Self::LocalFolder => "local-folder",
+                Self::Github => "github",
+                Self::OauthFile(OAuthFilePreset::GoogleDrive) => "google-drive",
+                Self::OauthFile(OAuthFilePreset::ICloud) => "icloud",
+                Self::S3 => "s3",
             }
-            Self::OauthFile(OAuthFilePreset::ICloud) => keys::ProviderPickerKey::Icloud.as_str(),
-            Self::S3 => keys::ProviderPickerKey::S3.as_str(),
+            .to_owned(),
+            replication_type: match replication {
+                ReplicationType::Personal => "personal",
+                ReplicationType::Shared => "shared",
+            }
+            .to_owned(),
         }
     }
 }
@@ -140,9 +123,28 @@ pub struct ProviderSetupNameRequest {
     pub this_browser_key: String,
 }
 
-impl<'a> From<&'a ProviderSetupNameRequest> for &'a str {
-    fn from(request: &'a ProviderSetupNameRequest) -> Self {
-        request.kind.setup_name_key(&request.this_browser_key)
+/// The host supplies the local title, while the picker owns remote labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderSetupHeading {
+    ThisBrowser,
+    Storage(keys::AuthStorageKey),
+    Picker(keys::ProviderPickerKey),
+}
+
+impl From<ProviderKind> for ProviderSetupHeading {
+    fn from(kind: ProviderKind) -> Self {
+        match kind {
+            ProviderKind::Local => Self::ThisBrowser,
+            ProviderKind::LocalFolder => Self::Picker(keys::ProviderPickerKey::LocalFolder),
+            ProviderKind::Github => Self::Storage(keys::AuthStorageKey::Github),
+            ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive) => {
+                Self::Picker(keys::ProviderPickerKey::GoogleDrive)
+            }
+            ProviderKind::OauthFile(OAuthFilePreset::ICloud) => {
+                Self::Picker(keys::ProviderPickerKey::Icloud)
+            }
+            ProviderKind::S3 => Self::Picker(keys::ProviderPickerKey::S3),
+        }
     }
 }
 
@@ -181,13 +183,23 @@ pub struct ICloudSharedTarget {
     pub short_guid: String,
 }
 
-impl TryFrom<&ICloudSharedTarget> for String {
+impl TryFrom<&ICloudSharedTarget> for ICloudShareTargetId {
     type Error = ValidationError;
 
     /// Serialize the target into the opaque provider/enrollment storage id.
     fn try_from(target: &ICloudSharedTarget) -> Result<Self, Self::Error> {
+        for component in [
+            &target.zone_name,
+            &target.owner_record_name,
+            &target.root_record_name,
+            &target.short_guid,
+        ] {
+            if component.trim().is_empty() {
+                return Err(ValidationError::SharedStorageTargetRequired);
+            }
+        }
         serde_json::to_string(target)
-            .map(|encoded| format!("icloud-share-v1:{encoded}"))
+            .map(|encoded| Self(format!("icloud-share-v1:{encoded}")))
             .map_err(|_| ValidationError::SharedStorageTargetRequired)
     }
 }
@@ -250,8 +262,8 @@ impl TryFrom<&ICloudShareTargetId> for ICloudSharedTarget {
     type Error = ValidationError;
 
     /// The share and zone the id names.
-    fn try_from(id: &ICloudShareTargetId) -> Result<Self, Self::Error> {
-        ICloudSharedTarget::try_from(id.as_str())
+    fn try_from(ICloudShareTargetId(id): &ICloudShareTargetId) -> Result<Self, Self::Error> {
+        Self::try_from(id.as_str())
     }
 }
 
@@ -272,15 +284,6 @@ impl TryFrom<String> for ICloudShareTargetId {
     }
 }
 
-impl From<OAuthFilePreset> for &'static str {
-    fn from(preset: OAuthFilePreset) -> Self {
-        match preset {
-            OAuthFilePreset::GoogleDrive => "google-drive",
-            OAuthFilePreset::ICloud => "icloud",
-        }
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unnecessary_wraps)]
 mod tests {
@@ -298,7 +301,7 @@ mod tests {
                 StorageMode::Local,
                 "local",
                 keys::ToastsKey::LocalLoaded,
-                keys::AuthStorageKey::ThisDevice.as_str(),
+                ProviderSetupHeading::ThisBrowser,
             ),
             (
                 ProviderKind::LocalFolder,
@@ -306,7 +309,7 @@ mod tests {
                 StorageMode::Local,
                 "local-folder",
                 keys::ToastsKey::LocalFolderConnected,
-                keys::ProviderPickerKey::LocalFolder.as_str(),
+                ProviderSetupHeading::Picker(keys::ProviderPickerKey::LocalFolder),
             ),
             (
                 ProviderKind::Github,
@@ -314,7 +317,7 @@ mod tests {
                 StorageMode::Github,
                 "github",
                 keys::ToastsKey::GithubConnected,
-                keys::AuthStorageKey::Github.as_str(),
+                ProviderSetupHeading::Storage(keys::AuthStorageKey::Github),
             ),
             (
                 drive,
@@ -322,7 +325,7 @@ mod tests {
                 StorageMode::GoogleDrive,
                 "google-drive",
                 keys::ToastsKey::GoogleDriveConnected,
-                keys::ProviderPickerKey::GoogleDrive.as_str(),
+                ProviderSetupHeading::Picker(keys::ProviderPickerKey::GoogleDrive),
             ),
             (
                 icloud,
@@ -330,7 +333,7 @@ mod tests {
                 StorageMode::ICloud,
                 "icloud",
                 keys::ToastsKey::GoogleDriveConnected,
-                keys::ProviderPickerKey::Icloud.as_str(),
+                ProviderSetupHeading::Picker(keys::ProviderPickerKey::Icloud),
             ),
             (
                 ProviderKind::S3,
@@ -338,19 +341,21 @@ mod tests {
                 StorageMode::S3,
                 "s3",
                 keys::ToastsKey::S3Connected,
-                keys::ProviderPickerKey::S3.as_str(),
+                ProviderSetupHeading::Picker(keys::ProviderPickerKey::S3),
             ),
         ] {
             assert_eq!(serde_json::to_value(kind)?, wire);
             assert_eq!(serde_json::from_value::<ProviderKind>(wire)?, kind);
             assert_eq!(StorageMode::from(kind), mode);
-            assert_eq!(<&str>::from(kind), label);
+            assert_eq!(
+                kind.unsupported_replication(ReplicationType::Shared),
+                ValidationError::UnsupportedProviderReplication {
+                    provider: label.to_owned(),
+                    replication_type: "shared".to_owned(),
+                }
+            );
             assert_eq!(keys::ToastsKey::from(kind), toast);
-            let heading_request = ProviderSetupNameRequest {
-                kind,
-                this_browser_key: keys::AuthStorageKey::ThisDevice.as_str().to_owned(),
-            };
-            assert_eq!(<&str>::from(&heading_request), heading);
+            assert_eq!(ProviderSetupHeading::from(kind), heading);
         }
         for damaged in [
             serde_json::json!({ "type": "oauth-file" }),
@@ -368,18 +373,19 @@ mod tests {
 
     #[test]
     fn an_icloud_share_id_reads_back_only_when_it_names_a_share() -> anyhow::Result<()> {
-        let storage_id = String::try_from(&ICloudSharedTarget::new(
+        const WIRE: &str = r#"icloud-share-v1:{"role":"owner","zoneName":"nook-zone","ownerRecordName":"owner-record","rootRecordName":"root-record","shortGuid":"short-guid"}"#;
+        let storage_id = ICloudShareTargetId::try_from(&ICloudSharedTarget::new(
             ICloudShareRole::Owner,
             "nook-zone",
             "owner-record",
             "root-record",
             "short-guid",
         )?)?;
-        let id = ICloudShareTargetId::try_from(format!(" {storage_id} "))?;
-        assert_eq!(id.as_str(), storage_id);
+        let id = ICloudShareTargetId::try_from(format!(" {WIRE} "))?;
+        assert_eq!(id, storage_id);
         assert_eq!(ICloudSharedTarget::try_from(&id)?.zone_name, "nook-zone");
         assert_eq!(
-            serde_json::from_value::<ICloudShareTargetId>(serde_json::json!(storage_id))?,
+            serde_json::from_value::<ICloudShareTargetId>(serde_json::json!(WIRE))?,
             id
         );
         for damaged in ["", "nook-events", "icloud-share-v1:{}"] {
@@ -391,11 +397,20 @@ mod tests {
 
     #[test]
     fn storage_mode_has_its_string_tag() -> anyhow::Result<()> {
-        assert_eq!(<&str>::from(StorageMode::Local), "local");
-        assert_eq!(<&str>::from(StorageMode::Github), "github");
-        assert_eq!(<&str>::from(StorageMode::GoogleDrive), "google-drive");
-        assert_eq!(<&str>::from(StorageMode::ICloud), "icloud");
-        assert_eq!(<&str>::from(StorageMode::S3), "s3");
+        assert_eq!(format!("provider={}", StorageMode::Local), "provider=local");
+        assert_eq!(
+            format!("provider={}", StorageMode::Github),
+            "provider=github"
+        );
+        assert_eq!(
+            format!("provider={}", StorageMode::GoogleDrive),
+            "provider=google-drive"
+        );
+        assert_eq!(
+            format!("provider={}", StorageMode::ICloud),
+            "provider=icloud"
+        );
+        assert_eq!(format!("provider={}", StorageMode::S3), "provider=s3");
         assert_eq!(format!("{}", StorageMode::Local), "local");
         Ok(())
     }
@@ -436,9 +451,16 @@ mod tests {
             "root-record",
             "short-guid",
         )?;
-        let storage_id = String::try_from(&owner)?;
-        assert!(storage_id.starts_with("icloud-share-v1:"));
-        assert_eq!(ICloudSharedTarget::try_from(storage_id.as_str())?, owner);
+        let storage_id = ICloudShareTargetId::try_from(&owner)?;
+        assert_eq!(ICloudSharedTarget::try_from(&storage_id)?, owner);
+        let invalid = ICloudSharedTarget {
+            short_guid: " ".to_owned(),
+            ..owner
+        };
+        assert_eq!(
+            ICloudShareTargetId::try_from(&invalid),
+            Err(ValidationError::SharedStorageTargetRequired)
+        );
         // Every iCloud provider is shared: a plain record ref is not a target.
         assert!(ICloudSharedTarget::try_from("").is_err());
         assert!(ICloudSharedTarget::try_from("nook-events").is_err());

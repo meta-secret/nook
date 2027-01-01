@@ -157,12 +157,12 @@ impl NookEnrollmentProvider {
             ))
             | EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 ..
-            }) => Ok(<&str>::from(OAuthFilePreset::GoogleDrive).to_owned()),
+            }) => Ok("google-drive".to_owned()),
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::OauthFile(
                 OAuthFileEnrollment::ICloud { .. },
             ))
             | EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::ICloud { .. }) => {
-                Ok(<&str>::from(OAuthFilePreset::ICloud).to_owned())
+                Ok("icloud".to_owned())
             }
             EnrollmentProviderDataRef::Personal(
                 PersonalEnrollmentProviderData::Local

@@ -238,7 +238,7 @@ mod tests {
                 "root-record",
                 "short-guid",
             )?;
-            Ok(Self::try_from(String::try_from(&target)?)?)
+            Ok(Self::try_from(&target)?)
         }
     }
 
