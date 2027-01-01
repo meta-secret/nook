@@ -6,7 +6,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::secret_view::WebsiteHost;
+use super::secret_view::{CatalogWebsiteHost, WebsiteHost};
 
 use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
@@ -80,9 +80,10 @@ impl<'de> Deserialize<'de> for AuthenticatorIssuerHosts {
                     if key.is_empty() {
                         return Err(de::Error::custom("issuer key must not be empty"));
                     }
-                    let host = WebsiteHost::from_catalog_entry(&host).map_err(|_| {
-                        de::Error::custom(format!("host for issuer `{key}` must not be empty"))
-                    })?;
+                    let host = WebsiteHost::try_from(CatalogWebsiteHost::from(host.as_str()))
+                        .map_err(|_| {
+                            de::Error::custom(format!("host for issuer `{key}` must not be empty"))
+                        })?;
                     by_issuer.insert(key, host);
                 }
                 Ok(AuthenticatorIssuerHosts { by_issuer })

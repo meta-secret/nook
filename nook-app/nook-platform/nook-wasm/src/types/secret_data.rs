@@ -1,5 +1,6 @@
 use super::{NookError, NookSecretListItem};
 use crate::{TypedInput, TypedOutput};
+use nook_core::SecretImportCounts;
 use nook_core::{
     ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields, SecretImportDuplicateCount,
     SecretImportUnsupportedRecordCount, SecretRecordCount, TranslationLookup,
@@ -219,16 +220,11 @@ impl NookImportResult {
     }
 }
 
-pub(crate) struct SecretImportCounts {
-    pub(crate) imported: SecretRecordCount,
-    pub(crate) skipped_unsupported: SecretImportUnsupportedRecordCount,
-    pub(crate) skipped_duplicates: SecretImportDuplicateCount,
-}
-
 impl From<SecretImportCounts> for NookImportResult {
     fn from(counts: SecretImportCounts) -> Self {
         Self {
-            imported: u32::try_from(usize::from(counts.imported)).unwrap_or(u32::MAX),
+            imported: u32::try_from(usize::from(SecretRecordCount::from(counts.imported)))
+                .unwrap_or(u32::MAX),
             skipped_unsupported: u32::try_from(usize::from(counts.skipped_unsupported))
                 .unwrap_or(u32::MAX),
             skipped_passkeys: 0,
@@ -589,12 +585,11 @@ mod tests {
         assert_eq!(result.skipped_unsupported(), 1);
         assert_eq!(result.skipped_passkeys(), 1);
         assert_eq!(
-            wasm_bindgen::JsValue::from(
-                result
-                    .skipped_duplicates()
-                    .map_err(|_| anyhow::anyhow!("duplicate count projection failed"))?
-            ),
-            wasm_bindgen::JsValue::from(3_u32)
+            result
+                .skipped_duplicates()
+                .map_err(|_| anyhow::anyhow!("duplicate count projection failed"))?
+                .js_value(),
+            3_u32
         );
         assert_eq!(result.with_skipped_passkeys(2.into()).skipped_passkeys(), 1);
 

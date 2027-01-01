@@ -10,6 +10,7 @@ use crate::secrets::authenticator_issuer_hosts::{
     AuthenticatorWebsiteHostRequest,
 };
 use crate::vault_session::SecretPage;
+use std::iter;
 
 #[derive(
     Debug,
@@ -37,7 +38,7 @@ impl SecretGroupKey {
 
     fn normalized_search_text(&self, fields: Vec<String>) -> String {
         let Self(key) = self;
-        std::iter::once(key.to_lowercase())
+        iter::once(key.to_lowercase())
             .chain(fields.into_iter().map(|field| field.to_lowercase()))
             .collect::<Vec<_>>()
             .join("\n")

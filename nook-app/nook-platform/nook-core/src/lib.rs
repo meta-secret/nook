@@ -73,7 +73,7 @@ pub use nook_auth2::{RecordTypeDeclaration, RecordTypeDeclarationV1};
 pub use secrets::secret_fingerprint::import::{
     CoalescedSecretImport, ImportCatalog, ImportCatalogMode, ImportProjection, ImportTarget,
     IncomingSecretImport, LiveSecretIndex, PreparedSecretImport, SecretImportChanges,
-    SecretImportDuplicateCount, SecretImportError, SecretImportStep,
+    SecretImportError, SecretImportStep,
 };
 pub use secrets::secret_fingerprint::{IdentityFingerprint, VersionFingerprint};
 pub(crate) use secrets::{
@@ -195,7 +195,10 @@ pub use google_authenticator_import::{
     GoogleAuthenticatorImportError, GoogleAuthenticatorImportPlan,
     GoogleAuthenticatorMigrationInput, GoogleAuthenticatorMigrationQrCodeCount,
 };
-pub use import_support::{SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount};
+pub use import_support::{
+    ImportedRecordCount, SecretImportCounts, SecretImportDuplicateCount,
+    SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount,
+};
 pub use keepassxc_import::{KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan};
 pub use keeper_import::{KeeperCsvInput, KeeperImportError, KeeperImportPlan};
 pub use keyring_health::{

@@ -257,35 +257,35 @@ impl ProtonPassVaultItem<'_> {
         let selected_username = selection.username;
         let mut metadata = Vec::new();
         if !vault_name.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "vault".to_owned(),
-                vault_name.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "vault".to_owned().into(),
+                value: vault_name.trim().to_owned().into(),
+            });
         }
         if let ProtonPassState::Trashed = item.state {
-            metadata.push(ImportMetadataEntry::new(
-                "state".to_owned(),
-                "trashed".to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "state".to_owned().into(),
+                value: "trashed".to_owned().into(),
+            });
         }
         if item.pinned {
-            metadata.push(ImportMetadataEntry::new(
-                "pinned".to_owned(),
-                "true".to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "pinned".to_owned().into(),
+                value: "true".to_owned().into(),
+            });
         }
         let content = &item.data.content;
         if !content.item_email.trim().is_empty() && content.item_email.trim() != selected_username {
-            metadata.push(ImportMetadataEntry::new(
-                "email".to_owned(),
-                content.item_email.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "email".to_owned().into(),
+                value: content.item_email.trim().to_owned().into(),
+            });
         }
         if !content.totp_uri.expose_secret().trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "totp".to_owned(),
-                content.totp_uri.expose_secret().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "totp".to_owned().into(),
+                value: content.totp_uri.expose_secret().to_owned().into(),
+            });
         }
         metadata.extend(
             content
@@ -293,8 +293,9 @@ impl ProtonPassVaultItem<'_> {
                 .iter()
                 .filter(|url| !url.trim().is_empty() && url.trim() != primary_url)
                 .enumerate()
-                .map(|(index, url)| {
-                    ImportMetadataEntry::new(format!("url[{}]", index + 2), url.trim().to_owned())
+                .map(|(index, url)| ImportMetadataEntry {
+                    key: format!("url[{}]", index + 2).into(),
+                    value: url.trim().to_owned().into(),
                 }),
         );
         metadata.extend(
@@ -309,14 +310,17 @@ impl ProtonPassVaultItem<'_> {
                     } else {
                         format!("field.{}", field.field_name.trim())
                     };
-                    Some(ImportMetadataEntry::new(name, value))
+                    Some(ImportMetadataEntry {
+                        key: name.into(),
+                        value: value.into(),
+                    })
                 }),
         );
         if !item.files.is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "attachments_skipped".to_owned(),
-                item.files.len().to_string(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "attachments_skipped".to_owned().into(),
+                value: item.files.len().to_string().into(),
+            });
         }
         metadata
     }
@@ -392,15 +396,15 @@ impl ProtonPassVaultItem<'_> {
             username: "",
         });
         if !content.pin.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "pin".to_owned(),
-                content.pin.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "pin".to_owned().into(),
+                value: content.pin.trim().to_owned().into(),
+            });
         }
         let mut notes = zeroize::Zeroizing::new(mem::take(&mut self.item.data.metadata.note));
         let content = &self.item.data.content;
         ProtonPassNotes { notes: &mut notes }.append(metadata);
-        expiration.import_card(ImportedCardDetails {
+        expiration.import_card(&ImportedCardDetails {
             title: self.item.data.metadata.name.trim(),
             cardholder_name: content.cardholder_name.trim(),
             number: content.number.trim(),
@@ -416,12 +420,21 @@ impl From<ProtonPassExpiration<'_>> for ImportedCardExpiry {
     fn from(expiry: ProtonPassExpiration<'_>) -> Self {
         let trimmed = expiry.raw.trim();
         if let Some((year, month)) = trimmed.split_once('-') {
-            return Self::new(month.trim().to_owned(), year.trim().to_owned());
+            return Self {
+                month: month.trim().to_owned().into(),
+                year: year.trim().to_owned().into(),
+            };
         }
         if let Some((month, year)) = trimmed.split_once('/') {
-            return Self::new(month.trim().to_owned(), year.trim().to_owned());
+            return Self {
+                month: month.trim().to_owned().into(),
+                year: year.trim().to_owned().into(),
+            };
         }
-        Self::new(String::new(), String::new())
+        Self {
+            month: String::new().into(),
+            year: String::new().into(),
+        }
     }
 }
 impl TryFrom<&str> for ProtonPassExport {
@@ -573,8 +586,10 @@ mod tests {
             ("invalid", "", ""),
         ] {
             assert!(
-                ImportedCardExpiry::from(ProtonPassExpiration { raw })
-                    .eq(&ImportedCardExpiry::new(month.to_owned(), year.to_owned())),
+                ImportedCardExpiry::from(ProtonPassExpiration { raw }).eq(&ImportedCardExpiry {
+                    month: month.to_owned().into(),
+                    year: year.to_owned().into()
+                }),
                 "imported card expiry differs"
             );
         }

@@ -22,6 +22,7 @@ pub use login_website_host::{LoginHostMatch, LoginWebsiteHost};
 pub use secret_presentation::{
     AuthenticatorGroupKeyRequest, LoginHostMatchRequest, SecretGroupKey,
 };
+pub(super) use website_host::CatalogWebsiteHost;
 pub use website_host::{ListWebsiteHost, WebsiteHost, WebsiteHostError};
 pub(crate) use website_host::{SavedWebsiteMatch, SavedWebsiteRequest};
 mod focused_login_fill;

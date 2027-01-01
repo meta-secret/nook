@@ -85,16 +85,16 @@ impl KeeperMetadata<'_> {
             metadata.push(entry);
         }
         if !folder.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "folder".to_owned(),
-                folder.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "folder".to_owned().into(),
+                value: folder.trim().to_owned().into(),
+            });
         }
         if !shared_folder.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "shared folder".to_owned(),
-                shared_folder.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "shared folder".to_owned().into(),
+                value: shared_folder.trim().to_owned().into(),
+            });
         }
         for (name, value) in *custom_fields {
             let key = if name.starts_with('$') {
@@ -102,7 +102,10 @@ impl KeeperMetadata<'_> {
             } else {
                 format!("field.{}", name.trim())
             };
-            metadata.push(ImportMetadataEntry::new(key, value.clone()));
+            metadata.push(ImportMetadataEntry {
+                key: key.into(),
+                value: value.clone().into(),
+            });
         }
         ImportMetadata {
             heading: "Keeper",

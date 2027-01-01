@@ -151,25 +151,25 @@ impl LastPassMetadata<'_> {
             metadata.push(entry);
         }
         if !self.grouping.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "group".to_owned(),
-                self.grouping.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "group".to_owned().into(),
+                value: self.grouping.trim().to_owned().into(),
+            });
         }
         if matches!(
             self.favorite.trim().to_ascii_lowercase().as_str(),
             "1" | "true" | "yes"
         ) {
-            metadata.push(ImportMetadataEntry::new(
-                "favorite".to_owned(),
-                "true".to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "favorite".to_owned().into(),
+                value: "true".to_owned().into(),
+            });
         }
         if !self.totp.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "totp".to_owned(),
-                self.totp.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "totp".to_owned().into(),
+                value: self.totp.trim().to_owned().into(),
+            });
         }
         ImportMetadata {
             heading: "LastPass",

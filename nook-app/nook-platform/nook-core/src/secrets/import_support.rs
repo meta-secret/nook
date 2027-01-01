@@ -7,7 +7,7 @@
 )]
 
 use super::proton_pass_import::{CountedPasskeyReport, PasskeyReportTemplate};
-use crate::{CreditCardFields, CreditCardSecret, SecretValue};
+use crate::{CreditCardFields, CreditCardSecret, SecretRecordCount, SecretValue};
 use csv::StringRecord;
 
 pub(crate) mod archive;
@@ -57,6 +57,61 @@ impl SecretImportUnsupportedRecordCount {
 impl From<SecretImportUnsupportedRecordCount> for usize {
     fn from(value: SecretImportUnsupportedRecordCount) -> Self {
         value.0
+    }
+}
+
+/// Number of records committed in this import.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, derive_more::From)]
+pub struct ImportedRecordCount(usize);
+
+impl From<ImportedRecordCount> for SecretRecordCount {
+    fn from(ImportedRecordCount(count): ImportedRecordCount) -> Self {
+        Self::from(count)
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, derive_more::From, tsify::Tsify)]
+#[tsify(type = "number")]
+pub struct SecretImportDuplicateCount(usize);
+
+impl serde::Serialize for SecretImportDuplicateCount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(count) = self;
+        serializer.serialize_u32(u32::try_from(*count).unwrap_or(u32::MAX))
+    }
+}
+
+impl SecretImportDuplicateCount {
+    #[must_use]
+    pub(super) fn including_duplicate(self) -> Self {
+        let Self(count) = self;
+        Self(count + 1)
+    }
+}
+
+/// Aggregate results for one completed import.
+pub struct SecretImportCounts {
+    pub imported: ImportedRecordCount,
+    pub skipped_unsupported: SecretImportUnsupportedRecordCount,
+    pub skipped_duplicates: SecretImportDuplicateCount,
+}
+
+impl SecretImportCounts {
+    /// Emit only the source labels and aggregate counts, after the commit.
+    pub fn log_completion(&self, action: &'static str, source: &'static str) {
+        let ImportedRecordCount(imported) = self.imported;
+        let SecretImportUnsupportedRecordCount(skipped_unsupported) = self.skipped_unsupported;
+        let SecretImportDuplicateCount(skipped_duplicates) = self.skipped_duplicates;
+        tracing::info!(
+            target: "nook_wasm::manager::secrets::secret_import",
+            scope = "wasm-secrets",
+            action = action,
+            import_source = source,
+            imported = imported,
+            skipped_unsupported = skipped_unsupported,
+            skipped_duplicates = skipped_duplicates,
+            "Secret import completed"
+        );
     }
 }
 
@@ -136,39 +191,43 @@ impl CsvRecordFields<'_> {
     }
 }
 
+#[derive(derive_more::From, zeroize::ZeroizeOnDrop)]
+pub(super) struct ImportMetadataKey(String);
+
+#[derive(derive_more::From, zeroize::ZeroizeOnDrop)]
+pub(super) struct ImportMetadataValue(String);
+
 /// An ordered note entry. Both the key and value can come from secret fields.
-#[derive(zeroize::ZeroizeOnDrop)]
-pub(crate) struct ImportMetadataEntry {
-    key: String,
-    value: String,
+pub(super) struct ImportMetadataEntry {
+    pub(super) key: ImportMetadataKey,
+    pub(super) value: ImportMetadataValue,
 }
 
 impl ImportMetadataEntry {
-    pub(crate) fn new(key: String, value: String) -> Self {
-        Self { key, value }
-    }
-
     fn has_content(&self) -> bool {
-        !self.value.trim().is_empty()
+        let ImportMetadataValue(value) = &self.value;
+        !value.trim().is_empty()
     }
 
     fn append_to(&self, notes: &mut String) {
+        let ImportMetadataKey(key) = &self.key;
+        let ImportMetadataValue(value) = &self.value;
         notes.push_str("\n- ");
-        notes.push_str(&self.key);
+        notes.push_str(key);
         notes.push_str(": ");
-        notes.push_str(&self.value);
+        notes.push_str(value);
     }
 }
 
-pub(crate) struct ImportMetadata<'a, I> {
-    pub(crate) heading: &'a str,
-    pub(crate) entries: I,
+pub(super) struct ImportMetadata<'a, I> {
+    pub(super) heading: &'a str,
+    pub(super) entries: I,
 }
 impl<I> ImportMetadata<'_, I>
 where
     I: IntoIterator<Item = ImportMetadataEntry>,
 {
-    pub(crate) fn append_to(self, notes: &mut String) {
+    pub(super) fn append_to(self, notes: &mut String) {
         let mut entries = self
             .entries
             .into_iter()
@@ -210,7 +269,10 @@ impl TryFrom<SourceLabelMetadata<'_>> for ImportMetadataEntry {
         } else if label == website_url {
             Err(SourceLabelExclusion::DuplicatesUrl)
         } else {
-            Ok(Self::new(source.key.to_owned(), label.to_owned()))
+            Ok(Self {
+                key: source.key.to_owned().into(),
+                value: label.to_owned().into(),
+            })
         }
     }
 }
@@ -240,9 +302,18 @@ mod tests {
         ImportMetadata {
             heading: " Provider ",
             entries: [
-                ImportMetadataEntry::new("omit".to_owned(), " \t\n".to_owned()),
-                ImportMetadataEntry::new(" first ".to_owned(), " value \nsecond ".to_owned()),
-                ImportMetadataEntry::new("second".to_owned(), "two".to_owned()),
+                ImportMetadataEntry {
+                    key: "omit".to_owned().into(),
+                    value: " \t\n".to_owned().into(),
+                },
+                ImportMetadataEntry {
+                    key: " first ".to_owned().into(),
+                    value: " value \nsecond ".to_owned().into(),
+                },
+                ImportMetadataEntry {
+                    key: "second".to_owned().into(),
+                    value: "two".to_owned().into(),
+                },
             ],
         }
         .append_to(&mut notes);
@@ -258,10 +329,10 @@ mod tests {
             let mut notes = original.to_owned();
             ImportMetadata {
                 heading: "Unused",
-                entries: [ImportMetadataEntry::new(
-                    "key".to_owned(),
-                    " \r\n".to_owned(),
-                )],
+                entries: [ImportMetadataEntry {
+                    key: "key".to_owned().into(),
+                    value: " \r\n".to_owned().into(),
+                }],
             }
             .append_to(&mut notes);
             assert_eq!(notes, original);
@@ -275,8 +346,14 @@ mod tests {
             ImportMetadata {
                 heading: "Provider",
                 entries: [
-                    ImportMetadataEntry::new("key".to_owned(), "one".to_owned()),
-                    ImportMetadataEntry::new("key".to_owned(), "two".to_owned()),
+                    ImportMetadataEntry {
+                        key: "key".to_owned().into(),
+                        value: "one".to_owned().into(),
+                    },
+                    ImportMetadataEntry {
+                        key: "key".to_owned().into(),
+                        value: "two".to_owned().into(),
+                    },
                 ],
             }
             .append_to(&mut notes);
@@ -319,33 +396,37 @@ mod tests {
     }
 }
 
+#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
+pub(super) struct ImportedCardMonth(String);
+
+#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
+pub(super) struct ImportedCardYear(String);
+
 /// The two expiry components stay together until card validation consumes them.
-#[derive(PartialEq, Eq, zeroize::ZeroizeOnDrop)]
-pub(crate) struct ImportedCardExpiry {
-    month: String,
-    year: String,
+#[derive(PartialEq, Eq)]
+pub(super) struct ImportedCardExpiry {
+    pub(super) month: ImportedCardMonth,
+    pub(super) year: ImportedCardYear,
 }
 
-pub(crate) struct ImportedCardDetails<'a> {
-    pub(crate) title: &'a str,
-    pub(crate) cardholder_name: &'a str,
-    pub(crate) number: &'a str,
-    pub(crate) cvv: &'a str,
-    pub(crate) notes: &'a str,
+pub(super) struct ImportedCardDetails<'a> {
+    pub(super) title: &'a str,
+    pub(super) cardholder_name: &'a str,
+    pub(super) number: &'a str,
+    pub(super) cvv: &'a str,
+    pub(super) notes: &'a str,
 }
 
 impl ImportedCardExpiry {
-    pub(crate) fn new(month: String, year: String) -> Self {
-        Self { month, year }
-    }
-
-    pub(crate) fn import_card(self, details: ImportedCardDetails<'_>) -> ImportItemDisposition {
+    pub(super) fn import_card(self, details: &ImportedCardDetails<'_>) -> ImportItemDisposition {
+        let ImportedCardMonth(month) = &self.month;
+        let ImportedCardYear(year) = &self.year;
         CreditCardSecret::try_from(CreditCardFields {
             title: details.title,
             cardholder_name: details.cardholder_name,
             number: details.number,
-            expiration_month: self.month.trim(),
-            expiration_year: self.year.trim(),
+            expiration_month: month.trim(),
+            expiration_year: year.trim(),
             cvv: details.cvv,
             notes: details.notes,
         })

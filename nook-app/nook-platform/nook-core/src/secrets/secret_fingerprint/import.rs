@@ -5,8 +5,8 @@ mod catalog;
 mod matching;
 
 use crate::{
-    EncryptedSecretPayload, MultiDeviceError, SecretId, SecretPayloadError, SecretValue,
-    ValidationError, VaultCryptoError, VaultOperation,
+    EncryptedSecretPayload, MultiDeviceError, SecretId, SecretImportDuplicateCount,
+    SecretPayloadError, SecretValue, ValidationError, VaultCryptoError, VaultOperation,
 };
 use catalog::ImportCatalogBuilder;
 use matching::{ImportCandidate, ImportDecision};
@@ -34,46 +34,6 @@ pub enum SecretImportError {
     MissingType(SecretId),
     #[error("Stored secret does not match its import fingerprints.")]
     MismatchedRecord,
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, derive_more::From, tsify::Tsify)]
-#[tsify(type = "number")]
-pub struct SecretImportDuplicateCount(usize);
-
-impl serde::Serialize for SecretImportDuplicateCount {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let Self(count) = self;
-        serializer.serialize_u32(u32::try_from(*count).unwrap_or(u32::MAX))
-    }
-}
-
-impl SecretImportDuplicateCount {
-    /// Emit only the source labels and aggregate counts, after the commit.
-    pub fn log_completion(
-        self,
-        action: &'static str,
-        source: &'static str,
-        imported: crate::SecretRecordCount,
-        skipped_unsupported: crate::SecretImportUnsupportedRecordCount,
-    ) {
-        let Self(skipped_duplicates) = self;
-        tracing::info!(
-            target: "nook_wasm::manager::secrets::secret_import",
-            scope = "wasm-secrets",
-            action = action,
-            import_source = source,
-            imported = usize::from(imported),
-            skipped_unsupported = usize::from(skipped_unsupported),
-            skipped_duplicates = skipped_duplicates,
-            "Secret import completed"
-        );
-    }
-
-    #[must_use]
-    fn including_duplicate(self) -> Self {
-        let Self(count) = self;
-        Self(count + 1)
-    }
 }
 
 /// Own all the accepted plaintext before the first asynchronous vault access.

@@ -7,7 +7,6 @@ use super::NookVaultManager;
 use crate::manager::search_catalog::extension_hint::{
     ImportedSearchCatalogHintSource, NookEncryptedSearchCatalogHint,
 };
-use crate::types::SecretImportCounts;
 use crate::{NookError, NookImportResult};
 use nook_core::BitwardenExportAccess;
 use nook_core::{
@@ -16,9 +15,9 @@ use nook_core::{
 };
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
 use nook_core::{
-    ImportCatalog, ImportCatalogMode, ImportTarget, IncomingSecretImport, PreparedSecretImport,
-    SecretImportChanges, SecretImportUnsupportedRecordCount, SecretRecordCount, VaultApplication,
-    VaultType,
+    ImportCatalog, ImportCatalogMode, ImportTarget, ImportedRecordCount, IncomingSecretImport,
+    PreparedSecretImport, SecretImportChanges, SecretImportCounts,
+    SecretImportUnsupportedRecordCount, VaultApplication, VaultType,
 };
 #[cfg(all(test, feature = "browser-wasm-tests"))]
 use nook_i18n::keys;
@@ -151,12 +150,12 @@ impl BrowserImportCommit {
         } = self;
         let skipped_duplicates = prepared.skipped_duplicates();
         let imported = match SecretImportChanges::from(prepared) {
-            SecretImportChanges::Unchanged => SecretRecordCount::default(),
+            SecretImportChanges::Unchanged => ImportedRecordCount::default(),
             SecretImportChanges::Append {
                 operations,
                 catalog,
             } => {
-                let imported = SecretRecordCount::from(operations.len());
+                let imported = ImportedRecordCount::from(operations.len());
                 let committed_event = manager.append_vault_operations(operations).await?;
                 match catalog {
                     ImportCatalog::Rows(rows) => {
@@ -176,17 +175,13 @@ impl BrowserImportCommit {
             }
         };
         drop(manager.status.tx.send("READY".to_owned()));
-        skipped_duplicates.log_completion(
-            activity.action,
-            activity.label,
-            imported,
-            skipped_unsupported,
-        );
-        Ok(NookImportResult::from(SecretImportCounts {
+        let counts = SecretImportCounts {
             imported,
             skipped_unsupported,
             skipped_duplicates,
-        }))
+        };
+        counts.log_completion(activity.action, activity.label);
+        Ok(NookImportResult::from(counts))
     }
 }
 
@@ -659,8 +654,8 @@ mod secret_import_browser_tests {
         assert_eq!(result.skipped_unsupported(), 1);
         assert_eq!(result.skipped_passkeys(), 1);
         assert_eq!(
-            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
-            wasm_bindgen::JsValue::from(0_u32)
+            WasmFixture::js(result.skipped_duplicates())?.js_value(),
+            0_u32
         );
         assert_status(&manager, "IMPORT_BITWARDEN");
 
@@ -672,8 +667,8 @@ mod secret_import_browser_tests {
         let result = WasmFixture::js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
         assert_eq!(result.imported(), 0);
         assert_eq!(
-            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
-            wasm_bindgen::JsValue::from(1_u32)
+            WasmFixture::js(result.skipped_duplicates())?.js_value(),
+            1_u32
         );
         assert_status(&manager, "IMPORT_CHROME_PASSWORDS");
 
@@ -786,8 +781,8 @@ mod secret_import_browser_tests {
         assert_eq!(result.imported(), 4);
         assert_eq!(result.skipped_unsupported(), 1);
         assert_eq!(
-            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
-            wasm_bindgen::JsValue::from(0_u32)
+            WasmFixture::js(result.skipped_duplicates())?.js_value(),
+            0_u32
         );
         assert_status(&manager, "IMPORT_BITWARDEN");
 
@@ -798,8 +793,8 @@ mod secret_import_browser_tests {
         )?;
         assert_eq!(result.imported(), 0);
         assert_eq!(
-            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
-            wasm_bindgen::JsValue::from(4_u32)
+            WasmFixture::js(result.skipped_duplicates())?.js_value(),
+            4_u32
         );
         assert_status(&manager, "IMPORT_BITWARDEN");
 
@@ -869,8 +864,8 @@ mod secret_import_browser_tests {
         let result = WasmFixture::js(prepared.commit(&mut manager).await)?;
         assert_eq!(result.imported(), 33);
         assert_eq!(
-            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
-            wasm_bindgen::JsValue::from(0_u32)
+            WasmFixture::js(result.skipped_duplicates())?.js_value(),
+            0_u32
         );
         assert_status(&manager, "IMPORT_BITWARDEN");
         let store = NookDatabase::load_local_event_store(&store_id).await?;
@@ -914,8 +909,8 @@ mod secret_import_browser_tests {
         )?;
         assert_eq!(duplicate.imported(), 0);
         assert_eq!(
-            wasm_bindgen::JsValue::from(WasmFixture::js(duplicate.skipped_duplicates())?),
-            wasm_bindgen::JsValue::from(33_u32)
+            WasmFixture::js(duplicate.skipped_duplicates())?.js_value(),
+            33_u32
         );
         assert_eq!(
             NookDatabase::load_local_event_store(&store_id)
