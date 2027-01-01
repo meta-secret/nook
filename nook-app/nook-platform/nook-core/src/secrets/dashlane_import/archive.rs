@@ -108,7 +108,7 @@ impl From<&DashlaneEntryName<'_>> for DashlaneEntryKind {
 }
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::DashlaneExport;
+    use super::super::{DashlaneColumn, DashlaneExport};
     use super::{DashlaneCsvKind, DashlaneEntryKind, DashlaneEntryName, DashlaneImportError};
     use crate::SecretValue;
     use crate::secrets::import_support::csv_reader::BoundedCsv;
@@ -215,7 +215,7 @@ pub(super) mod tests {
         .build()?;
         assert!(matches!(
             DashlaneExport::from(zip.as_slice()).plan(),
-            Err(DashlaneImportError::MissingColumn("title"))
+            Err(DashlaneImportError::MissingColumn(DashlaneColumn::Title))
         ));
         let malformed = DashlaneZipFixture {
             entries: &[ZipFixtureEntry {

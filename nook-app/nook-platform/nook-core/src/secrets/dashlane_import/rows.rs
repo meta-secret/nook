@@ -9,7 +9,7 @@ use super::super::import_support::{
     CsvHeaders, CsvRecordFields, ImportItemDisposition, ImportMetadata, ImportMetadataEntry,
     ImportSkipReason, SourceLabelMetadata,
 };
-use super::{DashlaneImportError, DashlaneImportPlan};
+use super::{DashlaneColumn, DashlaneImportError, DashlaneImportPlan, DashlaneOptionalColumn};
 use crate::CreditCardFields;
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
@@ -125,29 +125,37 @@ impl TryFrom<&CsvHeaders> for DashlaneCsvKind {
     type Error = DashlaneImportError;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         use CsvExportColumn::{Exported, NotExported};
-        let username = headers.find(&["username"]);
-        if let (Exported(_), Exported(_)) = (username, headers.find(&["password"])) {
+        let username = DashlaneColumn::Username.find(headers);
+        if let (Exported(_), Exported(_)) = (username, DashlaneColumn::Password.find(headers)) {
             return Ok(Self::Credentials);
         }
-        if let (Exported(0), Exported(1), NotExported) =
-            (headers.find(&["title"]), headers.find(&["note"]), username)
-        {
+        if let (Exported(0), Exported(1), NotExported) = (
+            DashlaneColumn::Title.find(headers),
+            DashlaneColumn::Note.find(headers),
+            username,
+        ) {
             return Ok(Self::SecureNotes);
         }
-        if let Exported(0) = headers.find(&["type"]) {
-            if let (Exported(_), Exported(_)) =
-                (headers.find(&["number"]), headers.find(&["expirationdate"]))
-            {
+        if let Exported(0) = DashlaneColumn::Type.find(headers) {
+            if let (Exported(_), Exported(_)) = (
+                DashlaneOptionalColumn::DocumentNumber.find(headers),
+                DashlaneOptionalColumn::ExpirationDate.find(headers),
+            ) {
                 return Ok(Self::Ids);
             }
-            if let Exported(_) = headers.find(&["firstname"]) {
+            if let Exported(_) = DashlaneOptionalColumn::FirstName.find(headers) {
                 return Ok(Self::PersonalInfo);
             }
-            if let Exported(_) = headers.find(&["accountname", "ccnumber"]) {
-                return Ok(Self::Payments);
+            for column in [
+                DashlaneOptionalColumn::AccountName,
+                DashlaneOptionalColumn::CardNumber,
+            ] {
+                if let Exported(_) = column.find(headers) {
+                    return Ok(Self::Payments);
+                }
             }
         }
-        Err(DashlaneImportError::MissingColumn("username"))
+        Err(DashlaneImportError::MissingColumn(DashlaneColumn::Username))
     }
 }
 #[derive(Clone, Copy)]
@@ -186,19 +194,16 @@ impl TryFrom<&CsvHeaders> for CredentialColumns {
     type Error = DashlaneImportError;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(CredentialColumns {
-            username: headers
-                .find(&["username"])
-                .required(DashlaneImportError::MissingColumn("username"))?,
-            username2: headers.find(&["username2"]),
-            username3: headers.find(&["username3"]),
-            title: headers.find(&["title", "name"]),
-            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(headers))
-                .map_err(|_| DashlaneImportError::MissingColumn("password"))?,
-            note: headers.find(&["note", "notes"]),
-            url: headers.find(&["url", "website"]),
-            category: headers.find(&["category", "folder"]),
-            otp_secret: headers.find(&["otpSecret", "otp_secret"]),
-            otp_url: headers.find(&["otpUrl", "otp_url"]),
+            username: DashlaneColumn::Username.require(headers)?,
+            username2: DashlaneOptionalColumn::Username2.find(headers),
+            username3: DashlaneOptionalColumn::Username3.find(headers),
+            title: DashlaneOptionalColumn::CredentialTitle.find(headers),
+            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(headers))?,
+            note: DashlaneOptionalColumn::CredentialNote.find(headers),
+            url: DashlaneOptionalColumn::Url.find(headers),
+            category: DashlaneOptionalColumn::Category.find(headers),
+            otp_secret: DashlaneOptionalColumn::OtpSecret.find(headers),
+            otp_url: DashlaneOptionalColumn::OtpUrl.find(headers),
         })
     }
 }
@@ -281,12 +286,8 @@ impl TryFrom<&CsvHeaders> for SecureNoteColumns {
     type Error = DashlaneImportError;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(SecureNoteColumns {
-            title: headers
-                .find(&["title"])
-                .required(DashlaneImportError::MissingColumn("title"))?,
-            note: headers
-                .find(&["note"])
-                .required(DashlaneImportError::MissingColumn("note"))?,
+            title: DashlaneColumn::Title.require(headers)?,
+            note: DashlaneColumn::Note.require(headers)?,
         })
     }
 }
@@ -314,15 +315,13 @@ impl TryFrom<&CsvHeaders> for PaymentColumns {
     type Error = DashlaneImportError;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(PaymentColumns {
-            kind: headers
-                .find(&["type"])
-                .required(DashlaneImportError::MissingColumn("type"))?,
-            account_name: headers.find(&["account_name", "account name"]),
-            account_holder: headers.find(&["account_holder", "account holder"]),
-            cc_number: headers.find(&["cc_number", "cc number"]),
-            code: headers.find(&["code", "cvv"]),
-            expiration_month: headers.find(&["expiration_month", "expiration month"]),
-            expiration_year: headers.find(&["expiration_year", "expiration year"]),
+            kind: DashlaneColumn::Type.require(headers)?,
+            account_name: DashlaneOptionalColumn::AccountName.find(headers),
+            account_holder: DashlaneOptionalColumn::AccountHolder.find(headers),
+            cc_number: DashlaneOptionalColumn::CardNumber.find(headers),
+            code: DashlaneOptionalColumn::Code.find(headers),
+            expiration_month: DashlaneOptionalColumn::ExpirationMonth.find(headers),
+            expiration_year: DashlaneOptionalColumn::ExpirationYear.find(headers),
             bank: BankPaymentColumns::from(headers),
         })
     }
@@ -387,8 +386,12 @@ impl DashlaneNotes<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection, DashlaneImportError};
+    use super::{
+        CsvHeaders, DashlaneColumn, DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection,
+        DashlaneImportError,
+    };
     use crate::SecretValue;
+    use csv::StringRecord;
 
     #[test]
     fn checked_reader_keeps_reordered_columns_and_exact_password_bytes() -> anyhow::Result<()> {
@@ -411,6 +414,7 @@ mod tests {
 
     #[test]
     fn header_precedence_and_required_columns_are_unchanged() -> anyhow::Result<()> {
+        use DashlaneCsvKind::{Credentials, Ids, Payments, PersonalInfo, SecureNotes};
         let mut plan = DashlaneCsvInput {
             text: "title,note,username,password\nTitle,Note,alice,secret\n",
             selection: DashlaneCsvSelection::Detect,
@@ -419,10 +423,15 @@ mod tests {
         .collect()?;
         assert!(matches!(plan.items.pop(), Some(SecretValue::Login(_))));
         for (text, category, missing) in [
-            ("password\n", DashlaneCsvKind::Credentials, "username"),
-            ("username\n", DashlaneCsvKind::Credentials, "password"),
-            ("title\n", DashlaneCsvKind::SecureNotes, "note"),
-            ("account_name\n", DashlaneCsvKind::Payments, "type"),
+            ("password\n", Credentials, DashlaneColumn::Username),
+            ("username\n", Credentials, DashlaneColumn::Password),
+            ("username,secret\n", Credentials, DashlaneColumn::Password),
+            ("name,note\n", SecureNotes, DashlaneColumn::Title),
+            ("title\n", SecureNotes, DashlaneColumn::Note),
+            ("title,notes\n", SecureNotes, DashlaneColumn::Note),
+            ("account_name\n", Payments, DashlaneColumn::Type),
+            ("number\n", Ids, DashlaneColumn::Type),
+            ("first_name\n", PersonalInfo, DashlaneColumn::Type),
         ] {
             match (DashlaneCsvInput {
                 text,
@@ -436,6 +445,48 @@ mod tests {
                 _ => anyhow::bail!("category-specific required column must reject admission"),
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn optional_headers_keep_category_precedence_after_normalization() -> anyhow::Result<()> {
+        for (names, expected) in [
+            (vec!["type", "ccNumber"], DashlaneCsvKind::Payments),
+            (
+                vec!["type", "account name", "First-Name"],
+                DashlaneCsvKind::PersonalInfo,
+            ),
+            (
+                vec!["type", "firstName", "number", "expiration date"],
+                DashlaneCsvKind::Ids,
+            ),
+        ] {
+            let headers = CsvHeaders::from(&StringRecord::from(names));
+            assert_eq!(DashlaneCsvKind::try_from(&headers)?, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn primary_credential_headers_win_over_earlier_aliases() -> anyhow::Result<()> {
+        let text = concat!(
+            "username,password,name,notes,website,folder,title,note,url,category\n",
+            "alice,pw,alias,alias,alias,alias,Example,original,https://example.com,Work\n",
+        );
+        let plan = DashlaneCsvInput {
+            text,
+            selection: DashlaneCsvSelection::Detect,
+        }
+        .check()?
+        .collect()?;
+        let [SecretValue::Login(login)] = plan.items.as_slice() else {
+            anyhow::bail!("expected one login")
+        };
+        assert_eq!(login.website_url, "https://example.com");
+        assert_eq!(
+            login.notes,
+            "original\n\n## Dashlane\n- title: Example\n- category: Work"
+        );
         Ok(())
     }
 

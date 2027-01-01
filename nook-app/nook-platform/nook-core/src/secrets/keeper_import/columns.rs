@@ -5,11 +5,26 @@
 )]
 //! Keeper header aliases and ordered custom-field schema.
 use super::super::import_support::{CsvHeader, CsvHeaders};
-use super::KeeperImportError;
+use super::{KeeperColumn, KeeperImportError};
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::OptionalPasswordColumn;
 use csv::StringRecord;
 use std::collections;
+
+enum KeeperOptionalColumn {
+    Folder,
+    SharedFolder,
+}
+
+impl KeeperOptionalColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Folder => headers.find(&["folder"]),
+            Self::SharedFolder => headers.find(&["shared folder", "sharedfolder"]),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct KeeperColumns {
     pub(super) folder: CsvExportColumn,
@@ -60,38 +75,19 @@ impl TryFrom<KeeperHeaders<'_>> for KeeperColumns {
     type Error = KeeperImportError;
 
     fn try_from(input: KeeperHeaders<'_>) -> Result<Self, Self::Error> {
-        let folder = input.headers.find(&["folder"]);
-        let title = input
-            .headers
-            .find(&["title", "name"])
-            .required(KeeperImportError::MissingColumn("title"))?;
-        let login = input
-            .headers
-            .find(&["login", "username", "user name"])
-            .required(KeeperImportError::MissingColumn("login"))?;
-        let password = OptionalPasswordColumn::try_from(&input.headers)
-            .map_err(|_| KeeperImportError::MissingColumn("password"))?;
-        let website = input
-            .headers
-            .find(&[
-                "website address",
-                "login url",
-                "url",
-                "website",
-                "website url",
-            ])
-            .required(KeeperImportError::MissingColumn("website address"))?;
-        let notes = input
-            .headers
-            .find(&["notes", "note"])
-            .required(KeeperImportError::MissingColumn("notes"))?;
-        let shared_folder = input.headers.find(&["shared folder", "sharedfolder"]);
+        let folder = KeeperOptionalColumn::Folder.find(&input.headers);
+        let title = KeeperColumn::Title.require(&input.headers)?;
+        let login = KeeperColumn::Login.require(&input.headers)?;
+        let password = OptionalPasswordColumn::try_from(&input.headers)?;
+        let website = KeeperColumn::WebsiteAddress.require(&input.headers)?;
+        let notes = KeeperColumn::Notes.require(&input.headers)?;
+        let shared_folder = KeeperOptionalColumn::SharedFolder.find(&input.headers);
 
         let known = [
             folder,
             CsvExportColumn::Exported(title),
             CsvExportColumn::Exported(login),
-            input.headers.find(&["password"]),
+            KeeperColumn::Password.find(&input.headers),
             CsvExportColumn::Exported(website),
             CsvExportColumn::Exported(notes),
             shared_folder,
@@ -131,31 +127,25 @@ impl KeeperHeaders<'_> {
             if raw.is_empty() {
                 continue;
             }
-            if let Ok(pair) = KeeperCustomPairHeader::parse(raw) {
-                let entry = paired.entry(pair.index).or_default();
-                match pair.component {
-                    KeeperCustomPairComponent::Name => {
-                        entry.name = CsvExportColumn::Exported(index);
-                    }
-                    KeeperCustomPairComponent::Value => {
-                        entry.value = CsvExportColumn::Exported(index);
+            match KeeperCustomHeader::from(raw) {
+                KeeperCustomHeader::Pair(pair) => {
+                    let entry = paired.entry(pair.index).or_default();
+                    match pair.component {
+                        KeeperCustomPairComponent::Name => {
+                            entry.name = CsvExportColumn::Exported(index);
+                        }
+                        KeeperCustomPairComponent::Value => {
+                            entry.value = CsvExportColumn::Exported(index);
+                        }
                     }
                 }
-                continue;
-            }
-            let normalized_header = CsvHeader::from(raw).normalized();
-            if normalized_header == "customfields" {
-                blob = CsvExportColumn::Exported(index);
-                continue;
-            }
-            if raw.starts_with('$') {
-                named.push(CustomFieldColumn::Named {
+                KeeperCustomHeader::Blob => blob = CsvExportColumn::Exported(index),
+                KeeperCustomHeader::Named => named.push(CustomFieldColumn::Named {
                     name: raw.to_owned(),
                     value_index: index,
-                });
-                continue;
+                }),
+                KeeperCustomHeader::Trailing => trailing.push(index),
             }
-            trailing.push(index);
         }
 
         let mut custom_fields = Vec::new();
@@ -190,6 +180,27 @@ impl KeeperHeaders<'_> {
         custom_fields
     }
 }
+// Custom fields are resolved in record order, so later blobs and pair components win.
+enum KeeperCustomHeader {
+    Pair(KeeperCustomPairHeader),
+    Blob,
+    Named,
+    Trailing,
+}
+
+impl From<&str> for KeeperCustomHeader {
+    fn from(raw: &str) -> Self {
+        if let Ok(pair) = KeeperCustomPairHeader::parse(raw) {
+            return Self::Pair(pair);
+        }
+        match CsvHeader::from(raw).normalized().as_str() {
+            "customfields" => Self::Blob,
+            _ if raw.starts_with('$') => Self::Named,
+            _ => Self::Trailing,
+        }
+    }
+}
+
 #[derive(Default)]
 struct KeeperCustomPairColumns {
     name: CsvExportColumn,
@@ -234,7 +245,8 @@ impl KeeperCustomPairHeader {
 #[cfg(test)]
 mod tests {
     use super::{
-        CustomFieldColumn, KeeperColumns, KeeperCustomPairComponent, KeeperCustomPairHeader,
+        CsvExportColumn, CustomFieldColumn, KeeperColumns, KeeperCustomPairComponent,
+        KeeperCustomPairHeader,
     };
     use csv::StringRecord;
 
@@ -257,6 +269,38 @@ mod tests {
         assert_eq!(columns.login, 5);
         assert_eq!(columns.website, 7);
         assert_eq!(columns.notes, 8);
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_folders_select_first_and_custom_blobs_select_last() -> anyhow::Result<()> {
+        let headers = StringRecord::from(vec![
+            "Title",
+            "Login",
+            "Password",
+            "Website Address",
+            "Notes",
+            "Folder",
+            "SharedFolder",
+            "folder",
+            "Shared Folder",
+            "Custom Fields",
+            "custom_fields",
+            "$kind",
+        ]);
+        let columns = KeeperColumns::try_from(&headers)?;
+        assert_eq!(columns.folder, CsvExportColumn::Exported(5));
+        assert_eq!(columns.shared_folder, CsvExportColumn::Exported(6));
+        assert!(matches!(
+            columns.custom_fields.as_slice(),
+            [
+                CustomFieldColumn::Named {
+                    value_index: 11,
+                    ..
+                },
+                CustomFieldColumn::Blob { index: 10 },
+            ]
+        ));
         Ok(())
     }
 

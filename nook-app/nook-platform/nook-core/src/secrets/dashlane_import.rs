@@ -10,7 +10,114 @@ use crate::SecretValue;
 use archive::DashlaneArchive;
 
 use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError};
+use super::import_support::csv_reader::{MissingPasswordColumn, RequiredPasswordHeader};
+use super::import_support::{CsvExportColumn, CsvHeaders};
 use thiserror::Error;
+
+/// Required headers across the supported Dashlane CSV categories.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
+pub enum DashlaneColumn {
+    Username,
+    Password,
+    Title,
+    Note,
+    Type,
+}
+
+impl DashlaneColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Username => headers.find(&["username"]),
+            Self::Password => RequiredPasswordHeader::Standard(headers).find(),
+            Self::Title => headers.find(&["title"]),
+            Self::Note => headers.find(&["note"]),
+            Self::Type => headers.find(&["type"]),
+        }
+    }
+
+    fn require(self, headers: &CsvHeaders) -> Result<usize, DashlaneImportError> {
+        self.find(headers)
+            .required(DashlaneImportError::MissingColumn(self))
+    }
+}
+
+// Credential title and note aliases do not apply to the required secure-note headers.
+enum DashlaneOptionalColumn {
+    Username2,
+    Username3,
+    CredentialTitle,
+    CredentialNote,
+    Url,
+    Category,
+    OtpSecret,
+    OtpUrl,
+    AccountName,
+    AccountHolder,
+    CardNumber,
+    Code,
+    ExpirationMonth,
+    ExpirationYear,
+    DocumentNumber,
+    DocumentName,
+    IssueDate,
+    ExpirationDate,
+    PlaceOfIssue,
+    FirstName,
+    MiddleName,
+    LastName,
+    DateOfBirth,
+    ItemName,
+    Address,
+    AddressApartment,
+    City,
+    State,
+    Zip,
+    Country,
+    AccountNumber,
+    RoutingNumber,
+    IssuingBank,
+}
+
+impl DashlaneOptionalColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Username2 => headers.find(&["username2"]),
+            Self::Username3 => headers.find(&["username3"]),
+            Self::CredentialTitle => headers.find(&["title", "name"]),
+            Self::CredentialNote => headers.find(&["note", "notes"]),
+            Self::Url => headers.find(&["url", "website"]),
+            Self::Category => headers.find(&["category", "folder"]),
+            Self::OtpSecret => headers.find(&["otpSecret", "otp_secret"]),
+            Self::OtpUrl => headers.find(&["otpUrl", "otp_url"]),
+            Self::AccountName => headers.find(&["account_name", "account name"]),
+            Self::AccountHolder => headers.find(&["account_holder", "account holder"]),
+            Self::CardNumber => headers.find(&["cc_number", "cc number"]),
+            Self::Code => headers.find(&["code", "cvv"]),
+            Self::ExpirationMonth => headers.find(&["expiration_month", "expiration month"]),
+            Self::ExpirationYear => headers.find(&["expiration_year", "expiration year"]),
+            Self::DocumentNumber => headers.find(&["number"]),
+            Self::DocumentName => headers.find(&["name"]),
+            Self::IssueDate => headers.find(&["issue_date"]),
+            Self::ExpirationDate => headers.find(&["expiration_date"]),
+            Self::PlaceOfIssue => headers.find(&["place_of_issue"]),
+            Self::FirstName => headers.find(&["first_name"]),
+            Self::MiddleName => headers.find(&["middle_name"]),
+            Self::LastName => headers.find(&["last_name"]),
+            Self::DateOfBirth => headers.find(&["date_of_birth"]),
+            Self::ItemName => headers.find(&["item_name"]),
+            Self::Address => headers.find(&["address"]),
+            Self::AddressApartment => headers.find(&["address_apartment"]),
+            Self::City => headers.find(&["city"]),
+            Self::State => headers.find(&["state"]),
+            Self::Zip => headers.find(&["zip"]),
+            Self::Country => headers.find(&["country"]),
+            Self::AccountNumber => headers.find(&["account_number", "account number"]),
+            Self::RoutingNumber => headers.find(&["routing_number", "routing number"]),
+            Self::IssuingBank => headers.find(&["issuing_bank", "bank_name"]),
+        }
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum DashlaneImportError {
@@ -25,11 +132,17 @@ pub enum DashlaneImportError {
     #[error("This is not a valid Dashlane ZIP archive: {0}")]
     InvalidArchive(String),
     #[error("This is not a Dashlane CSV export. The {0} column is missing.")]
-    MissingColumn(&'static str),
+    MissingColumn(DashlaneColumn),
     #[error("The Dashlane CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]
     InvalidIssuerCatalog(#[from] crate::AuthenticatorIssuerHostsError),
+}
+
+impl From<MissingPasswordColumn> for DashlaneImportError {
+    fn from(_: MissingPasswordColumn) -> Self {
+        Self::MissingColumn(DashlaneColumn::Password)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,7 +209,7 @@ impl From<ArchiveError> for DashlaneImportError {
 #[cfg(test)]
 mod tests {
     use super::archive::tests::{DashlaneZipFixture, ZipFixtureEntry};
-    use super::{DashlaneExport, DashlaneImportError};
+    use super::{DashlaneColumn, DashlaneExport, DashlaneImportError};
     use crate::SecretValue;
 
     #[test]
@@ -177,10 +290,20 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_csv_and_imports_known_archive_entries() -> anyhow::Result<()> {
-        assert!(matches!(
-            DashlaneExport::from(b"name,login,secret\nExample,alice,password\n".as_slice()).plan(),
-            Err(DashlaneImportError::MissingColumn("username"))
-        ));
+        for csv in [
+            "name,login,secret\nExample,alice,password\n",
+            "username,secret\n",
+        ] {
+            let Err(error @ DashlaneImportError::MissingColumn(DashlaneColumn::Username)) =
+                DashlaneExport::from(csv.as_bytes()).plan()
+            else {
+                anyhow::bail!("unsupported headers must use the username diagnostic")
+            };
+            assert_eq!(
+                error.to_string(),
+                "This is not a Dashlane CSV export. The username column is missing."
+            );
+        }
         let missing = DashlaneZipFixture {
             entries: &[ZipFixtureEntry {
                 name: "loyaltyCards.csv",
