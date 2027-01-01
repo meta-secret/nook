@@ -1,7 +1,7 @@
 //! Native change feeds propose a complete inventory. Only signed graph
 //! admission or a confirmed create can advance the durable rollback floor.
 use super::checkpoint::{CheckpointAction, Origin, Receipt};
-use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
+use super::{PreparedRemote, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeRevision;
 use crate::storage::cloud_floor::{CloudFloor, CloudGuard};
@@ -23,10 +23,7 @@ impl TryFrom<&PreparedRemote> for ProviderFloorRef {
 
     fn try_from(remote: &PreparedRemote) -> Result<Self, Self::Error> {
         let target = match &remote.provider {
-            RemoteProvider::Github(github) => format!(
-                "github:{}:",
-                <&str>::from(&github.repository).to_ascii_lowercase()
-            ),
+            RemoteProvider::Github(github) => return Ok(Self::from(&github.repository)),
             RemoteProvider::ICloud(icloud) => {
                 ICloudFloorRef::try_from(&ICloudLocation {
                     token: &icloud.token,
@@ -34,10 +31,7 @@ impl TryFrom<&PreparedRemote> for ProviderFloorRef {
                 })?
                 .target
             }
-            RemoteProvider::GoogleDrive(_) => {
-                let ProviderCacheRef(name) = ProviderCacheRef::from(remote);
-                name
-            }
+            RemoteProvider::GoogleDrive(drive) => format!("drive:{}", drive.root.folder_id),
             RemoteProvider::S3(_) => {
                 return Err(NookError::Database("S3 uses publisher tips.".to_owned()));
             }

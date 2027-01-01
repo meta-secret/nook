@@ -22,8 +22,8 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{
-    ProviderSecretText, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, S3KeyPrefix,
-    ValidationKind,
+    MessageKey, ProviderSecretText, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
+    S3KeyPrefix, ValidationKind,
 };
 
 /// One device's validated connection: where the objects live, the key it
@@ -151,7 +151,7 @@ pub enum S3DraftField {
 pub struct S3DraftFieldError {
     pub field: S3DraftField,
     pub failure: ValidationKind,
-    pub error_key: String,
+    pub error_key: MessageKey,
 }
 
 /// What validating the whole form found.
@@ -175,7 +175,7 @@ impl S3DraftField {
         S3DraftFieldError {
             field: self,
             failure,
-            error_key: keys::ErrorsKey::from(failure).to_string(),
+            error_key: keys::ErrorsKey::from(failure).into(),
         }
     }
 
@@ -472,6 +472,7 @@ mod tests {
     };
     use crate::errors::ValidationError;
     use crate::{S3KeyPrefix, ValidationKind};
+    use nook_i18n::keys;
     use serde_json::json;
 
     const SECRET: &str = "TEST-ONLY-device-a-secret-not-real";
@@ -664,7 +665,7 @@ mod tests {
         let field = |field, error: ValidationError| S3DraftFieldError {
             field,
             failure: ValidationKind::from(&error),
-            error_key: error.to_string(),
+            error_key: keys::ErrorsKey::from(&error).into(),
         };
         assert_eq!(
             invalid,
@@ -727,12 +728,16 @@ mod tests {
                     S3DraftFieldError {
                         field: S3DraftField::AccessKeyId,
                         failure: ValidationKind::S3AccessKeyIdRequired,
-                        error_key: ValidationError::S3AccessKeyIdRequired.to_string(),
+                        error_key: keys::ErrorsKey::from(&ValidationError::S3AccessKeyIdRequired)
+                            .into(),
                     },
                     S3DraftFieldError {
                         field: S3DraftField::SecretAccessKey,
                         failure: ValidationKind::S3SecretAccessKeyRequired,
-                        error_key: ValidationError::S3SecretAccessKeyRequired.to_string(),
+                        error_key: keys::ErrorsKey::from(
+                            &ValidationError::S3SecretAccessKeyRequired
+                        )
+                        .into(),
                     },
                 ]
             }

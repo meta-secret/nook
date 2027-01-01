@@ -285,11 +285,13 @@ impl GitHubEventStore<'_> {
 }
 
 /// One repository reached with this browser's token.
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub(crate) struct GitHubRepository<'a> {
     token: &'a ProviderSecretText,
     scope: GitHubRepositoryScope<'a>,
 }
 
+#[cfg_attr(test, derive(PartialEq, Eq))]
 enum GitHubRepositoryScope<'a> {
     Prepared(&'a str),
     Existing(String),
@@ -326,7 +328,7 @@ impl<'a> GitHubRepository<'a> {
         })
     }
 
-    pub(crate) fn path(&self) -> &str {
+    fn path(&self) -> &str {
         match &self.scope {
             GitHubRepositoryScope::Prepared(path) => path,
             GitHubRepositoryScope::Existing(path) => path,
