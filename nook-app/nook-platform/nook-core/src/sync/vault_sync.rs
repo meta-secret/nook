@@ -455,7 +455,10 @@ mod tests {
         )?;
         let blob = VaultSyncBlob::try_from(yaml)?;
         let document = VaultFormatDocument::from(&blob);
-        assert!(document.deserialize_yaml()? == records);
+        assert!(
+            document.deserialize_yaml()?.eq(&records),
+            "the sync document changed the encrypted records"
+        );
         Ok(())
     }
 

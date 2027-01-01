@@ -5,7 +5,7 @@
 )]
 //! Original CSV reader and admitted columns consume ordered conversion.
 use super::super::import_support::{
-    CsvHeaders, CsvRecordFields, ImportMetadata, SourceLabelMetadata,
+    CsvHeaders, CsvRecordFields, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata,
 };
 use super::{ApplePasswordsImportError, ApplePasswordsImportPlan};
 use crate::AuthenticatorSecret;
@@ -118,7 +118,7 @@ struct ApplePasswordTitle<'a> {
 }
 impl ApplePasswordTitle<'_> {
     fn append_to(&self, notes: &mut String) {
-        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "title",
             label: self.title,
             website_url: self.website_url,

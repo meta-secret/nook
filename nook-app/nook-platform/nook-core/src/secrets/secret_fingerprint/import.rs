@@ -36,22 +36,39 @@ pub enum SecretImportError {
     MismatchedRecord,
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, derive_more::From, tsify::Tsify)]
+#[tsify(type = "number")]
 pub struct SecretImportDuplicateCount(usize);
 
-impl From<usize> for SecretImportDuplicateCount {
-    fn from(count: usize) -> Self {
-        Self(count)
-    }
-}
-
-impl From<SecretImportDuplicateCount> for usize {
-    fn from(SecretImportDuplicateCount(count): SecretImportDuplicateCount) -> Self {
-        count
+impl serde::Serialize for SecretImportDuplicateCount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(count) = self;
+        serializer.serialize_u32(u32::try_from(*count).unwrap_or(u32::MAX))
     }
 }
 
 impl SecretImportDuplicateCount {
+    /// Emit only the source labels and aggregate counts, after the commit.
+    pub fn log_completion(
+        self,
+        action: &'static str,
+        source: &'static str,
+        imported: crate::SecretRecordCount,
+        skipped_unsupported: crate::SecretImportUnsupportedRecordCount,
+    ) {
+        let Self(skipped_duplicates) = self;
+        tracing::info!(
+            target: "nook_wasm::manager::secrets::secret_import",
+            scope = "wasm-secrets",
+            action = action,
+            import_source = source,
+            imported = usize::from(imported),
+            skipped_unsupported = usize::from(skipped_unsupported),
+            skipped_duplicates = skipped_duplicates,
+            "Secret import completed"
+        );
+    }
+
     #[must_use]
     fn including_duplicate(self) -> Self {
         let Self(count) = self;
@@ -220,7 +237,7 @@ impl From<PreparedSecretImport> for SecretImportChanges {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secret_types::DecryptedSecretYaml;
+    use crate::vault_session::DecryptedSecretYaml;
     use crate::{
         AgeArmoredCiphertext, ApiKeySecret, EncodedSearchCatalogHint, EventGraph, EventId,
         LoginSecret, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeySecret, PasskeyUser,
@@ -277,7 +294,7 @@ mod tests {
             let plaintext = self.vault.crypto().decrypt_value(&armor)?;
             let value = SecretValue::try_from(DecryptedSecretYaml {
                 kind: payload.secret_type,
-                plaintext: &plaintext,
+                plaintext,
             })?;
             let key = &self.vault.keys().secrets_key;
             assert_eq!(
@@ -373,7 +390,7 @@ mod tests {
             items: vec![incoming.clone()],
             live: vec![stored],
         })?;
-        assert_eq!(usize::from(prepared.skipped_duplicates()), 0);
+        assert_eq!(prepared.skipped_duplicates(), 0.into());
         let SecretImportChanges::Append {
             operations,
             catalog: ImportCatalog::Rows(rows),
@@ -390,12 +407,15 @@ mod tests {
         local
             .notes
             .push_str("\n\n## 1Password\n- Security.TOTP: abc");
-        assert!(fixture.open(new_secret)? == SecretValue::Login(local));
+        assert!(
+            fixture.open(new_secret)?.eq(&SecretValue::Login(local)),
+            "imported secret differed from the expected record"
+        );
         let repeated = fixture.prepare(ImportCase {
             items: vec![incoming],
             live: vec![ImportFixture::projected(new_secret)?],
         })?;
-        assert_eq!(usize::from(repeated.skipped_duplicates()), 1);
+        assert_eq!(repeated.skipped_duplicates(), 1.into());
         assert!(matches!(
             SecretImportChanges::from(repeated),
             SecretImportChanges::Unchanged
@@ -417,7 +437,7 @@ mod tests {
             ],
             live: vec![fixture.stored(&SecretValue::SecureNote(note.clone()))?],
         })?;
-        assert_eq!(usize::from(prepared.skipped_duplicates()), 1);
+        assert_eq!(prepared.skipped_duplicates(), 1.into());
         let SecretImportChanges::Append { operations, .. } = SecretImportChanges::from(prepared)
         else {
             anyhow::bail!("Missing enriched note");
@@ -427,7 +447,10 @@ mod tests {
         };
         note.note
             .push_str("\n\n## LastPass\n- group: Personal\n\n## Proton Pass\n- vault: Personal");
-        assert!(fixture.open(new_secret)? == SecretValue::SecureNote(note));
+        assert!(
+            fixture.open(new_secret)?.eq(&SecretValue::SecureNote(note)),
+            "imported secret differed from the expected record"
+        );
         Ok(())
     }
 
@@ -452,7 +475,7 @@ mod tests {
             ],
             live: vec![previous.clone(), stored_key],
         })?;
-        assert_eq!(usize::from(prepared.skipped_duplicates()), 2);
+        assert_eq!(prepared.skipped_duplicates(), 2.into());
         let SecretImportChanges::Append {
             operations,
             catalog: ImportCatalog::Rows(rows),
@@ -470,8 +493,14 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(changed.identity_fingerprint, previous.identity_fingerprint);
         assert_ne!(changed.fingerprint, previous.fingerprint);
-        assert!(fixture.open(changed)? == ImportFixture::login("new"));
-        assert!(fixture.open(new)? == ImportFixture::note("recovery code"));
+        assert!(
+            fixture.open(changed)?.eq(&ImportFixture::login("new")),
+            "imported secret differed from the expected record"
+        );
+        assert!(
+            fixture.open(new)?.eq(&ImportFixture::note("recovery code")),
+            "imported secret differed from the expected record"
+        );
         Ok(())
     }
 
@@ -488,7 +517,7 @@ mod tests {
             items: vec![SecretValue::Passkey(stale.clone())],
             live: vec![stored.clone()],
         })?;
-        assert_eq!(usize::from(skipped.skipped_duplicates()), 1);
+        assert_eq!(skipped.skipped_duplicates(), 1.into());
         assert!(matches!(
             SecretImportChanges::from(skipped),
             SecretImportChanges::Unchanged
@@ -505,7 +534,7 @@ mod tests {
             ],
             live: vec![stored.clone()],
         })?;
-        assert_eq!(usize::from(prepared.skipped_duplicates()), 2);
+        assert_eq!(prepared.skipped_duplicates(), 2.into());
         let SecretImportChanges::Append { operations, .. } = SecretImportChanges::from(prepared)
         else {
             anyhow::bail!("Missing passkey update");
@@ -517,7 +546,10 @@ mod tests {
         assert_eq!(new_secret.identity_fingerprint, stored.identity_fingerprint);
         assert_ne!(new_secret.fingerprint, stored.fingerprint);
         local.signature_count = u32::MAX.into();
-        assert!(fixture.open(new_secret)? == SecretValue::Passkey(local));
+        assert!(
+            fixture.open(new_secret)?.eq(&SecretValue::Passkey(local)),
+            "imported secret differed from the expected record"
+        );
         Ok(())
     }
 

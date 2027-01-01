@@ -125,7 +125,7 @@ mod tests {
                 anyhow::bail!("Import preparation blocked the scheduled browser task")
             }
         };
-        assert_eq!(usize::from(prepared.skipped_duplicates()), 0);
+        assert_eq!(prepared.skipped_duplicates(), 0.into());
         let SecretImportChanges::Append { operations, .. } = SecretImportChanges::from(prepared)
         else {
             anyhow::bail!("Missing prepared import");

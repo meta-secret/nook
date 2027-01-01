@@ -41,7 +41,7 @@ pub struct NookLoginAccount {
     secret_id: String,
     username: String,
     website_url: String,
-    website_host: String,
+    pub(crate) website_host: nook_core::WebsiteHost,
 }
 
 #[wasm_bindgen]
@@ -305,7 +305,7 @@ impl From<nook_core::LoginAccountMetadata> for NookLoginAccount {
             secret_id: projection.secret_id.to_string(),
             username: projection.username.into(),
             website_url: projection.website_url.into(),
-            website_host: String::from(projection.website_host),
+            website_host: projection.website_host,
         }
     }
 }
@@ -328,8 +328,8 @@ impl NookLoginAccount {
     }
 
     #[wasm_bindgen(getter, js_name = websiteHost)]
-    pub fn website_host(&self) -> String {
-        self.website_host.clone()
+    pub fn website_host(&self) -> Result<tsify::Ts<nook_core::WebsiteHost>, crate::NookRejection> {
+        Ok(self.website_host.encode()?)
     }
 }
 
@@ -564,7 +564,12 @@ mod browser_tests {
         assert_eq!(account.secret_id(), "secret_hhhhhhhhhhh");
         assert_eq!(account.username(), "alice");
         assert_eq!(account.website_url(), "https://login.example.test/path");
-        assert_eq!(account.website_host(), "login.example.test");
+        assert_eq!(
+            wasm_bindgen::JsValue::from(crate::test_fixtures::WasmFixture::js(
+                account.website_host()
+            )?),
+            "login.example.test"
+        );
 
         let credential = NookLoginFillCredential::new("alice".into(), "secret".into());
         let expected_fill = credential.username() == "alice" && credential.password() == "secret";

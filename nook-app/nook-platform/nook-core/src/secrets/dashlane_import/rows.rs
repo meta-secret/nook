@@ -6,8 +6,8 @@
 //! CSV schema admission and conversion bound to the original reader.
 mod personal;
 use super::super::import_support::{
-    CsvHeaders, CsvRecordFields, ImportItemDisposition, ImportMetadata, ImportSkipReason,
-    SourceLabelMetadata,
+    CsvHeaders, CsvRecordFields, ImportItemDisposition, ImportMetadata, ImportMetadataEntry,
+    ImportSkipReason, SourceLabelMetadata,
 };
 use super::{DashlaneImportError, DashlaneImportPlan};
 use crate::CreditCardFields;
@@ -223,7 +223,7 @@ impl CredentialColumns {
         let otp_url = Zeroizing::new(csv_fields.optional(self.otp_url));
 
         let mut metadata = Vec::new();
-        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "title",
             label: &title,
             website_url: &fields.website_url,
@@ -231,14 +231,20 @@ impl CredentialColumns {
             metadata.push(entry);
         }
         // ImportMetadata drops empty values and wipes each consumed value.
-        metadata.push(("category".to_owned(), category.trim().to_owned()));
+        metadata.push(ImportMetadataEntry::new(
+            "category".to_owned(),
+            category.trim().to_owned(),
+        ));
         for (key, alternate) in [
             ("username2", username2.trim()),
             ("username3", username3.trim()),
         ] {
             match alternate {
                 repeated if repeated == fields.username.trim() => (),
-                username => metadata.push((key.to_owned(), username.to_owned())),
+                username => metadata.push(ImportMetadataEntry::new(
+                    key.to_owned(),
+                    username.to_owned(),
+                )),
             }
         }
         DashlaneNotes {
@@ -356,7 +362,7 @@ impl PaymentColumns {
                 DashlaneNotes {
                     notes: &mut card.notes,
                 }
-                .append([("type".to_owned(), kind.to_owned())]);
+                .append([ImportMetadataEntry::new("type".to_owned(), kind.to_owned())]);
                 ImportItemDisposition::Imported(SecretValue::CreditCard(card))
             }
             Err(_) => ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
@@ -367,7 +373,7 @@ struct DashlaneNotes<'a> {
     notes: &'a mut String,
 }
 impl DashlaneNotes<'_> {
-    fn append(self, metadata: impl IntoIterator<Item = (String, String)>) {
+    fn append(self, metadata: impl IntoIterator<Item = ImportMetadataEntry>) {
         ImportMetadata {
             heading: "Dashlane",
             entries: metadata,

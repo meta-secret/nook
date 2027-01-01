@@ -6,7 +6,7 @@
 //! Bitwarden plaintext items, nullable text and ordered metadata conversion.
 mod identity;
 mod passkeys;
-use super::super::import_support::{ImportMetadata, SourceLabelMetadata};
+use super::super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use super::{BitwardenImportError, BitwardenImportPlan};
 use crate::CreditCardFields;
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
@@ -344,19 +344,20 @@ impl BitwardenLoginRecord {
         }
 
         let mut metadata = Vec::new();
-        if let Ok(name) = <(String, String)>::try_from(SourceLabelMetadata {
+        if let Ok(name) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "name",
             label: &description.name,
             website_url,
         }) {
             metadata.push(name);
         }
-        metadata.push(("totp".to_owned(), mem::take(&mut *login.totp)));
-        metadata.extend(
-            sites
-                .enumerate()
-                .map(|(index, uri)| (format!("uri[{}]", index + 2), uri.to_owned())),
-        );
+        metadata.push(ImportMetadataEntry::new(
+            "totp".to_owned(),
+            mem::take(&mut *login.totp),
+        ));
+        metadata.extend(sites.enumerate().map(|(index, uri)| {
+            ImportMetadataEntry::new(format!("uri[{}]", index + 2), uri.to_owned())
+        }));
         metadata.extend(Vec::from(BitwardenFields {
             fields: description.fields,
         }));
@@ -392,7 +393,10 @@ impl BitwardenDescription {
             fields: self.fields,
         });
         if !card.brand.trim().is_empty() {
-            metadata.insert(0, ("brand".to_owned(), mem::take(&mut *card.brand)));
+            metadata.insert(
+                0,
+                ImportMetadataEntry::new("brand".to_owned(), mem::take(&mut *card.brand)),
+            );
         }
         BitwardenNotes { notes: &mut notes }.append(metadata);
         CreditCardSecret::try_from(CreditCardFields {
@@ -414,7 +418,7 @@ impl BitwardenDescription {
 struct BitwardenFields {
     fields: Vec<BitwardenField>,
 }
-impl From<BitwardenFields> for Vec<(String, String)> {
+impl From<BitwardenFields> for Vec<ImportMetadataEntry> {
     fn from(input: BitwardenFields) -> Self {
         input
             .fields
@@ -427,7 +431,7 @@ impl From<BitwardenFields> for Vec<(String, String)> {
                 } else {
                     format!("field.{name}")
                 };
-                (key, mem::take(&mut *field.value))
+                ImportMetadataEntry::new(key, mem::take(&mut *field.value))
             })
             .collect()
     }
@@ -436,7 +440,7 @@ struct BitwardenNotes<'a> {
     notes: &'a mut String,
 }
 impl BitwardenNotes<'_> {
-    fn append(self, metadata: impl IntoIterator<Item = (String, String)>) {
+    fn append(self, metadata: impl IntoIterator<Item = ImportMetadataEntry>) {
         ImportMetadata {
             heading: "Bitwarden",
             entries: metadata,

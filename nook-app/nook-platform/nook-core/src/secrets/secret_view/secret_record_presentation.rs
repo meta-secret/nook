@@ -1,4 +1,4 @@
-use super::secret_presentation::{AuthenticatorGroupKeyRequest, SecretTitle, WebsiteHost};
+use super::SecretGroupKey;
 use super::{SecretListItem, SecretListItemData, SecretRecord, SecretValue};
 use crate::SecretId;
 
@@ -119,52 +119,8 @@ impl SecretRecord {
 
     /// Group key for vault list clustering (hostname, name, title, …).
     #[must_use]
-    pub fn group_key(&self) -> String {
-        match &self.data {
-            SecretValue::Login(value) => WebsiteHost::try_from(value.website_url.as_str())
-                .map_or_else(|_| "No Website".to_owned(), String::from),
-            SecretValue::ApiKey(value) => WebsiteHost::try_from(value.website_url.as_str())
-                .map_or_else(|_| "No Website".to_owned(), String::from),
-            SecretValue::SeedPhrase(value) => {
-                let name = value.name.trim();
-                if name.is_empty() {
-                    "Unnamed Seed Phrase".to_owned()
-                } else {
-                    name.to_owned()
-                }
-            }
-            SecretValue::SecureNote(value) => {
-                SecretTitle::new(&value.title, "Unnamed Note").group_key()
-            }
-            SecretValue::Passkey(value) => value.rp_id.clone(),
-            SecretValue::Authenticator(value) => AuthenticatorGroupKeyRequest {
-                website_url: &value.website_url,
-                issuer: &value.issuer,
-            }
-            .resolve()
-            .unwrap_or_else(|_| value.issuer.trim().to_owned()),
-            SecretValue::CreditCard(value) => {
-                SecretTitle::new(&value.title, "Unnamed Card").group_key()
-            }
-            SecretValue::FileAttachment(value) => {
-                let title = value.title.trim();
-                if title.is_empty() {
-                    let name = value.file_name.trim();
-                    if name.is_empty() {
-                        "Unnamed File".to_owned()
-                    } else {
-                        name.to_owned()
-                    }
-                } else {
-                    title.to_owned()
-                }
-            }
-            SecretValue::Person(_)
-            | SecretValue::Address(_)
-            | SecretValue::IdentityDocument(_)
-            | SecretValue::InternationalAccount(_)
-            | SecretValue::DomesticAccount(_) => SecretListItem::from(self).group_key(),
-        }
+    pub fn group_key(&self) -> SecretGroupKey {
+        SecretListItem::from(self).group_key()
     }
 
     /// Collapsed-row summary shown beside the type badge.
@@ -251,16 +207,25 @@ mod tests {
     }
 
     #[test]
-    fn list_item_keeps_login_metadata_and_drops_sensitive_fields() {
+    fn list_item_keeps_login_metadata_and_drops_sensitive_fields() -> anyhow::Result<()> {
         let record = login_record();
         let item = SecretListItem::from(&record);
         assert_eq!(item.id, record.id);
-        assert_eq!(record.group_key(), "github.com");
+        assert_eq!(
+            record.group_key(),
+            SecretGroupKey::from("github.com".to_owned())
+        );
         assert!(record.matches_search("alice"));
         assert!(!record.matches_search("synthetic-login-password"));
         assert_eq!(SecretType::from(&item), SecretType::Login);
-        assert_eq!(item.website_host(), "github.com");
-        assert_eq!(item.group_key(), "github.com");
+        assert_eq!(
+            item.website_host(),
+            crate::ListWebsiteHost::Present(crate::WebsiteHost::try_from("github.com")?)
+        );
+        assert_eq!(
+            item.group_key(),
+            SecretGroupKey::from("github.com".to_owned())
+        );
         assert_eq!(item.summary(), "alice");
         assert_eq!(
             item.data,
@@ -272,6 +237,7 @@ mod tests {
         let debug = format!("{item:?}");
         assert!(!debug.contains("synthetic-login-password"));
         assert!(!debug.contains("synthetic-login-notes"));
+        Ok(())
     }
 
     #[test]
@@ -310,7 +276,10 @@ mod tests {
         };
         let item = SecretListItem::from(&record);
         assert_eq!(SecretType::from(&item), SecretType::CreditCard);
-        assert_eq!(item.group_key(), "Personal Visa");
+        assert_eq!(
+            item.group_key(),
+            SecretGroupKey::from("Personal Visa".to_owned())
+        );
         assert_eq!(item.summary(), "•••• 1111");
         assert_eq!(
             item.data,
@@ -359,7 +328,10 @@ mod tests {
         };
         let item = SecretListItem::from(&record);
         assert_eq!(SecretType::from(&item), SecretType::Passkey);
-        assert_eq!(item.group_key(), "login.example.com");
+        assert_eq!(
+            item.group_key(),
+            SecretGroupKey::from("login.example.com".to_owned())
+        );
         assert_eq!(item.summary(), "Alice");
         assert!(item.display_title().contains("example.com"));
         assert!(!format!("{item:?}").contains(&private_key));
@@ -385,7 +357,7 @@ mod tests {
         };
         let item = SecretListItem::from(&record);
         assert_eq!(SecretType::from(&item), SecretType::Authenticator);
-        assert_eq!(item.group_key(), "Example");
+        assert_eq!(item.group_key(), SecretGroupKey::from("Example".to_owned()));
         assert_eq!(item.summary(), "alice@example.com");
         assert_eq!(
             item.data,

@@ -9,8 +9,8 @@
 
 use super::super::DecodedSecretKey;
 use super::{AuthenticatorEnrollmentError, SetupKeyTextClassification, VisibleSetupKeyText};
+use crate::AuthenticatorSecret;
 use crate::secrets::secret_view::WebsiteHost;
-use crate::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -191,10 +191,7 @@ impl CandidateCollection {
     ) -> Result<Self, AuthenticatorEnrollmentError> {
         match input.text.classify() {
             SetupKeyTextClassification::SetupKey(secret) => {
-                let authenticator = AuthenticatorSecret::from(SetupKeyAuthenticator {
-                    secret,
-                    issuer: input.issuer,
-                });
+                let authenticator = input.issuer.enroll_setup_key(secret);
                 let mut uri = authenticator
                     .otpauth_uri()
                     .map_err(|_| AuthenticatorEnrollmentError::OtpauthUriSerialization)?;
@@ -230,28 +227,6 @@ impl CandidateCollection {
             false => {}
         }
         self
-    }
-}
-
-/// A manual setup key with the interoperable SHA-1 / 6-digit / 30-second
-/// defaults, named after the page host and with no account label.
-struct SetupKeyAuthenticator<'a> {
-    secret: TotpSecret,
-    issuer: &'a WebsiteHost,
-}
-
-impl From<SetupKeyAuthenticator<'_>> for AuthenticatorSecret {
-    fn from(setup: SetupKeyAuthenticator<'_>) -> Self {
-        Self {
-            issuer: setup.issuer.as_str().to_owned(),
-            account: String::new(),
-            website_url: String::new(),
-            secret: setup.secret,
-            algorithm: TotpAlgorithm::Sha1,
-            digits: TotpDigits::Six,
-            period: TotpPeriod::default(),
-            backup_codes: Vec::new(),
-        }
     }
 }
 

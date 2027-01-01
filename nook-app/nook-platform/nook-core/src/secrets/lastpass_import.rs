@@ -8,7 +8,7 @@
 
 mod personal;
 
-use super::import_support::{ImportMetadata, SourceLabelMetadata};
+use super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use crate::secrets::import_support::csv_reader::{LoginFields, OptionalPasswordColumn};
 use crate::secrets::import_support::{CsvExportColumn, ImportItemDisposition};
 use personal::{LastPassNoteDisposition, LastPassTypedNote};
@@ -143,24 +143,33 @@ struct LastPassMetadata<'a> {
 impl LastPassMetadata<'_> {
     fn append_to(&self, notes: &mut String) {
         let mut metadata = Vec::new();
-        if let Ok((key, value)) = <(String, String)>::try_from(SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "name",
             label: self.name,
             website_url: self.website_url,
         }) {
-            metadata.push((key, value));
+            metadata.push(entry);
         }
         if !self.grouping.trim().is_empty() {
-            metadata.push(("group".to_owned(), self.grouping.trim().to_owned()));
+            metadata.push(ImportMetadataEntry::new(
+                "group".to_owned(),
+                self.grouping.trim().to_owned(),
+            ));
         }
         if matches!(
             self.favorite.trim().to_ascii_lowercase().as_str(),
             "1" | "true" | "yes"
         ) {
-            metadata.push(("favorite".to_owned(), "true".to_owned()));
+            metadata.push(ImportMetadataEntry::new(
+                "favorite".to_owned(),
+                "true".to_owned(),
+            ));
         }
         if !self.totp.trim().is_empty() {
-            metadata.push(("totp".to_owned(), self.totp.trim().to_owned()));
+            metadata.push(ImportMetadataEntry::new(
+                "totp".to_owned(),
+                self.totp.trim().to_owned(),
+            ));
         }
         ImportMetadata {
             heading: "LastPass",

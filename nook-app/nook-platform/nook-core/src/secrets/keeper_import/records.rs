@@ -4,7 +4,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Keeper record classification and exact ordered metadata.
-use super::super::import_support::{CsvRecordFields, ImportMetadata, SourceLabelMetadata};
+use super::super::import_support::{
+    CsvRecordFields, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata,
+};
 use super::columns::{CustomFieldColumn, KeeperColumns};
 use crate::secrets::import_support::csv_reader::{LoginFields, LoginIdentity, OptionalLogin};
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
@@ -75,7 +77,7 @@ impl KeeperMetadata<'_> {
             custom_fields,
         } = self;
         let mut metadata = Vec::new();
-        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "title",
             label: title,
             website_url,
@@ -83,10 +85,16 @@ impl KeeperMetadata<'_> {
             metadata.push(entry);
         }
         if !folder.trim().is_empty() {
-            metadata.push(("folder".to_owned(), folder.trim().to_owned()));
+            metadata.push(ImportMetadataEntry::new(
+                "folder".to_owned(),
+                folder.trim().to_owned(),
+            ));
         }
         if !shared_folder.trim().is_empty() {
-            metadata.push(("shared folder".to_owned(), shared_folder.trim().to_owned()));
+            metadata.push(ImportMetadataEntry::new(
+                "shared folder".to_owned(),
+                shared_folder.trim().to_owned(),
+            ));
         }
         for (name, value) in *custom_fields {
             let key = if name.starts_with('$') {
@@ -94,7 +102,7 @@ impl KeeperMetadata<'_> {
             } else {
                 format!("field.{}", name.trim())
             };
-            metadata.push((key, value.clone()));
+            metadata.push(ImportMetadataEntry::new(key, value.clone()));
         }
         ImportMetadata {
             heading: "Keeper",

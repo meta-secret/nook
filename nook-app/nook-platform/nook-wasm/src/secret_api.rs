@@ -140,12 +140,15 @@ mod personal_fill_filter_tests {
 pub struct NookSecretListItem {
     item: nook_core::SecretListItem,
     /// Entity-resolved clustering key for vault list cards.
-    group_key: String,
+    group_key: nook_core::SecretGroupKey,
 }
 
 #[wasm_bindgen]
 impl NookSecretListItem {
-    pub(crate) fn from_core(item: nook_core::SecretListItem, group_key: String) -> Self {
+    pub(crate) fn from_core(
+        item: nook_core::SecretListItem,
+        group_key: nook_core::SecretGroupKey,
+    ) -> Self {
         Self { item, group_key }
     }
 
@@ -170,8 +173,8 @@ impl NookSecretListItem {
     }
 
     #[wasm_bindgen(getter, js_name = groupKey)]
-    pub fn group_key(&self) -> String {
-        self.group_key.clone()
+    pub fn group_key(&self) -> Result<tsify::Ts<nook_core::SecretGroupKey>, crate::NookRejection> {
+        Ok(self.group_key.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = summary)]
@@ -190,8 +193,10 @@ impl NookSecretListItem {
     }
 
     #[wasm_bindgen(getter, js_name = websiteHost)]
-    pub fn website_host(&self) -> String {
-        self.item.website_host()
+    pub fn website_host(
+        &self,
+    ) -> Result<tsify::Ts<nook_core::ListWebsiteHost>, crate::NookRejection> {
+        Ok(self.item.website_host().encode()?)
     }
 
     #[wasm_bindgen(getter)]
@@ -382,9 +387,11 @@ impl NookSecretListItem {
     dylint_lib = "nook_domain_api",
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
-pub fn build_secret_yaml(fields: &NookSecretFormFields) -> Result<String, crate::NookRejection> {
+pub fn build_secret_yaml(
+    fields: &NookSecretFormFields,
+) -> Result<tsify::Ts<SecretPayloadYaml>, crate::NookRejection> {
     let payload = SecretPayloadYaml::try_from(&fields.inner).map_err(NookError::from)?;
-    Ok(payload.into_inner())
+    Ok(payload.encode()?)
 }
 
 #[wasm_bindgen]
@@ -604,7 +611,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn list_item_exports_metadata_without_secret_accessors() {
+    fn list_item_exports_metadata_without_secret_accessors() -> Result<(), crate::NookRejection> {
         let item = NookSecretListItem::from_core(
             nook_core::SecretListItem {
                 id: SecretId::from_vault_record("secret_aaaaaaaaaaa"),
@@ -613,15 +620,19 @@ mod wasm_tests {
                     username: "alice".to_owned(),
                 },
             },
-            "example.com".to_owned(),
+            "example.com".to_owned().into(),
         );
 
         assert_eq!(item.id(), "secret_aaaaaaaaaaa");
         assert_eq!(item.secret_type(), SecretType::Login);
         assert_eq!(item.website_url(), "https://example.com");
-        assert_eq!(item.website_host(), "example.com");
+        assert_eq!(
+            wasm_bindgen::JsValue::from(item.website_host()?),
+            "example.com"
+        );
         assert_eq!(item.username(), "alice");
         assert_eq!(item.summary(), "alice");
+        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -636,7 +647,7 @@ mod wasm_tests {
                     user_display_name: "Alice".to_owned(),
                 },
             },
-            "login.example.com".to_owned(),
+            "login.example.com".to_owned().into(),
         );
 
         assert_eq!(item.secret_type(), SecretType::Passkey);
@@ -660,8 +671,10 @@ mod wasm_tests {
             id: SecretId::from_vault_record("secret_ccccccccccc"),
             data: SecretValue::CreditCard(card),
         };
-        let item =
-            NookSecretListItem::from_core(nook_core::SecretListItem::from(&record), String::new());
+        let item = NookSecretListItem::from_core(
+            nook_core::SecretListItem::from(&record),
+            record.group_key(),
+        );
 
         assert_eq!(item.secret_type(), SecretType::CreditCard);
         assert_eq!(item.title(), "Personal Visa");
@@ -705,7 +718,7 @@ mod wasm_tests {
             }
             .resolve()
             .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
-            "namecheap.com"
+            nook_core::SecretGroupKey::from("namecheap.com".to_owned())
         );
         Ok(())
     }
@@ -746,8 +759,22 @@ mod wasm_tests {
         let [login, authenticator, note] = items.as_slice() else {
             anyhow::bail!("expected a login, authenticator and note");
         };
-        assert_eq!(login.group_key(), "namecheap.com");
-        assert_eq!(authenticator.group_key(), "namecheap.com");
+        assert_eq!(
+            wasm_bindgen::JsValue::from(
+                login
+                    .group_key()
+                    .map_err(|_| anyhow::anyhow!("login grouping failed"))?
+            ),
+            "namecheap.com"
+        );
+        assert_eq!(
+            wasm_bindgen::JsValue::from(
+                authenticator
+                    .group_key()
+                    .map_err(|_| anyhow::anyhow!("authenticator grouping failed"))?
+            ),
+            "namecheap.com"
+        );
         assert_eq!(note.title(), "Recovery");
         assert!(page.take_items().is_empty());
         Ok(())

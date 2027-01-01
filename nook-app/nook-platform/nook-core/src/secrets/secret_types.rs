@@ -4,6 +4,7 @@
 //! metadata shares the same YAML row boundary. `nook-core` owns the plaintext
 //! password-manager payloads and session records.
 
+use super::authenticator::CheckedAuthenticator;
 use super::passkey_authenticator::encoding::Es256KeyValidation;
 use super::passkey_authenticator::{PasskeyAuthenticatorError, PasskeyAuthenticatorResult};
 use super::personal_data::{
@@ -12,7 +13,7 @@ use super::personal_data::{
 };
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use crate::vault_wire::SecretPayloadYaml;
-use crate::{AuthenticatorSecret, CreditCardSecret, DecryptedPlaintext};
+use crate::{AuthenticatorSecret, CreditCardSecret};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -654,16 +655,34 @@ impl From<&SecretValue> for nook_auth2::SecretTypeV1 {
     }
 }
 
-pub(super) struct DecryptedSecretYaml<'a> {
-    pub(super) kind: SecretType,
-    pub(super) plaintext: &'a DecryptedPlaintext,
-}
-
-impl TryFrom<DecryptedSecretYaml<'_>> for SecretValue {
+impl TryFrom<&SecretValue> for SecretPayloadYaml {
     type Error = SecretPayloadError;
 
-    fn try_from(decrypted: DecryptedSecretYaml<'_>) -> Result<Self, Self::Error> {
-        Self::from_yaml_str(decrypted.kind, decrypted.plaintext.as_str())
+    fn try_from(secret: &SecretValue) -> Result<Self, Self::Error> {
+        let yaml = match secret {
+            SecretValue::Login(value) => serde_yaml::to_string(value),
+            SecretValue::ApiKey(value) => serde_yaml::to_string(value),
+            SecretValue::SeedPhrase(value) => serde_yaml::to_string(value),
+            SecretValue::SecureNote(value) => serde_yaml::to_string(value),
+            SecretValue::Passkey(value) => {
+                let checked = value.check().map_err(|rejection| rejection.error)?;
+                serde_yaml::to_string(&checked)
+            }
+            SecretValue::Authenticator(value) => {
+                serde_yaml::to_string(&CheckedAuthenticator::try_from(value)?)
+            }
+            SecretValue::CreditCard(value) => serde_yaml::to_string(value),
+            SecretValue::FileAttachment(value) => {
+                serde_yaml::to_string(&file_attachment::CheckedAttachment::try_from(value)?)
+            }
+            SecretValue::Person(value) => serde_yaml::to_string(value),
+            SecretValue::Address(value) => serde_yaml::to_string(value),
+            SecretValue::IdentityDocument(value) => serde_yaml::to_string(value),
+            SecretValue::InternationalAccount(value) => serde_yaml::to_string(value),
+            SecretValue::DomesticAccount(value) => serde_yaml::to_string(value),
+        }
+        .map_err(|_| SecretPayloadError::Serialize)?;
+        Ok(Self::from(yaml))
     }
 }
 
@@ -877,13 +896,11 @@ mod tests {
         let yaml = SecretPayloadYaml::try_from(&value)?;
         let decoded = SecretValue::from_yaml(SecretType::Passkey, &yaml)?;
 
-        assert_eq!(decoded, value);
-        // Keep the private key out of test diagnostics on mismatch.
         assert!(
-            SecretPayloadYaml::try_from(&decoded)?
-                .as_str()
-                .eq(yaml.as_str())
+            decoded.eq(&value),
+            "passkey round trip changed the credential"
         );
+        assert_eq!(SecretPayloadYaml::try_from(&decoded)?, yaml);
         assert!(yaml.as_str().contains("version: 1"));
         assert!(yaml.as_str().contains("signatureCount: 4"));
         assert!(yaml.as_str().contains("rpId: accounts.example.com"));
