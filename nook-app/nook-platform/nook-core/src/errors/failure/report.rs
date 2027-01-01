@@ -8,12 +8,10 @@
 //! failure shows the message of the operation it stopped, and a flow shows
 //! the message of the step that failed.
 
-use std::borrow::Cow;
-
-use nook_i18n::{
-    BundledLookupRequest, CatalogApplication, SupportedAppLocale, TranslationKey,
-    TranslationLookup, keys,
-};
+pub use nook_i18n::UnknownMessageKey;
+use nook_i18n::{CatalogMessage, keys};
+#[cfg(test)]
+use nook_i18n::{SupportedAppLocale, TranslationLookup};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -27,82 +25,24 @@ use super::{
 use crate::EnrollmentErrorKind;
 
 /// A key the bundled catalog holds a message at.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify, derive_more::From)]
 #[serde(try_from = "String")]
 #[tsify(type = "string")]
-pub struct MessageKey(Cow<'static, str>);
-
-impl From<keys::AuthStorageKey> for MessageKey {
-    fn from(key: keys::AuthStorageKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::DeviceProtectionKey> for MessageKey {
-    fn from(key: keys::DeviceProtectionKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::ErrorsKey> for MessageKey {
-    fn from(key: keys::ErrorsKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::ExtensionKey> for MessageKey {
-    fn from(key: keys::ExtensionKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::IdentityControlKey> for MessageKey {
-    fn from(key: keys::IdentityControlKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::JoinKey> for MessageKey {
-    fn from(key: keys::JoinKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::PasswordImportKey> for MessageKey {
-    fn from(key: keys::PasswordImportKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::ProviderIdentitiesKey> for MessageKey {
-    fn from(key: keys::ProviderIdentitiesKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::ProviderSetupKey> for MessageKey {
-    fn from(key: keys::ProviderSetupKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::ReceiverKey> for MessageKey {
-    fn from(key: keys::ReceiverKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::SettingsKey> for MessageKey {
-    fn from(key: keys::SettingsKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
-
-impl From<keys::ToastsKey> for MessageKey {
-    fn from(key: keys::ToastsKey) -> Self {
-        Self(Cow::Borrowed(TranslationKey::as_str(key)))
-    }
-}
+#[from(
+    keys::AuthStorageKey,
+    keys::DeviceProtectionKey,
+    keys::ErrorsKey,
+    keys::ExtensionKey,
+    keys::IdentityControlKey,
+    keys::JoinKey,
+    keys::PasswordImportKey,
+    keys::ProviderIdentitiesKey,
+    keys::ProviderSetupKey,
+    keys::ReceiverKey,
+    keys::SettingsKey,
+    keys::ToastsKey
+)]
+pub struct MessageKey(CatalogMessage);
 
 impl TryFrom<&str> for MessageKey {
     type Error = UnknownMessageKey;
@@ -116,11 +56,11 @@ impl TryFrom<&str> for MessageKey {
 impl MessageKey {
     #[cfg(test)]
     pub(super) fn assert_translated(&self) {
-        let Self(key) = self;
+        let Self(message) = self;
         for locale in SupportedAppLocale::ALL {
             assert!(
                 matches!(
-                    CatalogApplication::Full.lookup(BundledLookupRequest { locale, key }),
+                    message.lookup(locale),
                     TranslationLookup::Found(message) if !message.is_empty()
                 ),
                 "missing translation of {self:?} in {locale:?}"
@@ -133,22 +73,9 @@ impl TryFrom<String> for MessageKey {
     type Error = UnknownMessageKey;
 
     fn try_from(key: String) -> Result<Self, Self::Error> {
-        match CatalogApplication::Full.lookup(BundledLookupRequest {
-            locale: SupportedAppLocale::English,
-            key: &key,
-        }) {
-            TranslationLookup::Found(_) => Ok(Self(Cow::Owned(key))),
-            TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
-                Err(UnknownMessageKey)
-            }
-        }
+        CatalogMessage::try_from(key).map(Self)
     }
 }
-
-/// The catalog holds no message at a key a host named.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("the translation catalog holds no message at this key")]
-pub struct UnknownMessageKey;
 
 /// Which message a failure shows.
 pub(super) enum FailureMessage {

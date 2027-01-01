@@ -152,10 +152,11 @@ impl WasmInstanceFactories<'_> {
     ) -> HashMap<String, String> {
         if node.kind() == "import_statement"
             && let Some(module) = node.child_by_field_name("source").and_then(|source_node| {
-                String::try_from(JavaScriptLiteral {
+                (JavaScriptLiteral {
                     node: source_node,
                     source,
                 })
+                .decode_static_literal()
                 .ok()
             })
         {

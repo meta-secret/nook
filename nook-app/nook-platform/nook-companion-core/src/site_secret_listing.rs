@@ -19,7 +19,7 @@ mod sections;
 pub use page_need::SitePageNeed;
 
 use nook_auth2::{SecretId, StoreId};
-use nook_i18n::keys;
+use nook_i18n::{CatalogMessage, keys};
 use sections::SiteSecretSectionGrouping;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -71,27 +71,11 @@ pub struct SiteSecretKeyringName(String);
 pub struct SiteSecretKeyringDevice(String);
 
 /// Key into the shared translation catalogs, selected by Rust.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify, derive_more::From)]
 #[serde(transparent)]
-pub struct SiteSecretMessageKey(String);
-
-impl From<keys::VaultKey> for SiteSecretMessageKey {
-    fn from(key: keys::VaultKey) -> Self {
-        Self(key.to_string())
-    }
-}
-
-impl From<keys::ExtensionKey> for SiteSecretMessageKey {
-    fn from(key: keys::ExtensionKey) -> Self {
-        Self(key.to_string())
-    }
-}
-
-impl From<keys::LoginKey> for SiteSecretMessageKey {
-    fn from(key: keys::LoginKey) -> Self {
-        Self(key.to_string())
-    }
-}
+#[tsify(type = "string")]
+#[from(keys::VaultKey, keys::ExtensionKey, keys::LoginKey)]
+pub struct SiteSecretMessageKey(CatalogMessage);
 
 /// One site-bound secret a vault matched to the site, without secret material.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]

@@ -1,5 +1,5 @@
 //! Read the selected checkout's IndexedDB names and control-row codec.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use heck::ToSnakeCase;
 use serde::Serialize;
@@ -21,7 +21,6 @@ enum Casing {
 #[serde(transparent)]
 pub(super) struct StaticNames(BTreeMap<String, String>);
 
-#[derive(strum::IntoStaticStr)]
 pub(super) enum StaticCodec {
     VaultGenerationStoreV1,
     Marker,
@@ -29,7 +28,10 @@ pub(super) enum StaticCodec {
 
 impl StaticCodec {
     pub(super) fn read(self, file: &syn::File) -> Result<StaticNames> {
-        let owner = <&str>::from(self);
+        let owner = match self {
+            Self::VaultGenerationStoreV1 => "VaultGenerationStoreV1",
+            Self::Marker => "Marker",
+        };
         let unsupported = || CodecError::UnsupportedStaticNames { owner };
         let model = file
             .items
@@ -54,7 +56,7 @@ impl StaticCodec {
             .iter()
             .filter(|attr| attr.path().is_ident("strum"));
         let rule = match (rules.next(), rules.next()) {
-            (Some(rule), None) if paths.contains(&parse_quote!(strum::IntoStaticStr)) => {
+            (Some(rule), None) if paths.contains(&parse_quote!(strum::EnumString)) => {
                 rule.parse_args::<syn::MetaNameValue>()?
             }
             _ => return Err(unsupported()),
@@ -84,18 +86,35 @@ impl StaticCodec {
 }
 
 impl StaticNames {
-    fn marker(&self, expression: &Expr) -> Result<&str> {
-        let Self(names) = self;
-        let Expr::Path(path) = expression else {
-            return Err(CodecError::UnknownStateWriter);
+    /// The strings actually opened by IndexedDB must correspond one-to-one
+    /// with the unit variants accepted by the store parser.
+    pub(super) fn verify_stores(&self, storage: &syn::File) -> Result<()> {
+        let unsupported = || CodecError::UnsupportedStaticNames {
+            owner: "VaultGenerationStoreV1",
         };
-        let mut parts = path.path.segments.iter();
-        match (parts.next(), parts.next(), parts.next()) {
-            (Some(owner), Some(variant), None) if owner.ident == "Marker" => names
-                .get(&variant.ident.to_string())
-                .map(String::as_str)
-                .ok_or(CodecError::MissingStateVariant),
-            _ => Err(CodecError::UnknownStateWriter),
+        let mut declarations = storage.items.iter().filter_map(|item| match item {
+            Item::Const(item) if item.ident == "PRODUCT_STORES" => Some(item.expr.as_ref()),
+            _ => None,
+        });
+        let (Some(Expr::Array(stores)), None) = (declarations.next(), declarations.next()) else {
+            return Err(unsupported());
+        };
+        let opened = stores
+            .elems
+            .iter()
+            .map(literal)
+            .collect::<Option<BTreeSet<_>>>()
+            .ok_or_else(unsupported)?;
+        let Self(names) = self;
+        match stores.elems.len() {
+            count
+                if count == names.len()
+                    && opened.len() == count
+                    && names.values().all(|name| opened.contains(name)) =>
+            {
+                Ok(())
+            }
+            _ => Err(unsupported()),
         }
     }
 }
@@ -128,14 +147,14 @@ impl GenerationState<'_> {
         };
         let writer = Codec {
             file: state,
-            target: parse_quote!(String),
+            target: parse_quote!(GenerationControlRow),
             method: Method::TryFrom(parse_quote!(&GenerationStateV2)),
         };
-        let body = writer.body()?;
+        let body = &writer.function()?.block;
         let rows = match body.stmts.as_slice() {
             [Stmt::Local(binding), Stmt::Expr(output, None)]
-                if binding.pat == parse_quote!(marker)
-                    && *output == parse_quote!(Ok(<&str>::from(marker).to_owned())) =>
+                if binding.pat == parse_quote!(text)
+                    && *output == parse_quote!(Ok(Self(text.to_owned()))) =>
             {
                 binding
                     .init
@@ -186,41 +205,40 @@ impl StaticNames {
                     .first()
                     .is_some_and(|s| s.ident == "GenerationStateV2") =>
             {
-                Ok(json!({"type":"string","literal":self.marker(body)?}))
+                self.marker(body)
             }
             _ => Err(CodecError::UnknownStateWriter),
         }
     }
 
+    fn marker(&self, body: &Expr) -> Result<Value> {
+        let Expr::Lit(_) = body else {
+            return Err(CodecError::UnknownStateWriter);
+        };
+        let label = literal(body).ok_or(CodecError::UnknownStateWriter)?;
+        match self.0.values().find(|name| **name == label) {
+            Some(name) => Ok(json!({"type":"string","literal":name})),
+            None => Err(CodecError::MissingStateVariant),
+        }
+    }
+
     fn retained(&self, body: &Expr) -> Result<Value> {
+        let marker = self
+            .0
+            .get("Retained")
+            .ok_or(CodecError::MissingStateVariant)?;
+        let template = format!("{marker}:{{seal}}");
         let Expr::Return(ret) = body else {
             return Err(CodecError::UnknownStateWriter);
         };
-        let call = match ret.expr.as_deref() {
+        match ret.expr.as_deref() {
+            Some(call) if *call == parse_quote!(Ok(Self(format!(#template)))) => {
+                Ok(json!({"type":"string","prefix":format!("{marker}:"),"payload":"Sha256Hex"}))
+            }
             Some(Expr::Call(call)) if *call.func == parse_quote!(Ok) && call.args.len() == 1 => {
-                call
+                Err(CodecError::UnknownDigestFraming)
             }
-            _ => return Err(CodecError::UnsupportedStateConstructor),
-        };
-        let Some(Expr::Macro(mac)) = call.args.first() else {
-            return Err(CodecError::UnknownDigestFraming);
-        };
-        let args = mac
-            .mac
-            .parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)?;
-        let mut args = args.iter();
-        let marker = match (args.next(), args.next(), args.next()) {
-            (Some(template), Some(Expr::Call(marker)), None)
-                if mac.mac.path.is_ident("format")
-                    && *template == parse_quote!("{}:{seal}")
-                    && *marker.func == parse_quote!(<&str>::from)
-                    && marker.args.len() == 1 =>
-            {
-                marker
-            }
-            _ => return Err(CodecError::UnknownDigestFraming),
-        };
-        let name = self.marker(marker.args.first().ok_or(CodecError::MissingStateVariant)?)?;
-        Ok(json!({"type":"string","prefix":format!("{name}:"),"payload":"Sha256Hex"}))
+            Some(_) | None => Err(CodecError::UnsupportedStateConstructor),
+        }
     }
 }

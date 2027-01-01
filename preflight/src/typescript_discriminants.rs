@@ -1,7 +1,7 @@
 use crate::typescript_state::TypeScriptApplicationState;
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Discriminant {
     Action,
     Kind,
@@ -15,16 +15,16 @@ pub(crate) enum Discriminant {
 }
 
 impl Discriminant {
-    const ALL: [Self; 9] = [
-        Self::Action,
-        Self::Kind,
-        Self::Mode,
-        Self::Operation,
-        Self::Phase,
-        Self::Stage,
-        Self::Status,
-        Self::Type,
-        Self::Variant,
+    const NAMES: [(&'static str, Self); 9] = [
+        ("action", Self::Action),
+        ("kind", Self::Kind),
+        ("mode", Self::Mode),
+        ("operation", Self::Operation),
+        ("phase", Self::Phase),
+        ("stage", Self::Stage),
+        ("status", Self::Status),
+        ("type", Self::Type),
+        ("variant", Self::Variant),
     ];
 
     pub(crate) fn matches_value(
@@ -32,27 +32,15 @@ impl Discriminant {
         values: &HashMap<String, HashSet<String>>,
         value: &str,
     ) -> bool {
-        values.get(value).is_some_and(|names| {
-            names
-                .iter()
-                .any(|name| name.to_ascii_lowercase().ends_with(<&str>::from(self)))
+        let Some(names) = values.get(value) else {
+            return false;
+        };
+        Self::NAMES.into_iter().any(|(suffix, kind)| {
+            self == kind
+                && names
+                    .iter()
+                    .any(|name| name.to_ascii_lowercase().ends_with(suffix))
         })
-    }
-}
-
-impl From<Discriminant> for &'static str {
-    fn from(kind: Discriminant) -> Self {
-        match kind {
-            Discriminant::Action => "action",
-            Discriminant::Kind => "kind",
-            Discriminant::Mode => "mode",
-            Discriminant::Operation => "operation",
-            Discriminant::Phase => "phase",
-            Discriminant::Stage => "stage",
-            Discriminant::Status => "status",
-            Discriminant::Type => "type",
-            Discriminant::Variant => "variant",
-        }
     }
 }
 
@@ -106,11 +94,11 @@ pub(crate) enum DiscriminantName {
 
 impl From<&str> for DiscriminantName {
     fn from(name: &str) -> Self {
-        match Discriminant::ALL
+        match Discriminant::NAMES
             .into_iter()
-            .find(|&kind| <&str>::from(kind) == name)
+            .find(|&(spelling, _)| spelling == name)
         {
-            Some(kind) => Self::Recognized(kind),
+            Some((_, kind)) => Self::Recognized(kind),
             None => Self::Unrecognized,
         }
     }

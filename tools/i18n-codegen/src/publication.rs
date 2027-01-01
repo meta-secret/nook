@@ -78,9 +78,11 @@ impl<'a> CatalogDraft<'a> {
                 locale,
             });
             let messages = ChromeMessages::try_from(&bundle)?;
-            let code = <&str>::from(locale);
             outputs.files.push(Output {
-                path: extension_dir.join(format!("generated/_locales/{code}/messages.json")),
+                path: extension_dir.join(match locale {
+                    Locale::En => "generated/_locales/en/messages.json",
+                    Locale::Ru => "generated/_locales/ru/messages.json",
+                }),
                 content: messages.chrome_messages()?,
             });
             if let Locale::En = locale {

@@ -184,13 +184,14 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         "nook_core::vault::vault_generation::VaultGenerationStore" => {
             let stores = read(GENERATION)?;
             let entries = StaticCodec::VaultGenerationStoreV1.read(&stores)?;
+            entries.verify_stores(&read(STORAGE)?)?;
             Ok(Some(json!({"indexedDbObjectStores": entries})))
         }
         "nook_core::vault::vault_generation::VaultGenerationFormat" => {
             let storage = read(STORAGE)?;
             let database = Codec {
                 file: &storage,
-                target: parse_quote!(&'static str),
+                target: parse_quote!(GenerationConnection<'static>),
                 method: Method::From(parse_quote!(GenerationDatabase)),
             };
             let names = literal_names(database.writer("GenerationDatabase")?)?;
@@ -457,24 +458,13 @@ enum Method {
     TryFrom(Type),
 }
 
-impl From<&Method> for &'static str {
-    fn from(method: &Method) -> Self {
-        match method {
-            Method::Inherent(name) => name,
-            Method::From(_) => "from",
-            Method::TryFrom(_) => "try_from",
-        }
-    }
-}
-
 impl<'a> Codec<'a> {
-    fn body(&self) -> Result<&'a syn::Block> {
-        let contract: Option<syn::Path> = match &self.method {
-            Method::Inherent(_) => None,
-            Method::From(source) => Some(parse_quote!(From<#source>)),
-            Method::TryFrom(source) => Some(parse_quote!(TryFrom<#source>)),
+    fn function(&self) -> Result<&'a syn::ImplItemFn> {
+        let (contract, method): (Option<syn::Path>, _) = match &self.method {
+            Method::Inherent(name) => (None, *name),
+            Method::From(source) => (Some(parse_quote!(From<#source>)), "from"),
+            Method::TryFrom(source) => (Some(parse_quote!(TryFrom<#source>)), "try_from"),
         };
-        let method = <&str>::from(&self.method);
         let mut bodies = self
             .file
             .items
@@ -490,9 +480,7 @@ impl<'a> Codec<'a> {
             })
             .flatten()
             .filter_map(|member| match member {
-                syn::ImplItem::Fn(function) if function.sig.ident == method => {
-                    Some(&function.block)
-                }
+                syn::ImplItem::Fn(function) if function.sig.ident == method => Some(function),
                 _ => None,
             });
         match (bodies.next(), bodies.next()) {
@@ -507,7 +495,7 @@ impl<'a> Codec<'a> {
 
     fn matches_in(&self) -> Result<Vec<&'a ExprMatch>> {
         let mut matches = Matches::default();
-        matches.visit_block(self.body()?);
+        matches.visit_block(&self.function()?.block);
         let Matches(patterns) = matches;
         Ok(patterns)
     }
@@ -530,7 +518,7 @@ impl<'a> Codec<'a> {
             (None, _) => Err(CodecError::MissingWriter {
                 enum_path: enum_path.into(),
                 ty: self.target.to_token_stream().to_string(),
-                function: <&str>::from(&self.method).into(),
+                function: self.function()?.sig.ident.to_string(),
             }),
             (Some(_), Some(_)) => Err(CodecError::AmbiguousWriterBody),
         }
@@ -701,7 +689,8 @@ mod tests {
             &state_target,
             control
                 .replace("    Staged,", "    Pending,")
-                .replace("Marker::Staged", "Marker::Pending"),
+                .replace("Marker::Staged", "Marker::Pending")
+                .replace("\"staged\"", "\"pending\""),
         )?;
         let changed = wire(scratch.path(), state)?.ok_or(CodecError::UnknownStateWriter)?;
         assert_eq!(
@@ -722,7 +711,10 @@ mod tests {
             "renamed_physical_database"
         );
         assert_eq!(changed["indexedDbNamespaces"]["Baseline"], "nook_db");
-        fs::write(&state_target, control.replace("{}:{seal}", "{seal}:{}"))?;
+        fs::write(
+            &state_target,
+            control.replace("retained:{seal}", "{seal}:retained"),
+        )?;
         assert!(matches!(
             wire(scratch.path(), state),
             Err(CodecError::UnknownDigestFraming)
@@ -764,15 +756,33 @@ mod tests {
             current["indexedDbObjectStores"]["ProviderReceipts"],
             "provider_receipts"
         );
+        let storage = Path::new("nook-app/nook-platform").join(STORAGE);
+        let opened = fs::read_to_string(root.join(&storage))?;
+        let connection = scratch.path().join(storage);
+        fs::create_dir_all(
+            connection
+                .parent()
+                .ok_or(CodecError::MissingFixtureDirectory)?,
+        )?;
+        fs::write(
+            &connection,
+            opened.replace("provider_receipts", "providerreceipts"),
+        )?;
         fs::write(&target, source.replace("\"snake_case\"", "\"lowercase\""))?;
         let changed = wire(scratch.path(), stores)?.ok_or(CodecError::MissingDatabaseName)?;
         assert_eq!(
             changed["indexedDbObjectStores"]["ProviderReceipts"],
             "providerreceipts"
         );
+        fs::write(&target, &source)?;
+        assert!(matches!(
+            wire(scratch.path(), stores),
+            Err(CodecError::UnsupportedStaticNames { .. })
+        ));
+        fs::write(&connection, opened)?;
         for invalid in [
             source.replace("\"snake_case\"", "\"camelCase\""),
-            source.replace("strum::IntoStaticStr", "strum::EnumString"),
+            source.replace("strum::EnumString", "strum::IntoStaticStr"),
             source.replace(
                 "    ProviderReceipts,",
                 "    #[strum(serialize = \"different\")] ProviderReceipts,",

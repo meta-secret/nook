@@ -4,13 +4,12 @@ pub struct JavaScriptLiteral<'scan> {
 }
 use std::str::Chars;
 
-impl TryFrom<JavaScriptLiteral<'_>> for String {
-    type Error = JavaScriptLiteralFailure;
-
-    fn try_from(value: JavaScriptLiteral<'_>) -> Result<Self, Self::Error> {
-        let JavaScriptLiteral { node, source } = value;
+impl JavaScriptLiteral<'_> {
+    /// Parse a source span as a static string, rejecting interpolation before decoding escapes.
+    pub(super) fn decode_static_literal(self) -> Result<String, JavaScriptLiteralFailure> {
+        let Self { node, source } = self;
         match node.kind() {
-            "template_string" if value.contains_template_substitution() => {
+            "template_string" if self.contains_template_substitution() => {
                 return Err(JavaScriptLiteralFailure::DynamicTemplate);
             }
             _ => {}
@@ -41,7 +40,7 @@ impl JavaScriptLiteral<'_> {
             .utf8_text(source.as_bytes())
             .map_err(|_| JavaScriptLiteralFailure::InvalidSource)?;
         if matches!(node.kind(), "string" | "template_string") {
-            String::try_from(self)
+            self.decode_static_literal()
         } else {
             JavaScriptLiteral::decode_javascript_escapes(text)
         }
@@ -201,14 +200,14 @@ mod tests {
             let expression = statements.next().context("static expression")?;
             let node = expression.named_child(0).context("static literal")?;
             assert!(matches!(
-                String::try_from(JavaScriptLiteral { node, source }),
+                JavaScriptLiteral { node, source }.decode_static_literal(),
                 Ok(value) if value == expected
             ));
         }
         let expression = statements.next().context("dynamic expression")?;
         let node = expression.named_child(0).context("dynamic literal")?;
         assert!(matches!(
-            String::try_from(JavaScriptLiteral { node, source }),
+            JavaScriptLiteral { node, source }.decode_static_literal(),
             Err(JavaScriptLiteralFailure::DynamicTemplate)
         ));
         Ok(())
