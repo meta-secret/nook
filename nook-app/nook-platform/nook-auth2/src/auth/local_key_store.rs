@@ -538,7 +538,7 @@ mod tests {
 
         fn expect_invalid_seed<T>(result: MultiDeviceResult<T>) -> anyhow::Result<()> {
             match result {
-                Err(MultiDeviceError::Validation(ValidationError::SigningSeedInvalid)) => Ok(()),
+                Err(MultiDeviceError::Validation(ValidationError::SigningSeedInvalid(_))) => Ok(()),
                 Err(error) => Err(error.into()),
                 Ok(_) => anyhow::bail!("Invalid signing seed unexpectedly succeeded"),
             }

@@ -9,6 +9,16 @@ use tsify::Tsify;
 
 pub type ValidationResult<T> = Result<T, ValidationError>;
 
+/// A rejected signing seed carries neither the input nor its invalid character.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum SigningSeedError {
+    #[error("Invalid signing seed length.")]
+    InvalidLength,
+
+    #[error("Invalid signing seed encoding.")]
+    InvalidEncoding,
+}
+
 /// The reason a key failed validation, without the key material.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SymmetricKeyError {
@@ -24,9 +34,8 @@ pub enum SymmetricKeyError {
     #[error("Invalid HMAC key length.")]
     Hmac(#[source] InvalidLength),
 
-    #[non_exhaustive]
     #[error("Invalid invite signing seed.")]
-    InviteSeed(#[source] Box<ValidationError>),
+    InviteSeed(#[source] SigningSeedError),
 }
 
 /// Why an input was rejected. [`ValidationKind`] names the same reason
@@ -359,15 +368,14 @@ pub enum ValidationError {
     IsoTimestampInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationSigningSeedInvalid)]
-    SigningSeedInvalid,
+    SigningSeedInvalid(#[from] SigningSeedError),
 }
 
 impl ValidationError {
-    /// Invite seeds use the symmetric-key diagnostic. Only the seed rejection
-    /// is safe to retain here because it carries no rejected text.
+    /// Invite seeds use the symmetric-key diagnostic for the same seed failure.
     pub(crate) fn for_invite_seed(self) -> Self {
         match self {
-            Self::SigningSeedInvalid => SymmetricKeyError::InviteSeed(Box::new(self)).into(),
+            Self::SigningSeedInvalid(cause) => SymmetricKeyError::InviteSeed(cause).into(),
             other => other,
         }
     }
@@ -581,22 +589,26 @@ mod tests {
 
     #[test]
     fn malformed_invite_retains_the_seed_rejection_without_its_input() -> anyhow::Result<()> {
-        let Err(error) = InviteSigningSeed::try_from("private-marker".to_owned()) else {
-            anyhow::bail!("accepted invalid invite seed");
-        };
-        assert_eq!(
-            ValidationKind::from(&error),
-            ValidationKind::SymmetricKeyInvalid
-        );
-        assert!(!format!("{error:?}").contains("private-marker"));
-        assert_eq!(
-            error
-                .source()
-                .and_then(Error::source)
-                .and_then(|cause| cause.downcast_ref::<Box<ValidationError>>())
-                .map(Box::as_ref),
-            Some(&ValidationError::SigningSeedInvalid)
-        );
+        for (seed, expected) in [
+            ("ab".to_owned(), SigningSeedError::InvalidLength),
+            ("private-".repeat(8), SigningSeedError::InvalidEncoding),
+        ] {
+            let Err(error) = InviteSigningSeed::try_from(seed) else {
+                anyhow::bail!("accepted invalid invite seed");
+            };
+            assert_eq!(
+                ValidationKind::from(&error),
+                ValidationKind::SymmetricKeyInvalid
+            );
+            assert!(!format!("{error:?}").contains("private-"));
+            assert_eq!(
+                error
+                    .source()
+                    .and_then(Error::source)
+                    .and_then(|cause| cause.downcast_ref::<SigningSeedError>()),
+                Some(&expected)
+            );
+        }
         Ok(())
     }
 
