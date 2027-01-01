@@ -351,12 +351,13 @@ impl NookSecretRecord {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod personal_data_wasm_tests {
     use super::NookSecretRecord;
-    use crate::{NookError, TypedInput};
+    use crate::{NookError, TypedInput, TypedOutput};
     use crate::{
         NookSecretFormFields, NookSecretListItem, build_secret_yaml, secret_type_category,
     };
     use nook_core::{
-        SecretCategory, SecretId, SecretListItem, SecretRecord, SecretType, SecretValue,
+        SecretCategory, SecretId, SecretListItem, SecretPayloadYaml, SecretRecord, SecretType,
+        SecretValue,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -538,10 +539,8 @@ mod personal_data_wasm_tests {
 
     #[wasm_bindgen_test]
     fn card_records_keep_card_getters_and_have_no_personal_view() -> Result<(), NookError> {
-        let card = NookSecretRecord::from(decoded(
-            "title: Card\ncardholderName: ''\nnumber: '4111111111111111'\nexpirationMonth: ''\nexpirationYear: ''\ncvv: ''\nnotes: ''\n",
-            SecretType::CreditCard,
-        )?);
+        let yaml = SecretPayloadYaml::from("title: Card\ncardholderName: ''\nnumber: '4111111111111111'\nexpirationMonth: ''\nexpirationYear: ''\ncvv: ''\nnotes: ''\n".to_owned());
+        let card = NookSecretRecord::from(decoded(&yaml.encode()?, SecretType::CreditCard)?);
         assert_eq!(card.card_number(), "4111111111111111");
         assert!(card.personal_data().is_err());
         assert_eq!(

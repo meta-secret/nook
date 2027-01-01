@@ -603,9 +603,7 @@ mod browser_tests {
         assert_eq!(account.username(), "alice");
         assert_eq!(account.website_url(), "https://login.example.test/path");
         assert_eq!(
-            wasm_bindgen::JsValue::from(crate::test_fixtures::WasmFixture::js(
-                account.website_host()
-            )?),
+            crate::test_fixtures::WasmFixture::js(account.website_host())?.js_value(),
             "login.example.test"
         );
 

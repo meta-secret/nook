@@ -351,12 +351,13 @@ impl BitwardenLoginRecord {
         }) {
             metadata.push(name);
         }
-        metadata.push(ImportMetadataEntry::new(
-            "totp".to_owned(),
-            mem::take(&mut *login.totp),
-        ));
-        metadata.extend(sites.enumerate().map(|(index, uri)| {
-            ImportMetadataEntry::new(format!("uri[{}]", index + 2), uri.to_owned())
+        metadata.push(ImportMetadataEntry {
+            key: "totp".to_owned().into(),
+            value: mem::take(&mut *login.totp).into(),
+        });
+        metadata.extend(sites.enumerate().map(|(index, uri)| ImportMetadataEntry {
+            key: format!("uri[{}]", index + 2).into(),
+            value: uri.to_owned().into(),
         }));
         metadata.extend(Vec::from(BitwardenFields {
             fields: description.fields,
@@ -395,7 +396,10 @@ impl BitwardenDescription {
         if !card.brand.trim().is_empty() {
             metadata.insert(
                 0,
-                ImportMetadataEntry::new("brand".to_owned(), mem::take(&mut *card.brand)),
+                ImportMetadataEntry {
+                    key: "brand".to_owned().into(),
+                    value: mem::take(&mut *card.brand).into(),
+                },
             );
         }
         BitwardenNotes { notes: &mut notes }.append(metadata);
@@ -431,7 +435,10 @@ impl From<BitwardenFields> for Vec<ImportMetadataEntry> {
                 } else {
                     format!("field.{name}")
                 };
-                ImportMetadataEntry::new(key, mem::take(&mut *field.value))
+                ImportMetadataEntry {
+                    key: key.into(),
+                    value: mem::take(&mut *field.value).into(),
+                }
             })
             .collect()
     }

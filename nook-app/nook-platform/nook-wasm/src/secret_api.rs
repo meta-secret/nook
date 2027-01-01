@@ -627,10 +627,7 @@ mod wasm_tests {
         assert_eq!(item.id(), "secret_aaaaaaaaaaa");
         assert_eq!(item.secret_type(), SecretType::Login);
         assert_eq!(item.website_url(), "https://example.com");
-        assert_eq!(
-            wasm_bindgen::JsValue::from(item.website_host()?),
-            "example.com"
-        );
+        assert_eq!(item.website_host()?.js_value(), "example.com");
         assert_eq!(item.username(), "alice");
         assert_eq!(item.summary(), "alice");
         Ok(())
@@ -761,19 +758,17 @@ mod wasm_tests {
             anyhow::bail!("expected a login, authenticator and note");
         };
         assert_eq!(
-            wasm_bindgen::JsValue::from(
-                login
-                    .group_key()
-                    .map_err(|_| anyhow::anyhow!("login grouping failed"))?
-            ),
+            login
+                .group_key()
+                .map_err(|_| anyhow::anyhow!("login grouping failed"))?
+                .js_value(),
             "namecheap.com"
         );
         assert_eq!(
-            wasm_bindgen::JsValue::from(
-                authenticator
-                    .group_key()
-                    .map_err(|_| anyhow::anyhow!("authenticator grouping failed"))?
-            ),
+            authenticator
+                .group_key()
+                .map_err(|_| anyhow::anyhow!("authenticator grouping failed"))?
+                .js_value(),
             "namecheap.com"
         );
         assert_eq!(note.title(), "Recovery");

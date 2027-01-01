@@ -279,10 +279,10 @@ impl OnePasswordNotes<'_> {
     fn append(self, metadata: impl IntoIterator<Item = ImportMetadataEntry>) {
         ImportMetadata {
             heading: "1Password",
-            entries: iter::once(ImportMetadataEntry::new(
-                "format".to_owned(),
-                "1PUX".to_owned(),
-            ))
+            entries: iter::once(ImportMetadataEntry {
+                key: "format".to_owned().into(),
+                value: "1PUX".to_owned().into(),
+            })
             .chain(metadata),
         }
         .append_to(self.notes);
@@ -366,7 +366,10 @@ impl OnePasswordSections<'_> {
                         } else {
                             format!("{section_name}.{field_name}")
                         };
-                        Some(ImportMetadataEntry::new(key, value))
+                        Some(ImportMetadataEntry {
+                            key: key.into(),
+                            value: value.into(),
+                        })
                     })
             })
             .collect()
@@ -402,22 +405,22 @@ impl OnePasswordVaultItem<'_> {
         let vault_name = self.vault_name;
         let mut metadata = Vec::new();
         if !vault_name.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "vault".to_owned(),
-                vault_name.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "vault".to_owned().into(),
+                value: vault_name.trim().to_owned().into(),
+            });
         }
         if let OnePasswordState::Archived = item.state {
-            metadata.push(ImportMetadataEntry::new(
-                "state".to_owned(),
-                "archived".to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "state".to_owned().into(),
+                value: "archived".to_owned().into(),
+            });
         }
         if !item.overview.tags.is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "tags".to_owned(),
-                item.overview.tags.join(", "),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "tags".to_owned().into(),
+                value: item.overview.tags.join(", ").into(),
+            });
         }
         metadata.extend(
             item.overview
@@ -431,7 +434,10 @@ impl OnePasswordVaultItem<'_> {
                     } else {
                         format!("url.{}", entry.label.trim())
                     };
-                    ImportMetadataEntry::new(label, entry.url.trim().to_owned())
+                    ImportMetadataEntry {
+                        key: label.into(),
+                        value: entry.url.trim().to_owned().into(),
+                    }
                 }),
         );
         metadata.extend(
@@ -656,7 +662,7 @@ impl OnePasswordVaultItem<'_> {
         });
         let mut notes = Zeroizing::new(mem::take(&mut self.item.details.notes_plain));
         OnePasswordNotes { notes: &mut notes }.append(metadata);
-        expiration.import_card(ImportedCardDetails {
+        expiration.import_card(&ImportedCardDetails {
             title: self.item.overview.title.trim(),
             cardholder_name: cardholder.trim(),
             number: number.trim(),
@@ -698,15 +704,21 @@ impl From<OnePasswordExpiry<'_>> for ImportedCardExpiry {
                 .collect::<String>(),
         );
         if digits.len() == 6 {
-            return Self::new(
-                digits.chars().skip(4).collect(),
-                digits.chars().take(4).collect(),
-            );
+            return Self {
+                month: digits.chars().skip(4).collect::<String>().into(),
+                year: digits.chars().take(4).collect::<String>().into(),
+            };
         }
         if let Some((month, year)) = expiry.raw.split_once(['/', '-']) {
-            return Self::new(month.trim().to_owned(), year.trim().to_owned());
+            return Self {
+                month: month.trim().to_owned().into(),
+                year: year.trim().to_owned().into(),
+            };
         }
-        Self::new(String::new(), String::new())
+        Self {
+            month: String::new().into(),
+            year: String::new().into(),
+        }
     }
 }
 impl TryFrom<&str> for ExportData {
@@ -844,8 +856,10 @@ mod tests {
             ("invalid", "", ""),
         ] {
             assert!(
-                ImportedCardExpiry::from(OnePasswordExpiry { raw })
-                    .eq(&ImportedCardExpiry::new(month.to_owned(), year.to_owned())),
+                ImportedCardExpiry::from(OnePasswordExpiry { raw }).eq(&ImportedCardExpiry {
+                    month: month.to_owned().into(),
+                    year: year.to_owned().into()
+                }),
                 "imported card expiry differs"
             );
         }

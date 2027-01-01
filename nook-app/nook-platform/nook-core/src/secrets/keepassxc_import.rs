@@ -97,16 +97,16 @@ impl KeePassXcMetadata<'_> {
             metadata.push(entry);
         }
         if !self.group.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "group".to_owned(),
-                self.group.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "group".to_owned().into(),
+                value: self.group.trim().to_owned().into(),
+            });
         }
         if !self.totp.trim().is_empty() {
-            metadata.push(ImportMetadataEntry::new(
-                "totp".to_owned(),
-                self.totp.trim().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "totp".to_owned().into(),
+                value: self.totp.trim().to_owned().into(),
+            });
         }
         ImportMetadata {
             heading: "KeePassXC",

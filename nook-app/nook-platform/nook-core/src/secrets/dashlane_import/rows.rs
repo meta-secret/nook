@@ -231,20 +231,20 @@ impl CredentialColumns {
             metadata.push(entry);
         }
         // ImportMetadata drops empty values and wipes each consumed value.
-        metadata.push(ImportMetadataEntry::new(
-            "category".to_owned(),
-            category.trim().to_owned(),
-        ));
+        metadata.push(ImportMetadataEntry {
+            key: "category".to_owned().into(),
+            value: category.trim().to_owned().into(),
+        });
         for (key, alternate) in [
             ("username2", username2.trim()),
             ("username3", username3.trim()),
         ] {
             match alternate {
                 repeated if repeated == fields.username.trim() => (),
-                username => metadata.push(ImportMetadataEntry::new(
-                    key.to_owned(),
-                    username.to_owned(),
-                )),
+                username => metadata.push(ImportMetadataEntry {
+                    key: key.to_owned().into(),
+                    value: username.to_owned().into(),
+                }),
             }
         }
         DashlaneNotes {
@@ -362,7 +362,10 @@ impl PaymentColumns {
                 DashlaneNotes {
                     notes: &mut card.notes,
                 }
-                .append([ImportMetadataEntry::new("type".to_owned(), kind.to_owned())]);
+                .append([ImportMetadataEntry {
+                    key: "type".to_owned().into(),
+                    value: kind.to_owned().into(),
+                }]);
                 ImportItemDisposition::Imported(SecretValue::CreditCard(card))
             }
             Err(_) => ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),

@@ -44,15 +44,22 @@ impl TryFrom<&str> for WebsiteHost {
     }
 }
 
-impl WebsiteHost {
-    /// Catalog entries are preassigned hosts. Preserve spelling after trimming.
-    pub(in crate::secrets) fn from_catalog_entry(host: &str) -> Result<Self, WebsiteHostError> {
+/// Catalog entries are preassigned hosts. Preserve spelling after trimming.
+#[derive(derive_more::From)]
+pub(in crate::secrets) struct CatalogWebsiteHost<'a>(&'a str);
+
+impl TryFrom<CatalogWebsiteHost<'_>> for WebsiteHost {
+    type Error = WebsiteHostError;
+
+    fn try_from(CatalogWebsiteHost(host): CatalogWebsiteHost<'_>) -> Result<Self, Self::Error> {
         match host.trim() {
             "" => Err(WebsiteHostError),
             host => Ok(Self(host.to_owned())),
         }
     }
+}
 
+impl WebsiteHost {
     pub(in crate::secrets) fn apply_inferred_website(
         &self,
         authenticator: &mut AuthenticatorSecret,
@@ -91,9 +98,9 @@ impl From<WebsiteHost> for SiteSecretSavedHost {
     }
 }
 
-impl From<&WebsiteHost> for SiteSecretTitle {
-    fn from(WebsiteHost(host): &WebsiteHost) -> Self {
-        Self::from(host.clone())
+impl From<WebsiteHost> for SiteSecretTitle {
+    fn from(WebsiteHost(host): WebsiteHost) -> Self {
+        Self::from(host)
     }
 }
 

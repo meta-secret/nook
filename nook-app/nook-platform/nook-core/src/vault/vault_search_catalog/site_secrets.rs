@@ -160,7 +160,7 @@ impl SiteSecretCandidate<'_> {
             SavedWebsiteMatch::Matched(host) => SiteSecretMatch::Matched(SiteSecretItem {
                 kind: secret.kind,
                 secret_id: self.item.id.clone(),
-                title: SiteSecretTitle::from(&host),
+                title: SiteSecretTitle::from(host.clone()),
                 account: SiteSecretAccount::from(secret.account.trim().to_owned()),
                 saved_host: SiteSecretSavedHost::from(host),
             }),
@@ -218,7 +218,7 @@ impl SiteSecretCandidate<'_> {
             kind: SiteSecretKind::Authenticator,
             secret_id: self.item.id.clone(),
             title: match authenticator.issuer.trim() {
-                "" => SiteSecretTitle::from(&authenticator.host),
+                "" => SiteSecretTitle::from(authenticator.host.clone()),
                 issuer => SiteSecretTitle::from(issuer.to_owned()),
             },
             account: SiteSecretAccount::from(authenticator.account.trim().to_owned()),
