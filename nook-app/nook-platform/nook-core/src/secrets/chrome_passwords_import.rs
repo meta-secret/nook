@@ -10,7 +10,7 @@ use crate::secrets::import_support::CsvExportColumn;
 
 use crate::secrets::import_support::csv_reader::{
     BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, LoginFields,
-    RequiredPasswordColumn, RequiredPasswordHeader,
+    MissingPasswordColumn, RequiredPasswordColumn, RequiredPasswordHeader,
 };
 use csv::StringRecord;
 use thiserror::Error;
@@ -20,6 +20,24 @@ use super::import_support::{
 };
 use crate::SecretValue;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
+pub enum ChromePasswordsColumn {
+    Url,
+    Username,
+    Password,
+}
+
+impl ChromePasswordsColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Url => headers.find(&["url", "website url", "website"]),
+            Self::Username => headers.find(&["username", "user name", "login"]),
+            Self::Password => RequiredPasswordHeader::Browser(headers).find(),
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum ChromePasswordsImportError {
     #[error("The browser password CSV export is too large to import safely.")]
@@ -27,9 +45,15 @@ pub enum ChromePasswordsImportError {
     #[error("The browser password CSV contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This is not a supported browser password CSV export. The {0} column is missing.")]
-    MissingColumn(&'static str),
+    MissingColumn(ChromePasswordsColumn),
     #[error("The browser password CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
+}
+
+impl From<MissingPasswordColumn> for ChromePasswordsImportError {
+    fn from(_: MissingPasswordColumn) -> Self {
+        Self::MissingColumn(ChromePasswordsColumn::Password)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,16 +76,16 @@ impl TryFrom<&StringRecord> for ChromePasswordColumns {
     type Error = ChromePasswordsImportError;
     fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
         let headers = CsvHeaders::from(record);
+        let required = |column: ChromePasswordsColumn| {
+            column
+                .find(&headers)
+                .required(ChromePasswordsImportError::MissingColumn(column))
+        };
         Ok(Self {
             name: headers.find(&["name", "title"]),
-            url: headers
-                .find(&["url", "website url", "website"])
-                .required(ChromePasswordsImportError::MissingColumn("url"))?,
-            username: headers
-                .find(&["username", "user name", "login"])
-                .required(ChromePasswordsImportError::MissingColumn("username"))?,
-            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Browser(&headers))
-                .map_err(|_| ChromePasswordsImportError::MissingColumn("password"))?,
+            url: required(ChromePasswordsColumn::Url)?,
+            username: required(ChromePasswordsColumn::Username)?,
+            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Browser(&headers))?,
             note: headers.find(&["note", "notes"]),
         })
     }
@@ -193,7 +217,7 @@ impl CheckedChromePasswordsCsv<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChromePasswordsCsvInput, ChromePasswordsImportError};
+    use super::{ChromePasswordsColumn, ChromePasswordsCsvInput, ChromePasswordsImportError};
     use crate::{LoginSecret, SecretValue};
 
     #[test]
@@ -228,9 +252,12 @@ mod tests {
     #[test]
     fn required_columns_and_byte_limit_keep_admission_order() {
         for (csv, column) in [
-            ("username,password\n", "url"),
-            ("url,password\n", "username"),
-            ("url,username\n", "password"),
+            ("username,password\n", ChromePasswordsColumn::Url),
+            ("url,password\n", ChromePasswordsColumn::Username),
+            ("url,username\n", ChromePasswordsColumn::Password),
+            ("name\n", ChromePasswordsColumn::Url),
+            ("website\n", ChromePasswordsColumn::Username),
+            ("website,login\n", ChromePasswordsColumn::Password),
         ] {
             assert!(matches!(ChromePasswordsCsvInput::from(csv).plan(),
                 Err(ChromePasswordsImportError::MissingColumn(name)) if name == column));

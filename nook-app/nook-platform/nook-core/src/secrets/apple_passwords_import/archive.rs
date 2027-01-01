@@ -127,7 +127,9 @@ impl From<&SafariEntryName<'_>> for SafariCsvPriority {
 #[cfg(test)]
 mod tests {
     use super::super::tests::SafariZipFixture;
-    use super::super::{ApplePasswordsExportInput, ApplePasswordsImportError};
+    use super::super::{
+        ApplePasswordsColumn, ApplePasswordsExportInput, ApplePasswordsImportError,
+    };
     use super::{SafariArchive, SafariCsvPriority, SafariEntryName};
     use crate::SecretValue;
     use crate::secrets::import_support::archive::BoundedExport;
@@ -215,7 +217,9 @@ mod tests {
         .build()?;
         assert!(matches!(
             ApplePasswordsExportInput::from(bytes.as_slice()).plan(),
-            Err(ApplePasswordsImportError::MissingColumn("Password"))
+            Err(ApplePasswordsImportError::MissingColumn(
+                ApplePasswordsColumn::Password
+            ))
         ));
         Ok(())
     }
