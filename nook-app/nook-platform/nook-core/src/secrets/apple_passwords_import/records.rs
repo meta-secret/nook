@@ -19,29 +19,11 @@ use crate::secrets::import_support::csv_reader::{
     RequiredPasswordHeader,
 };
 
-impl ApplePasswordsColumn {
-    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
-        match self {
-            Self::Title => headers.find(&["Title"]),
-            Self::Url => headers.find(&["url"]),
-            Self::Username => headers.find(&["Username"]),
-            Self::Password => RequiredPasswordHeader::Standard(headers).find(),
-        }
-    }
-}
-
+#[derive(PartialEq, Eq, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
 enum OptionalApplePasswordsColumn {
     Notes,
     OtpAuth,
-}
-
-impl OptionalApplePasswordsColumn {
-    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
-        match self {
-            Self::Notes => headers.find(&["Notes"]),
-            Self::OtpAuth => headers.find(&["OTPAuth"]),
-        }
-    }
 }
 
 impl From<MissingPasswordColumn> for ApplePasswordsImportError {
@@ -129,8 +111,8 @@ impl TryFrom<&StringRecord> for ApplePasswordColumns {
     fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
         let headers = CsvHeaders::from(record);
         let required = |column: ApplePasswordsColumn| {
-            column
-                .find(&headers)
+            headers
+                .find_variant(column)
                 .required(ApplePasswordsImportError::MissingColumn(column))
         };
         Ok(Self {
@@ -138,8 +120,8 @@ impl TryFrom<&StringRecord> for ApplePasswordColumns {
             url: required(ApplePasswordsColumn::Url)?,
             username: required(ApplePasswordsColumn::Username)?,
             password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(&headers))?,
-            notes: OptionalApplePasswordsColumn::Notes.find(&headers),
-            otp_auth: OptionalApplePasswordsColumn::OtpAuth.find(&headers),
+            notes: headers.find_variant(OptionalApplePasswordsColumn::Notes),
+            otp_auth: headers.find_variant(OptionalApplePasswordsColumn::OtpAuth),
         })
     }
 }
