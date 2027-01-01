@@ -29,13 +29,6 @@ pub struct UnsupportedLoginSaveOfferDecision;
 
 impl TryFrom<u32> for WebsiteLoginSaveOfferDecision {
     type Error = UnsupportedLoginSaveOfferDecision;
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: decodes the website login offer tag for create or update"
-        )
-    )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(Self::Create),

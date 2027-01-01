@@ -14,13 +14,6 @@ pub struct UnsupportedPasskeyDeviceMode;
 
 impl TryFrom<u32> for PasskeyDeviceModeWire {
     type Error = UnsupportedPasskeyDeviceMode;
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: decodes the extension passkey setup mode from its 0 or 1 tag"
-        )
-    )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(Self(
