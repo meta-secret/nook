@@ -8,12 +8,12 @@ use super::{
     PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis, PendingSimpleGenesisEvent,
     PendingSimpleGenesisV1,
 };
+use crate::IndexedDbUpdate;
 use crate::StoredStringRecord;
 use crate::storage::keyring::CheckedKeyringSigningMaterial;
 use crate::storage::keyring::local_key_store::GenesisOwner;
-use crate::{IndexedDbUpdate, NookDatabase};
 use crate::{NookError, storage::indexed_db};
-use indexed_db::{StringUpdateGuard, StringUpdateResult};
+use indexed_db::{AtomicStringWrite, StringUpdateGuard, StringUpdateResult};
 use nook_core::{
     AgeArmoredCiphertext, AppKey, DeviceSigningPublicKey, EventStorageBytes, EventStorageDocument,
     SigningIdentity, SigningSeedHex, VaultEvent, VaultEventBody, VaultOperation,
@@ -167,7 +167,7 @@ impl PreparedSimpleGenesisEvent<'_> {
         let mut selected = Err(NookError::IndexedDb(
             "Pending Simple genesis event produced no result.".to_owned(),
         ));
-        let disposition = NookDatabase::idb_update_string(IndexedDbUpdate {
+        let disposition = AtomicStringWrite::update(IndexedDbUpdate {
             key: PENDING_SIMPLE_GENESIS_KEY,
             guard: StringUpdateGuard::Unconditional,
             update: |raw| {
@@ -180,7 +180,7 @@ impl PreparedSimpleGenesisEvent<'_> {
                 let signing_public_key = DeviceSigningPublicKey::from(self.signer);
                 let event = self.select(&mut current)?;
                 // Encoding validates the selected root, signer, signature and ciphertext.
-                let encoded = String::try_from(&current)?;
+                let encoded = AtomicStringWrite::try_from(&current)?;
                 selected = Ok(PinnedSimpleGenesisEvent {
                     event,
                     signing_public_key,
@@ -200,7 +200,8 @@ impl PreparedSimpleGenesisEvent<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        NookError, PendingSimpleGenesis, PendingSimpleGenesisEvent, SimpleGenesisEventInput,
+        AtomicStringWrite, NookError, PendingSimpleGenesis, PendingSimpleGenesisEvent,
+        SimpleGenesisEventInput,
     };
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::keyring;
@@ -324,16 +325,14 @@ mod tests {
             })
             .await?;
             let prepared = fixture.pending.prepare_event((&fixture).into())?;
-            let replacement = String::try_from(&replacement)?;
-            NookDatabase::idb_put_string(IdbPutStringRequest {
-                key: super::PENDING_SIMPLE_GENESIS_KEY,
-                value: &replacement,
-            })
-            .await?;
+            let replacement = AtomicStringWrite::try_from(&replacement)?;
+            replacement
+                .install_fixture(super::PENDING_SIMPLE_GENESIS_KEY)
+                .await?;
             assert!(
                 matches!(prepared.persist().await, Err(NookError::IndexedDb(message)) if message == "Pending Simple genesis marker changed during event creation.")
             );
-            assert_eq!(fixture.marker().await?, replacement);
+            replacement.assert_wire(&fixture.marker().await?);
         }
         NookDatabase::clear_vault_db().await
     }

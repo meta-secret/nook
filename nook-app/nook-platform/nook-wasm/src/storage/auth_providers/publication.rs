@@ -131,12 +131,13 @@ enum PublicationCompletion {
     Normal,
     Presealed,
 }
-impl From<PublicationCompletion> for &'static str {
-    fn from(completion: PublicationCompletion) -> Self {
-        match completion {
-            PublicationCompletion::Normal => "nook_auth save completion error",
-            PublicationCompletion::Presealed => "nook_auth presealed completion error",
-        }
+impl PublicationCompletion {
+    fn failure(self, error: &rexie::Error) -> NookError {
+        let action = match self {
+            Self::Normal => "nook_auth save completion error",
+            Self::Presealed => "nook_auth presealed completion error",
+        };
+        NookError::IndexedDb(format!("{action}: {error:?}"))
     }
 }
 /// Owns the exact admitted transaction and snapshot; only persistence consumes it.
@@ -173,7 +174,7 @@ impl PreparedProviderSnapshotWrite {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", <&str>::from(completion), e)));
+            .map_err(|e| completion.failure(&e));
         drop(database);
         result
     }

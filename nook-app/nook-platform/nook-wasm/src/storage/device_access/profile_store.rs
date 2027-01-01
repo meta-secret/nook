@@ -14,7 +14,7 @@ use crate::{IndexedDbUpdate, NookError};
 use nook_core::AppId;
 
 use super::{DEVICE_ACCESS_PROFILE_KEY, DeviceAccessProfile, DeviceAccessProfileDecodeResult};
-use crate::storage::indexed_db::{StringUpdateGuard, StringUpdateResult};
+use crate::storage::indexed_db::{AtomicStringWrite, StringUpdateGuard, StringUpdateResult};
 
 const DEVICE_ACCESS_PROFILE_VERSION_ERROR: &str =
     "errors.device_access.profile_version_incompatible";
@@ -104,7 +104,7 @@ impl DeviceAccessProfileKey {
     where
         F: FnOnce(DeviceAccessProfile) -> Result<DeviceAccessProfile, NookError>,
     {
-        NookDatabase::idb_update_string(IndexedDbUpdate {
+        AtomicStringWrite::update(IndexedDbUpdate {
             key: &self.value,
             guard: mutation.guard,
             update: move |raw| mutation.apply(raw),
@@ -143,11 +143,13 @@ impl<F> DeviceAccessProfileMutation<'_, F>
 where
     F: FnOnce(DeviceAccessProfile) -> Result<DeviceAccessProfile, NookError>,
 {
-    fn apply(self, raw: StoredStringRecord) -> Result<String, NookError> {
+    fn apply(self, raw: StoredStringRecord) -> Result<AtomicStringWrite, NookError> {
         let profile = (self.update)(raw.try_into()?)?;
-        serde_json::to_string(&profile).map_err(|error| {
-            NookError::IndexedDb(format!("Device access profile serialize error: {error}"))
-        })
+        serde_json::to_string(&profile)
+            .map(AtomicStringWrite::from)
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Device access profile serialize error: {error}"))
+            })
     }
 }
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]

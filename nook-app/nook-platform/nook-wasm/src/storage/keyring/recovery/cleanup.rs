@@ -74,15 +74,13 @@ impl TryFrom<&str> for LocalKeyringRecoveryV1 {
         Ok(LocalKeyringRecoveryVersions::V1(stored).curr())
     }
 }
-impl TryFrom<&LocalKeyringRecoveryV1> for String {
-    type Error = NookError;
-
-    fn try_from(marker: &LocalKeyringRecoveryV1) -> Result<Self, Self::Error> {
-        serde_json::to_string(marker)
-            .map_err(|_| NookError::IndexedDb("Recovery cleanup encode error.".to_owned()))
-    }
-}
 impl LocalKeyringRecoveryV1 {
+    #[cfg(test)]
+    fn assert_wire(&self, expected: &str) -> serde_json::Result<()> {
+        assert_eq!(serde_json::to_string(self)?, expected);
+        Ok(())
+    }
+
     pub(super) async fn load_pending(
         store: &rexie::Store,
     ) -> Result<RecoveryCleanupState, NookError> {
@@ -108,7 +106,8 @@ impl LocalKeyringRecoveryV1 {
     }
 
     pub(super) async fn write_pending(&self, store: &rexie::Store) -> Result<(), NookError> {
-        let raw = String::try_from(self)?;
+        let raw = serde_json::to_string(self)
+            .map_err(|_| NookError::IndexedDb("Recovery cleanup encode error.".to_owned()))?;
         let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY)
             .map_err(|error| {
                 NookError::IndexedDb(format!("Recovery cleanup key error: {error:?}"))
@@ -179,12 +178,9 @@ mod tests {
             PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
             "pending_local_identity_recovery_cleanup_v1"
         );
-        let encoded = String::try_from(&marker)?;
-        assert_eq!(
-            encoded,
-            r#"{"retired_app_id":null,"has_remaining_local_identities":true}"#
-        );
-        assert_eq!(LocalKeyringRecovery::try_from(encoded.as_str())?, marker);
+        let expected = r#"{"retired_app_id":null,"has_remaining_local_identities":true}"#;
+        marker.assert_wire(expected)?;
+        assert_eq!(LocalKeyringRecovery::try_from(expected)?, marker);
         for invalid in [
             r#"{"has_remaining_local_identities":true}"#,
             "[null,false]",

@@ -22,7 +22,7 @@ use std::{cell::RefCell, rc::Rc};
 use serde::{Deserialize, Serialize};
 
 use crate::NookError;
-use crate::storage::indexed_db::StringUpdateGuard;
+use crate::storage::indexed_db::{AtomicStringWrite, StringUpdateGuard};
 
 pub(crate) const PENDING_SIMPLE_GENESIS_KEY: &str = "pending_simple_genesis_v1";
 
@@ -131,12 +131,13 @@ impl PendingSimpleGenesisV1 {
         Ok(())
     }
 }
-impl TryFrom<&PendingSimpleGenesisV1> for String {
+impl TryFrom<&PendingSimpleGenesisV1> for AtomicStringWrite {
     type Error = NookError;
 
     fn try_from(marker: &PendingSimpleGenesisV1) -> Result<Self, Self::Error> {
         marker.validate_for_storage()?;
         serde_json::to_string(marker)
+            .map(Self::from)
             .map_err(|_| NookError::IndexedDb("Pending Simple genesis encode error.".to_owned()))
     }
 }
@@ -195,7 +196,7 @@ impl OrdinarySimpleGenesisRequest<'_> {
             "Pending Simple genesis produced no result.".to_owned(),
         ))));
         let captured = Rc::clone(&selected);
-        NookDatabase::idb_update_string(IndexedDbUpdate {
+        AtomicStringWrite::update(IndexedDbUpdate {
             key: PENDING_SIMPLE_GENESIS_KEY,
             guard: StringUpdateGuard::Unconditional,
             update: move |current| {
@@ -205,7 +206,7 @@ impl OrdinarySimpleGenesisRequest<'_> {
                         PendingSimpleGenesis::try_from(raw.as_str())?
                     }
                 };
-                let encoded = String::try_from(&pending)?;
+                let encoded = AtomicStringWrite::try_from(&pending)?;
                 *captured.borrow_mut() = Ok(pending);
                 Ok(encoded)
             },
@@ -224,7 +225,10 @@ mod tests {
 
     use nook_core::{AppKey, IsoTimestamp, KeyringId, MultiDeviceError};
 
-    use super::{OrdinarySimpleGenesisRequest, PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis};
+    use super::{
+        AtomicStringWrite, OrdinarySimpleGenesisRequest, PENDING_SIMPLE_GENESIS_KEY,
+        PendingSimpleGenesis,
+    };
     use crate::NookError;
     use crate::storage::keyring;
 
@@ -244,16 +248,11 @@ mod tests {
             created_at: IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
             event_state: super::PendingSimpleGenesisEvent::AwaitingEvent {},
         };
-        let encoded = String::try_from(&pending)?;
+        let expected = r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event"}}"#;
         assert_eq!(PENDING_SIMPLE_GENESIS_KEY, "pending_simple_genesis_v1");
-        assert_eq!(
-            encoded,
-            r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event"}}"#
-        );
-        assert_eq!(
-            String::try_from(&PendingSimpleGenesis::try_from(encoded.as_str())?)?,
-            encoded
-        );
+        AtomicStringWrite::try_from(&pending)?.assert_wire(expected);
+        AtomicStringWrite::try_from(&PendingSimpleGenesis::try_from(expected)?)?
+            .assert_wire(expected);
         for invalid in [
             r#"["store_abcdefghijk","idn_abcdefghijk","2000-01-01T00:00:00Z",{"kind":"awaiting-event"}]"#,
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":["awaiting-event"]}"#,

@@ -1,6 +1,9 @@
 //! An absent control row represents an empty generation. Stored rows use
 //! string markers. A retained image always carries its seal.
-use super::{GenerationStateV2, NookError, SimpleGeneration};
+use super::{
+    CONTROL, GenerationStateV2, JsString, NookError, STATE, SimpleGeneration, Transaction,
+    retirement::GenerationRetirement,
+};
 use nook_app_common::{Current, ObjectId, ObjectVersion, VersionFamily, VersionedObject};
 use nook_core::Sha256Hex;
 
@@ -24,7 +27,7 @@ impl VersionFamily for GenerationStateVersions {
     }
 }
 
-#[derive(strum::EnumString, strum::IntoStaticStr)]
+#[derive(strum::EnumString)]
 #[strum(serialize_all = "lowercase")]
 enum Marker {
     Staged,
@@ -58,40 +61,71 @@ impl TryFrom<&str> for GenerationStateV2 {
     }
 }
 
-impl TryFrom<&GenerationStateV2> for String {
+pub(super) struct GenerationControlRow(String);
+
+impl TryFrom<&GenerationStateV2> for GenerationControlRow {
     type Error = NookError;
 
     /// An empty generation has no control row and cannot be persisted as a marker.
     fn try_from(state: &GenerationStateV2) -> Result<Self, Self::Error> {
-        let marker = match state {
+        let text = match state {
             GenerationStateV2::Empty => return Err(SimpleGeneration::failure()),
-            GenerationStateV2::Staged => Marker::Staged,
-            GenerationStateV2::Active => Marker::Active,
-            GenerationStateV2::Retained(seal) => {
-                return Ok(format!("{}:{seal}", <&str>::from(Marker::Retained)));
-            }
-            GenerationStateV2::Retired => Marker::Retired,
+            GenerationStateV2::Staged => "staged",
+            GenerationStateV2::Active => "active",
+            GenerationStateV2::Retained(seal) => return Ok(Self(format!("retained:{seal}"))),
+            GenerationStateV2::Retired => "retired",
         };
-        Ok(<&str>::from(marker).to_owned())
+        Ok(Self(text.to_owned()))
+    }
+}
+
+impl GenerationControlRow {
+    pub(super) async fn write(self, transaction: &Transaction) -> Result<(), NookError> {
+        transaction
+            .store(CONTROL)
+            .map_err(SimpleGeneration::database_error)?
+            .put(
+                &JsString::from(self.0.as_str()),
+                Some(&JsString::from(STATE)),
+            )
+            .await
+            .map_err(SimpleGeneration::database_error)?;
+        Ok(())
+    }
+
+    pub(super) async fn write_upgrade(self, control: &idb::ObjectStore) -> Result<(), NookError> {
+        control
+            .put(
+                &JsString::from(self.0.as_str()),
+                Some(&JsString::from(STATE)),
+            )
+            .map_err(GenerationRetirement::error)?
+            .await
+            .map_err(GenerationRetirement::error)?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn assert_marker(&self, expected: &str) {
+        assert_eq!(self.0, expected);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::GenerationState;
+    use super::GenerationControlRow;
 
     #[test]
     fn only_known_control_rows_are_admitted() -> anyhow::Result<()> {
         for marker in ["staged", "active", "retired"] {
-            assert_eq!(
-                String::try_from(&GenerationState::try_from(marker)?)?,
-                marker
-            );
+            GenerationControlRow::try_from(&GenerationState::try_from(marker)?)?
+                .assert_marker(marker);
         }
         let retained = format!("retained:{}", "A2".repeat(32));
         let state = GenerationState::try_from(retained.as_str())?;
-        assert_eq!(String::try_from(&state)?, retained);
-        assert!(String::try_from(&GenerationState::Empty).is_err());
+        GenerationControlRow::try_from(&state)?.assert_marker(&retained);
+        assert!(GenerationControlRow::try_from(&GenerationState::Empty).is_err());
         for invalid in [
             "",
             "empty",

@@ -1,6 +1,9 @@
 //! Explicit, read-only inspection. The normal vault opener initializes storage
 //! and is intentionally never called here.
-use super::{COMMITTED_LOCATOR, CONTROL, GenerationDatabase, GenerationState, STATE};
+use super::{
+    COMMITTED_LOCATOR, CONTROL, GenerationConnection, GenerationDatabase, GenerationState,
+    PRODUCT_STORES, STATE,
+};
 use crate::storage::keyring::{KEYRING_DIRECTORY_KEY, LOCAL_KEY_STORE_KEY};
 use futures_util::{
     future::{Either, select},
@@ -13,7 +16,7 @@ use nook_core::simple_release::compatibility::{
     SimpleKeyringEvidence, SimpleKeyringHeader, SimpleLocalContents, SimpleLocalGeneration,
     SimpleLocalInventory, SimpleLocalMigration, SimpleLocalState,
 };
-use nook_core::{Sha256Hex, VaultGenerationFormat, VaultGenerationStore};
+use nook_core::{Sha256Hex, VaultGenerationFormat};
 use std::future::Future;
 use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
@@ -96,14 +99,14 @@ impl DeviceInventory {
         Self::inspect_names(
             Self::FORMATS
                 .map(GenerationDatabase::from)
-                .map(<&str>::from),
+                .map(GenerationConnection::from),
             Self::names().await,
         )
         .await
     }
 
     async fn inspect_names(
-        known: [&str; 2],
+        known: [GenerationConnection<'_>; 2],
         listed: Result<Vec<JsString>, InventoryError>,
     ) -> SimpleLocalInventory {
         let Ok(list) = listed else {
@@ -111,15 +114,14 @@ impl DeviceInventory {
         };
         // This build cannot assess an unrecognized Nook-owned generation.
         if list.iter().any(|item| {
-            item.starts_with("nook_simple_generation_", 0)
-                && !known.iter().any(|name| item == &JsString::from(*name))
+            item.starts_with("nook_simple_generation_", 0) && !known.iter().any(|name| name == item)
         }) {
             return SimpleLocalInventory::Unavailable;
         }
         let mut observed = Vec::new();
         for (format, name) in Self::FORMATS.into_iter().zip(known) {
-            let group = if list.iter().any(|item| item == &JsString::from(name)) {
-                Self::inspect_existing(format, name)
+            let group = if list.iter().any(|item| name == *item) {
+                name.inspect_existing(format)
                     .await
                     .unwrap_or_else(|_| Observed::from(format))
             } else {
@@ -197,17 +199,19 @@ impl From<nook_core::VaultGenerationFormatV1> for Observed {
     }
 }
 
-impl DeviceInventory {
+impl GenerationConnection<'_> {
     async fn inspect_existing(
+        self,
         format: VaultGenerationFormat,
-        name: &str,
     ) -> Result<Observed, InventoryError> {
-        let db = Self::open_existing(name).await?;
-        let result = Self::read(&db, format, 3000).await;
+        let db = DeviceInventory::open_existing(self.name).await?;
+        let result = DeviceInventory::read(&db, format, 3000).await;
         db.close();
         result
     }
+}
 
+impl DeviceInventory {
     async fn open_existing(name: &str) -> Result<Database, InventoryError> {
         let mut request = Factory::new()
             .map_err(|_| InventoryError::Open)?
@@ -254,7 +258,7 @@ impl DeviceInventory {
         let managed = format != VaultGenerationFormat::Baseline;
         let version = db.version().map_err(|_| InventoryError::ReadSchema)?;
         let tombstone = managed && version == 2 && names.as_slice() == [CONTROL];
-        let mut expected = VaultGenerationStore::ALL.map(<&str>::from).to_vec();
+        let mut expected = PRODUCT_STORES.to_vec();
         if managed {
             expected.push(CONTROL);
         }
@@ -358,8 +362,8 @@ impl DeviceInventory {
             return Ok(result);
         }
         let mut rows = 0_u64;
-        for store in VaultGenerationStore::ALL {
-            rows += u64::from(Self::count(&tx, <&str>::from(store), None).await?);
+        for store in PRODUCT_STORES {
+            rows += u64::from(Self::count(&tx, store, None).await?);
         }
         let baseline_locator = if managed {
             false
@@ -533,8 +537,8 @@ mod tests {
         }
         pub(super) async fn db(name: &str, managed: bool) -> anyhow::Result<Rexie> {
             let mut builder = Rexie::builder(name).version(if managed { 1 } else { 2 });
-            for store in VaultGenerationStore::ALL {
-                builder = builder.add_object_store(ObjectStore::new(<&str>::from(store)));
+            for store in PRODUCT_STORES {
+                builder = builder.add_object_store(ObjectStore::new(store));
             }
             if managed {
                 builder = builder.add_object_store(ObjectStore::new(CONTROL));
@@ -558,11 +562,9 @@ mod tests {
             baseline: &str,
             isolated: &str,
         ) -> anyhow::Result<Vec<SimpleLocalGeneration>> {
-            let result = DeviceInventory::inspect_names(
-                [baseline, isolated],
-                DeviceInventory::names().await,
-            )
-            .await;
+            let names = [baseline, isolated].map(GenerationConnection::from);
+            let result =
+                DeviceInventory::inspect_names(names, DeviceInventory::names().await).await;
             match result {
                 SimpleLocalInventory::Observed { generations } => Ok(generations),
                 SimpleLocalInventory::Unavailable => anyhow::bail!("inspector was unavailable"),
@@ -588,7 +590,8 @@ mod tests {
         db.close();
         let stale = DeviceInventory::names().await;
         Rexie::delete(&base).await?;
-        let result = DeviceInventory::inspect_names([&base, &later], stale).await;
+        let names = [base.as_str(), later.as_str()].map(GenerationConnection::from);
+        let result = DeviceInventory::inspect_names(names, stale).await;
         let SimpleLocalInventory::Observed { generations } = result else {
             anyhow::bail!("expected per-database result");
         };
@@ -816,11 +819,13 @@ mod tests {
     -> anyhow::Result<()> {
         let base = Fixture::name()?;
         let later = Fixture::name()?;
+        let names = [base.as_str(), later.as_str()];
+        let failed = Err(InventoryError::Enumeration);
         let result =
-            DeviceInventory::inspect_names([&base, &later], Err(InventoryError::Enumeration)).await;
+            DeviceInventory::inspect_names(names.map(GenerationConnection::from), failed).await;
         assert!(matches!(result, SimpleLocalInventory::Unavailable));
         let result = DeviceInventory::inspect_names(
-            [&base, &later],
+            names.map(GenerationConnection::from),
             Ok(vec![JsString::from("nook_simple_generation_205")]),
         )
         .await;

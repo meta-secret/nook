@@ -1,8 +1,8 @@
-use super::VaultUnlockHistory;
 use super::{
     ACTIVE_VAULT_KEY, Date, IsoTimestamp, NookError, PENDING_NEW_LOCAL_VAULT_KEY, TransactionMode,
     VAULT_REGISTRY_KEY, VaultName, VaultRegistry, VaultRegistryEntry, VaultStoreIdentity,
 };
+use super::{VaultCacheKey, VaultUnlockHistory};
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{IdbPutStringRequest, NookDatabase, SecretSearchBucketKeyRequest};
 use nook_core::{ActiveVaultScope, VaultFormatDocument};
@@ -126,9 +126,7 @@ impl TryFrom<&str> for VaultRegistry {
         let registry: Self = serde_json::from_str(json)
             .map_err(|_| NookError::IndexedDb("Vault registry parse error".to_owned()))?;
         for entry in &registry.vaults {
-            if <&str>::from(&nook_core::StoreId::parse(&entry.store_id)?) != entry.store_id {
-                return Err(NookError::IndexedDb("Invalid registry store ID".to_owned()));
-            }
+            nook_core::StoreId::parse(&entry.store_id)?;
             RegistryLabelUpdate::validated_label(&entry.label)?;
         }
         Ok(registry)
@@ -303,10 +301,27 @@ impl NookDatabase {
     pub(crate) async fn seed_secret_search_catalog_if_empty(
         request: SeedSecretSearchCatalogRequest<'_>,
     ) -> Result<(), NookError> {
+        VaultCacheKey::seed(request).await
+    }
+}
+
+struct BucketChange<'a> {
+    store: &'a rexie::Store,
+    store_id: &'a nook_core::StoreId,
+    mutation: &'a SecretSearchBucketMutation,
+}
+
+impl VaultCacheKey {
+    #[cfg(test)]
+    pub(super) fn assert_address(&self, expected: &str) {
+        assert_eq!(self.0, expected);
+    }
+
+    async fn seed(request: SeedSecretSearchCatalogRequest<'_>) -> Result<(), NookError> {
         const BUCKET_COUNT: u8 = nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT;
         let store_id = request.store_id;
         let key_for = |bucket| {
-            let key = String::from(SecretSearchBucketKeyRequest::Write { store_id, bucket });
+            let Self(key) = Self::from(SecretSearchBucketKeyRequest::Write { store_id, bucket });
             serde_wasm_bindgen::to_value(&key).map_err(|_| {
                 NookError::IndexedDb("Failed to encode catalog bucket key.".to_owned())
             })
@@ -333,7 +348,7 @@ impl NookDatabase {
                 Ok((value, Some(key)))
             })
             .collect::<Result<Vec<_>, NookError>>()?;
-        let rexie = Self::open_nook_database().await?;
+        let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
             .map_err(|_| NookError::IndexedDb("Failed to open catalog transaction.".to_owned()))?;
@@ -360,6 +375,59 @@ impl NookDatabase {
         Ok(())
     }
 
+    async fn load(self, store: &rexie::Store) -> Result<StoredStringRecord, NookError> {
+        let Self(key) = self;
+        let id_key = serde_wasm_bindgen::to_value(&key)
+            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+        let value = store
+            .get(id_key)
+            .await
+            .map_err(|e| NookError::IndexedDb(format!("Get error: {e:?}")))?;
+        if let Some(value) = value.filter(|value| !value.is_undefined() && !value.is_null()) {
+            let ciphertext = serde_wasm_bindgen::from_value(value)
+                .map_err(|e| NookError::IndexedDb(format!("Deserialization error: {e:?}")))?;
+            return Ok(StoredStringRecord::Stored(ciphertext));
+        }
+        Ok(StoredStringRecord::MissingKey)
+    }
+
+    async fn apply(change: BucketChange<'_>) -> Result<(), NookError> {
+        let BucketChange {
+            store,
+            store_id,
+            mutation,
+        } = change;
+        let (SecretSearchBucketMutation::Write { bucket, .. }
+        | SecretSearchBucketMutation::Delete { bucket }) = *mutation;
+        if bucket >= nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
+            return Err(NookError::IndexedDb(format!(
+                "Secret search bucket {bucket} is out of range."
+            )));
+        }
+        let Self(key) = Self::from(SecretSearchBucketKeyRequest::Write { store_id, bucket });
+        let id_key = serde_wasm_bindgen::to_value(&key)
+            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+        match mutation {
+            SecretSearchBucketMutation::Write { ciphertext, .. } => {
+                let value = serde_wasm_bindgen::to_value(ciphertext)
+                    .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+                store
+                    .put(&value, Some(&id_key))
+                    .await
+                    .map_err(|e| NookError::IndexedDb(format!("Put error: {e:?}")))?;
+            }
+            SecretSearchBucketMutation::Delete { .. } => {
+                store
+                    .delete(id_key)
+                    .await
+                    .map_err(|e| NookError::IndexedDb(format!("Delete error: {e:?}")))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl NookDatabase {
     pub(crate) async fn load_secret_search_catalog_buckets(
         store_id: &str,
     ) -> Result<Vec<(u8, String)>, NookError> {
@@ -372,16 +440,9 @@ impl NookDatabase {
             .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
         let mut buckets = Vec::new();
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
-            let key = String::from(SecretSearchBucketKeyRequest::Existing { store_id, bucket });
-            let id_key = serde_wasm_bindgen::to_value(&key)
-                .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
-            let value = store
-                .get(id_key)
-                .await
-                .map_err(|e| NookError::IndexedDb(format!("Get error: {e:?}")))?;
-            if let Some(value) = value.filter(|value| !value.is_undefined() && !value.is_null()) {
-                let ciphertext = serde_wasm_bindgen::from_value(value)
-                    .map_err(|e| NookError::IndexedDb(format!("Deserialization error: {e:?}")))?;
+            let key =
+                VaultCacheKey::from(SecretSearchBucketKeyRequest::Existing { store_id, bucket });
+            if let StoredStringRecord::Stored(ciphertext) = key.load(&store).await? {
                 buckets.push((bucket, ciphertext));
             }
         }
@@ -406,32 +467,12 @@ impl NookDatabase {
             .store("vault")
             .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
         for mutation in writes {
-            let (SecretSearchBucketMutation::Write { bucket, .. }
-            | SecretSearchBucketMutation::Delete { bucket }) = *mutation;
-            if bucket >= nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
-                return Err(NookError::IndexedDb(format!(
-                    "Secret search bucket {bucket} is out of range."
-                )));
-            }
-            let key = String::from(SecretSearchBucketKeyRequest::Write { store_id, bucket });
-            let id_key = serde_wasm_bindgen::to_value(&key)
-                .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
-            match mutation {
-                SecretSearchBucketMutation::Write { ciphertext, .. } => {
-                    let value = serde_wasm_bindgen::to_value(ciphertext)
-                        .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
-                    store
-                        .put(&value, Some(&id_key))
-                        .await
-                        .map_err(|e| NookError::IndexedDb(format!("Put error: {e:?}")))?;
-                }
-                SecretSearchBucketMutation::Delete { .. } => {
-                    store
-                        .delete(id_key)
-                        .await
-                        .map_err(|e| NookError::IndexedDb(format!("Delete error: {e:?}")))?;
-                }
-            }
+            VaultCacheKey::apply(BucketChange {
+                store: &store,
+                store_id,
+                mutation,
+            })
+            .await?;
         }
         transaction
             .done()
@@ -652,12 +693,11 @@ impl NookDatabase {
     }
 }
 
-impl NookDatabase {
-    /// A vault's encrypted snapshot, search catalog and event log here.
-    pub(super) fn local_vault_cache_keys(store_id: &str) -> Vec<String> {
-        let mut keys = vec![NookDatabase::vault_blob_key(store_id)];
+impl VaultCacheKey {
+    pub(super) fn for_vault(store_id: &str) -> Vec<Self> {
+        let mut keys = vec![Self(NookDatabase::vault_blob_key(store_id))];
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
-            keys.push(String::from(SecretSearchBucketKeyRequest::Existing {
+            keys.push(Self::from(SecretSearchBucketKeyRequest::Existing {
                 store_id,
                 bucket,
             }));
@@ -665,10 +705,23 @@ impl NookDatabase {
         keys
     }
 
+    pub(super) async fn delete_from(self, store: &rexie::Store) -> Result<(), rexie::Error> {
+        store.delete(self.0.into()).await
+    }
+
+    async fn delete_snapshot(store_id: &str) -> Result<(), NookError> {
+        let keys = Self::for_vault(store_id);
+        let key_refs = keys
+            .iter()
+            .map(|Self(key)| key.as_str())
+            .collect::<Vec<_>>();
+        NookDatabase::idb_delete_keys(&key_refs).await
+    }
+}
+
+impl NookDatabase {
     async fn delete_local_vault_data(store_id: &str) -> Result<(), NookError> {
-        let keys = Self::local_vault_cache_keys(store_id);
-        let key_refs = keys.iter().map(String::as_str).collect::<Vec<_>>();
-        NookDatabase::idb_delete_keys(&key_refs).await?;
+        VaultCacheKey::delete_snapshot(store_id).await?;
         NookDatabase::clear_local_event_store(store_id).await
     }
 }

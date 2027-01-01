@@ -175,7 +175,7 @@ impl VaultGenerationLineage {
 }
 
 /// Object stores in the v3.0.1 baseline browser vault layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::EnumString)]
 #[strum(serialize_all = "snake_case")]
 pub enum VaultGenerationStoreV1 {
     Vault,
@@ -700,7 +700,7 @@ mod tests {
             }) if declared == wrong_source.from
         ));
         let current = VaultGenerationStoreVersions::V1(VaultGenerationStoreV1::Projections).curr();
-        assert_eq!(<&str>::from(current), "projections");
+        assert_eq!("projections".parse::<VaultGenerationStore>()?, current);
         Ok(())
     }
 

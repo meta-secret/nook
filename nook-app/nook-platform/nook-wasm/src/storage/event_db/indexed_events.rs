@@ -1,8 +1,8 @@
 //! Strict event loading checks the index, physical rows and content addresses in one transaction.
 
-use super::{EventDbEventKey, EventDbLoadLocalEventStoreFromStore, STORE_EVENTS};
+use super::{EventDbEventKey, EventDbLoadLocalEventStoreFromStore, STORE_EVENTS, VaultEventRow};
 use crate::{NookDatabase, NookError};
-use nook_core::{EventId, LocalEventStore, VaultEvent};
+use nook_core::{EventId, LocalEventStore, LocalEventWrite, VaultEvent};
 use rexie::TransactionMode;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -135,34 +135,43 @@ impl NookDatabase {
             )));
         }
         for raw_id in &ids {
-            let key = serde_wasm_bindgen::to_value(&String::from(EventDbEventKey {
+            let row = VaultEventRow::from(EventDbEventKey {
                 store_id,
                 event_id: raw_id,
-            }))
-            .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
-            let value = store
-                .get(key)
-                .await
-                .map_err(|error| NookError::IndexedDb(format!("Event read error: {error:?}")))?
-                .filter(|value| !value.is_undefined() && !value.is_null())
-                .ok_or_else(|| {
-                    NookError::IndexedDb(format!("Event index references missing event {raw_id}."))
-                })?;
-            let bytes: String = serde_wasm_bindgen::from_value(value)
-                .map_err(|error| NookError::IndexedDb(format!("Event decode error: {error:?}")))?;
-            let event_id = EventId::parse(raw_id).map_err(|error| {
-                NookError::Serialization(format!("Invalid indexed event id {raw_id}: {error}"))
-            })?;
-            let bytes: nook_core::EventStorageBytes = bytes.into_bytes().into();
-            let stored_event = VaultEvent::parse_event_storage_bytes(&bytes)?;
-            let stored_event_id = stored_event.id()?;
-            if stored_event_id != event_id {
-                return Err(NookError::IndexedDb(format!(
-                    "Event row {raw_id} contains event {stored_event_id}."
-                )));
-            }
-            local = local.put_event(nook_core::LocalEventWrite { event_id, bytes });
+            });
+            local = local.put_event(row.load_indexed(store).await?);
         }
         Ok(IndexedEvents { ids, local })
+    }
+}
+
+impl VaultEventRow<'_> {
+    async fn load_indexed(self, store: &rexie::Store) -> Result<LocalEventWrite, NookError> {
+        let raw_id = self.event_id;
+        let key = serde_wasm_bindgen::to_value(&self.key)
+            .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
+        let value = store
+            .get(key)
+            .await
+            .map_err(|error| NookError::IndexedDb(format!("Event read error: {error:?}")))?
+            .filter(|value| !value.is_undefined() && !value.is_null())
+            .ok_or_else(|| {
+                NookError::IndexedDb(format!("Event index references missing event {raw_id}."))
+            })?;
+        let bytes: String = serde_wasm_bindgen::from_value(value)
+            .map_err(|error| NookError::IndexedDb(format!("Event decode error: {error:?}")))?;
+        let event_id = EventId::parse(raw_id).map_err(|error| {
+            NookError::Serialization(format!("Invalid indexed event id {raw_id}: {error}"))
+        })?;
+        let bytes: nook_core::EventStorageBytes = bytes.into_bytes().into();
+        let stored_event = VaultEvent::parse_event_storage_bytes(&bytes)?;
+        let stored_event_id = stored_event.id()?;
+        if stored_event_id != event_id {
+            return Err(NookError::IndexedDb(format!(
+                "Event row {raw_id} contains event {stored_event_id}."
+            )));
+        }
+
+        Ok(LocalEventWrite { event_id, bytes })
     }
 }

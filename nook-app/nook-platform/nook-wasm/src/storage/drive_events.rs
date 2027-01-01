@@ -685,16 +685,6 @@ mod tests {
         })
     }
 
-    impl TryFrom<DriveEventListResponse> for Vec<String> {
-        type Error = NookError;
-        fn try_from(page: DriveEventListResponse) -> Result<Self, Self::Error> {
-            Ok(DriveEventStore::listed_events_from_rows(page.files)?
-                .into_iter()
-                .map(|listed| listed.event_id.to_string())
-                .collect())
-        }
-    }
-
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -728,7 +718,11 @@ mod tests {
             page.next_page_token,
             PageCompletion::Continue("next".to_owned())
         );
-        assert_eq!(Vec::<String>::try_from(page)?, [format!("sha256u:{FIRST}")]);
+        let listed = DriveEventStore::listed_events_from_rows(page.files)?;
+        let [only] = listed.as_slice() else {
+            anyhow::bail!("Expected exactly one admitted Drive event");
+        };
+        assert_eq!(only.event_id, EventId::parse(&format!("sha256u:{FIRST}"))?);
         for invalid in [
             no_time,
             row("   ", FIRST),
@@ -752,7 +746,7 @@ mod tests {
     fn a_last_page_may_omit_its_files_and_its_token() -> anyhow::Result<()> {
         let page: DriveEventListResponse = serde_json::from_str("{}")?;
         assert_eq!(page.next_page_token, PageCompletion::Complete);
-        assert!(Vec::<String>::try_from(page)?.is_empty());
+        assert!(DriveEventStore::listed_events_from_rows(page.files)?.is_empty());
         assert!(serde_json::from_str::<DriveEventListResponse>(r#"{"nextPageToken":2}"#).is_err());
         Ok(())
     }
