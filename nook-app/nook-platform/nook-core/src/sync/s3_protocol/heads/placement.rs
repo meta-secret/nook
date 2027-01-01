@@ -97,9 +97,8 @@ impl S3Response {
         let record: Record =
             serde_json::from_slice(&self.body).map_err(|_| S3RequestFailure::MalformedResponse)?;
         if record.store != *store
-            || Bytes::from(
-                serde_json::to_vec(&record).map_err(|_| S3RequestFailure::MalformedResponse)?,
-            ) != self.body
+            || self.body
+                != serde_json::to_vec(&record).map_err(|_| S3RequestFailure::MalformedResponse)?
         {
             return Err(S3RequestFailure::MalformedResponse);
         }

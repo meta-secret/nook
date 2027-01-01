@@ -9,7 +9,6 @@ use super::{
     Address, DigestKey, EventId, ManifestChange, ManifestHead, S3HeadMarker, S3HeadPayload,
     S3RequestFailure, S3Response, S3Segment, S3SegmentEntry, S3SegmentWrite,
 };
-use bytes::Bytes;
 use nook_event_log::{ManifestAddition, ManifestPlacement, ManifestPublisher};
 use serde::{Deserialize, Serialize};
 
@@ -80,9 +79,8 @@ impl S3Response {
         if marker.is_missing()
             || wire.placement != marker.address.placement
             || wire.publisher != marker.address.publisher
-            || Bytes::from(
-                serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?,
-            ) != self.body
+            || self.body
+                != serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?
         {
             return Err(S3RequestFailure::MalformedResponse);
         }
