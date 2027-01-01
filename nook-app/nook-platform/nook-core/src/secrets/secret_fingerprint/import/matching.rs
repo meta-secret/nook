@@ -6,7 +6,7 @@ use super::{
     CoalescedSecretImport, EncryptedImport, ImportCatalogBuilder, IncomingSecretImport,
     SecretImportDuplicateCount, SecretImportError,
 };
-use crate::secret_types::DecryptedSecretYaml;
+use crate::vault_session::DecryptedSecretYaml;
 use crate::{
     AgeArmoredCiphertext, EncryptedSecretPayload, EventGraph, ImportedSearchCatalogRowSource,
     LoginSecret, PasskeyCredentialKey, PasskeySecret, ProjectedSecret, RecordTypeDeclarationV1,
@@ -225,9 +225,8 @@ impl<'vault> StoredMatch<'_, 'vault> {
         let plaintext = vault.crypto().decrypt_value(&armor)?;
         let value = Zeroizing::new(SecretValue::try_from(DecryptedSecretYaml {
             kind,
-            plaintext: &plaintext,
+            plaintext,
         })?);
-        drop(plaintext);
 
         // Signed projection tags are lookup hints. Verify the actual opened item
         // with this session before any enrichment, including a stale passkey.

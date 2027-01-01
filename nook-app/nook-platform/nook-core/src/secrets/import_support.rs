@@ -7,6 +7,7 @@
 )]
 
 use super::proton_pass_import::{CountedPasskeyReport, PasskeyReportTemplate};
+use crate::{CreditCardFields, CreditCardSecret, SecretValue};
 use csv::StringRecord;
 
 pub(crate) mod archive;
@@ -135,22 +136,43 @@ impl CsvRecordFields<'_> {
     }
 }
 
+/// An ordered note entry. Both the key and value can come from secret fields.
+#[derive(zeroize::ZeroizeOnDrop)]
+pub(crate) struct ImportMetadataEntry {
+    key: String,
+    value: String,
+}
+
+impl ImportMetadataEntry {
+    pub(crate) fn new(key: String, value: String) -> Self {
+        Self { key, value }
+    }
+
+    fn has_content(&self) -> bool {
+        !self.value.trim().is_empty()
+    }
+
+    fn append_to(&self, notes: &mut String) {
+        notes.push_str("\n- ");
+        notes.push_str(&self.key);
+        notes.push_str(": ");
+        notes.push_str(&self.value);
+    }
+}
+
 pub(crate) struct ImportMetadata<'a, I> {
     pub(crate) heading: &'a str,
     pub(crate) entries: I,
 }
 impl<I> ImportMetadata<'_, I>
 where
-    I: IntoIterator<Item = (String, String)>,
+    I: IntoIterator<Item = ImportMetadataEntry>,
 {
     pub(crate) fn append_to(self, notes: &mut String) {
         let mut entries = self
             .entries
             .into_iter()
-            .filter_map(|(key, value)| {
-                let value = zeroize::Zeroizing::new(value);
-                (!value.trim().is_empty()).then_some((zeroize::Zeroizing::new(key), value))
-            })
+            .filter(ImportMetadataEntry::has_content)
             .peekable();
         if entries.peek().is_none() {
             return;
@@ -160,11 +182,8 @@ where
         }
         notes.push_str("## ");
         notes.push_str(self.heading);
-        for (key, value) in entries {
-            notes.push_str("\n- ");
-            notes.push_str(&key);
-            notes.push_str(": ");
-            notes.push_str(&value);
+        for entry in entries {
+            entry.append_to(notes);
         }
     }
 }
@@ -180,7 +199,7 @@ pub(crate) struct SourceLabelMetadata<'a> {
     pub(crate) label: &'a str,
     pub(crate) website_url: &'a str,
 }
-impl TryFrom<SourceLabelMetadata<'_>> for (String, String) {
+impl TryFrom<SourceLabelMetadata<'_>> for ImportMetadataEntry {
     type Error = SourceLabelExclusion;
 
     fn try_from(source: SourceLabelMetadata<'_>) -> Result<Self, Self::Error> {
@@ -191,14 +210,16 @@ impl TryFrom<SourceLabelMetadata<'_>> for (String, String) {
         } else if label == website_url {
             Err(SourceLabelExclusion::DuplicatesUrl)
         } else {
-            Ok((source.key.to_owned(), label.to_owned()))
+            Ok(Self::new(source.key.to_owned(), label.to_owned()))
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CsvHeader, ImportMetadata, SourceLabelExclusion, SourceLabelMetadata};
+    use super::{
+        CsvHeader, ImportMetadata, ImportMetadataEntry, SourceLabelExclusion, SourceLabelMetadata,
+    };
 
     #[test]
     fn normalization_preserves_the_existing_order_and_ascii_rules() {
@@ -219,9 +240,9 @@ mod tests {
         ImportMetadata {
             heading: " Provider ",
             entries: [
-                ("omit".to_owned(), " \t\n".to_owned()),
-                (" first ".to_owned(), " value \nsecond ".to_owned()),
-                ("second".to_owned(), "two".to_owned()),
+                ImportMetadataEntry::new("omit".to_owned(), " \t\n".to_owned()),
+                ImportMetadataEntry::new(" first ".to_owned(), " value \nsecond ".to_owned()),
+                ImportMetadataEntry::new("second".to_owned(), "two".to_owned()),
             ],
         }
         .append_to(&mut notes);
@@ -237,7 +258,10 @@ mod tests {
             let mut notes = original.to_owned();
             ImportMetadata {
                 heading: "Unused",
-                entries: [("key".to_owned(), " \r\n".to_owned())],
+                entries: [ImportMetadataEntry::new(
+                    "key".to_owned(),
+                    " \r\n".to_owned(),
+                )],
             }
             .append_to(&mut notes);
             assert_eq!(notes, original);
@@ -251,8 +275,8 @@ mod tests {
             ImportMetadata {
                 heading: "Provider",
                 entries: [
-                    ("key".to_owned(), "one".to_owned()),
-                    ("key".to_owned(), "two".to_owned()),
+                    ImportMetadataEntry::new("key".to_owned(), "one".to_owned()),
+                    ImportMetadataEntry::new("key".to_owned(), "two".to_owned()),
                 ],
             }
             .append_to(&mut notes);
@@ -264,31 +288,71 @@ mod tests {
     }
 
     #[test]
-    fn source_label_comparison_is_trimmed_but_case_and_key_are_exact() {
-        assert_eq!(
-            <(String, String)>::try_from(SourceLabelMetadata {
-                key: " title ",
-                label: " EXAMPLE ",
-                website_url: "example",
-            }),
-            Ok((" title ".to_owned(), "EXAMPLE".to_owned()))
-        );
-        assert_eq!(
-            <(String, String)>::try_from(SourceLabelMetadata {
+    fn source_label_comparison_is_trimmed_but_case_and_key_are_exact() -> anyhow::Result<()> {
+        let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
+            key: " title ",
+            label: " EXAMPLE ",
+            website_url: "example",
+        }) else {
+            anyhow::bail!("distinct label should be preserved");
+        };
+        let mut notes = String::new();
+        entry.append_to(&mut notes);
+        assert_eq!(notes, "\n-  title : EXAMPLE");
+        assert!(matches!(
+            ImportMetadataEntry::try_from(SourceLabelMetadata {
                 key: "title",
                 label: " example ",
                 website_url: " example\n",
             }),
             Err(SourceLabelExclusion::DuplicatesUrl)
-        );
-        assert_eq!(
-            <(String, String)>::try_from(SourceLabelMetadata {
+        ));
+        assert!(matches!(
+            ImportMetadataEntry::try_from(SourceLabelMetadata {
                 key: "title",
                 label: "   ",
                 website_url: "example"
             }),
             Err(SourceLabelExclusion::EmptyLabel)
-        );
+        ));
+        Ok(())
+    }
+}
+
+/// The two expiry components stay together until card validation consumes them.
+#[derive(PartialEq, Eq, zeroize::ZeroizeOnDrop)]
+pub(crate) struct ImportedCardExpiry {
+    month: String,
+    year: String,
+}
+
+pub(crate) struct ImportedCardDetails<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) cardholder_name: &'a str,
+    pub(crate) number: &'a str,
+    pub(crate) cvv: &'a str,
+    pub(crate) notes: &'a str,
+}
+
+impl ImportedCardExpiry {
+    pub(crate) fn new(month: String, year: String) -> Self {
+        Self { month, year }
+    }
+
+    pub(crate) fn import_card(self, details: ImportedCardDetails<'_>) -> ImportItemDisposition {
+        CreditCardSecret::try_from(CreditCardFields {
+            title: details.title,
+            cardholder_name: details.cardholder_name,
+            number: details.number,
+            expiration_month: self.month.trim(),
+            expiration_year: self.year.trim(),
+            cvv: details.cvv,
+            notes: details.notes,
+        })
+        .map_or(
+            ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
+            |card| ImportItemDisposition::Imported(SecretValue::CreditCard(card)),
+        )
     }
 }
 

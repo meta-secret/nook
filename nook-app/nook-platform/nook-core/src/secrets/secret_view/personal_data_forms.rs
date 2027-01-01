@@ -249,7 +249,7 @@ mod tests {
         let yaml = SecretPayloadYaml::try_from(fields)?;
         let value = SecretValue::from_yaml(SecretType::from(fields), &yaml)?;
         assert_eq!(SecretType::from(&value), SecretType::from(fields));
-        assert_eq!(SecretPayloadYaml::try_from(&value)?.as_str(), yaml.as_str());
+        assert_eq!(SecretPayloadYaml::try_from(&value)?, yaml);
         Ok(value)
     }
 

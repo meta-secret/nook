@@ -35,8 +35,8 @@ impl NookSecretRecord {
     }
 
     #[wasm_bindgen(getter, js_name = groupKey)]
-    pub fn group_key(&self) -> String {
-        self.record.group_key()
+    pub fn group_key(&self) -> Result<tsify::Ts<nook_core::SecretGroupKey>, crate::NookRejection> {
+        Ok(self.record.group_key().encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = summary)]
@@ -346,7 +346,7 @@ impl NookSecretRecord {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod personal_data_wasm_tests {
     use super::NookSecretRecord;
-    use crate::NookError;
+    use crate::{NookError, TypedInput};
     use crate::{
         NookSecretFormFields, NookSecretListItem, build_secret_yaml, secret_type_category,
     };
@@ -362,10 +362,13 @@ mod personal_data_wasm_tests {
             .map_err(|_| NookError::invariant("Typed test input could not be encoded."))
     }
 
-    fn decoded(yaml: &str, secret_type: SecretType) -> Result<SecretRecord, NookError> {
+    fn decoded(
+        yaml: &tsify::Ts<nook_core::SecretPayloadYaml>,
+        secret_type: SecretType,
+    ) -> Result<SecretRecord, NookError> {
         Ok(SecretRecord {
             id: SecretId::from_vault_record("secret_fffffffffff"),
-            data: SecretValue::from_yaml_str(secret_type, yaml).map_err(NookError::from)?,
+            data: SecretValue::from_yaml(secret_type, &yaml.decode()?).map_err(NookError::from)?,
         })
     }
 
@@ -387,7 +390,7 @@ mod personal_data_wasm_tests {
             "nameAsPrinted": "ADA LOVELACE",
         }))?)?;
         let record = decoded(&build_secret_yaml(&fields)?, SecretType::IdentityDocument)?;
-        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), record.group_key());
         assert_eq!(item.secret_type(), SecretType::IdentityDocument);
         assert_eq!(item.display_title(), "ADA LOVELACE");
         assert_eq!(item.summary(), "•••• 4567");
@@ -432,7 +435,7 @@ mod personal_data_wasm_tests {
             &build_secret_yaml(&fields)?,
             SecretType::InternationalAccount,
         )?;
-        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), record.group_key());
         assert_eq!(item.summary(), "•••• 5432 · NWBKGB2L");
         assert!(!item.summary().contains("GB82WEST"));
         assert_eq!(
@@ -463,7 +466,7 @@ mod personal_data_wasm_tests {
             "routingNumber": "021000021",
         }))?)?;
         let record = decoded(&build_secret_yaml(&fields)?, SecretType::DomesticAccount)?;
-        let item = NookSecretListItem::from_core(SecretListItem::from(&record), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), record.group_key());
         assert_eq!(item.summary(), "•••• 6789 · 021000021");
         assert!(!item.summary().contains("000123456789"));
         assert_eq!(

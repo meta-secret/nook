@@ -4,107 +4,82 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{SecretListItem, SecretListItemData, Url};
+use super::{ListWebsiteHost, SecretListItem, SecretListItemData, WebsiteHost};
 use crate::secrets::authenticator_issuer_hosts::{
     AuthenticatorHostResolution, AuthenticatorIssuerHosts, AuthenticatorIssuerHostsError,
     AuthenticatorWebsiteHostRequest,
 };
 use crate::vault_session::SecretPage;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct WebsiteHost(pub(crate) String);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("website value has no valid host")]
-pub struct WebsiteHostError;
-
-impl From<WebsiteHost> for String {
-    fn from(WebsiteHost(host): WebsiteHost) -> Self {
-        host
-    }
-}
-
-impl TryFrom<&str> for WebsiteHost {
-    type Error = WebsiteHostError;
-
-    fn try_from(raw: &str) -> Result<Self, Self::Error> {
-        let value = raw.trim();
-        if value.is_empty() {
-            return Err(WebsiteHostError);
-        }
-
-        let host = Url::parse(value)
-            .or_else(|error| {
-                if value.contains("://") {
-                    Err(error)
-                } else {
-                    Url::parse(&format!("https://{value}"))
-                }
-            })
-            .ok()
-            .and_then(|url| url.host_str().map(ToOwned::to_owned))
-            .unwrap_or_default()
-            .trim_start_matches("www.")
-            .to_owned();
-        if host.is_empty() {
-            Err(WebsiteHostError)
-        } else {
-            Ok(Self(host))
-        }
-    }
-}
-
-impl WebsiteHost {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SecretTitle {
-    title: String,
-    unnamed: String,
-}
-
-impl SecretTitle {
-    #[must_use]
-    pub(crate) fn new(title: &str, unnamed: &str) -> Self {
-        Self {
-            title: title.to_owned(),
-            unnamed: unnamed.to_owned(),
-        }
-    }
-
-    #[must_use]
-    pub(crate) fn group_key(&self) -> String {
-        let title = self.title.trim();
-        if title.is_empty() {
-            self.unnamed.clone()
-        } else {
-            title.to_owned()
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(
+    Debug,
+    Clone,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    derive_more::From,
+    serde::Serialize,
+    tsify::Tsify,
+)]
+#[serde(transparent)]
+#[tsify(type = "string")]
 pub struct SecretGroupKey(String);
 
-impl From<SecretGroupKey> for String {
-    fn from(SecretGroupKey(key): SecretGroupKey) -> Self {
-        key
+impl SecretGroupKey {
+    pub(super) fn for_title(title: &str, unnamed: &str) -> Self {
+        Self(match title.trim() {
+            "" => unnamed.to_owned(),
+            label => label.to_owned(),
+        })
     }
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct BrandHostMatchRequest<'a> {
-    brand: &'a str,
-    host: &'a str,
+    fn normalized_search_text(&self, fields: Vec<String>) -> String {
+        let Self(key) = self;
+        std::iter::once(key.to_lowercase())
+            .chain(fields.into_iter().map(|field| field.to_lowercase()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn is_site(&self) -> bool {
+        let Self(key) = self;
+        key.contains('.')
+    }
+
+    fn best_anchor<'a>(
+        &'a self,
+        account: &str,
+        anchors: &[(&SecretListItem, &'a Self)],
+    ) -> &'a Self {
+        let Self(key) = self;
+        if self.is_site() || key.is_empty() {
+            return self;
+        }
+        let brand = AuthenticatorIssuerHosts::normalize_lookup_key(key);
+        let account = account.trim();
+        anchors
+            .iter()
+            .copied()
+            .filter(|(_, host)| host.matches_brand(&brand))
+            .min_by_key(|(anchor, host)| {
+                let Self(label) = *host;
+                let matches_account = !account.is_empty()
+                    && anchor.site_anchor_account().eq_ignore_ascii_case(account);
+                (!matches_account, label.len(), *host)
+            })
+            .map_or(self, |(_, host)| host)
+    }
+
+    fn matches_brand(&self, brand: &str) -> bool {
+        let Self(host) = self;
+        if brand.len() < 2 || brand.contains('.') {
+            return false;
+        }
+        host.split('.')
+            .any(|label| label.eq_ignore_ascii_case(brand))
+    }
 }
 
 /// Named request for matching a stored login host to a requesting origin.
@@ -148,10 +123,12 @@ impl AuthenticatorGroupKeyRequest<'_> {
         Ok(AuthenticatorIssuerHosts::require_bundled()?.resolve_website_host(request))
     }
 
-    pub fn resolve(&self) -> Result<String, AuthenticatorIssuerHostsError> {
+    pub fn resolve(&self) -> Result<SecretGroupKey, AuthenticatorIssuerHostsError> {
         Ok(match self.website_host()? {
-            AuthenticatorHostResolution::Resolved(host) => String::from(host),
-            AuthenticatorHostResolution::UnmappedIssuer => self.issuer.trim().to_owned(),
+            AuthenticatorHostResolution::Resolved(host) => host.into(),
+            AuthenticatorHostResolution::UnmappedIssuer => {
+                SecretGroupKey(self.issuer.trim().to_owned())
+            }
         })
     }
 }
@@ -181,7 +158,7 @@ impl SecretListItem {
     /// included in the unlocked in-memory list/search catalog.
     #[must_use]
     pub fn normalized_search_text(&self) -> String {
-        let mut fields = vec![self.group_key(), self.summary(), self.id.to_string()];
+        let mut fields = vec![self.summary(), self.id.to_string()];
         match &self.data {
             SecretListItemData::Login {
                 website_url,
@@ -250,24 +227,20 @@ impl SecretListItem {
             SecretListItemData::InternationalAccount(item) => fields.extend(item.search_fields()),
             SecretListItemData::DomesticAccount(item) => fields.extend(item.search_fields()),
         }
-        fields
-            .into_iter()
-            .map(|field| field.to_lowercase())
-            .collect::<Vec<_>>()
-            .join("\n")
+        self.group_key().normalized_search_text(fields)
     }
 
     /// Normalized website host for URL-backed secrets.
     ///
-    /// Returns an empty string when the item is not URL-backed or the stored
+    /// The browser receives an empty string when the item is not URL-backed or the stored
     /// value has no usable host.
     #[must_use = "use the normalized host or handle the issuer catalog error"]
-    pub fn try_website_host(&self) -> Result<String, AuthenticatorIssuerHostsError> {
+    pub fn try_website_host(&self) -> Result<ListWebsiteHost, AuthenticatorIssuerHostsError> {
         match &self.data {
             SecretListItemData::Login { website_url, .. }
             | SecretListItemData::ApiKey { website_url, .. } => {
                 Ok(WebsiteHost::try_from(website_url.as_str())
-                    .map_or_else(|_| String::new(), String::from))
+                    .map_or(ListWebsiteHost::Absent, ListWebsiteHost::Present))
             }
             SecretListItemData::Authenticator {
                 website_url,
@@ -279,16 +252,16 @@ impl SecretListItem {
             }
             .website_host()
             .map(|resolution| match resolution {
-                AuthenticatorHostResolution::Resolved(host) => String::from(host),
-                AuthenticatorHostResolution::UnmappedIssuer => String::new(),
+                AuthenticatorHostResolution::Resolved(host) => ListWebsiteHost::Present(host),
+                AuthenticatorHostResolution::UnmappedIssuer => ListWebsiteHost::Absent,
             }),
-            _ => Ok(String::new()),
+            _ => Ok(ListWebsiteHost::Absent),
         }
     }
 
     #[must_use]
-    pub fn website_host(&self) -> String {
-        self.try_website_host().unwrap_or_default()
+    pub fn website_host(&self) -> ListWebsiteHost {
+        self.try_website_host().unwrap_or(ListWebsiteHost::Absent)
     }
 
     #[must_use]
@@ -311,25 +284,22 @@ impl SecretListItem {
     }
 
     #[must_use]
-    pub fn group_key(&self) -> String {
+    pub fn group_key(&self) -> SecretGroupKey {
         match &self.data {
             SecretListItemData::Login { website_url, .. }
             | SecretListItemData::ApiKey { website_url, .. } => {
-                WebsiteHost::try_from(website_url.as_str())
-                    .map_or_else(|_| "No Website".to_owned(), String::from)
+                WebsiteHost::try_from(website_url.as_str()).map_or_else(
+                    |_| SecretGroupKey("No Website".to_owned()),
+                    SecretGroupKey::from,
+                )
             }
             SecretListItemData::SeedPhrase { name, .. } => {
-                let name = name.trim();
-                if name.is_empty() {
-                    "Unnamed Seed Phrase".to_owned()
-                } else {
-                    name.to_owned()
-                }
+                SecretGroupKey::for_title(name, "Unnamed Seed Phrase")
             }
             SecretListItemData::SecureNote { title } => {
-                SecretTitle::new(title, "Unnamed Note").group_key()
+                SecretGroupKey::for_title(title, "Unnamed Note")
             }
-            SecretListItemData::Passkey { rp_id, .. } => rp_id.clone(),
+            SecretListItemData::Passkey { rp_id, .. } => SecretGroupKey(rp_id.clone()),
             SecretListItemData::Authenticator {
                 website_url,
                 issuer,
@@ -339,25 +309,16 @@ impl SecretListItem {
                 issuer,
             }
             .resolve()
-            .unwrap_or_else(|_| issuer.trim().to_owned()),
+            .unwrap_or_else(|_| SecretGroupKey(issuer.trim().to_owned())),
             SecretListItemData::CreditCard { title, .. } => {
-                SecretTitle::new(title, "Unnamed Card").group_key()
+                SecretGroupKey::for_title(title, "Unnamed Card")
             }
             SecretListItemData::FileAttachment {
                 title, file_name, ..
-            } => {
-                let title = title.trim();
-                if title.is_empty() {
-                    let name = file_name.trim();
-                    if name.is_empty() {
-                        "Unnamed File".to_owned()
-                    } else {
-                        name.to_owned()
-                    }
-                } else {
-                    title.to_owned()
-                }
-            }
+            } => match title.trim() {
+                "" => SecretGroupKey::for_title(file_name, "Unnamed File"),
+                label => SecretGroupKey(label.to_owned()),
+            },
             SecretListItemData::Person(item) => item.group_key(),
             SecretListItemData::Address(item) => item.group_key(),
             SecretListItemData::IdentityDocument(item) => item.group_key(),
@@ -366,7 +327,7 @@ impl SecretListItem {
         }
     }
 
-    pub fn try_group_key(&self) -> Result<String, AuthenticatorIssuerHostsError> {
+    pub fn try_group_key(&self) -> Result<SecretGroupKey, AuthenticatorIssuerHostsError> {
         let SecretListItemData::Authenticator {
             website_url,
             issuer,
@@ -465,80 +426,28 @@ impl SecretPage {
     /// Resolve display group keys so brand authenticators cluster with site hosts.
     #[must_use = "use the resolved group keys or handle the issuer catalog error"]
     pub fn entity_group_keys(&self) -> Result<Vec<SecretGroupKey>, AuthenticatorIssuerHostsError> {
-        let intrinsic: Vec<String> = self
+        let intrinsic = self
             .records
             .iter()
             .map(SecretListItem::try_group_key)
-            .collect::<Result<_, _>>()?;
-        let anchors: Vec<(usize, String)> = self
+            .collect::<Result<Vec<_>, _>>()?;
+        let anchors = self
             .records
             .iter()
             .zip(&intrinsic)
-            .enumerate()
-            .filter(|(_, (item, _))| item.is_site_anchor())
-            .map(|(index, (_, key))| (index, key.clone()))
-            .filter(|(_, key)| key.contains('.') && key != "No Website")
-            .collect();
-
+            .filter(|(item, key)| item.is_site_anchor() && key.is_site())
+            .collect::<Vec<_>>();
         Ok(self
             .records
             .iter()
             .zip(&intrinsic)
-            .map(|(item, key)| {
-                let SecretListItemData::Authenticator { account, .. } = &item.data else {
-                    return key.clone();
-                };
-                if key.contains('.') || key.is_empty() {
-                    return key.clone();
+            .map(|(item, key)| match &item.data {
+                SecretListItemData::Authenticator { account, .. } => {
+                    key.best_anchor(account, &anchors).clone()
                 }
-
-                let brand = AuthenticatorIssuerHosts::normalize_lookup_key(key);
-                let account = account.trim();
-                let best = anchors
-                    .iter()
-                    .filter(|(_, host)| {
-                        Self::brand_matches_host(BrandHostMatchRequest {
-                            brand: &brand,
-                            host,
-                        })
-                    })
-                    .map(|(anchor_index, host)| {
-                        let account_match = !account.is_empty()
-                            && self.records.get(*anchor_index).is_some_and(|anchor| {
-                                anchor.site_anchor_account().eq_ignore_ascii_case(account)
-                            });
-                        (account_match, host)
-                    })
-                    .min_by(|left, right| {
-                        right
-                            .0
-                            .cmp(&left.0)
-                            .then_with(|| left.1.len().cmp(&right.1.len()))
-                            .then_with(|| left.1.cmp(right.1))
-                    });
-                match best {
-                    Some((_, host)) => host.clone(),
-                    None => key.clone(),
-                }
+                _ => key.clone(),
             })
-            .map(SecretGroupKey)
             .collect())
-    }
-
-    fn brand_matches_host(request: BrandHostMatchRequest<'_>) -> bool {
-        let brand = request.brand;
-        let host = request.host;
-        if brand.is_empty() || brand.len() < 2 || brand.contains('.') {
-            return false;
-        }
-        let host = host.to_ascii_lowercase();
-        if host == brand {
-            return true;
-        }
-        if host.starts_with(&format!("{brand}.")) {
-            return true;
-        }
-        host.split('.').any(|label| label == brand)
     }
 }
 
@@ -560,7 +469,7 @@ mod tests {
         }
     }
 
-    fn entity_group_keys(items: &[SecretListItem]) -> Vec<String> {
+    fn entity_group_keys(items: &[SecretListItem]) -> Vec<SecretGroupKey> {
         SecretPage {
             records: items.to_vec(),
             total: items.len().into(),
@@ -569,9 +478,6 @@ mod tests {
         }
         .entity_group_keys()
         .unwrap_or_else(|error| panic!("{error}"))
-        .into_iter()
-        .map(String::from)
-        .collect()
     }
 
     #[test]
@@ -587,7 +493,11 @@ mod tests {
                 return Err(io::Error::other("expected login item").into());
             };
             *website_url = url.to_owned();
-            assert_eq!(item.website_host(), expected, "{url}");
+            assert_eq!(
+                item.website_host(),
+                ListWebsiteHost::Present(WebsiteHost::try_from(expected)?),
+                "{url}"
+            );
         }
         Ok(())
     }
@@ -599,8 +509,8 @@ mod tests {
             return Err(io::Error::other("expected login item").into());
         };
         *website_url = "https://".to_owned();
-        assert!(item.website_host().is_empty());
-        assert_eq!(item.group_key(), "No Website");
+        assert_eq!(item.website_host(), ListWebsiteHost::Absent);
+        assert_eq!(item.group_key(), SecretGroupKey("No Website".to_owned()));
         Ok(())
     }
 
@@ -619,7 +529,7 @@ mod tests {
             }
             .resolve()
             .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
-            "custom.example"
+            SecretGroupKey("custom.example".to_owned())
         );
         assert_eq!(
             AuthenticatorGroupKeyRequest {
@@ -628,7 +538,7 @@ mod tests {
             }
             .resolve()
             .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
-            "namecheap.com"
+            SecretGroupKey("namecheap.com".to_owned())
         );
         assert_eq!(
             AuthenticatorGroupKeyRequest {
@@ -637,7 +547,7 @@ mod tests {
             }
             .resolve()
             .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
-            "namecheap.com"
+            SecretGroupKey("namecheap.com".to_owned())
         );
         assert_eq!(
             AuthenticatorGroupKeyRequest {
@@ -646,7 +556,7 @@ mod tests {
             }
             .resolve()
             .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
-            "openai.com"
+            SecretGroupKey("openai.com".to_owned())
         );
         assert_eq!(
             AuthenticatorGroupKeyRequest {
@@ -655,7 +565,7 @@ mod tests {
             }
             .resolve()
             .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
-            "namecheap.com"
+            SecretGroupKey("namecheap.com".to_owned())
         );
         assert_eq!(
             AuthenticatorGroupKeyRequest {
@@ -664,7 +574,7 @@ mod tests {
             }
             .resolve()
             .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
-            "Totally Unknown Service"
+            SecretGroupKey("Totally Unknown Service".to_owned())
         );
     }
 
@@ -690,7 +600,10 @@ mod tests {
         ];
         assert_eq!(
             entity_group_keys(&items),
-            vec!["namecheap.com".to_owned(), "namecheap.com".to_owned()]
+            vec![
+                SecretGroupKey("namecheap.com".to_owned()),
+                SecretGroupKey("namecheap.com".to_owned())
+            ]
         );
     }
 
@@ -724,9 +637,9 @@ mod tests {
         assert_eq!(
             entity_group_keys(&items),
             vec![
-                "accounts.google.com".to_owned(),
-                "google.com".to_owned(),
-                "google.com".to_owned(),
+                SecretGroupKey("accounts.google.com".to_owned()),
+                SecretGroupKey("google.com".to_owned()),
+                SecretGroupKey("google.com".to_owned()),
             ]
         );
     }
@@ -744,7 +657,7 @@ mod tests {
         }];
         assert_eq!(
             entity_group_keys(&items),
-            vec!["Totally Unknown Service".to_owned()]
+            vec![SecretGroupKey("Totally Unknown Service".to_owned())]
         );
     }
 }

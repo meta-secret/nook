@@ -150,7 +150,7 @@ impl AuthenticatorSecret {
             AuthenticatorIssuerHosts::require_bundled()?.resolve_website_host(request)
         };
         if let AuthenticatorHostResolution::Resolved(host) = host {
-            self.website_url = format!("https://{}", host.as_str());
+            host.apply_inferred_website(&mut self);
         }
         Ok(self)
     }

@@ -6,7 +6,7 @@ use crate::{SecretValue, VaultFormatDocument, VaultSyncBlob, VaultSyncError};
 
 use std::{fmt, mem};
 
-use crate::errors::{self, SecretPayloadError};
+use crate::errors;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -114,43 +114,20 @@ impl AsRef<str> for StoredVaultYaml {
 }
 
 #[derive(
-    Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, derive_more::From,
+    Clone,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Deserialize,
+    Serialize,
+    derive_more::From,
+    tsify::Tsify,
 )]
 #[serde(from = "String")]
+#[tsify(type = "string")]
 pub struct SecretPayloadYaml(String);
-
-impl TryFrom<&SecretValue> for SecretPayloadYaml {
-    type Error = SecretPayloadError;
-
-    fn try_from(secret: &SecretValue) -> Result<Self, Self::Error> {
-        let yaml = match secret {
-            SecretValue::Login(value) => serde_yaml::to_string(value),
-            SecretValue::ApiKey(value) => serde_yaml::to_string(value),
-            SecretValue::SeedPhrase(value) => serde_yaml::to_string(value),
-            SecretValue::SecureNote(value) => serde_yaml::to_string(value),
-            SecretValue::Passkey(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
-            }
-            SecretValue::Authenticator(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
-            }
-            SecretValue::CreditCard(value) => serde_yaml::to_string(value),
-            SecretValue::FileAttachment(value) => {
-                value.validate()?;
-                serde_yaml::to_string(value)
-            }
-            SecretValue::Person(value) => serde_yaml::to_string(value),
-            SecretValue::Address(value) => serde_yaml::to_string(value),
-            SecretValue::IdentityDocument(value) => serde_yaml::to_string(value),
-            SecretValue::InternationalAccount(value) => serde_yaml::to_string(value),
-            SecretValue::DomesticAccount(value) => serde_yaml::to_string(value),
-        }
-        .map_err(|_| SecretPayloadError::Serialize)?;
-        Ok(Self::from(yaml))
-    }
-}
 
 /// Only the original bytes of a successfully decoded document can be sealed here.
 pub(crate) struct AdmittedSecretPayload<'a>(&'a SecretPayloadYaml);

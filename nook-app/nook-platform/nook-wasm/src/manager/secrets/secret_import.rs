@@ -176,14 +176,11 @@ impl BrowserImportCommit {
             }
         };
         drop(manager.status.tx.send("READY".to_owned()));
-        tracing::info!(
-            scope = "wasm-secrets",
-            action = activity.action,
-            import_source = activity.label,
-            imported = usize::from(imported),
-            skipped_unsupported = usize::from(skipped_unsupported),
-            skipped_duplicates = usize::from(skipped_duplicates),
-            "Secret import completed"
+        skipped_duplicates.log_completion(
+            activity.action,
+            activity.label,
+            imported,
+            skipped_unsupported,
         );
         Ok(NookImportResult::from(SecretImportCounts {
             imported,
@@ -661,7 +658,10 @@ mod secret_import_browser_tests {
         assert_eq!(result.imported(), 1);
         assert_eq!(result.skipped_unsupported(), 1);
         assert_eq!(result.skipped_passkeys(), 1);
-        assert_eq!(result.skipped_duplicates(), 0);
+        assert_eq!(
+            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
+            wasm_bindgen::JsValue::from(0_u32)
+        );
         assert_status(&manager, "IMPORT_BITWARDEN");
 
         let chrome = "name,url,username,password,note\nChrome,https://chrome.example,alice,chrome-secret,notes\n";
@@ -671,7 +671,10 @@ mod secret_import_browser_tests {
         assert_status(&manager, "IMPORT_CHROME_PASSWORDS");
         let result = WasmFixture::js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
         assert_eq!(result.imported(), 0);
-        assert_eq!(result.skipped_duplicates(), 1);
+        assert_eq!(
+            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
+            wasm_bindgen::JsValue::from(1_u32)
+        );
         assert_status(&manager, "IMPORT_CHROME_PASSWORDS");
 
         let lastpass = "url,username,password,extra,name,grouping,fav\nhttps://lastpass.example,alice,lastpass-secret,Recovery,LastPass,Personal,1\n";
@@ -782,7 +785,10 @@ mod secret_import_browser_tests {
         )?;
         assert_eq!(result.imported(), 4);
         assert_eq!(result.skipped_unsupported(), 1);
-        assert_eq!(result.skipped_duplicates(), 0);
+        assert_eq!(
+            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
+            wasm_bindgen::JsValue::from(0_u32)
+        );
         assert_status(&manager, "IMPORT_BITWARDEN");
 
         let result = WasmFixture::js(
@@ -791,7 +797,10 @@ mod secret_import_browser_tests {
                 .await,
         )?;
         assert_eq!(result.imported(), 0);
-        assert_eq!(result.skipped_duplicates(), 4);
+        assert_eq!(
+            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
+            wasm_bindgen::JsValue::from(4_u32)
+        );
         assert_status(&manager, "IMPORT_BITWARDEN");
 
         WasmFixture::js(manager.delete_local_browser_data().await)?;
@@ -859,7 +868,10 @@ mod secret_import_browser_tests {
         };
         let result = WasmFixture::js(prepared.commit(&mut manager).await)?;
         assert_eq!(result.imported(), 33);
-        assert_eq!(result.skipped_duplicates(), 0);
+        assert_eq!(
+            wasm_bindgen::JsValue::from(WasmFixture::js(result.skipped_duplicates())?),
+            wasm_bindgen::JsValue::from(0_u32)
+        );
         assert_status(&manager, "IMPORT_BITWARDEN");
         let store = NookDatabase::load_local_event_store(&store_id).await?;
         let after = store.event_ids();
@@ -901,7 +913,10 @@ mod secret_import_browser_tests {
                 .await,
         )?;
         assert_eq!(duplicate.imported(), 0);
-        assert_eq!(duplicate.skipped_duplicates(), 33);
+        assert_eq!(
+            wasm_bindgen::JsValue::from(WasmFixture::js(duplicate.skipped_duplicates())?),
+            wasm_bindgen::JsValue::from(33_u32)
+        );
         assert_eq!(
             NookDatabase::load_local_event_store(&store_id)
                 .await?

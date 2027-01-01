@@ -17,11 +17,13 @@ use url::Url;
 
 mod login_website_host;
 mod secret_presentation;
+mod website_host;
 pub use login_website_host::{LoginHostMatch, LoginWebsiteHost};
 pub use secret_presentation::{
-    AuthenticatorGroupKeyRequest, LoginHostMatchRequest, SecretGroupKey, WebsiteHost,
-    WebsiteHostError,
+    AuthenticatorGroupKeyRequest, LoginHostMatchRequest, SecretGroupKey,
 };
+pub use website_host::{ListWebsiteHost, WebsiteHost, WebsiteHostError};
+pub(crate) use website_host::{SavedWebsiteMatch, SavedWebsiteRequest};
 mod focused_login_fill;
 mod passkey_details;
 mod personal_data_forms;

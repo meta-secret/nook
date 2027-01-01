@@ -1,5 +1,5 @@
 use super::{NookError, NookSecretListItem};
-use crate::TypedInput;
+use crate::{TypedInput, TypedOutput};
 use nook_core::{
     ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields, SecretImportDuplicateCount,
     SecretImportUnsupportedRecordCount, SecretRecordCount, TranslationLookup,
@@ -29,9 +29,7 @@ impl TryFrom<nook_core::SecretPage> for NookSecretPage {
                 .records
                 .into_iter()
                 .zip(group_keys)
-                .map(|(item, group_key)| {
-                    NookSecretListItem::from_core(item, String::from(group_key))
-                })
+                .map(|(item, group_key)| NookSecretListItem::from_core(item, group_key))
                 .collect(),
             total: u32::try_from(usize::from(page.total)).unwrap_or(u32::MAX),
             offset: u32::try_from(usize::from(page.offset)).unwrap_or(u32::MAX),
@@ -95,7 +93,7 @@ pub struct NookImportResult {
     skipped_unsupported: u32,
     skipped_passkeys: u32,
     passkey_skips: Vec<NookPasskeySkip>,
-    skipped_duplicates: u32,
+    skipped_duplicates: SecretImportDuplicateCount,
 }
 
 /// One skipped-passkey reason: its catalog key, protocol detail and count.
@@ -214,16 +212,10 @@ impl NookImportResult {
     }
 
     #[wasm_bindgen(getter, js_name = skippedDuplicates)]
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: projects `skipped_duplicates` numeric values through JavaScript Number scalars"
-        )
-    )]
-    pub fn skipped_duplicates(&self) -> u32 {
-        self.skipped_duplicates
+    pub fn skipped_duplicates(
+        &self,
+    ) -> Result<tsify::Ts<SecretImportDuplicateCount>, crate::NookRejection> {
+        Ok(self.skipped_duplicates.encode()?)
     }
 }
 
@@ -241,8 +233,7 @@ impl From<SecretImportCounts> for NookImportResult {
                 .unwrap_or(u32::MAX),
             skipped_passkeys: 0,
             passkey_skips: Vec::new(),
-            skipped_duplicates: u32::try_from(usize::from(counts.skipped_duplicates))
-                .unwrap_or(u32::MAX),
+            skipped_duplicates: counts.skipped_duplicates,
         }
     }
 }
@@ -597,7 +588,14 @@ mod tests {
         assert_eq!(result.imported(), 2);
         assert_eq!(result.skipped_unsupported(), 1);
         assert_eq!(result.skipped_passkeys(), 1);
-        assert_eq!(result.skipped_duplicates(), 3);
+        assert_eq!(
+            wasm_bindgen::JsValue::from(
+                result
+                    .skipped_duplicates()
+                    .map_err(|_| anyhow::anyhow!("duplicate count projection failed"))?
+            ),
+            wasm_bindgen::JsValue::from(3_u32)
+        );
         assert_eq!(result.with_skipped_passkeys(2.into()).skipped_passkeys(), 1);
 
         let totp = NookTotpCode::from_core(

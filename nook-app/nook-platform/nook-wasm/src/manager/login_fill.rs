@@ -334,10 +334,7 @@ mod tests {
                     anyhow::bail!("expected the selected synthetic Chase account");
                 };
                 assert_eq!(account.website_url(), website_url);
-                assert_eq!(
-                    account.website_host(),
-                    WebsiteHost::try_from(website_url)?.as_str()
-                );
+                assert_eq!(account.website_host, WebsiteHost::try_from(website_url)?);
                 let credential = manager.reveal_matching_login_for_fill(&RevealLoginRequest {
                     secret_id: "secret_SMypl8K0w9a",
                     origin,
@@ -421,7 +418,7 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("missing account"))?;
         assert_eq!(account.username(), "selected-account");
-        assert_eq!(account.website_host(), "example.com");
+        assert_eq!(account.website_host, WebsiteHost::try_from("example.com")?);
         Ok(())
     }
 
@@ -473,7 +470,7 @@ mod tests {
         };
         assert_eq!(account.secret_id(), "secret_SMypl8K0w9a");
         assert_eq!(account.username(), "alice");
-        assert_eq!(account.website_host(), "example.com");
+        assert_eq!(account.website_host, WebsiteHost::try_from("example.com")?);
 
         let credential = manager.reveal_matching_login_for_fill(&RevealLoginRequest {
             secret_id: "secret_SMypl8K0w9a",

@@ -15,7 +15,7 @@ use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use csv::StringRecord;
 use thiserror::Error;
 
-use super::import_support::{CsvHeaders, ImportMetadata, SourceLabelMetadata};
+use super::import_support::{CsvHeaders, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use crate::{
     AuthenticatorIssuerHostsError, AuthenticatorSecret, SecretValue, SecureNoteSecret,
     ValidationError,
@@ -89,7 +89,7 @@ struct KeePassXcMetadata<'a> {
 impl KeePassXcMetadata<'_> {
     fn append_to(&self, notes: &mut String) {
         let mut metadata = Vec::new();
-        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "title",
             label: self.title,
             website_url: self.website_url,
@@ -97,10 +97,16 @@ impl KeePassXcMetadata<'_> {
             metadata.push(entry);
         }
         if !self.group.trim().is_empty() {
-            metadata.push(("group".to_owned(), self.group.trim().to_owned()));
+            metadata.push(ImportMetadataEntry::new(
+                "group".to_owned(),
+                self.group.trim().to_owned(),
+            ));
         }
         if !self.totp.trim().is_empty() {
-            metadata.push(("totp".to_owned(), self.totp.trim().to_owned()));
+            metadata.push(ImportMetadataEntry::new(
+                "totp".to_owned(),
+                self.totp.trim().to_owned(),
+            ));
         }
         ImportMetadata {
             heading: "KeePassXC",

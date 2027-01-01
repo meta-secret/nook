@@ -5,8 +5,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::AgeArmoredCiphertext;
 use crate::RecordTypeDeclarationV1;
+use crate::{AgeArmoredCiphertext, DecryptedPlaintext, SecretPayloadError};
 
 use crate::errors::{SessionError, VaultResult};
 use crate::{
@@ -200,13 +200,35 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
         crypto: &VaultCrypto,
     ) -> VaultResult<SecretRecord> {
         let ciphertext = AgeArmoredCiphertext::try_from(payload)?;
-        let mut plaintext = crypto.decrypt_value(&ciphertext)?;
-        let data = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
-        plaintext.zeroize_plaintext();
+        let data = SecretValue::try_from(DecryptedSecretYaml {
+            kind: secret_type,
+            plaintext: crypto.decrypt_value(&ciphertext)?,
+        })?;
         Ok(SecretRecord {
             id: id.clone(),
             data,
         })
+    }
+}
+
+/// Consume the decrypted document at the session's existing YAML decoder.
+/// Its plaintext is wiped on success and when admission fails.
+pub(crate) struct DecryptedSecretYaml {
+    pub(crate) kind: SecretType,
+    pub(crate) plaintext: DecryptedPlaintext,
+}
+
+impl TryFrom<DecryptedSecretYaml> for SecretValue {
+    type Error = SecretPayloadError;
+
+    fn try_from(document: DecryptedSecretYaml) -> Result<Self, Self::Error> {
+        let DecryptedSecretYaml {
+            kind: secret_type,
+            mut plaintext,
+        } = document;
+        let data = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
+        plaintext.zeroize_plaintext();
+        Ok(data)
     }
 }
 

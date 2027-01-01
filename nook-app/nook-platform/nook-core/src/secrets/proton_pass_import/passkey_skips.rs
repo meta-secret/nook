@@ -78,8 +78,7 @@ pub enum ProtonPassMessagePackFailure {
 }
 
 /// Known `MessagePack` member names in Proton Pass decoding failures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ProtonPassPasskeyMember {
     V,
     C,
@@ -326,7 +325,32 @@ impl From<ProtonPassMessagePackFailure> for ProtonPassPasskeySkipDetail {
 
 impl From<ProtonPassPasskeyMember> for ProtonPassPasskeySkipDetail {
     fn from(value: ProtonPassPasskeyMember) -> Self {
-        Self::identifier(value.into())
+        Self::Identifier(value.into())
+    }
+}
+
+impl From<ProtonPassPasskeyMember> for ProtonPassProtocolIdentifier {
+    fn from(member: ProtonPassPasskeyMember) -> Self {
+        use ProtonPassPasskeyMember as Member;
+        Self(match member {
+            Member::V => "v",
+            Member::C => "c",
+            Member::Key => "key",
+            Member::Cid => "cid",
+            Member::Rid => "rid",
+            Member::Kty => "kty",
+            Member::Par => "par",
+            Member::Inner => "inner",
+            Member::T => "t",
+            Member::HmacSecret => "hmac_secret",
+        })
+    }
+}
+
+impl ProtonPassProtocolIdentifier {
+    fn matches(&self, name: &str) -> bool {
+        let Self(wire) = self;
+        *wire == name
     }
 }
 
@@ -351,7 +375,7 @@ impl TryFrom<&str> for ProtonPassPasskeyMember {
     fn try_from(name: &str) -> Result<Self, Self::Error> {
         Self::ALL
             .into_iter()
-            .find(|member| <&str>::from(*member) == name)
+            .find(|member| ProtonPassProtocolIdentifier::from(*member).matches(name))
             .ok_or(ProtonPassMessagePackFailure::Malformed)
     }
 }

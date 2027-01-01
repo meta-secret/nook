@@ -9,7 +9,7 @@
 //! copies only titles, accounts, and hosts.
 
 use super::SecretSearchCatalog;
-use super::login_accounts::{SavedWebsiteMatch, SavedWebsiteRequest};
+use crate::secret_view::{SavedWebsiteMatch, SavedWebsiteRequest};
 use crate::{
     AuthenticatorGroupKeyRequest, AuthenticatorHostResolution, AuthenticatorIssuerHostsError,
     LoginWebsiteHost, PasskeyOrigin, SecretListItem, SecretListItemData, WebsiteHost,
@@ -19,12 +19,6 @@ use nook_companion_core::{
     SiteSecretAccount, SiteSecretItem, SiteSecretKind, SiteSecretMatches, SiteSecretSavedHost,
     SiteSecretTitle,
 };
-
-impl From<WebsiteHost> for SiteSecretSavedHost {
-    fn from(WebsiteHost(host): WebsiteHost) -> Self {
-        Self::from(host)
-    }
-}
 
 /// The requesting page origin, parsed once for every site-bound match.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,7 +160,7 @@ impl SiteSecretCandidate<'_> {
             SavedWebsiteMatch::Matched(host) => SiteSecretMatch::Matched(SiteSecretItem {
                 kind: secret.kind,
                 secret_id: self.item.id.clone(),
-                title: SiteSecretTitle::from(host.as_str().to_owned()),
+                title: SiteSecretTitle::from(&host),
                 account: SiteSecretAccount::from(secret.account.trim().to_owned()),
                 saved_host: SiteSecretSavedHost::from(host),
             }),
@@ -209,7 +203,7 @@ impl SiteSecretCandidate<'_> {
         let AuthenticatorHostResolution::Resolved(resolved) = request.website_host()? else {
             return Ok(SiteSecretMatch::Unmatched);
         };
-        Ok(match self.saved_host(resolved.as_str()) {
+        Ok(match resolved.match_login_origin(&self.origin.host) {
             SavedWebsiteMatch::Matched(host) => self.authenticator_item(SiteAuthenticator {
                 host,
                 issuer: row.issuer,
@@ -223,13 +217,10 @@ impl SiteSecretCandidate<'_> {
         SiteSecretMatch::Matched(SiteSecretItem {
             kind: SiteSecretKind::Authenticator,
             secret_id: self.item.id.clone(),
-            title: SiteSecretTitle::from(
-                SiteSecretText {
-                    preferred: authenticator.issuer,
-                    fallback: authenticator.host.as_str(),
-                }
-                .chosen(),
-            ),
+            title: match authenticator.issuer.trim() {
+                "" => SiteSecretTitle::from(&authenticator.host),
+                issuer => SiteSecretTitle::from(issuer.to_owned()),
+            },
             account: SiteSecretAccount::from(authenticator.account.trim().to_owned()),
             saved_host: SiteSecretSavedHost::from(authenticator.host),
         })
