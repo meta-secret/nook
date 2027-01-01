@@ -231,6 +231,7 @@ mod wasm_tests {
     #[cfg(all(test, target_arch = "wasm32"))]
     #[cfg(all(test, target_arch = "wasm32"))]
     use nook_core::VaultOperation;
+    use nook_core::{NookFailure, ValidationKind};
     use tsify::Ts;
     use wasm_bindgen_test::*;
 
@@ -395,8 +396,8 @@ mod wasm_tests {
             )
             .await;
         assert!(result.is_err_and(|error| matches!(
-            error.failure(),
-            nook_core::NookFailure::Validation(nook_core::ValidationKind::StoreIdInvalid)
+            NookFailure::from(&error),
+            NookFailure::Validation(ValidationKind::StoreIdInvalid)
         )));
         Ok(())
     }

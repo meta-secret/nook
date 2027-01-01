@@ -8,6 +8,7 @@ mod approval;
 use super::NookVaultManager;
 use crate::BrowserTimestamp;
 use crate::NookError;
+use crate::conversion::ExtensionApplicant;
 use crate::{NookJoinRequest, NookVaultMember};
 use approval::{ApprovalSession, JoinApproval};
 use nook_core::{
@@ -95,15 +96,14 @@ impl NookVaultManager {
         self.application
             .validate_extension_approval(self.vault.architecture.vault_type)?;
         let session = ApprovalSession::try_from(self)?;
-        let join = nook_core::JoinRequest {
+        let applicant = ExtensionApplicant {
             device_id: AppId::parse(&join_device_id)?,
             public_key: DevicePublicKey::try_from(join_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
-            requested_at: String::from(BrowserTimestamp::now()),
         };
         session
             .stage(JoinApproval::Extension {
-                join,
+                join: BrowserTimestamp::now().stamp_join(applicant),
                 label: MemberLabel::from(label),
             })
             .await?

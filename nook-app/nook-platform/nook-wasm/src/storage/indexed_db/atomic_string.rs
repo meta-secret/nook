@@ -203,7 +203,7 @@ mod tests {
             .await;
         assert!(matches!(
             rename,
-            Err(rejection) if rejection.failure() == NookFailure::Validation(ValidationKind::DeviceIdInvalid)
+            Err(rejection) if NookFailure::from(&rejection) == NookFailure::Validation(ValidationKind::DeviceIdInvalid)
         ));
         assert_eq!(
             NookDatabase::idb_get_string("device_access_profile").await?,

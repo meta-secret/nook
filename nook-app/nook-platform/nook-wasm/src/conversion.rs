@@ -2,31 +2,51 @@
 
 use crate::NookError;
 use js_sys::Date;
-use nook_core::{UnlockedVaultMaterial, VaultContent};
+use nook_core::{
+    AppId, AppKey, DevicePublicKey, DeviceSigningPublicKey, IsoTimestamp, JoinRequest,
+    MemberFromIdentityRequest, UnlockedVaultMaterial, VaultContent, VaultMember,
+};
 
-/// One browser clock observation, kept typed until the JS/storage text edge.
+/// One browser clock observation, rendered only when stamping a record.
 pub(crate) struct BrowserTimestamp {
-    value: js_sys::JsString,
+    observed: Date,
 }
+
+pub(crate) struct ExtensionApplicant {
+    pub(crate) device_id: AppId,
+    pub(crate) public_key: DevicePublicKey,
+    pub(crate) signing_public_key: DeviceSigningPublicKey,
+}
+
 impl BrowserTimestamp {
     pub(crate) fn now() -> Self {
         Self {
-            value: Date::new_0().to_iso_string(),
+            observed: Date::new_0(),
         }
     }
-}
 
-impl From<BrowserTimestamp> for String {
-    fn from(timestamp: BrowserTimestamp) -> Self {
-        timestamp.value.into()
+    pub(crate) fn stamp_join(self, applicant: ExtensionApplicant) -> JoinRequest {
+        JoinRequest {
+            device_id: applicant.device_id,
+            public_key: applicant.public_key,
+            signing_public_key: applicant.signing_public_key,
+            requested_at: self.observed.to_iso_string().into(),
+        }
+    }
+
+    pub(crate) fn enroll(self, identity: &AppKey) -> VaultMember {
+        VaultMember::from(MemberFromIdentityRequest {
+            identity,
+            enrolled_at: &String::from(self.observed.to_iso_string()),
+        })
     }
 }
 
-impl TryFrom<BrowserTimestamp> for nook_core::IsoTimestamp {
+impl TryFrom<BrowserTimestamp> for IsoTimestamp {
     type Error = nook_core::ValidationError;
 
     fn try_from(timestamp: BrowserTimestamp) -> Result<Self, Self::Error> {
-        Self::try_from(String::from(timestamp))
+        Self::try_from(String::from(timestamp.observed.to_iso_string()))
     }
 }
 
@@ -72,7 +92,13 @@ mod browser_tests {
         );
         assert!(!NookVaultSyncResult::unchanged().changed());
         assert!(NookVaultSyncResult::from(nook_core::VaultAccessStatus::Ready).changed());
-        assert!(String::from(BrowserTimestamp::now()).ends_with('Z'));
+        let epoch = Date::new_0();
+        epoch.set_time(0.0);
+        assert_eq!(
+            IsoTimestamp::try_from(BrowserTimestamp { observed: epoch })?,
+            IsoTimestamp::try_from("1970-01-01T00:00:00.000Z".to_owned())?
+        );
+        assert!(IsoTimestamp::try_from(BrowserTimestamp::now()).is_ok());
         assert!(
             nook_core::VaultRecordView::from([].as_slice())
                 .list_join_requests()?

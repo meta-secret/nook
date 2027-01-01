@@ -134,7 +134,7 @@ impl DriveStorageClient<'_> {
             let parsed: DriveVaultFolderListResponse =
                 DriveRequest::VaultFolderList.json(request).await?;
 
-            folders.extend(Vec::from(parsed.files));
+            folders.extend(parsed.files);
             page_token = match PageAfter::from(parsed.next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => return Ok(folders),
@@ -243,7 +243,7 @@ impl<'a> DriveStorageClient<'a> {
             let parsed: DrivePermissionListResponse =
                 DriveRequest::PermissionList.json(request).await?;
 
-            permissions.extend(Vec::from(parsed.permissions));
+            permissions.extend(parsed.permissions);
             page_token = match PageAfter::from(parsed.next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => break,
@@ -287,13 +287,13 @@ mod tests {
             listed.next_page_token,
             PageCompletion::Continue("next".to_owned())
         );
-        assert_eq!(Vec::from(listed.files).len(), 1);
+        assert_eq!(listed.files.into_iter().len(), 1);
         // The last page may omit both; files.list does not promise the array.
         let empty: DriveVaultFolderListResponse = serde_json::from_str("{}")?;
         assert_eq!(empty.next_page_token, PageCompletion::Complete);
-        assert!(Vec::from(empty.files).is_empty());
+        assert_eq!(empty.files.into_iter().len(), 0);
         let permissions: DrivePermissionListResponse = serde_json::from_str("{}")?;
-        assert!(Vec::from(permissions.permissions).is_empty());
+        assert_eq!(permissions.permissions.into_iter().len(), 0);
         // A created root needs a non-blank id and name; nothing stands in.
         let created = DriveStorageClient::created_root(serde_json::from_str(
             r#"{"id":"folder-1","name":"Shared"}"#,

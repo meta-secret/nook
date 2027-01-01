@@ -25,7 +25,7 @@ impl NookVaultManager {
         observed: crate::NookReplacementConflict,
     ) -> Result<CurrentConflict<'_>, crate::NookRejection> {
         self.vault.crypto.get()?;
-        if !self.event_log.observes((&observed).into())
+        if observed.verify_parents(&self.event_log.heads).is_err()
             || !self.list_projection_conflicts().await?.contains(&observed)
         {
             return Err(NookError::Database(
@@ -62,8 +62,8 @@ impl<'a> CurrentConflict<'a> {
             .map(|(_, id)| UserSecretId::try_from(id.clone()))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(SelectedReplacement {
+            parents: self.manager.event_log.heads.clone(),
             manager: self.manager,
-            parents: self.observed.into(),
             old_id,
             chosen_secret_id,
             rejected_secret_ids,
@@ -114,8 +114,9 @@ mod tests {
     use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
     use crate::{NookDatabase, NookReplacementConflict};
     use nook_core::{
-        AppKey, EncryptedSecretPayload, EventId, EventLookup, LoginSecret, SecretId,
-        SecretPayloadYaml, SecretType, SecretValue, StoreId, VaultOperation,
+        AppKey, EventLookup, LoginSecret, ReplacementProjection, SecretAdditionInput, SecretId,
+        SecretPayloadYaml, SecretReplacementContent, SecretReplacementInput, SecretType,
+        SecretValue, StoreId, VaultOperation,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -151,42 +152,40 @@ mod tests {
             let left = SecretId::generate()?;
             let right = SecretId::generate()?;
             manager
-                .add_secret(
-                    original.to_string(),
-                    SecretType::Login,
-                    SecretPayloadYaml::try_from(&Self::login("original"))?.into_inner(),
-                )
+                .add_secret_inner(SecretAdditionInput {
+                    id: original.clone().into(),
+                    secret_type: SecretType::Login,
+                    data: SecretPayloadYaml::try_from(&Self::login("original"))?,
+                })
                 .await
                 .map_err(|_| anyhow::anyhow!("create fixture"))?;
-            let offline = Self::login("offline");
-            let key = &manager.vault.crypto.keys()?.secrets_key;
-            let encrypted = manager
-                .vault
-                .crypto
-                .get()?
-                .encrypt_value(SecretPayloadYaml::try_from(&offline)?)?;
-            let operation = VaultOperation::SecretReplaced {
-                old_id: original.clone(),
-                new_secret: EncryptedSecretPayload::from_armored(
-                    &right,
-                    SecretType::Login,
-                    encrypted.as_str(),
-                    offline.identity_fingerprint(key)?.into(),
-                    offline.fingerprint(key)?.into(),
-                ),
-            };
+            let operation = SecretReplacementInput {
+                new_id: right.clone().into(),
+                content: SecretReplacementContent::Ordinary {
+                    old_id: original.clone().into(),
+                    secret_type: SecretType::Login,
+                    data: SecretPayloadYaml::try_from(&Self::login("offline"))?,
+                },
+            }
+            .fingerprint(&manager.vault.crypto.keys()?.secrets_key)?
+            .stage(&ReplacementProjection {
+                live: &manager.vault.meta,
+                crypto: manager.vault.crypto.get()?,
+            })?;
             let parents = manager.event_log.heads.clone();
             let epoch = manager.ensure_key_epoch().await?;
             let remote = manager
                 .build_vault_operations_event(vec![operation], parents, epoch)
                 .await?;
             manager
-                .replace_secret(
-                    original.to_string(),
-                    left.to_string(),
-                    SecretType::Login,
-                    SecretPayloadYaml::try_from(&Self::login("local"))?.into_inner(),
-                )
+                .replace_secret_with_projection_verification(SecretReplacementInput {
+                    new_id: left.clone().into(),
+                    content: SecretReplacementContent::Ordinary {
+                        old_id: original.clone().into(),
+                        secret_type: SecretType::Login,
+                        data: SecretPayloadYaml::try_from(&Self::login("local"))?,
+                    },
+                })
                 .await
                 .map_err(|_| anyhow::anyhow!("local branch"))?;
             let (heads, _) = VaultEventPersistence::from(manager.vault.store_id.as_str())
@@ -233,12 +232,14 @@ mod tests {
         let original = fork.conflict().await?;
         let successor = SecretId::generate()?;
         fork.manager
-            .replace_secret(
-                fork.left.to_string(),
-                successor.to_string(),
-                SecretType::Login,
-                SecretPayloadYaml::try_from(&Fork::login("successor"))?.into_inner(),
-            )
+            .replace_secret_with_projection_verification(SecretReplacementInput {
+                new_id: successor.clone().into(),
+                content: SecretReplacementContent::Ordinary {
+                    old_id: fork.left.clone().into(),
+                    secret_type: SecretType::Login,
+                    data: SecretPayloadYaml::try_from(&Fork::login("successor"))?,
+                },
+            })
             .await
             .map_err(|_| anyhow::anyhow!("successor edit"))?;
         let after_edit = fork.manager.event_log.heads.clone();
@@ -290,7 +291,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![&successor]
         );
-        let parents = Vec::<EventId>::from(survivor.snapshot());
+        let parents = fork.manager.event_log.heads.clone();
+        survivor.verify_parents(&parents)?;
         fork.manager
             .resolve_projection_conflict(survivor, successor.to_string())
             .await
@@ -333,6 +335,7 @@ mod tests {
         let mut fork = Fork::new().await?;
         let displayed = fork.conflict().await?;
         let old_heads = fork.manager.event_log.heads.clone();
+        displayed.verify_parents(&old_heads)?;
         let epoch = fork.manager.ensure_key_epoch().await?;
         let signed = fork
             .manager
@@ -342,7 +345,7 @@ mod tests {
                     chosen_secret_id: fork.left.clone(),
                     rejected_secret_ids: vec![fork.right.clone()],
                 }],
-                <&[EventId]>::from(&displayed).to_vec(),
+                old_heads.clone(),
                 epoch,
             )
             .await?;
@@ -381,12 +384,14 @@ mod tests {
         );
         assert!(
             fork.manager
-                .replace_secret(
-                    fork.right.to_string(),
-                    SecretId::generate()?.to_string(),
-                    SecretType::Login,
-                    SecretPayloadYaml::try_from(&Fork::login("stale"))?.into_inner()
-                )
+                .replace_secret_with_projection_verification(SecretReplacementInput {
+                    new_id: SecretId::generate()?.into(),
+                    content: SecretReplacementContent::Ordinary {
+                        old_id: fork.right.clone().into(),
+                        secret_type: SecretType::Login,
+                        data: SecretPayloadYaml::try_from(&Fork::login("stale"))?,
+                    },
+                })
                 .await
                 .is_err()
         );
@@ -418,7 +423,8 @@ mod tests {
     -> anyhow::Result<()> {
         let mut fork = Fork::new().await?;
         let displayed = fork.conflict().await?;
-        let parents = <&[EventId]>::from(&displayed).to_vec();
+        let parents = fork.manager.event_log.heads.clone();
+        displayed.verify_parents(&parents)?;
         assert_eq!(parents.len(), 2);
         fork.manager
             .resolve_projection_conflict(displayed, fork.left.to_string())
@@ -455,26 +461,26 @@ mod tests {
         let mut fork = Fork::new().await?;
         let initial = fork.manager.event_log.heads.clone();
         let before = fork.manager.vault.meta.secrets.clone();
-        let collision =
-            SecretPayloadYaml::try_from(&Fork::login("colliding version"))?.into_inner();
         assert!(
             fork.manager
-                .add_secret(
-                    fork.original.to_string(),
-                    SecretType::Login,
-                    collision.clone()
-                )
+                .add_secret_inner(SecretAdditionInput {
+                    id: fork.original.clone().into(),
+                    secret_type: SecretType::Login,
+                    data: SecretPayloadYaml::try_from(&Fork::login("colliding version"))?,
+                })
                 .await
                 .is_err()
         );
         assert!(
             fork.manager
-                .replace_secret(
-                    fork.left.to_string(),
-                    fork.original.to_string(),
-                    SecretType::Login,
-                    collision
-                )
+                .replace_secret_with_projection_verification(SecretReplacementInput {
+                    new_id: fork.original.clone().into(),
+                    content: SecretReplacementContent::Ordinary {
+                        old_id: fork.left.clone().into(),
+                        secret_type: SecretType::Login,
+                        data: SecretPayloadYaml::try_from(&Fork::login("colliding version"))?,
+                    },
+                })
                 .await
                 .is_err()
         );

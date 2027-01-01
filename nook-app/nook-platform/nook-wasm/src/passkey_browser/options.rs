@@ -70,6 +70,18 @@ pub(crate) struct BrowserPasskeyRequestOptions<'a> {
     pub(crate) prf_input: &'a [u8],
 }
 
+pub(crate) struct RegistrationOptions<'a> {
+    pub(crate) rp_id: &'a str,
+    pub(crate) rp_name: &'a str,
+    pub(crate) passkey_label: &'a str,
+    pub(crate) setup: &'a DeviceKeyProtectionSetup,
+}
+
+pub(crate) struct AssertionOptions<'a> {
+    pub(crate) rp_id: &'a str,
+    pub(crate) request: &'a PasskeyAssertionRequest,
+}
+
 /// Named values required by `BrowserPasskeyClient::set_uint8_array_field`.
 #[derive(Clone, Copy)]
 pub(crate) struct BrowserPasskeySetUint8ArrayField<'a> {
@@ -132,6 +144,25 @@ impl BrowserPasskeyClient {
         let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec()).map_err(NookError::from)?;
         let setup =
             DeviceKeyProtectionSetup::new(user_handle, prf_input).map_err(NookError::from)?;
+        BrowserCredentialCreationOptions::try_from(RegistrationOptions {
+            rp_id,
+            rp_name,
+            passkey_label,
+            setup: &setup,
+        })
+    }
+}
+
+impl TryFrom<RegistrationOptions<'_>> for BrowserCredentialCreationOptions {
+    type Error = NookError;
+
+    fn try_from(options: RegistrationOptions<'_>) -> Result<Self, Self::Error> {
+        let RegistrationOptions {
+            rp_id,
+            rp_name,
+            passkey_label,
+            setup,
+        } = options;
         let passkey_label = BrowserPasskeyClient::passkey_label_with_passkey_handle(
             BrowserPasskeyPasskeyLabelWithPasskeyHandle {
                 passkey_label,
@@ -169,6 +200,18 @@ impl BrowserPasskeyClient {
             WebAuthnCredentialId::try_from(credential_id.to_vec()).map_err(NookError::from)?;
         let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec()).map_err(NookError::from)?;
         let request = PasskeyAssertionRequest::new(credential_id, prf_input);
+        BrowserCredentialRequestOptions::try_from(AssertionOptions {
+            rp_id,
+            request: &request,
+        })
+    }
+}
+
+impl TryFrom<AssertionOptions<'_>> for BrowserCredentialRequestOptions {
+    type Error = NookError;
+
+    fn try_from(options: AssertionOptions<'_>) -> Result<Self, Self::Error> {
+        let AssertionOptions { rp_id, request } = options;
         let options =
             BrowserPasskeyClient::request_options_struct(BrowserPasskeyRequestOptionsStruct {
                 rp_id,
@@ -813,6 +856,37 @@ mod wasm_tests {
         assert_uint8_array(&get(&public_key, "challenge")?, 32);
         assert_uint8_array(&get(&first_credential, "id")?, 32);
         assert_uint8_array(&get(&keyed_eval, "first")?, 32);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn typed_passkey_options_preserve_registration_and_assertion_bytes()
+    -> Result<(), crate::NookRejection> {
+        let setup = crate::NookPasskeySetup::from(DeviceKeyProtectionSetup::new(
+            WebAuthnUserHandle::try_from(vec![8; 32])?,
+            WebAuthnPrfInput::try_from(vec![9; 32])?,
+        )?);
+        let registration = setup.creation_options("localhost", "Nook")?;
+        let key = get(&registration, "publicKey")?;
+        let user_id = get(&get(&key, "user")?, "id")?;
+        let prf = get(&get(&key, "extensions")?, "prf")?;
+        let input = get(&get(&prf, "eval")?, "first")?;
+        assert_eq!(Uint8Array::new(&user_id).to_vec(), [8; 32]);
+        assert_eq!(Uint8Array::new(&input).to_vec(), [9; 32]);
+
+        let unlock = crate::NookPasskeyUnlockOptions::from(PasskeyAssertionRequest::new(
+            WebAuthnCredentialId::try_from(vec![1, 2, 3])?,
+            WebAuthnPrfInput::try_from(vec![7; 32])?,
+        ));
+        let assertion = unlock.request_options("localhost")?;
+        let key = get(&assertion, "publicKey")?;
+        let credentials = get(&key, "allowCredentials")?;
+        let id = get(&get(&credentials, "0")?, "id")?;
+        let prf = get(&get(&key, "extensions")?, "prf")?;
+        let keyed = get(&get(&prf, "evalByCredential")?, "AQID")?;
+        let input = get(&keyed, "first")?;
+        assert_eq!(Uint8Array::new(&id).to_vec(), [1, 2, 3]);
+        assert_eq!(Uint8Array::new(&input).to_vec(), [7; 32]);
         Ok(())
     }
 
