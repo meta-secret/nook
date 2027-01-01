@@ -1,6 +1,7 @@
 import { chromium, expect, test } from '@playwright/test'
 import { approveExtensionConnect } from './helpers/extension-approval'
 import {
+  attachNookLogsForTest,
   EXTENSION_UNLOCK_TIMEOUT_MS,
   extensionDir,
   getServiceWorker,
@@ -19,6 +20,8 @@ import {
   createLocalVaultOnLogin,
   readLocalVaultYamlFromIdb,
   storeIdOfVaultYaml,
+  waitForVaultAppMount,
+  waitForVaultInitialized,
 } from '../../nook-web-app/e2e/helpers'
 
 const GITHUB_REPO = 'nook-extension-identity'
@@ -54,23 +57,33 @@ test('the extension joins the keyring from the approval without reaching its pro
     },
   )
   await context.addInitScript(installMockPasskeyRuntime)
-  const github = createLocalE2eGithubVaultStub()
 
   try {
     const popupPage = await setupPasskeyExtensionPopup(context)
 
-    // A keyring replicated through a GitHub repo the extension cannot reach.
     const vaultPage = await context.newPage()
-    await github.install(vaultPage, { repoName: GITHUB_REPO })
-    await vaultPage.goto(simpleVaultBaseUrl)
-    await createLocalVaultOnLogin(
-      vaultPage,
-      'Personal vault',
-      'authenticated-shell',
-    )
+    try {
+      await vaultPage.goto(simpleVaultBaseUrl)
+      await waitForVaultAppMount(vaultPage)
+      await waitForVaultInitialized(vaultPage)
+      await createLocalVaultOnLogin(
+        vaultPage,
+        'Personal vault',
+        'authenticated-shell',
+      )
+    } finally {
+      await attachNookLogsForTest(vaultPage, testInfo)
+    }
     const storeId = storeIdOfVaultYaml(
       await readLocalVaultYamlFromIdb(vaultPage),
     )
+
+    // Keep Chromium's cache enabled until the vault needs its GitHub stub.
+    const github = createLocalE2eGithubVaultStub()
+    const repository: Parameters<typeof github.install>[1] = {
+      repoName: GITHUB_REPO,
+    }
+    await github.install(vaultPage, repository)
     await connectGithubSyncProviderFromSettings(
       vaultPage,
       GITHUB_REPO,
