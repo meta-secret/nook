@@ -119,8 +119,8 @@ pub(crate) use vault::{
 };
 
 pub use apple_passwords_import::{
-    ApplePasswordsColumn, ApplePasswordsCsvInput, ApplePasswordsExportInput,
-    ApplePasswordsImportError, ApplePasswordsImportPlan,
+    ApplePasswordsArchiveError, ApplePasswordsColumn, ApplePasswordsCsvInput,
+    ApplePasswordsExportInput, ApplePasswordsImportError, ApplePasswordsImportPlan,
 };
 pub use authenticator::{
     AuthenticatorEnrollmentError, AuthenticatorEnrollmentErrorKind, AuthenticatorEnrollmentSave,
@@ -143,7 +143,8 @@ pub use bip39::{
     Bip39WordSuggestionLimit, Bip39WordSuggestions,
 };
 pub use bitwarden_import::{
-    BitwardenExport, BitwardenExportAccess, BitwardenImportError, BitwardenImportPlan,
+    BitwardenArgonField, BitwardenEncryptedExportError, BitwardenExport, BitwardenExportAccess,
+    BitwardenImportError, BitwardenImportPlan, BitwardenKdfRange,
 };
 pub use chrome_passwords_import::{
     ChromePasswordsColumn, ChromePasswordsCsvInput, ChromePasswordsImportError,
@@ -151,7 +152,7 @@ pub use chrome_passwords_import::{
 };
 pub use credit_card::{CreditCardFields, CreditCardSecret};
 pub use dashlane_import::{
-    DashlaneColumn, DashlaneExport, DashlaneImportError, DashlaneImportPlan,
+    DashlaneArchiveError, DashlaneColumn, DashlaneExport, DashlaneImportError, DashlaneImportPlan,
 };
 pub use database::{Database, SecretRemoval};
 pub use device_key_protection::{
@@ -276,12 +277,12 @@ pub use personal_data::{
     PersonSecret,
 };
 pub use proton_pass_import::{
-    ProtonPassDecryptor, ProtonPassImportError, ProtonPassImportInput, ProtonPassImportPlan,
-    ProtonPassMessage, ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm,
-    ProtonPassPasskeyCurve, ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion,
-    ProtonPassPasskeyKeyParameter, ProtonPassPasskeyKeyType, ProtonPassPasskeyMember,
-    ProtonPassPasskeySkip, ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason,
-    ProtonPassPasskeySkips, ProtonPassPlaintext,
+    ProtonPassDecryptor, ProtonPassExportError, ProtonPassImportError, ProtonPassImportInput,
+    ProtonPassImportPlan, ProtonPassMessage, ProtonPassMessagePackFailure,
+    ProtonPassPasskeyAlgorithm, ProtonPassPasskeyCurve, ProtonPassPasskeyField,
+    ProtonPassPasskeyFormatVersion, ProtonPassPasskeyKeyParameter, ProtonPassPasskeyKeyType,
+    ProtonPassPasskeyMember, ProtonPassPasskeySkip, ProtonPassPasskeySkipLabel,
+    ProtonPassPasskeySkipReason, ProtonPassPasskeySkips, ProtonPassPlaintext,
 };
 pub use secret_types::{
     ApiKeySecret, FILE_ATTACHMENT_MAX_BYTES, FileAttachmentByteCount, FileAttachmentSecret,
