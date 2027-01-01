@@ -1,35 +1,97 @@
-//! Declared boundary justification in a lint attribute.
+//! Only checked, item-scoped expectations may justify an exception.
 use rustc_hir::Attribute;
 use rustc_span::sym;
 
-pub(super) enum BoundaryReason {
+pub(super) enum LintControl<'a> {
+    Enforcement,
+    Allow,
+    Expect(Expectation<'a>),
+}
+
+pub(super) struct Expectation<'a> {
+    attribute: &'a Attribute,
+}
+
+impl<'a> From<&'a Attribute> for LintControl<'a> {
+    fn from(attribute: &'a Attribute) -> Self {
+        match attribute {
+            attr if attr.has_name(sym::allow) => Self::Allow,
+            attr if attr.has_name(sym::expect) => Self::Expect(Expectation { attribute }),
+            _ => Self::Enforcement,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ExpectationSite {
+    NumericBoundary,
+    FreeFunction,
+    Blanket,
+}
+
+pub(super) enum ExpectationReview {
+    Justified,
+    Blanket,
+    MissingReason,
+    WrongBoundary,
+}
+
+impl Expectation<'_> {
+    pub(super) fn review(self, site: ExpectationSite) -> ExpectationReview {
+        let reason = match site {
+            ExpectationSite::Blanket => return ExpectationReview::Blanket,
+            ExpectationSite::NumericBoundary | ExpectationSite::FreeFunction => {
+                BoundaryReason::from(self.attribute)
+            }
+        };
+        match reason {
+            BoundaryReason::Undeclared => ExpectationReview::MissingReason,
+            BoundaryReason::Declared(Boundary::Ffi) => ExpectationReview::Justified,
+            BoundaryReason::Declared(Boundary::Serialization | Boundary::Database)
+                if matches!(site, ExpectationSite::NumericBoundary) =>
+            {
+                ExpectationReview::Justified
+            }
+            BoundaryReason::Declared(Boundary::Framework)
+                if matches!(site, ExpectationSite::FreeFunction) =>
+            {
+                ExpectationReview::Justified
+            }
+            BoundaryReason::Malformed
+            | BoundaryReason::Declared(
+                Boundary::Serialization | Boundary::Database | Boundary::Framework,
+            ) => ExpectationReview::WrongBoundary,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum BoundaryReason {
     Undeclared,
+    Malformed,
     Declared(Boundary),
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Boundary {
+enum Boundary {
     Serialization,
     Database,
     Ffi,
     Framework,
-    Invalid,
 }
 
-impl From<&str> for Boundary {
+impl From<&str> for BoundaryReason {
     fn from(reason: &str) -> Self {
         let Some((category, detail)) = reason.split_once(':') else {
-            return Self::Invalid;
+            return Self::Malformed;
         };
-        if detail.trim().is_empty() {
-            return Self::Invalid;
-        }
         match category {
-            "serialization boundary" => Self::Serialization,
-            "database boundary" => Self::Database,
-            "FFI boundary" => Self::Ffi,
-            "framework boundary" => Self::Framework,
-            _ => Self::Invalid,
+            _ if detail.trim().is_empty() => Self::Malformed,
+            "serialization boundary" => Self::Declared(Boundary::Serialization),
+            "database boundary" => Self::Declared(Boundary::Database),
+            "FFI boundary" => Self::Declared(Boundary::Ffi),
+            "framework boundary" => Self::Declared(Boundary::Framework),
+            _ => Self::Malformed,
         }
     }
 }
@@ -44,7 +106,7 @@ impl From<&Attribute> for BoundaryReason {
                 && meta.has_name(sym::reason)
                 && let Some(reason) = meta.value_str()
             {
-                return Self::Declared(Boundary::from(reason.as_str()));
+                return Self::from(reason.as_str());
             }
         }
         Self::Undeclared
@@ -53,19 +115,25 @@ impl From<&Attribute> for BoundaryReason {
 
 #[cfg(test)]
 mod tests {
-    use super::Boundary;
+    use super::{Boundary, BoundaryReason};
 
     #[test]
     fn categories_require_exact_names_and_concrete_details() {
         assert_eq!(
-            Boundary::from("serialization boundary: wire"),
-            Boundary::Serialization
+            BoundaryReason::from("serialization boundary: wire"),
+            BoundaryReason::Declared(Boundary::Serialization)
         );
-        assert_eq!(Boundary::from("database boundary: row"), Boundary::Database);
-        assert_eq!(Boundary::from("FFI boundary: JsValue"), Boundary::Ffi);
         assert_eq!(
-            Boundary::from("framework boundary: test::run"),
-            Boundary::Framework
+            BoundaryReason::from("database boundary: row"),
+            BoundaryReason::Declared(Boundary::Database)
+        );
+        assert_eq!(
+            BoundaryReason::from("FFI boundary: JsValue"),
+            BoundaryReason::Declared(Boundary::Ffi)
+        );
+        assert_eq!(
+            BoundaryReason::from("framework boundary: test::run"),
+            BoundaryReason::Declared(Boundary::Framework)
         );
         for invalid in [
             "ffi boundary: call",
@@ -73,7 +141,7 @@ mod tests {
             "FFI boundary:  ",
             "other: x",
         ] {
-            assert_eq!(Boundary::from(invalid), Boundary::Invalid);
+            assert_eq!(BoundaryReason::from(invalid), BoundaryReason::Malformed);
         }
     }
 }

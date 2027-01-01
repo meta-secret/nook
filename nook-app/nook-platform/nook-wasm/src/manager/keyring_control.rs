@@ -23,12 +23,13 @@ mod vault_access;
 mod vault_names;
 mod vault_removal;
 
-use crate::{TypedInput, TypedOutput};
+use crate::{NookDatabase, NookError, TypedInput, TypedOutput};
 use creation_site::{CreationSite, SiteObservation};
+use membership::MemberKeyPublication;
 use nook_core::{
     AppKey, AppKeyMembership, AuthProvidersSnapshot, IsoTimestamp, KeyringControlSnapshot,
-    KeyringControlSnapshotRequest, KeyringControlState, KeyringId, KeyringMemberKeys, MemberLabel,
-    MemberLabelState, StorageConnection, StorageMode,
+    KeyringControlSnapshotRequest, KeyringControlState, KeyringId, KeyringMemberKeys,
+    StorageConnection, StorageMode,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -36,7 +37,6 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookVaultManager;
 use crate::storage::keyring::ReplicatedKeyringDirectoryWrite;
-use crate::{NookDatabase, NookError};
 
 /// Events moved between this installation and one keyring mount.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -56,9 +56,7 @@ impl NookVaultManager {
         }
         self.device_identity()
     }
-}
 
-impl NookVaultManager {
     pub(in crate::manager) async fn current_keyring_id(
         app_key: &AppKey,
     ) -> Result<KeyringId, NookError> {
@@ -80,23 +78,12 @@ impl NookVaultManager {
         app_key: &AppKey,
     ) -> Result<KeyringMemberKeys, NookError> {
         let signing = self.ensure_signing_identity().await?;
-        let directory = NookDatabase::load_keyring_directory().await?;
-        let label = directory
-            .keyrings()
-            .iter()
-            .flat_map(|keyring| keyring.members.iter())
-            .find(|member| &member.app_id == app_key.app_id())
-            .map(|member| match &member.label {
-                MemberLabelState::Named(label) => label.clone(),
-                MemberLabelState::Unnamed => String::new(),
-            })
-            .ok_or(nook_core::MultiDeviceError::KeyringEnrollmentRequired)?;
-        Ok(KeyringMemberKeys {
-            app_id: app_key.app_id().clone(),
-            encryption_public_key: app_key.public_key(),
+        MemberKeyPublication {
+            app_key,
             signing_public_key: signing.public_key(),
-            label: MemberLabel::from_trusted(label),
-        })
+        }
+        .load()
+        .await
     }
 
     pub(in crate::manager) fn keyring_event_time() -> Result<IsoTimestamp, NookError> {
@@ -200,12 +187,11 @@ mod browser_tests {
     use crate::storage::keyring_log::KeyringLogWrite;
     use crate::test_fixtures::WasmFixture;
     use crate::{NookEnrollmentIssueInput, NookEnrollmentProvider};
-    use nook_core::KeyringEventSigning;
     use nook_core::{
-        ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, SigningIdentity,
-        StorageProvider, StoredProvider,
+        ActiveVaultScope, CheckedEnrollmentEnvelope, EnrollmentInvite, InviteGrant,
+        KeyringEventSigning, MemberLabel, MessageKey, SigningIdentity, StorageProvider,
+        StoredProvider,
     };
-    use nook_core::{InviteGrant, MessageKey};
     use nook_i18n::keys;
     use wasm_bindgen_test::*;
 
@@ -308,7 +294,10 @@ mod browser_tests {
                 .await?
                 .public_key(),
         };
-        assert!(device.device_grant(&graph)?.is_some());
+        assert!(matches!(
+            device.device_grant(&graph)?,
+            listed_vault::DeviceGrant::Direct(_)
+        ));
         device.signing_key = Joiner::new()?.signer.public_key();
         assert!(device.device_grant(&graph).is_err());
         let records = founder
@@ -394,7 +383,7 @@ mod browser_tests {
             };
             let expired = nook_core::KeyringInviteIssue {
                 invite_id: &invite.invite_id,
-                invite_key: &invite.signing_seed.signing_key()?,
+                invite_key: &(&invite.signing_seed).try_into()?,
                 expires_at: &IsoTimestamp::parse("2000-01-01T00:00:00Z")?,
             }
             .operation();
@@ -695,7 +684,10 @@ mod browser_tests {
         let rotated = state
             .vault(&nook_core::StoreId::parse(&founder.store_id())?)
             .ok_or_else(|| anyhow::anyhow!("the vault stays registered"))?;
-        assert_eq!(rotated.current_key_epoch.as_str(), epoch_after);
+        assert_eq!(
+            crate::storage::event_db::StoredKeyEpoch::Recorded(rotated.current_key_epoch.clone()),
+            epoch_after
+        );
         assert!(matches!(
             rotated.current_dek_for(phone.app.app_id()),
             nook_core::KeyringVaultDekLookup::NotGranted

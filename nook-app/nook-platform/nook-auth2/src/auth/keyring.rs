@@ -5,11 +5,6 @@ pub enum KeyringVaultBinding<'a> {
     Unbound,
 }
 
-enum CommittedVaultKeys {
-    Opened(VaultKeys),
-    VaultNotCreated,
-}
-
 use crate::MemberLabelState;
 use std::fmt;
 
@@ -22,9 +17,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod transition;
+mod vault_opening;
 pub use transition::{
-    KeyringMemberSigningUpdate, KeyringMemberVaultGrant, KeyringRejection, KeyringVaultKeyOpening,
-    KeyringVaultKeys,
+    KeyringMemberSigningUpdate, KeyringRejection, KeyringVaultKeyOpening, KeyringVaultKeys,
 };
 
 const KEYRING_ID_PREFIX: &str = "idn_";
@@ -49,6 +44,19 @@ impl KeyringId {
             return Err(ValidationError::StoreIdInvalid);
         }
         Ok(Self(trimmed.to_owned()))
+    }
+
+    pub(super) fn check_encoding(&self) -> ValidationResult<()> {
+        let Self(encoded) = self;
+        Self::parse(encoded).map(|_| ())
+    }
+
+    pub(super) fn canonical(self) -> ValidationResult<Self> {
+        let Self(encoded) = &self;
+        match Self::parse(encoded)? {
+            canonical if canonical == self => Ok(canonical),
+            _ => Err(ValidationError::StoreIdInvalid),
+        }
     }
 
     #[must_use]
@@ -255,220 +263,10 @@ impl Keyring {
         })
     }
 
-    #[must_use]
-    pub fn has_members(&self) -> bool {
-        !self.members.is_empty()
-    }
-
     /// Whether this keyring authorizes the supplied public app-key member.
     #[must_use]
     pub fn has_app_id(&self, app_id: &AppId) -> bool {
         self.members.iter().any(|member| member.app_id == *app_id)
-    }
-
-    /// Generate vault DEKs and wrap them to every current member.
-    ///
-    /// A vault cannot be created until this succeeds.
-    pub fn generate_vault_dek(
-        mut self,
-        store_id: StoreId,
-    ) -> Result<KeyringVaultKeys, KeyringRejection> {
-        let generated: MultiDeviceResult<VaultKeys> = (|| {
-            if !self.has_members() {
-                return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring must have at least one app key before creating a vault".to_owned(),
-                ));
-            }
-            if self
-                .vault_deks
-                .iter()
-                .any(|entry| entry.store_id == store_id)
-            {
-                return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring already holds a DEK for this vault".to_owned(),
-                ));
-            }
-            let keys = VaultKeys::generate()?;
-            let vault_dek =
-                KeyringVaultDek::wrap_vault_keys_for_members(WrapVaultKeysForMembersRequest {
-                    keys: &keys,
-                    members: &self.members,
-                    store_id: store_id,
-                })?;
-            self.control_epoch = self.control_epoch.next();
-            self.vault_deks.push(vault_dek);
-            Ok(keys)
-        })();
-        match generated {
-            Ok(keys) => Ok(KeyringVaultKeys {
-                keyring: self,
-                keys,
-            }),
-            Err(cause) => Err(KeyringRejection {
-                keyring: self,
-                cause,
-            }),
-        }
-    }
-
-    /// Reopen a previously committed DEK on retry, or generate it once.
-    fn existing_vault_keys(
-        &self,
-        request: &KeyringVaultKeyOpening<'_>,
-    ) -> MultiDeviceResult<CommittedVaultKeys> {
-        let KeyringVaultKeyOpening { app_key, store_id } = request;
-        let member = self
-            .members
-            .iter()
-            .find(|member| member.app_id == *app_key.app_id())
-            .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
-        if matches!(
-            member.binding_to_app_key(app_key),
-            KeyringMemberKeyBinding::DifferentKeyMaterial
-        ) {
-            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "existing app id has different key material".to_owned(),
-            ));
-        }
-        let KeyringVaultBinding::Bound(vault_dek) = self.vault_dek(&store_id) else {
-            return Ok(CommittedVaultKeys::VaultNotCreated);
-        };
-        let KeyringVaultAppEnvelopes::Granted { secrets, members } =
-            vault_dek.app_envelopes(app_key.app_id())
-        else {
-            return Err(MultiDeviceError::KeyringEnrollmentRequired);
-        };
-        Ok(CommittedVaultKeys::Opened(VaultKeys {
-            secrets_key: app_key.decrypt_envelope(&secrets.envelope)?,
-            members_key: app_key.decrypt_envelope(&members.envelope)?,
-        }))
-    }
-
-    pub fn open_vault_dek(
-        &self,
-        request: KeyringVaultKeyOpening<'_>,
-    ) -> MultiDeviceResult<VaultKeys> {
-        match self.existing_vault_keys(&request)? {
-            CommittedVaultKeys::Opened(keys) => Ok(keys),
-            CommittedVaultKeys::VaultNotCreated => Err(MultiDeviceError::KeyringEnrollmentRequired),
-        }
-    }
-
-    pub fn open_or_generate_vault_dek(
-        self,
-        request: KeyringVaultKeyOpening<'_>,
-    ) -> Result<KeyringVaultKeys, KeyringRejection> {
-        match self.existing_vault_keys(&request) {
-            Ok(CommittedVaultKeys::Opened(keys)) => Ok(KeyringVaultKeys {
-                keyring: self,
-                keys,
-            }),
-            Ok(CommittedVaultKeys::VaultNotCreated) => self.generate_vault_dek(request.store_id),
-            Err(cause) => Err(KeyringRejection {
-                keyring: self,
-                cause,
-            }),
-        }
-    }
-
-    /// Grant a newly authenticated member only to vaults the authorizing app
-    /// key could already open. Preserve each vault's existing recipient set so
-    /// keyring membership cannot resurrect a vault-level revocation.
-    pub fn grant_member_to_vaults(
-        mut self,
-        request: KeyringMemberVaultGrant<'_>,
-    ) -> Result<Self, KeyringRejection> {
-        let KeyringMemberVaultGrant {
-            member,
-            keys_by_store,
-        } = request;
-        let result: MultiDeviceResult<()> = (|| {
-            let mut replacements = Vec::with_capacity(keys_by_store.len());
-            for (store_id, keys) in keys_by_store {
-                let index = self
-                    .vault_deks
-                    .iter()
-                    .position(|grant| grant.store_id == *store_id)
-                    .ok_or_else(|| {
-                        MultiDeviceError::InvalidDeviceIdentity(
-                            "keyring does not own the vault being granted".to_owned(),
-                        )
-                    })?;
-                let grant = self.vault_deks.get(index).ok_or_else(|| {
-                    MultiDeviceError::InvalidDeviceIdentity(
-                        "keyring does not own the vault being granted".to_owned(),
-                    )
-                })?;
-                let authorized_app_ids = grant
-                    .secrets_envelopes
-                    .iter()
-                    .map(|entry| entry.app_id.clone())
-                    .collect::<Vec<_>>();
-                let members_cover_same_apps = authorized_app_ids.len()
-                    == grant.members_envelopes.len()
-                    && authorized_app_ids.iter().all(|app_id| {
-                        grant
-                            .members_envelopes
-                            .iter()
-                            .filter(|entry| entry.app_id == *app_id)
-                            .count()
-                            == 1
-                    });
-                if !members_cover_same_apps {
-                    return Err(MultiDeviceError::InvalidDeviceIdentity(
-                        "keyring vault grant has inconsistent recipient envelopes".to_owned(),
-                    ));
-                }
-                let mut authorized_members = authorized_app_ids
-                    .iter()
-                    .map(|app_id| {
-                        self.members
-                            .iter()
-                            .find(|candidate| candidate.app_id == *app_id)
-                            .cloned()
-                            .ok_or_else(|| {
-                                MultiDeviceError::InvalidDeviceIdentity(
-                                    "vault grant references an unknown keyring member".to_owned(),
-                                )
-                            })
-                    })
-                    .collect::<MultiDeviceResult<Vec<_>>>()?;
-                if authorized_members
-                    .iter()
-                    .all(|candidate| candidate.app_id != member.app_id)
-                {
-                    authorized_members.push(member.clone());
-                }
-                let key_epoch = grant.key_epoch.clone();
-                let mut replacement =
-                    KeyringVaultDek::wrap_vault_keys_for_members(WrapVaultKeysForMembersRequest {
-                        keys: keys,
-                        members: &authorized_members,
-                        store_id: store_id.clone(),
-                    })?;
-                replacement.key_epoch = key_epoch;
-                replacements.push((index, replacement));
-            }
-            for (index, replacement) in replacements {
-                let grant = self.vault_deks.get_mut(index).ok_or_else(|| {
-                    MultiDeviceError::InvalidDeviceIdentity(
-                        "keyring does not own the vault being granted".to_owned(),
-                    )
-                })?;
-                *grant = replacement;
-            }
-            if !keys_by_store.is_empty() {
-                self.control_epoch = self.control_epoch.next();
-            }
-            Ok(())
-        })();
-        match result {
-            Ok(()) => Ok(self),
-            Err(cause) => Err(KeyringRejection {
-                keyring: self,
-                cause,
-            }),
-        }
     }
 
     pub fn add_member(mut self, member: KeyringMember) -> Result<Self, KeyringRejection> {
@@ -600,38 +398,6 @@ impl KeyringMember {
     }
 }
 
-/// Named values required by KeyringVaultDek::wrap_vault_keys_for_members.
-struct WrapVaultKeysForMembersRequest<'a> {
-    keys: &'a VaultKeys,
-    members: &'a [KeyringMember],
-    store_id: StoreId,
-}
-
-impl KeyringVaultDek {
-    fn wrap_vault_keys_for_members(
-        request: WrapVaultKeysForMembersRequest<'_>,
-    ) -> MultiDeviceResult<KeyringVaultDek> {
-        let WrapVaultKeysForMembersRequest {
-            keys,
-            members,
-            store_id,
-        } = request;
-        let mut secrets_envelopes = Vec::with_capacity(members.len());
-        let mut members_envelopes = Vec::with_capacity(members.len());
-        for member in members {
-            let pair = member.seal_vault_keys(keys)?;
-            secrets_envelopes.push(pair.secrets);
-            members_envelopes.push(pair.members);
-        }
-        Ok(KeyringVaultDek {
-            store_id,
-            key_epoch: KeyringVaultDekEpoch::PendingCheckpoint,
-            secrets_envelopes,
-            members_envelopes,
-        })
-    }
-}
-
 /// Deterministic keyring fingerprint for UI progressive disclosure.
 impl KeyringId {
     #[must_use]
@@ -650,7 +416,7 @@ mod tests {
 
     use super::*;
     use crate::AppKey;
-    use crate::{KeyringMemberSigningUpdate, KeyringVaultKeyOpening};
+    use crate::KeyringVaultKeyOpening;
 
     #[test]
     fn keyring_requires_member_before_vault_dek() -> anyhow::Result<()> {
@@ -684,18 +450,17 @@ mod tests {
         let opened_keyring = keyring.generate_vault_dek(store.clone())?;
         keyring = opened_keyring.keyring;
         let keys = opened_keyring.keys;
-        assert!(keyring.has_app_id(app_key.app_id()));
-        assert!(keyring.has_app_id(second_key.app_id()));
-        assert!(keyring.owns_vault(&store));
-        let KeyringVaultBinding::Bound(vault_dek) = keyring.vault_dek(&store) else {
-            anyhow::bail!("keyring DEK missing after generate")
+        assert_eq!(
+            keyring.open_vault_dek(KeyringVaultKeyOpening {
+                app_key: &second_key,
+                store_id: store.clone(),
+            })?,
+            keys
+        );
+        let Err(rejected) = keyring.clone().generate_vault_dek(store.clone()) else {
+            anyhow::bail!("duplicate creation replaced the committed vault");
         };
-        let envelope = vault_dek
-            .secrets_envelopes
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("generated vault DEK must contain an envelope"))?;
-        let opened = app_key.decrypt_envelope(&envelope.envelope)?;
-        assert_eq!(opened, keys.secrets_key);
+        assert_eq!(rejected.keyring, keyring);
         let opened_keyring = keyring.open_or_generate_vault_dek(KeyringVaultKeyOpening {
             app_key: &app_key,
             store_id: store.clone(),
@@ -745,39 +510,6 @@ mod tests {
         })?;
         keyring = opened_keyring.keyring;
         assert!(keyring.remove_member(first.app_id()).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn new_member_signing_key_can_be_bound_and_persists() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
-        let mut keyring =
-            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let encoded = serde_json::to_string(&keyring)?;
-        let decoded: Keyring = serde_json::from_str(&encoded)?;
-        assert!(
-            decoded
-                .members
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("decoded keyring must contain its owner"))?
-                .signing_public_key
-                .is_empty()
-        );
-
-        let signing_public_key = DeviceSigningPublicKey::parse(&"11".repeat(32))?;
-        keyring = keyring.set_member_signing_public_key(KeyringMemberSigningUpdate {
-            app_id: app_key.app_id(),
-            signing_public_key: &signing_public_key,
-        })?;
-        let restored: Keyring = serde_json::from_str(&serde_json::to_string(&keyring)?)?;
-        assert_eq!(
-            restored
-                .members
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("restored keyring must contain its owner"))?
-                .signing_public_key,
-            signing_public_key
-        );
         Ok(())
     }
 }

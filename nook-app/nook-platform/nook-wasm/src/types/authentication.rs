@@ -258,27 +258,17 @@ impl NookAuthenticationWorkflowSnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = currentStep)]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: projects the current workflow step as a JavaScript Number scalar"
-        )
-    )]
-    pub fn current_step(&self) -> u8 {
-        self.0.current_step.into()
+    pub fn current_step(
+        &self,
+    ) -> Result<tsify::Ts<nook_core::AuthenticationWorkflowCurrentStep>, crate::NookRejection> {
+        Ok(self.0.current_step.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = totalSteps)]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: projects the total workflow steps as a JavaScript Number scalar"
-        )
-    )]
-    pub fn total_steps(&self) -> u8 {
-        self.0.total_steps.into()
+    pub fn total_steps(
+        &self,
+    ) -> Result<tsify::Ts<nook_core::AuthenticationWorkflowTotalSteps>, crate::NookRejection> {
+        Ok(self.0.total_steps.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = approvalRequirement)]
@@ -299,15 +289,11 @@ impl NookAuthenticationWorkflowSnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = observationIndex)]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: projects the workflow observation index as a JavaScript Number scalar"
-        )
-    )]
-    pub fn observation_index(&self) -> u32 {
-        self.0.observation_index.into()
+    pub fn observation_index(
+        &self,
+    ) -> Result<tsify::Ts<nook_core::AuthenticationWorkflowObservationIndex>, crate::NookRejection>
+    {
+        Ok(self.0.observation_index.encode()?)
     }
 }
 
@@ -447,7 +433,10 @@ mod tests {
         let encoded = serde_json::to_string(&request)?;
         let decoded: NookFocusedLoginFillRequest = serde_json::from_str(&encoded)?;
         assert_eq!(decoded.secret_id, request.secret_id);
-        assert_eq!(decoded.origin.as_str(), request.origin.as_str());
+        assert!(
+            decoded.origin.eq(&request.origin),
+            "the focused login request changed the origin on round trip"
+        );
         assert_eq!(decoded.credential, request.credential);
         assert_eq!(
             encoded,
@@ -519,8 +508,8 @@ mod browser_tests {
             AuthenticationWorkflowAction::ContinueWithNook
         );
         assert_eq!(snapshot.action_name(), "continue-with-nook");
-        assert_eq!(snapshot.current_step(), 1);
-        assert_eq!(snapshot.total_steps(), 3);
+        assert_eq!(snapshot.current_step()?.to_rust()?, 1.into());
+        assert_eq!(snapshot.total_steps()?.to_rust()?, 3.into());
         assert_eq!(
             snapshot.approval_requirement()?.to_rust()?,
             AuthenticationApprovalRequirement::ExplicitUserApproval
@@ -529,7 +518,7 @@ mod browser_tests {
             snapshot.saved_login_capability()?.to_rust()?,
             AuthenticationSavedLoginCapability::FillSavedLogin
         );
-        assert_eq!(snapshot.observation_index(), 1);
+        assert_eq!(snapshot.observation_index()?.to_rust()?, 1.into());
 
         let no_match =
             NookAuthenticationWorkflowMatch::from_core(AuthenticationWorkflowMatch::NoMatch);

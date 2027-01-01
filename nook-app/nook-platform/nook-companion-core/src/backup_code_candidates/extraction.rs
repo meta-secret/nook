@@ -1,5 +1,5 @@
 //! Bounded post-consent plaintext projection into the existing code extractor.
-use super::BackupCodePageText;
+use super::{BackupCodeCandidates, BackupCodePageText};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use zeroize::Zeroizing;
@@ -36,22 +36,21 @@ pub struct AuthenticationBackupCodeExtractionRequest {
 #[derive(Serialize, Tsify)]
 pub struct AuthenticationBackupCodeExtraction {
     #[tsify(type = "string[]")]
-    codes: Vec<AuthenticationExtractedBackupCode>,
+    codes: BackupCodeCandidates,
 }
-#[derive(Serialize, Tsify)]
-#[serde(transparent)]
-#[tsify(type = "string")]
-struct AuthenticationExtractedBackupCode(Zeroizing<String>);
+
+impl AuthenticationBackupCodeText {
+    fn extract(self) -> BackupCodeCandidates {
+        let Self(text) = self;
+        BackupCodePageText::from(text.as_str()).extract_backup_code_candidates()
+    }
+}
 
 impl AuthenticationBackupCodeExtractionRequest {
     #[must_use]
     pub fn extract(self) -> AuthenticationBackupCodeExtraction {
         AuthenticationBackupCodeExtraction {
-            codes: BackupCodePageText::new(&self.text.0)
-                .protected_candidates()
-                .into_iter()
-                .map(AuthenticationExtractedBackupCode)
-                .collect(),
+            codes: self.text.extract(),
         }
     }
 }
@@ -59,7 +58,6 @@ impl AuthenticationBackupCodeExtractionRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cmp::Ordering;
     #[test]
     fn action_projection_backup_preserves_extraction_and_output_bounds() -> anyhow::Result<()> {
         let text = (0..65)
@@ -72,26 +70,21 @@ mod tests {
         let decoded: AuthenticationBackupCodeExtractionRequest =
             serde_json::from_str(&serde_json::to_string(&request)?)?;
         let result = decoded.extract();
-        assert_eq!(result.codes.len(), 64);
-        let first = result
-            .codes
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("missing code"))?;
-        assert_eq!(first.0.as_str().cmp("CODE-0000"), Ordering::Equal);
+        let expected = (0..64)
+            .map(|index| format!("CODE-{index:04}"))
+            .collect::<Vec<_>>();
+        assert!(
+            serde_json::to_value(&result)?.eq(&serde_json::json!({"codes":expected})),
+            "expected the first 64 backup codes in page order"
+        );
         let text = ["1".repeat(64), "2".repeat(65), "ordinary prose".to_owned()].join("\n");
         let result = AuthenticationBackupCodeExtractionRequest {
             text: text.try_into()?,
         }
         .extract();
-        assert_eq!(result.codes.len(), 1);
-        assert_eq!(
-            result
-                .codes
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("expected first extracted code"))?
-                .0
-                .len(),
-            64
+        assert!(
+            serde_json::to_value(&result)?.eq(&serde_json::json!({"codes":["1".repeat(64)]})),
+            "only the code at the length limit should be retained"
         );
         Ok(())
     }
@@ -102,7 +95,10 @@ mod tests {
         let request = AuthenticationBackupCodeExtractionRequest {
             text: text.try_into()?,
         };
-        assert!(request.extract().codes.is_empty());
+        assert!(
+            serde_json::to_value(request.extract())?.eq(&serde_json::json!({"codes":[]})),
+            "non-code text at the byte limit should yield no candidates"
+        );
         assert!(AuthenticationBackupCodeText::try_from("é".repeat(32_769)).is_err());
         assert!(
             serde_json::from_str::<AuthenticationBackupCodeExtractionRequest>(r#"{"text":false}"#)
@@ -117,7 +113,10 @@ mod tests {
         let empty = AuthenticationBackupCodeExtractionRequest {
             text: String::new().try_into()?,
         };
-        assert!(empty.extract().codes.is_empty());
+        assert!(
+            serde_json::to_value(empty.extract())?.eq(&serde_json::json!({"codes":[]})),
+            "empty text should yield no candidates"
+        );
         Ok(())
     }
 }

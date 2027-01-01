@@ -21,6 +21,7 @@ use http::StatusCode;
 use quick_xml::de;
 use serde::Deserialize;
 
+use crate::errors::RejectedS3Status;
 use crate::{
     AnswerDefect, EventId, EventStorageBytes, ProtocolViolation, ProviderAnswer, ProviderFailure,
     ProviderFailureCause, ProviderRequest, S3Request,
@@ -83,7 +84,7 @@ pub enum S3RequestFailure {
     /// A status the request did not expect, never its body. A `403` means
     /// the server refused this key, did not know it, rejected its signature,
     /// or gave it no access to the bucket and prefix.
-    #[error("S3 request failed with status {}", .0.status().as_u16())]
+    #[error("{}", RejectedS3Status::from(.0))]
     Answered(ProviderAnswer),
     /// A successful answer whose body is not what the request returns.
     #[error("S3 response could not be read")]
@@ -489,7 +490,7 @@ mod tests {
             let ProviderFailureCause::Answered(answer) = provider.cause else {
                 anyhow::bail!("expected an answered failure for {status}");
             };
-            assert_eq!(answer.meaning(), meaning, "{status}");
+            assert_eq!(StatusMeaning::from(answer), meaning, "{status}");
             let report = NookFailure::Provider(provider).report(operation.clone());
             assert_eq!(report.message_key, shown, "{status}");
         }

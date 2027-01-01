@@ -50,6 +50,27 @@ pub struct S3PlacementDelete {
     validator: Validator,
 }
 
+/// A conditional GET signed for the exact provider, path and listed tag.
+pub struct S3ConditionalPlacementRead<'a> {
+    removal: S3PlacementDelete,
+    signer: S3RequestSigner<'a>,
+    request: S3HttpRequest,
+}
+
+/// Only the result of dispatching the signed GET can be verified.
+pub struct S3PlacementAnswer<'a> {
+    removal: S3PlacementDelete,
+    signer: S3RequestSigner<'a>,
+    response: S3Response,
+}
+
+/// A matching canonical owner claim was read. DELETE uses that same
+/// connection and tag, with no replacement target accepted from the caller.
+pub struct S3VerifiedPlacementDelete<'a> {
+    removal: S3PlacementDelete,
+    signer: S3RequestSigner<'a>,
+}
+
 #[derive(Deserialize)]
 struct Listing {
     #[serde(rename = "IsTruncated")]
@@ -184,25 +205,59 @@ impl S3PlacementClaim {
 }
 
 impl S3PlacementDelete {
-    pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
-        signer.sign(
+    pub fn read(
+        self,
+        signer: S3RequestSigner<'_>,
+    ) -> Result<S3ConditionalPlacementRead<'_>, S3SigningError> {
+        let request = signer.sign(
             Request::get(self.claim.url(signer)?)
                 .header(IF_MATCH, self.validator.0.as_str())
                 .body(Bytes::new()),
-        )
+        )?;
+        Ok(S3ConditionalPlacementRead {
+            removal: self,
+            signer,
+            request,
+        })
     }
+}
 
-    pub fn delete(
+impl<'a> S3ConditionalPlacementRead<'a> {
+    /// The browser owns HTTP and its error mapping. The request, response
+    /// and claim never travel as independently replaceable caller arguments.
+    pub async fn receive<E>(
         self,
-        signer: S3RequestSigner<'_>,
-        response: S3Response,
-    ) -> Result<S3HttpRequest, S3SigningError> {
-        self.claim
-            .verify(response)
+        send: impl AsyncFnOnce(S3HttpRequest) -> Result<S3Response, E>,
+    ) -> Result<S3PlacementAnswer<'a>, E> {
+        Ok(S3PlacementAnswer {
+            removal: self.removal,
+            signer: self.signer,
+            response: send(self.request).await?,
+        })
+    }
+}
+
+impl<'a> TryFrom<S3PlacementAnswer<'a>> for S3VerifiedPlacementDelete<'a> {
+    type Error = S3SigningError;
+
+    fn try_from(answer: S3PlacementAnswer<'a>) -> Result<Self, S3SigningError> {
+        answer
+            .removal
+            .claim
+            .verify(answer.response)
             .map_err(|_| S3SigningError::Unsignable)?;
-        signer.sign(
-            Request::delete(self.claim.url(signer)?)
-                .header(IF_MATCH, self.validator.0)
+        Ok(Self {
+            removal: answer.removal,
+            signer: answer.signer,
+        })
+    }
+}
+
+impl S3VerifiedPlacementDelete<'_> {
+    pub fn delete(self) -> Result<S3HttpRequest, S3SigningError> {
+        self.signer.sign(
+            Request::delete(self.removal.claim.url(self.signer)?)
+                .header(IF_MATCH, self.removal.validator.0)
                 .body(Bytes::new()),
         )
     }
@@ -262,6 +317,27 @@ mod tests {
                 )),
             }
         }
+        fn answer(&self, response: S3Response) -> anyhow::Result<S3PlacementAnswer<'_>> {
+            use std::task::{Context, Poll, Waker};
+
+            let read = self.removal()?.read(self.signer())?;
+            let uri = self.claim()?.create(self.signer())?.uri().clone();
+            let received = read.receive(async move |request| {
+                assert_eq!(request.method(), http::Method::GET);
+                assert_eq!(request.uri(), &uri);
+                assert_eq!(
+                    request.headers().get(IF_MATCH),
+                    Some(&HeaderValue::from_static("\"v1\""))
+                );
+                Ok::<_, anyhow::Error>(response)
+            });
+            let mut task = Context::from_waker(Waker::noop());
+            match std::pin::pin!(received).poll(&mut task) {
+                Poll::Ready(result) => result,
+                Poll::Pending => anyhow::bail!("fixture transport must complete immediately"),
+            }
+        }
+
         fn removal(&self) -> anyhow::Result<S3PlacementDelete> {
             let claim = self.claim()?;
             let listing = Self::listing(&claim.listing().prefix);
@@ -332,21 +408,32 @@ mod tests {
     -> anyhow::Result<()> {
         let owner = Fixture::new("idn_abcdefghijk")?;
         let other = Fixture::new("idn_lmnopqrstuv")?;
-        let read = owner.removal()?.read(owner.signer())?;
-        let delete = owner.removal()?.delete(owner.signer(), owner.stored()?)?;
-        assert_eq!(read.uri(), delete.uri());
-        for request in [read, delete] {
-            assert_eq!(
-                request.headers().get(IF_MATCH),
-                Some(&HeaderValue::from_static("\"v1\""))
-            );
-        }
-        assert!(
-            owner
-                .removal()?
-                .delete(owner.signer(), other.stored()?)
-                .is_err()
+        let delete =
+            S3VerifiedPlacementDelete::try_from(owner.answer(owner.stored()?)?)?.delete()?;
+        assert_eq!(delete.uri(), owner.claim()?.create(owner.signer())?.uri());
+        assert_eq!(delete.method(), http::Method::DELETE);
+        assert_eq!(
+            delete.headers().get(IF_MATCH),
+            Some(&HeaderValue::from_static("\"v1\""))
         );
+        assert!(S3VerifiedPlacementDelete::try_from(owner.answer(other.stored()?)?).is_err());
+        assert!(
+            S3VerifiedPlacementDelete::try_from(owner.answer(S3Response {
+                status: StatusCode::PRECONDITION_FAILED,
+                body: owner.stored()?.body,
+            })?)
+            .is_err()
+        );
+        let mut draft = crate::S3ConnectionDraft::fixture();
+        draft.bucket = "another-bucket".to_owned();
+        let foreign = S3Connection::try_from(draft)?;
+        assert!(matches!(
+            owner.removal()?.read(S3RequestSigner {
+                connection: &foreign,
+                ..owner.signer()
+            }),
+            Err(S3SigningError::Unsignable)
+        ));
         assert!(
             owner
                 .claim()?

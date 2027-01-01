@@ -58,7 +58,6 @@ mod keyring;
 mod logger;
 mod manager;
 mod passkey_browser;
-mod passkey_observation;
 mod storage;
 mod sync_io;
 /// Rows and connections the nook-wasm tests share. Every credential here is a
@@ -257,7 +256,7 @@ pub fn extension_sync_provider_credentials_scope()
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn is_extension_connect_scope(value: &str) -> bool {
-    ExtensionConnectScope::parse(value).is_ok()
+    ExtensionConnectScope::try_from(value).is_ok()
 }
 
 #[wasm_bindgen]
@@ -287,29 +286,10 @@ pub fn companion_pairing_provider_manifest_digest(
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use crate::NookError;
-    #[cfg(all(test, target_arch = "wasm32"))]
-    #[cfg(all(test, target_arch = "wasm32"))]
     use nook_core::SentinelGenesisPhase;
-    #[cfg(all(test, target_arch = "wasm32"))]
-    #[cfg(all(test, target_arch = "wasm32"))]
-    use nook_core::StoreId;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
-
-    #[wasm_bindgen_test]
-    fn typed_vault_keyring_exports_are_available_at_the_crate_boundary() -> Result<(), NookError> {
-        let store_id = NookStoreId::from(StoreId::before_genesis_placeholder());
-        assert_eq!(store_id.value(), "store_abcdefghijk");
-        assert_eq!(
-            NookStoreIdPresence::from_raw("")
-                .map_err(NookError::from)?
-                .state(),
-            NookStoreIdPresenceState::Absent,
-        );
-        Ok(())
-    }
 
     #[wasm_bindgen_test]
     fn extension_scopes_and_sentinel_translation_are_typed() -> Result<(), crate::NookRejection> {
@@ -414,18 +394,14 @@ pub(crate) use storage::auth_providers::{
 pub use passkey_browser::{BrowserCredentialCreationOptions, BrowserCredentialRequestOptions};
 pub(crate) use passkey_browser::{
     BrowserPasskeyClient, BrowserPasskeyCreationOptions, BrowserPasskeyGetOptionalArray,
-    BrowserPasskeyGetOptionalObject, BrowserPasskeyGetRequiredObject,
-    BrowserPasskeyPasskeyLabelWithDeviceId, BrowserPasskeyPrfOutput, BrowserPasskeyRequestOptions,
+    BrowserPasskeyGetOptionalObject, BrowserPasskeyGetRequiredObject, BrowserPasskeyObservation,
+    BrowserPasskeyPasskeyLabelWithDeviceId, BrowserPasskeyRequestOptions,
     BrowserPasskeySignalCurrentUserDetails,
 };
 
-pub(crate) use passkey_observation::BrowserPasskeyObservation;
-
-pub(crate) use storage::github::{GitHubStorageClient, GitHubStorageClientFetchGithubVault};
+pub(crate) use storage::github::GitHubStorageClient;
 
 pub(crate) use storage::drive::DriveStorageClient;
-
-pub(crate) use storage::drive_shared::DriveStorageClientShareFolderWithEmail;
 
 pub(crate) use storage::extension_state::{
     ExtensionPairingDatabase, ExtensionPairingReconciliation,
@@ -437,10 +413,6 @@ pub use application::ConfiguredVaultApplication;
 
 pub(crate) use storage::session::VaultSessionLock;
 
-pub(crate) use keyring::BrowserSelectedVaultContextKind;
-
 pub(crate) use device_access::{
     BrowserDeviceAccessSnapshotForSessionWithProtected, BrowserDeviceVaultAccessForKeyring,
 };
-
-pub(crate) use passkey_browser::PasskeyPrfRequirement;

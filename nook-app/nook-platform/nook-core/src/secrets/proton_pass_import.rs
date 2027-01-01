@@ -8,20 +8,21 @@ mod archive;
 mod items;
 mod passkey_skips;
 mod protected;
+use super::import_support::archive::{BoundedExport, ExportRoute};
 use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
+pub(super) use passkey_skips::{CountedPasskeyReport, PasskeyReportTemplate};
 pub use passkey_skips::{
     ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm, ProtonPassPasskeyCurve,
     ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion, ProtonPassPasskeyKeyParameter,
     ProtonPassPasskeyKeyType, ProtonPassPasskeyMember, ProtonPassPasskeySkip,
     ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason, ProtonPassPasskeySkips,
 };
-use protected::PreparedExport;
+pub(super) use protected::{ArmoredProtonExport, PreparedExport};
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
-use std::{fmt, str};
+use std::fmt;
 use thiserror::Error;
-const MAX_ARCHIVE_BYTES: usize = 128 * 1024 * 1024;
 #[derive(Debug, Error)]
 pub enum ProtonPassImportError {
     #[error("The Proton Pass export is too large to import safely.")]
@@ -53,43 +54,33 @@ pub struct ProtonPassImportPlan {
 /// Borrow original export bytes until consuming import planning completes.
 /// ```
 /// use nook_core::ProtonPassImportInput;
-/// let plan = ProtonPassImportInput::from_bytes(br#"{"vaults":{}}"#).plan()?;
+/// let plan = ProtonPassImportInput::from(br#"{"vaults":{}}"#.as_slice()).plan()?;
 /// assert!(plan.items.is_empty());
 /// # Ok::<(), nook_core::ProtonPassImportError>(())
 /// ```
 /// ```compile_fail,E0502
 /// use nook_core::ProtonPassImportInput;
 /// let mut bytes = Vec::new();
-/// let input = ProtonPassImportInput::from_bytes(&bytes);
+/// let input = ProtonPassImportInput::from(bytes.as_slice());
 /// bytes.clear();
 /// let _ = input.plan();
 /// ```
 /// ```compile_fail,E0599
 /// use nook_core::ProtonPassImportInput;
-/// let input = ProtonPassImportInput::from_bytes(b"{}");
+/// let input = ProtonPassImportInput::from(b"{}".as_slice());
 /// let duplicate = input.clone();
 /// ```
 /// ```compile_fail,E0382
 /// use nook_core::ProtonPassImportInput;
-/// let input = ProtonPassImportInput::from_bytes(b"{}");
+/// let input = ProtonPassImportInput::from(b"{}".as_slice());
 /// let _ = input.plan();
 /// let _ = input.plan();
 /// ```
+#[derive(derive_more::From)]
 pub struct ProtonPassImportInput<'a> {
     bytes: &'a [u8],
 }
-impl<'a> ProtonPassImportInput<'a> {
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: accepts the original Proton Pass ZIP archive bytes"
-        )
-    )]
-    pub fn from_bytes(bytes: &'a [u8]) -> Self {
-        Self { bytes }
-    }
+impl ProtonPassImportInput<'_> {
     /// Check the declared file size before the browser allocates a byte buffer.
     /// The actual byte length is checked independently when planning.
     #[cfg_attr(
@@ -100,10 +91,7 @@ impl<'a> ProtonPassImportInput<'a> {
         )
     )]
     pub fn check_file_size(size: usize) -> Result<(), ProtonPassImportError> {
-        if size > MAX_ARCHIVE_BYTES {
-            return Err(ProtonPassImportError::ExportTooLarge);
-        }
-        Ok(())
+        BoundedExport::check_size(size).map_err(|_| ProtonPassImportError::ExportTooLarge)
     }
 
     pub fn plan(self) -> Result<ProtonPassImportPlan, ProtonPassImportError> {
@@ -119,29 +107,22 @@ impl<'a> ProtonPassImportInput<'a> {
         password: &str,
         crypto: &impl ProtonPassDecryptor,
     ) -> Result<ProtonPassImportPlan, ProtonPassImportError> {
-        self.prepare(password)?.plan(password, crypto).await
+        self.prepare(password)?.plan(crypto).await
     }
 
-    fn prepare(self, password: &str) -> Result<PreparedExport, ProtonPassImportError> {
-        Self::check_file_size(self.bytes.len())?;
-        if self.is_zip() {
-            let selected = ProtonPassArchive::open(self.bytes)?.select_data()?;
-            return selected.prepare(password);
+    fn prepare(self, password: &str) -> Result<PreparedExport<'_>, ProtonPassImportError> {
+        let export = BoundedExport::try_from(self.bytes)
+            .map_err(|_| ProtonPassImportError::ExportTooLarge)?;
+        match export.route().map_err(ProtonPassImportError::invalid)? {
+            ExportRoute::Archive(archive) => ProtonPassArchive::from(archive)
+                .select_data()?
+                .prepare(password),
+            ExportRoute::Standalone(export) => export.prepare_proton(password),
         }
-        if self.bytes.starts_with(PreparedExport::HEADER) {
-            return PreparedExport::encrypted(self.bytes, password);
-        }
-        let json = str::from_utf8(self.bytes).map_err(ProtonPassImportError::invalid)?;
-        PreparedExport::plain(json)
-    }
-    fn is_zip(&self) -> bool {
-        self.bytes.starts_with(b"PK\x03\x04")
-            || self.bytes.starts_with(b"PK\x05\x06")
-            || self.bytes.starts_with(b"PK\x07\x08")
     }
 }
 impl ProtonPassImportError {
-    fn invalid(_: impl fmt::Display) -> Self {
+    pub(super) fn invalid(_: impl fmt::Display) -> Self {
         Self::InvalidExport("invalid export contents".to_owned())
     }
 }
@@ -151,8 +132,9 @@ pub(super) mod tests {
 
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-    use super::archive::DATA_FILE;
-    use super::{MAX_ARCHIVE_BYTES, ProtonPassImportError, ProtonPassImportInput};
+    use super::archive::ProtonPassArchive;
+    use super::{ProtonPassImportError, ProtonPassImportInput};
+    use crate::secrets::import_support::archive::BoundedExport;
     use crate::{LoginSecret, ProtonPassImportRefusal, SecretValue, SecureNoteSecret};
     use nook_i18n::keys::PasswordImportKey;
     use std::io::Cursor;
@@ -231,17 +213,18 @@ pub(super) mod tests {
     }
     #[test]
     fn converts_zip_logins_and_notes_and_counts_unsupported_items() -> anyhow::Result<()> {
-        let plan = ProtonPassImportInput::from_bytes(
-            &ProtonPassZipFixture {
-                name: DATA_FILE,
+        let plan = ProtonPassImportInput::from(
+            ProtonPassZipFixture {
+                name: ProtonPassArchive::DATA_FILE,
                 data: ProtonPassZipFixture::export_json().as_bytes(),
             }
-            .build()?,
+            .build()?
+            .as_slice(),
         )
         .plan()?;
-        assert_eq!(usize::from(plan.source_count), 3);
-        assert_eq!(usize::from(plan.skipped_unsupported), 1);
-        assert_eq!(usize::from(plan.passkey_skips.total()), 1);
+        assert_eq!(plan.source_count, 3.into());
+        assert_eq!(plan.skipped_unsupported, 1.into());
+        assert_eq!(plan.passkey_skips.total(), 1.into());
         assert_eq!(plan.items.len(), 3);
         assert_eq!(
             *plan
@@ -284,7 +267,7 @@ pub(super) mod tests {
     fn accepts_decrypted_json_and_uses_email_as_username_fallback() -> anyhow::Result<()> {
         let json = ProtonPassZipFixture::export_json()
             .replace(r#""itemUsername":"alice""#, r#""itemUsername":"""#);
-        let plan = ProtonPassImportInput::from_bytes(json.as_bytes()).plan()?;
+        let plan = ProtonPassImportInput::from(json.as_bytes()).plan()?;
         let Some(SecretValue::Login(login)) = plan.items.first() else {
             panic!("expected login")
         };
@@ -299,7 +282,7 @@ pub(super) mod tests {
             r#""itemUsername":"alice""#,
             r#""itemUsername":"","username":"legacy-alice""#,
         );
-        let plan = ProtonPassImportInput::from_bytes(json.as_bytes()).plan()?;
+        let plan = ProtonPassImportInput::from(json.as_bytes()).plan()?;
         let Some(SecretValue::Login(login)) = plan.items.first() else {
             panic!("expected login")
         };
@@ -310,22 +293,22 @@ pub(super) mod tests {
 
     #[test]
     fn file_size_preflight_accepts_the_limit_and_rejects_larger_files() {
-        assert!(ProtonPassImportInput::check_file_size(MAX_ARCHIVE_BYTES).is_ok());
+        assert!(ProtonPassImportInput::check_file_size(BoundedExport::MAX_ARCHIVE_BYTES).is_ok());
         assert!(matches!(
-            ProtonPassImportInput::check_file_size(MAX_ARCHIVE_BYTES + 1),
+            ProtonPassImportInput::check_file_size(BoundedExport::MAX_ARCHIVE_BYTES + 1),
             Err(ProtonPassImportError::ExportTooLarge)
         ));
     }
 
     #[test]
-    fn rejects_encrypted_missing_invalid_and_oversized_exports() -> anyhow::Result<()> {
+    fn rejects_encrypted_missing_and_invalid_exports() -> anyhow::Result<()> {
         let encrypted = ProtonPassZipFixture {
             name: "Proton Pass/data.pgp",
             data: b"encrypted",
         }
         .build()?;
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&encrypted).plan(),
+            ProtonPassImportInput::from(encrypted.as_slice()).plan(),
             Err(ProtonPassImportError::EncryptedExport)
         ));
         let missing = ProtonPassZipFixture {
@@ -334,18 +317,14 @@ pub(super) mod tests {
         }
         .build()?;
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(&missing).plan(),
+            ProtonPassImportInput::from(missing.as_slice()).plan(),
             Err(ProtonPassImportError::MissingDataFile)
         ));
         assert!(matches!(
-            ProtonPassImportInput::from_bytes(b"not json").plan(),
+            ProtonPassImportInput::from(b"not json".as_slice()).plan(),
             Err(ProtonPassImportError::InvalidData)
         ));
-        let oversized = vec![0_u8; MAX_ARCHIVE_BYTES + 1];
-        assert!(matches!(
-            ProtonPassImportInput::from_bytes(&oversized).plan(),
-            Err(ProtonPassImportError::ExportTooLarge)
-        ));
+
         Ok(())
     }
 
@@ -368,7 +347,7 @@ pub(super) mod tests {
             r#"{"vaults":{}} trailing"#.to_owned(),
         ];
         for (index, json) in cases.into_iter().enumerate() {
-            let error = ProtonPassImportInput::from_bytes(json.as_bytes())
+            let error = ProtonPassImportInput::from(json.as_bytes())
                 .plan()
                 .err()
                 .ok_or_else(|| anyhow::anyhow!("malformed case {index} was accepted"))?;

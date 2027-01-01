@@ -415,10 +415,13 @@ impl ProtonPassExpiration<'_> {
         (String::new(), String::new())
     }
 }
-impl ProtonPassExport {
-    pub(super) fn parse(json: &str) -> Result<Self, ProtonPassImportError> {
+impl TryFrom<&str> for ProtonPassExport {
+    type Error = ProtonPassImportError;
+    fn try_from(json: &str) -> Result<Self, ProtonPassImportError> {
         serde_json::from_str(json).map_err(|_| ProtonPassImportError::InvalidData)
     }
+}
+impl ProtonPassExport {
     #[must_use]
     pub(super) fn plan(self) -> ProtonPassImportPlan {
         let mut source_count = 0;
@@ -457,7 +460,10 @@ impl ProtonPassExport {
         ProtonPassImportPlan {
             items,
             source_count: source_count.into(),
-            skipped_unsupported: (skipped_unsupported + usize::from(passkey_skips.total())).into(),
+            skipped_unsupported: crate::SecretImportUnsupportedRecordCount::from(
+                skipped_unsupported,
+            )
+            .plus(passkey_skips.total()),
             passkey_skips,
         }
     }
@@ -517,9 +523,9 @@ mod tests {
     #[test]
     fn vault_key_order_item_order_and_unsupported_counts_are_preserved() -> anyhow::Result<()> {
         let json = r#"{"vaults":{"z":{"items":[{"data":{"type":"note","metadata":{"name":"last"}}}]},"a":{"items":[{"data":{"type":"note","metadata":{"name":"first"}}},{"data":{"type":"unknown"}},{"data":{"type":"note","metadata":{"name":"second"}}}]}}}"#;
-        let plan = ProtonPassExport::parse(json)?.plan();
-        assert_eq!(usize::from(plan.source_count), 4);
-        assert_eq!(usize::from(plan.skipped_unsupported), 1);
+        let plan = ProtonPassExport::try_from(json)?.plan();
+        assert_eq!(plan.source_count, 4.into());
+        assert_eq!(plan.skipped_unsupported, 1.into());
         for (item, expected) in plan.items.iter().zip(["first", "second", "last"]) {
             let SecretValue::SecureNote(note) = item else {
                 anyhow::bail!("expected note")
@@ -533,7 +539,7 @@ mod tests {
     #[test]
     fn username_precedence_trims_selection_but_preserves_password_bytes() -> anyhow::Result<()> {
         let json = r#"{"vaults":{"a":{"name":"Vault","items":[{"data":{"type":"login","metadata":{"name":"Title"},"content":{"itemUsername":"  alice  ","username":"legacy","itemEmail":"email","password":"  sécret 🔑  ","urls":[" https://example.com "]}}}]}}}"#;
-        let plan = ProtonPassExport::parse(json)?.plan();
+        let plan = ProtonPassExport::try_from(json)?.plan();
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected login")
         };
@@ -562,15 +568,15 @@ mod tests {
     }
     #[test]
     fn unsupported_custom_data_does_not_discard_valid_export_items() -> anyhow::Result<()> {
-        let plan = ProtonPassExport::parse(r#"{"vaults":{"a":{"items":[{"data":{"type":"note","metadata":{"name":"Kept"},"extraFields":[{"fieldName":"ignored","type":"text","data":null},{"fieldName":"array","type":"text","data":[1]},{"fieldName":"scalar","type":"text","data":true},{"fieldName":"known","type":"text","data":{"content":"retained"}}]}}]}}}"#)?.plan();
+        let plan = ProtonPassExport::try_from(r#"{"vaults":{"a":{"items":[{"data":{"type":"note","metadata":{"name":"Kept"},"extraFields":[{"fieldName":"ignored","type":"text","data":null},{"fieldName":"array","type":"text","data":[1]},{"fieldName":"scalar","type":"text","data":true},{"fieldName":"known","type":"text","data":{"content":"retained"}}]}}]}}}"#)?.plan();
         let [SecretValue::SecureNote(note)] = plan.items.as_slice() else {
             anyhow::bail!("expected retained note")
         };
         assert_eq!(note.title, "Kept");
         assert!(note.note.contains("retained"));
         assert!(!note.note.contains("ignored"));
-        assert_eq!(usize::from(plan.source_count), 1);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         Ok(())
     }
 }

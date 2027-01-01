@@ -1,7 +1,7 @@
 //! Identity document payload: passports, national IDs, driver's licenses,
 //! US Social Security numbers, tax IDs, and memberships.
 
-use super::calendar_date::DocumentDateEntry;
+use super::calendar_date::{DocumentChronology, DocumentDateEntry};
 use super::personal_text::PersonalText;
 use super::sensitive_number::SensitiveNumber;
 use crate::ValidationError;
@@ -75,6 +75,33 @@ pub struct IdentityDocumentFields<'a> {
     pub name_as_printed: &'a str,
 }
 
+/// Dates admitted in issue-first order, retaining the original day or month precision.
+struct DocumentDates<'a> {
+    issue: &'a str,
+    expiry: &'a str,
+}
+
+impl<'a> TryFrom<&IdentityDocumentFields<'a>> for DocumentDates<'a> {
+    type Error = ValidationError;
+
+    fn try_from(fields: &IdentityDocumentFields<'a>) -> Result<Self, Self::Error> {
+        let issue = DocumentDateEntry::try_from(fields.issue_date)
+            .map_err(|_| ValidationError::IdentityDocumentDateInvalid)?;
+        let expiry = DocumentDateEntry::try_from(fields.expiry_date)
+            .map_err(|_| ValidationError::IdentityDocumentDateInvalid)?;
+        match expiry.chronology(issue) {
+            DocumentChronology::Comparable(Ordering::Less) => {
+                Err(ValidationError::IdentityDocumentExpiryBeforeIssue)
+            }
+            DocumentChronology::Comparable(Ordering::Equal | Ordering::Greater)
+            | DocumentChronology::Open => Ok(Self {
+                issue: fields.issue_date.trim(),
+                expiry: fields.expiry_date.trim(),
+            }),
+        }
+    }
+}
+
 /// US Social Security number digits.
 const SSN_DIGITS: usize = 9;
 
@@ -86,39 +113,31 @@ impl IdentityDocumentSecret {
             number,
             issuer,
             issuing_country,
-            issue_date,
-            expiry_date,
             name_as_printed,
+            ..
         } = request;
-        let number = Zeroizing::new(
-            PersonalText::parse(number)?
-                .require(ValidationError::IdentityDocumentNumberRequired)?,
-        );
+        PersonalText::try_from(number)?.require(ValidationError::IdentityDocumentNumberRequired)?;
         let mut number = match kind {
             IdentityDocumentKind::SocialSecurity => {
-                IdentityDocumentSecret::normalize_social_security_number(&number)?
+                IdentityDocumentSecret::normalize_social_security_number(number.trim())?
             }
             IdentityDocumentKind::Passport
             | IdentityDocumentKind::NationalId
             | IdentityDocumentKind::DriversLicense
             | IdentityDocumentKind::TaxId
-            | IdentityDocumentKind::Membership => number,
+            | IdentityDocumentKind::Membership => Zeroizing::new(number.trim().to_owned()),
         };
-        let issue_date = DocumentDateEntry::parse(issue_date)
-            .map_err(|_| ValidationError::IdentityDocumentDateInvalid)?;
-        let expiry_date = DocumentDateEntry::parse(expiry_date)
-            .map_err(|_| ValidationError::IdentityDocumentDateInvalid)?;
-        match expiry_date.chronology(issue_date) {
-            Some(Ordering::Less) => return Err(ValidationError::IdentityDocumentExpiryBeforeIssue),
-            Some(Ordering::Equal | Ordering::Greater) | None => {}
-        }
+        let dates = DocumentDates::try_from(&request)?;
+        PersonalText::try_from(issuer)?;
+        PersonalText::try_from(issuing_country)?;
+        PersonalText::try_from(name_as_printed)?;
         Ok(Self {
             kind,
-            issuer: PersonalText::parse(issuer)?.into_string(),
-            issuing_country: PersonalText::parse(issuing_country)?.into_string(),
-            issue_date: issue_date.into_string(),
-            expiry_date: expiry_date.into_string(),
-            name_as_printed: PersonalText::parse(name_as_printed)?.into_string(),
+            issuer: issuer.trim().to_owned(),
+            issuing_country: issuing_country.trim().to_owned(),
+            issue_date: dates.issue.to_owned(),
+            expiry_date: dates.expiry.to_owned(),
+            name_as_printed: name_as_printed.trim().to_owned(),
             number: mem::take(&mut *number),
         })
     }
@@ -145,13 +164,13 @@ impl IdentityDocumentSecret {
     /// Trailing document-number characters for safe list display.
     #[must_use]
     pub fn last4(&self) -> String {
-        SensitiveNumber::new(&self.number).last4()
+        SensitiveNumber::from(self.number.as_str()).last4()
     }
 
     /// Masked document number for list rows and default detail (`•••• 4567`).
     #[must_use]
     pub fn masked_number(&self) -> String {
-        SensitiveNumber::new(&self.number).masked()
+        SensitiveNumber::from(self.number.as_str()).masked()
     }
 
     pub fn zeroize_plaintext(&mut self) {

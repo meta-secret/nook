@@ -9,8 +9,7 @@ use std::io;
 
 use nook_core::{
     ApiKeySecret, AppKey, Database, JoinRequestApproval, JoinRequestIssuance, SecretId,
-    SecretValue, VaultCrypto, VaultFormat, VaultFormatDocument, VaultKeys, VaultRecordSet,
-    VaultRecordView,
+    SecretValue, VaultCrypto, VaultFormatDocument, VaultKeys, VaultRecordSet, VaultRecordView,
 };
 
 fn sid(label: &str) -> SecretId {
@@ -69,20 +68,13 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         .list_join_requests()?
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
-    let (auth_two, join_key, member_records) = JoinRequestApproval::new(
-        &keys.secrets_key,
-        &keys.members_key,
-        join_two,
-        &genesis,
-        &records,
-    )
-    .approve()?;
-    records.retain(|record| record.key.as_str() != join_key);
-    records.push(auth_two);
-    VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-        records: &mut records,
-        member_records,
+    let mut state = nook_core::VaultMetaState::from_stored_records(&records)?;
+    state.approve_pending_join(JoinRequestApproval {
+        keys: &keys,
+        approver: &genesis,
+        join: join_two,
     })?;
+    records = state.to_stored_records();
 
     let device_three = AppKey::generate()?;
     records.push(
@@ -97,22 +89,15 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         .list_join_requests()?
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
-    let (auth_three, join_key, member_records) = JoinRequestApproval::new(
-        &keys.secrets_key,
-        &keys.members_key,
-        join_three,
-        &genesis,
-        &records,
-    )
-    .approve()?;
-    records.retain(|record| record.key.as_str() != join_key);
-    records.push(auth_three);
-    VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-        records: &mut records,
-        member_records,
+    let mut state = nook_core::VaultMetaState::from_stored_records(&records)?;
+    state.approve_pending_join(JoinRequestApproval {
+        keys: &keys,
+        approver: &genesis,
+        join: join_three,
     })?;
+    records = state.to_stored_records();
 
-    let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&records)?;
     let yaml_str = yaml.as_str();
     assert!(yaml_str.contains("auth:"));
     assert!(yaml_str.contains("members:"));
@@ -123,7 +108,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
     assert!(yaml_str.contains("secrets:"));
     assert!(!yaml_str.contains("age1"));
 
-    let loaded = VaultFormatDocument::new(yaml_str).deserialize(VaultFormat::Yaml)?;
+    let loaded = VaultFormatDocument::from(yaml_str).deserialize_yaml()?;
 
     for device in [&genesis, &device_two, &device_three] {
         let resolved_secrets = VaultRecordView::new(&loaded).secrets_key(device)?;
@@ -158,51 +143,11 @@ fn vault_without_auth_envelope_fails_to_resolve_secrets_key() -> anyhow::Result<
     let records = encrypt_user_secrets(&db, &crypto)?;
 
     let device = AppKey::generate()?;
-    assert!(VaultRecordView::new(&records).secrets_key(&device).is_err());
-    Ok(())
-}
-
-#[test]
-fn yaml_roundtrip_preserves_secrets_and_members_key_resolution() -> anyhow::Result<()> {
-    let keys = VaultKeys::generate()?;
-    let (genesis, records) = genesis_vault(&keys)?;
-
-    let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
-    let loaded = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
-
-    assert_eq!(
-        VaultRecordView::new(&loaded).secrets_key(&genesis)?,
-        keys.secrets_key
-    );
-    assert_eq!(
-        VaultRecordView::new(&loaded).members_key(&genesis)?,
-        keys.members_key
-    );
-    Ok(())
-}
-
-#[test]
-fn resolve_members_key_fails_without_auth_envelope() -> anyhow::Result<()> {
-    let device = AppKey::generate()?;
-    assert!(VaultRecordView::new(&[]).members_key(&device).is_err());
-    Ok(())
-}
-
-#[test]
-fn member_roster_entries_expose_pk_id_and_public_key() -> anyhow::Result<()> {
-    let keys = VaultKeys::generate()?;
-    let (device, records) = genesis_vault(&keys)?;
-    let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-        records: &records,
-        members_key: &keys.members_key,
-    })?;
-    assert_eq!(roster.len(), 1);
-    let member = roster
-        .first()
-        .unwrap_or_else(|| panic!("roster fixture must contain one member"));
-    assert_eq!(member.auth_id, device.auth_id());
-    assert_eq!(member.public_key, device.public_key());
-    assert_eq!(member.device_id, device.app_id().to_owned());
+    for records in [records.as_slice(), &[]] {
+        let view = VaultRecordView::new(records);
+        assert!(view.secrets_key(&device).is_err());
+        assert!(view.members_key(&device).is_err());
+    }
     Ok(())
 }
 
@@ -210,32 +155,45 @@ fn member_roster_entries_expose_pk_id_and_public_key() -> anyhow::Result<()> {
 fn approve_join_writes_distinct_secrets_and_members_envelopes() -> anyhow::Result<()> {
     let keys = VaultKeys::generate()?;
     let (genesis, mut records) = genesis_vault(&keys)?;
+    let waiting = AppKey::generate()?;
     let joiner = AppKey::generate()?;
     records.push(
         JoinRequestIssuance::with_signing_key(
-            &joiner,
+            &waiting,
             "2026-06-21T04:00:00Z",
             &nook_auth2::DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
         )
         .issue()?,
     );
-    let join = VaultRecordView::new(&records)
-        .list_join_requests()?
-        .pop()
-        .ok_or_else(|| io::Error::other("test pop value must exist"))?;
-
-    let (auth, join_key, _) = JoinRequestApproval::new(
-        &keys.secrets_key,
-        &keys.members_key,
-        join,
-        &genesis,
-        &records,
-    )
-    .approve()?;
-    records.retain(|r| r.key.as_str() != join_key);
-    records.push(auth.clone());
-
-    let env = nook_core::AuthEnvelopes::parse(auth.value.as_str())?;
+    let mut state = nook_core::VaultMetaState::from_stored_records(&records)?;
+    let mut replayed = state.clone();
+    let approved = state.approve_extension_join(nook_core::ExtensionJoinApproval {
+        approval: JoinRequestApproval {
+            keys: &keys,
+            approver: &genesis,
+            join: nook_core::JoinRequest {
+                device_id: joiner.app_id().clone(),
+                public_key: joiner.public_key(),
+                signing_public_key: nook_auth2::DeviceSigningPublicKey::parse(&"cd".repeat(32))?,
+                requested_at: "2026-06-21T04:01:00Z".to_owned(),
+            },
+        },
+        label: nook_core::MemberLabel::from("Extension".to_owned()),
+    })?;
+    let operation = nook_core::VaultOperation::from(approved);
+    nook_core::VaultMetaOperationApplier::new(&mut replayed).apply(
+        &nook_core::VaultMetaOperationRequest {
+            operation: &operation,
+            requested_at: &nook_core::IsoTimestamp::parse("2026-06-21T04:01:00Z")?,
+        },
+    )?;
+    assert!(state.joins.contains_key(waiting.app_id()));
+    assert_eq!(replayed.joins, state.joins);
+    assert_eq!(replayed.auth, state.auth);
+    let env = state
+        .auth
+        .get(&joiner.auth_id())
+        .ok_or_else(|| io::Error::other("missing approved envelopes"))?;
     assert_ne!(env.secrets_key, env.members_key);
     assert_eq!(joiner.decrypt_envelope(&env.secrets_key)?, keys.secrets_key);
     assert_eq!(joiner.decrypt_envelope(&env.members_key)?, keys.members_key);
@@ -257,21 +215,23 @@ fn rename_member_label_survives_yaml_roundtrip() -> anyhow::Result<()> {
         member_records,
     })?;
 
-    let yaml = VaultRecordSet::serialize(&records, VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&records)?;
     assert!(!yaml.as_str().contains("Kitchen iPad"));
-    let loaded = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize_yaml()?;
     let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
         records: &loaded,
         members_key: &keys.members_key,
     })?;
-    assert_eq!(roster.len(), 1);
+    let [member] = roster.as_slice() else {
+        anyhow::bail!("the renamed device must still be the only member");
+    };
     assert_eq!(
-        roster
-            .first()
-            .unwrap_or_else(|| panic!("roster fixture must contain one member"))
-            .label,
+        member.label,
         MemberLabelState::Named("Kitchen iPad".to_owned())
     );
+    assert_eq!(member.auth_id, device.auth_id());
+    assert_eq!(member.public_key, device.public_key());
+    assert_eq!(&member.device_id, device.app_id());
     Ok(())
 }
 
@@ -293,30 +253,24 @@ fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<(
         .pop()
         .ok_or_else(|| io::Error::other("test pop value must exist"))?;
 
-    let (auth, join_key, member_records) = JoinRequestApproval::new(
-        &keys.secrets_key,
-        &keys.members_key,
+    let mut state = nook_core::VaultMetaState::from_stored_records(&records)?;
+    state.approve_pending_join(JoinRequestApproval {
+        keys: &keys,
+        approver: &genesis,
         join,
-        &genesis,
-        &records,
-    )
-    .approve()?;
-    records.retain(|r| r.key.as_str() != join_key);
-    records.push(auth);
-    VaultMember::replace_member_records(ReplaceMemberRecordsRequest {
-        records: &mut records,
-        member_records,
     })?;
+    records = state.to_stored_records();
 
     let revoked = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
         records: &records,
         members_key: &keys.members_key,
         auth_id: &joiner.auth_id(),
     })?;
-    let yaml = VaultRecordSet::serialize(&revoked, VaultFormat::Yaml)?;
-    let loaded = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&revoked)?;
+    let loaded = VaultFormatDocument::from(&yaml).deserialize_yaml()?;
 
     assert!(VaultRecordView::new(&loaded).secrets_key(&joiner).is_err());
+    assert!(VaultRecordView::new(&loaded).members_key(&joiner).is_err());
     assert_eq!(
         VaultRecordView::new(&loaded).secrets_key(&genesis)?,
         keys.secrets_key

@@ -35,7 +35,7 @@ impl LocalEventWrite {
         };
         if actual != self.event_id {
             return Err(EventError::RemoteEventIdMismatch {
-                event_id: self.event_id.to_string(),
+                event_id: self.event_id,
             });
         }
         match event {

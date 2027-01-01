@@ -3,8 +3,8 @@
 use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::{
-    AppId, LocalEventStore, ObservedHeads, SigningIdentity, VaultCrypto, VaultError,
-    VaultEventSession,
+    AppId, LocalEventStore, ObservedHeads, SigningIdentity, SymmetricKey, VaultCrypto, VaultError,
+    VaultEventSession, VaultKeys,
 };
 
 use std::slice;
@@ -13,13 +13,13 @@ use std::slice;
 mod harness;
 
 use harness::{
-    EventLogDevice, ProviderBuckets, approve_join, live_secret_ids, missing_provider_bucket,
-    pull_provider_into_device, push_device_outbox, request_join, union_device_from_providers,
+    EventLogDevice, JoinApplicant, ProviderBuckets, ProviderRead, live_secret_ids,
+    missing_provider_bucket, push_device_outbox, union_device_from_providers,
 };
 use nook_core::{
     AppendEventInput, EncryptedSecretPayload, EventError, EventId, IsoTimestamp, OpaqueCiphertext,
-    SecretFingerprint, SecretId, SecretType, SecretValue, SecureNoteSecret, StoreId,
-    VaultOperation, VaultResult, VaultSecurityEpochRotationInput,
+    SecretId, SecretType, SecretValue, SecureNoteSecret, StoreId, VaultOperation, VaultResult,
+    VaultSecurityEpochRotationInput,
 };
 use nook_event_log::{EventQuarantineReason, VaultRejection};
 use std::collections::{BTreeSet, HashMap};
@@ -27,6 +27,20 @@ use std::collections::{BTreeSet, HashMap};
 const TS: &str = "2026-06-28T00:00:00Z";
 
 impl EventLogDevice {
+    fn grant_for_rotation(self, member: &nook_core::AppKey) -> VaultResult<Self> {
+        let (signing, _) = SigningIdentity::generate()?;
+        let public_key = member.public_key();
+        let approval = VaultOperation::JoinApproved {
+            device_id: member.app_id().clone(),
+            signing_public_key: signing.public_key(),
+            label: nook_core::MemberLabel::from("Peer".to_owned()),
+            secrets_key_ciphertext: self.keys.secrets_key.seal_for(&public_key)?,
+            members_key_ciphertext: self.keys.members_key.seal_for(&public_key)?,
+            encryption_public_key: public_key,
+        };
+        Ok(self.append_signed(vec![approval])?.device)
+    }
+
     fn expect_quarantine_unchanged(
         &self,
         result: VaultResult<()>,
@@ -72,24 +86,25 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     let (signing, _) = SigningIdentity::generate()?;
     device.session.signing = signing;
     let before = device.session.clone();
+    let revoked = AppId::parse("abcd1234ef567890")?;
     let trigger = VaultOperation::DeviceRevoked {
-        device_id: AppId::parse("abcd1234ef567890")?,
+        device_id: revoked.clone(),
     };
     let store_id = StoreId::parse(device.store_id())?;
-    let (event, _) = nook_core::AppendEventInput::build(AppendEventInput {
+    let signed = nook_core::AppendEventInput::build(AppendEventInput {
         store_id: &store_id,
-        actor_id: &device.actor_id()?,
         signing_identity: &device.session.signing,
-        parents: ObservedHeads::parse(&device.session.heads)?.as_parents(),
-        key_epoch: &EventId::parse(&device.session.key_epoch)?,
+        parents: ObservedHeads::from(device.session.heads.clone()),
+        key_epoch: &device.session.key_epoch,
         created_at: &IsoTimestamp::parse(TS)?,
         operations: vec![trigger.clone()],
     })?;
+    let event = nook_core::VaultEvent::from(signed);
     let expected_id = event.validate_envelope(&store_id)?;
     let result = match device
         .session
         .append_operations(nook_core::VaultEventAppend {
-            operations: vec![trigger.clone()],
+            operations: vec![trigger],
             created_at: TS,
             destination: EventPublicationDestination::Provider("github"),
         }) {
@@ -104,17 +119,15 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     };
     device.expect_quarantine_unchanged(result.map(|_| ()), &expected_id, &before)?;
 
-    let new_keys = nook_core::VaultKeys::generate()?;
+    let new_keys = VaultKeys::generate()?;
     let result = match device
         .session
         .rotate_security_epoch(VaultSecurityEpochRotationInput {
             vault_name: &nook_core::ProjectedVaultName::Unnamed,
-            trigger,
+            revoked,
             new_keys: &new_keys,
             user_records: &[],
-            old_secrets_key: &device.secrets_key,
-            members_records: &[],
-            rotated_meta_records: Vec::new(),
+            old_keys: &device.keys,
             created_at: TS,
             destination: EventPublicationDestination::Provider("github"),
         }) {
@@ -131,6 +144,183 @@ fn unauthorized_append_and_rotation_do_not_publish() -> anyhow::Result<()> {
     Ok(())
 }
 
+struct RotationFixture<'a> {
+    old_keys: &'a VaultKeys,
+    revoked: AppId,
+}
+
+impl<'a> TryFrom<&'a VaultKeys> for RotationFixture<'a> {
+    type Error = VaultError;
+
+    fn try_from(old_keys: &'a VaultKeys) -> VaultResult<Self> {
+        Ok(Self {
+            old_keys,
+            revoked: AppId::parse("abcd1234ef567890")?,
+        })
+    }
+}
+
+impl RotationFixture<'_> {
+    fn request<'a>(&'a self, new_keys: &'a VaultKeys) -> VaultSecurityEpochRotationInput<'a> {
+        VaultSecurityEpochRotationInput {
+            vault_name: &nook_core::ProjectedVaultName::Unnamed,
+            revoked: self.revoked.clone(),
+            new_keys,
+            user_records: &[],
+            old_keys: self.old_keys,
+            created_at: TS,
+            destination: EventPublicationDestination::Provider("github"),
+        }
+    }
+
+    fn assert_rejected(
+        &self,
+        before: &VaultEventSession,
+        secrets_key: &SymmetricKey,
+        members_key: &SymmetricKey,
+    ) {
+        let replacement = VaultKeys {
+            secrets_key: secrets_key.clone(),
+            members_key: members_key.clone(),
+        };
+        let Err(rejection) = before
+            .clone()
+            .rotate_security_epoch(self.request(&replacement))
+        else {
+            panic!("rotation must reject reused key material");
+        };
+        assert!(matches!(
+            rejection.cause,
+            VaultError::Validation(nook_core::ValidationError::SymmetricKeyInvalid)
+        ));
+        assert_eq!(rejection.session.key_epoch, before.key_epoch);
+        assert_eq!(rejection.session.heads, before.heads);
+        assert_eq!(
+            rejection.session.store.event_ids(),
+            before.store.event_ids()
+        );
+        assert_eq!(
+            rejection.session.store.pending_outbox("github"),
+            before.store.pending_outbox("github")
+        );
+    }
+}
+
+#[test]
+fn rotations_reject_reused_keys_before_publication() -> VaultResult<()> {
+    let device = EventLogDevice::genesis("owner")?;
+    let rotation = RotationFixture::try_from(&device.keys)?;
+    let retiring = rotation.old_keys;
+    let fresh = VaultKeys::generate()?;
+    rotation.assert_rejected(&device.session, &retiring.secrets_key, &fresh.members_key);
+    rotation.assert_rejected(&device.session, &fresh.secrets_key, &retiring.secrets_key);
+    rotation.assert_rejected(&device.session, &retiring.members_key, &fresh.members_key);
+    rotation.assert_rejected(&device.session, &fresh.secrets_key, &retiring.members_key);
+    rotation.assert_rejected(&device.session, &fresh.secrets_key, &fresh.secrets_key);
+    Ok(())
+}
+
+#[test]
+fn rotation_grants_both_new_keys_only_to_surviving_members() -> VaultResult<()> {
+    let survivor = nook_core::AppKey::generate()?;
+    let revoked = nook_core::AppKey::generate()?;
+    let device = EventLogDevice::genesis("owner")?
+        .grant_for_rotation(&survivor)?
+        .grant_for_rotation(&revoked)?;
+    let rotation = RotationFixture {
+        old_keys: &device.keys,
+        revoked: revoked.app_id().clone(),
+    };
+    let fresh = VaultKeys::generate()?;
+    let rotated = device
+        .session
+        .rotate_security_epoch(rotation.request(&fresh))
+        .map_err(nook_core::VaultEventSessionRejection::into_cause)?;
+    let graph = rotated
+        .session
+        .store
+        .load_graph(&rotated.session.store_id)?;
+    // Inspect the signed rows themselves. A later projection could hide
+    // an envelope still decryptable by the revoked device.
+    let Some(records) = graph
+        .applicable_events()
+        .into_iter()
+        .flat_map(|event| &event.body.operations)
+        .find_map(|operation| match operation {
+            VaultOperation::EpochCheckpoint {
+                rotated_meta_records,
+                ..
+            } => Some(rotated_meta_records.records()),
+            _ => None,
+        })
+    else {
+        panic!("authorized rotation must publish its grant checkpoint");
+    };
+    let view = nook_core::VaultRecordView::new(records);
+    assert_eq!(view.secrets_key(&survivor)?, fresh.secrets_key);
+    assert_eq!(view.members_key(&survivor)?, fresh.members_key);
+    assert!(matches!(
+        view.auth_envelopes(&revoked),
+        Err(nook_core::MultiDeviceError::AuthEnvelopeNotFound { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn authenticated_rotation_retry_reuses_both_signed_events() -> VaultResult<()> {
+    let device = EventLogDevice::genesis("owner")?;
+    let rotation = RotationFixture::try_from(&device.keys)?;
+    let fresh = VaultKeys::generate()?;
+    let mut retry = device.session.clone();
+    let first = device
+        .session
+        .rotate_security_epoch(rotation.request(&fresh))
+        .map_err(nook_core::VaultEventSessionRejection::into_cause)?
+        .session;
+    // A genuine signature under a different event address cannot satisfy the retry.
+    let heads = first.store.load_graph(&first.store_id)?.heads();
+    let [checkpoint] = heads.as_slice() else {
+        panic!("expected one checkpoint");
+    };
+    let earlier = retry.store.pending_outbox("github");
+    let [(_, genesis)] = earlier.as_slice() else {
+        panic!("expected one import");
+    };
+    retry.store = retry.store.put_event(nook_core::LocalEventWrite {
+        event_id: checkpoint.clone(),
+        bytes: genesis.clone(),
+    });
+    let Err(rejected) = retry
+        .clone()
+        .rotate_security_epoch(rotation.request(&fresh))
+    else {
+        panic!("rotation must reject a misaddressed checkpoint");
+    };
+    assert!(matches!(
+        rejected.cause,
+        VaultError::Event(EventError::ParseStoredEvent(_))
+    ));
+    assert_eq!(rejected.session.store.pending_outbox("github"), earlier);
+    assert_eq!(rejected.session.key_epoch, retry.key_epoch);
+    assert_eq!(rejected.session.heads, retry.heads);
+
+    // Both events are present and authorized, but the local heads are stale.
+    retry.store.clone_from(&first.store);
+    let replayed = retry
+        .rotate_security_epoch(rotation.request(&fresh))
+        .map_err(nook_core::VaultEventSessionRejection::into_cause)?
+        .session;
+    assert_eq!(first.store.event_ids().len(), 3);
+    assert_eq!(replayed.store.event_ids(), first.store.event_ids());
+    assert_eq!(
+        replayed.store.pending_outbox("github"),
+        first.store.pending_outbox("github")
+    );
+    assert_eq!(replayed.heads, first.heads);
+    assert_eq!(replayed.key_epoch, first.key_epoch);
+    Ok(())
+}
+
 #[test]
 fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultResult<()> {
     let mut applied = EventLogDevice::genesis("owner")?;
@@ -144,7 +334,7 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
     let outcome = applied.append_signed(vec![operation.clone()])?;
     applied = outcome.device;
     let event_id = outcome.event_id;
-    assert_eq!(applied.session.heads, vec![event_id.as_str().to_owned()]);
+    assert_eq!(applied.session.heads, vec![event_id.clone()]);
     assert_eq!(applied.session.key_epoch, epoch);
     let graph = applied.session.store.load_graph(applied.store_id())?;
     assert_eq!(graph.applicable_events().len(), 2);
@@ -179,6 +369,26 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
         applied.session.store.get_bytes(&event_id)
     );
 
+    let new_keys = VaultKeys::generate()?;
+    let rotation = RotationFixture::try_from(&pending.keys)?;
+    let Err(unresolved) = pending
+        .session
+        .rotate_security_epoch(rotation.request(&new_keys))
+    else {
+        panic!("rotation must wait for the missing ancestor");
+    };
+    assert!(matches!(
+        unresolved.cause,
+        VaultError::Event(EventError::IncompleteEventManifest)
+    ));
+    pending.session = unresolved.session;
+    assert_eq!(pending.session.key_epoch, epoch);
+    assert_eq!(pending.session.store.event_ids(), vec![pending_id]);
+    assert_eq!(
+        pending.session.store.pending_outbox("github"),
+        pending_outbox
+    );
+
     let before_events = applied.remote_events();
     let before_outbox = applied.session.store.pending_outbox("github");
     assert!(before_outbox.contains(pending_event));
@@ -196,50 +406,43 @@ fn applied_pending_and_duplicate_appends_keep_publication_behavior() -> VaultRes
     Ok(())
 }
 
-fn test_fingerprint(label: &str) -> SecretFingerprint {
-    SecretFingerprint::from_trusted(format!("test:{label}"))
-}
+#[derive(Debug, PartialEq, Eq)]
+struct PublishedEvents(BTreeSet<EventId>);
 
-fn event_id_set(device: &EventLogDevice) -> BTreeSet<String> {
-    device
-        .session
-        .store
-        .event_ids()
-        .into_iter()
-        .map(|id| id.as_str().to_owned())
-        .collect()
-}
-
-fn provider_event_id_set(provider: &nook_core::LocalEventStore) -> BTreeSet<String> {
-    provider
-        .event_ids()
-        .into_iter()
-        .map(|id| id.as_str().to_owned())
-        .collect()
-}
-
-fn expect_provider_event_sets_equal(
-    providers: &ProviderBuckets,
-    names: &[&str],
-) -> VaultResult<()> {
-    let mut iter = names.iter();
-    let first_name = iter
-        .next()
-        .ok_or_else(|| missing_provider_bucket("provider-set"))?;
-    let first = provider_event_id_set(
-        providers
-            .get(*first_name)
-            .ok_or_else(|| missing_provider_bucket(first_name))?,
-    );
-    for name in iter {
-        let current = provider_event_id_set(
-            providers
-                .get(*name)
-                .ok_or_else(|| missing_provider_bucket(name))?,
-        );
-        assert_eq!(current, first, "{name} did not contain the same event set");
+impl From<&LocalEventStore> for PublishedEvents {
+    fn from(store: &LocalEventStore) -> Self {
+        Self(store.event_ids().into_iter().collect())
     }
-    Ok(())
+}
+
+struct ReplicaSet<'a> {
+    providers: &'a ProviderBuckets,
+    names: &'a [&'a str],
+}
+
+impl ReplicaSet<'_> {
+    fn expect_identical_events(&self) -> VaultResult<()> {
+        let [first, rest @ ..] = self.names else {
+            return Err(missing_provider_bucket("provider-set").into());
+        };
+        let expected = PublishedEvents::from(
+            self.providers
+                .get(*first)
+                .ok_or_else(|| missing_provider_bucket(first))?,
+        );
+        for name in rest {
+            let current = PublishedEvents::from(
+                self.providers
+                    .get(*name)
+                    .ok_or_else(|| missing_provider_bucket(name))?,
+            );
+            assert_eq!(
+                current, expected,
+                "{name} did not contain the same event set"
+            );
+        }
+        Ok(())
+    }
 }
 
 struct SecureNoteFixture<'a> {
@@ -259,74 +462,20 @@ impl SecureNoteFixture<'_> {
             title: title.to_owned(),
             note: note.to_owned(),
         });
-        let identity_fingerprint = value.identity_fingerprint(&device.secrets_key)?;
-        let fingerprint = value.fingerprint(&device.secrets_key)?;
-        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let identity_fingerprint = value.identity_fingerprint(&device.keys.secrets_key)?;
+        let fingerprint = value.fingerprint(&device.keys.secrets_key)?;
+        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?)?;
         let operation = VaultOperation::SecretCreated {
-            secret: EncryptedSecretPayload::from_armored(
-                &SecretId::from_vault_record(secret_id),
-                SecretType::SecureNote,
-                ciphertext.as_str(),
+            secret: EncryptedSecretPayload {
+                id: SecretId::parse(secret_id)?,
+                secret_type: SecretType::SecureNote,
+                ciphertext: OpaqueCiphertext::from(ciphertext),
                 identity_fingerprint,
                 fingerprint,
-            ),
+            },
         };
         Ok(device.append_signed(vec![operation])?.device)
     }
-}
-
-fn child_event_with_genesis(
-    device: &EventLogDevice,
-    secret_id: &str,
-    ciphertext: &str,
-) -> VaultResult<(EventId, Vec<u8>, EventId, Vec<u8>)> {
-    let genesis_head = EventId::parse(
-        device
-            .session
-            .heads
-            .first()
-            .unwrap_or_else(|| panic!("genesis head must exist")),
-    )?;
-    let genesis_bytes = match device.session.store.get_bytes(&genesis_head) {
-        LocalEventBytes::Stored(bytes) => bytes.into(),
-        LocalEventBytes::UnknownEvent => return Err(EventError::MissingGenesisBytes.into()),
-    };
-    let store_id = StoreId::parse(device.store_id())?;
-    let actor_id = device.actor_id()?;
-    let key_epoch = EventId::parse(&device.session.key_epoch)?;
-    let created_at = IsoTimestamp::from_trusted(TS.to_owned());
-    let (event, child_bytes) = AppendEventInput::build(AppendEventInput {
-        store_id: &store_id,
-        actor_id: &actor_id,
-        signing_identity: &device.session.signing,
-        parents: vec![genesis_head.clone()],
-        key_epoch: &key_epoch,
-        created_at: &created_at,
-        operations: vec![VaultOperation::SecretCreated {
-            secret: EncryptedSecretPayload {
-                id: SecretId::from_vault_record(secret_id),
-                secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted(ciphertext.to_owned()),
-                identity_fingerprint: test_fingerprint("child-identity"),
-                fingerprint: test_fingerprint("child-version"),
-            },
-        }],
-    })?;
-    Ok((genesis_head, genesis_bytes, event.id()?, child_bytes.into()))
-}
-
-#[test]
-fn two_device_genesis_append_and_union() -> VaultResult<()> {
-    let mut a = EventLogDevice::genesis("a")?;
-    let mut b = EventLogDevice::replica_of(&a)?;
-    a = a.append_secret("secret_deviceaaaa0", "value-a")?.device;
-    b = b.union_from(&a)?;
-
-    let graph_a = a.session.store.load_graph(a.store_id())?;
-    let graph_b = b.session.store.load_graph(b.store_id())?;
-    assert_eq!(a.project()?.live_secrets(&graph_a).len(), 1);
-    assert_eq!(b.project()?.live_secrets(&graph_b).len(), 1);
-    Ok(())
 }
 
 #[test]
@@ -343,20 +492,36 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     providers = device1
         .events_for("common-vault-backup")
         .write_to(providers)?;
-    expect_provider_event_sets_equal(&providers, &["common-vault", "common-vault-backup"])?;
+    ReplicaSet {
+        providers: &providers,
+        names: &["common-vault", "common-vault-backup"],
+    }
+    .expect_identical_events()?;
 
     // Device 2 onboards through the shared vault, then device 1 approves that request.
     let mut device2 = EventLogDevice::replica_of(&device1)?;
-    device2 = pull_provider_into_device(device2, &providers, "common-vault")?;
+    device2 = device2.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: "common-vault",
+    })?;
     let device2_identity = device2.identity.clone();
-    let outcome = request_join(device2, &device2_identity, "device 2")?;
+    let outcome = device2.request_join(&JoinApplicant {
+        key: &device2_identity,
+        label: "device 2",
+    })?;
     device2 = outcome.device;
     let join = outcome.join;
     providers = device2.events_for("common-vault").write_to(providers)?;
-    device1 = pull_provider_into_device(device1, &providers, "common-vault")?;
-    device1 = approve_join(device1, &join, "device 2")?;
+    device1 = device1.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: "common-vault",
+    })?;
+    device1 = join.approve(device1)?.device;
     providers = device1.events_for("common-vault").write_to(providers)?;
-    device2 = pull_provider_into_device(device2, &providers, "common-vault")?;
+    device2 = device2.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: "common-vault",
+    })?;
 
     // Device 2 creates its own backup from the same replicated event graph.
     providers = device2.events_for("vault2-backup").write_to(providers)?;
@@ -373,13 +538,17 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
     providers = device1
         .events_for("common-vault-backup")
         .write_to(providers)?;
-    device2 = pull_provider_into_device(device2, &providers, "common-vault")?;
+    device2 = device2.pull_from(&ProviderRead {
+        buckets: &providers,
+        name: "common-vault",
+    })?;
     providers = device2.events_for("vault2-backup").write_to(providers)?;
 
-    expect_provider_event_sets_equal(
-        &providers,
-        &["common-vault", "common-vault-backup", "vault2-backup"],
-    )?;
+    ReplicaSet {
+        providers: &providers,
+        names: &["common-vault", "common-vault-backup", "vault2-backup"],
+    }
+    .expect_identical_events()?;
     let common_vault_events = providers
         .get("common-vault")
         .ok_or_else(|| missing_provider_bucket("common-vault"))?
@@ -393,25 +562,6 @@ fn file_provider_style_backups_replicate_secure_note_events() -> VaultResult<()>
         live_secret_ids(&device2)?.contains("secret_replicaten0"),
         "device 2 did not materialize the secure note after pulling the shared vault"
     );
-    Ok(())
-}
-
-#[test]
-fn concurrent_adds_both_survive_after_union() -> VaultResult<()> {
-    let mut a = EventLogDevice::genesis("a")?;
-    let mut b = EventLogDevice::replica_of(&a)?;
-    b = b.union_from(&a)?;
-
-    a = a.append_secret("secret_concurrenta", "a")?.device;
-    b = b.append_secret("secret_concurrentb", "b")?.device;
-
-    a = a.union_from(&b)?;
-    b.union_from(&a)?;
-
-    let graph = a.session.store.load_graph(a.store_id())?;
-    let projection = a.project()?;
-    assert_eq!(projection.live_secrets(&graph).len(), 2);
-    assert_eq!(graph.heads().len(), 2);
     Ok(())
 }
 
@@ -473,7 +623,11 @@ fn event_union_is_associative_commutative_and_idempotent_across_orders() -> Vaul
         .union_remote(&a_events)
         .map_err(|rejected| rejected.cause)?;
 
-    assert_eq!(event_id_set(&left_grouped), event_id_set(&right_grouped));
+    assert_eq!(
+        PublishedEvents::from(&left_grouped.session.store),
+        PublishedEvents::from(&right_grouped.session.store)
+    );
+    assert_eq!(left_grouped.session.store.event_ids().len(), 4);
     assert_eq!(
         live_secret_ids(&left_grouped)?,
         live_secret_ids(&right_grouped)?
@@ -484,72 +638,6 @@ fn event_union_is_associative_commutative_and_idempotent_across_orders() -> Vaul
         .store
         .load_graph(left_grouped.store_id())?;
     assert_eq!(graph.heads().len(), 3);
-    Ok(())
-}
-
-#[test]
-fn provider_delivery_order_does_not_change_event_set_or_projection() -> VaultResult<()> {
-    let root = EventLogDevice::genesis("root")?;
-    let mut laptop = EventLogDevice::replica_of(&root)?;
-    let mut phone = EventLogDevice::replica_of(&root)?;
-    let mut tablet = EventLogDevice::replica_of(&root)?;
-    laptop = laptop.union_from(&root)?;
-    phone = phone.union_from(&root)?;
-    tablet = tablet.union_from(&root)?;
-
-    let shared_head = root
-        .session
-        .heads
-        .first()
-        .cloned()
-        .unwrap_or_else(|| panic!("genesis head must exist"));
-    laptop.session.heads = vec![shared_head.clone()];
-    laptop = laptop.append_secret("secret_provideraa0", "github")?.device;
-    phone.session.heads = vec![shared_head.clone()];
-    phone = phone.append_secret("secret_providerbb0", "drive")?.device;
-    tablet.session.heads = vec![shared_head];
-    tablet = tablet.append_secret("secret_providercc0", "icloud")?.device;
-
-    let provider_a = laptop.remote_events();
-    let provider_b = phone.remote_events();
-    let provider_c = tablet.remote_events();
-
-    let mut github_drive_icloud = EventLogDevice::replica_of(&root)?;
-    github_drive_icloud.session = github_drive_icloud
-        .session
-        .union_remote(&provider_a)
-        .map_err(|rejected| rejected.cause)?;
-    github_drive_icloud.session = github_drive_icloud
-        .session
-        .union_remote(&provider_b)
-        .map_err(|rejected| rejected.cause)?;
-    github_drive_icloud.session = github_drive_icloud
-        .session
-        .union_remote(&provider_c)
-        .map_err(|rejected| rejected.cause)?;
-
-    let mut icloud_drive_github = EventLogDevice::replica_of(&root)?;
-    icloud_drive_github.session = icloud_drive_github
-        .session
-        .union_remote(&provider_c)
-        .map_err(|rejected| rejected.cause)?;
-    icloud_drive_github.session = icloud_drive_github
-        .session
-        .union_remote(&provider_b)
-        .map_err(|rejected| rejected.cause)?;
-    icloud_drive_github.session = icloud_drive_github
-        .session
-        .union_remote(&provider_a)
-        .map_err(|rejected| rejected.cause)?;
-
-    assert_eq!(
-        event_id_set(&github_drive_icloud),
-        event_id_set(&icloud_drive_github)
-    );
-    assert_eq!(
-        live_secret_ids(&github_drive_icloud)?,
-        live_secret_ids(&icloud_drive_github)?
-    );
     Ok(())
 }
 

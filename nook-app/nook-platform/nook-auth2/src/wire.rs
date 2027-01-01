@@ -4,7 +4,7 @@ use crate::errors::{MultiDeviceError, MultiDeviceResult, ValidationError, Valida
 use age::pq::{Identity, Recipient};
 use age::scrypt;
 use age::secrecy::{ExposeSecret, SecretString};
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{SigningKey, VerifyingKey};
 use hmac::{Hmac, KeyInit};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -12,12 +12,16 @@ use std::str::Utf8Error;
 use std::{fmt, mem};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+mod keyring;
 mod metadata;
+mod provider_names;
 mod sealed_payload;
+pub use keyring::{BlankKeyringName, PasskeyObservedPlatform, SealableKeyringName};
 pub use metadata::{
-    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, IsoTimestamp,
-    KeyringVaultEventId, Sha256Hex,
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
+    DriveEnrollmentHint, IsoTimestamp, KeyringVaultEventId, Sha256Hex,
 };
+pub use provider_names::{MemberSealedName, ProjectedVaultName};
 pub(crate) use sealed_payload::EnrollmentEncryption;
 pub use sealed_payload::EpochRecoverySeal;
 
@@ -230,7 +234,51 @@ impl DevicePublicKey {
 #[serde(from = "String")]
 pub struct MemberLabel(String);
 
+/// A visible keyring or vault name. Decrypted source material is wiped
+/// before the display value crosses the provider boundary.
+#[derive(
+    Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify, ZeroizeOnDrop,
+)]
+#[serde(transparent)]
+#[tsify(type = "string")]
+pub struct ProviderDisplayName(String);
+
+impl From<&str> for ProviderDisplayName {
+    fn from(name: &str) -> Self {
+        Self(name.trim().to_owned())
+    }
+}
+
+impl ProviderDisplayName {
+    #[must_use]
+    pub fn is_blank(&self) -> bool {
+        self.0.trim().is_empty()
+    }
+
+    pub(crate) fn replicated_keyring(
+        &self,
+        app_key: &crate::AppKey,
+    ) -> MultiDeviceResult<crate::Keyring> {
+        match self.0.trim() {
+            "" => Err(MultiDeviceError::KeyringLabelEmpty),
+            label => crate::Keyring::create_with_app_key(
+                label,
+                app_key,
+                crate::MemberLabelState::Unnamed,
+            ),
+        }
+    }
+}
+
 impl MemberLabel {
+    /// The provider's device list omits surrounding whitespace without
+    /// changing the signed member label.
+    #[must_use]
+    pub fn trimmed(&self) -> Self {
+        let Self(label) = self;
+        Self(label.trim().to_owned())
+    }
+
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -244,6 +292,15 @@ impl MemberLabel {
     #[must_use]
     pub fn from_trusted(value: String) -> Self {
         Self(value)
+    }
+}
+
+impl From<&MemberLabel> for crate::MemberLabelState {
+    fn from(MemberLabel(label): &MemberLabel) -> Self {
+        match label.trim() {
+            "" => Self::Unnamed,
+            _ => Self::Named(label.clone()),
+        }
     }
 }
 
@@ -280,6 +337,20 @@ impl OpaqueCiphertext {
     #[must_use]
     pub fn from_trusted(value: String) -> Self {
         Self(value)
+    }
+}
+
+impl From<AgeArmoredCiphertext> for OpaqueCiphertext {
+    fn from(AgeArmoredCiphertext(armor): AgeArmoredCiphertext) -> Self {
+        Self(armor)
+    }
+}
+
+impl TryFrom<&OpaqueCiphertext> for AgeArmoredCiphertext {
+    type Error = ValidationError;
+
+    fn try_from(OpaqueCiphertext(ciphertext): &OpaqueCiphertext) -> ValidationResult<Self> {
+        Self::parse(ciphertext)
     }
 }
 
@@ -466,6 +537,33 @@ impl TryFrom<String> for DeviceIdentitySecret {
 #[serde(try_from = "String")]
 pub struct ProviderSecretText(String);
 
+/// Identifies the credential behind a provider cursor without retaining its plaintext.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CredentialGeneration(Sha256Hex);
+
+impl From<&ProviderSecretText> for CredentialGeneration {
+    fn from(ProviderSecretText(secret): &ProviderSecretText) -> Self {
+        Self(Sha256Hex::from_bytes(secret.as_bytes()))
+    }
+}
+
+/// `CloudKit` sends the current web credential trimmed as a query field.
+/// The stored provider credential retains its original spelling.
+pub struct CloudKitWebAuthToken<'a>(&'a ProviderSecretText);
+
+impl<'a> From<&'a ProviderSecretText> for CloudKitWebAuthToken<'a> {
+    fn from(secret: &'a ProviderSecretText) -> Self {
+        Self(secret)
+    }
+}
+
+impl Serialize for CloudKitWebAuthToken<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(ProviderSecretText(secret)) = self;
+        serializer.serialize_str(secret.trim())
+    }
+}
+
 impl ProviderSecretText {
     /// The text, for sealing, request signing, and the provider adapters.
     #[must_use]
@@ -500,12 +598,10 @@ impl SigningSeedHex {
         Ok(Self(hex::encode(bytes.as_slice())))
     }
 
-    pub(crate) fn signing_key(&self) -> ValidationResult<SigningKey> {
-        let Self(encoded) = self;
-        let mut seed = Zeroizing::new([0u8; 32]);
-        hex::decode_to_slice(encoded, seed.as_mut_slice())
-            .map_err(|_| ValidationError::SigningSeedInvalid)?;
-        Ok(SigningKey::from_bytes(&seed))
+    /// Seal directly to the app, without exposing the seed text to storage.
+    pub fn seal_for(&self, app_key: &crate::AppKey) -> MultiDeviceResult<AgeArmoredCiphertext> {
+        let Self(seed) = self;
+        app_key.seal_utf8(seed)
     }
 
     pub fn parse(raw: &str) -> ValidationResult<Self> {
@@ -519,6 +615,41 @@ impl SigningSeedHex {
             HEX_32_BYTE_LEN if seed.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(()),
             _ => Err(ValidationError::SigningSeedInvalid),
         }
+    }
+}
+
+impl TryFrom<DecryptedPlaintext> for SigningSeedHex {
+    type Error = ValidationError;
+
+    fn try_from(mut plaintext: DecryptedPlaintext) -> ValidationResult<Self> {
+        let DecryptedPlaintext(text) = &mut plaintext;
+        Self::try_from(mem::take(text))
+    }
+}
+
+impl TryFrom<&SigningSeedHex> for SigningKey {
+    type Error = ValidationError;
+
+    fn try_from(SigningSeedHex(encoded): &SigningSeedHex) -> ValidationResult<Self> {
+        let mut seed = Zeroizing::new([0u8; 32]);
+        hex::decode_to_slice(encoded, seed.as_mut_slice())
+            .map_err(|_| ValidationError::SigningSeedInvalid)?;
+        Ok(Self::from_bytes(&seed))
+    }
+}
+
+impl From<&VerifyingKey> for DeviceSigningPublicKeyV1 {
+    fn from(key: &VerifyingKey) -> Self {
+        Self::Ed25519Hex(hex::encode(key.as_bytes()))
+    }
+}
+
+impl TryFrom<&SigningSeedHex> for DeviceSigningPublicKeyV1 {
+    type Error = ValidationError;
+
+    fn try_from(seed: &SigningSeedHex) -> ValidationResult<Self> {
+        let signer = SigningKey::try_from(seed)?;
+        Ok(Self::from(&signer.verifying_key()))
     }
 }
 
@@ -539,6 +670,12 @@ impl TryFrom<String> for SigningSeedHex {
 impl From<String> for MemberLabel {
     fn from(value: String) -> Self {
         Self(value)
+    }
+}
+
+impl From<AgeArmoredCiphertext> for crate::StoredRecordPayload {
+    fn from(AgeArmoredCiphertext(ciphertext): AgeArmoredCiphertext) -> Self {
+        Self::from(ciphertext)
     }
 }
 
@@ -636,16 +773,6 @@ mod tests {
             assert_eq!(device.decrypt_envelope(&envelope)?, key);
             assert_eq!(format!("{key:?}"), "SymmetricKey([REDACTED])");
         }
-        Ok(())
-    }
-
-    #[test]
-    fn age_armored_accepts_valid_armor() -> anyhow::Result<()> {
-        let armor = "-----BEGIN AGE ENCRYPTED FILE-----\nabc\n-----END AGE ENCRYPTED FILE-----";
-        let parsed = AgeArmoredCiphertext::parse(armor)?;
-        assert_eq!(parsed.as_str(), armor);
-        let trusted = AgeArmoredCiphertext::from_trusted_armored(armor.to_owned());
-        assert_eq!(parsed, trusted);
         Ok(())
     }
 

@@ -35,66 +35,14 @@ impl KeyringDirectoryV1 {
         self,
         request: LocalKeyRetirement<'_>,
     ) -> Result<Self, KeyringDirectoryRejection> {
-        match self.admit_local_key_retirement(&request) {
-            Err(cause) => Err(KeyringDirectoryRejection {
-                directory: self,
-                cause,
-            }),
-            Ok(index) => {
-                self.retire_keyring_member(LocalKeyRetirementApplication { index, request })
-            }
-        }
-    }
-
-    fn admit_local_key_retirement(
-        &self,
-        request: &LocalKeyRetirement<'_>,
-    ) -> MultiDeviceResult<usize> {
-        self.validate()?;
-        let index = self
-            .keyrings
-            .iter()
-            .position(|keyring| &keyring.keyring_id == request.keyring_id)
-            .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: request.keyring_id.to_string(),
-            })?;
-        self.keyrings
-            .get(index)
-            .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: request.keyring_id.to_string(),
-            })?
-            .require_retiring_member(request.app_id)?;
-        Ok(index)
-    }
-
-    fn retire_keyring_member(
-        mut self,
-        retirement: LocalKeyRetirementApplication<'_>,
-    ) -> Result<Self, KeyringDirectoryRejection> {
-        let LocalKeyRetirementApplication { index, request } = retirement;
-        let Some(keyring) = self.keyrings.get(index) else {
+        if let Err(cause) = self.validate() {
             return Err(KeyringDirectoryRejection {
                 directory: self,
-                cause: MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.keyring_id.to_string(),
-                },
+                cause,
             });
-        };
-        let removing_keyring = keyring.members.len() == 1;
-        let directory = if removing_keyring {
-            self.keyrings.remove(index);
-            self.selection = self
-                .keyrings
-                .first()
-                .map_or(KeyringSelection::Empty, |keyring| {
-                    KeyringSelection::Selected(keyring.keyring_id.clone())
-                });
-            self
-        } else {
-            self.take_keyring(request.keyring_id)?
-                .update(|keyring| keyring.remove_member(request.app_id))?
-        };
-        Ok(directory.retire_app_id(request.app_id.clone()))
+        }
+        self.take_keyring(request.keyring_id)?
+            .retire(request.app_id)
     }
 
     /// Permanently reject one installation key discovered outside a readable directory.
@@ -104,22 +52,6 @@ impl KeyringDirectoryV1 {
             self.retired_app_ids.push(app_id);
         }
         self
-    }
-}
-
-struct LocalKeyRetirementApplication<'a> {
-    index: usize,
-    request: LocalKeyRetirement<'a>,
-}
-
-impl Keyring {
-    fn require_retiring_member(&self, app_id: &crate::AppId) -> MultiDeviceResult<()> {
-        if !self.members.iter().any(|member| &member.app_id == app_id) {
-            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "retired app key does not belong to the selected keyring".to_owned(),
-            ));
-        }
-        Ok(())
     }
 }
 
@@ -204,7 +136,18 @@ mod tests {
         directory = resolved_keyring.directory;
         let second_id = resolved_keyring.keyring_id;
 
-        directory = directory.retire_local_key(LocalKeyRetirement {
+        let Err(rejected) = directory.clone().retire_local_key(LocalKeyRetirement {
+            keyring_id: &second_id,
+            app_id: first_key.app_id(),
+        }) else {
+            anyhow::bail!("retired an app key in the wrong keyring");
+        };
+        assert!(matches!(
+            rejected.cause,
+            MultiDeviceError::InvalidDeviceIdentity(_)
+        ));
+        assert_eq!(rejected.directory, directory);
+        directory = rejected.directory.retire_local_key(LocalKeyRetirement {
             keyring_id: &second_id,
             app_id: second_key.app_id(),
         })?;

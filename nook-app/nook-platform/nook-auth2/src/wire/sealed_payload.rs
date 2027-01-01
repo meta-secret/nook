@@ -1,11 +1,12 @@
 //! The only encoders for vault keys are private to these two encryption operations.
 
-use super::SymmetricKey;
-use crate::auth::enrollment::EnrollmentProviderPayload;
+use super::{DeviceIdentitySecret, SymmetricKey};
+use crate::auth::enrollment::EnrollmentTransfer;
+use crate::ids::DevicePassphraseBinding;
 use crate::{
     AgeArmoredCiphertext, AppKey, EnrollmentError, EnrollmentInvite, EnrollmentInviteVault,
-    EnrollmentProviders, EnrollmentResult, InviteSigningSeed, KeyringInviteId, KeyringVaultEventId,
-    MultiDeviceError, MultiDeviceResult, StoreId,
+    EnrollmentKeyringTarget, EnrollmentProviders, EnrollmentResult, InviteSigningSeed,
+    KeyringInviteId, KeyringVaultEventId, MultiDeviceError, MultiDeviceResult, StoreId,
 };
 use aes_gcm::{
     Aes256Gcm,
@@ -15,6 +16,23 @@ use serde::Serialize;
 use serde_json::Error as JsonError;
 use std::io::{self, ErrorKind, Write};
 use zeroize::Zeroizing;
+
+impl DeviceIdentitySecret {
+    pub(crate) fn seal_for_device(
+        &self,
+        binding: DevicePassphraseBinding<'_>,
+    ) -> crate::DeviceKeyProtectionResult<Zeroizing<Vec<u8>>> {
+        // Reserve the authentication tag before copying secret bytes so the
+        // allocation cannot move while it still contains plaintext.
+        let Self(secret) = self;
+        let mut encrypted = Zeroizing::new(Vec::with_capacity(
+            secret.len() + Tag::<Aes256Gcm>::default().len(),
+        ));
+        encrypted.extend_from_slice(secret.as_bytes());
+        binding.seal_in_place(&mut encrypted)?;
+        Ok(encrypted)
+    }
+}
 
 // The remote derive creates a private encoder without implementing Serialize on the key.
 #[derive(Serialize)]
@@ -98,15 +116,24 @@ pub(crate) struct EnrollmentEncryption<'a> {
     pub(crate) nonce: &'a Nonce<Aes256Gcm>,
 }
 
-impl EnrollmentProviderPayload<&EnrollmentProviders, &EnrollmentInvite> {
+#[derive(Serialize)]
+struct EnrollmentPlaintext<'a> {
+    providers: &'a EnrollmentProviders,
+    #[serde(rename = "identity")]
+    keyring: &'a EnrollmentKeyringTarget,
+    invite: EnrollmentInvitePayload<'a>,
+}
+
+impl EnrollmentTransfer<'_> {
     fn encode(self) -> EnrollmentResult<Zeroizing<Vec<u8>>> {
-        let payload = EnrollmentProviderPayload {
-            providers: self.providers,
-            keyring: self.keyring,
+        let invite: &EnrollmentInvite = (&self).into();
+        let payload = EnrollmentPlaintext {
+            providers: (&self).into(),
+            keyring: (&self).into(),
             invite: EnrollmentInvitePayload {
-                invite_id: &self.invite.invite_id,
-                signing_seed: &self.invite.signing_seed,
-                vaults: self.invite.vaults.iter().map(InviteVault::from).collect(),
+                invite_id: &invite.invite_id,
+                signing_seed: &invite.signing_seed,
+                vaults: invite.vaults.iter().map(InviteVault::from).collect(),
             },
         };
         PayloadBuffer::Enrollment
@@ -164,8 +191,9 @@ impl EpochRecoverySeal<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::enrollment::EnrollmentProviderPayload;
     use crate::{
-        DecryptedPlaintext, EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviderDataRef,
+        DecryptedPlaintext, EnrollmentIssueInput, EnrollmentProvider, EnrollmentProviderDataRef,
         SharedEnrollmentProvider, SharedEnrollmentProviderData,
     };
     use serde_json::json;
@@ -173,16 +201,18 @@ mod tests {
 
     #[test]
     fn shared_typestate_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
-        let provider = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        let provider = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             "joiner@example.com".to_owned(),
             "shared-folder-abc".to_owned(),
         ));
-        let payload = EnrollmentProviderPayload {
-            providers: &EnrollmentProviders::single(provider),
+        let input = EnrollmentIssueInput {
+            providers: EnrollmentProviders::single(provider),
             keyring: EnrollmentKeyringTarget::fixture("Shared keyring"),
-            invite: &EnrollmentInvite::fixture()?,
+            invite: EnrollmentInvite::fixture()?,
+            entry_id: "entry-shared".to_owned(),
+            issued_at: "2026-06-21T00:00:00Z".to_owned(),
         };
-        let encoded = payload.encode()?;
+        let encoded = EnrollmentTransfer::try_from(&input)?.encode()?;
         let wire = str::from_utf8(&encoded)?;
         assert!(
             wire.contains(
@@ -191,7 +221,7 @@ mod tests {
         );
         let decoded: EnrollmentProviderPayload = serde_json::from_slice(&encoded)?;
         assert_eq!(decoded.keyring.label, "Shared keyring");
-        match decoded.providers.first().data() {
+        match EnrollmentProviderDataRef::from(decoded.providers.first()) {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 storage_target_id,
                 ..
@@ -202,16 +232,14 @@ mod tests {
         assert!(!wire.contains("refresh_token"));
 
         let invalid = json!({
-            "providers": [{
-                "onboardingType": "shared-provider-grant",
-                "provider": {
-                    "type": "oauth-file",
-                    "preset": "google-drive",
-                    "access_token": "owner-token"
-                }
-            }]
+            "onboardingType": "shared-provider-grant",
+            "provider": {
+                "type": "oauth-file",
+                "preset": "google-drive",
+                "access_token": "owner-token"
+            }
         });
-        assert!(serde_json::from_value::<EnrollmentProviderPayload>(invalid).is_err());
+        assert!(serde_json::from_value::<EnrollmentProvider>(invalid).is_err());
         Ok(())
     }
 

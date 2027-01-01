@@ -7,20 +7,45 @@
 //! Local app-key protection. Only the random word sampler and input parser
 //! are shared with recovery. This operation never creates a recovery member.
 use super::{
-    AES_GCM_NONCE_LEN, AES_KEY_LEN, Aead, Aes256Gcm, Array, Deserialize, DeviceIdentitySecret,
-    DeviceKeyProtectionError, DeviceKeyProtectionResult, Engine, KeyInit, Payload, ProtectionField,
+    AES_GCM_NONCE_LEN, AES_KEY_LEN, Aes256Gcm, Array, Deserialize, DeviceIdentitySecret,
+    DeviceKeyProtectionError, DeviceKeyProtectionResult, Engine, KeyInit, ProtectionField,
     Serialize, URL_SAFE_NO_PAD, WrappedDeviceIdentity, WrappedDeviceIdentityV3, Zeroizing,
 };
-use crate::{AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
+use crate::ids::DevicePassphraseEncryption;
+use crate::{AppId, AppKey, RecoveryPhrase, RecoveryStrength, TypedRecoveryWords};
 use scrypt::{Params, scrypt};
-use secrecy::SecretString;
-use std::str;
+use secrecy::{ExposeSecret, SecretBox, SecretString};
 
 const SALT_LEN: usize = 32;
-const PURPOSE: &[u8] = b"nook/device-identity/v3/word-pin/scrypt-18-8-1/aes-256-gcm\0";
 
 /// An enrollment challenge can only originate from a fresh random draw.
 pub struct GeneratedDevicePassphrase(Zeroizing<String>);
+
+/// Extension display text, formatted only after strict wire admission.
+/// The fixed browser encoder borrows the protected words until serialization ends.
+#[derive(tsify::Tsify)]
+#[tsify(type = "string")]
+pub struct DevicePassphraseDisplay(SecretString);
+
+impl TryFrom<SecretBox<String>> for DevicePassphraseDisplay {
+    type Error = DeviceKeyProtectionError;
+
+    fn try_from(words: SecretBox<String>) -> DeviceKeyProtectionResult<Self> {
+        let text = words.expose_secret();
+        let canonical = GeneratedDevicePassphrase::canonical(text)?;
+        let true = &*canonical == text else {
+            return Err(DeviceKeyProtectionError::InvalidField("devicePassphrase"));
+        };
+        Ok(Self(GeneratedDevicePassphrase::format_words(text)))
+    }
+}
+
+impl Serialize for DevicePassphraseDisplay {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(words) = self;
+        serializer.serialize_str(words.expose_secret())
+    }
+}
 
 /// The one-time proof that the generated challenge was repeated.
 pub struct ConfirmedDevicePassphrase(Zeroizing<String>);
@@ -35,7 +60,7 @@ pub enum DevicePassphraseEntry {
 }
 
 pub struct DevicePassphraseUnlock<'a> {
-    pub stored_device_id: &'a str,
+    pub stored_device_id: &'a AppId,
     pub pin: &'a str,
 }
 
@@ -59,15 +84,6 @@ impl GeneratedDevicePassphrase {
 
     fn format_words(canonical: &str) -> SecretString {
         canonical.replace(' ', "-").into()
-    }
-
-    /// Keep the extension's space-delimited wire format strict. Only format
-    /// the phrase for display after the session response has been admitted.
-    pub fn validate_display(text: &str) -> DeviceKeyProtectionResult<SecretString> {
-        if Self::canonical(text)?.as_str() != text {
-            return Err(DeviceKeyProtectionError::InvalidField("devicePassphrase"));
-        }
-        Ok(Self::format_words(text))
     }
 
     fn canonical(text: &str) -> DeviceKeyProtectionResult<Zeroizing<String>> {
@@ -130,10 +146,6 @@ impl DevicePassphraseCipher<'_> {
         Aes256Gcm::new_from_slice(key.as_slice())
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
     }
-
-    fn aad(app_id: &str) -> Vec<u8> {
-        [PURPOSE, app_id.as_bytes()].concat()
-    }
 }
 
 impl ConfirmedDevicePassphrase {
@@ -158,19 +170,15 @@ impl ConfirmedDevicePassphrase {
             salt: &salt,
         }
         .derive()?;
-        let ciphertext = cipher
-            .encrypt(
-                &Array(nonce),
-                Payload {
-                    msg: app_key.secret_string().as_str().as_bytes(),
-                    aad: &DevicePassphraseCipher::aad(app_key.app_id().as_str()),
-                },
-            )
-            .map_err(|_| DeviceKeyProtectionError::Encrypt)?;
+        let ciphertext = DevicePassphraseEncryption {
+            cipher: &cipher,
+            nonce: &Array(nonce),
+        }
+        .seal(app_key)?;
         Ok(WrappedDeviceIdentity::WordPin(WordPinEnvelope {
             salt: URL_SAFE_NO_PAD.encode(salt),
             nonce: URL_SAFE_NO_PAD.encode(nonce),
-            ciphertext: URL_SAFE_NO_PAD.encode(ciphertext),
+            ciphertext: URL_SAFE_NO_PAD.encode(ciphertext.as_slice()),
         }))
     }
 }
@@ -222,39 +230,21 @@ impl WrappedDeviceIdentityV3 {
             salt: &sealed.salt,
         }
         .derive()?;
-        let plaintext = Zeroizing::new(
-            cipher
-                .decrypt(
-                    &Array(sealed.nonce),
-                    Payload {
-                        msg: &sealed.ciphertext,
-                        aad: &DevicePassphraseCipher::aad(input.stored_device_id),
-                    },
-                )
-                .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
-        );
-        let text = str::from_utf8(&plaintext)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let secret = DeviceIdentitySecret::parse(text)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let app = AppKey::from_secret_str(&secret)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        if app.app_id().as_str() != input.stored_device_id {
-            return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
-        }
-        Ok(secret)
+        input
+            .stored_device_id
+            .bind_passphrase(DevicePassphraseEncryption {
+                cipher: &cipher,
+                nonce: &Array(sealed.nonce),
+            })
+            .open(&sealed.ciphertext)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        KeyringId, LocalKeyStore, LocalKeyStoreEntry, LocalKeyStoreVersions,
-        WrappedDeviceIdentityVersions,
-    };
+    use crate::{KeyringId, LocalKeyStore, LocalKeyStoreVersions, WrappedDeviceIdentityVersions};
     use nook_app_common::VersionFamily;
-    use secrecy::ExposeSecret;
 
     #[test]
     fn only_a_confirmed_generated_phrase_can_enroll() -> anyhow::Result<()> {
@@ -263,10 +253,17 @@ mod tests {
         let shown = challenge.display();
         let display = shown.expose_secret();
         assert!(display.split('-').eq(challenge.expose().split(' ')));
-        let admitted = GeneratedDevicePassphrase::validate_display(challenge.expose())?;
-        let display_matches = admitted.expose_secret() == display;
-        assert!(display_matches);
-        assert!(GeneratedDevicePassphrase::validate_display(display).is_err());
+        let admit = |value: &str| {
+            DevicePassphraseDisplay::try_from(SecretBox::new(Box::new(value.to_owned())))
+        };
+        let admitted = admit(challenge.expose())?;
+        let mut wire = Zeroizing::new(Vec::new());
+        serde_json::to_writer(&mut *wire, &admitted)?;
+        assert!(
+            serde_json::from_slice::<&str>(&wire)?.eq(display),
+            "serialized device passphrase differs from the displayed phrase"
+        );
+        assert!(admit(display).is_err());
         for spelling in [challenge.expose(), display] {
             assert_eq!(challenge.check(spelling), DevicePassphraseEntry::Matches);
         }
@@ -275,13 +272,13 @@ mod tests {
             Zeroizing::new(display.replace('-', "--")),
             Zeroizing::new(display.to_uppercase()),
         ] {
-            assert!(GeneratedDevicePassphrase::validate_display(&invalid).is_err());
+            assert!(admit(&invalid).is_err());
         }
         assert!(challenge.confirm("123456").is_err());
         let another = GeneratedDevicePassphrase::generate()?;
         let different = GeneratedDevicePassphrase::generate()?;
         assert!(another.confirm(different.expose()).is_err());
-        assert!(GeneratedDevicePassphrase::validate_display(&"a".repeat(257)).is_err());
+        assert!(admit(&"a".repeat(257)).is_err());
         Ok(())
     }
 
@@ -333,20 +330,26 @@ mod tests {
         assert!(wrapped.device_mode().is_none());
         assert!(wrapped.assertion_request().is_err());
         let id = KeyringId::generate()?;
-        let seed = Zeroizing::new("11".repeat(32));
-        let entry = LocalKeyStoreEntry::protected(id.clone(), &app, wrapped, &seed)?;
+        let seed = crate::SigningSeedHex::try_from("11".repeat(32))?;
+        let entry = app
+            .prepare_local_protection(wrapped)?
+            .seal(crate::KeyringSigningSeed {
+                app_id: app.app_id(),
+                keyring_id: id.clone(),
+                seed: &seed,
+            })?;
         let store = LocalKeyStore::from_entries(vec![entry])?;
         let wire = serde_json::to_string(&LocalKeyStoreVersions::from(store))?;
         assert!(!wire.contains(words.as_str()));
         assert!(!wire.contains(display.expose_secret()));
-        assert!(!wire.contains(seed.as_str()));
+        assert!(!wire.contains(&"11".repeat(32)));
         assert!(!wire.contains(app.secret_string().as_str()));
         let loaded = serde_json::from_str::<LocalKeyStoreVersions>(&wire)?.curr();
         loaded.validate()?;
         let entry = loaded.entry(&id).require_protected()?;
         let mut wrapped = entry.wrapped_app_key();
         let input = DevicePassphraseUnlock {
-            stored_device_id: entry.app_id().as_str(),
+            stored_device_id: entry.app_id(),
             pin: &words,
         };
         let opened = wrapped.unlock_device_passphrase(&input)?;
@@ -357,7 +360,7 @@ mod tests {
         let same_identity = opened == displayed;
         assert!(same_identity);
         let unlocked = AppKey::from_secret_str(&opened)?;
-        let seed_matches = entry.open_signing_seed(&unlocked)?.as_str() == seed.as_str();
+        let seed_matches = entry.open_signing_seed(&unlocked)? == seed;
         assert!(seed_matches);
         let wrong = GeneratedDevicePassphrase::generate()?;
         assert!(
@@ -371,7 +374,7 @@ mod tests {
         assert!(
             wrapped
                 .unlock_device_passphrase(&DevicePassphraseUnlock {
-                    stored_device_id: "different",
+                    stored_device_id: AppKey::generate()?.app_id(),
                     ..input
                 })
                 .is_err()

@@ -6,14 +6,15 @@
 //! Proton’s `WebClients` module `packages/pass/lib/crypto/utils/export.ts` emits one
 //! armored message encrypted with an iterated and salted password.
 use super::{
-    ProtonPassExport, ProtonPassImportError as Error, ProtonPassImportPlan,
-    archive::MAX_EXPORT_DATA_BYTES,
+    ProtonPassExport, ProtonPassImportError as Error, ProtonPassImportInput, ProtonPassImportPlan,
 };
+use crate::secrets::import_support::archive::ArchiveEntry;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use std::str;
+use std::{cmp::Ordering, str};
 use zeroize::Zeroizing;
 
 /// A binary message admitted by the export packet parser.
+#[cfg_attr(test, derive(PartialEq, Eq))]
 pub struct ProtonPassMessage<'a>(&'a [u8]);
 
 impl<'a> ProtonPassMessage<'a> {
@@ -31,21 +32,8 @@ impl<'a> ProtonPassMessage<'a> {
 }
 
 /// An adapter's transient plaintext. Core still checks its size and parses the JSON.
+#[derive(derive_more::From)]
 pub struct ProtonPassPlaintext(Zeroizing<Vec<u8>>);
-
-impl ProtonPassPlaintext {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: receives zeroizing JSON bytes from the decryption adapter"
-        )
-    )]
-    #[must_use]
-    pub fn from_bytes(bytes: Zeroizing<Vec<u8>>) -> Self {
-        Self(bytes)
-    }
-}
 
 /// Cryptographic boundary for an admitted binary `OpenPGP` message. Implementors
 /// must authenticate the entire payload and return only verified literal data.
@@ -57,27 +45,44 @@ pub trait ProtonPassDecryptor {
     ) -> impl Future<Output = Result<ProtonPassPlaintext, Error>>;
 }
 
-pub(super) enum PreparedExport {
-    Plain(ProtonPassImportPlan),
-    Encrypted(Zeroizing<Vec<u8>>),
+pub(in crate::secrets) struct ArmoredProtonExport<'source, 'password> {
+    pub(in crate::secrets) armor: &'source [u8],
+    pub(in crate::secrets) password: &'password str,
 }
 
-impl PreparedExport {
-    const MAX_PACKET_BYTES: usize = 65 * 1024 * 1024;
-    pub(super) const HEADER: &[u8] = b"-----BEGIN PGP MESSAGE-----";
+pub(in crate::secrets) enum PreparedExport<'a> {
+    Plain(ProtonPassImportPlan),
+    Encrypted(AdmittedProtonPackets<'a>),
+}
 
-    pub(super) fn plain(json: &str) -> Result<Self, Error> {
-        ProtonPassExport::parse(json)
+/// A password checked against the import policy travels with its original packets.
+/// Only the armor decoder can create this state.
+pub(in crate::secrets) struct AdmittedProtonPackets<'a> {
+    bytes: Zeroizing<Vec<u8>>,
+    password: &'a str,
+}
+
+impl PreparedExport<'_> {
+    const MAX_PACKET_BYTES: usize = 65 * 1024 * 1024;
+    pub(in crate::secrets) const HEADER: &'static [u8] = b"-----BEGIN PGP MESSAGE-----";
+
+    pub(in crate::secrets) fn plain(json: &str) -> Result<Self, Error> {
+        ProtonPassImportInput::check_file_size(json.len())?;
+        ProtonPassExport::try_from(json)
             .map(ProtonPassExport::plan)
             .map(Self::Plain)
     }
+}
 
-    pub(super) fn encrypted(armor: &[u8], password: &str) -> Result<Self, Error> {
-        if password.is_empty() {
-            return Err(Error::EncryptedExport);
-        }
-        if password.len() > 4096 {
-            return Err(Error::InvalidPassword);
+impl<'a> TryFrom<ArmoredProtonExport<'_, 'a>> for PreparedExport<'a> {
+    type Error = Error;
+    fn try_from(export: ArmoredProtonExport<'_, 'a>) -> Result<Self, Error> {
+        let ArmoredProtonExport { armor, password } = export;
+        ProtonPassImportInput::check_file_size(armor.len())?;
+        match password.len() {
+            0 => return Err(Error::EncryptedExport),
+            1..=4096 => (),
+            _ => return Err(Error::InvalidPassword),
         }
         let armored = str::from_utf8(armor).map_err(|_| Error::UnsupportedEncryption)?;
         let mut lines = armored.trim_ascii_end().lines();
@@ -121,9 +126,11 @@ impl PreparedExport {
                 .map_err(|_| Error::UnsupportedEncryption)?,
         );
         Self::check_packets(&bytes)?;
-        Ok(Self::Encrypted(bytes))
+        Ok(Self::Encrypted(AdmittedProtonPackets { bytes, password }))
     }
+}
 
+impl PreparedExport<'_> {
     // Only Proton's OpenPGP.js profile. Reject public-key, legacy SED, multiple
     // password packets and attacker-selected KDF parameters before decryption.
     fn check_packets(bytes: &[u8]) -> Result<(), Error> {
@@ -163,22 +170,37 @@ impl PreparedExport {
 
     pub(super) async fn plan(
         self,
-        password: &str,
         crypto: &impl ProtonPassDecryptor,
     ) -> Result<ProtonPassImportPlan, Error> {
-        let encrypted = match self {
-            Self::Plain(plan) => return Ok(plan),
-            Self::Encrypted(bytes) => bytes,
-        };
-        let ProtonPassPlaintext(json) = crypto
-            .decrypt(ProtonPassMessage(&encrypted), password)
+        match self {
+            Self::Plain(plan) => Ok(plan),
+            Self::Encrypted(packets) => packets.decrypt(crypto).await?.plan(),
+        }
+    }
+}
+impl AdmittedProtonPackets<'_> {
+    async fn decrypt(
+        self,
+        crypto: &impl ProtonPassDecryptor,
+    ) -> Result<ProtonPassPlaintext, Error> {
+        let Self { bytes, password } = self;
+        crypto
+            .decrypt(ProtonPassMessage(&bytes), password)
             .await
-            .map_err(|_| Error::InvalidPassword)?;
-        if u64::try_from(json.len()).unwrap_or(u64::MAX) > MAX_EXPORT_DATA_BYTES {
+            .map_err(|_| Error::InvalidPassword)
+    }
+}
+impl ProtonPassPlaintext {
+    fn plan(self) -> Result<ProtonPassImportPlan, Error> {
+        let Self(json) = self;
+        if let Ordering::Greater = u64::try_from(json.len())
+            .unwrap_or(u64::MAX)
+            .cmp(&ArchiveEntry::MAX_EXPORT_DATA_BYTES)
+        {
             return Err(Error::ExportTooLarge);
         }
         let text = str::from_utf8(&json).map_err(|_| Error::InvalidPassword)?;
-        ProtonPassExport::parse(text)
+        ProtonPassExport::try_from(text)
             .map(ProtonPassExport::plan)
             .map_err(|_| Error::InvalidPassword)
     }
@@ -188,7 +210,8 @@ impl PreparedExport {
 mod tests {
     use super::super::{ProtonPassImportInput, tests::ProtonPassZipFixture};
     use super::{
-        Error, PreparedExport, ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext,
+        AdmittedProtonPackets, ArmoredProtonExport, Error, PreparedExport, ProtonPassDecryptor,
+        ProtonPassMessage, ProtonPassPlaintext,
     };
     use crate::SecretValue;
     use anyhow::Context as _;
@@ -207,36 +230,51 @@ mod tests {
     #[derive(Default)]
     struct CryptoProbe(Cell<usize>);
 
+    #[derive(PartialEq, Eq)]
+    struct ProbeRequest<'a> {
+        encrypted: ProtonPassMessage<'a>,
+        password: &'a str,
+    }
+
+    impl AdmittedProtonPackets<'_> {
+        fn check_probe(&self, request: ProbeRequest<'_>) -> Result<ProtonPassPlaintext, Error> {
+            let expected = ProbeRequest {
+                encrypted: ProtonPassMessage(&self.bytes),
+                password: self.password,
+            };
+            match request {
+                observed if observed == expected => Ok(ProtonPassPlaintext::from(Zeroizing::new(
+                    ProtonPassZipFixture::export_json().as_bytes().to_vec(),
+                ))),
+                _ => Err(Error::InvalidPassword),
+            }
+        }
+    }
+
     impl ProtonPassDecryptor for CryptoProbe {
         fn decrypt(
             &self,
             encrypted: ProtonPassMessage<'_>,
             password: &str,
         ) -> impl Future<Output = Result<ProtonPassPlaintext, Error>> {
-            ready(
-                self.authenticate(encrypted.as_bytes(), password)
-                    .map(ProtonPassPlaintext::from_bytes),
-            )
+            ready(self.authenticate(ProbeRequest {
+                encrypted,
+                password,
+            }))
         }
     }
     impl CryptoProbe {
-        fn authenticate(
-            &self,
-            encrypted: &[u8],
-            password: &str,
-        ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        fn authenticate(&self, request: ProbeRequest<'_>) -> Result<ProtonPassPlaintext, Error> {
             self.0.set(self.0.get() + 1);
             let PreparedExport::Encrypted(expected) =
-                PreparedExport::encrypted(SYNTHETIC, PASSWORD)?
+                PreparedExport::try_from(ArmoredProtonExport {
+                    armor: SYNTHETIC,
+                    password: PASSWORD,
+                })?
             else {
                 return Err(Error::InvalidPassword);
             };
-            if encrypted != expected.as_slice() || password != PASSWORD {
-                return Err(Error::InvalidPassword);
-            }
-            Ok(Zeroizing::new(
-                ProtonPassZipFixture::export_json().as_bytes().to_vec(),
-            ))
+            expected.check_probe(request)
         }
         fn import(
             &self,
@@ -244,7 +282,7 @@ mod tests {
             password: &str,
         ) -> Result<super::ProtonPassImportPlan, Error> {
             let mut task =
-                pin!(ProtonPassImportInput::from_bytes(bytes).plan_with_password(password, self));
+                pin!(ProtonPassImportInput::from(bytes).plan_with_password(password, self));
             match task.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
                 Poll::Ready(plan) => plan,
                 Poll::Pending => panic!("the synchronous test adapter cannot suspend"),
@@ -281,7 +319,11 @@ mod tests {
 
     #[test]
     fn only_single_authenticated_proton_profile_is_admitted() -> anyhow::Result<()> {
-        let PreparedExport::Encrypted(bytes) = PreparedExport::encrypted(SYNTHETIC, PASSWORD)?
+        let PreparedExport::Encrypted(super::AdmittedProtonPackets { bytes, .. }) =
+            PreparedExport::try_from(ArmoredProtonExport {
+                armor: SYNTHETIC,
+                password: PASSWORD,
+            })?
         else {
             anyhow::bail!("expected the encrypted fixture");
         };

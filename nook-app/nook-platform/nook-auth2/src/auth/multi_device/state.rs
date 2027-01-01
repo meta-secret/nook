@@ -236,6 +236,31 @@ pub struct VaultMetaState {
     pub sentinel_participants: HashMap<AppId, SentinelParticipantEntry>,
 }
 
+/// All rows have been classified before the encrypted roster can be replaced.
+pub(super) struct CheckedMemberRecords {
+    members: HashMap<AuthKeyId, StoredRecordPayload>,
+}
+
+impl TryFrom<&[StoredSecretRecord]> for CheckedMemberRecords {
+    type Error = MultiDeviceError;
+
+    fn try_from(records: &[StoredSecretRecord]) -> MultiDeviceResult<Self> {
+        let mut members = HashMap::new();
+        for record in records {
+            if let VaultMetaRecord::Member(auth_id, payload) = record.classify()? {
+                members.insert(auth_id, payload);
+            }
+        }
+        Ok(Self { members })
+    }
+}
+
+impl CheckedMemberRecords {
+    pub(super) fn install(self, state: &mut VaultMetaState) {
+        state.members = self.members;
+    }
+}
+
 impl VaultMetaState {
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -283,14 +308,7 @@ impl VaultMetaState {
         &mut self,
         member_records: &[StoredSecretRecord],
     ) -> MultiDeviceResult<()> {
-        let mut members = self.members.clone();
-        members.clear();
-        for record in member_records {
-            if let VaultMetaRecord::Member(auth_id, payload) = (record).classify()? {
-                members.insert(auth_id, payload);
-            }
-        }
-        self.members = members;
+        CheckedMemberRecords::try_from(member_records)?.install(self);
         Ok(())
     }
 

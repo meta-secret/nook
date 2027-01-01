@@ -7,19 +7,29 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{ICLOUD_API_TOKEN, ICloudEventStore};
+use super::ICLOUD_API_TOKEN;
 use crate::NookError;
 use crate::storage::provider_request::ProviderRequestExt;
-use nook_core::{ICloudRequest, ICloudViolation, ProtocolViolation};
+use nook_core::{
+    CloudKitWebAuthToken, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderSecretText,
+};
 use reqwest::{RequestBuilder, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-impl ICloudEventStore<'_> {
-    pub(super) fn icloud_auth_query(web_auth_token: &str) -> [(&'static str, String); 2] {
-        [
-            ("ckAPIToken", ICLOUD_API_TOKEN.to_owned()),
-            ("ckWebAuthToken", web_auth_token.trim().to_owned()),
-        ]
+#[derive(Serialize)]
+pub(super) struct CloudKitQuery<'a> {
+    #[serde(rename = "ckAPIToken")]
+    api_token: &'static str,
+    #[serde(rename = "ckWebAuthToken")]
+    web_auth_token: CloudKitWebAuthToken<'a>,
+}
+
+impl<'a> From<&'a ProviderSecretText> for CloudKitQuery<'a> {
+    fn from(web_auth_token: &'a ProviderSecretText) -> Self {
+        Self {
+            api_token: ICLOUD_API_TOKEN,
+            web_auth_token: web_auth_token.into(),
+        }
     }
 }
 

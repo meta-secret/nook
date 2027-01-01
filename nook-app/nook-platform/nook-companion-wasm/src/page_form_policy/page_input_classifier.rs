@@ -60,3 +60,33 @@ impl NookPageInputClassifier {
         Ok(input.to_rust().map_err(Self::conversion_error)?.matches())
     }
 }
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod tests {
+    use super::NookPageInputClassifier;
+    use nook_companion_core::{LoginContextObservation, PageLoginContext};
+    use serde::Deserialize;
+    use tsify::Tsify;
+    use wasm_bindgen::JsError;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[derive(Deserialize)]
+    struct ClassifiedContext {
+        #[serde(rename = "loginContext")]
+        login_context: PageLoginContext,
+    }
+
+    #[wasm_bindgen_test]
+    fn ancestor_identity_reaches_the_browser_login_context() -> Result<(), JsError> {
+        let observation = LoginContextObservation {
+            form_identity: String::new(),
+            ancestor_identities: vec!["login-form".to_owned()],
+            advance_control_label: "Submit".to_owned(),
+            path_context: "/ example.test".to_owned(),
+        };
+        let context = NookPageInputClassifier::classify_context(&observation.into_ts()?)?;
+        let classified: ClassifiedContext = serde_wasm_bindgen::from_value(context.js_value())?;
+        assert_eq!(classified.login_context, PageLoginContext::Authentication);
+        Ok(())
+    }
+}

@@ -6,7 +6,10 @@
 //! One line of the passkey import report. The browser supplies only the
 //! active catalog. A missing template or phrase stays a failed lookup.
 
-use super::{ProtonPassPasskeySkipDetail, ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason};
+use super::{
+    ProtonPassPasskeyFormatVersion, ProtonPassPasskeySkipDetail, ProtonPassPasskeySkipLabel,
+    ProtonPassPasskeySkipReason, ProtonPassProtocolIdentifier,
+};
 use crate::SecretImportUnsupportedRecordCount;
 use nook_i18n::{
     LookupTranslationRequest, TranslationCatalog, TranslationLookup, keys::ImportFeedbackKey,
@@ -35,24 +38,61 @@ impl ProtonPassPasskeySkip {
             TranslationCatalog::lookup_translation(LookupTranslationRequest { catalog_json, key })
         };
         let template = lookup(self.translation_key());
-        let TranslationLookup::Found(text) = template else {
+        let TranslationLookup::Found(mut text) = template else {
             return template;
         };
-        let counted = text.replace("{count}", &usize::from(self.count).to_string());
-        let ProtonPassPasskeySkipLabel::Detailed { detail, .. } = self.reason.label() else {
-            return TranslationLookup::Found(counted);
-        };
-        let detail = match detail {
-            ProtonPassPasskeySkipDetail::Identifier(id) => id.as_str().to_owned(),
-            ProtonPassPasskeySkipDetail::Version(version) => u8::from(version).to_string(),
-            ProtonPassPasskeySkipDetail::Phrase(key) => match lookup(key) {
-                TranslationLookup::Found(phrase) => phrase,
+        let report = self.count.fill_report(PasskeyReportTemplate(&mut text));
+        match self.reason.label() {
+            ProtonPassPasskeySkipLabel::Plain(_) => (),
+            ProtonPassPasskeySkipLabel::Detailed {
+                detail: ProtonPassPasskeySkipDetail::Identifier(id),
+                ..
+            } => id.fill_report(report),
+            ProtonPassPasskeySkipLabel::Detailed {
+                detail: ProtonPassPasskeySkipDetail::Version(version),
+                ..
+            } => version.fill_report(report),
+            ProtonPassPasskeySkipLabel::Detailed {
+                detail: ProtonPassPasskeySkipDetail::Phrase(key),
+                ..
+            } => match lookup(key) {
+                TranslationLookup::Found(phrase) => report.fill_detail(&phrase),
                 failure @ (TranslationLookup::Missing | TranslationLookup::InvalidCatalog) => {
                     return failure;
                 }
             },
-        };
-        TranslationLookup::Found(counted.replace("{detail}", &detail))
+        }
+        TranslationLookup::Found(text)
+    }
+}
+
+// Only this module can lend a catalog line to the count and detail owners.
+// Neither stage exposes its text or allows a second substitution.
+pub(in crate::secrets) struct PasskeyReportTemplate<'a>(&'a mut String);
+pub(in crate::secrets) struct CountedPasskeyReport<'a>(&'a mut String);
+impl<'a> PasskeyReportTemplate<'a> {
+    pub(in crate::secrets) fn fill_count(self, count: &str) -> CountedPasskeyReport<'a> {
+        let Self(text) = self;
+        *text = text.replace("{count}", count);
+        CountedPasskeyReport(text)
+    }
+}
+impl CountedPasskeyReport<'_> {
+    fn fill_detail(self, detail: &str) {
+        let Self(text) = self;
+        *text = text.replace("{detail}", detail);
+    }
+}
+impl ProtonPassProtocolIdentifier {
+    fn fill_report(self, report: CountedPasskeyReport<'_>) {
+        let Self(name) = self;
+        report.fill_detail(name);
+    }
+}
+impl ProtonPassPasskeyFormatVersion {
+    fn fill_report(self, report: CountedPasskeyReport<'_>) {
+        let Self(version) = self;
+        report.fill_detail(&version.to_string());
     }
 }
 

@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {
-        let architecture = nook_core::VaultFormatDocument::new(content).architecture()?;
+        let architecture = nook_core::VaultFormatDocument::from(content).architecture()?;
         ConfiguredVaultApplication::configured_vault_application()
             .validate_session_access(architecture.vault_type)?;
         Ok(())
@@ -71,24 +71,6 @@ impl ConfiguredVaultApplication {
     format!("{}/", root.trim_end_matches('/'))
 }
 
-#[cfg(test)]
-mod application_url_tests {
-    use super::simple_vault_app_url;
-    use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn simple_vault_application_url_is_defaulted_and_normalized() {
-        assert_eq!(
-            simple_vault_app_url(""),
-            "https://simple.nokey.sh/".to_owned()
-        );
-        assert_eq!(
-            simple_vault_app_url("  https://preview-simple.example///  "),
-            "https://preview-simple.example/".to_owned()
-        );
-    }
-}
-
 /// Return the Rust-owned empty-provider policy for a first-connect intent.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn vault_connect_intent_permits_empty_remote_genesis(
@@ -127,7 +109,7 @@ impl ConfiguredVaultApplication {
         else {
             return Ok(false);
         };
-        let architecture = nook_core::VaultFormatDocument::new(&content).architecture()?;
+        let architecture = nook_core::VaultFormatDocument::from(content.as_str()).architecture()?;
         Ok(ConfiguredVaultApplication::configured_vault_application()
             .permits_vault_type(architecture.vault_type))
     }

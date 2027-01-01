@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use nook_app_common::{ObjectId, ObjectVersion};
+use nook_app_common::{HistoryKey, HistoryKeyError, ObjectId, ObjectVersion};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -53,6 +53,7 @@ pub(super) struct Graph {
     pub handwritten: BTreeSet<String>,
     pub serializers: BTreeSet<String>,
     pub deserializers: BTreeSet<String>,
+    pub derived_deserializers: BTreeSet<String>,
     pub conversions: super::conversions::Conversions,
 }
 
@@ -174,9 +175,10 @@ impl Graph {
             .collect::<BTreeSet<_>>();
         for (name, family) in &self.families {
             if !ids.insert(family.id) {
-                return Err(DiscoveryError::DuplicateFamilyId {
-                    id: family.id.wire_id(),
-                });
+                return Err(HistoryKeyError::DuplicateFamily {
+                    key: family.id.into(),
+                }
+                .into());
             }
             let payloads = self.payloads(name)?;
             let latest = family.current.as_str();
@@ -261,7 +263,7 @@ impl Graph {
                         });
                     }
                     let id = self.tagged_family(path)?.id;
-                    *ty = json!({"nested": id.wire_id(), "encoding": "{version:Vn,data}"});
+                    *ty = json!({"nested": HistoryKey::from(id), "encoding": "{version:Vn,data}"});
                     return Ok(());
                 }
                 if let Some(Value::String(path)) = fields.get_mut("path") {
@@ -453,23 +455,30 @@ impl Doc<'_> {
             }
             return Ok(());
         }
-        if matches!(
-            path.as_str(),
-            "serde_core::ser::Serialize" | "serde_core::de::Deserialize"
-        ) {
-            if let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"]) {
+        match path.as_str() {
+            "serde_core::ser::Serialize" | "serde_core::de::Deserialize" => {
+                let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"]) else {
+                    return Ok(());
+                };
                 match path.as_str() {
                     "serde_core::ser::Serialize" => graph.serializers.insert(owner.clone()),
                     _ => graph.deserializers.insert(owner.clone()),
                 };
-                if !array(&item["attrs"])?
+                match array(&item["attrs"])?
                     .iter()
-                    .any(|v| v == "automatically_derived")
+                    .find(|attr| *attr == "automatically_derived")
                 {
-                    graph.handwritten.insert(owner);
+                    Some(_) if path == "serde_core::de::Deserialize" => {
+                        graph.derived_deserializers.insert(owner);
+                    }
+                    Some(_) => {}
+                    None => {
+                        graph.handwritten.insert(owner);
+                    }
                 }
+                return Ok(());
             }
-            return Ok(());
+            _ => {}
         }
         if !matches!(
             path.as_str(),

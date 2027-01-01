@@ -5,8 +5,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::keyring::{KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch, MemberDekEnvelope};
+use super::keyring::{
+    KeyringMember, KeyringVaultAppEnvelopes, KeyringVaultDek, KeyringVaultDekEpoch,
+    MemberDekEnvelope,
+};
 use super::multi_device::{AppKey, VaultKeys};
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyringVaultGrantReconciliation {
@@ -22,53 +26,82 @@ pub struct KeyringVaultGrantComparison<'a> {
     pub key_epoch: &'a KeyringVaultDekEpoch,
 }
 
+/// Only the two envelopes belonging to the checked app survive admission.
+struct CoveredGrant<'a> {
+    app_key: &'a AppKey,
+    expected: &'a VaultKeys,
+    secrets: &'a MemberDekEnvelope,
+    members: &'a MemberDekEnvelope,
+}
+
+enum GrantCoverage<'a> {
+    Incomplete,
+    Covered(CoveredGrant<'a>),
+}
+
+impl<'a> KeyringVaultGrantComparison<'a> {
+    fn coverage(self, grant: &'a KeyringVaultDek) -> GrantCoverage<'a> {
+        let Self {
+            app_key,
+            members,
+            keys,
+            key_epoch,
+        } = self;
+        let recipients: HashSet<_> = members.iter().map(|member| &member.app_id).collect();
+        match (&grant.key_epoch, recipients.len()) {
+            (epoch, distinct) if epoch == key_epoch && distinct == members.len() => {}
+            _ => return GrantCoverage::Incomplete,
+        }
+        for envelopes in [&grant.secrets_envelopes, &grant.members_envelopes] {
+            let supplied: HashSet<_> = envelopes.iter().map(|entry| &entry.app_id).collect();
+            match supplied {
+                ids if ids == recipients && envelopes.len() == members.len() => {}
+                _ => return GrantCoverage::Incomplete,
+            }
+        }
+        match grant.app_envelopes(app_key.app_id()) {
+            KeyringVaultAppEnvelopes::NotGranted => GrantCoverage::Incomplete,
+            KeyringVaultAppEnvelopes::Granted { secrets, members } => {
+                GrantCoverage::Covered(CoveredGrant {
+                    app_key,
+                    expected: keys,
+                    secrets,
+                    members,
+                })
+            }
+        }
+    }
+}
+
+impl CoveredGrant<'_> {
+    fn compare(self) -> KeyringVaultGrantReconciliation {
+        match self.app_key.decrypt_envelope(&self.secrets.envelope) {
+            Ok(key) if key == self.expected.secrets_key => {}
+            Ok(_) | Err(_) => return KeyringVaultGrantReconciliation::RewrapRequired,
+        }
+        match self.app_key.decrypt_envelope(&self.members.envelope) {
+            Ok(key) if key == self.expected.members_key => KeyringVaultGrantReconciliation::Current,
+            Ok(_) | Err(_) => KeyringVaultGrantReconciliation::RewrapRequired,
+        }
+    }
+}
+
 impl KeyringVaultDek {
     #[must_use]
     pub fn compare_grant(
         &self,
         comparison: KeyringVaultGrantComparison<'_>,
     ) -> KeyringVaultGrantReconciliation {
-        let KeyringVaultGrantComparison {
-            app_key,
-            members,
-            keys,
-            key_epoch,
-        } = comparison;
-        if &self.key_epoch != key_epoch
-            || self.secrets_envelopes.len() != members.len()
-            || self.members_envelopes.len() != members.len()
-        {
-            return KeyringVaultGrantReconciliation::RewrapRequired;
-        }
-        let covers_members = |envelopes: &[MemberDekEnvelope]| {
-            members.iter().all(|member| {
-                envelopes
-                    .iter()
-                    .filter(|entry| entry.app_id == member.app_id)
-                    .count()
-                    == 1
-            })
-        };
-        if !covers_members(&self.secrets_envelopes) || !covers_members(&self.members_envelopes) {
-            return KeyringVaultGrantReconciliation::RewrapRequired;
-        }
-        let super::keyring::KeyringVaultAppEnvelopes::Granted { secrets, members } =
-            self.app_envelopes(app_key.app_id())
-        else {
-            return KeyringVaultGrantReconciliation::RewrapRequired;
-        };
-        if app_key.decrypt_envelope(&secrets.envelope).ok().as_ref() == Some(&keys.secrets_key)
-            && app_key.decrypt_envelope(&members.envelope).ok().as_ref() == Some(&keys.members_key)
-        {
-            KeyringVaultGrantReconciliation::Current
-        } else {
-            KeyringVaultGrantReconciliation::RewrapRequired
+        match comparison.coverage(self) {
+            GrantCoverage::Incomplete => KeyringVaultGrantReconciliation::RewrapRequired,
+            GrantCoverage::Covered(grant) => grant.compare(),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::KeyringVaultGrantReconciliation::{self, Current, RewrapRequired};
     use super::{AppKey, KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch, VaultKeys};
     use crate::{Keyring, KeyringVaultEventId, MemberLabelState, StoreId};
     use std::mem;
@@ -104,36 +137,36 @@ mod tests {
             })
         }
 
-        fn matches(&self, grant: &KeyringVaultDek) -> bool {
+        fn compare(&self, grant: &KeyringVaultDek) -> KeyringVaultGrantReconciliation {
             grant.compare_grant(super::KeyringVaultGrantComparison {
                 app_key: &self.app,
                 members: &self.members,
                 keys: &self.keys,
                 key_epoch: &KeyringVaultDekEpoch::PendingCheckpoint,
-            }) == super::KeyringVaultGrantReconciliation::Current
+            })
         }
     }
 
     #[test]
     fn matching_grant_covers_each_member_and_both_keys() -> anyhow::Result<()> {
         let fixture = GrantFixture::new()?;
-        assert!(fixture.matches(&fixture.grant));
+        assert_eq!(fixture.compare(&fixture.grant), Current);
         let mut reordered = fixture.grant.clone();
         reordered.secrets_envelopes.reverse();
         reordered.members_envelopes.reverse();
-        assert!(fixture.matches(&reordered));
+        assert_eq!(fixture.compare(&reordered), Current);
         Ok(())
     }
 
     #[test]
     fn missing_and_duplicate_envelopes_do_not_cover_members() -> anyhow::Result<()> {
-        let fixture = GrantFixture::new()?;
+        let mut fixture = GrantFixture::new()?;
         let mut missing = fixture.grant.clone();
         missing.secrets_envelopes.clear();
-        assert!(!fixture.matches(&missing));
+        assert_eq!(fixture.compare(&missing), RewrapRequired);
         let mut missing = fixture.grant.clone();
         missing.members_envelopes.clear();
-        assert!(!fixture.matches(&missing));
+        assert_eq!(fixture.compare(&missing), RewrapRequired);
         let mut duplicate = fixture.grant.clone();
         let first = duplicate
             .secrets_envelopes
@@ -144,7 +177,7 @@ mod tests {
             .secrets_envelopes
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("fixture must contain two secrets envelopes"))? = first;
-        assert!(!fixture.matches(&duplicate));
+        assert_eq!(fixture.compare(&duplicate), RewrapRequired);
         let mut duplicate = fixture.grant.clone();
         let first = duplicate
             .members_envelopes
@@ -155,7 +188,12 @@ mod tests {
             .members_envelopes
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("fixture must contain two members envelopes"))? = first;
-        assert!(!fixture.matches(&duplicate));
+        assert_eq!(fixture.compare(&duplicate), RewrapRequired);
+        let [owner, peer] = fixture.members.as_mut_slice() else {
+            anyhow::bail!("fixture must have two distinct members");
+        };
+        *peer = owner.clone();
+        assert_eq!(fixture.compare(&fixture.grant), RewrapRequired);
         Ok(())
     }
 
@@ -179,10 +217,10 @@ mod tests {
         );
         let different = crate::VaultKeys::generate()?;
         let original = mem::replace(&mut fixture.keys.secrets_key, different.secrets_key);
-        assert!(!fixture.matches(&fixture.grant));
+        assert_eq!(fixture.compare(&fixture.grant), RewrapRequired);
         fixture.keys.secrets_key = original;
         fixture.keys.members_key = different.members_key;
-        assert!(!fixture.matches(&fixture.grant));
+        assert_eq!(fixture.compare(&fixture.grant), RewrapRequired);
         Ok(())
     }
 
@@ -197,14 +235,14 @@ mod tests {
             .first_mut()
             .ok_or_else(|| anyhow::anyhow!("fixture must contain a secrets envelope"))?
             .envelope = encrypted_for_other;
-        assert!(!fixture.matches(&unreadable));
+        assert_eq!(fixture.compare(&unreadable), RewrapRequired);
         let mut unreadable = fixture.grant.clone();
         unreadable
             .members_envelopes
             .first_mut()
             .ok_or_else(|| anyhow::anyhow!("fixture must contain a members envelope"))?
             .envelope = fixture.keys.members_key.seal_for(&other.public_key())?;
-        assert!(!fixture.matches(&unreadable));
+        assert_eq!(fixture.compare(&unreadable), RewrapRequired);
         Ok(())
     }
 }

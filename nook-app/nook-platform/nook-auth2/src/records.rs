@@ -153,10 +153,19 @@ impl StoredRecordPayload {
     pub fn from_trusted(value: String) -> Self {
         Self(value)
     }
+}
 
-    #[must_use]
-    pub fn from_age_armored(value: crate::AgeArmoredCiphertext) -> Self {
-        Self(value.into_inner())
+impl From<String> for StoredRecordPayload {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl TryFrom<&StoredRecordPayload> for crate::AgeArmoredCiphertext {
+    type Error = crate::ValidationError;
+
+    fn try_from(StoredRecordPayload(armor): &StoredRecordPayload) -> Result<Self, Self::Error> {
+        Self::parse(armor)
     }
 }
 
@@ -428,7 +437,7 @@ mod tests {
 
         let armor = "-----BEGIN AGE ENCRYPTED FILE-----\nabc\n-----END AGE ENCRYPTED FILE-----";
         let armored = AgeArmoredCiphertext::parse(armor)?;
-        let payload = StoredRecordPayload::from_age_armored(armored);
+        let payload = StoredRecordPayload::from(armored);
         assert_eq!(payload.as_str(), armor);
         Ok(())
     }

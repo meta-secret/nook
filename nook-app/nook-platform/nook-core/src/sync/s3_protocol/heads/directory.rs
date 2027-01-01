@@ -5,8 +5,8 @@
 )]
 //! A manifest directory is usable only after every page has been validated.
 use super::{
-    DigestKey, S3HeadNamespace, S3HeadPayload, S3ListObjects, S3ListPage, S3PublisherHeads,
-    S3RequestFailure, S3Response, Validator,
+    DigestKey, S3HeadNamespace, S3HeadPayload, S3HeadScope, S3ListObjects, S3ListPage,
+    S3PublisherHeads, S3RequestFailure, S3Response, Validator,
 };
 use quick_xml::de;
 use serde::Deserialize;
@@ -30,10 +30,42 @@ struct Entry {
     tag: String,
 }
 
+/// The provider wire format permits contradictory pagination fields.
+/// A complete page cannot carry a token and only nonempty bounded tokens
+/// can advance the manifest inventory.
+enum PageBoundary {
+    Complete,
+    Continue(String),
+}
+
+struct ManifestPage {
+    entries: Vec<Entry>,
+    boundary: PageBoundary,
+}
+
+impl TryFrom<Listing> for ManifestPage {
+    type Error = S3RequestFailure;
+
+    fn try_from(page: Listing) -> Result<Self, Self::Error> {
+        let boundary = match (page.truncated, page.next.len()) {
+            (false, 0) => PageBoundary::Complete,
+            (true, 1..=4096) => PageBoundary::Continue(page.next),
+            _ => return Err(S3RequestFailure::MalformedResponse),
+        };
+        Ok(Self {
+            entries: page.entries,
+            boundary,
+        })
+    }
+}
+
+/// The partial map is deliberately not a publisher inventory. Only a
+/// terminal page can supply a value accepted by publication or rollback checks.
 pub struct S3ManifestPages {
     listing: S3ListObjects,
     seen: BTreeSet<String>,
-    inventory: S3PublisherHeads,
+    scope: S3HeadScope,
+    validators: BTreeMap<DigestKey, Validator>,
 }
 
 pub enum S3ManifestPage {
@@ -52,40 +84,29 @@ impl S3ManifestPages {
         S3HeadPayload::Listing.check_chunk(&[], &body)?;
         let page: Listing =
             de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
-        if self
-            .inventory
-            .validators
-            .len()
-            .saturating_add(page.entries.len())
-            > MAX_PUBLISHERS
-        {
+        let page = ManifestPage::try_from(page)?;
+        if self.validators.len().saturating_add(page.entries.len()) > MAX_PUBLISHERS {
             return Err(S3RequestFailure::MalformedResponse);
         }
         for entry in page.entries {
             let publisher = DigestKey::listed(&entry.key, &self.listing.prefix)?;
             let validator = Validator::try_from(entry.tag)?;
-            if self
-                .inventory
-                .validators
-                .insert(publisher, validator)
-                .is_some()
-            {
+            if self.validators.insert(publisher, validator).is_some() {
                 return Err(S3RequestFailure::MalformedResponse);
             }
         }
-        match (page.truncated, page.next.is_empty()) {
-            (false, true) => Ok(S3ManifestPage::Complete(self.inventory)),
-            (true, false) => {
-                if self.seen.len() + 1 >= MAX_PAGES
-                    || page.next.len() > 4096
-                    || !self.seen.insert(page.next.clone())
-                {
+        match page.boundary {
+            PageBoundary::Complete => Ok(S3ManifestPage::Complete(S3PublisherHeads {
+                scope: self.scope,
+                validators: self.validators,
+            })),
+            PageBoundary::Continue(next) => {
+                if self.seen.len() + 1 >= MAX_PAGES || !self.seen.insert(next.clone()) {
                     return Err(S3RequestFailure::MalformedResponse);
                 }
-                self.listing.page = S3ListPage::After(page.next);
+                self.listing.page = S3ListPage::After(next);
                 Ok(S3ManifestPage::More(self))
             }
-            (true, true) | (false, false) => Err(S3RequestFailure::MalformedResponse),
         }
     }
 }
@@ -96,10 +117,8 @@ impl S3HeadNamespace<'_> {
         S3ManifestPages {
             listing: self.listing(),
             seen: BTreeSet::new(),
-            inventory: S3PublisherHeads {
-                scope: self.scope(),
-                validators: BTreeMap::new(),
-            },
+            scope: self.scope(),
+            validators: BTreeMap::new(),
         }
     }
 }
@@ -121,7 +140,13 @@ mod tests {
         };
         let known = AppId::parse("0123456789abcdef")?;
         let unknown = AppId::parse("fedcba9876543210")?;
-        let mut full = scope.pages().inventory;
+        let S3ManifestPage::Complete(mut full) = scope.pages().accept(S3Response {
+            status: StatusCode::OK,
+            body: "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>".into(),
+        })?
+        else {
+            anyhow::bail!("expected complete publisher inventory");
+        };
         let publisher = scope.publisher(&full, &known)?.address.publisher;
         full.validators
             .insert(publisher, Validator::try_from("\"known\"".to_owned())?);

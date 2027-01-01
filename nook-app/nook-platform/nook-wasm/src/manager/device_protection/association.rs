@@ -3,8 +3,7 @@ use crate::storage::device_access::{self, PasskeyCreationCeremony};
 use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::{NookError, NookVaultManager};
 use nook_core::{
-    AppProtectionAppBinding, AppProtectionAppBindingRequest, PasskeyAccessProfile,
-    PasskeyBrowserObservation,
+    AppProtectionAppBinding, AppProtectionAppBindingRequest, PasskeyBrowserObservation,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
@@ -37,7 +36,7 @@ impl NookVaultManager {
             }
         }
         let credential = protected.wrapped_identity.credential_id()?;
-        let fingerprint = PasskeyAccessProfile::credential_identifier(credential.as_ref());
+        let fingerprint = nook_auth2::CredentialFingerprint::from(&credential).into();
         device_access::AppPasskeyCreation {
             app_id: protected.app_id.as_str(),
             credential_fingerprint: &fingerprint,

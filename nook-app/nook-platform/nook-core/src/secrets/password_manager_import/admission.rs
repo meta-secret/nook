@@ -1,15 +1,9 @@
 //! Admission of the public KDBX 4 envelope before a password is used.
 //! The keepass reader still verifies the header and every payload HMAC.
 //! Wire reference: <https://keepass.info/help/kb/kdbx_4.html>
-use super::ErrorKind;
-use std::collections::BTreeMap;
-
-const MIB: usize = 1024 * 1024;
-pub(super) const MAX_FILE: usize = 16 * MIB;
-// The upstream gzip reader doesn't expose an output limit. A DEFLATE
-// length/distance pair costs at least two bits and emits at most 258
-// bytes (1032:1). Bounding the entire file bounds inflation below 65 MiB.
-const MAX_COMPRESSED_FILE: usize = 64 * 1024;
+use super::{Database, DatabaseKey, ErrorKind, database::GroupVisit};
+use std::{cmp::Ordering, collections::BTreeMap};
+use zeroize::Zeroizing;
 
 struct Fields<'a>(&'a [u8]);
 impl<'a> Fields<'a> {
@@ -122,43 +116,49 @@ impl<'a> Parameters<'a> {
 }
 
 pub(super) struct AdmittedDatabase<'a>(&'a [u8]);
-impl<'a> AdmittedDatabase<'a> {
-    pub(super) fn bytes(&self) -> &'a [u8] {
-        self.0
-    }
-    pub(super) fn check(bytes: &'a [u8]) -> Result<Self, ErrorKind> {
-        if bytes.len() > MAX_FILE {
+impl AdmittedDatabase<'_> {
+    pub(super) const MAX_FILE: usize = 16 * 1024 * 1024;
+    // The upstream gzip reader doesn't expose an output limit. A DEFLATE
+    // length/distance pair costs at least two bits and emits at most 258
+    // bytes (1032:1). Bounding the entire file bounds inflation below 65 MiB.
+    const MAX_COMPRESSED_FILE: usize = 64 * 1024;
+    const MAX_HEADER_BYTES: usize = 64 * 1024;
+}
+impl<'a> TryFrom<&'a [u8]> for AdmittedDatabase<'a> {
+    type Error = ErrorKind;
+    fn try_from(bytes: &'a [u8]) -> Result<Self, ErrorKind> {
+        if let Ordering::Greater = bytes.len().cmp(&Self::MAX_FILE) {
             return Err(ErrorKind::TooLarge);
         }
         let mut fields = Fields(bytes);
-        if fields.take(8)? != [3, 217, 162, 154, 103, 251, 75, 181]
-            || !matches!(fields.take(4)?, [0 | 1, 0, 4, 0])
-        {
+        let [3, 217, 162, 154, 103, 251, 75, 181] = fields.take(8)? else {
             return Err(ErrorKind::Unsupported);
-        }
+        };
+        let [0 | 1, 0, 4, 0] = fields.take(4)? else {
+            return Err(ErrorKind::Unsupported);
+        };
         let mut header = BTreeMap::new();
         loop {
             let id = fields.byte()?;
             let value = fields.sized()?;
-            if bytes.len() - fields.0.len() > 64 * 1024 {
+            if let Ordering::Greater = (bytes.len() - fields.0.len()).cmp(&Self::MAX_HEADER_BYTES) {
                 return Err(ErrorKind::TooLarge);
             }
-            if id == 0 {
+            if let 0 = id {
                 break;
             }
-            if header.insert(id, value).is_some() {
+            if let Some(_previous) = header.insert(id, value) {
                 return Err(ErrorKind::Invalid);
             }
-            match (id, value.len()) {
-                (1, _) | (2, 16) | (4, 32) | (7, 12 | 16) => (),
-                (3, 4) => match value {
-                    [1, 0, 0, 0] if bytes.len() > MAX_COMPRESSED_FILE => {
-                        return Err(ErrorKind::TooLarge);
-                    }
-                    [0 | 1, 0, 0, 0] => (),
-                    _ => return Err(ErrorKind::Unsupported),
-                },
-                (11, _) => Parameters::admit(value)?,
+            match (id, value) {
+                (2, value) if value.len() == 16 => (),
+                (4, value) if value.len() == 32 => (),
+                (7, value) if matches!(value.len(), 12 | 16) => (),
+                (3, [1, 0, 0, 0]) if bytes.len() > Self::MAX_COMPRESSED_FILE => {
+                    return Err(ErrorKind::TooLarge);
+                }
+                (1, _) | (3, [0 | 1, 0, 0, 0]) => (),
+                (11, parameters) => Parameters::admit(parameters)?,
                 _ => return Err(ErrorKind::Unsupported),
             }
         }
@@ -169,10 +169,47 @@ impl<'a> AdmittedDatabase<'a> {
             | ("d6038a2b8b6f4cb5a524339a31dbb59a", 12) => (),
             _ => return Err(ErrorKind::Unsupported),
         }
-        if ![3, 4, 11].iter().all(|key| header.contains_key(key)) {
-            return Err(ErrorKind::Invalid);
+        for key in [3, 4, 11] {
+            header.get(&key).ok_or(ErrorKind::Invalid)?;
         }
         fields.blocks()?;
         Ok(Self(bytes))
+    }
+}
+
+impl AdmittedDatabase<'_> {
+    pub(super) fn open(self, password: &str) -> Result<AuthenticatedDatabase, ErrorKind> {
+        let Self(bytes) = self;
+        let 1.. = password.len() else {
+            return Err(ErrorKind::PasswordRequired);
+        };
+        // get_xml verifies the encrypted file before handing back XML. Check
+        // resource limits before the reader can expand legacy XML attachments
+        // or recurse through nested groups. Drop the temporary before reopening.
+        {
+            let mut source = bytes;
+            let xml = Zeroizing::new(
+                Database::get_xml(&mut source, DatabaseKey::new().with_password(password))
+                    .map_err(|_| ErrorKind::UnlockFailed)?,
+            );
+            Self::check_xml(&xml)?;
+        }
+        let db = Database::parse(bytes, DatabaseKey::new().with_password(password))
+            .map_err(|_| ErrorKind::UnlockFailed)?;
+
+        Ok(AuthenticatedDatabase(db))
+    }
+}
+
+/// The temporary XML passed structural limits before the authenticated reopen.
+pub(super) struct AuthenticatedDatabase(Database);
+impl AuthenticatedDatabase {
+    pub(super) fn start_projection(&self) -> GroupVisit<'_> {
+        let Self(db) = self;
+        GroupVisit {
+            group: db.root(),
+            recycle: db.recycle_bin().map(|group| group.id()),
+            depth: 0,
+        }
     }
 }

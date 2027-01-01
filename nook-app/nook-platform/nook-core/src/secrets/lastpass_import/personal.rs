@@ -20,6 +20,7 @@ use crate::{
     IdentityDocumentKind, PersonFields, SecretValue,
 };
 use std::collections::HashMap;
+use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, strum::EnumString)]
 enum NoteType {
@@ -41,13 +42,18 @@ enum NoteType {
 /// Parsed `NoteType:` secure-note fields.
 pub(super) struct LastPassTypedNote {
     note_type: NoteType,
-    fields: HashMap<String, String>,
+    fields: HashMap<String, Zeroizing<String>>,
 }
 
-/// Export metadata naming the note template language (`en-US`).
-const EXPORT_LANGUAGE_KEY: &str = "language";
+pub(super) enum LastPassNoteDisposition {
+    Original,
+    Mapped(ImportItemDisposition),
+    MappedAndOriginal(ImportItemDisposition),
+}
 
 impl LastPassTypedNote {
+    /// Export metadata naming the note template language (`en-US`).
+    const EXPORT_LANGUAGE_KEY: &'static str = "language";
     /// Parse `extra` when it starts with a `NoteType:` line.
     pub(super) fn parse(extra: &str) -> Option<Self> {
         let mut lines = extra.lines();
@@ -60,27 +66,26 @@ impl LastPassTypedNote {
             .unwrap_or(NoteType::Other);
         let mut fields = HashMap::new();
         let mut notes: Vec<&str> = Vec::new();
-        let mut in_notes = false;
-        for line in lines {
-            if in_notes {
-                notes.push(line);
-                continue;
-            }
+        for line in lines.by_ref() {
             if let Some(first) = line.strip_prefix("Notes:") {
-                in_notes = true;
                 notes.push(first);
-                continue;
+                break;
             }
             if let Some((key, value)) = line.split_once(':') {
-                fields.insert(key.trim().to_ascii_lowercase(), value.trim().to_owned());
+                fields.insert(
+                    key.trim().to_ascii_lowercase(),
+                    Zeroizing::new(value.trim().to_owned()),
+                );
             }
         }
-        fields.insert("notes".to_owned(), notes.join("\n").trim().to_owned());
+        notes.extend(lines);
+        let notes = Zeroizing::new(notes.join("\n"));
+        fields.insert("notes".to_owned(), Zeroizing::new(notes.trim().to_owned()));
         Some(Self { note_type, fields })
     }
 
     fn field(&self, key: &str) -> &str {
-        self.fields.get(key).map_or("", String::as_str)
+        self.fields.get(key).map_or("", |value| value.as_str())
     }
 
     /// `LastPass` stores phones as `{"num":"…","ext":"…","cc3l":"…"}`.
@@ -113,16 +118,30 @@ impl LastPassTypedNote {
     }
 
     /// Convert a supported note type; other types keep secure-note handling.
-    pub(super) fn disposition(&self, name: &str) -> Option<ImportItemDisposition> {
-        match self.note_type {
-            NoteType::Address => Some(self.address(name)),
-            NoteType::BankAccount => Some(self.bank_account()),
-            NoteType::DriversLicense => Some(self.document(IdentityDocumentKind::DriversLicense)),
-            NoteType::Passport => Some(self.document(IdentityDocumentKind::Passport)),
-            NoteType::SocialSecurity => Some(self.social_security()),
-            NoteType::Membership => Some(self.membership()),
-            NoteType::CreditCard => Some(self.credit_card(name)),
-            NoteType::Other => None,
+    pub(super) fn disposition(&self, name: &str) -> LastPassNoteDisposition {
+        let records = match self.note_type {
+            NoteType::Address => self.address(name),
+            NoteType::BankAccount => self.bank_account(),
+            NoteType::DriversLicense => self.document(IdentityDocumentKind::DriversLicense),
+            NoteType::Passport => self.document(IdentityDocumentKind::Passport),
+            NoteType::SocialSecurity => self.social_security(),
+            NoteType::Membership => self.membership(),
+            NoteType::CreditCard => self.credit_card(name),
+            NoteType::Other => return LastPassNoteDisposition::Original,
+        };
+        // Blank dates are exported as bare commas. Language only describes
+        // the template and does not require keeping a duplicate.
+        let mapped = self.mapped_keys();
+        let unmapped = self.fields.iter().find(|(key, value)| {
+            !mapped.contains(&key.as_str())
+                && key.as_str() != Self::EXPORT_LANGUAGE_KEY
+                && value
+                    .chars()
+                    .any(|character| character != ',' && !character.is_whitespace())
+        });
+        match unmapped {
+            Some(_) => LastPassNoteDisposition::MappedAndOriginal(records),
+            None => LastPassNoteDisposition::Mapped(records),
         }
     }
 
@@ -200,20 +219,6 @@ impl LastPassTypedNote {
             ],
             NoteType::Other => Vec::new(),
         }
-    }
-
-    /// Whether free text or any non-empty field has no typed mapping.
-    /// `LastPass` writes blank dates as bare commas, and `Language` is
-    /// export metadata rather than user data.
-    pub(super) fn has_unmapped_values(&self) -> bool {
-        let mapped = self.mapped_keys();
-        self.fields.iter().any(|(key, value)| {
-            !mapped.contains(&key.as_str())
-                && key != EXPORT_LANGUAGE_KEY
-                && value
-                    .chars()
-                    .any(|character| character != ',' && !character.is_whitespace())
-        })
     }
 
     fn address(&self, name: &str) -> ImportItemDisposition {
@@ -365,8 +370,8 @@ mod tests {
             "Home",
             "NoteType:Address\nLanguage:en-US\nTitle:\nFirst Name:Ada\nMiddle Name:\nLast Name:Lovelace\nUsername:\nGender:\nBirthday:December,10,1815\nCompany:\nAddress 1:12 Analytical Row\nAddress 2:Flat 3\nAddress 3:\nCity / Town:London\nCounty:\nState:Greater London\nZip / Postal Code:W1 1AA\nCountry:GB\nTimezone:\nEmail Address:ada@example.com\nPhone:{\"num\":\"2079460958\",\"ext\":\"\",\"cc3l\":\"GBR\"}\nEvening Phone:\nMobile Phone:\nFax:\nNotes:",
         )]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
-        assert_eq!(usize::from(plan.source_count), 1);
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
+        assert_eq!(plan.source_count, 1.into());
         let [SecretValue::Person(person), SecretValue::Address(address)] = plan.items.as_slice()
         else {
             anyhow::bail!("expected person and address only");
@@ -383,9 +388,9 @@ mod tests {
     fn unmapped_fields_and_free_text_also_keep_the_whole_secure_note() -> anyhow::Result<()> {
         let extra = "NoteType:Address\nLanguage:en-US\nFirst Name:Ada\nLast Name:Lovelace\nGender:f\nAddress 1:12 Analytical Row\nCity / Town:London\nPhone:\nMobile Phone:{\"num\":\"7700900000\",\"ext\":\"\",\"cc3l\":\"GBR\"}\nEvening Phone:{\"num\":\"2079460958\",\"ext\":\"\",\"cc3l\":\"GBR\"}\nNotes:Gate code 1234";
         let text = csv(&[("Home", extra)]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
-        assert_eq!(usize::from(plan.source_count), 1);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         let [
             SecretValue::Person(person),
             SecretValue::Address(_),
@@ -422,9 +427,9 @@ mod tests {
                 "NoteType:Credit Card\nName on Card:Ada Lovelace\nType:\nNumber:4111111111111111\nSecurity Code:123\nStart Date:,\nExpiration Date:July,2031\nNotes:billing\nsecond line",
             ),
         ]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
-        assert_eq!(usize::from(plan.source_count), 4);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
+        assert_eq!(plan.source_count, 4.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         let [
             SecretValue::IdentityDocument(passport),
             SecretValue::IdentityDocument(license),
@@ -462,8 +467,8 @@ mod tests {
                 "NoteType:Passport\nName:ADA LOVELACE\nCountry:GB\nNumber:X1234567\nIssuing Authority:HM Passport Office\nIssued Date:January,15,2020\nExpiration Date:January,,2030\nNotes:",
             ),
         ]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
+        assert_eq!(plan.skipped_unsupported, 0.into());
         let [
             SecretValue::IdentityDocument(ssn),
             SecretValue::IdentityDocument(membership),
@@ -490,7 +495,7 @@ mod tests {
             "Home",
             "NoteType:Address\nFirst Name:Ada\nAddress 1:1 Main St\nPhone:{\"num\":\"5550100\",\"ext\":\"\",\"cc3l\":\"USA\"}\nMobile Phone:{\"num\":\"5550199\",\"ext\":\"\",\"cc3l\":\"USA\"}\nEvening Phone:{\"num\":\"5550142\",\"ext\":\"\",\"cc3l\":\"USA\"}\nNotes:",
         )]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         let [
             SecretValue::Person(person),
             SecretValue::Address(_),
@@ -512,7 +517,7 @@ mod tests {
             "Transatlantic",
             "NoteType:Bank Account\nBank Name:Transatlantic Bank\nRouting Number:021000021\nAccount Number:000123456789\nSWIFT Code:NWBKGB2L\nIBAN Number:GB82WEST12345698765432\nNotes:",
         )]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         assert!(matches!(
             plan.items.as_slice(),
             [
@@ -529,7 +534,7 @@ mod tests {
             "License",
             "NoteType:Driver's License\nNumber:D1234567\nState:CA\nCountry:\nNotes:",
         )]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
         let [
             SecretValue::IdentityDocument(license),
             SecretValue::SecureNote(note),
@@ -562,9 +567,9 @@ mod tests {
                 "NoteType:Insurance\nCompany:Example Mutual\nPolicy Number:P-1\nNotes:",
             ),
         ]);
-        let plan = LastPassCsvInput::new(&text).plan()?;
-        assert_eq!(usize::from(plan.source_count), 4);
-        assert_eq!(usize::from(plan.skipped_unsupported), 3);
+        let plan = LastPassCsvInput::from(text.as_str()).plan()?;
+        assert_eq!(plan.source_count, 4.into());
+        assert_eq!(plan.skipped_unsupported, 3.into());
         let [SecretValue::SecureNote(note)] = plan.items.as_slice() else {
             anyhow::bail!("expected only the insurance note");
         };

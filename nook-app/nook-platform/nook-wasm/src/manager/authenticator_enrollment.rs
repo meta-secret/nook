@@ -1,38 +1,39 @@
 //! Consented authenticator enrollment writes for the unlocked extension session.
 
 use super::NookVaultManager;
-use super::secrets::{SecretProjectionVerification, SecretReplacementInput};
-use crate::NookError;
+use super::secrets::SecretReplacementInput;
+use crate::{NookError, TypedOutput};
 use nook_core::{
     AuthenticatorEnrollmentSave, BackupCodeAttachMode, NookReviewedAuthenticatorLabels, SecretId,
     SecretType, SecretValue, ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// Proof that reviewed authenticator recovery codes were persisted exactly.
+/// A receipt is issued only after both checks and the durable append succeed.
 #[wasm_bindgen]
 pub struct NookAuthenticatorBackupAttachResult {
-    secret_id: String,
-    backup_codes_verified: bool,
-    reviewed_input_persisted: bool,
+    secret_id: SecretId,
 }
 
 #[wasm_bindgen]
 impl NookAuthenticatorBackupAttachResult {
     #[wasm_bindgen(getter, js_name = secretId)]
-    pub fn secret_id(&self) -> String {
-        self.secret_id.clone()
+    pub fn secret_id(&self) -> Result<tsify::Ts<SecretId>, crate::NookRejection> {
+        Ok(self.secret_id.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = backupCodesVerified)]
     pub fn backup_codes_verified(&self) -> bool {
-        self.backup_codes_verified
+        self.reviewed_input_persisted()
     }
 
+    /// JavaScript requires both flags. Only a verified, durable append
+    /// issues this receipt with the replacement secret's ID.
     #[wasm_bindgen(getter)]
     pub fn reviewed_input_persisted(&self) -> bool {
-        self.reviewed_input_persisted
+        matches!(self, Self { secret_id: _ })
     }
 }
 
@@ -43,7 +44,7 @@ impl NookVaultManager {
         yaml: nook_core::SecretPayloadYaml,
     ) -> Result<String, NookError> {
         self.add_secret_inner(super::secrets::SecretAdditionInput {
-            id: id.clone(),
+            id: id.clone().into(),
             secret_type: SecretType::Authenticator,
             data: yaml,
         })
@@ -57,71 +58,42 @@ impl NookVaultManager {
         codes: Zeroizing<Vec<String>>,
         mode: &str,
     ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
-        let mode = BackupCodeAttachMode::parse(mode)
+        let mode = BackupCodeAttachMode::try_from(mode)
             .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
-        let reviewed_codes = Zeroizing::new(
-            nook_core::BackupCodeInput::new(&codes)
-                .normalize()
-                .map_err(NookError::from)?,
-        );
+        let review = nook_core::ReviewedBackupAttachment::try_from(nook_core::BackupCodeReview {
+            codes: nook_core::BackupCodeInput::from(codes.as_slice()),
+            mode,
+        })
+        .map_err(NookError::from)?;
+        drop(codes);
         let id = SecretId::parse(secret_id).map_err(NookError::from)?;
         let crypto = self.vault.crypto.get()?;
-        let record = nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto)
-            .decrypt(&id)
-            .map_err(NookError::from)?;
-        let result = match record.data {
-            SecretValue::Authenticator(mut authenticator) => {
-                let attached = nook_core::BackupCodeApplication {
-                    existing: &authenticator.backup_codes,
-                    incoming: &codes,
-                    mode,
-                }
-                .apply()
-                .map_err(NookError::from)?;
-                authenticator.backup_codes.zeroize();
-                authenticator.backup_codes = attached;
-                let authenticator = authenticator.normalize().map_err(NookError::from)?;
-                let expected_codes = Zeroizing::new(authenticator.backup_codes.clone());
-                let yaml = SecretValue::Authenticator(authenticator)
-                    .to_yaml()
-                    .map_err(NookError::from)?;
-                Ok((yaml, expected_codes))
-            }
-            mut other => {
-                other.zeroize_plaintext();
-                Err(NookError::Precondition(
-                    nook_core::EnginePrecondition::AuthenticatorExpected,
-                ))
-            }
+        let selected = (nook_core::ReplacementProjection {
+            live: &self.vault.meta,
+            crypto,
+        })
+        .select_authenticator(id)
+        .map_err(NookError::from)?;
+        let nook_core::BackupSourceSelection::Authenticator(selected) = selected else {
+            return Err(NookError::Precondition(
+                nook_core::EnginePrecondition::AuthenticatorExpected,
+            ));
         };
-        drop(codes);
-        let (yaml, expected_codes) = result?;
-        let new_id = nook_core::SecretId::generate()
-            .map_err(NookError::from)?
-            .to_string();
+        let payload = review.attach(selected).map_err(NookError::from)?;
+        let new_id = SecretId::generate().map_err(NookError::from)?;
         self.replace_secret_with_projection_verification(SecretReplacementInput {
-            old_id: secret_id.to_owned(),
-            new_id: new_id.clone(),
-            secret_type: SecretType::Authenticator,
-            data: yaml,
-            verification: SecretProjectionVerification::AuthenticatorBackupCodes {
-                intended: expected_codes,
-                reviewed: reviewed_codes,
-                mode,
-            },
+            new_id: new_id.clone().into(),
+            content: nook_core::SecretReplacementContent::ReviewedAuthenticator(payload),
         })
         .await?;
-        Ok(NookAuthenticatorBackupAttachResult {
-            secret_id: new_id,
-            backup_codes_verified: true,
-            reviewed_input_persisted: true,
-        })
+        Ok(NookAuthenticatorBackupAttachResult { secret_id: new_id })
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod wasm_tests {
     use super::*;
+    use crate::TypedInput;
     use nook_core::{AuthenticatorSecret, VaultApplication};
     use wasm_bindgen_test::*;
 
@@ -195,7 +167,12 @@ mod wasm_tests {
             event_count_before_rejection + 1
         );
 
-        let replacement_id = SecretId::parse(&proof.secret_id())?;
+        let encoded_id = proof
+            .secret_id()
+            .map_err(|error| anyhow::anyhow!("encode receipt ID: {error:?}"))?;
+        assert!(encoded_id.js_value().is_string());
+        let replacement_id = encoded_id.decode()?;
+        assert_eq!(replacement_id, proof.secret_id);
         assert!(
             !manager
                 .vault

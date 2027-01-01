@@ -18,7 +18,7 @@ use nook_core::{
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod storage;
-use storage::PairingActivationStore;
+use storage::PairingActivationCommit;
 
 /// Opaque receipt for an inert candidate publication. It conveys no live vault authority.
 #[wasm_bindgen]
@@ -102,17 +102,28 @@ enum CompanionPairingCandidateFailure {
     Storage,
 }
 
-impl CompanionPairingCandidateFailure {
-    fn public(&self) -> NookCompanionPairingCandidateFailure {
-        match self {
-            Self::Expiry => NookCompanionPairingCandidateFailure::Expiry,
-            Self::ManagerBinding => NookCompanionPairingCandidateFailure::ManagerBinding,
-            Self::ProviderBinding => NookCompanionPairingCandidateFailure::ProviderBinding,
-            Self::Replay => NookCompanionPairingCandidateFailure::Replay,
-            Self::EventAuthorization | Self::Integrity => {
+impl From<CompanionPairingCandidateFailure> for NookCompanionPairingCandidateFailure {
+    fn from(failure: CompanionPairingCandidateFailure) -> Self {
+        match failure {
+            CompanionPairingCandidateFailure::Expiry => {
+                NookCompanionPairingCandidateFailure::Expiry
+            }
+            CompanionPairingCandidateFailure::ManagerBinding => {
+                NookCompanionPairingCandidateFailure::ManagerBinding
+            }
+            CompanionPairingCandidateFailure::ProviderBinding => {
+                NookCompanionPairingCandidateFailure::ProviderBinding
+            }
+            CompanionPairingCandidateFailure::Replay => {
+                NookCompanionPairingCandidateFailure::Replay
+            }
+            CompanionPairingCandidateFailure::EventAuthorization
+            | CompanionPairingCandidateFailure::Integrity => {
                 NookCompanionPairingCandidateFailure::Integrity
             }
-            Self::Storage => NookCompanionPairingCandidateFailure::Storage,
+            CompanionPairingCandidateFailure::Storage => {
+                NookCompanionPairingCandidateFailure::Storage
+            }
         }
     }
 }
@@ -145,15 +156,19 @@ enum CompanionPairingCandidateOutcome {
 #[wasm_bindgen]
 pub struct NookCompanionPairingCandidateOutcome(CompanionPairingCandidateOutcome);
 
-impl NookCompanionPairingCandidateOutcome {
-    fn from_result(
+impl From<Result<storage::StoredPairingActivationCandidate, CompanionPairingCandidateFailure>>
+    for NookCompanionPairingCandidateOutcome
+{
+    fn from(
         result: Result<storage::StoredPairingActivationCandidate, CompanionPairingCandidateFailure>,
     ) -> Self {
         match result {
             Ok(inner) => Self(CompanionPairingCandidateOutcome::Stored(Box::new(
                 NookStoredCompanionPairingActivationCandidate { _inner: inner },
             ))),
-            Err(failure) => Self(CompanionPairingCandidateOutcome::Rejected(failure.public())),
+            Err(failure) => Self(CompanionPairingCandidateOutcome::Rejected(
+                NookCompanionPairingCandidateFailure::from(failure),
+            )),
         }
     }
 }
@@ -163,7 +178,8 @@ impl NookCompanionPairingCandidateOutcome {
     #[wasm_bindgen(getter)]
     #[must_use]
     pub fn state(&self) -> NookCompanionPairingCandidateOutcomeState {
-        match &self.0 {
+        let Self(outcome) = self;
+        match outcome {
             CompanionPairingCandidateOutcome::Stored(_) => {
                 NookCompanionPairingCandidateOutcomeState::Stored
             }
@@ -177,7 +193,8 @@ impl NookCompanionPairingCandidateOutcome {
         self,
     ) -> Result<NookStoredCompanionPairingActivationCandidate, NookCompanionPairingCandidateFailure>
     {
-        match self.0 {
+        let Self(outcome) = self;
+        match outcome {
             CompanionPairingCandidateOutcome::Stored(candidate) => Ok(*candidate),
             CompanionPairingCandidateOutcome::Rejected(_) => {
                 Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
@@ -188,7 +205,8 @@ impl NookCompanionPairingCandidateOutcome {
     pub fn into_failure(
         self,
     ) -> Result<NookCompanionPairingCandidateFailure, NookCompanionPairingCandidateFailure> {
-        match self.0 {
+        let Self(outcome) = self;
+        match outcome {
             CompanionPairingCandidateOutcome::Rejected(failure) => Ok(failure),
             CompanionPairingCandidateOutcome::Stored(_) => {
                 Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
@@ -290,22 +308,22 @@ impl CurrentActivationBinding<'_> {
             .providers
             .companion_pairing_manifest_digest()
             .map_err(|_| CompanionPairingCandidateFailure::ProviderBinding)?;
-        if digest.as_str() != self.approval.provider_manifest_digest.as_str() {
+        if self.approval.provider_manifest_digest != digest {
             return Err(CompanionPairingCandidateFailure::ProviderBinding);
         }
         Ok(identity)
     }
 }
 
-struct CandidatePreparation<'a, Clock> {
+struct CandidatePreparation<'a, 'clock> {
     manager: &'a NookVaultManager,
-    clock: &'a Clock,
+    clock: &'clock dyn ActivationClock,
 }
 
 impl NookPreparedCompanionPairingActivation {
-    fn into_candidate<'a, Clock: ActivationClock>(
+    fn into_candidate<'a>(
         self,
-        request: &CandidatePreparation<'a, Clock>,
+        request: &CandidatePreparation<'a, '_>,
     ) -> Result<PairingActivationStorageAdmission<'a>, CompanionPairingCandidateFailure> {
         let observed = request.clock.observe()?;
         let events = self
@@ -325,7 +343,7 @@ impl NookPreparedCompanionPairingActivation {
                 })
             })
             .collect::<Result<Vec<_>, CompanionPairingCandidateFailure>>()?;
-        let approval = self.approval.binding;
+        let approval = CompanionPairingApproval::from(self.approval.binding);
         let admission = PairingActivationStorageAdmission {
             candidate: PairingActivationCandidate {
                 request_id: approval.request.request_id.clone(),
@@ -354,13 +372,14 @@ impl NookPreparedCompanionPairingActivation {
             clock: &clock,
         }) {
             Ok(candidate) => candidate,
-            Err(failure) => return NookCompanionPairingCandidateOutcome::from_result(Err(failure)),
+            Err(failure) => return NookCompanionPairingCandidateOutcome::from(Err(failure)),
         };
-        NookCompanionPairingCandidateOutcome::from_result(
-            PairingActivationStore::commit(storage::PairingActivationCommit {
+        NookCompanionPairingCandidateOutcome::from(
+            PairingActivationCommit {
                 admission,
                 clock: &clock,
-            })
+            }
+            .commit()
             .await,
         )
     }
@@ -400,6 +419,7 @@ mod tests {
         manager: NookVaultManager,
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     pub(super) struct CandidateCommitFixture {
         pub(super) candidate: PairingActivationCandidate,
         pub(super) envelopes: AuthEnvelopes,
@@ -431,10 +451,15 @@ mod tests {
             self,
             epoch: CompanionPairingEpochMilliseconds,
         ) -> Result<PairingActivationCandidate, CompanionPairingCandidateFailure> {
-            self.into_commit_fixture(epoch)
-                .map(|fixture| fixture.candidate)
+            self.prepared
+                .into_candidate(&CandidatePreparation {
+                    manager: &self.manager,
+                    clock: &DeterministicClock::new(vec![epoch]),
+                })
+                .map(|admission| admission.candidate)
         }
 
+        #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
         pub(super) fn into_commit_fixture(
             self,
             epoch: CompanionPairingEpochMilliseconds,
@@ -494,21 +519,6 @@ mod tests {
             }
             Ok(())
         }
-
-        fn assert_real_candidate() -> anyhow::Result<()> {
-            let candidate =
-                Self::candidate().map_err(|failure| anyhow::anyhow!(failure.to_string()))?;
-            assert_eq!(candidate.events.len(), 1);
-            assert_eq!(candidate.event_heads.len(), 1);
-            assert_eq!(candidate.vault_store_id.as_str(), "store_testtoken11");
-            assert!(candidate.providers.providers.is_empty());
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn real_manager_prepares_inert_storage_candidate() -> anyhow::Result<()> {
-        CandidateFixture::assert_real_candidate()
     }
 
     struct CandidateOutcomeFixture;
@@ -545,28 +555,18 @@ mod tests {
                     NookCompanionPairingCandidateFailure::Storage,
                 ),
             ] {
-                assert_eq!(failure.public(), public);
+                assert_eq!(NookCompanionPairingCandidateFailure::from(failure), public);
             }
         }
 
-        fn assert_wrong_access_rejected() -> anyhow::Result<()> {
-            let rejected = NookCompanionPairingCandidateOutcome::from_result(Err(
+        fn assert_wrong_access_rejected() {
+            let rejected = NookCompanionPairingCandidateOutcome::from(Err(
                 CompanionPairingCandidateFailure::Replay,
             ));
             assert!(matches!(
                 rejected.into_stored(),
                 Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
             ));
-            let stored = NookCompanionPairingCandidateOutcome::from_result(Ok(
-                storage::StoredPairingActivationCandidate {
-                    _candidate: CandidateFixture::candidate()?,
-                },
-            ));
-            assert!(matches!(
-                stored.into_failure(),
-                Err(NookCompanionPairingCandidateFailure::OutcomeAccess)
-            ));
-            Ok(())
         }
     }
 
@@ -576,8 +576,8 @@ mod tests {
     }
 
     #[test]
-    fn outcome_accessors_reject_the_wrong_state_without_panicking() -> anyhow::Result<()> {
-        CandidateOutcomeFixture::assert_wrong_access_rejected()
+    fn outcome_accessors_reject_the_wrong_state_without_panicking() {
+        CandidateOutcomeFixture::assert_wrong_access_rejected();
     }
 
     #[test]

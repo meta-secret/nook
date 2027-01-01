@@ -1,5 +1,7 @@
 // Self-contained phase data, also compiled by the lifecycle's contract examples.
 
+use std::num::NonZeroU32;
+
 use serde::Serialize;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -10,13 +12,18 @@ pub(super) struct ActiveAuthorization {
 
 pub(super) struct CleaningAuthorization {
     epoch: String,
-    cleanup_count: u32,
+    attempts: CleanupAttempts,
     requirement: FullCleanupRequirement,
 }
 
 enum FullCleanupRequirement {
     NotRequired,
     Required,
+}
+
+enum CleanupDecision {
+    Activate,
+    Pending(FullCleanupRequirement),
 }
 
 /// Evidence reported by the cleanup operation, rechecked against current state.
@@ -39,11 +46,35 @@ pub enum CleanupTransitionError {
 pub(super) enum CleanupCompletion {
     Pending(CleaningAuthorization),
     Activated(ActiveAuthorization),
+    StaleEpoch(CleaningAuthorization),
 }
 
-pub(super) struct CleanupRejection {
-    pub(super) state: CleaningAuthorization,
-    pub(super) error: CleanupTransitionError,
+pub(super) enum CleanupRelease {
+    Released(CleaningAuthorization),
+    StaleEpoch(CleaningAuthorization),
+}
+
+enum CleanupAttempts {
+    Idle,
+    Running(NonZeroU32),
+}
+
+impl CleanupAttempts {
+    fn begin(self) -> Self {
+        match self {
+            Self::Idle => Self::Running(NonZeroU32::MIN),
+            Self::Running(count) => Self::Running(count.saturating_add(1)),
+        }
+    }
+
+    fn finish(self) -> Self {
+        match self {
+            Self::Idle => Self::Idle,
+            Self::Running(count) => {
+                NonZeroU32::new(count.get() - 1).map_or(Self::Idle, Self::Running)
+            }
+        }
+    }
 }
 
 impl ActiveAuthorization {
@@ -64,7 +95,7 @@ impl ActiveAuthorization {
         drop(self.epoch);
         CleaningAuthorization {
             epoch: next_epoch,
-            cleanup_count: 1,
+            attempts: CleanupAttempts::Running(NonZeroU32::MIN),
             requirement: FullCleanupRequirement::NotRequired,
         }
     }
@@ -76,7 +107,7 @@ impl CleaningAuthorization {
     }
 
     pub(super) fn begin_overlapping_cleanup(mut self) -> Self {
-        self.cleanup_count = self.cleanup_count.saturating_add(1);
+        self.attempts = self.attempts.begin();
         self
     }
 
@@ -84,45 +115,50 @@ impl CleaningAuthorization {
         mut self,
         candidate: &str,
         evidence: CleanupEvidence,
-    ) -> Result<CleanupCompletion, CleanupRejection> {
+    ) -> CleanupCompletion {
         if candidate != self.epoch {
-            return Err(CleanupRejection {
-                state: self,
-                error: CleanupTransitionError::StaleEpoch,
-            });
+            return CleanupCompletion::StaleEpoch(self);
         }
-        if matches!(evidence, CleanupEvidence::Full) {
-            self.requirement = FullCleanupRequirement::NotRequired;
-        }
-        if self.cleanup_count > 1 {
-            self.cleanup_count -= 1;
-        } else if self.cleanup_count == 1 {
-            if matches!(self.requirement, FullCleanupRequirement::NotRequired) {
-                return Ok(CleanupCompletion::Activated(ActiveAuthorization::new(
-                    self.epoch,
-                )));
+        match self.decision(evidence) {
+            CleanupDecision::Activate => {
+                CleanupCompletion::Activated(ActiveAuthorization::new(self.epoch))
             }
-            self.cleanup_count = 0;
+            CleanupDecision::Pending(requirement) => {
+                self.requirement = requirement;
+                self.attempts = self.attempts.finish();
+                CleanupCompletion::Pending(self)
+            }
         }
-        Ok(CleanupCompletion::Pending(self))
     }
 
     pub(super) fn is_final_cleanup(&self, candidate: &str, evidence: CleanupEvidence) -> bool {
-        candidate == self.epoch
-            && self.cleanup_count == 1
-            && (matches!(self.requirement, FullCleanupRequirement::NotRequired)
-                || matches!(evidence, CleanupEvidence::Full))
+        candidate == self.epoch && matches!(self.decision(evidence), CleanupDecision::Activate)
     }
 
-    pub(super) fn release_cleanup(mut self, candidate: &str) -> Result<Self, CleanupRejection> {
-        if candidate != self.epoch {
-            return Err(CleanupRejection {
-                state: self,
-                error: CleanupTransitionError::StaleEpoch,
-            });
+    fn decision(&self, evidence: CleanupEvidence) -> CleanupDecision {
+        match (&self.requirement, evidence) {
+            (FullCleanupRequirement::Required, CleanupEvidence::Partial) => {
+                CleanupDecision::Pending(FullCleanupRequirement::Required)
+            }
+            (FullCleanupRequirement::NotRequired, CleanupEvidence::Partial)
+            | (
+                FullCleanupRequirement::NotRequired | FullCleanupRequirement::Required,
+                CleanupEvidence::Full,
+            ) => match self.attempts {
+                CleanupAttempts::Running(NonZeroU32::MIN) => CleanupDecision::Activate,
+                CleanupAttempts::Idle | CleanupAttempts::Running(_) => {
+                    CleanupDecision::Pending(FullCleanupRequirement::NotRequired)
+                }
+            },
         }
-        self.cleanup_count = self.cleanup_count.saturating_sub(1);
+    }
+
+    pub(super) fn release_cleanup(mut self, candidate: &str) -> CleanupRelease {
+        if candidate != self.epoch {
+            return CleanupRelease::StaleEpoch(self);
+        }
+        self.attempts = self.attempts.finish();
         self.requirement = FullCleanupRequirement::Required;
-        Ok(self)
+        CleanupRelease::Released(self)
     }
 }

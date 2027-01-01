@@ -1,11 +1,9 @@
 //! Extension-local transfer of encrypted cache entries synthesized during import.
 
-use crate::storage::indexed_db::SeedSecretSearchCatalogRequest;
 use crate::{NookDatabase, NookError, TypedOutput};
 use nook_core::{
     AppId, DevicePublicKey, DeviceSigningPublicKey, EncodedSearchCatalogHint,
-    EncryptedSearchCatalogBucket, EventGraphDeviceAccessRequest, EventId, ImportedSearchCatalogRow,
-    ImportedSearchCatalogRows, PublishedSearchCatalogHintRequest,
+    EncryptedSearchCatalogBucket, EventId, ImportedSearchCatalogRow, ImportedSearchCatalogRows,
     SECRET_SEARCH_CATALOG_BUCKET_COUNT, SearchCatalogBucketPayload, SearchCatalogHintAdmitRequest,
     SearchCatalogHintContext, SearchCatalogHintSignRequest, SecretSearchCatalog,
     SignedSearchCatalogHint, StoreId, VaultType,
@@ -35,11 +33,6 @@ pub struct NookExtensionLocalEventLogUpdate {
     pub(in crate::manager) device_public_key: DevicePublicKey,
     pub(in crate::manager) device_signing_public_key: DeviceSigningPublicKey,
     pub(in crate::manager) catalog_hint: NookEncryptedSearchCatalogHint,
-}
-
-pub(in crate::manager) struct ExtensionSearchCatalogSeed {
-    pub(in crate::manager) update: NookExtensionLocalEventLogUpdate,
-    pub(in crate::manager) published_event_ids: Vec<String>,
 }
 
 impl NookVaultManager {
@@ -126,52 +119,6 @@ impl NookVaultManager {
         Ok(NookEncryptedSearchCatalogHint::Sealed { encoded })
     }
 
-    pub(in crate::manager) async fn seed_extension_search_catalog_hint(
-        &self,
-        request: ExtensionSearchCatalogSeed,
-    ) -> Result<(), NookError> {
-        let ExtensionSearchCatalogSeed {
-            update: request,
-            published_event_ids,
-        } = request;
-        let NookEncryptedSearchCatalogHint::Sealed { encoded } = request.catalog_hint else {
-            return Ok(());
-        };
-        if self.vault.store_id != request.vault_store_id.as_str() {
-            return Err(NookError::Database(
-                "Catalog scope did not match.".to_owned(),
-            ));
-        }
-        let store = NookDatabase::load_local_event_store(request.vault_store_id.as_str()).await?;
-        let graph = store.load_graph(request.vault_store_id.as_str())?;
-        let recipient = EventGraphDeviceAccessRequest {
-            expected_device_id: &request.device_id,
-            expected_public_key: &request.device_public_key,
-            expected_signing_public_key: &request.device_signing_public_key,
-        };
-        let published_event_ids = published_event_ids
-            .iter()
-            .map(|id| EventId::parse(id))
-            .collect::<Result<Vec<_>, _>>()?;
-        let buckets =
-            SignedSearchCatalogHint::admit_published(PublishedSearchCatalogHintRequest {
-                hint: SearchCatalogHintAdmitRequest {
-                    encoded: &encoded,
-                    context: SearchCatalogHintContext {
-                        store_id: &request.vault_store_id,
-                        graph: &graph,
-                    },
-                },
-                event_ids: &published_event_ids,
-                recipient: &recipient,
-            })?;
-        NookDatabase::seed_secret_search_catalog_if_empty(SeedSecretSearchCatalogRequest {
-            store_id: &request.vault_store_id,
-            buckets: &buckets,
-        })
-        .await
-    }
-
     async fn current_extension_search_catalog_hint(
         &self,
         store_id: &StoreId,
@@ -210,6 +157,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::storage::indexed_db::SeedSecretSearchCatalogRequest;
     use nook_core::{SymmetricKey, VaultCrypto};
     use wasm_bindgen_test::wasm_bindgen_test;
 

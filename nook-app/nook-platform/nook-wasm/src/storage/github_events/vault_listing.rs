@@ -12,11 +12,12 @@ use super::{
     GitHubDiscovery, GitHubDiscoveryRequest, GitHubEventStore, GitHubPublication, GitHubRepository,
 };
 use crate::NookError;
+use crate::storage::checked_event_write::EventWriteProvider;
 use crate::storage::cloud_floor::CloudFloor;
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::DirectLog;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
+    CheckedKeyringWrite, CountedVaultNamespace, ListedVault, ObservedVault, ProviderLocation,
 };
 use std::slice;
 
@@ -39,7 +40,7 @@ impl GitHubRepository<'_> {
 
 impl ProviderLocation for GitHubRepository<'_> {
     type Namespace = PlacedNamespace;
-    const PROVIDER: &'static str = "GitHub";
+    const PROVIDER: EventWriteProvider = EventWriteProvider::GitHub;
 
     async fn namespaces(
         &self,
@@ -101,28 +102,29 @@ impl ProviderLocation for GitHubRepository<'_> {
         future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
     }
 
-    async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {
+    async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
         let mut discovery = GitHubDiscovery::default();
         let listing = self
             .discover(GitHubDiscoveryRequest {
-                location: write.namespace.location(),
+                location: write.namespace().location(),
                 discovery: &mut discovery,
             })
             .await?;
-        let floor = self.floor(write.namespace);
+        let floor = self.floor(write.namespace());
         floor.check(&listing.ids).await?;
-        let mut confirmed = write.approved.clone();
-        confirmed.insert(write.event.event_id().clone());
-        if &listing.ids != write.approved && listing.ids != confirmed {
+        let mut confirmed = write.approved().clone();
+        confirmed.insert(write.event().event_id().clone());
+        if &listing.ids != write.approved() && listing.ids != confirmed {
             return Err(NookError::CloudInventoryConflict);
         }
-        self.store(write.namespace)
+        self.store(write.namespace())
             .publish_events(GitHubPublication {
-                events: slice::from_ref(&write.event),
+                events: slice::from_ref(write.event()),
                 approved: &listing.ids,
                 discovery: &mut discovery,
             })
-            .await?;
-        floor.published(&confirmed).await
+            .await?
+            .publish(&floor)
+            .await
     }
 }

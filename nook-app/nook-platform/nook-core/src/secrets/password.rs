@@ -1,17 +1,13 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
-use serde::{Deserialize, Serialize};
-use std::mem;
+use serde::{Deserialize, Serialize, Serializer};
+use std::{cmp::Ordering, mem};
 use tsify::Tsify;
+use zeroize::Zeroizing;
 
 use crate::PasswordCharacterCount;
 use crate::errors::{PasswordError, PasswordResult};
 use wasm_bindgen::prelude::wasm_bindgen;
-
-const LOWERCASE: &str = "abcdefghijklmnopqrstuvwxyz";
-const UPPERCASE: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const NUMBERS: &str = "0123456789";
-const SYMBOLS: &str = "!@#$%^&*()_+-=[]{}|;:,.<>?";
 
 pub const MIN_PASSWORD_LENGTH: PasswordCharacterCount = PasswordCharacterCount::RECOMMENDED_MINIMUM;
 pub const MAX_PASSWORD_LENGTH: PasswordCharacterCount = PasswordCharacterCount::GENERATOR_MAXIMUM;
@@ -54,10 +50,148 @@ impl From<PasswordCharacterSet> for bool {
     }
 }
 
-/// A validated alphabet and length. Only validated options can construct it.
+/// Only a bounded number of random words can be allocated for a password.
+struct GeneratorLength(PasswordCharacterCount);
+
+impl TryFrom<PasswordCharacterCount> for GeneratorLength {
+    type Error = PasswordError;
+
+    fn try_from(count: PasswordCharacterCount) -> PasswordResult<Self> {
+        match count {
+            length if (MIN_PASSWORD_LENGTH..=MAX_PASSWORD_LENGTH).contains(&length) => {
+                Ok(Self(length))
+            }
+            _ => Err(PasswordError::LengthOutOfRange {
+                min: MIN_PASSWORD_LENGTH,
+                max: MAX_PASSWORD_LENGTH,
+            }),
+        }
+    }
+}
+
+/// One protected random word per admitted output character.
+struct PasswordDraws(Zeroizing<Vec<[u8; 4]>>);
+
+impl GeneratorLength {
+    fn draw(self) -> PasswordResult<PasswordDraws> {
+        let Self(length) = self;
+        let mut words = Zeroizing::new(Vec::new());
+        while let Ordering::Less = PasswordCharacterCount::from(words.len()).cmp(&length) {
+            words.push([0; 4]);
+        }
+        getrandom::fill(words.as_flattened_mut())
+            .map_err(|error| PasswordError::RandomBytes(error.to_string()))?;
+        Ok(PasswordDraws(words))
+    }
+}
+
+struct NonEmptyAlphabet(String);
+
+impl NonEmptyAlphabet {
+    const LOWERCASE: &str = "abcdefghijklmnopqrstuvwxyz";
+    const UPPERCASE: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const NUMBERS: &str = "0123456789";
+    const SYMBOLS: &str = "!@#$%^&*()_+-=[]{}|;:,.<>?";
+
+    fn select(&self, draw: u32) -> PasswordResult<char> {
+        let Self(characters) = self;
+        let index = draw as usize % characters.len();
+        characters
+            .as_bytes()
+            .get(index)
+            .copied()
+            .map(char::from)
+            .ok_or_else(|| {
+                PasswordError::RandomBytes(
+                    "validated password character set was unavailable".to_owned(),
+                )
+            })
+    }
+}
+
+impl PasswordDraws {
+    fn sample(self, alphabet: &NonEmptyAlphabet) -> PasswordResult<GeneratedPassword> {
+        let Self(words) = self;
+        let mut password = Zeroizing::new(String::with_capacity(words.len()));
+        for word in words.iter() {
+            password.push(alphabet.select(u32::from_le_bytes(*word))?);
+        }
+        Ok(GeneratedPassword(password))
+    }
+}
+
+/// Generated text stays guarded until it is sealed in a secret or serialized to the browser.
+#[derive(Tsify)]
+#[tsify(type = "string")]
+pub struct GeneratedPassword(Zeroizing<String>);
+
+impl Serialize for GeneratedPassword {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(password) = self;
+        serializer.serialize_str(password)
+    }
+}
+
+impl GeneratedPassword {
+    /// Replace a key without leaving either the previous or generated value unguarded.
+    #[must_use]
+    pub fn apply_to_api_key(self, mut key: crate::ApiKeySecret) -> crate::ApiKeySecret {
+        let Self(mut password) = self;
+        mem::swap(&mut *password, &mut key.key);
+        key
+    }
+
+    #[must_use]
+    pub fn character_count(&self) -> PasswordCharacterCount {
+        let Self(password) = self;
+        PasswordCharacterCount::from(password.chars().count())
+    }
+
+    #[must_use]
+    pub fn strength(&self) -> PasswordStrengthLevel {
+        let Self(password) = self;
+        PasswordStrengthLevel::estimate(password)
+    }
+}
+
+impl TryFrom<PasswordGenerationOptions> for NonEmptyAlphabet {
+    type Error = PasswordError;
+
+    fn try_from(options: PasswordGenerationOptions) -> PasswordResult<Self> {
+        let mut alphabet = String::new();
+        if let PasswordCharacterSet::Included = options.lowercase {
+            alphabet.push_str(Self::LOWERCASE);
+        }
+        if let PasswordCharacterSet::Included = options.uppercase {
+            alphabet.push_str(Self::UPPERCASE);
+        }
+        if let PasswordCharacterSet::Included = options.numbers {
+            alphabet.push_str(Self::NUMBERS);
+        }
+        if let PasswordCharacterSet::Included = options.symbols {
+            alphabet.push_str(Self::SYMBOLS);
+        }
+        match alphabet.len() {
+            0 => Err(PasswordError::NoCharacterSet),
+            _ => Ok(Self(alphabet)),
+        }
+    }
+}
+
+/// A generator can consume only a checked length and a nonempty alphabet.
 pub struct PasswordGeneration {
-    charset: String,
-    length: PasswordCharacterCount,
+    alphabet: NonEmptyAlphabet,
+    length: GeneratorLength,
+}
+
+impl TryFrom<PasswordGenerationOptions> for PasswordGeneration {
+    type Error = PasswordError;
+
+    fn try_from(options: PasswordGenerationOptions) -> PasswordResult<Self> {
+        let length = GeneratorLength::try_from(options.length)?;
+        let alphabet = NonEmptyAlphabet::try_from(options)?;
+        Ok(Self { alphabet, length })
+    }
 }
 
 impl Default for PasswordGenerationOptions {
@@ -73,73 +207,14 @@ impl Default for PasswordGenerationOptions {
 }
 
 impl PasswordGenerationOptions {
-    pub fn validate(self) -> PasswordResult<PasswordGeneration> {
-        if !(usize::from(MIN_PASSWORD_LENGTH)..=usize::from(MAX_PASSWORD_LENGTH))
-            .contains(&usize::from(self.length))
-        {
-            return Err(PasswordError::LengthOutOfRange {
-                min: MIN_PASSWORD_LENGTH,
-                max: MAX_PASSWORD_LENGTH,
-            });
-        }
-        if [self.lowercase, self.uppercase, self.numbers, self.symbols]
-            .iter()
-            .all(|selection| matches!(selection, PasswordCharacterSet::Excluded))
-        {
-            return Err(PasswordError::NoCharacterSet);
-        }
-        Ok(PasswordGeneration {
-            charset: self.charset(),
-            length: self.length,
-        })
-    }
-
-    pub fn generate(self) -> PasswordResult<String> {
-        self.validate()?.generate()
-    }
-
-    fn charset(self) -> String {
-        let mut chars = String::new();
-        if matches!(self.lowercase, PasswordCharacterSet::Included) {
-            chars.push_str(LOWERCASE);
-        }
-        if matches!(self.uppercase, PasswordCharacterSet::Included) {
-            chars.push_str(UPPERCASE);
-        }
-        if matches!(self.numbers, PasswordCharacterSet::Included) {
-            chars.push_str(NUMBERS);
-        }
-        if matches!(self.symbols, PasswordCharacterSet::Included) {
-            chars.push_str(SYMBOLS);
-        }
-        chars
+    pub fn generate(self) -> PasswordResult<GeneratedPassword> {
+        PasswordGeneration::try_from(self)?.generate()
     }
 }
 
 impl PasswordGeneration {
-    pub fn generate(self) -> PasswordResult<String> {
-        let charset_bytes = self.charset.as_bytes();
-        let password_length = usize::from(self.length);
-        let mut random = zeroize::Zeroizing::new(vec![0u8; password_length * 4]);
-        getrandom::fill(&mut random).map_err(|e| PasswordError::RandomBytes(e.to_string()))?;
-
-        let mut password = zeroize::Zeroizing::new(String::with_capacity(password_length));
-        for bytes in random.as_chunks::<4>().0 {
-            if password.len() >= password_length {
-                break;
-            }
-            let n = u32::from_le_bytes(*bytes) as usize;
-            let idx = n % charset_bytes.len();
-            let Some(character) = charset_bytes.get(idx).copied() else {
-                return Err(PasswordError::RandomBytes(
-                    "validated password character set was unavailable".to_owned(),
-                ));
-            };
-            password.push(char::from(character));
-        }
-
-        password.truncate(password_length);
-        Ok(mem::take(&mut *password))
+    pub fn generate(self) -> PasswordResult<GeneratedPassword> {
+        self.length.draw()?.sample(&self.alphabet)
     }
 }
 
@@ -218,19 +293,6 @@ mod tests {
     }
 
     #[test]
-    fn generates_password_with_requested_length() -> anyhow::Result<()> {
-        let password = PasswordGenerationOptions::generate(PasswordGenerationOptions {
-            length: 24.into(),
-            lowercase: PasswordCharacterSet::Included,
-            uppercase: PasswordCharacterSet::Included,
-            numbers: PasswordCharacterSet::Included,
-            symbols: PasswordCharacterSet::Excluded,
-        })?;
-        assert_eq!(password.len(), 24);
-        Ok(())
-    }
-
-    #[test]
     fn rejects_empty_charset() -> anyhow::Result<()> {
         let err = PasswordGenerationOptions::generate(PasswordGenerationOptions {
             length: 16.into(),
@@ -241,91 +303,74 @@ mod tests {
         })
         .err()
         .ok_or_else(|| anyhow::anyhow!("password test should reject invalid input"))?;
+        assert!(matches!(err, PasswordError::NoCharacterSet));
         assert!(err.to_string().contains("at least one character set"));
         Ok(())
     }
 
     #[test]
-    fn rejects_invalid_length() -> anyhow::Result<()> {
-        let err = PasswordGenerationOptions::generate(PasswordGenerationOptions {
-            length: 4.into(),
-            lowercase: PasswordCharacterSet::Included,
-            uppercase: PasswordCharacterSet::Excluded,
-            numbers: PasswordCharacterSet::Excluded,
-            symbols: PasswordCharacterSet::Excluded,
-        })
-        .err()
-        .ok_or_else(|| anyhow::anyhow!("password test should reject invalid input"))?;
-        assert!(err.to_string().contains("between 8 and 128"));
-        Ok(())
+    fn rejects_invalid_length() {
+        let short = PasswordGenerationOptions {
+            length: 7.into(),
+            ..PasswordGenerationOptions::default()
+        };
+        let long = PasswordGenerationOptions {
+            length: 129.into(),
+            ..short
+        };
+        assert!(matches!(
+            PasswordGeneration::try_from(short),
+            Err(error @ PasswordError::LengthOutOfRange { .. }) if error.to_string().contains("between 8 and 128")
+        ));
+        assert!(matches!(
+            PasswordGeneration::try_from(long),
+            Err(PasswordError::LengthOutOfRange {
+                min: MIN_PASSWORD_LENGTH,
+                max: MAX_PASSWORD_LENGTH
+            })
+        ));
     }
 
-    #[test]
-    fn uses_only_selected_charsets() -> anyhow::Result<()> {
-        let password = PasswordGenerationOptions::generate(PasswordGenerationOptions {
-            length: 32.into(),
-            lowercase: PasswordCharacterSet::Included,
-            uppercase: PasswordCharacterSet::Excluded,
-            numbers: PasswordCharacterSet::Included,
-            symbols: PasswordCharacterSet::Excluded,
-        })?;
-        assert!(
-            password
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-        );
-        Ok(())
+    impl GeneratedPassword {
+        fn assert_alphanumeric(&self) {
+            let Self(text) = self;
+            assert!(
+                text.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            );
+        }
+
+        fn assert_symbols(&self) {
+            let Self(text) = self;
+            assert!(text.chars().all(|c| NonEmptyAlphabet::SYMBOLS.contains(c)));
+        }
     }
 
     #[test]
     fn accepts_min_and_max_length() -> anyhow::Result<()> {
-        let min = PasswordGenerationOptions::generate(PasswordGenerationOptions {
+        let alphanumeric = PasswordGenerationOptions {
             length: MIN_PASSWORD_LENGTH,
-            lowercase: PasswordCharacterSet::Included,
             uppercase: PasswordCharacterSet::Excluded,
-            numbers: PasswordCharacterSet::Excluded,
             symbols: PasswordCharacterSet::Excluded,
-        })?;
-        assert_eq!(min.len(), usize::from(MIN_PASSWORD_LENGTH));
+            ..PasswordGenerationOptions::default()
+        };
+        let min = alphanumeric.generate()?;
+        assert_eq!(min.character_count(), MIN_PASSWORD_LENGTH);
+        min.assert_alphanumeric();
 
-        let max = PasswordGenerationOptions::generate(PasswordGenerationOptions {
+        let symbols = PasswordGenerationOptions {
             length: MAX_PASSWORD_LENGTH,
-            lowercase: PasswordCharacterSet::Included,
-            uppercase: PasswordCharacterSet::Excluded,
-            numbers: PasswordCharacterSet::Excluded,
-            symbols: PasswordCharacterSet::Excluded,
-        })?;
-        assert_eq!(max.len(), usize::from(MAX_PASSWORD_LENGTH));
-        Ok(())
-    }
-
-    #[test]
-    fn rejects_length_above_max() -> anyhow::Result<()> {
-        let err = PasswordGenerationOptions::generate(PasswordGenerationOptions {
-            length: (usize::from(MAX_PASSWORD_LENGTH) + 1).into(),
-            lowercase: PasswordCharacterSet::Included,
-            uppercase: PasswordCharacterSet::Excluded,
-            numbers: PasswordCharacterSet::Excluded,
-            symbols: PasswordCharacterSet::Excluded,
-        })
-        .err()
-        .ok_or_else(|| anyhow::anyhow!("password test should reject invalid input"))?;
-        assert!(err.to_string().contains("between 8 and 128"));
-        Ok(())
-    }
-
-    #[test]
-    fn symbols_only_charset() -> anyhow::Result<()> {
-        let password = PasswordGenerationOptions::generate(PasswordGenerationOptions {
-            length: 16.into(),
             lowercase: PasswordCharacterSet::Excluded,
-            uppercase: PasswordCharacterSet::Excluded,
             numbers: PasswordCharacterSet::Excluded,
             symbols: PasswordCharacterSet::Included,
-        })?;
-        assert!(password.chars().all(|c| SYMBOLS.contains(c)));
+            ..alphanumeric
+        };
+        let max = symbols.generate()?;
+        assert_eq!(max.character_count(), MAX_PASSWORD_LENGTH);
+        max.assert_symbols();
         Ok(())
     }
+
     #[test]
     fn mixed_character_selections_preserve_boolean_wire() -> anyhow::Result<()> {
         let json =
@@ -365,10 +410,8 @@ mod tests {
     #[test]
     fn generated_default_passwords_estimate_strong() -> anyhow::Result<()> {
         let password = PasswordGenerationOptions::default().generate()?;
-        assert_eq!(
-            PasswordStrengthLevel::estimate(&password),
-            PasswordStrengthLevel::Strong
-        );
+        assert_eq!(password.character_count(), PasswordCharacterCount::from(20));
+        assert_eq!(password.strength(), PasswordStrengthLevel::Strong);
         Ok(())
     }
 }

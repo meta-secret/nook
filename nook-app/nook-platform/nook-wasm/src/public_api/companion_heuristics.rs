@@ -1,33 +1,43 @@
 //! Thin WASM exports for portable auth-companion heuristics and host policy.
 
-use crate::{NookAuthenticationPageObservation, NookAuthenticationPageObservations};
+use crate::{NookAuthenticationPageObservation, NookAuthenticationPageObservations, TypedOutput};
 use nook_companion_core::{
     AuthenticationAdvanceControlObservation, BrowserOAuthLocation, BrowserOAuthLocationEvidence,
 };
 use nook_companion_core::{
+    BackupCodeCandidates, SentinelVaultMatch, SimpleVaultBaseUrl, VaultAppBaseSelection,
+};
+use nook_companion_core::{
     OneTimeCodeEntryEvidence, OneTimeCodeEntrySignals, PageSecondFactorRoute,
 };
-use nook_companion_core::{SentinelVaultMatch, VaultAppBaseSelection};
 use nook_core::AuthenticationControlText;
 use nook_core::AuthenticationPageObservation;
 use nook_core::BackupCodePageText;
 use nook_core::VaultHostObservation;
 use nook_core::VaultHostPolicy;
 use nook_core::{OAuthOriginSupport, OAuthOriginUnsupportedReason, PageInputType};
+use tsify::Ts;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn page_has_backup_code_hint(text: &str) -> bool {
-    BackupCodePageText::new(text).page_has_backup_code_hint()
+    BackupCodePageText::from(text).page_has_backup_code_hint()
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn extract_backup_code_candidates(text: String) -> Vec<String> {
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn extract_backup_code_candidates(
+    text: String,
+) -> Result<Ts<BackupCodeCandidates>, crate::NookRejection> {
     let text = Zeroizing::new(text);
-    BackupCodePageText::new(&text).extract_backup_code_candidates()
+    Ok(BackupCodePageText::from(text.as_str())
+        .extract_backup_code_candidates()
+        .encode()?)
 }
 
 #[wasm_bindgen]
@@ -263,8 +273,14 @@ impl NookOAuthOriginSupport {
 }
 
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn normalize_simple_vault_base_url(value: &str) -> Result<String, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(value).normalize_simple_vault_base_url()?)
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn normalize_simple_vault_base_url(
+    value: &str,
+) -> Result<Ts<SimpleVaultBaseUrl>, crate::NookRejection> {
+    Ok(SimpleVaultBaseUrl::try_from(value)?.encode()?)
 }
 
 #[wasm_bindgen]
@@ -306,8 +322,7 @@ impl NookOAuthOriginSupport {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_host_extension_metadata_file_name(hostname: &str) -> String {
     VaultHostObservation::new(hostname)
         .simple_vault_host()
-        .extension_metadata_file_name()
-        .into()
+        .extension_metadata_file_name().to_string()
 }
 
 /// Origin that hosts the extension package a Simple vault page served on
@@ -368,21 +383,6 @@ mod tests {
     use super::*;
     use nook_core::BrowserOAuthProvider;
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn backup_code_wasm_exports_match_core_policy() {
-        let text = [
-            "Save your backup codes",
-            "A1B2-C3D4-E5F6",
-            "This sentence should not become a code.",
-        ]
-        .join("\n");
-        assert!(BackupCodePageText::new(&text).page_has_backup_code_hint());
-        assert_eq!(
-            BackupCodePageText::new(&text).extract_backup_code_candidates(),
-            vec!["A1B2-C3D4-E5F6".to_owned()]
-        );
-    }
 
     #[wasm_bindgen_test]
     fn oauth_origin_wasm_projection_preserves_missing_and_rejected_locations() {
@@ -473,8 +473,8 @@ mod tests {
 
         assert!(VaultHostObservation::new("simple.dev.nokey.sh").is_simple_vault_hostname());
         assert!(VaultHostObservation::new("sentinel.nokey.sh").is_sentinel_vault_hostname());
-        match VaultHostPolicy::new("https://simple.nokey.sh").normalize_simple_vault_base_url() {
-            Ok(normalized) => assert_eq!(normalized, "https://simple.nokey.sh/"),
+        match normalize_simple_vault_base_url("https://simple.nokey.sh") {
+            Ok(normalized) => assert_eq!(normalized.js_value(), "https://simple.nokey.sh/"),
             Err(error) => panic!("normalize failed: {error:?}"),
         }
     }
@@ -522,62 +522,26 @@ mod tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use nook_core::BrowserOAuthProvider;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn companion_heuristic_exports_cover_policy_and_url_paths_in_wasm() {
-        assert!(BackupCodePageText::new("backup code").page_has_backup_code_hint());
-        assert!(!BackupCodePageText::new("nothing useful").page_has_backup_code_hint());
-        let candidates =
-            BackupCodePageText::new("Save your backup codes\nA1B2-C3D4-E5F6\nignore".into())
-                .extract_backup_code_candidates();
-        assert!(!candidates.is_empty());
+    fn companion_heuristic_exports_cover_policy_and_url_paths_in_wasm()
+    -> Result<(), crate::NookRejection> {
+        let page = "Save your backup codes\nA1B2-C3D4-E5F6\n1234 5678\nThis sentence should not become a code.";
+        assert!(page_has_backup_code_hint(page));
+        assert!(!page_has_backup_code_hint("nothing useful"));
+        let codes = extract_backup_code_candidates(page.to_owned())?;
+        let decoded: Zeroizing<Vec<String>> = serde_wasm_bindgen::from_value(codes.js_value())?;
+        assert!(
+            decoded.as_slice().eq(&["A1B2-C3D4-E5F6", "1234 5678"]),
+            "WASM returned different backup codes or changed their order"
+        );
         assert_eq!(expand_identity_text("  Login  "), "login");
 
-        for field in [
-            NookPageInputFieldObservation::new(
-                PageInputType::Email,
-                false,
-                false,
-                vec!["username".into()],
-                "Email address".into(),
-                true,
-                PageSecondFactorRoute::Unrelated,
-                String::new(),
-                -1,
-                String::new(),
-            ),
-            NookPageInputFieldObservation::new(
-                PageInputType::Text,
-                false,
-                false,
-                vec!["one-time-code".into()],
-                "verification code".into(),
-                false,
-                PageSecondFactorRoute::Unrelated,
-                String::new(),
-                -1,
-                String::new(),
-            ),
-            NookPageInputFieldObservation::new(
-                PageInputType::Password,
-                true,
-                true,
-                Vec::new(),
-                String::new(),
-                false,
-                PageSecondFactorRoute::Unrelated,
-                String::new(),
-                -1,
-                String::new(),
-            ),
-        ] {
-            let _ = looks_like_username_field(&field);
-            let _ = looks_like_one_time_code_field(&field);
-        }
+        assert_eq!(parse_page_input_type("email"), PageInputType::Email);
+        assert_eq!(parse_page_input_type("unknown"), PageInputType::Other);
         let context = NookLoginContextObservation::new(
             "login-form".into(),
             vec!["account".into()],
@@ -585,74 +549,37 @@ mod browser_tests {
             "/login".into(),
         );
         assert!(has_login_context(&context));
-        for label in ["Use a passkey", "Continue", "Verify manually", "Sign in"] {
-            let _ =
-                AuthenticationAdvanceControlObservation::looks_like_passkey_control_label(label);
-            let _ = looks_like_manual_checkpoint_label(label);
-            let _ = looks_like_login_advance_control_label(label);
-        }
-        let _ = looks_like_email_verification_body("check your email for a code");
-        for input_type in ["text", "email", "password", "unknown"] {
-            let _ = parse_page_input_type(input_type);
-        }
-
-        let observation =
-            NookAuthenticationPageObservation::new(1, 1, 1, 0, 0, true, false, false, false, 0);
-        assert!(authentication_form_observation_priority(&observation) > 0);
-        let mut observations = NookAuthenticationPageObservations::new();
-        observations.add(&observation);
-        let _ = authentication_page_observations_are_valid(&observations);
-
-        for (provider, origin, host) in [
-            (
-                BrowserOAuthProvider::GoogleDrive,
-                "https://simple.nokey.sh",
-                "simple.nokey.sh",
-            ),
-            (
-                BrowserOAuthProvider::ICloud,
-                "https://pr-7.nokey-simple.pages.dev",
-                "pr-7.nokey-simple.pages.dev",
-            ),
-        ] {
-            let support = resolve_oauth_origin_support(provider, origin, host);
-            let _ = support.is_supported();
-            let _ = support.is_unsupported();
-            let _ = support.origin();
-            let _ = support.unsupported_reason();
-        }
-        assert!(is_cloudflare_pr_preview_host("pr-7.nokey-simple.pages.dev"));
+        assert!(looks_like_passkey_control_label("Use a passkey"));
+        assert!(!looks_like_passkey_control_label("Continue"));
+        assert!(looks_like_manual_checkpoint_label("I agree to the Terms"));
+        assert!(looks_like_email_verification_body(
+            "Please verify your email to continue"
+        ));
+        let base = "https://simple.nokey.sh/";
         assert_eq!(
             default_simple_vault_url(),
             nook_core::DEFAULT_SIMPLE_VAULT_URL
         );
-        let base = "https://simple.nokey.sh/";
-        let _ = VaultHostPolicy::new(base)
-            .normalize_simple_vault_base_url()
-            .unwrap();
-        let _ = VaultHostPolicy::new(base)
-            .simple_vault_url("events.json")
-            .unwrap();
-        let _ = VaultHostPolicy::new(base)
-            .simple_vault_match_pattern()
-            .unwrap();
-        let _ = VaultHostPolicy::new(base)
-            .matching_sentinel_vault_base_url()
-            .unwrap();
-        let _ = VaultHostPolicy::new(base)
-            .sentinel_vault_match_patterns()
-            .unwrap();
-        let _ = VaultHostPolicy::new(base)
-            .nook_vault_app_exclude_match_patterns()
-            .unwrap();
-        let _ = VaultHostObservation::new("https://simple.nokey.sh/")
-            .is_nook_vault_app_url(VaultAppBaseSelection::Configured(base))
-            .unwrap();
-        let _ = VaultHostPolicy::new(base)
-            .belongs_to_simple_vault("https://simple.nokey.sh/events.json")
-            .unwrap();
-        let _ = VaultHostPolicy::new(base)
-            .belongs_to_sentinel_vault("https://simple.nokey.sh/events.json")
-            .unwrap();
+        let normalized = normalize_simple_vault_base_url(base)?;
+        assert_eq!(normalized.js_value(), base);
+        let events = simple_vault_url(base, "events.json")?;
+        assert_eq!(events, "https://simple.nokey.sh/events.json");
+        assert_eq!(
+            simple_vault_match_pattern(base)?,
+            "https://simple.nokey.sh/*"
+        );
+        assert_eq!(
+            matching_sentinel_vault_base_url(base)?,
+            "https://sentinel.nokey.sh/"
+        );
+        assert_eq!(
+            sentinel_vault_match_patterns(base)?,
+            ["https://sentinel.nokey.sh/*"]
+        );
+        assert!(!nook_vault_app_exclude_match_patterns(base)?.is_empty());
+        assert!(is_nook_vault_app_url(base, base)?);
+        assert!(belongs_to_simple_vault(base, &events)?);
+        assert!(!belongs_to_sentinel_vault(base, &events)?);
+        Ok(())
     }
 }

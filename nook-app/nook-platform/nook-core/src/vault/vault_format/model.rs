@@ -113,14 +113,6 @@ pub enum VaultVersionWrite {
     Version(crate::VaultVersion),
 }
 
-impl VaultFormat {
-    #[must_use]
-    pub fn from_path(path: &str) -> Self {
-        let _ = path;
-        Self::Yaml
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod tests {
@@ -150,22 +142,5 @@ mod tests {
         ] {
             assert!(serde_yaml::from_str::<VaultNameVersions>(input).is_err());
         }
-    }
-
-    #[test]
-    fn format_from_path() {
-        assert_eq!(
-            VaultFormat::from_path("nook-events.yaml"),
-            VaultFormat::Yaml
-        );
-        assert_eq!(
-            VaultFormat::from_path("nook-events.backup"),
-            VaultFormat::Yaml
-        );
-        assert_eq!(VaultFormat::from_path("nook-events.yml"), VaultFormat::Yaml);
-        assert_eq!(
-            VaultFormat::from_path("/data/user/nook-events.yaml"),
-            VaultFormat::Yaml
-        );
     }
 }

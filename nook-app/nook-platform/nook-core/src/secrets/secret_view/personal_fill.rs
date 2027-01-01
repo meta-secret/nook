@@ -79,7 +79,9 @@ impl PersonalFillValues {
 
     #[must_use]
     fn with_value(mut self, value: PersonalFillValue) -> Self {
-        self.values.push(value);
+        if let 1.. = value.value.len() {
+            self.values.push(value);
+        }
         self
     }
 }
@@ -129,7 +131,7 @@ impl fmt::Debug for PersonalFillProjection<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("PersonalFillProjection")
-            .field("secret_type", &self.record.secret_type)
+            .field("secret_type", &self.record.data.secret_type())
             .field("group", &self.group)
             .field("kinds", &self.kinds)
             .finish_non_exhaustive()
@@ -144,181 +146,173 @@ enum GroupRecord<'a> {
 }
 
 impl PersonalFillProjection<'_> {
-    /// Project the requested kinds; reject other groups and other record types.
+    /// Bind every requested kind before copying any plaintext out of the record.
     pub fn reveal(self) -> Result<PersonalFillValues, PersonalFillError> {
-        let record = self.admitted_record()?;
-        let mut requested: Vec<PersonalFieldKind> = Vec::with_capacity(self.kinds.len());
-        for kind in self.kinds {
-            if kind.group() != self.group {
-                return Err(PersonalFillError::KindOutsideGroup {
-                    kind: *kind,
-                    group: self.group,
-                });
-            }
-            if !requested.contains(kind) {
-                requested.push(*kind);
-            }
-        }
-        requested
-            .into_iter()
-            .try_fold(PersonalFillValues::default(), |values, kind| {
-                let value = Zeroizing::new(record.value(kind)?);
-                Ok(if value.is_empty() {
-                    values
-                } else {
-                    values.with_value(PersonalFillValue { kind, value })
-                })
-            })
+        SelectedFields::try_from(&self)?.reveal()
     }
+}
 
-    fn admitted_record(&self) -> Result<GroupRecord<'_>, PersonalFillError> {
-        let secret_type = self.record.data.secret_type();
-        let mismatch = PersonalFillError::GroupMismatch {
-            secret_type,
-            group: self.group,
-        };
-        if secret_type != self.group.record_type() {
-            return Err(mismatch);
-        }
-        match &self.record.data {
-            SecretValue::Person(person) => Ok(GroupRecord::Person(person)),
-            SecretValue::Address(address) => Ok(GroupRecord::Address(address)),
-            SecretValue::CreditCard(card) => Ok(GroupRecord::Card(card)),
-            SecretValue::Login(_)
-            | SecretValue::ApiKey(_)
-            | SecretValue::SeedPhrase(_)
-            | SecretValue::SecureNote(_)
-            | SecretValue::Passkey(_)
-            | SecretValue::Authenticator(_)
-            | SecretValue::FileAttachment(_)
-            | SecretValue::IdentityDocument(_)
-            | SecretValue::InternationalAccount(_)
-            | SecretValue::DomesticAccount(_) => Err(mismatch),
+impl<'a> TryFrom<&'a PersonalFillProjection<'_>> for GroupRecord<'a> {
+    type Error = PersonalFillError;
+
+    fn try_from(request: &'a PersonalFillProjection<'_>) -> Result<Self, Self::Error> {
+        match (request.group, &request.record.data) {
+            (PersonalFieldGroup::Person, SecretValue::Person(person)) => Ok(Self::Person(person)),
+            (PersonalFieldGroup::Address, SecretValue::Address(address)) => {
+                Ok(Self::Address(address))
+            }
+            (PersonalFieldGroup::Card, SecretValue::CreditCard(card)) => Ok(Self::Card(card)),
+            (group, other) => Err(PersonalFillError::GroupMismatch {
+                secret_type: other.secret_type(),
+                group,
+            }),
         }
     }
 }
 
-impl GroupRecord<'_> {
-    /// Derived value for `kind`; empty when the record stores nothing for it.
-    ///
-    /// Callers have already checked that `kind` belongs to this record's group.
-    fn value(&self, kind: PersonalFieldKind) -> Result<String, PersonalFillError> {
-        match self {
-            Self::Person(person) => GroupRecord::person_value(person, kind),
-            Self::Address(address) => Ok(GroupRecord::address_value(address, kind)),
-            Self::Card(card) => Ok(GroupRecord::card_value(card, kind)),
-        }
-    }
+/// A request can only select these projections. No branch can read an entire record.
+enum SelectedSource<'a> {
+    Stored(&'a str),
+    FullName(&'a PersonSecret),
+    PreferredPhone(&'a PersonSecret),
+    Birth { stored: &'a str, part: BirthPart },
+    Street(&'a AddressSecret),
+    Expiration(&'a CreditCardSecret),
+}
 
-    fn person_value(
-        person: &PersonSecret,
-        kind: PersonalFieldKind,
-    ) -> Result<String, PersonalFillError> {
-        let birth_part = |part: fn(&CalendarDate) -> String| match person.birth_date.as_str() {
-            "" => Ok(String::new()),
-            stored => CalendarDate::parse(stored)
-                .map(|date| part(&date))
-                .map_err(|_| PersonalFillError::StoredBirthDateInvalid),
+enum BirthPart {
+    Date,
+    Day,
+    Month,
+    Year,
+}
+
+struct SelectedField<'a> {
+    kind: PersonalFieldKind,
+    source: SelectedSource<'a>,
+}
+
+struct SelectedFields<'a>(Vec<SelectedField<'a>>);
+
+impl<'a> TryFrom<&'a PersonalFillProjection<'_>> for SelectedFields<'a> {
+    type Error = PersonalFillError;
+
+    fn try_from(request: &'a PersonalFillProjection<'_>) -> Result<Self, Self::Error> {
+        let record = GroupRecord::try_from(request)?;
+        let mut fields = Vec::<SelectedField<'a>>::with_capacity(request.kinds.len());
+        for &kind in request.kinds {
+            let None = fields.iter().find(|item| item.kind == kind) else {
+                continue;
+            };
+            fields.push(record.select(kind)?);
+        }
+        Ok(Self(fields))
+    }
+}
+
+impl<'a> GroupRecord<'a> {
+    fn select(&self, kind: PersonalFieldKind) -> Result<SelectedField<'a>, PersonalFillError> {
+        use PersonalFieldKind as Kind;
+        use SelectedSource as Source;
+        let source = match (self, kind) {
+            (Self::Person(p), Kind::GivenName) => Source::Stored(&p.given_name),
+            (Self::Person(p), Kind::AdditionalName) => Source::Stored(&p.middle_name),
+            (Self::Person(p), Kind::FamilyName) => Source::Stored(&p.family_name),
+            (Self::Person(p), Kind::FullName) => Source::FullName(p),
+            (Self::Person(p), Kind::Email) => Source::Stored(&p.email),
+            (Self::Person(p), Kind::Phone) => Source::PreferredPhone(p),
+            (Self::Person(p), Kind::BirthDate) => Source::Birth {
+                stored: &p.birth_date,
+                part: BirthPart::Date,
+            },
+            (Self::Person(p), Kind::BirthDay) => Source::Birth {
+                stored: &p.birth_date,
+                part: BirthPart::Day,
+            },
+            (Self::Person(p), Kind::BirthMonth) => Source::Birth {
+                stored: &p.birth_date,
+                part: BirthPart::Month,
+            },
+            (Self::Person(p), Kind::BirthYear) => Source::Birth {
+                stored: &p.birth_date,
+                part: BirthPart::Year,
+            },
+            (Self::Address(a), Kind::StreetAddress) => Source::Street(a),
+            (Self::Address(a), Kind::AddressLine1) => Source::Stored(&a.address_line1),
+            (Self::Address(a), Kind::AddressLine2) => Source::Stored(&a.address_line2),
+            (Self::Address(a), Kind::AddressLevel1) => Source::Stored(&a.region),
+            (Self::Address(a), Kind::AddressLevel2) => Source::Stored(&a.city),
+            (Self::Address(a), Kind::PostalCode) => Source::Stored(&a.postal_code),
+            (Self::Address(a), Kind::CountryCode | Kind::CountryName) => Source::Stored(&a.country),
+            (Self::Card(c), Kind::CardholderName) => Source::Stored(&c.cardholder_name),
+            (Self::Card(c), Kind::CardNumber) => Source::Stored(&c.number),
+            (Self::Card(c), Kind::CardExpiration) => Source::Expiration(c),
+            (Self::Card(c), Kind::CardExpirationMonth) => Source::Stored(&c.expiration_month),
+            (Self::Card(c), Kind::CardExpirationYear) => Source::Stored(&c.expiration_year),
+            (Self::Card(c), Kind::CardSecurityCode) => Source::Stored(&c.cvv),
+            (record, kind) => {
+                let group = match record {
+                    Self::Person(_) => PersonalFieldGroup::Person,
+                    Self::Address(_) => PersonalFieldGroup::Address,
+                    Self::Card(_) => PersonalFieldGroup::Card,
+                };
+                return Err(PersonalFillError::KindOutsideGroup { kind, group });
+            }
         };
-        match kind {
-            PersonalFieldKind::GivenName => Ok(person.given_name.clone()),
-            PersonalFieldKind::AdditionalName => Ok(person.middle_name.clone()),
-            PersonalFieldKind::FamilyName => Ok(person.family_name.clone()),
-            PersonalFieldKind::FullName => Ok(person.full_name()),
-            PersonalFieldKind::BirthDate => birth_part(CalendarDate::iso_text),
-            PersonalFieldKind::BirthDay => birth_part(CalendarDate::day_text),
-            PersonalFieldKind::BirthMonth => birth_part(CalendarDate::month_text),
-            PersonalFieldKind::BirthYear => birth_part(CalendarDate::year_text),
-            PersonalFieldKind::Email => Ok(person.email.clone()),
-            PersonalFieldKind::Phone => Ok(person.preferred_phone().to_owned()),
-            PersonalFieldKind::StreetAddress
-            | PersonalFieldKind::AddressLine1
-            | PersonalFieldKind::AddressLine2
-            | PersonalFieldKind::AddressLevel1
-            | PersonalFieldKind::AddressLevel2
-            | PersonalFieldKind::PostalCode
-            | PersonalFieldKind::CountryCode
-            | PersonalFieldKind::CountryName
-            | PersonalFieldKind::CardholderName
-            | PersonalFieldKind::CardNumber
-            | PersonalFieldKind::CardExpiration
-            | PersonalFieldKind::CardExpirationMonth
-            | PersonalFieldKind::CardExpirationYear
-            | PersonalFieldKind::CardSecurityCode => Ok(String::new()),
-        }
+        Ok(SelectedField { kind, source })
     }
+}
 
-    fn address_value(address: &AddressSecret, kind: PersonalFieldKind) -> String {
-        match kind {
-            PersonalFieldKind::StreetAddress => match address.address_line2.as_str() {
+impl SelectedFields<'_> {
+    fn reveal(self) -> Result<PersonalFillValues, PersonalFillError> {
+        let Self(fields) = self;
+        fields
+            .into_iter()
+            .try_fold(PersonalFillValues::default(), |values, field| {
+                Ok(values.with_value(PersonalFillValue::try_from(field)?))
+            })
+    }
+}
+
+impl TryFrom<SelectedField<'_>> for PersonalFillValue {
+    type Error = PersonalFillError;
+
+    fn try_from(field: SelectedField<'_>) -> Result<Self, Self::Error> {
+        use SelectedSource as Source;
+        let value = Zeroizing::new(match field.source {
+            Source::Stored(text) => text.to_owned(),
+            Source::FullName(person) => person.full_name(),
+            Source::PreferredPhone(person) => person.preferred_phone().to_owned(),
+            Source::Birth { stored: "", .. } => String::new(),
+            Source::Birth { stored, part } => {
+                let date = CalendarDate::try_from(stored)
+                    .map_err(|_| PersonalFillError::StoredBirthDateInvalid)?;
+                match part {
+                    BirthPart::Date => date.iso_text(),
+                    BirthPart::Day => date.day_text(),
+                    BirthPart::Month => date.month_text(),
+                    BirthPart::Year => date.year_text(),
+                }
+            }
+            Source::Street(address) => match address.address_line2.as_str() {
                 "" => address.address_line1.clone(),
                 line2 => format!("{}\n{line2}", address.address_line1),
             },
-            PersonalFieldKind::AddressLine1 => address.address_line1.clone(),
-            PersonalFieldKind::AddressLine2 => address.address_line2.clone(),
-            PersonalFieldKind::AddressLevel1 => address.region.clone(),
-            PersonalFieldKind::AddressLevel2 => address.city.clone(),
-            PersonalFieldKind::PostalCode => address.postal_code.clone(),
-            PersonalFieldKind::CountryCode | PersonalFieldKind::CountryName => {
-                address.country.clone()
-            }
-            PersonalFieldKind::GivenName
-            | PersonalFieldKind::AdditionalName
-            | PersonalFieldKind::FamilyName
-            | PersonalFieldKind::FullName
-            | PersonalFieldKind::BirthDate
-            | PersonalFieldKind::BirthDay
-            | PersonalFieldKind::BirthMonth
-            | PersonalFieldKind::BirthYear
-            | PersonalFieldKind::Email
-            | PersonalFieldKind::Phone
-            | PersonalFieldKind::CardholderName
-            | PersonalFieldKind::CardNumber
-            | PersonalFieldKind::CardExpiration
-            | PersonalFieldKind::CardExpirationMonth
-            | PersonalFieldKind::CardExpirationYear
-            | PersonalFieldKind::CardSecurityCode => String::new(),
-        }
-    }
-
-    fn card_value(card: &CreditCardSecret, kind: PersonalFieldKind) -> String {
-        match kind {
-            PersonalFieldKind::CardholderName => card.cardholder_name.clone(),
-            PersonalFieldKind::CardNumber => card.number.clone(),
-            PersonalFieldKind::CardExpiration => {
-                match (
-                    card.expiration_month.as_str(),
-                    card.expiration_year.as_str(),
-                ) {
-                    ("", _) | (_, "") => String::new(),
-                    (month, year) => {
-                        let short_year: String = year.chars().skip(2).collect();
-                        format!("{month}/{short_year}")
-                    }
+            Source::Expiration(card) => match (
+                card.expiration_month.as_str(),
+                card.expiration_year.as_str(),
+            ) {
+                ("", _) | (_, "") => String::new(),
+                (month, year) => {
+                    let short_year = Zeroizing::new(year.chars().skip(2).collect::<String>());
+                    format!("{month}/{}", short_year.as_str())
                 }
-            }
-            PersonalFieldKind::CardExpirationMonth => card.expiration_month.clone(),
-            PersonalFieldKind::CardExpirationYear => card.expiration_year.clone(),
-            PersonalFieldKind::CardSecurityCode => card.cvv.clone(),
-            PersonalFieldKind::GivenName
-            | PersonalFieldKind::AdditionalName
-            | PersonalFieldKind::FamilyName
-            | PersonalFieldKind::FullName
-            | PersonalFieldKind::BirthDate
-            | PersonalFieldKind::BirthDay
-            | PersonalFieldKind::BirthMonth
-            | PersonalFieldKind::BirthYear
-            | PersonalFieldKind::Email
-            | PersonalFieldKind::Phone
-            | PersonalFieldKind::StreetAddress
-            | PersonalFieldKind::AddressLine1
-            | PersonalFieldKind::AddressLine2
-            | PersonalFieldKind::AddressLevel1
-            | PersonalFieldKind::AddressLevel2
-            | PersonalFieldKind::PostalCode
-            | PersonalFieldKind::CountryCode
-            | PersonalFieldKind::CountryName => String::new(),
-        }
+            },
+        });
+        Ok(Self {
+            kind: field.kind,
+            value,
+        })
     }
 }
 
@@ -338,7 +332,6 @@ mod tests {
     fn record(data: SecretValue) -> SecretRecord {
         SecretRecord {
             id: SecretId::from_vault_record("secret_personal"),
-            secret_type: data.secret_type(),
             data,
         }
     }
@@ -349,7 +342,7 @@ mod tests {
                 given_name: "Ada",
                 middle_name: "Augusta",
                 family_name: "Lovelace",
-                birth_date: "1815-12-10",
+                birth_date: "1815-03-07",
                 email: "ada@example.com",
                 mobile_phone: "+44 20 7946 0958",
                 home_phone: "",
@@ -468,9 +461,9 @@ mod tests {
                 (AdditionalName, "Augusta"),
                 (FamilyName, "Lovelace"),
                 (FullName, "Ada Augusta Lovelace"),
-                (BirthDate, "1815-12-10"),
-                (BirthDay, "10"),
-                (BirthMonth, "12"),
+                (BirthDate, "1815-03-07"),
+                (BirthDay, "07"),
+                (BirthMonth, "03"),
                 (BirthYear, "1815"),
                 (Email, "ada@example.com"),
                 (Phone, "+44 20 7946 0958"),
@@ -500,28 +493,6 @@ mod tests {
             .filled()?;
             assert_filled(&filled, &[(PersonalFieldKind::Phone, expected)]);
         }
-        Ok(())
-    }
-
-    #[test]
-    fn birth_date_parts_are_zero_padded() -> anyhow::Result<()> {
-        let mut record = person()?;
-        if let SecretValue::Person(person) = &mut record.data {
-            person.birth_date = "1990-03-07".to_owned();
-        }
-        let filled = Reveal {
-            record,
-            group: PersonalFieldGroup::Person,
-            kinds: &[PersonalFieldKind::BirthDay, PersonalFieldKind::BirthMonth],
-        }
-        .filled()?;
-        assert_filled(
-            &filled,
-            &[
-                (PersonalFieldKind::BirthDay, "07"),
-                (PersonalFieldKind::BirthMonth, "03"),
-            ],
-        );
         Ok(())
     }
 
@@ -707,7 +678,7 @@ mod tests {
         ] {
             let filter = crate::SecretTypeFilter::Only(group.record_type());
             for record in [person()?, address("")?, card(&UNDATED)?] {
-                let listed = filter.matches(record.secret_type);
+                let listed = filter.matches(record.data.secret_type());
                 let admitted = Reveal {
                     record,
                     group,

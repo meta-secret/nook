@@ -80,7 +80,7 @@ pub(crate) use secrets::{
 pub use sync::cloud_checkpoint::{
     CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize,
 };
-pub use sync::github_blob::GitBlobChecksum;
+pub use sync::github_blob::GitHubObject;
 pub(crate) use sync::{
     authorized_accounts, drive_vault_folder, key_in_use_addition, passkey_keyring_addition,
     provider_keyring_choice, provider_keyring_details, provider_keyring_join, provider_keyring_log,
@@ -102,7 +102,7 @@ pub use vault::vault_generation::{
     VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
     VaultGenerationStore, VaultGenerationStoreV1, VaultGenerationStoreVersions,
     VaultGenerationValue, VaultGenerationValueV1, VaultGenerationValueVersions, VaultMigrationPlan,
-    VaultMigrationStep,
+    VerifiedVaultGeneration,
 };
 pub(crate) use vault::{
     database, device_access, keyring_health, vault_access_diagnostics, vault_architecture,
@@ -118,13 +118,13 @@ pub use apple_passwords_import::{
 pub use authenticator::{
     AuthenticatorEnrollmentError, AuthenticatorEnrollmentErrorKind, AuthenticatorEnrollmentSave,
     AuthenticatorSecret, BackupCodeApplication, BackupCodeAttachMode, BackupCodeInput,
-    BackupCodePersistenceVerification, EnrollmentOtpauthUri, EnrollmentQrPayload,
-    MAX_AUTHENTICATOR_BACKUP_CODE_LEN, MAX_AUTHENTICATOR_BACKUP_CODES,
-    NookAuthenticatorEnrollmentCandidate, NookAuthenticatorEnrollmentCandidateRequest,
-    NookAuthenticatorEnrollmentCandidateSource, NookAuthenticatorEnrollmentCandidates,
-    NookReviewedAuthenticatorLabels, NookReviewedAuthenticatorLabelsVerdict, OtpauthPreview,
-    SetupKeyTextClassification, TotpAlgorithm, TotpCode, TotpDigits, TotpPeriod,
-    TotpRemainingSeconds, TotpSecret, TotpUnixSeconds, VisibleSetupKeyText,
+    EnrollmentOtpauthUri, EnrollmentQrPayload, MAX_AUTHENTICATOR_BACKUP_CODE_LEN,
+    MAX_AUTHENTICATOR_BACKUP_CODES, NookAuthenticatorEnrollmentCandidate,
+    NookAuthenticatorEnrollmentCandidateRequest, NookAuthenticatorEnrollmentCandidateSource,
+    NookAuthenticatorEnrollmentCandidates, NookReviewedAuthenticatorLabels,
+    NookReviewedAuthenticatorLabelsVerdict, OtpauthPreview, SetupKeyTextClassification,
+    TotpAlgorithm, TotpCode, TotpDelivery, TotpDigits, TotpPeriod, TotpRemainingSeconds,
+    TotpSecret, TotpUnixSeconds, VisibleSetupKeyText,
 };
 pub use authenticator_issuer_hosts::{
     AuthenticatorHostResolution, AuthenticatorIssuerHosts, AuthenticatorIssuerHostsError,
@@ -151,20 +151,18 @@ pub use device_key_protection::{
     PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock,
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
-    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, PasskeyRegistrationResolution,
-    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
-    WrappedDeviceIdentity,
+    PasskeyRegistrationOutcome, PasskeyRegistrationPrfOutput, WebAuthnCredentialId,
+    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
 };
 pub use enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload, DriveInvite,
     DriveInvitePassphrase, DriveInviteRecipient, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
     EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance, EnrollmentIssueInput,
     EnrollmentKeyringTarget, EnrollmentLinkInput, EnrollmentProvider, EnrollmentProviderDataRef,
-    EnrollmentProviders, EnrollmentState, GithubEnrollmentToken, InviteSigningSeed,
-    OAuthAccountIdentity, OAuthFileEnrollment, PersonalCredentialTransfer,
-    PersonalEnrollmentProvider, PersonalEnrollmentProviderData, S3EnrollmentConnection,
-    S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider, SharedEnrollmentProviderData,
-    SharedProviderGrant, TypedEnrollmentProvider,
+    EnrollmentProviders, GithubEnrollmentToken, InviteSigningSeed, OAuthAccountIdentity,
+    OAuthFileEnrollment, PersonalEnrollmentProvider, PersonalEnrollmentProviderData,
+    S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
+    SharedEnrollmentProviderData,
 };
 pub use errors::{
     AgeCryptoError, AgeCryptoErrorKind, AnswerDefect, AppProtectionFailure, BrowserFailure,
@@ -194,16 +192,18 @@ pub use import_support::{SecretImportSourceRecordCount, SecretImportUnsupportedR
 pub use keepassxc_import::{KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan};
 pub use keeper_import::{KeeperCsvInput, KeeperImportError, KeeperImportPlan};
 pub use keyring_health::{
-    BrowserExtensionInstallation, BrowserExtensionMembership, KeyringExtensionStep, KeyringHealth,
-    KeyringHealthAssessment, KeyringHealthStage, KeyringNextStep, KeyringNudge,
-    KeyringProtectionChecklist, KeyringProtectionProgress, KeyringProtectionStep,
-    KeyringProtectionStepCount, KeyringProtectionTask, KeyringProtectionTaskState,
+    BrowserExtensionInstallation, BrowserExtensionMembership, KeyringChecklistState,
+    KeyringExtensionStep, KeyringHealth, KeyringHealthAssessment, KeyringHealthStage,
+    KeyringNextStep, KeyringNudge, KeyringProtectionChecklist, KeyringProtectionProgress,
+    KeyringProtectionStep, KeyringProtectionStepCount, KeyringProtectionTask,
+    KeyringProtectionTaskState,
 };
 pub use lastpass_import::{LastPassCsvInput, LastPassImportError, LastPassImportPlan};
 pub use nook_auth2::{
-    ContextBoundSentinelUnlock, LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore,
-    LocalKeyStoreEntry, LocalKeyStoreEntryRejection, LocalKeyStoreRejection, ProviderSecretText,
-    RemovedLocalKey, S3KeyPrefix, S3KeyPrefixPath, SentinelUnlockPolicy, SentinelUnlockQuorum,
+    CloudKitWebAuthToken, ContextBoundSentinelUnlock, CredentialGeneration,
+    LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore, LocalKeyStoreEntry,
+    LocalKeyStoreEntryRejection, LocalKeyStoreRejection, ProviderSecretText, RemovedLocalKey,
+    S3KeyPrefix, S3KeyPrefixPath, SentinelUnlockPolicy, SentinelUnlockQuorum,
     SentinelUnlockReadiness, SentinelUnlockRejection, SentinelUnlockRequest,
     SentinelUnlockResponse, SentinelUnlockSession, SentinelUnlockStatus, SentinelUnlockVersion,
     WrappedAppKeyReplacement,
@@ -334,8 +334,9 @@ pub use auth::keyring_vault_pairing::{KeyringVaultPairingPlan, KeyringVaultPairi
 pub use auth::keyring_words::KeyringWords;
 
 pub use auth::recovery_passphrase::{
-    PendingRecoveryPassphrase, RecoveredKeyring, RecoveredKeyringLabel, RecoveredKeyringName,
-    RecoveryPassphraseRecording, RecoveryPassphraseStart, RecoveryPassphraseUse,
+    ConfirmedRecoveryPassphrase, InterruptedRecovery, PendingRecoveryPassphrase, RecoveredKeyring,
+    RecoveredKeyringLabel, RecoveredKeyringName, RecoveryConfirmation, RecoveryPassphraseRecording,
+    RecoveryPassphraseStart, RecoveryPassphraseUse, RecoveryPassphraseWrite,
 };
 pub use auth::vault_meta_actions::{
     DeviceAuthorization, EventGraphAuthorizationProjection, EventGraphDeviceAccess,
@@ -351,38 +352,39 @@ pub use nook_auth2::{
     KeyringConnectionKeyRequest, KeyringCreation, KeyringDirectory, KeyringDirectoryRejection,
     KeyringDirectoryResolution, KeyringDirectoryVaultKeys, KeyringId, KeyringInvitationBinding,
     KeyringInvitationBindingRequest, KeyringInviteId, KeyringMember, KeyringMemberSigningUpdate,
-    KeyringMemberVaultGrant, KeyringPublicName, KeyringRejection, KeyringSelection,
-    KeyringVaultBinding, KeyringVaultDek, KeyringVaultDekEpoch, KeyringVaultEventId,
-    KeyringVaultKeyOpening, KeyringVaultKeys, LocalKeyRetirement, LocalKeyringLog,
-    MemberDekEnvelope, PublicKeyringLabel, RecoveryRetirement, ReplicatedKeyringAddition,
-    ReplicatedKeyringAdoption, ReplicatedKeyringMembership, ReplicatedVaultGrant,
-    SentinelShareEnvelope, VaultMember,
+    KeyringPublicName, KeyringRejection, KeyringSelection, KeyringVaultBinding, KeyringVaultDek,
+    KeyringVaultDekEpoch, KeyringVaultEventId, KeyringVaultKeyOpening, KeyringVaultKeys,
+    LocalKeyRetirement, LocalKeyringLog, MemberDekEnvelope, PublicKeyringLabel, RecoveryRetirement,
+    ReplicatedKeyringAddition, ReplicatedKeyringAdoption, ReplicatedKeyringMembership,
+    ReplicatedVaultGrant, SentinelShareEnvelope, VaultMember,
 };
 
 pub use auth::creation_evidence::{
     CreatorDevice, CreatorDeviceRequest, KeyringCreationEvidence, VaultRegistrationEvidence,
 };
 pub use multi_device::{
-    AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, JoinRequest, JoinRequestApproval,
-    JoinRequestDenial, JoinRequestIssuance, MEMBER_RECORD_PREFIX, MemberEntry, OpenedSentinelShare,
-    SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction, SentinelParticipantEntry,
-    SentinelShareOpening, SentinelShareVersion, VaultKeys, VaultMetaRecord, VaultMetaState,
-    VaultRecordView,
+    AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, ExtensionJoinApproval, JoinRequest,
+    JoinRequestApproval, JoinRequestDenial, JoinRequestIssuance, JoinedVault, MEMBER_RECORD_PREFIX,
+    MemberEntry, OpenedSentinelShare, SENTINEL_SHARE_RECORD_PREFIX, SentinelKeyReconstruction,
+    SentinelParticipantEntry, SentinelShareOpening, SentinelShareVersion, VaultKeys,
+    VaultMetaRecord, VaultMetaState, VaultRecordView,
 };
 pub use nook_event_log::{
     CreationOrigin, CreationRpId, EventCopyComparison, KeyringProvenance, ObservedRpId,
 };
 
 pub use nook_event_log::{
-    AppendEventInput, CanonicalEventBodyBytes, CheckedRemoteEvent, ConcurrentEpochRotations,
-    Ed25519Signature, EncryptedSecretPayload, EpochCheckpoint, EpochMetadataState, EpochRecord,
-    EpochRotationReason, EpochTransition, EpochVaultName, EventCount, EventGraph, EventGraphInsert,
-    EventGraphInsertion, EventGraphRejection, EventGraphVaultArchitecture, EventId,
-    EventInsertStatus, EventLookup, EventPendingReason, EventStorageBytes, GenesisImportPayload,
-    GenesisImportRequest, KeyEpoch, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
-    LocalEventStore, LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval,
-    LocalOutboxRemovalResult, LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion,
-    LocalRemoteUnionOutcome, NativeHistory, NativePublication, ObservedHeads, ProjectedSecret,
+    AppendEventInput, Base64EventDocument, CanonicalEventBodyBytes, CheckedRemoteEvent,
+    ConcurrentEpochRotations, Ed25519Signature, EncryptedSecretPayload, EpochCheckpoint,
+    EpochMetadataState, EpochRecord, EpochRecoveryDocuments, EpochRotationReason, EpochTransition,
+    EpochVaultName, EventCount, EventFileName, EventGraph, EventGraphInsert, EventGraphInsertion,
+    EventGraphRejection, EventGraphVaultArchitecture, EventId, EventInsertStatus, EventLookup,
+    EventPendingReason, EventStorageBytes, EventStorageDocument, EventStorageText,
+    GenesisImportPayload, GenesisImportRequest, GitBlobChecksum, GitObjectId, InvalidGitObjectId,
+    KeyEpoch, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes, LocalEventStore,
+    LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval, LocalOutboxRemovalResult,
+    LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion, LocalRemoteUnionOutcome,
+    MultipartEvent, NativeHistory, NativePublication, ObservedHeads, ProjectedSecret,
     ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
     RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
     SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
@@ -408,13 +410,14 @@ pub use nook_event_log::{
     ProviderMountId, S3MountTarget, VaultAuthorizedRoster, VaultPlacement, VaultRosterMember,
 };
 pub use password::{
-    MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PasswordCharacterSet, PasswordGeneration,
-    PasswordGenerationOptions, PasswordStrengthLevel,
+    GeneratedPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, PasswordCharacterSet,
+    PasswordGeneration, PasswordGenerationOptions, PasswordStrengthLevel,
 };
 
 pub use authorized_accounts::{
-    AuthorizedAccount, AuthorizedAccountEmail, AuthorizedAccountList, AuthorizedAccountRole,
-    AuthorizedAccountStatus, DrivePermissionObservation, DrivePermissionRole, DrivePermissionType,
+    AuthorizedAccount, AuthorizedAccountAddition, AuthorizedAccountEmail, AuthorizedAccountList,
+    AuthorizedAccountRemoval, AuthorizedAccountRole, AuthorizedAccountStatus,
+    DriveFolderPermissions, DrivePermissionObservation, DrivePermissionRole, DrivePermissionType,
     ICloudAcceptanceStatus, ICloudParticipantObservation, ICloudParticipantPermission,
     ICloudParticipantType, ICloudShareObservation, JoinerAccountCheck,
 };
@@ -423,7 +426,7 @@ pub use drive_vault_folder::{
     DriveVaultFolderSelection,
 };
 pub use key_in_use_addition::{
-    KeyInUseAddition, KeyInUseMembership, KeyringJoinAdditionWrite, ProviderKeyringKeyInUse,
+    KeyInUseAddition, KeyInUseApprover, KeyInUseMembership, ProviderKeyringKeyInUse,
 };
 pub use passkey_keyring_addition::{
     AddedKeyringSelection, PasskeyKeyringAdded, PasskeyKeyringAddition,
@@ -438,11 +441,12 @@ pub use provider_keyring_details::{
     ProviderVaultRegistration,
 };
 pub use provider_keyring_join::{
-    KeyringJoinRequestPlan, KeyringJoinRequestWrite, ProviderKeyringJoinRequest,
+    AppliedKeyringWrite, KeyringJoinRequestPlan, KeyringJoinRequestWrite, PendingKeyringJoin,
+    ProviderKeyringJoinRequest,
 };
 pub use provider_keyring_log::{
-    ListedKeyringLog, ListingAppKey, ListingKeyring, ListingLocalKeyring, ProviderKeyringJoin,
-    ProviderKeyringLog, ProviderKeyringLogEvents, ProviderLogCount,
+    ApplicantReservation, ListedKeyringLog, ListingAppKey, ListingKeyring, ListingLocalKeyring,
+    ProviderKeyringJoin, ProviderKeyringLog, ProviderKeyringLogEvents, ProviderLogCount,
 };
 pub use provider_keyring_recovery::KeyringRecoveryOffer;
 pub use provider_vault_access::{
@@ -458,18 +462,22 @@ pub use provider_vault_listing::{
     ProviderVaultTime,
 };
 pub use s3_protocol::{
-    S3EventAddress, S3ExistingEvent, S3HeadBody, S3HeadMarker, S3HeadNamespace, S3HeadPayload,
-    S3HeadScope, S3HttpRequest, S3KeyringFolder, S3ListObjects, S3ListPage, S3ListedEvent,
-    S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ManifestPage, S3ManifestPages,
-    S3ObjectDeletion, S3ObjectListing, S3ObjectRead, S3ObjectUpload, S3ObjectWrite, S3Placement,
-    S3PlacementClaim, S3PlacementDelete, S3PlacementRemoval, S3PreviousSegment, S3PublisherHeads,
-    S3RequestFailure, S3RequestSigner, S3Response, S3Segment, S3SegmentEntry, S3SegmentSize,
-    S3SegmentWrite, S3SigningError,
+    S3ConditionalPlacementRead, S3EventAddress, S3ExistingEvent, S3HeadBody, S3HeadMarker,
+    S3HeadNamespace, S3HeadPayload, S3HeadScope, S3HttpRequest, S3KeyringFolder, S3ListObjects,
+    S3ListPage, S3ListedEvent, S3ListedKey, S3ListedNamespace, S3ListingContinuation,
+    S3ManifestPage, S3ManifestPages, S3ObjectDeletion, S3ObjectListing, S3ObjectRead,
+    S3ObjectUpload, S3ObjectWrite, S3Placement, S3PlacementAnswer, S3PlacementClaim,
+    S3PlacementDelete, S3PlacementRemoval, S3PreviousSegment, S3PublisherHeads, S3RequestFailure,
+    S3RequestSigner, S3Response, S3Segment, S3SegmentEntry, S3SegmentSize, S3SegmentWrite,
+    S3SigningError, S3VerifiedPlacementDelete,
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{
-    EncryptedSecretSession, PlaintextSecretSession, PreparedEncryptedSecretReplacement,
-    ReplaceSecretInput, VerifiedAuthenticatorReplacementInput,
+    AdmittedSecretAddition, BackupCodeReview, BackupSourceSelection, EncryptedSecretSession,
+    FingerprintedSecretAddition, FingerprintedSecretReplacement, PlaintextSecretSession,
+    PreparedEncryptedSecretReplacement, ReplaceSecretInput, ReplacementProjection,
+    ReviewedAuthenticatorPayload, ReviewedBackupAttachment, SecretAdditionInput,
+    SecretReplacementContent, SecretReplacementInput, SelectedAuthenticator,
 };
 pub use sync_provider_credentials::{
     AGE_ARMOR_MARKER, ProviderCredentialEncoding, ProviderCredentialRejection,
@@ -541,9 +549,10 @@ pub use vault_connect::{
     VaultContentMetadata,
 };
 pub use vault_crypto::VaultCrypto;
+pub(crate) use vault_epoch_crypto::{EpochCheckpointContents, VaultMetaRecordRewrap};
 pub use vault_epoch_crypto::{
-    MembersCheckpointHash, SecretEpochReencryption, VaultKeyRotation, VaultMetaRecordRewrap,
-    VaultMetaRewrap, VaultNameEpochReencryption,
+    RotatedVaultSecrets, SecretEpochReencryption, SignedRotationEvents, VaultKeyRotation,
+    VaultNameEpochReencryption,
 };
 pub use vault_event_session::{
     EventPublicationDestination, VaultEpochRotated, VaultEventAppend, VaultEventAppended,
@@ -583,7 +592,7 @@ pub use vault_session::{
     DEFAULT_SECRET_PAGE_SIZE, MAX_SECRET_PAGE_SIZE, SecretPage, SecretTypeFilter,
     VaultSecretSession, VaultUserRecordBatch,
 };
-pub use vault_session_cache::{ProjectionCacheScope, VaultProjectionCache};
+pub use vault_session_cache::{BoundProjectionCache, ProjectionCacheScope, VaultProjectionCache};
 pub use vault_sync::{
     CommonContentHash, VaultRevision, VaultRevisionStore, VaultSyncAction, VaultSyncComparison,
 };
@@ -653,10 +662,9 @@ mod test_support {
 
 pub use nook_auth2::{
     AssessConnectAccessRequest, BuildMembersRecordsRequest, DecryptMemberEntryRequest,
-    DeviceIsEnrolledRequest, EncryptMemberEntryRequest, GenesisMembersRecordsRequest,
-    KeyringVaultGenesisRecordsRequest, MemberFromIdentityRequest, PendingJoinForDeviceRequest,
-    RenameVaultMemberRequest, ReplaceMemberRecordsRequest, ResolveMemberRosterRequest,
-    RevokeVaultMemberRequest,
+    EncryptMemberEntryRequest, GenesisMembersRecordsRequest, KeyringVaultGenesisRecordsRequest,
+    MemberFromIdentityRequest, PendingJoinForDeviceRequest, RenameVaultMemberRequest,
+    ReplaceMemberRecordsRequest, ResolveMemberRosterRequest, RevokeVaultMemberRequest,
 };
 
 pub use nook_auth2::RosterAddMemberRequest;

@@ -3,12 +3,11 @@ use crate::TypedInput;
 
 use super::NookVaultManager;
 use crate::NookError;
-use crate::types::{NookWebsiteLoginSaveDecision, NookWebsiteLoginSavePlan};
-use nook_companion_core::{LoginSaveEligibility, SubmittedLoginSaveTarget};
-use nook_core::{LoginHostMatch, LoginSecret, SecretFormFields, SecretId, SecretType, SecretValue};
+use crate::types::NookWebsiteLoginSavePlan;
+use nook_core::{LoginHostMatch, LoginSecret, SecretId, SecretType, SecretValue};
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
-use zeroize::{Zeroize, Zeroizing};
+mod commit;
 
 struct LoginSavePlanRequest<'a> {
     origin: &'a str,
@@ -33,8 +32,10 @@ struct SavedLoginCandidate {
     login: LoginSecret,
 }
 
-impl LoginSaveTarget {
-    fn from_external(raw: &str) -> Result<Self, NookError> {
+impl TryFrom<&str> for LoginSaveTarget {
+    type Error = NookError;
+
+    fn try_from(raw: &str) -> Result<Self, NookError> {
         if raw.is_empty() {
             return Ok(Self::Create);
         }
@@ -51,6 +52,14 @@ impl NookVaultManager {
         &self,
         request: &LoginSavePlanRequest<'_>,
     ) -> Result<NookWebsiteLoginSavePlan, NookError> {
+        self.login_save_decision(request)
+            .map(NookWebsiteLoginSavePlan::from_decision)
+    }
+
+    fn login_save_decision(
+        &self,
+        request: &LoginSavePlanRequest<'_>,
+    ) -> Result<nook_core::WebsiteLoginSaveDecision, NookError> {
         let crypto = self.vault.crypto.get()?;
         let mut owned_logins: Vec<SavedLoginCandidate> = Vec::new();
         for (id, (secret_type, _)) in &self.vault.meta.secrets {
@@ -96,108 +105,7 @@ impl NookVaultManager {
             candidates: &candidates,
         }
         .decide();
-        Ok(NookWebsiteLoginSavePlan::from_decision(decision))
-    }
-
-    async fn commit_matching_login_save(
-        &mut self,
-        request: LoginSaveCommitRequest<'_>,
-    ) -> Result<(), NookError> {
-        let mut username = Zeroizing::new(request.username.trim().to_owned());
-        let mut password = Zeroizing::new(request.password.to_owned());
-        if username.is_empty() || password.is_empty() {
-            username.zeroize();
-            password.zeroize();
-            return Err(NookError::Database(
-                "Login username and password are required.".to_owned(),
-            ));
-        }
-        let plan = self.plan_matching_login_save(&LoginSavePlanRequest {
-            origin: request.origin,
-            username: &username,
-            password: &password,
-        })?;
-        let decision = plan.decision();
-        let planned_replace = plan.secret_id();
-        match decision {
-            NookWebsiteLoginSaveDecision::AlreadySaved => {
-                username.zeroize();
-                password.zeroize();
-                return Ok(());
-            }
-            NookWebsiteLoginSaveDecision::Invalid => {
-                username.zeroize();
-                password.zeroize();
-                return Err(NookError::Database(
-                    "Captured login is not valid to save.".to_owned(),
-                ));
-            }
-            NookWebsiteLoginSaveDecision::Update => {
-                let expected = planned_replace.map_err(|_| {
-                    NookError::Database("Login update is missing the existing secret.".to_owned())
-                })?;
-                if !matches!(&request.target, LoginSaveTarget::Replace(provided) if provided.to_string() == expected)
-                {
-                    username.zeroize();
-                    password.zeroize();
-                    return Err(NookError::Database(
-                        "Login update target does not match the planned secret.".to_owned(),
-                    ));
-                }
-            }
-            NookWebsiteLoginSaveDecision::Create => {
-                if !matches!(&request.target, LoginSaveTarget::Create) {
-                    username.zeroize();
-                    password.zeroize();
-                    return Err(NookError::Database(
-                        "Login create must not target an existing secret.".to_owned(),
-                    ));
-                }
-            }
-        }
-
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&SecretFormFields::Login(
-            nook_core::LoginSecretForm {
-                website_url: request.origin.to_owned(),
-                username: username.as_str().to_owned(),
-                password: password.as_str().to_owned(),
-                notes: String::new(),
-            },
-        ))
-        .map_err(|error| NookError::Database(error.to_string()))?;
-        username.zeroize();
-        password.zeroize();
-        let secret_type = SecretType::Login;
-
-        if decision == NookWebsiteLoginSaveDecision::Update {
-            let LoginSaveTarget::Replace(old_id) = request.target else {
-                return Err(NookError::Database(
-                    "Login update target does not match the planned secret.".to_owned(),
-                ));
-            };
-            let new_id = nook_core::SecretId::generate()?.to_string();
-            self.replace_secret_with_projection_verification(
-                super::secrets::SecretReplacementInput {
-                    old_id: old_id.to_string(),
-                    new_id,
-                    secret_type,
-                    data: yaml,
-                    verification: super::secrets::SecretProjectionVerification::None,
-                },
-            )
-            .await
-            .map_err(|_| NookError::Database("Failed to replace the website login.".to_owned()))?;
-        } else {
-            let id = nook_core::SecretId::generate()?.to_string();
-            self.add_secret_inner(super::secrets::SecretAdditionInput {
-                id,
-                secret_type,
-                data: yaml,
-            })
-            .await
-            .map_err(|_| NookError::Database("Failed to create the website login.".to_owned()))?;
-        }
-        Ok(())
+        Ok(decision)
     }
 }
 
@@ -273,10 +181,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(login.to_yaml()?.as_str())?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
             manager.vault.crypto = VaultCryptoState::unlock(keys)?;
             let plan = manager.plan_matching_login_save(&LoginSavePlanRequest {
@@ -294,17 +199,37 @@ mod tests {
 mod browser_tests {
     use super::*;
     use crate::manager::VaultCryptoState;
+    use crate::types::NookWebsiteLoginSaveDecision;
     use nook_auth2::AppKey;
     use nook_companion_core::{
         AuthenticationOutcomeObservation, AuthenticationWorkflowKind, LoginAuthFieldPresence,
         LoginManualCheckpoint, LoginSaveOutcomeObservation, LoginSubmissionOrigin,
         LoginSubmissionPageUrl, LoginSubmissionPresence, LoginSubmissionTransition,
-        SubmittedWebsiteLoginSaveRequest,
+        SessionSecretText, SubmittedLoginSaveTarget,
     };
+
+    #[derive(serde::Serialize)]
+    struct SubmittedLoginFixture {
+        origin: LoginSubmissionPageUrl,
+        username: SessionSecretText,
+        password: SessionSecretText,
+        target: SubmittedLoginSaveTarget,
+        evidence: LoginSaveOutcomeObservation,
+    }
+
+    impl TryFrom<SubmittedLoginFixture>
+        for tsify::Ts<nook_companion_core::SubmittedWebsiteLoginSaveRequest>
+    {
+        type Error = serde_wasm_bindgen::Error;
+
+        fn try_from(fixture: SubmittedLoginFixture) -> Result<Self, Self::Error> {
+            Ok(Self::new_unchecked(serde_wasm_bindgen::to_value(&fixture)?))
+        }
+    }
+
     use nook_core::{
         LoginSecret, SecretId, SecretType, SecretValue, StoredRecordPayload, VaultCrypto,
     };
-    use tsify::Tsify;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -325,10 +250,7 @@ mod browser_tests {
         let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
-            (
-                SecretType::Login,
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (SecretType::Login, StoredRecordPayload::from(ciphertext)),
         );
         Ok(())
     }
@@ -423,7 +345,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn save_commit_rejects_invalid_targets_before_storage() -> anyhow::Result<()> {
-        assert!(LoginSaveTarget::from_external("github.com").is_err());
+        assert!(LoginSaveTarget::try_from("github.com").is_err());
         let mut manager = manager_with_login("alice", "old")?;
         assert!(
             manager
@@ -484,7 +406,7 @@ mod browser_tests {
         let mut manager = manager_with_login("alice", "current")?;
         manager.device.identity_private_key =
             AppKey::generate()?.secret_string().into_inner().into();
-        let request = SubmittedWebsiteLoginSaveRequest {
+        let request = SubmittedLoginFixture {
             origin: LoginSubmissionPageUrl::try_from("https://example.com".to_owned())?,
             username: serde_json::from_str("\"alice\"")?,
             password: serde_json::from_str("\"current\"")?,
@@ -510,7 +432,7 @@ mod browser_tests {
         assert!(manager.ensure_login_save_extension_capability().is_ok());
         assert!(manager.vault.crypto.get().is_ok());
         let result = manager
-            .commit_submitted_website_login_save(&request.into_ts()?)
+            .commit_submitted_website_login_save(&tsify::Ts::try_from(request)?)
             .await;
         assert!(
             result.is_err(),
@@ -530,8 +452,9 @@ mod browser_tests {
         for transition in [
             LoginSubmissionTransition::None,
             LoginSubmissionTransition::SameDocumentMutation,
+            LoginSubmissionTransition::DocumentNavigation,
         ] {
-            let request = SubmittedWebsiteLoginSaveRequest {
+            let request = SubmittedLoginFixture {
                 origin: LoginSubmissionPageUrl::try_from("https://example.com".to_owned())?,
                 username: serde_json::from_str("\"alice\"")?,
                 password: serde_json::from_str("\"current\"")?,
@@ -553,11 +476,13 @@ mod browser_tests {
                     current_controls: Vec::new(),
                 },
             };
-            assert!(
-                manager
-                    .commit_submitted_website_login_save(&request.into_ts()?)
-                    .await
-                    .is_err()
+            let outcome = manager
+                .commit_submitted_website_login_save(&tsify::Ts::try_from(request)?)
+                .await;
+            // The exact saved credential is a no-op only after eligible navigation.
+            assert_eq!(
+                outcome.is_ok(),
+                transition == LoginSubmissionTransition::DocumentNavigation
             );
         }
         Ok(())
@@ -593,7 +518,7 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        let target = LoginSaveTarget::from_external(replace_secret_id)?;
+        let target = LoginSaveTarget::try_from(replace_secret_id)?;
         self.commit_matching_login_save(LoginSaveCommitRequest {
             origin,
             username,
@@ -613,29 +538,8 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         self.ensure_login_save_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        let request = request.decode()?;
-        match request.evidence.classify()?.eligibility {
-            LoginSaveEligibility::Eligible => {}
-            LoginSaveEligibility::Waiting
-            | LoginSaveEligibility::Rejected
-            | LoginSaveEligibility::Expired => {
-                return Err(
-                    NookError::invariant("Submitted login is not eligible to save.").into(),
-                );
-            }
-        }
-        let target = match request.target {
-            SubmittedLoginSaveTarget::Create => LoginSaveTarget::Create,
-            SubmittedLoginSaveTarget::Replace { secret_id } => LoginSaveTarget::Replace(secret_id),
-        };
-        let origin = String::from(request.origin);
-        self.commit_matching_login_save(LoginSaveCommitRequest {
-            origin: &origin,
-            username: request.username.as_str(),
-            password: request.password.as_str(),
-            target,
-        })
-        .await
-        .map_err(Into::into)
+        self.commit_submitted_login(request.decode()?)
+            .await
+            .map_err(Into::into)
     }
 }

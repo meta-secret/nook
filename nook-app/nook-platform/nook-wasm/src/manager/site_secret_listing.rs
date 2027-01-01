@@ -62,10 +62,7 @@ mod tests {
         let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
         manager.vault.meta.secrets.insert(
             SecretId::parse("secret_SMypl8K0w9a")?,
-            (
-                value.secret_type(),
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (value.secret_type(), StoredRecordPayload::from(ciphertext)),
         );
         let mut catalog = SecretSearchCatalog::default();
         catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;

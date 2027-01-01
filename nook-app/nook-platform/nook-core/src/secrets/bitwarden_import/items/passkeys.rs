@@ -3,8 +3,8 @@
 //! See bitwarden/sdk-internal crates/bitwarden-exporters/src/json.rs and
 //! crates/bitwarden-fido/src/lib.rs (UUID and b64. credential identifiers).
 
-use super::BitwardenText;
-use crate::SecretValue;
+use super::BitwardenItemsWire;
+use crate::PasskeySecret;
 use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, de::IgnoredAny};
@@ -74,53 +74,45 @@ pub(super) struct ExportedCredential {
     key_curve: CredentialLabel,
     key_value: EncodedKey,
     rp_id: String,
-    #[serde(default)]
-    rp_name: BitwardenText,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    rp_name: Zeroizing<String>,
     user_handle: String,
-    #[serde(default)]
-    user_name: BitwardenText,
-    #[serde(default)]
-    user_display_name: BitwardenText,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    user_name: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    user_display_name: Zeroizing<String>,
     counter: String,
     discoverable: CredentialLabel,
     #[serde(default, rename = "creationDate")]
     _created: IgnoredAny,
 }
 
+#[derive(Default)]
 pub(super) struct ConvertedCredentials {
-    pub(super) records: Vec<SecretValue>,
+    pub(super) records: Vec<PasskeySecret>,
     pub(super) skipped: usize,
-    pub(super) keep_login: bool,
-}
-
-impl Default for ConvertedCredentials {
-    fn default() -> Self {
-        Self {
-            records: Vec::new(),
-            skipped: 0,
-            keep_login: true,
-        }
-    }
 }
 
 impl BitwardenPasskeys {
     pub(super) fn convert(self, username: &str) -> ConvertedCredentials {
         let mut result = ConvertedCredentials::default();
-        match self {
-            Self::Entries(entries) => {
-                for entry in entries {
-                    let record = match entry {
-                        CredentialEntry::Credential(credential) => credential.convert(username),
-                        CredentialEntry::Malformed(_) => None,
-                    };
-                    match record {
-                        Some(key) => result.records.push(key),
-                        None => result.skipped += 1,
-                    }
-                }
+        let entries = match self {
+            Self::Entries(entries) => entries,
+            Self::Malformed(_) => {
+                result.skipped += 1;
+                return result;
             }
-            Self::Malformed(_) => result.skipped += 1,
-            Self::Absent(()) => {}
+            Self::Absent(()) => return result,
+        };
+        for entry in entries {
+            let record = match entry {
+                CredentialEntry::Credential(credential) => credential.convert(username),
+                CredentialEntry::Malformed(_) => None,
+            };
+            match record {
+                Some(key) => result.records.push(key),
+                None => result.skipped += 1,
+            }
         }
         result
     }
@@ -147,7 +139,7 @@ impl ExportedCredential {
         Some(URL_SAFE_NO_PAD.encode(hex::decode(raw).ok()?))
     }
 
-    fn convert(&self, login_name: &str) -> Option<SecretValue> {
+    fn convert(&self, login_name: &str) -> Option<PasskeySecret> {
         let Self {
             key_type: CredentialLabel::PublicKey,
             key_algorithm: CredentialLabel::Ecdsa,
@@ -190,14 +182,13 @@ impl ExportedCredential {
         }
         .into_secret()
         .ok()
-        .map(SecretValue::Passkey)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BitwardenExport, BitwardenExportAccess, BitwardenImportPlan};
+    use crate::{BitwardenExport, BitwardenExportAccess, BitwardenImportPlan, SecretValue};
 
     // Bitwarden's JsonFido2Credential wire shape, deliberately independent
     // of our deserializer. Key material is generated afresh for each test.
@@ -259,8 +250,8 @@ mod tests {
         assert_eq!(u32::from(first.signature_count), 13);
         assert_eq!(second.rp_name, "example.com");
         assert_eq!(second.user_display_name, "test@example.com");
-        assert_eq!(usize::from(plan.source_count), 1);
-        assert_eq!(usize::from(plan.skipped_passkeys), 0);
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(plan.skipped_passkeys, 0.into());
         first.validate()?;
         second.validate()?;
         Ok(())
@@ -307,8 +298,8 @@ mod tests {
         assert_eq!(login.password, "synthetic");
         assert!(login.notes.contains("totp: demo"));
         assert!(!login.notes.contains("keyValue"));
-        assert_eq!(usize::from(plan.skipped_passkeys), unsupported.len());
-        assert_eq!(usize::from(plan.skipped_unsupported), unsupported.len());
+        assert_eq!(plan.skipped_passkeys, unsupported.len().into());
+        assert_eq!(plan.skipped_unsupported, unsupported.len().into());
         Ok(())
     }
 
@@ -321,8 +312,8 @@ mod tests {
             }
             .import()?;
             assert!(plan.items.is_empty());
-            assert_eq!(usize::from(plan.skipped_passkeys), 1);
-            assert_eq!(usize::from(plan.skipped_unsupported), 1);
+            assert_eq!(plan.skipped_passkeys, 1.into());
+            assert_eq!(plan.skipped_unsupported, 1.into());
         }
         let plan = Export {
             credentials: "[{}]",
@@ -332,7 +323,7 @@ mod tests {
         assert!(
             matches!(plan.items.as_slice(), [SecretValue::Login(login)] if login.username == "only@example.com")
         );
-        assert_eq!(usize::from(plan.skipped_passkeys), 1);
+        assert_eq!(plan.skipped_passkeys, 1.into());
         Ok(())
     }
 }

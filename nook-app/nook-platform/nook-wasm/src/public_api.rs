@@ -170,10 +170,9 @@ pub fn default_password_generation_options()
 )]
 pub fn generate_password(
     options: &tsify::Ts<nook_core::PasswordGenerationOptions>,
-) -> Result<String, crate::NookRejection> {
+) -> Result<tsify::Ts<nook_core::GeneratedPassword>, crate::NookRejection> {
     let options = options.decode()?;
-
-    Ok(PasswordGenerationOptions::generate(options)?)
+    Ok(PasswordGenerationOptions::generate(options)?.encode()?)
 }
 
 /// Display-only strength estimate shown beside a revealed password or key.
@@ -246,7 +245,7 @@ impl NookTotpCode {
             issuer: "Nook".to_owned(),
             account: String::new(),
             website_url: String::new(),
-            secret: TotpSecret::parse(secret).map_err(NookError::from)?,
+            secret: TotpSecret::try_from(secret).map_err(NookError::from)?,
             algorithm: TotpAlgorithm::Sha1,
             digits: TotpDigits::default(),
             period: TotpPeriod::default(),
@@ -342,6 +341,7 @@ mod browser_tests {
     use serde::{Serialize, de::DeserializeOwned};
     use serde_wasm_bindgen::Serializer;
     use tsify::{Ts, Tsify};
+    use wasm_bindgen::JsCast;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -445,7 +445,14 @@ mod browser_tests {
         assert!(super::generate_id()?.len() > 10);
         assert!(super::generate_secret_id()?.len() > 10);
         let options = super::default_password_generation_options()?;
-        assert!(!super::generate_password(&options)?.is_empty());
+        let password = super::generate_password(&options)?.js_value();
+        let Some(generated) = password.dyn_ref::<js_sys::JsString>() else {
+            return Err(
+                NookError::invariant("a generated password must be a browser string").into(),
+            );
+        };
+        assert_eq!(generated.length(), 20);
+        drop(password);
         let code = super::generate_totp_code("JBSWY3DPEHPK3PXP", 59)?;
         assert_eq!(code.len(), 6);
         assert!(super::verify_totp_code("JBSWY3DPEHPK3PXP", &code, 59)?);

@@ -1,7 +1,7 @@
 //! Ed25519 signing identity for vault events (separate from age PQ encryption keys).
 
 use crate::canonical::Ed25519Signature;
-use crate::{CanonicalEventBodyBytes, EventError, EventResult};
+use crate::{CanonicalEventBodyBytes, EventError, EventResult, VaultEvent, VaultEventBody};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_auth2::{AuthKeyId, DeviceSigningPublicKey, SigningSeedHex};
 use sha2::{Digest, Sha256};
@@ -22,6 +22,24 @@ impl fmt::Debug for SigningIdentity {
     }
 }
 
+impl TryFrom<&SigningSeedHex> for SigningIdentity {
+    type Error = EventError;
+
+    fn try_from(seed: &SigningSeedHex) -> EventResult<Self> {
+        Ok(Self {
+            signing_key: SigningKey::try_from(seed)?,
+        })
+    }
+}
+
+impl TryFrom<&str> for SigningIdentity {
+    type Error = EventError;
+
+    fn try_from(raw: &str) -> EventResult<Self> {
+        Self::try_from(&SigningSeedHex::parse(raw)?)
+    }
+}
+
 impl SigningIdentity {
     pub fn generate() -> EventResult<(Self, SigningSeedHex)> {
         let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
@@ -32,13 +50,12 @@ impl SigningIdentity {
         Ok((Self { signing_key }, seed))
     }
 
-    pub fn from_seed_hex_stored(seed_hex: &str) -> EventResult<Self> {
-        let seed = SigningSeedHex::parse(seed_hex)?;
-        let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
-        hex::decode_to_slice(seed.as_str(), bytes.as_mut_slice())
-            .map_err(|_| EventError::SigningSeedWrongLength)?;
-        let signing_key = SigningKey::from_bytes(&bytes);
-        Ok(Self { signing_key })
+    /// Sign a prepared body only for this identity's own actor and public key.
+    pub fn sign_event(&self, body: VaultEventBody) -> EventResult<VaultEvent> {
+        if body.actor_signing_public_key != self.public_key() || body.actor_id != self.actor_id()? {
+            return Err(EventError::ActorSigningPublicKeyInvalid);
+        }
+        VaultEvent::sign(body, &self.signing_key)
     }
 
     #[must_use]
@@ -53,7 +70,7 @@ impl SigningIdentity {
 
     #[must_use]
     pub fn public_key(&self) -> DeviceSigningPublicKey {
-        DeviceSigningPublicKey::from_trusted(self.public_key_hex())
+        DeviceSigningPublicKey::from(&self.verifying_key())
     }
 
     #[must_use]
@@ -84,16 +101,8 @@ impl SigningIdentity {
     }
 
     #[must_use]
-    pub fn sign_bytes(&self, body_bytes: &CanonicalEventBodyBytes) -> String {
-        Ed25519Signature::sign(body_bytes, &self.signing_key).into_inner()
-    }
-
-    pub fn verify_bytes(
-        body_bytes: &CanonicalEventBodyBytes,
-        signature: &str,
-        verifying_key: &VerifyingKey,
-    ) -> EventResult<()> {
-        Ed25519Signature::parse(signature)?.verify(body_bytes, verifying_key)
+    pub fn sign_bytes(&self, body_bytes: &CanonicalEventBodyBytes) -> Ed25519Signature {
+        Ed25519Signature::sign(body_bytes, &self.signing_key)
     }
 }
 
@@ -107,7 +116,7 @@ mod tests {
         let _key: &dyn zeroize::ZeroizeOnDrop = identity.signing_key();
         assert_eq!(format!("{identity:?}"), "SigningIdentity([REDACTED])");
         let invalid = "private-input-marker";
-        let Err(error) = SigningIdentity::from_seed_hex_stored(invalid) else {
+        let Err(error) = SigningIdentity::try_from(invalid) else {
             anyhow::bail!("malformed seed was accepted");
         };
         assert!(!error.to_string().contains(invalid));
@@ -118,11 +127,11 @@ mod tests {
     #[test]
     fn signing_identity_roundtrip() -> EventResult<()> {
         let (identity, seed) = SigningIdentity::generate()?;
-        let restored = SigningIdentity::from_seed_hex_stored(seed.as_str())?;
+        let restored = SigningIdentity::try_from(&seed)?;
         assert_eq!(identity.actor_id()?, restored.actor_id()?);
         let body = b"event-body".to_vec().into();
         let sig = identity.sign_bytes(&body);
-        SigningIdentity::verify_bytes(&body, &sig, &restored.verifying_key())?;
+        sig.verify(&body, &restored.verifying_key())?;
         Ok(())
     }
 }

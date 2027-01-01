@@ -78,6 +78,8 @@ impl NookVaultManager {
         if session_app_id.is_empty() {
             NookDatabase::load_wrapped_device_identity().await
         } else {
+            let session_app_id = AppId::try_from(session_app_id)
+                .map_err(|error| NookError::Database(error.to_string()))?;
             NookDatabase::load_wrapped_device_identity_for_app_id(&session_app_id).await
         }
     }

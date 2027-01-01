@@ -11,9 +11,6 @@ use percent_encoding::percent_decode_str;
 use std::str;
 use zeroize::Zeroizing;
 
-const DEFAULT_DIGITS: u32 = 6;
-const DEFAULT_PERIOD: u64 = 30;
-
 pub(super) struct FormProtocolInput<'a> {
     pub algorithm: &'a str,
     pub digits: &'a str,
@@ -26,77 +23,67 @@ pub(super) struct ProtocolParameters {
     pub period: TotpPeriod,
 }
 
-impl ProtocolParameters {
-    pub(super) fn from_form(input: &FormProtocolInput<'_>) -> Result<Self, ValidationError> {
+impl TryFrom<&FormProtocolInput<'_>> for ProtocolParameters {
+    type Error = ValidationError;
+
+    fn try_from(input: &FormProtocolInput<'_>) -> Result<Self, Self::Error> {
         Ok(Self {
-            algorithm: Self::algorithm(input.algorithm)?,
-            digits: Self::digits(ParameterText(input.digits).form_digits()?)?,
-            period: Self::period(ParameterText(input.period).form_period()?)?,
+            algorithm: TotpAlgorithm::try_from(input.algorithm)
+                .map_err(|_| ValidationError::AuthenticatorUriInvalid)?,
+            digits: match input.digits.trim() {
+                "" => TotpDigits::default(),
+                value => TotpDigits::try_from(ParameterText(value))?,
+            },
+            period: match input.period.trim() {
+                "" => TotpPeriod::default(),
+                value => TotpPeriod::try_from(ParameterText(value))?,
+            },
         })
     }
+}
 
-    fn from_uri(input: &DecodedOtpauthInput) -> Result<Self, ValidationError> {
+impl TryFrom<&DecodedOtpauthInput> for ProtocolParameters {
+    type Error = ValidationError;
+
+    fn try_from(input: &DecodedOtpauthInput) -> Result<Self, Self::Error> {
         Ok(Self {
-            algorithm: Self::algorithm(
+            algorithm: TotpAlgorithm::try_from(
                 input.parameters_named("algorithm").next().unwrap_or("SHA1"),
+            )
+            .map_err(|_| ValidationError::AuthenticatorUriInvalid)?,
+            digits: input.parameters_named("digits").next().map_or_else(
+                || Ok(TotpDigits::default()),
+                |value| TotpDigits::try_from(ParameterText(value)),
             )?,
-            digits: Self::digits(
-                input
-                    .parameters_named("digits")
-                    .next()
-                    .map_or(Ok(DEFAULT_DIGITS), |value| ParameterText(value).digits())?,
-            )?,
-            period: Self::period(
-                input
-                    .parameters_named("period")
-                    .next()
-                    .map_or(Ok(DEFAULT_PERIOD), |value| ParameterText(value).period())?,
+            period: input.parameters_named("period").next().map_or_else(
+                || Ok(TotpPeriod::default()),
+                |value| TotpPeriod::try_from(ParameterText(value)),
             )?,
         })
-    }
-
-    fn algorithm(value: &str) -> Result<TotpAlgorithm, ValidationError> {
-        TotpAlgorithm::parse(value).map_err(|_| ValidationError::AuthenticatorUriInvalid)
-    }
-
-    fn digits(value: u32) -> Result<TotpDigits, ValidationError> {
-        TotpDigits::try_from(value).map_err(|_| ValidationError::AuthenticatorDigitsInvalid)
-    }
-
-    fn period(value: u64) -> Result<TotpPeriod, ValidationError> {
-        TotpPeriod::try_from(value).map_err(|_| ValidationError::AuthenticatorPeriodInvalid)
     }
 }
 
 struct ParameterText<'a>(&'a str);
 
-impl ParameterText<'_> {
-    fn digits(&self) -> Result<u32, ValidationError> {
-        self.0
-            .parse()
-            .map_err(|_| ValidationError::AuthenticatorUriInvalid)
-    }
+impl TryFrom<ParameterText<'_>> for TotpDigits {
+    type Error = ValidationError;
 
-    fn period(&self) -> Result<u64, ValidationError> {
-        self.0
-            .parse()
-            .map_err(|_| ValidationError::AuthenticatorUriInvalid)
+    fn try_from(ParameterText(value): ParameterText<'_>) -> Result<Self, Self::Error> {
+        let count = value
+            .parse::<u32>()
+            .map_err(|_| ValidationError::AuthenticatorUriInvalid)?;
+        Self::try_from(count).map_err(|_| ValidationError::AuthenticatorDigitsInvalid)
     }
+}
 
-    fn form_digits(&self) -> Result<u32, ValidationError> {
-        if self.0.trim().is_empty() {
-            Ok(DEFAULT_DIGITS)
-        } else {
-            Self(self.0.trim()).digits()
-        }
-    }
+impl TryFrom<ParameterText<'_>> for TotpPeriod {
+    type Error = ValidationError;
 
-    fn form_period(&self) -> Result<u64, ValidationError> {
-        if self.0.trim().is_empty() {
-            Ok(DEFAULT_PERIOD)
-        } else {
-            Self(self.0.trim()).period()
-        }
+    fn try_from(ParameterText(value): ParameterText<'_>) -> Result<Self, Self::Error> {
+        let seconds = value
+            .parse::<u64>()
+            .map_err(|_| ValidationError::AuthenticatorUriInvalid)?;
+        Self::try_from(seconds).map_err(|_| ValidationError::AuthenticatorPeriodInvalid)
     }
 }
 
@@ -181,8 +168,8 @@ impl DecodedOtpauthInput {
             .parameters_named("secret")
             .next()
             .ok_or(ValidationError::AuthenticatorSecretInvalid)?;
-        let protocol = ProtocolParameters::from_uri(&self)?;
-        let secret = TotpSecret::parse(secret)?;
+        let protocol = ProtocolParameters::try_from(&self)?;
+        let secret = TotpSecret::try_from(secret)?;
         Ok(CheckedOtpauthInput {
             decoded: self,
             protocol,
@@ -353,14 +340,14 @@ mod tests {
 
     #[test]
     fn form_defaults_trim_numbers_while_uri_values_remain_strict() -> anyhow::Result<()> {
-        let form = ProtocolParameters::from_form(&FormProtocolInput {
+        let form = ProtocolParameters::try_from(&FormProtocolInput {
             algorithm: "SHA1",
             digits: " \n",
             period: "\t",
         })?;
         assert_eq!(form.digits, TotpDigits::Six);
         assert_eq!(form.period.duration().as_secs(), 30);
-        let form = ProtocolParameters::from_form(&FormProtocolInput {
+        let form = ProtocolParameters::try_from(&FormProtocolInput {
             algorithm: "SHA256",
             digits: " 8 ",
             period: " 45 ",
@@ -397,7 +384,15 @@ mod tests {
     fn checked_completion_consumes_bound_parameters_and_secret() -> anyhow::Result<()> {
         let fixture =
             UriFixture::new("secret=JBSWY3DPEHPK3PXP&algorithm=SHA512&digits=8&period=45");
+        let before = fixture.text.clone();
         let checked = fixture.input().decode()?.check()?;
+        let _: &Zeroizing<String> = &checked.decoded.label;
+        let (_, secret) = checked
+            .decoded
+            .parameters
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("missing fixture parameter"))?;
+        let _: &Zeroizing<String> = secret;
         let finish: fn(CheckedOtpauthInput) -> Result<AuthenticatorSecret, ValidationError> =
             CheckedOtpauthInput::finish;
         let mut item = finish(checked)?;
@@ -408,27 +403,7 @@ mod tests {
         item.zeroize();
         assert!(item.secret.as_str().is_empty());
         assert!(item.issuer.is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn decoded_and_checked_abandonment_leave_the_borrowed_input_unchanged() -> anyhow::Result<()> {
-        let fixture = UriFixture::new("secret=JBSWY3DPEHPK3PXP");
-        let before = Zeroizing::new(fixture.text.as_str().to_owned());
-        {
-            let decoded = fixture.input().decode()?;
-            let _: &Zeroizing<String> = &decoded.label;
-            let (_, secret) = decoded
-                .parameters
-                .first()
-                .ok_or_else(|| anyhow::anyhow!("missing fixture parameter"))?;
-            let _: &Zeroizing<String> = secret;
-        }
-        {
-            let checked = fixture.input().decode()?.check()?;
-            assert_eq!(checked.secret.as_str(), "JBSWY3DPEHPK3PXP");
-        }
-        assert_eq!(fixture.text.as_str(), before.as_str());
+        assert!(fixture.text.eq(&before), "decoding changed the source URI");
         Ok(())
     }
 

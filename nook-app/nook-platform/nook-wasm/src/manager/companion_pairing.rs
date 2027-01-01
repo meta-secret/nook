@@ -2,7 +2,7 @@ use super::{NookVaultManager, VaultNameState};
 use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{
-    AdmittedCompanionPairingApproval, CompanionExtensionPairingEndpoint, CompanionPairingApproval,
+    AdmittedCompanionPairingApproval, CompanionExtensionPairingEndpoint,
     CompanionPairingApprovalAttempt, CompanionPairingFailure, CompanionPairingRequest,
     ConsumedCompanionPairingAuthority, ExtensionConnectScope,
 };
@@ -35,7 +35,7 @@ impl NookCompanionPairingExtensionEndpoint {
     }
 
     pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, crate::NookRejection> {
-        let result = self.inner.request().map_err(NookError::from)?;
+        let result = self.inner.request();
         Ok(result.encode()?)
     }
 
@@ -43,7 +43,7 @@ impl NookCompanionPairingExtensionEndpoint {
         self,
     ) -> Result<NookCompanionPairingApprovalAuthority, crate::NookRejection> {
         Ok(NookCompanionPairingApprovalAuthority {
-            inner: self.inner.take_authority().map_err(NookError::from)?,
+            inner: self.inner.take_authority(),
         })
     }
 }
@@ -125,15 +125,14 @@ impl NookCompanionPairingApprovalAuthority {
         let digest = providers
             .companion_pairing_manifest_digest()
             .map_err(|_| CompanionPairingFailure::ProviderManifestMismatch)?;
-        if digest.as_str() != approval.provider_manifest_digest.as_str() {
+        if approval.provider_manifest_digest != digest {
             return Err(CompanionPairingFailure::ProviderManifestMismatch);
         }
         providers
             .authenticate_credentials_for(&identity)
             .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?;
         Ok(NookPrevalidatedCompanionPairingApproval {
-            binding: approval.clone(),
-            _approval: authorized.admit(),
+            binding: authorized.admit(),
             providers,
         })
     }
@@ -159,8 +158,7 @@ impl From<CompanionPairingFailure> for NookError {
 /// Opaque proof of a manager-bound approval and its sealed provider snapshot.
 #[wasm_bindgen]
 pub struct NookPrevalidatedCompanionPairingApproval {
-    binding: CompanionPairingApproval,
-    _approval: AdmittedCompanionPairingApproval,
+    binding: AdmittedCompanionPairingApproval,
     providers: AuthProvidersSnapshot,
 }
 
@@ -240,8 +238,8 @@ mod tests {
                 vault_store_id: StoreId::before_genesis_placeholder(),
                 vault_name: "Personal".to_owned(),
                 approved_at: serde_json::from_str("100")?,
-                provider_manifest_digest: CompanionPairingProviderManifestDigest::parse(
-                    providers.companion_pairing_manifest_digest()?.as_str(),
+                provider_manifest_digest: CompanionPairingProviderManifestDigest::try_from(
+                    providers.companion_pairing_manifest_digest()?,
                 )?,
             };
             Ok(Self {
@@ -257,7 +255,7 @@ mod tests {
         ) -> anyhow::Result<Result<NookPrevalidatedCompanionPairingApproval, CompanionPairingFailure>>
         {
             let endpoint = CompanionExtensionPairingEndpoint::issue(self.request)?;
-            let authority = endpoint.take_authority()?;
+            let authority = endpoint.take_authority();
             Ok(
                 NookCompanionPairingApprovalAuthority { inner: authority }.prevalidate_inner(
                     &self.manager,
@@ -275,9 +273,10 @@ mod tests {
         }
 
         fn refresh_manifest(&mut self) -> anyhow::Result<()> {
-            self.approval.provider_manifest_digest = CompanionPairingProviderManifestDigest::parse(
-                self.providers.companion_pairing_manifest_digest()?.as_str(),
-            )?;
+            self.approval.provider_manifest_digest =
+                CompanionPairingProviderManifestDigest::try_from(
+                    self.providers.companion_pairing_manifest_digest()?,
+                )?;
             Ok(())
         }
     }

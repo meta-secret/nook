@@ -1,5 +1,6 @@
-#[derive(Clone, Copy)]
-pub(super) enum SecretImportSource {
+use super::{NookImportResult, NookVaultManager, SecretImportUnsupportedRecordCount};
+
+pub(in crate::manager::secrets::secret_import) enum SecretImportSource {
     ApplePasswords,
     Bitwarden,
     ChromePasswords,
@@ -12,50 +13,78 @@ pub(super) enum SecretImportSource {
     ProtonPass,
 }
 
+pub(super) struct StartedImport<'a> {
+    pub(super) manager: &'a mut NookVaultManager,
+    action: &'static str,
+    label: &'static str,
+}
+
+pub(super) struct ImportedRecords {
+    pub(super) imported: usize,
+    pub(super) skipped_duplicates: usize,
+    pub(super) skipped_unsupported: SecretImportUnsupportedRecordCount,
+}
+
 impl SecretImportSource {
-    pub(super) const fn status(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "IMPORT_APPLE_PASSWORDS_START",
-            Self::Bitwarden => "IMPORT_BITWARDEN_START",
-            Self::ChromePasswords => "IMPORT_CHROME_PASSWORDS_START",
-            Self::Dashlane => "IMPORT_DASHLANE_START",
-            Self::GoogleAuthenticator => "IMPORT_GOOGLE_AUTHENTICATOR_START",
-            Self::KeePassXc => "IMPORT_KEEPASSXC_START",
-            Self::Keeper => "IMPORT_KEEPER_START",
-            Self::LastPass => "IMPORT_LASTPASS_START",
-            Self::OnePassword => "IMPORT_ONEPASSWORD_START",
-            Self::ProtonPass => "IMPORT_PROTON_PASS_START",
+    pub(super) fn start(self, manager: &mut NookVaultManager) -> StartedImport<'_> {
+        let (status, action, label) = match self {
+            Self::ApplePasswords => (
+                "IMPORT_APPLE_PASSWORDS_START",
+                "import-apple-passwords",
+                "Safari / Apple Passwords",
+            ),
+            Self::Bitwarden => ("IMPORT_BITWARDEN_START", "import-bitwarden", "Bitwarden"),
+            Self::ChromePasswords => (
+                "IMPORT_CHROME_PASSWORDS_START",
+                "import-chrome-passwords",
+                "Chrome passwords",
+            ),
+            Self::Dashlane => ("IMPORT_DASHLANE_START", "import-dashlane", "Dashlane"),
+            Self::GoogleAuthenticator => (
+                "IMPORT_GOOGLE_AUTHENTICATOR_START",
+                "import-google-authenticator",
+                "Google Authenticator",
+            ),
+            Self::KeePassXc => ("IMPORT_KEEPASSXC_START", "import-keepassxc", "KeePassXC"),
+            Self::Keeper => ("IMPORT_KEEPER_START", "import-keeper", "Keeper"),
+            Self::LastPass => ("IMPORT_LASTPASS_START", "import-lastpass", "LastPass"),
+            Self::OnePassword => (
+                "IMPORT_ONEPASSWORD_START",
+                "import-onepassword",
+                "1Password",
+            ),
+            Self::ProtonPass => (
+                "IMPORT_PROTON_PASS_START",
+                "import-proton-pass",
+                "Proton Pass",
+            ),
+        };
+        drop(manager.status.tx.send(status.to_owned()));
+        StartedImport {
+            manager,
+            action,
+            label,
         }
     }
+}
 
-    pub(super) const fn action(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "import-apple-passwords",
-            Self::Bitwarden => "import-bitwarden",
-            Self::ChromePasswords => "import-chrome-passwords",
-            Self::Dashlane => "import-dashlane",
-            Self::GoogleAuthenticator => "import-google-authenticator",
-            Self::KeePassXc => "import-keepassxc",
-            Self::Keeper => "import-keeper",
-            Self::LastPass => "import-lastpass",
-            Self::OnePassword => "import-onepassword",
-            Self::ProtonPass => "import-proton-pass",
-        }
-    }
-
-    pub(super) const fn label(self) -> &'static str {
-        match self {
-            Self::ApplePasswords => "Safari / Apple Passwords",
-            Self::Bitwarden => "Bitwarden",
-            Self::ChromePasswords => "Chrome passwords",
-            Self::Dashlane => "Dashlane",
-            Self::GoogleAuthenticator => "Google Authenticator",
-            Self::KeePassXc => "KeePassXC",
-            Self::Keeper => "Keeper",
-            Self::LastPass => "LastPass",
-            Self::OnePassword => "1Password",
-            Self::ProtonPass => "Proton Pass",
-        }
+impl StartedImport<'_> {
+    pub(super) fn finish(self, records: &ImportedRecords) -> NookImportResult {
+        drop(self.manager.status.tx.send("READY".to_owned()));
+        tracing::info!(
+            scope = "wasm-secrets",
+            action = self.action,
+            import_source = self.label,
+            imported = records.imported,
+            skipped_unsupported = usize::from(records.skipped_unsupported),
+            skipped_duplicates = records.skipped_duplicates,
+            "Secret import completed"
+        );
+        NookImportResult::new(
+            records.imported,
+            usize::from(records.skipped_unsupported),
+            records.skipped_duplicates,
+        )
     }
 }
 
@@ -137,9 +166,11 @@ mod tests {
         ];
 
         for (source, status, action, label) in cases {
-            assert_eq!(source.status(), status);
-            assert_eq!(source.action(), action);
-            assert_eq!(source.label(), label);
+            let mut manager = NookVaultManager::new();
+            let import = source.start(&mut manager);
+            assert_eq!(import.manager.drain_status_log(), vec![status.to_owned()]);
+            assert_eq!(import.action, action);
+            assert_eq!(import.label, label);
         }
     }
 }

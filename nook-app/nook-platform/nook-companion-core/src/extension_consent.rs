@@ -43,38 +43,62 @@ pub struct ExtensionConsentObservation {
     pub phase: ExtensionConsentPhase,
 }
 
+/// Only a pending consent can offer an action. Once authorization has
+/// started, a concurrent vault update cannot offer a second start.
+enum ConsentState {
+    Pending(ApprovalAttempt),
+    Authorizing,
+    Approved,
+}
+
+enum ApprovalAttempt {
+    First,
+    Retry,
+}
+
+impl From<ExtensionConsentPhase> for ConsentState {
+    fn from(phase: ExtensionConsentPhase) -> Self {
+        match phase {
+            ExtensionConsentPhase::AwaitingAuthorization => Self::Pending(ApprovalAttempt::First),
+            ExtensionConsentPhase::AuthorizationFailed => Self::Pending(ApprovalAttempt::Retry),
+            ExtensionConsentPhase::Authorizing => Self::Authorizing,
+            ExtensionConsentPhase::Approved => Self::Approved,
+        }
+    }
+}
+
 impl ExtensionConsentObservation {
     #[must_use]
     pub fn approval_availability(self) -> ExtensionConsentApprovalAvailability {
-        match (self.phase, self.vault) {
-            (ExtensionConsentPhase::Authorizing, _) => {
+        match ConsentState::from(self.phase) {
+            ConsentState::Pending(attempt) => attempt.availability(self.vault),
+            ConsentState::Authorizing => {
                 ExtensionConsentApprovalAvailability::AuthorizationInProgress
             }
-            (ExtensionConsentPhase::Approved, _) => {
-                ExtensionConsentApprovalAvailability::AlreadyApproved
+            ConsentState::Approved => ExtensionConsentApprovalAvailability::AlreadyApproved,
+        }
+    }
+}
+
+impl ApprovalAttempt {
+    fn availability(
+        self,
+        vault: ExtensionConsentVaultReadiness,
+    ) -> ExtensionConsentApprovalAvailability {
+        match vault {
+            ExtensionConsentVaultReadiness::ManagerUnavailable => {
+                ExtensionConsentApprovalAvailability::ManagerUnavailable
             }
-            (
-                ExtensionConsentPhase::AwaitingAuthorization
-                | ExtensionConsentPhase::AuthorizationFailed,
-                ExtensionConsentVaultReadiness::ManagerUnavailable,
-            ) => ExtensionConsentApprovalAvailability::ManagerUnavailable,
-            (
-                ExtensionConsentPhase::AwaitingAuthorization
-                | ExtensionConsentPhase::AuthorizationFailed,
-                ExtensionConsentVaultReadiness::Locked,
-            ) => ExtensionConsentApprovalAvailability::VaultLocked,
-            (
-                ExtensionConsentPhase::AwaitingAuthorization
-                | ExtensionConsentPhase::AuthorizationFailed,
-                ExtensionConsentVaultReadiness::Verifying | ExtensionConsentVaultReadiness::Saving,
-            ) => ExtensionConsentApprovalAvailability::VaultBusy,
-            (
-                ExtensionConsentPhase::AwaitingAuthorization,
-                ExtensionConsentVaultReadiness::Ready,
-            ) => ExtensionConsentApprovalAvailability::Available,
-            (ExtensionConsentPhase::AuthorizationFailed, ExtensionConsentVaultReadiness::Ready) => {
-                ExtensionConsentApprovalAvailability::RetryAvailable
+            ExtensionConsentVaultReadiness::Locked => {
+                ExtensionConsentApprovalAvailability::VaultLocked
             }
+            ExtensionConsentVaultReadiness::Verifying | ExtensionConsentVaultReadiness::Saving => {
+                ExtensionConsentApprovalAvailability::VaultBusy
+            }
+            ExtensionConsentVaultReadiness::Ready => match self {
+                Self::First => ExtensionConsentApprovalAvailability::Available,
+                Self::Retry => ExtensionConsentApprovalAvailability::RetryAvailable,
+            },
         }
     }
 }
@@ -94,9 +118,10 @@ pub struct ExtensionConsentTransitionRequest {
     pub event: ExtensionConsentEvent,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "kebab-case")]
 pub enum ExtensionConsentTransitionFailure {
+    #[error("invalid extension consent transition")]
     InvalidTransition,
 }
 
@@ -111,29 +136,41 @@ pub enum ExtensionConsentTransitionOutcome {
     },
 }
 
+impl ConsentState {
+    fn advance(
+        self,
+        event: ExtensionConsentEvent,
+    ) -> Result<ExtensionConsentPhase, ExtensionConsentTransitionFailure> {
+        match (self, event) {
+            (Self::Pending(_), ExtensionConsentEvent::AuthorizationStarted) => {
+                Ok(ExtensionConsentPhase::Authorizing)
+            }
+            (Self::Authorizing, ExtensionConsentEvent::AuthorizationFailed) => {
+                Ok(ExtensionConsentPhase::AuthorizationFailed)
+            }
+            (Self::Authorizing | Self::Approved, ExtensionConsentEvent::AuthorizationSucceeded) => {
+                Ok(ExtensionConsentPhase::Approved)
+            }
+            (
+                Self::Pending(_),
+                ExtensionConsentEvent::AuthorizationFailed
+                | ExtensionConsentEvent::AuthorizationSucceeded,
+            )
+            | (Self::Authorizing | Self::Approved, ExtensionConsentEvent::AuthorizationStarted)
+            | (Self::Approved, ExtensionConsentEvent::AuthorizationFailed) => {
+                Err(ExtensionConsentTransitionFailure::InvalidTransition)
+            }
+        }
+    }
+}
+
 impl ExtensionConsentTransitionRequest {
     #[must_use]
     pub fn transition(self) -> ExtensionConsentTransitionOutcome {
-        let phase = match (self.phase, self.event) {
-            (
-                ExtensionConsentPhase::AwaitingAuthorization
-                | ExtensionConsentPhase::AuthorizationFailed,
-                ExtensionConsentEvent::AuthorizationStarted,
-            ) => ExtensionConsentPhase::Authorizing,
-            (ExtensionConsentPhase::Authorizing, ExtensionConsentEvent::AuthorizationFailed) => {
-                ExtensionConsentPhase::AuthorizationFailed
-            }
-            (
-                ExtensionConsentPhase::Authorizing | ExtensionConsentPhase::Approved,
-                ExtensionConsentEvent::AuthorizationSucceeded,
-            ) => ExtensionConsentPhase::Approved,
-            _ => {
-                return ExtensionConsentTransitionOutcome::Rejected {
-                    failure: ExtensionConsentTransitionFailure::InvalidTransition,
-                };
-            }
-        };
-        ExtensionConsentTransitionOutcome::Transitioned { phase }
+        match ConsentState::from(self.phase).advance(self.event) {
+            Ok(phase) => ExtensionConsentTransitionOutcome::Transitioned { phase },
+            Err(failure) => ExtensionConsentTransitionOutcome::Rejected { failure },
+        }
     }
 }
 

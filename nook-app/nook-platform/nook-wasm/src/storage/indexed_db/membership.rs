@@ -1,7 +1,6 @@
 //! Publish membership and retire the local data it owned in one transaction.
 //! Otherwise a failed cleanup loses the old grants that authorize a retry.
 
-use super::local_vault::{LocalVaultRemoval, RemoveRegistryEntryRequest};
 use super::{
     ACTIVE_VAULT_KEY, ReadStringRecordRequest, StoredStringRecord, VAULT_REGISTRY_KEY,
     VaultRegistry,
@@ -9,7 +8,9 @@ use super::{
 use crate::storage::event_db::STORE_PROJECTIONS;
 use crate::storage::keyring_log::STORE_EVENTS;
 use crate::{NookDatabase, NookError};
-use nook_core::{ActiveVaultScope, StoreId};
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+use nook_core::ActiveVaultScope;
+use nook_core::StoreId;
 use rexie::{Rexie, Store, Transaction, TransactionMode};
 
 pub(crate) struct MembershipTransaction {
@@ -101,14 +102,13 @@ impl MembershipTransaction {
                     .await
                     .map_err(|error| Self::error(&error))?;
             }
-            let removal = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-                registry: &mut registry,
-                store_id,
-                active: &ActiveVaultScope::Unselected,
-            });
-            if !matches!(removal, LocalVaultRemoval::Removed) {
-                continue;
-            }
+            registry = match registry.unregister(store_id) {
+                Ok(removal) => removal.remaining,
+                Err(unchanged) => {
+                    registry = unchanged;
+                    continue;
+                }
+            };
             changed = true;
             for key in NookDatabase::local_vault_cache_keys(store_id) {
                 self.vault
@@ -168,7 +168,7 @@ mod tests {
         NookDatabase::set_active_vault_id(owned.as_str()).await?;
         NookDatabase::save_heads(EventDbSaveHeads {
             store_id: owned.as_str(),
-            heads: &["head".to_owned()],
+            heads: &[nook_core::EventId::from_sha256_hex(&"fe".repeat(32))?],
         })
         .await?;
         NookDatabase::idb_put_string(IdbPutStringRequest {

@@ -6,18 +6,20 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_auth2::MemberLabel;
+use crate::vault_access_check::CheckedVaultSource;
+use nook_auth2::{MemberLabel, ProviderDisplayName};
 use nook_event_log::KeyringEventV2;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-use crate::errors::{EventError, ValidationError, VaultResult};
+use crate::errors::{EventError, ValidationError, VaultError, VaultResult};
 use crate::{
     AppId, AppKey, CreationOrigin, CreationRpId, CreatorDevice, CreatorDeviceRequest,
     CredentialCheckReport, FilingKeyring, KeyringControlLog, KeyringControlOperation,
     KeyringControlState, KeyringControlVault, KeyringEvent, KeyringMemberKeys, KeyringMemberKind,
-    KeyringProvenance, KnownVaultName, ObservedRpId, ProviderInstant, ProviderVaultName,
-    ProviderVaultSummary, ProviderVaultTime, StoreId, VaultCheckOutcome,
+    KeyringProvenance, KeyringPublicName, KeyringVaultDekLookup, KnownVaultName, ObservedRpId,
+    ProviderInstant, ProviderVaultName, ProviderVaultSummary, ProviderVaultTime, StoreId,
+    SymmetricKey, VaultCheckOutcome,
 };
 
 /// The recorded origin includes the port where relevant. A relying party
@@ -96,9 +98,16 @@ pub(crate) struct VerifiedKeyring<'a> {
     founder: &'a KeyringMemberKeys,
 }
 
-pub(crate) enum MemberAccess {
-    Granted,
+pub(super) enum MemberAccess<'a> {
+    Granted(OpeningMember<'a>),
     Denied,
+}
+
+/// Member-only projections borrow the exact signed snapshot and the
+/// matching app key. Neither can be replaced after checking membership.
+pub(super) struct OpeningMember<'a> {
+    verified: &'a VerifiedKeyring<'a>,
+    app_key: &'a AppKey,
 }
 
 impl<'a> VerifiedKeyring<'a> {
@@ -129,12 +138,16 @@ impl<'a> VerifiedKeyring<'a> {
         &self.state
     }
 
+    pub(super) fn applicant_events(&self, app_id: &AppId) -> VaultResult<Vec<crate::EventId>> {
+        crate::ListedKeyringLog::applicant_events(self.log, app_id)
+    }
+
     fn registration(&self, vault: &KeyringControlVault) -> VaultResult<&KeyringEvent> {
         Ok(self
             .log
             .event(&vault.registered_in)
             .ok_or_else(|| EventError::MissingEvent {
-                event_id: vault.registered_in.as_str().to_owned(),
+                event_id: vault.registered_in.clone(),
             })?)
     }
 
@@ -148,24 +161,6 @@ impl<'a> VerifiedKeyring<'a> {
             },
             Some(_) | None => ProviderVaultRegistrar::Unavailable,
         }
-    }
-
-    fn registrations(&self, app_key: &AppKey) -> VaultResult<Vec<ProviderVaultRegistration>> {
-        let mut registrations = Vec::with_capacity(self.state.vaults.len());
-        for vault in &self.state.vaults {
-            let event = self.registration(vault)?;
-            registrations.push(ProviderVaultRegistration {
-                store_id: vault.store_id.clone(),
-                site: ProviderSiteHint::from(event.provenance()),
-                registered_at: ProviderVaultTime::try_from(event)?,
-                registrar: self.registrar(event),
-                registrar_device: CreatorDevice::open(CreatorDeviceRequest {
-                    provenance: event.provenance(),
-                    app_key,
-                }),
-            });
-        }
-        Ok(registrations)
     }
 
     pub(crate) fn locked_details(&self) -> VaultResult<ProviderKeyringDetails> {
@@ -186,54 +181,132 @@ impl<'a> VerifiedKeyring<'a> {
         })
     }
 
-    pub(crate) fn access(&self, app_key: &AppKey) -> MemberAccess {
+    pub(super) fn access<'v>(&'v self, app_key: &'v AppKey) -> MemberAccess<'v> {
         match self.state.member(app_key.app_id()) {
             Some(member)
                 if matches!(member.kind, KeyringMemberKind::App { .. })
                     && member.keys.encryption_public_key == app_key.public_key() =>
             {
-                MemberAccess::Granted
+                MemberAccess::Granted(OpeningMember {
+                    verified: self,
+                    app_key,
+                })
             }
             Some(_) | None => MemberAccess::Denied,
         }
     }
 
     pub(crate) fn creation(&self, app_key: &AppKey) -> VaultResult<ProviderKeyringCreation> {
-        if let MemberAccess::Denied = self.access(app_key) {
-            return Ok(ProviderKeyringCreation::Unavailable);
+        match self.access(app_key) {
+            MemberAccess::Granted(member) => member.try_into(),
+            MemberAccess::Denied => Ok(ProviderKeyringCreation::Unavailable),
         }
-        let provenance = self.genesis.provenance();
-        Ok(ProviderKeyringCreation::Verified {
-            created_at: ProviderVaultTime::try_from(self.genesis)?,
-            site: ProviderSiteHint::from(provenance),
-            creator: ProviderKeyringDevice::from(self.founder),
-            creator_device: CreatorDevice::open(CreatorDeviceRequest {
-                provenance,
-                app_key,
+    }
+}
+
+/// A grant can open a name only in the source for its own store.
+pub(super) struct CheckedGrant {
+    store_id: StoreId,
+    key: SymmetricKey,
+}
+
+impl CheckedGrant {
+    pub(super) fn check(&self, source: &CheckedVaultSource) -> VaultResult<VaultCheckOutcome> {
+        match source {
+            source if source.for_store(&self.store_id) => Ok(VaultCheckOutcome::Opens {
+                name: source.name(&self.key)?,
             }),
-            registrations: self.registrations(app_key)?,
+            _ => Ok(VaultCheckOutcome::DoesNotOpen),
+        }
+    }
+}
+
+impl OpeningMember<'_> {
+    fn state(&self) -> &KeyringControlState {
+        self.verified.state()
+    }
+
+    pub(super) fn display_name(&self) -> VaultResult<ProviderVaultName> {
+        let state = self.state();
+        Ok(match &state.public_name {
+            KeyringPublicName::Published(name) => ProviderDisplayName::from(name).into(),
+            KeyringPublicName::Unpublished => {
+                self.app_key.open_keyring_name(&state.sealed_name)?.into()
+            }
         })
     }
 
-    pub(crate) fn devices(&self, app_key: &AppKey) -> VaultResult<ProviderKeyringDevices> {
-        match self.creation(app_key)? {
-            ProviderKeyringCreation::Unavailable => Ok(ProviderKeyringDevices::Locked),
-            ProviderKeyringCreation::Verified {
-                creator,
-                creator_device,
-                registrations,
-                ..
-            } => Ok(ProviderKeyringDevices::Listed {
-                creator,
-                creator_device,
-                registrations,
-                devices: self
-                    .state
-                    .device_members()
-                    .map(|member| ProviderKeyringDevice::from(&member.keys))
-                    .collect(),
-            }),
+    pub(super) fn vault_grants(&self) -> VaultResult<Vec<CheckedGrant>> {
+        let mut keys = Vec::new();
+        for vault in &self.state().vaults {
+            if let KeyringVaultDekLookup::Granted(dek) =
+                vault.current_dek_for(self.app_key.app_id())
+            {
+                keys.push(CheckedGrant {
+                    store_id: vault.store_id.clone(),
+                    key: self.app_key.decrypt_envelope(&dek.secrets_key_ciphertext)?,
+                });
+            }
         }
+        Ok(keys)
+    }
+
+    fn creator_device(&self) -> CreatorDevice {
+        CreatorDevice::open(CreatorDeviceRequest {
+            provenance: self.verified.genesis.provenance(),
+            app_key: self.app_key,
+        })
+    }
+
+    fn registrations(&self) -> VaultResult<Vec<ProviderVaultRegistration>> {
+        let mut registrations = Vec::with_capacity(self.state().vaults.len());
+        for vault in &self.state().vaults {
+            let event = self.verified.registration(vault)?;
+            registrations.push(ProviderVaultRegistration {
+                store_id: vault.store_id.clone(),
+                site: ProviderSiteHint::from(event.provenance()),
+                registered_at: ProviderVaultTime::try_from(event)?,
+                registrar: self.verified.registrar(event),
+                registrar_device: CreatorDevice::open(CreatorDeviceRequest {
+                    provenance: event.provenance(),
+                    app_key: self.app_key,
+                }),
+            });
+        }
+        Ok(registrations)
+    }
+}
+
+impl TryFrom<OpeningMember<'_>> for ProviderKeyringCreation {
+    type Error = VaultError;
+
+    fn try_from(member: OpeningMember<'_>) -> VaultResult<Self> {
+        Ok(Self::Verified {
+            created_at: ProviderVaultTime::try_from(member.verified.genesis)?,
+            site: ProviderSiteHint::from(member.verified.genesis.provenance()),
+            creator: ProviderKeyringDevice::from(member.verified.founder),
+            creator_device: member.creator_device(),
+            registrations: member.registrations()?,
+        })
+    }
+}
+
+impl TryFrom<OpeningMember<'_>> for ProviderKeyringDevices {
+    type Error = VaultError;
+
+    fn try_from(member: OpeningMember<'_>) -> VaultResult<Self> {
+        // An invalid genesis timestamp also invalidates a roster read.
+        ProviderVaultTime::try_from(member.verified.genesis)?;
+        Ok(Self::Listed {
+            creator: ProviderKeyringDevice::from(member.verified.founder),
+            creator_device: member.creator_device(),
+            registrations: member.registrations()?,
+            devices: member
+                .state()
+                .device_members()
+                .map(|device| ProviderKeyringDevice::from(&device.keys))
+                .collect(),
+        })
     }
 }
 
@@ -302,6 +375,15 @@ impl Default for ProviderKeyringDetails {
     }
 }
 
+impl From<&[ProviderVaultSummary]> for ProviderKeyringDetails {
+    fn from(vaults: &[ProviderVaultSummary]) -> Self {
+        Self {
+            vaults: vaults.iter().map(ProviderKeyringVault::from).collect(),
+            ..Self::default()
+        }
+    }
+}
+
 impl ProviderKeyringDetails {
     pub(crate) fn named(&self, names: &[KnownVaultName]) -> Self {
         let mut details = self.clone();
@@ -309,13 +391,6 @@ impl ProviderKeyringDetails {
             vault.name = ProviderVaultName::of(&vault.store_id, names);
         }
         details
-    }
-
-    pub(crate) fn from_namespaces(vaults: &[ProviderVaultSummary]) -> Self {
-        Self {
-            vaults: vaults.iter().map(ProviderKeyringVault::from).collect(),
-            ..Self::default()
-        }
     }
 }
 
@@ -348,7 +423,7 @@ impl From<&KeyringMemberKeys> for ProviderKeyringDevice {
     fn from(member: &KeyringMemberKeys) -> Self {
         Self {
             app_id: member.app_id.clone(),
-            label: MemberLabel::from_trusted(member.label.as_str().trim().to_owned()),
+            label: member.label.trimmed(),
         }
     }
 }

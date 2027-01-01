@@ -27,7 +27,7 @@ pub fn decode_authenticator_backup_attach_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticatorBackupAttachAdmission(response) = response;
-    let result = AuthenticatorBackupAttachResponse::from_wire(response)
+    let result = AuthenticatorBackupAttachResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -52,7 +52,7 @@ pub fn decode_authenticator_enrollment_stage_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticatorEnrollmentStageAdmission(response) = response;
-    let result = AuthenticatorEnrollmentStageResponse::from_wire(response)
+    let result = AuthenticatorEnrollmentStageResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -77,7 +77,7 @@ pub fn decode_authenticator_enrollment_confirm_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticatorEnrollmentConfirmAdmission(response) = response;
-    let result = AuthenticatorEnrollmentConfirmResponse::from_wire(response)
+    let result = AuthenticatorEnrollmentConfirmResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }

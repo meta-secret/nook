@@ -20,6 +20,10 @@ impl<'a> DriveStorageClient<'a> {
             credential,
         }
     }
+    pub(super) fn authorize(&self, request: RequestBuilder) -> RequestBuilder {
+        request.bearer_auth(self.credential.expose())
+    }
+
     /// The token every Drive request carries as its bearer credential.
     pub(super) fn as_str(&self) -> &'a str {
         self.credential.expose()

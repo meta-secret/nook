@@ -5,16 +5,14 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{EnrollmentKeyDerivation, IV_LEN, PBKDF2_ITERATIONS};
+use super::{EnrollmentKeyDerivation, IV_LEN};
+use crate::EnrollmentKeyDerivationIterations;
 use crate::auth::enrollment::{
     DecryptedEnrollmentPayload, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
     EnrollmentKdf, EnrollmentProviderPayload,
 };
 use crate::errors::{EnrollmentError, EnrollmentResult};
-use aes_gcm::{
-    Aes256Gcm,
-    aead::{Aead, KeyInit, array::Array},
-};
+use aes_gcm::aead::{Aead, array::Array};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
 /// Structurally checked encrypted input, consumed by decryption.
@@ -74,10 +72,10 @@ impl CheckedEnrollmentEnvelope {
     /// transport must not choose arbitrary CPU work on the receiving device.
     pub fn parse_current(code: &str) -> EnrollmentResult<Self> {
         let checked = Self::parse(code)?;
-        if u32::from(checked.envelope.iterations) != PBKDF2_ITERATIONS {
-            return Err(EnrollmentError::UnsupportedEncryptionParameters);
+        match checked.envelope.iterations {
+            EnrollmentKeyDerivationIterations::CURRENT => Ok(checked),
+            _ => Err(EnrollmentError::UnsupportedEncryptionParameters),
         }
-        Ok(checked)
     }
 
     /// Parse the wire envelope and check its structural parameters.
@@ -116,14 +114,10 @@ impl CheckedEnrollmentEnvelope {
             .map_err(|_| EnrollmentError::InvalidCode)?;
         let ciphertext = Engine::decode(&URL_SAFE_NO_PAD, envelope.ct.as_str())
             .map_err(|_| EnrollmentError::InvalidCode)?;
-        let key = EnrollmentKeyDerivation {
+        let cipher = envelope.iterations.cipher(EnrollmentKeyDerivation {
             password,
             salt: &salt,
-            iterations: envelope.iterations,
-        }
-        .derive();
-        let cipher = Aes256Gcm::new_from_slice(key.as_slice())
-            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)?;
+        })?;
         // The payload holds vault DEKs and the invite seed: wipe it once parsed.
         let plaintext = zeroize::Zeroizing::new(
             cipher
@@ -159,7 +153,7 @@ impl CheckedEnrollmentEnvelope {
                 return Err(EnrollmentError::UnsupportedEncryptionParameters);
             }
         }
-        if u32::from(envelope.iterations) == 0 {
+        if envelope.iterations == EnrollmentKeyDerivationIterations::from(0) {
             return Err(EnrollmentError::MissingKdfParameters);
         }
         if envelope.entry_id.is_empty() {

@@ -220,7 +220,7 @@ mod tests {
                 issuer: "Example".to_owned(),
                 account: "alice@example.com".to_owned(),
                 website_url: String::new(),
-                secret: TotpSecret::parse(self.secret)?,
+                secret: TotpSecret::try_from(self.secret)?,
                 algorithm: TotpAlgorithm::Sha1,
                 digits: TotpDigits::try_from(6)?,
                 period: TotpPeriod::try_from(30)?,

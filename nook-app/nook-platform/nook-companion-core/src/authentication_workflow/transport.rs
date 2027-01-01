@@ -64,19 +64,20 @@ impl AuthenticationRecoveryCopyRequest {
     #[must_use]
     pub fn project(self) -> AuthenticationRecoveryCopyEvidence {
         const MAX_COPY_CHARS: usize = 128;
-        let candidate_presence = if self
-            .texts
-            .iter()
-            .any(|text| BackupCodePageText::new(text).contains_backup_code_candidate())
-        {
-            BackupCodeCandidatePresence::Present
-        } else {
-            BackupCodeCandidatePresence::Absent
-        };
+        let candidate_presence =
+            if self.texts.iter().any(|text| {
+                BackupCodePageText::from(text.as_str()).contains_backup_code_candidate()
+            }) {
+                BackupCodeCandidatePresence::Present
+            } else {
+                BackupCodeCandidatePresence::Absent
+            };
         let safe: Vec<_> = self
             .texts
             .iter()
-            .filter(|text| !BackupCodePageText::new(text).contains_backup_code_candidate())
+            .filter(|text| {
+                !BackupCodePageText::from(text.as_str()).contains_backup_code_candidate()
+            })
             .collect();
         let mut selected: Vec<_> = safe.iter().copied().filter(|text| {
             AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
@@ -131,6 +132,14 @@ mod tests {
             Ordering::Equal
         );
         assert_eq!(evidence.hint, AuthenticationBackupCodesObservation::Present);
+
+        // A heading and code in the same browser text must be omitted together,
+        // even when the two code groups are only recognizable after normalization.
+        let grouped: AuthenticationRecoveryCopyRequest =
+            serde_json::from_str(r#"{"texts":["Save your recovery codes\n1234\t  5678"]}"#)?;
+        let withheld = grouped.project();
+        assert!(withheld.copy.is_empty());
+        assert_eq!(withheld.hint, AuthenticationBackupCodesObservation::Absent);
         Ok(())
     }
     #[test]

@@ -1,8 +1,12 @@
 //! Typed byte representations owned by the signed event protocol.
 
-use crate::{EventError, EventResult};
+use crate::{Ed25519Signature, EventError, EventResult};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use nook_auth2::Sha256Hex;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::fmt;
+use std::{fmt, str};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct CanonicalEventBodyBytes(Vec<u8>);
@@ -13,7 +17,23 @@ impl fmt::Debug for CanonicalEventBodyBytes {
     }
 }
 
+pub(crate) struct CanonicalVerification<'a> {
+    pub(crate) key: &'a VerifyingKey,
+    pub(crate) signature: Signature,
+}
+
 impl CanonicalEventBodyBytes {
+    pub(crate) fn sign(&self, signing_key: &SigningKey) -> Ed25519Signature {
+        signing_key.sign(&self.0).into()
+    }
+
+    pub(crate) fn verify(&self, check: &CanonicalVerification<'_>) -> EventResult<()> {
+        check
+            .key
+            .verify(&self.0, &check.signature)
+            .map_err(|_| EventError::SignatureVerificationFailed)
+    }
+
     pub fn from_json(value: &Value) -> EventResult<Self> {
         let canonical = Self::canonical_value(value);
         serde_json::to_vec(&canonical)
@@ -72,6 +92,206 @@ impl AsRef<[u8]> for CanonicalEventBodyBytes {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct EventStorageBytes(Vec<u8>);
+
+/// A borrowed storage document for a text-only protocol. Keep the original
+/// spelling, including newlines, even when other spellings decode identically.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct EventStorageText<'a>(&'a str);
+
+impl<'a> TryFrom<&'a EventStorageBytes> for EventStorageText<'a> {
+    type Error = str::Utf8Error;
+
+    fn try_from(EventStorageBytes(bytes): &'a EventStorageBytes) -> Result<Self, Self::Error> {
+        str::from_utf8(bytes).map(Self)
+    }
+}
+
+/// An exact stored document in a text-only persistence record. Deserializing
+/// this field supplies bytes to the normal admission checks on recovery.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EventStorageDocument(String);
+
+impl fmt::Debug for EventStorageDocument {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("EventStorageDocument([REDACTED])")
+    }
+}
+
+impl TryFrom<&EventStorageBytes> for EventStorageDocument {
+    type Error = str::Utf8Error;
+
+    fn try_from(bytes: &EventStorageBytes) -> Result<Self, Self::Error> {
+        let EventStorageText(document) = EventStorageText::try_from(bytes)?;
+        Ok(Self(document.to_owned()))
+    }
+}
+
+impl TryFrom<EventStorageBytes> for EventStorageDocument {
+    type Error = str::Utf8Error;
+
+    fn try_from(EventStorageBytes(bytes): EventStorageBytes) -> Result<Self, Self::Error> {
+        String::from_utf8(bytes)
+            .map(Self)
+            .map_err(|error| error.utf8_error())
+    }
+}
+
+impl From<&EventStorageDocument> for EventStorageBytes {
+    fn from(EventStorageDocument(document): &EventStorageDocument) -> Self {
+        Self(document.as_bytes().to_vec())
+    }
+}
+
+impl From<EventStorageDocument> for EventStorageBytes {
+    fn from(EventStorageDocument(document): EventStorageDocument) -> Self {
+        Self(document.into_bytes())
+    }
+}
+
+/// A complete final MIME part of a multipart event upload. Framing is
+/// mandatory, including the content type and the closing delimiter.
+pub struct MultipartEvent<'a> {
+    pub boundary: &'static str,
+    pub document: EventStorageText<'a>,
+}
+
+impl fmt::Display for MultipartEvent<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            boundary,
+            document: EventStorageText(document),
+        } = self;
+        write!(
+            formatter,
+            "\r\n--{boundary}\r\nContent-Type: application/x-yaml\r\n\r\n{document}\r\n--{boundary}--"
+        )
+    }
+}
+
+/// Base64 transport field for a complete stored envelope.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct Base64EventDocument(String);
+
+impl From<&EventStorageBytes> for Base64EventDocument {
+    fn from(EventStorageBytes(bytes): &EventStorageBytes) -> Self {
+        Self(STANDARD.encode(bytes))
+    }
+}
+
+/// A canonical Git object identifier. A parsed name alone makes no claim
+/// about its contents or the validity of a signed event.
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(try_from = "String")]
+pub struct GitObjectId(String);
+
+#[derive(Debug, thiserror::Error)]
+#[error("Invalid Git object ID")]
+pub struct InvalidGitObjectId;
+
+impl TryFrom<String> for GitObjectId {
+    type Error = InvalidGitObjectId;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.len() {
+            40 if value
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                Ok(Self(value))
+            }
+            _ => Err(InvalidGitObjectId),
+        }
+    }
+}
+
+impl From<&GitObjectId> for Sha256Hex {
+    fn from(GitObjectId(value): &GitObjectId) -> Self {
+        Self::from_bytes(value.as_bytes())
+    }
+}
+
+/// Write only validated object references into an existing Git request.
+pub enum GitObjectReference<'a> {
+    Object(&'a GitObjectId),
+    Range {
+        base: &'a GitObjectId,
+        head: &'a GitObjectId,
+    },
+}
+
+impl GitObjectReference<'_> {
+    pub fn append_to(self, path: &mut url::PathSegmentsMut<'_>) {
+        match self {
+            Self::Object(GitObjectId(id)) => {
+                path.push(id);
+            }
+            Self::Range {
+                base: GitObjectId(base),
+                head: GitObjectId(head),
+            } => {
+                path.push(&format!("{base}...{head}"));
+            }
+        }
+    }
+}
+
+/// The Git blob checksum is for wire compatibility only. It cannot establish
+/// event identity, signature validity, authorization or graph admission.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub struct GitBlobChecksum(GitObjectId);
+
+impl From<GitBlobChecksum> for GitObjectId {
+    fn from(GitBlobChecksum(id): GitBlobChecksum) -> Self {
+        id
+    }
+}
+
+impl From<&EventStorageBytes> for GitBlobChecksum {
+    fn from(EventStorageBytes(bytes): &EventStorageBytes) -> Self {
+        use sha1::{Digest, Sha1};
+        let mut hash = Sha1::new();
+        hash.update(format!("blob {}\0", bytes.len()));
+        hash.update(bytes);
+        Self(GitObjectId(hex::encode(hash.finalize())))
+    }
+}
+
+/// The whole stored envelope, including its signature, contributes to a
+/// storage checksum. This digest is distinct from the event's content ID.
+impl From<&EventStorageBytes> for Sha256Hex {
+    fn from(EventStorageBytes(bytes): &EventStorageBytes) -> Self {
+        Self::from_bytes(bytes)
+    }
+}
+
+/// Seal both exact signed documents and the replacement keys as one recovery plan.
+pub struct EpochRecoveryDocuments<'a> {
+    pub new_secrets_key: &'a nook_auth2::SymmetricKey,
+    pub new_members_key: &'a nook_auth2::SymmetricKey,
+    pub trigger: &'a EventStorageDocument,
+    pub checkpoint: &'a EventStorageDocument,
+}
+
+impl EpochRecoveryDocuments<'_> {
+    pub fn seal_for(
+        self,
+        identity: &nook_auth2::AppKey,
+    ) -> Result<nook_auth2::AgeArmoredCiphertext, nook_auth2::MultiDeviceError> {
+        let EventStorageDocument(trigger_event_yaml) = self.trigger;
+        let EventStorageDocument(checkpoint_event_yaml) = self.checkpoint;
+        nook_auth2::EpochRecoverySeal {
+            new_secrets_key: self.new_secrets_key,
+            new_members_key: self.new_members_key,
+            trigger_event_yaml,
+            checkpoint_event_yaml,
+        }
+        .seal_for(identity)
+    }
+}
 
 impl fmt::Debug for EventStorageBytes {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

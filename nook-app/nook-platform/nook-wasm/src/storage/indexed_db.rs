@@ -89,9 +89,15 @@ pub struct VaultRegistry {
 
 /// Named values required by `NookDatabase::secret_search_bucket_key`.
 #[derive(Clone, Copy)]
-pub(crate) struct SecretSearchBucketKeyRequest<'a> {
-    pub(crate) store_id: &'a str,
-    pub(crate) bucket: u8,
+pub(crate) enum SecretSearchBucketKeyRequest<'a> {
+    Existing {
+        store_id: &'a str,
+        bucket: u8,
+    },
+    Write {
+        store_id: &'a nook_core::StoreId,
+        bucket: u8,
+    },
 }
 
 /// Named values required by `NookDatabase::clear_vault_store`.
@@ -137,8 +143,14 @@ impl NookDatabase {
 
 impl NookDatabase {
     fn secret_search_bucket_key(request: SecretSearchBucketKeyRequest<'_>) -> String {
-        let SecretSearchBucketKeyRequest { store_id, bucket } = request;
-        format!("secret_search_v2:{store_id}:{bucket:02}")
+        match request {
+            SecretSearchBucketKeyRequest::Existing { store_id, bucket } => {
+                format!("secret_search_v2:{store_id}:{bucket:02}")
+            }
+            SecretSearchBucketKeyRequest::Write { store_id, bucket } => {
+                format!("secret_search_v2:{store_id}:{bucket:02}")
+            }
+        }
     }
 }
 
@@ -323,14 +335,10 @@ impl NookDatabase {
 }
 
 pub(crate) use local_vault::SaveVaultBlobRequest;
-#[cfg(test)]
-pub(crate) use local_vault::UpsertRegistryEntryRequest;
 pub(crate) use local_vault::{
     ImportVaultBlobRequest, SaveSecretSearchCatalogBucketsRequest, SecretSearchBucketMutation,
     SeedSecretSearchCatalogRequest, SetLocalVaultLabelRequest,
 };
-#[cfg(test)]
-pub(crate) use local_vault::{LocalVaultRemoval, RemoveRegistryEntryRequest};
 
 #[cfg(test)]
 pub(crate) use device_identity::SaveWrappedDeviceIdentityRequest;
@@ -341,6 +349,7 @@ pub(crate) use sentinel_storage::{
 
 #[cfg(test)]
 mod unit_tests {
+    use super::local_vault::{LocalRemovalRefusal, LocalRemovalRequest, RegistryUpdate};
     use super::*;
     use nook_core::ActiveVaultScope;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -355,7 +364,7 @@ mod unit_tests {
     fn storage_keys_keep_each_namespace_and_bucket_shape() {
         assert_eq!(NookDatabase::vault_blob_key("store-a"), "vault:store-a");
         assert_eq!(
-            NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest {
+            NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest::Existing {
                 store_id: "store-a",
                 bucket: 3
             }),
@@ -384,12 +393,9 @@ mod unit_tests {
 
     #[wasm_bindgen_test]
     fn registry_upsert_creates_defaults_updates_labels_and_touches_unlocks() -> anyhow::Result<()> {
-        let mut registry = VaultRegistry::default();
-        NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-            registry: &mut registry,
+        let registry = VaultRegistry::default().upsert(RegistryUpdate::Description {
             store_id: "store_registry01",
             label: RegistryLabelUpdate::PreserveOrDefault,
-            touch_unlock: false,
         });
         assert_eq!(registry.vaults.len(), 1);
         let created = registry
@@ -402,11 +408,9 @@ mod unit_tests {
             VaultUnlockHistory::NeverUnlocked
         ));
 
-        NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-            registry: &mut registry,
+        let registry = registry.upsert(RegistryUpdate::Description {
             store_id: "store_registry01",
             label: RegistryLabelUpdate::Set(" Work "),
-            touch_unlock: false,
         });
         let updated = registry
             .vaults
@@ -417,13 +421,17 @@ mod unit_tests {
             updated.last_unlocked_at,
             VaultUnlockHistory::NeverUnlocked
         ));
-        NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-            registry: &mut registry,
+        let timestamp = IsoTimestamp::parse("2026-01-13T12:00:00Z")?;
+        let registry = registry.upsert(RegistryUpdate::Unlocked {
             store_id: "store_registry02",
             label: RegistryLabelUpdate::Set("Personal"),
-            touch_unlock: false,
+            timestamp: timestamp.clone(),
         });
         assert_eq!(registry.vaults.len(), 2);
+        assert_eq!(
+            registry.vaults[1].last_unlocked_at,
+            VaultUnlockHistory::Unlocked(timestamp)
+        );
         Ok(())
     }
 
@@ -435,72 +443,60 @@ mod unit_tests {
     }
 
     fn registry_of(store_ids: &[&str]) -> VaultRegistry {
-        let mut registry = VaultRegistry::default();
-        for store_id in store_ids {
-            NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-                registry: &mut registry,
-                store_id,
-                label: RegistryLabelUpdate::PreserveOrDefault,
-                touch_unlock: false,
-            });
-        }
-        registry
-    }
-
-    fn store_ids(registry: &VaultRegistry) -> Vec<&str> {
-        registry
-            .vaults
+        store_ids
             .iter()
-            .map(|entry| entry.store_id.as_str())
-            .collect()
+            .fold(VaultRegistry::default(), |registry, store_id| {
+                registry.upsert(RegistryUpdate::Description {
+                    store_id,
+                    label: RegistryLabelUpdate::PreserveOrDefault,
+                })
+            })
     }
 
     #[wasm_bindgen_test]
-    fn removing_a_vault_drops_only_that_entry() {
-        let mut registry = registry_of(&["store_keep01", "store_drop01"]);
-        let outcome = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id: "store_drop01",
-            active: &ActiveVaultScope::StoreId("store_keep01".to_owned()),
-        });
-        assert_eq!(outcome, LocalVaultRemoval::Removed);
-        assert_eq!(store_ids(&registry), vec!["store_keep01"]);
+    fn removing_the_active_vault_is_refused_and_keeps_the_registry() -> anyhow::Result<()> {
+        let registry = registry_of(&["store_open01", "store_other1"]);
+        let active = ActiveVaultScope::StoreId("store_open01".to_owned());
+        let Err(LocalRemovalRefusal::Active(unchanged)) =
+            registry.clone().remove_local(LocalRemovalRequest {
+                store_id: "store_open01",
+                active: &active,
+            })
+        else {
+            anyhow::bail!("Active vault was not refused")
+        };
+        assert_eq!(unchanged, registry);
+        let Ok(removed) = unchanged.remove_local(LocalRemovalRequest {
+            store_id: "store_other1",
+            active: &active,
+        }) else {
+            anyhow::bail!("Inactive vault was not removable")
+        };
+        assert_eq!(removed.remaining, registry_of(&["store_open01"]));
+        Ok(())
     }
 
     #[wasm_bindgen_test]
-    fn removing_the_active_vault_is_refused_and_keeps_the_registry() {
-        let mut registry = registry_of(&["store_open01", "store_other1"]);
-        let outcome = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id: "store_open01",
-            active: &ActiveVaultScope::StoreId("store_open01".to_owned()),
-        });
-        assert_eq!(outcome, LocalVaultRemoval::Active);
-        assert_eq!(store_ids(&registry), vec!["store_open01", "store_other1"]);
-    }
-
-    #[wasm_bindgen_test]
-    fn removing_an_unknown_vault_is_refused() {
-        let mut registry = registry_of(&["store_keep01"]);
-        let outcome = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id: "store_missing",
-            active: &ActiveVaultScope::Unselected,
-        });
-        assert_eq!(outcome, LocalVaultRemoval::NotRegistered);
-        assert_eq!(store_ids(&registry), vec!["store_keep01"]);
-    }
-
-    #[wasm_bindgen_test]
-    fn a_vault_can_be_removed_while_none_is_active() {
-        let mut registry = registry_of(&["store_drop01"]);
-        let outcome = NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id: "store_drop01",
-            active: &ActiveVaultScope::Unselected,
-        });
-        assert_eq!(outcome, LocalVaultRemoval::Removed);
-        assert!(registry.vaults.is_empty());
+    fn removing_an_unknown_vault_is_refused() -> anyhow::Result<()> {
+        let registry = registry_of(&["store_keep01"]);
+        let active = ActiveVaultScope::Unselected;
+        let Err(LocalRemovalRefusal::NotRegistered(unchanged)) =
+            registry.clone().remove_local(LocalRemovalRequest {
+                store_id: "store_missing",
+                active: &active,
+            })
+        else {
+            anyhow::bail!("Unknown vault was not refused")
+        };
+        assert_eq!(unchanged, registry);
+        let Ok(removed) = unchanged.remove_local(LocalRemovalRequest {
+            store_id: "store_keep01",
+            active: &active,
+        }) else {
+            anyhow::bail!("Unselected vault was not removable")
+        };
+        assert!(removed.remaining.vaults.is_empty());
+        Ok(())
     }
 }
 
@@ -572,40 +568,46 @@ mod sentinel_genesis_storage_tests {
     async fn secret_search_buckets_round_trip_and_reject_out_of_range_writes()
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let store_id = "store_search01";
+        let store_id = "store_abcdefghijk";
+        let destination = nook_core::StoreId::parse(store_id)?;
+        let key = nook_core::AppKey::generate()?;
+        let first = key.public_key().seal_bytes(b"first")?;
+        let third = key.public_key().seal_bytes(b"third")?;
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id,
+            store_id: &destination,
             writes: &[
                 SecretSearchBucketMutation::Write {
                     bucket: 0,
-                    ciphertext: "first".to_owned(),
+                    ciphertext: first.clone(),
                 },
                 SecretSearchBucketMutation::Write {
                     bucket: 2,
-                    ciphertext: "third".to_owned(),
+                    ciphertext: third.clone(),
                 },
             ],
         })
         .await?;
         assert_eq!(
-            NookDatabase::load_secret_search_catalog_buckets(store_id).await?,
-            vec![(0, "first".to_owned()), (2, "third".to_owned())]
+            serde_json::to_value(NookDatabase::load_secret_search_catalog_buckets(store_id).await?)
+                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            serde_json::json!([[0, first], [2, third]])
         );
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id,
+            store_id: &destination,
             writes: &[SecretSearchBucketMutation::Delete { bucket: 0 }],
         })
         .await?;
         assert_eq!(
-            NookDatabase::load_secret_search_catalog_buckets(store_id).await?,
-            vec![(2, "third".to_owned())]
+            serde_json::to_value(NookDatabase::load_secret_search_catalog_buckets(store_id).await?)
+                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            serde_json::json!([[2, third]])
         );
         let error = NookDatabase::save_secret_search_catalog_buckets(
             SaveSecretSearchCatalogBucketsRequest {
-                store_id,
+                store_id: &destination,
                 writes: &[SecretSearchBucketMutation::Write {
                     bucket: nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT,
-                    ciphertext: "bad".to_owned(),
+                    ciphertext: first.clone(),
                 }],
             },
         )
@@ -687,7 +689,7 @@ mod sentinel_genesis_storage_tests {
         else {
             anyhow::bail!("renamed vault missing");
         };
-        let renamed_name = nook_core::VaultFormatDocument::new(&renamed)
+        let renamed_name = nook_core::VaultFormatDocument::from(renamed.as_str())
             .name()
             .map_err(NookError::from)?;
         assert!(matches!(

@@ -7,7 +7,7 @@
 //! message, then asks Rust for the message and log record through
 //! [`failure_report`].
 
-use crate::passkey_browser::BrowserPasskeyClient;
+use crate::passkey_browser::CeremonyException;
 use js_sys::WebAssembly::RuntimeError;
 use nook_core::{
     AppProtectionFailure, CryptoFailure, EngineFailure, EnginePrecondition, FailureReport,
@@ -205,28 +205,29 @@ impl<E: Into<NookError>> From<E> for NookRejection {
 impl NookRejection {
     #[must_use]
     pub(crate) fn failure(&self) -> NookFailure {
-        ThrownValue::read(self).into()
+        let error: &js_sys::Error = self;
+        ThrownValue::from(error).into()
+    }
+}
+
+impl From<&js_sys::Error> for ThrownValue {
+    /// Read a caught value. Only an `Error`'s class, `name`, and `cause`
+    /// decide, except for wasm-bindgen's fixed engine-busy message.
+    fn from(error: &js_sys::Error) -> Self {
+        match error {
+            thrown if thrown.name() == NOOK_FAILURE_NAME => {
+                Ts::<NookFailure>::new_unchecked(thrown.cause())
+                    .decode()
+                    .map_or(Self::UndecodableFailure, Self::Failure)
+            }
+            trap if trap.is_instance_of::<RuntimeError>() => Self::Trap,
+            busy if busy.message() == ENGINE_BUSY_MESSAGE => Self::EngineBusy,
+            foreign => Self::Foreign(Self::class(foreign)),
+        }
     }
 }
 
 impl ThrownValue {
-    /// Read a caught value. Only an `Error`'s class, `name`, and `cause`
-    /// decide, except for wasm-bindgen's fixed engine-busy message.
-    fn read(error: &js_sys::Error) -> Self {
-        if error.name() == NOOK_FAILURE_NAME {
-            return Ts::<NookFailure>::new_unchecked(error.cause())
-                .decode()
-                .map_or(Self::UndecodableFailure, Self::Failure);
-        }
-        if error.is_instance_of::<RuntimeError>() {
-            return Self::Trap;
-        }
-        if error.message() == ENGINE_BUSY_MESSAGE {
-            return Self::EngineBusy;
-        }
-        Self::Foreign(Self::class(error))
-    }
-
     fn class(error: &js_sys::Error) -> ForeignErrorClass {
         if error.is_instance_of::<js_sys::TypeError>() {
             ForeignErrorClass::TypeError
@@ -258,7 +259,7 @@ impl ThrownValue {
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn read_nook_failure(thrown: &js_sys::Error) -> Result<Ts<NookFailure>, crate::NookRejection> {
-    Ok(NookFailure::from(ThrownValue::read(thrown)).encode()?)
+    Ok(NookFailure::from(ThrownValue::from(thrown)).encode()?)
 }
 
 /// The message a failure shows, given the message of the operation it
@@ -377,7 +378,8 @@ pub fn connection_storage_mode(
 pub fn passkey_ceremony_failure(
     error: &js_sys::Error,
 ) -> Result<Ts<NookFailure>, crate::NookRejection> {
-    Ok(NookFailure::from(&BrowserPasskeyClient::credential_ceremony_error(error)).encode()?)
+    let object: &js_sys::Object = error;
+    Ok(NookFailure::from(&NookError::from(CeremonyException::from(object))).encode()?)
 }
 
 #[cfg(test)]
@@ -403,7 +405,7 @@ mod tests {
             serde_json::from_str(
                 r#"{"ok":false,"error":"private-input","reason":"private-input"}"#,
             )?;
-        let Err(session) = response.into_status() else {
+        let Err(session) = nook_companion_core::ExtensionSessionStatus::try_from(response) else {
             anyhow::bail!("expected an unsuccessful extension session");
         };
         for error in [
@@ -476,9 +478,9 @@ mod tests {
     #[wasm_bindgen_test]
     fn an_existing_app_key_has_its_own_actionable_failure() -> Result<(), NookRejection> {
         let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-            keyring_id: "secret-identity".to_owned(),
+            keyring_id: nook_core::KeyringId::parse("idn_abcdefghijk").map_err(NookError::from)?,
         });
-        assert!(!String::from(rejection.message()).contains("secret-identity"));
+        assert!(!String::from(rejection.message()).contains("idn_abcdefghijk"));
         let failure = read_nook_failure(&rejection)?;
         assert!(!failure_ends_invite(&failure)?);
         let report = failure
@@ -500,6 +502,16 @@ mod tests {
             NookFailure::Foreign(ForeignThrow {
                 class: ForeignErrorClass::TypeError
             })
+        );
+        let busy = js_sys::Error::new(ENGINE_BUSY_MESSAGE);
+        assert_eq!(
+            read_nook_failure(&busy)?.decode()?,
+            NookFailure::Engine(EngineFailure::Busy)
+        );
+        let trap = RuntimeError::new(ENGINE_BUSY_MESSAGE);
+        assert_eq!(
+            read_nook_failure(&trap)?.decode()?,
+            NookFailure::Engine(EngineFailure::Trapped)
         );
         error.set_name(NOOK_FAILURE_NAME);
         assert_eq!(

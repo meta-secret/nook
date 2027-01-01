@@ -87,67 +87,49 @@ impl BrowserTabUrlObservation {
     pub fn classify(self) -> BrowserTabTarget {
         match self {
             Self::Unavailable {} => BrowserTabTarget::NonWeb,
-            Self::Observed { url } => url.classify(),
+            Self::Observed { url } => WebTabAddress::try_from(url)
+                .map_or(BrowserTabTarget::NonWeb, BrowserTabTarget::from),
         }
     }
 }
 
-impl BrowserTabUrl {
-    fn classify(self) -> BrowserTabTarget {
-        let Self(text) = self;
-        let Ok(url) = Url::parse(&text) else {
-            return BrowserTabTarget::NonWeb;
-        };
-        match url.scheme().parse::<WebScheme>() {
-            Ok(WebScheme::Http | WebScheme::Https) => WebTabTarget::admit(&url),
-            Err(_) => BrowserTabTarget::NonWeb,
+/// Parsed, host-bearing HTTP(S) tab. Only this stage can produce a
+/// website identity or route a recognized vault app away from login fill.
+struct WebTabAddress {
+    origin: WebTabOrigin,
+    host: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("browser tab has no usable web address")]
+struct NonWebTab;
+
+impl TryFrom<BrowserTabUrl> for WebTabAddress {
+    type Error = NonWebTab;
+
+    fn try_from(BrowserTabUrl(text): BrowserTabUrl) -> Result<Self, Self::Error> {
+        let url = Url::parse(&text).map_err(|_| NonWebTab)?;
+        url.scheme().parse::<WebScheme>().map_err(|_| NonWebTab)?;
+        let host = url.host_str().ok_or(NonWebTab)?.trim_end_matches('.');
+        if host.is_empty() {
+            return Err(NonWebTab);
         }
+        Ok(Self {
+            origin: WebTabOrigin(url.origin().ascii_serialization()),
+            host: host.to_owned(),
+        })
     }
 }
 
-impl WebTabTarget {
-    /// Admits an `http:` or `https:` URL that is not a Nook vault app.
-    fn admit(url: &Url) -> BrowserTabTarget {
-        let Some(host) = url.host_str() else {
-            return BrowserTabTarget::NonWeb;
-        };
-        let display_host = match host.trim_end_matches('.') {
-            "" => return BrowserTabTarget::NonWeb,
-            hostname => WebTabDisplayHost(hostname.to_owned()),
-        };
-        match VaultHostObservation::new(host).vault_app_hostname() {
-            VaultAppHostname::Simple | VaultAppHostname::Sentinel => BrowserTabTarget::NookVaultApp,
-            VaultAppHostname::Unrelated => BrowserTabTarget::Web(Self {
-                origin: WebTabOrigin(url.origin().ascii_serialization()),
-                display_host,
+impl From<WebTabAddress> for BrowserTabTarget {
+    fn from(address: WebTabAddress) -> Self {
+        match VaultHostObservation::new(&address.host).vault_app_hostname() {
+            VaultAppHostname::Simple | VaultAppHostname::Sentinel => Self::NookVaultApp,
+            VaultAppHostname::Unrelated => Self::Web(WebTabTarget {
+                origin: address.origin,
+                display_host: WebTabDisplayHost(address.host),
             }),
         }
-    }
-
-    #[must_use]
-    pub fn origin(&self) -> &WebTabOrigin {
-        &self.origin
-    }
-
-    #[must_use]
-    pub fn display_host(&self) -> &WebTabDisplayHost {
-        &self.display_host
-    }
-}
-
-impl WebTabOrigin {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        let Self(origin) = self;
-        origin
-    }
-}
-
-impl WebTabDisplayHost {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        let Self(host) = self;
-        host
     }
 }
 
@@ -483,19 +465,6 @@ mod tests {
                 "{rejected}"
             );
         }
-        Ok(())
-    }
-
-    #[test]
-    fn web_target_exposes_its_origin_and_display_host() -> anyhow::Result<()> {
-        let BrowserTabTarget::Web(target) = BrowserTabUrlObservation::Observed {
-            url: BrowserTabUrl::from("https://accounts.example.com/signin".to_owned()),
-        }
-        .classify() else {
-            anyhow::bail!("expected a website target");
-        };
-        assert_eq!(target.origin().as_str(), "https://accounts.example.com");
-        assert_eq!(target.display_host().as_str(), "accounts.example.com");
         Ok(())
     }
 }

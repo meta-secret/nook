@@ -1,56 +1,79 @@
-use super::SimpleReleaseMigration;
+use super::catalog::{ArchiveFormat, DraftCount};
+use super::{Entry, SimpleReleaseMigration};
 use crate::VaultGenerationFormat;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-/// The current staged draft follows every already-published release in the same
-/// publisher snapshot. This relative order does not manufacture a timestamp.
+/// A unique staged draft follows published releases without acquiring a timestamp.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Publication {
     Published(OffsetDateTime),
     Pending,
 }
 
-impl Publication {
-    pub(super) fn from_catalog(
-        released_at: &Value,
-        pending: &Value,
-        single_draft: bool,
-    ) -> Option<Self> {
-        match pending {
-            Value::Bool(true) if single_draft && released_at.is_null() => Some(Self::Pending),
-            Value::Null | Value::Bool(false) => {
-                OffsetDateTime::parse(released_at.as_str()?, &Rfc3339)
-                    .ok()
-                    .map(Self::Published)
+#[derive(Clone, Copy)]
+pub(super) enum PublicationEvidence {
+    Ordered(Publication),
+    Unknown,
+}
+
+impl Entry {
+    pub(super) fn publication(&self, drafts: DraftCount) -> PublicationEvidence {
+        use PublicationEvidence::{Ordered, Unknown};
+        match &self.publication_pending {
+            Value::Bool(true)
+                if matches!(drafts, DraftCount::Single) && self.released_at.is_null() =>
+            {
+                Ordered(Publication::Pending)
             }
-            _ => None,
+            Value::Null | Value::Bool(false) => {
+                let Value::String(date) = &self.released_at else {
+                    return Unknown;
+                };
+                match OffsetDateTime::parse(date, &Rfc3339) {
+                    Ok(date) => Ordered(Publication::Published(date)),
+                    Err(_) => Unknown,
+                }
+            }
+            _ => Unknown,
         }
     }
 }
 
-// An unknown or undated stable archive may predate a proposed milestone.
-// Retain its exact link, but suppress claims about a first release we cannot prove.
-pub(super) struct StableArchive {
-    pub(super) target: Option<VaultGenerationFormat>,
-    pub(super) publication: Option<Publication>,
-    pub(super) tag: String,
+pub(super) struct StableArchive<'a> {
+    pub(super) target: ArchiveFormat,
+    pub(super) publication: PublicationEvidence,
+    pub(super) tag: &'a str,
 }
 
-impl StableArchive {
-    pub(super) fn first_migrations(archives: &[Self]) -> BTreeMap<String, SimpleReleaseMigration> {
-        let mut earliest = BTreeMap::<VaultGenerationFormat, &Self>::new();
+/// A candidate can only exist for a known format with comparable publication evidence.
+struct FirstPublication<'a> {
+    tag: &'a str,
+    order: Publication,
+}
+
+impl<'a> StableArchive<'a> {
+    pub(super) fn first_migrations(archives: &[Self]) -> BTreeMap<&'a str, SimpleReleaseMigration> {
+        let mut earliest = BTreeMap::<VaultGenerationFormat, FirstPublication<'a>>::new();
         for archive in archives {
-            if let (Some(target), Some(published)) = (archive.target, archive.publication) {
-                earliest
-                    .entry(target)
-                    .and_modify(|first| {
-                        if Some(published) < first.publication {
-                            *first = archive;
-                        }
-                    })
-                    .or_insert(archive);
+            let ArchiveFormat::Known(target) = archive.target else {
+                continue;
+            };
+            let PublicationEvidence::Ordered(order) = archive.publication else {
+                continue;
+            };
+            match earliest.get(&target) {
+                Some(first) if first.order <= order => {}
+                Some(_) | None => {
+                    earliest.insert(
+                        target,
+                        FirstPublication {
+                            tag: archive.tag,
+                            order,
+                        },
+                    );
+                }
             }
         }
         let mut milestones = BTreeMap::new();
@@ -58,19 +81,16 @@ impl StableArchive {
             let Some(from) = target.predecessor() else {
                 continue;
             };
-            let ambiguous = archives.iter().any(|other| {
+            // Undated archives or unrecognized chains may predate this candidate.
+            let None = archives.iter().find(|other| {
                 other.tag != first.tag
-                    && (other.target.is_none() || other.target == Some(target))
-                    && other
-                        .publication
-                        .is_none_or(|order| Some(order) <= first.publication)
-            });
-            if !ambiguous {
-                milestones.insert(
-                    first.tag.clone(),
-                    SimpleReleaseMigration::Boundary { from, to: target },
-                );
-            }
+                    && (other.target == ArchiveFormat::Unverified || other.target == ArchiveFormat::Known(target))
+                    && !matches!(other.publication, PublicationEvidence::Ordered(order) if order > first.order)
+            }) else { continue };
+            milestones.insert(
+                first.tag,
+                SimpleReleaseMigration::Boundary { from, to: target },
+            );
         }
         milestones
     }

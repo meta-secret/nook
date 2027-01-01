@@ -10,12 +10,12 @@ use super::AuthenticationUsernameEvidence;
 use super::control_identity::AuthenticationControlIdentity;
 use super::destination_identity::CanonicalControlDestination;
 use super::form_identity::AuthenticationRouteIdentity;
-use crate::AuthenticationControlText;
 use crate::ControlDestinationEvidence;
 use crate::{AuthenticationFieldCount, AuthenticationSemanticSubmitControlCount};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
+mod action;
 mod envelope;
 mod microsoft;
 mod policy;
@@ -201,88 +201,6 @@ impl CheckedAuthenticationControl<'_> {
                     .indicates_password_recovery()
                 || AuthenticationRouteIdentity::new(&self.destination.route_identity)
                     .indicates_password_update())
-    }
-
-    fn classify(self) -> AuthenticationAdvanceControlDecision {
-        if matches!(
-            self.observation.actionability,
-            PageControlActionability::Inert
-        ) {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        let non_authentication_label =
-            AuthenticationAdvanceControlObservation::looks_like_non_authentication_submit_control_label(&self.observation.label);
-        let contextual_password_update = self.observation.new_password_field_count.is_nonzero()
-            && AuthenticationAdvanceControlObservation::looks_like_password_update_submit_control_label(&self.observation.label);
-        let credential_update_destination = self.credential_update_destination();
-        if self.has_unconditional_veto_identity() {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if self.one_time_code_control_lacks_authentication_context() {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if self.observation.new_password_field_count.is_zero()
-            && self.observation.one_time_code_field_count.is_zero()
-            && AuthenticationRouteIdentity::new(&self.observation.form_identity)
-                .indicates_account_management()
-            && !AuthenticationRouteIdentity::new(&self.observation.form_identity)
-                .indicates_authentication()
-        {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if non_authentication_label && !contextual_password_update {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        let current_password_only = self.observation.password_field_count.is_nonzero()
-            && self.observation.new_password_field_count.is_zero()
-            && self.observation.one_time_code_field_count.is_zero();
-        if current_password_only && !self.has_positive_login_identity() {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if AuthenticationControlIdentity::new(&self.observation.label)
-            .is_alternate_authentication_route()
-        {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if self.observation.new_password_field_count.is_zero()
-            && (AuthenticationControlIdentity::new(&self.observation.label).is_registration()
-                || AuthenticationControlText::new(
-                    &AuthenticationControlText::new(&self.observation.label).expand_identity_text(),
-                )
-                .contains_any_word(&["join"]))
-        {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if AuthenticationControlIdentity::new(&self.observation.label).is_auxiliary() {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if self.observation.one_time_code_field_count.is_nonzero()
-            && AuthenticationControlIdentity::new(&self.observation.label).is_one_time_code_resend()
-        {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if self.observation.new_password_field_count.is_zero()
-            && AuthenticationControlIdentity::new(&self.observation.label).is_password_recovery()
-        {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if AuthenticationRouteIdentity::new(self.destination.authentication_policy_route_identity())
-            .indicates_non_authentication()
-            && !credential_update_destination
-        {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if self.observation.new_password_field_count.is_zero()
-            && AuthenticationRouteIdentity::new(&self.observation.form_identity)
-                .indicates_non_authentication()
-        {
-            return AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication;
-        }
-        if self.accepts_authentication_advance() {
-            AuthenticationAdvanceControlDecision::AdvancesAuthentication
-        } else {
-            AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
-        }
     }
 }
 
@@ -556,19 +474,70 @@ pub mod tests {
         owned_form.form_identity = "login-form".to_owned();
         assert!(owned_form.authentication_advance_control_is_safe());
 
-        let mut retention = linkedin.clone();
-        retention.label = "Keep me signed in".to_owned();
-        assert!(!retention.authentication_advance_control_is_safe());
+        for label in [
+            "Show password",
+            "Keep me signed in",
+            "Forgot password",
+            "Sign in with Apple",
+            "Use passkey",
+            "Continue with SAML",
+            "Sign in with SSO",
+            "Join now",
+            "Terms of Service",
+            "Privacy Policy",
+            "Delete account",
+        ] {
+            let mut rejected = linkedin.clone();
+            rejected.label = label.to_owned();
+            assert!(
+                !rejected.authentication_advance_control_is_safe(),
+                "{label}"
+            );
+        }
 
-        let mut cross_origin = linkedin.clone();
-        cross_origin.destination_identity = "https://attacker.example/login/".to_owned();
-        assert!(!cross_origin.authentication_advance_control_is_safe());
+        for destination in [
+            "https://attacker.example/login/",
+            "https://www.linkedin.com/signup",
+            "https://www.linkedin.com/checkpoint/rp/request-password-reset",
+            "https://www.linkedin.com/login?provider=apple",
+        ] {
+            let mut rejected = linkedin.clone();
+            rejected.destination_identity = destination.to_owned();
+            assert!(
+                !rejected.authentication_advance_control_is_safe(),
+                "{destination}"
+            );
+        }
+
+        for form_identity in ["signup", "passkey", "saml", "enterprise-sso"] {
+            let mut rejected = linkedin.clone();
+            rejected.form_identity = form_identity.to_owned();
+            assert!(
+                !rejected.authentication_advance_control_is_safe(),
+                "{form_identity}"
+            );
+        }
+
+        for machine_identity in ["provider=apple", "reset-password", "delete-account"] {
+            let mut rejected = linkedin.clone();
+            rejected.machine_identity = machine_identity.to_owned();
+            assert!(
+                !rejected.authentication_advance_control_is_safe(),
+                "{machine_identity}"
+            );
+        }
 
         let mut unowned = linkedin.clone();
         unowned.ownership = PageControlOwnership::Unowned;
         assert!(!unowned.authentication_advance_control_is_safe());
 
-        linkedin.actionability = PageControlActionability::Inert;
+        let mut inert = linkedin.clone();
+        inert.actionability = PageControlActionability::Inert;
+        assert!(!inert.authentication_advance_control_is_safe());
+
+        linkedin.semantics = PageControlSemantics::SemanticSubmit;
+        linkedin.semantic_submit_control_count = 2.into();
+        linkedin.label = "Primary action".to_owned();
         assert!(!linkedin.authentication_advance_control_is_safe());
     }
 
@@ -707,6 +676,21 @@ pub mod tests {
         observation.destination_identity = "https://login.live.com/".to_owned();
         assert!(observation.authentication_advance_control_is_safe());
 
+        for change in [
+            |control: &mut AuthenticationAdvanceControlObservation| {
+                control.form_identity = "signup".to_owned();
+            },
+            |control: &mut AuthenticationAdvanceControlObservation| {
+                control.password_field_count = 1.into();
+            },
+            |control: &mut AuthenticationAdvanceControlObservation| {
+                control.submission_method = PageControlSubmissionMethod::Get;
+            },
+        ] {
+            let mut rejected = observation.clone();
+            change(&mut rejected);
+            assert!(!rejected.authentication_advance_control_is_safe());
+        }
         let mut locally_scoped = observation;
         locally_scoped.destination_identity = "https://login.live.com/oauth20_authorize.srf?client_id=mock-client&scope=openid+profile+offline_access&response_type=code&redirect_uri=https%3A%2F%2Fexample.test%2Fcallback".to_owned();
         locally_scoped.submission_destination_source =

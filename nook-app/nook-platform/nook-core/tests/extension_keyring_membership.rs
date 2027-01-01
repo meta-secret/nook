@@ -23,18 +23,6 @@ use nook_core::{
     SigningIdentity, StoreId, VaultError, VaultKeys,
 };
 
-fn at() -> IsoTimestamp {
-    IsoTimestamp::from_trusted("2026-10-16T12:00:00Z".to_owned())
-}
-
-fn epoch(seed: char) -> anyhow::Result<EventId> {
-    // 32 digest bytes: the 43rd base64url character carries no stray bits.
-    Ok(EventId::parse(&format!(
-        "sha256u:{}A",
-        seed.to_string().repeat(42)
-    ))?)
-}
-
 /// One installation's keys: an app key and its keyring event signer.
 struct Member {
     app: AppKey,
@@ -68,7 +56,7 @@ impl Member {
             app_id: self.app.app_id().clone(),
             encryption_public_key: self.app.public_key(),
             signing_public_key: self.signer.public_key(),
-            label: MemberLabel::from_trusted(label.to_owned()),
+            label: MemberLabel::from(label.to_owned()),
         }
     }
 }
@@ -82,10 +70,20 @@ struct WebKeyring {
 }
 
 impl WebKeyring {
+    const AT: &str = "2026-10-16T12:00:00Z";
+
+    fn epoch(seed: char) -> anyhow::Result<EventId> {
+        // 32 digest bytes: the 43rd base64url character carries no stray bits.
+        Ok(EventId::parse(&format!(
+            "sha256u:{}A",
+            seed.to_string().repeat(42)
+        ))?)
+    }
+
     fn found() -> anyhow::Result<Self> {
         let keyring_id = KeyringId::generate()?;
         let founder = Member::new()?;
-        let created_at = at();
+        let created_at = IsoTimestamp::parse(Self::AT)?;
         let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
             keyring_id: &keyring_id,
             founder: founder.keys("Laptop"),
@@ -110,7 +108,7 @@ impl WebKeyring {
         signer: &Member,
         operation: KeyringControlOperation,
     ) -> anyhow::Result<()> {
-        let created_at = at();
+        let created_at = IsoTimestamp::parse(Self::AT)?;
         let event = self.log.build_append(
             vec![operation],
             &KeyringEventSigning {
@@ -148,7 +146,7 @@ impl WebKeyring {
     /// active member.
     fn create_vault(&mut self, seed: char) -> anyhow::Result<StoreId> {
         let store_id = StoreId::generate()?;
-        let key_epoch = epoch(seed)?;
+        let key_epoch = Self::epoch(seed)?;
         let keys = VaultKeys::generate()?;
         let operation = self
             .state()?
@@ -334,11 +332,21 @@ fn the_web_app_adds_the_extension_and_it_joins_from_the_keyring_log() -> anyhow:
 #[test]
 fn the_extension_runs_in_the_web_apps_browser_so_it_adds_no_device() -> anyhow::Result<()> {
     let mut family = WebKeyring::found()?;
+    assert_eq!(
+        family
+            .snapshot_for(&family.founder)?
+            .extension_on_this_device,
+        BrowserExtensionMembership::NotJoined
+    );
     let mut extension = Extension::new();
     let key = extension.protect()?;
     family.add(&key)?;
 
     let snapshot = family.snapshot_for(&family.founder)?;
+    assert_eq!(
+        snapshot.extension_on_this_device,
+        BrowserExtensionMembership::Joined
+    );
     assert_eq!(snapshot.members.len(), 2);
     assert_eq!(snapshot.device_count, 1);
     // The device lists both apps, the web app that added the extension first.
@@ -371,36 +379,16 @@ fn the_extension_runs_in_the_web_apps_browser_so_it_adds_no_device() -> anyhow::
         extension_installation: BrowserExtensionInstallation::Installed,
         extension_membership: snapshot.extension_on_this_device,
     });
-    assert_eq!(health.stage, KeyringHealthStage::CopyKept);
-    assert_eq!(health.next_step, KeyringNextStep::AddDevice);
+    assert_eq!(
+        KeyringHealthStage::from(health),
+        KeyringHealthStage::CopyKept
+    );
+    assert_eq!(health.next_step(), KeyringNextStep::AddDevice);
     // The joined extension is the one checklist row already done.
     assert!(matches!(
-        health.checklist.extension,
+        health.checklist().extension,
         KeyringExtensionStep::Offered(step) if step.state == KeyringProtectionTaskState::Done
     ));
-    Ok(())
-}
-
-#[test]
-fn the_web_app_sees_when_its_browser_extension_has_joined() -> anyhow::Result<()> {
-    let mut family = WebKeyring::found()?;
-    assert_eq!(
-        family
-            .snapshot_for(&family.founder)?
-            .extension_on_this_device,
-        BrowserExtensionMembership::NotJoined
-    );
-
-    let mut extension = Extension::new();
-    let key = extension.protect()?;
-    family.add(&key)?;
-
-    assert_eq!(
-        family
-            .snapshot_for(&family.founder)?
-            .extension_on_this_device,
-        BrowserExtensionMembership::Joined
-    );
     Ok(())
 }
 

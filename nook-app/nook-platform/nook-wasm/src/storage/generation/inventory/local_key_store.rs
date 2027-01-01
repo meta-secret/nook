@@ -70,13 +70,13 @@ enum ProtectionHeader {
         #[serde(rename = "version")]
         _version: LocalKeyStoreTag,
         #[serde(rename = "data")]
-        _data: ProtectionData<PasskeyKind>,
+        _data: PasskeyData,
     },
     Current {
         #[serde(rename = "version")]
         _version: CurrentProtectionTag,
         #[serde(rename = "data")]
-        _data: ProtectionData<ProtectionKind>,
+        _data: CurrentProtectionData,
     },
 }
 
@@ -95,10 +95,19 @@ impl TryFrom<String> for CurrentProtectionTag {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum ProtectionData<T> {
+enum PasskeyData {
     Protected {
         #[serde(rename = "protection")]
-        _protection: T,
+        _protection: PasskeyKind,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CurrentProtectionData {
+    Protected {
+        #[serde(rename = "protection")]
+        _protection: ProtectionKind,
     },
 }
 

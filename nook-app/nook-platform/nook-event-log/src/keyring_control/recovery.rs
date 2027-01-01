@@ -12,7 +12,7 @@
 
 use nook_auth2::{AppId, RecoverySealedSecret, RecoveryStrength};
 
-use super::builder::OpenedVaultDek;
+use super::builder::{ApprovedApp, OpenedVaultDek};
 use super::projection::KeyringControlState;
 use super::wire::{KeyringControlOperation, KeyringMemberKeys, MemberDevice};
 use crate::{EventError, EventResult};
@@ -55,23 +55,13 @@ impl KeyringControlState {
             )));
         }
         member.signing_actor()?;
-        self.require_every_vault(addition.vaults)?;
+        let covered = self.current_vaults(addition.vaults)?;
         let added = KeyringControlOperation::RecoveryKeyAdded {
             member: member.clone(),
             sealed_secret: addition.sealed_secret.clone(),
             strength: addition.strength,
         };
-        let grants = addition
-            .vaults
-            .iter()
-            .map(|opened| {
-                Ok(KeyringControlOperation::VaultDekGranted {
-                    store_id: opened.store_id.clone(),
-                    key_epoch: opened.key_epoch.clone(),
-                    recipients: vec![member.wrap_vault_keys(opened.keys)?],
-                })
-            })
-            .collect::<EventResult<Vec<_>>>()?;
+        let grants = covered.recovery_grants(member)?;
         Ok([added].into_iter().chain(grants).collect())
     }
 
@@ -94,10 +84,8 @@ impl KeyringControlState {
             )));
         }
         approval.member.signing_actor()?;
-        self.require_every_vault(approval.vaults)?;
-        Ok(KeyringControlOperation::MemberApproved {
-            member: approval.member.clone(),
-            vault_deks: approval.member.vault_dek_grants(approval.vaults)?,
+        self.current_vaults(approval.vaults)?.approve(ApprovedApp {
+            member: approval.member,
             device: MemberDevice::Own,
         })
     }
@@ -122,7 +110,7 @@ mod tests {
     impl Recovery {
         fn new() -> anyhow::Result<Self> {
             let secret = RecoverySecret::generate()?;
-            let signer = SigningIdentity::from_seed_hex_stored(secret.signing_seed().as_str())?
+            let signer = SigningIdentity::try_from(secret.signing_seed())?
                 .signing_key()
                 .clone();
             Ok(Self {
@@ -223,18 +211,38 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let first = Vault::register(&mut fixture)?;
         let recovery = Recovery::new()?;
-        // Every owned vault must be wrapped to it.
-        assert!(matches!(
-            fixture
-                .state()?
-                .recovery_addition_operations(&KeyringRecoveryAddition {
-                    member: &recovery.keys("Paper"),
-                    sealed_secret: &recovery.secret.seal(&recovery.phrase)?,
-                    strength: RecoveryStrength::Standard,
-                    vaults: &[],
-                }),
-            Err(EventError::KeyringApprovalIncomplete { .. })
-        ));
+        // A stale grant after the current grant could roll the vault back.
+        let state = fixture.state()?;
+        let sealed = recovery.secret.seal(&recovery.phrase)?;
+        let grants = |vaults: &[OpenedVaultDek<'_>]| {
+            state.recovery_addition_operations(&KeyringRecoveryAddition {
+                member: &recovery.keys("Paper"),
+                sealed_secret: &sealed,
+                strength: RecoveryStrength::Standard,
+                vaults,
+            })
+        };
+        let other_epoch = epoch_id("stale")?;
+        let other_store = StoreId::generate()?;
+        let current = first.opened();
+        let retired = OpenedVaultDek {
+            key_epoch: &other_epoch,
+            ..current
+        };
+        let foreign = OpenedVaultDek {
+            store_id: &other_store,
+            ..current
+        };
+        for missing in [&[][..], &[retired]] {
+            assert!(matches!(grants(missing),
+                Err(EventError::KeyringApprovalIncomplete { store_id }) if store_id == first.store_id));
+        }
+        for extra in [current, retired, foreign] {
+            assert!(matches!(
+                grants(&[current, extra]),
+                Err(EventError::KeyringControlInvalid(_))
+            ));
+        }
         assert_eq!(
             add_recovery(&mut fixture, &recovery, &[first.opened()])?,
             KeyringEventInsertStatus::Applied

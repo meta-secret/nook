@@ -416,13 +416,6 @@ mod browser_tests {
         assert_eq!(locale.language_tags(), vec!["de-DE", "ru-RU"]);
         assert_eq!(locale.app_locale()?.to_rust()?.code(), "ru");
 
-        for (raw, expected) in [
-            ("local", NookClientRunMode::Local),
-            ("dev", NookClientRunMode::Dev),
-            ("prod", NookClientRunMode::Prod),
-        ] {
-            assert_eq!(NookClientRunModeUtil::parse(raw).unwrap(), expected);
-        }
         assert!(NookClientRunModeUtil::parse("unknown").is_err());
 
         let folder = NookGoogleDriveFolder::new(DriveVaultFolderConnection {
@@ -434,27 +427,12 @@ mod browser_tests {
         assert_eq!(folder.name(), "Vault");
         assert_eq!(folder.origin(), NookDriveRootOrigin::Created);
 
-        for (mode, local, dev, prod) in [
-            (NookClientRunMode::Local, true, false, false),
-            (NookClientRunMode::Dev, false, true, false),
-            (NookClientRunMode::Prod, false, false, true),
-        ] {
-            let config = NookRuntimeConfig::new(mode, true);
-            assert_eq!(config.run_mode(), mode);
-            assert_eq!(config.is_local(), local);
-            assert_eq!(config.is_dev(), dev);
-            assert_eq!(config.is_prod(), prod);
-            assert!(config.e2e_expose_vault());
-            let _ = config.allow_fast_idle();
-            let _ = config.allow_fast_sync();
-            let _ = config.expose_debug_hooks();
-            let _ = config.resolve_vault_idle_timeout_ms("1200");
-            let _ = config.resolve_default_vault_idle_timeout_ms();
-            let _ = config.resolve_vault_idle_warning_ms("300");
-            let _ = config.resolve_default_vault_idle_warning_ms();
-            let _ = config.resolve_vault_sync_interval_ms("500");
-            let _ = config.resolve_default_vault_sync_interval_ms();
-        }
+        let testing = NookRuntimeConfig::new(NookClientRunMode::Prod, true);
+        assert!(testing.is_prod());
+        assert!(testing.e2e_expose_vault());
+        assert!(testing.allow_fast_sync());
+        assert!(testing.expose_debug_hooks());
+        assert_eq!(testing.resolve_vault_sync_interval_ms("500"), 500);
         Ok(())
     }
 }

@@ -6,6 +6,7 @@ use js_sys::{Array, JsString, Object, Uint8Array};
 use nook_app_common::{Current, ObjectVersion, Versioned};
 use nook_core::{
     VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore, VaultGenerationValue,
+    VerifiedVaultGeneration,
 };
 use rexie::{Transaction, TransactionMode};
 use state::GenerationStateVersions;
@@ -19,7 +20,9 @@ mod retirement;
 mod route;
 mod state;
 use lock::GenerationLock;
-use route::GenerationRoute;
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+use route::GenerationCopy;
+use route::{GenerationRoute, MigrationDecision, MigrationTarget, StageRecovery};
 
 pub(super) const CONTROL: &str = "generation";
 const STATE: &str = "state";
@@ -223,21 +226,26 @@ impl SimpleGeneration {
         ))
         .await?;
         let state = Self::durable_state(&target).await?;
-        match state {
+        let destination = match state {
             GenerationState::Active | GenerationState::Retained(_) => {
                 return Ok(SimpleVaultMigrationStatus::Ready);
             }
             GenerationState::Retired => return Ok(SimpleVaultMigrationStatus::Retired),
-            GenerationState::Staged
-                if GenerationRoute::recover_staged(Self::native_format(), &target).await? =>
-            {
-                return Ok(SimpleVaultMigrationStatus::Ready);
+            GenerationState::Staged => {
+                match GenerationRoute::recover_staged(Self::native_format(), &target).await? {
+                    StageRecovery::Activated => return Ok(SimpleVaultMigrationStatus::Ready),
+                    StageRecovery::Uncommitted => MigrationTarget::Staged(&target),
+                }
             }
-            GenerationState::Empty | GenerationState::Staged => {}
-        }
+            GenerationState::Empty => MigrationTarget::Empty(&target),
+        };
         let (format, source) = GenerationRoute::source_for(Self::native_format()).await?;
         GenerationRoute::between(format, Self::native_format())?
-            .decide(&source, &target, state, choice)
+            .decide(MigrationDecision {
+                source: &source,
+                destination,
+                choice,
+            })
             .await
     }
 
@@ -333,21 +341,21 @@ impl SimpleGeneration {
 
     async fn stage(
         database: &NookDatabase,
-        image: &VaultGenerationImage,
-        source_database: &str,
+        verified: &VerifiedVaultGeneration<'_>,
     ) -> Result<(), NookError> {
         let tx = database
             .transaction(&ALL_STORES, TransactionMode::ReadWrite)
             .map_err(Self::database_error)?;
-        let result = Self::write_candidate(&tx, image, source_database).await;
+        let result = Self::write_candidate(&tx, verified).await;
         Self::finish_write(tx, result).await
     }
 
     async fn write_candidate(
         tx: &Transaction,
-        image: &VaultGenerationImage,
-        source_database: &str,
+        verified: &VerifiedVaultGeneration<'_>,
     ) -> Result<(), NookError> {
+        let image = verified.candidate();
+        let source_database = GenerationDatabase::for_format(verified.source()).name();
         Self::validate_image(image)?;
         match Self::state(tx).await? {
             GenerationState::Active | GenerationState::Retained(_) | GenerationState::Retired => {
@@ -384,28 +392,6 @@ impl SimpleGeneration {
             .await
             .map_err(Self::database_error)?;
         Self::set_state(tx, &GenerationState::Staged).await
-    }
-
-    async fn activate(
-        database: &NookDatabase,
-        locator: &nook_core::Sha256Hex,
-    ) -> Result<(), NookError> {
-        let tx = database
-            .transaction(&ALL_STORES, TransactionMode::ReadWrite)
-            .map_err(Self::database_error)?;
-        let result = async {
-            if Self::state(&tx).await? != GenerationState::Staged {
-                return Err(Self::failure());
-            }
-            let reopened = Self::read(&tx).await?;
-            Self::validate_image(&reopened)?;
-            if reopened.fingerprint() != *locator {
-                return Err(Self::failure());
-            }
-            Self::set_state(&tx, &GenerationState::Active).await
-        }
-        .await;
-        Self::finish_write(tx, result).await
     }
 
     async fn set_state(
@@ -552,7 +538,7 @@ pub(super) mod browser_tests {
     pub(super) struct BrowserFixture;
 
     impl BrowserFixture {
-        fn route() -> Result<GenerationRoute<'static, VaultGenerationFormat>, NookError> {
+        pub(super) fn route() -> Result<GenerationRoute, NookError> {
             GenerationRoute::between(
                 VaultGenerationFormat::Baseline,
                 VaultGenerationFormat::Isolated,
@@ -587,7 +573,11 @@ pub(super) mod browser_tests {
         BrowserFixture::put(&source, "vault_registry", r#"{"vaults":[]}"#).await?;
         let original = SimpleGeneration::snapshot(&source).await?;
         BrowserFixture::route()?
-            .transfer(&source, &candidate, &original)
+            .transfer(GenerationCopy {
+                source: &source,
+                target: &candidate,
+                original: &original,
+            })
             .await?;
         assert!(SimpleGeneration::durable_state(&candidate).await? == GenerationState::Active);
         original.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
@@ -613,30 +603,34 @@ pub(super) mod browser_tests {
         let candidate = BrowserFixture::database().await?;
         BrowserFixture::put(&source, "active_vault_id", "before").await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        let locator = BrowserFixture::route()?.seal(&candidate, &original).await?;
+        let stage = BrowserFixture::route()?
+            .seal(GenerationCopy {
+                source: &source,
+                target: &candidate,
+                original: &original,
+            })
+            .await?;
         BrowserFixture::put(&source, "active_vault_id", "after").await?;
-        assert!(
-            BrowserFixture::route()?
-                .publish_source(&source, &original, &locator)
-                .await
-                .is_err()
-        );
+        assert!(stage.publish().await.is_err());
         assert!(BrowserFixture::route()?.locator(&source).await?.is_none());
         assert!(SimpleGeneration::durable_state(&candidate).await? == GenerationState::Staged);
         let latest = SimpleGeneration::snapshot(&source).await?;
-        assert!(
+        assert_eq!(
             BrowserFixture::route()?
-                .decide(
-                    &source,
-                    &candidate,
-                    GenerationState::Staged,
-                    MigrationChoice::Inspect
-                )
-                .await?
-                == SimpleVaultMigrationStatus::MigrationRequired
+                .decide(MigrationDecision {
+                    source: &source,
+                    destination: MigrationTarget::Staged(&candidate),
+                    choice: MigrationChoice::Inspect
+                })
+                .await?,
+            SimpleVaultMigrationStatus::MigrationRequired
         );
         BrowserFixture::route()?
-            .transfer(&source, &candidate, &latest)
+            .transfer(GenerationCopy {
+                source: &source,
+                target: &candidate,
+                original: &latest,
+            })
             .await?;
         latest.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
         Ok(())
@@ -649,24 +643,27 @@ pub(super) mod browser_tests {
         let candidate = BrowserFixture::database().await?;
         BrowserFixture::put(&source, "active_vault_id", "first").await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        let locator = BrowserFixture::route()?.seal(&candidate, &original).await?;
-        BrowserFixture::route()?
-            .publish_source(&source, &original, &locator)
+        let stage = BrowserFixture::route()?
+            .seal(GenerationCopy {
+                source: &source,
+                target: &candidate,
+                original: &original,
+            })
             .await?;
+        stage.publish().await?;
         // Simulate process loss before target activation, followed by an old
         // release saving a new edit after the commit point.
         BrowserFixture::put(&source, "active_vault_id", "later").await?;
         let saved = SimpleGeneration::snapshot(&source).await?;
-        assert!(
+        assert_eq!(
             BrowserFixture::route()?
-                .decide(
-                    &source,
-                    &candidate,
-                    GenerationState::Staged,
-                    MigrationChoice::Inspect
-                )
-                .await?
-                == SimpleVaultMigrationStatus::Ready
+                .decide(MigrationDecision {
+                    source: &source,
+                    destination: MigrationTarget::Staged(&candidate),
+                    choice: MigrationChoice::Inspect
+                })
+                .await?,
+            SimpleVaultMigrationStatus::Ready
         );
         original.verify(&SimpleGeneration::snapshot(&candidate).await?)?;
         saved.verify(&SimpleGeneration::snapshot(&source).await?)?;
@@ -678,19 +675,22 @@ pub(super) mod browser_tests {
         let source = BrowserFixture::database().await?;
         let candidate = BrowserFixture::database().await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        let locator = BrowserFixture::route()?.seal(&candidate, &original).await?;
-        BrowserFixture::route()?
-            .publish_source(&source, &original, &locator)
+        let stage = BrowserFixture::route()?
+            .seal(GenerationCopy {
+                source: &source,
+                target: &candidate,
+                original: &original,
+            })
             .await?;
+        stage.publish().await?;
         BrowserFixture::put(&candidate, "active_vault_id", "changed").await?;
         assert!(
             BrowserFixture::route()?
-                .decide(
-                    &source,
-                    &candidate,
-                    GenerationState::Staged,
-                    MigrationChoice::Inspect
-                )
+                .decide(MigrationDecision {
+                    source: &source,
+                    destination: MigrationTarget::Staged(&candidate),
+                    choice: MigrationChoice::Inspect
+                })
                 .await
                 .is_err()
         );
@@ -705,18 +705,23 @@ pub(super) mod browser_tests {
         let candidate = BrowserFixture::database().await?;
         BrowserFixture::put(&source, "active_vault_id", "survives").await?;
         let original = SimpleGeneration::snapshot(&source).await?;
-        BrowserFixture::route()?.seal(&candidate, &original).await?;
+        BrowserFixture::route()?
+            .seal(GenerationCopy {
+                source: &source,
+                target: &candidate,
+                original: &original,
+            })
+            .await?;
         let tx = source.transaction(&["vault"], TransactionMode::ReadWrite)?;
         tx.store("vault")?.clear().await?;
         SimpleGeneration::finish(tx).await?;
         assert!(
             BrowserFixture::route()?
-                .decide(
-                    &source,
-                    &candidate,
-                    GenerationState::Staged,
-                    MigrationChoice::Inspect
-                )
+                .decide(MigrationDecision {
+                    source: &source,
+                    destination: MigrationTarget::Staged(&candidate),
+                    choice: MigrationChoice::Inspect
+                })
                 .await
                 .is_err()
         );
@@ -881,7 +886,14 @@ pub(super) mod browser_tests {
         );
         let image = VaultGenerationImage::from_stores(stores)?;
         assert!(SimpleGeneration::durable_state(&db).await? == GenerationState::Empty);
-        SimpleGeneration::stage(&db, &image, "fixture").await?;
+        let source = BrowserFixture::database().await?;
+        BrowserFixture::route()?
+            .seal(GenerationCopy {
+                source: &source,
+                target: &db,
+                original: &image,
+            })
+            .await?;
         image.verify(&SimpleGeneration::snapshot(&db).await?)?;
         let tx = db.transaction(
             &[VaultGenerationStore::ProviderReceipts.as_str()],

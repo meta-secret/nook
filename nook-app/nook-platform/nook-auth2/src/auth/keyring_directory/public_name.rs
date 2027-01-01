@@ -35,6 +35,13 @@ impl PublicKeyringLabel {
     }
 }
 
+impl From<&PublicKeyringLabel> for crate::ProviderDisplayName {
+    fn from(label: &PublicKeyringLabel) -> Self {
+        let PublicKeyringLabel(name) = label;
+        Self::from(name.as_str())
+    }
+}
+
 impl TryFrom<String> for PublicKeyringLabel {
     type Error = PublicKeyringLabelError;
 

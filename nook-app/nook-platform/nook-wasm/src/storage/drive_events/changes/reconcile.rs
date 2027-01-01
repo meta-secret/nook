@@ -5,18 +5,15 @@ use super::{ChangeToken, DriveEventStore, DriveIndex, FeedResult, IndexedEvent};
 use crate::NookError;
 use crate::storage::drive_namespace::DriveNamespace;
 use crate::storage::provider_request::ProviderRequestExt;
-use nook_core::{DriveEventParent, EventId, PlacedNamespace, Sha256Hex};
 use nook_core::{DriveRequest, ProtocolViolation};
+use nook_core::{EventId, Sha256Hex};
 use reqwest::Client;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) enum DriveProbe<'a> {
+pub(crate) enum DriveProbe {
     /// During a write, return contention to the owner of the signed plan.
     Publication,
-    Mounted {
-        root: &'a DriveEventParent,
-        placed: &'a PlacedNamespace,
-    },
+    Mounted,
 }
 
 impl DriveEventStore<'_> {
@@ -25,22 +22,24 @@ impl DriveEventStore<'_> {
         client: &Client,
         dirty: &mut BTreeSet<EventId>,
         index: DriveIndex,
-        probe: DriveProbe<'_>,
+        probe: DriveProbe,
     ) -> Result<FeedResult, NookError> {
-        let DriveProbe::Mounted { root, placed } = probe else {
+        let DriveProbe::Mounted = probe else {
             return Err(NookError::CloudInventoryConflict);
         };
         // Capture before re-resolution so a second change during the scope
         // check or listing is still observed by the terminal drain.
         let cursor = self.drive_start(client).await?;
-        let listed = DriveNamespace::list_folders(self.token, root, self.location.kind()).await?;
+        let location = self.target.placement().location();
+        let listed =
+            DriveNamespace::list_folders(self.token, self.target.root(), location.kind()).await?;
         let mut matches = listed
             .iter()
-            .filter(|candidate| candidate.placed.location() == self.location);
+            .filter(|candidate| candidate.target.placement().location() == location);
         let Some(folder) = matches.next() else {
             return Err(DriveRequest::NamespaceLookup.protocol(ProtocolViolation::MissingNamespace));
         };
-        if matches.next().is_some() || &folder.placed != placed || folder.folder != self.parent {
+        if matches.next().is_some() || folder.target != self.target {
             return Err(
                 DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)
             );
@@ -82,8 +81,8 @@ impl DriveEventStore<'_> {
             }
         }
         let index = DriveIndex {
-            parent: self.parent.clone(),
-            location: self.location.clone(),
+            parent: self.target.event_parent().clone(),
+            location: self.target.placement().location().clone(),
             cursor,
             files,
             verified,
@@ -96,9 +95,11 @@ impl DriveEventStore<'_> {
 mod tests {
     use super::super::tests::{FIRST, Fixture};
     use super::*;
-    use crate::storage::ResumeEvidence;
+    use crate::storage::ResumeRevision;
     use crate::storage::drive_events::DriveDiscovery;
+    use crate::storage::drive_namespace::DriveFolderFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use nook_core::{DriveEventParent, PlacedNamespace};
     use serde::Serialize;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -158,8 +159,6 @@ mod tests {
     async fn sibling_creation_revalidates_mount_before_listing_then_resumes_deltas()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let placed = Fixture::placement()?;
-        let root = DriveEventParent::shared_folder_id("root-folder");
         let store = fixture.store("vault");
         let mut discovery = fixture.restart().await?;
         let mut routes = Fixture::recheck()?;
@@ -172,13 +171,7 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(
                 store
-                    .discover_with_probe(
-                        &mut discovery,
-                        DriveProbe::Mounted {
-                            root: &root,
-                            placed: &placed
-                        }
-                    )
+                    .discover_with_probe(&mut discovery, DriveProbe::Mounted)
                     .await?,
                 Fixture::ids(&[FIRST])?
             );
@@ -209,8 +202,6 @@ mod tests {
     async fn missing_replaced_duplicate_or_forbidden_mount_never_reads_or_recreates_events()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let placed = Fixture::placement()?;
-        let root = DriveEventParent::shared_folder_id("root-folder");
         let store = fixture.store("vault");
         for failure in [
             Fixture::folders("identity-folder", &[])?,
@@ -230,16 +221,10 @@ mod tests {
             routes.push(failure);
             let stub = FetchStub::install(routes)?;
             let result = store
-                .discover_with_probe(
-                    &mut discovery,
-                    DriveProbe::Mounted {
-                        root: &root,
-                        placed: &placed,
-                    },
-                )
+                .discover_with_probe(&mut discovery, DriveProbe::Mounted)
                 .await;
             assert!(matches!(result, Err(NookError::Provider(_))));
-            assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
+            assert!(matches!(discovery.revision(), ResumeRevision::Cold));
             let calls = stub.calls();
             assert_eq!(calls.len(), 4);
             assert!(calls.iter().all(|call| call.starts_with("GET ")));
@@ -258,8 +243,6 @@ mod tests {
     async fn folder_recheck_retains_admitted_digests_and_rejects_second_scope_change()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let placed = Fixture::placement()?;
-        let root = DriveEventParent::shared_folder_id("root-folder");
         for (inventory, drain) in [
             (Fixture::empty()?, Fixture::idle("initial")?),
             (Fixture::list()?, Fixture::sibling("initial", "log")?),
@@ -270,16 +253,10 @@ mod tests {
             let stub = FetchStub::install(routes)?;
             let result = fixture
                 .store("vault")
-                .discover_with_probe(
-                    &mut discovery,
-                    DriveProbe::Mounted {
-                        root: &root,
-                        placed: &placed,
-                    },
-                )
+                .discover_with_probe(&mut discovery, DriveProbe::Mounted)
                 .await;
             assert!(matches!(result, Err(NookError::Provider(_))));
-            assert!(matches!(discovery.revision(), ResumeEvidence::Cold));
+            assert!(matches!(discovery.revision(), ResumeRevision::Cold));
             assert_eq!(stub.calls().len(), 6);
         }
         Ok(())
@@ -299,7 +276,12 @@ mod tests {
         let placed = PlacedNamespace::keyring_log(Fixture::placement()?.keyring().clone());
         let root = DriveEventParent::shared_folder_id("root-folder");
         let store = DriveEventStore {
-            location: placed.location(),
+            target: DriveFolderFixture {
+                root: &root,
+                placed: &placed,
+                folder: "log-folder",
+            }
+            .into(),
             ..fixture.store("log-folder")
         };
         let mut discovery = DriveDiscovery::default();
@@ -320,13 +302,7 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(
                 store
-                    .discover_with_probe(
-                        &mut discovery,
-                        DriveProbe::Mounted {
-                            root: &root,
-                            placed: &placed
-                        }
-                    )
+                    .discover_with_probe(&mut discovery, DriveProbe::Mounted)
                     .await?,
                 Fixture::ids(&[FIRST])?
             );

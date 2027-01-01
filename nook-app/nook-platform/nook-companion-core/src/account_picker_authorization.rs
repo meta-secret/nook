@@ -10,7 +10,7 @@ mod state;
 use serde::Serialize;
 use tsify::Tsify;
 
-use state::{ActiveAuthorization, CleaningAuthorization, CleanupCompletion};
+use state::{ActiveAuthorization, CleaningAuthorization, CleanupCompletion, CleanupRelease};
 pub use state::{CleanupEvidence, CleanupTransitionError};
 
 enum AccountPickerAuthorizationPhase {
@@ -30,27 +30,48 @@ pub enum CleanupTransitionOutcome {
 
 /// Owns the successor, including the unchanged state when a transition rejects.
 #[must_use]
-pub struct AccountPickerAuthorizationTransition {
-    lifecycle: AccountPickerAuthorizationLifecycle,
-    outcome: CleanupTransitionOutcome,
+pub struct AccountPickerAuthorizationTransition(CleanupSuccessor);
+
+enum CleanupSuccessor {
+    Started(CleaningAuthorization),
+    Pending(CleaningAuthorization),
+    Released(CleaningAuthorization),
+    Activated(ActiveAuthorization),
+    StaleEpoch(CleaningAuthorization),
+    NotCleaning(ActiveAuthorization),
 }
 
-impl AccountPickerAuthorizationTransition {
-    fn new(phase: AccountPickerAuthorizationPhase, outcome: CleanupTransitionOutcome) -> Self {
-        Self {
-            lifecycle: AccountPickerAuthorizationLifecycle { phase },
-            outcome,
+impl From<&AccountPickerAuthorizationTransition> for CleanupTransitionOutcome {
+    fn from(
+        AccountPickerAuthorizationTransition(next): &AccountPickerAuthorizationTransition,
+    ) -> Self {
+        match next {
+            CleanupSuccessor::Started(_) => Self::Started,
+            CleanupSuccessor::Pending(_) => Self::Pending,
+            CleanupSuccessor::Released(_) => Self::Released,
+            CleanupSuccessor::Activated(_) => Self::Activated,
+            CleanupSuccessor::StaleEpoch(_) => Self::Rejected(CleanupTransitionError::StaleEpoch),
+            CleanupSuccessor::NotCleaning(_) => Self::Rejected(CleanupTransitionError::NotCleaning),
         }
     }
+}
 
-    #[must_use]
-    pub const fn outcome(&self) -> CleanupTransitionOutcome {
-        self.outcome
-    }
-
-    #[must_use]
-    pub fn into_lifecycle(self) -> AccountPickerAuthorizationLifecycle {
-        self.lifecycle
+impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLifecycle {
+    fn from(
+        AccountPickerAuthorizationTransition(next): AccountPickerAuthorizationTransition,
+    ) -> Self {
+        let phase = match next {
+            CleanupSuccessor::Started(cleaning)
+            | CleanupSuccessor::Pending(cleaning)
+            | CleanupSuccessor::Released(cleaning)
+            | CleanupSuccessor::StaleEpoch(cleaning) => {
+                AccountPickerAuthorizationPhase::Cleaning(cleaning)
+            }
+            CleanupSuccessor::Activated(active) | CleanupSuccessor::NotCleaning(active) => {
+                AccountPickerAuthorizationPhase::Active(active)
+            }
+        };
+        Self { phase }
     }
 }
 
@@ -63,11 +84,11 @@ impl AccountPickerAuthorizationTransition {
 ///     CleanupTransitionOutcome};
 /// let active = AccountPickerAuthorizationLifecycle::new("opening".to_owned());
 /// let started = active.begin_cleanup("cleanup".to_owned());
-/// assert_eq!(started.outcome(), CleanupTransitionOutcome::Started);
-/// let cleaning = started.into_lifecycle();
+/// assert_eq!(CleanupTransitionOutcome::from(&started), CleanupTransitionOutcome::Started);
+/// let cleaning = AccountPickerAuthorizationLifecycle::from(started);
 /// let completed = cleaning.complete_cleanup("cleanup", CleanupEvidence::Partial);
-/// assert_eq!(completed.outcome(), CleanupTransitionOutcome::Activated);
-/// assert!(completed.into_lifecycle().is_current("cleanup"));
+/// assert_eq!(CleanupTransitionOutcome::from(&completed), CleanupTransitionOutcome::Activated);
+/// assert!(AccountPickerAuthorizationLifecycle::from(completed).is_current("cleanup"));
 /// ```
 ///
 /// The old lifecycle cannot authorize actions after cleanup starts.
@@ -90,7 +111,7 @@ impl AccountPickerAuthorizationTransition {
 /// let active = ActiveAuthorization::new("opening".to_owned());
 /// let cleaning = active.begin_cleanup("cleanup".to_owned());
 /// let completed = cleaning.complete_cleanup("cleanup", CleanupEvidence::Partial);
-/// assert!(matches!(completed, Ok(CleanupCompletion::Activated(active))
+/// assert!(matches!(completed, CleanupCompletion::Activated(active)
 ///     if active.is_current("cleanup")));
 /// ```
 ///
@@ -171,10 +192,7 @@ impl AccountPickerAuthorizationLifecycle {
                 cleaning.begin_overlapping_cleanup()
             }
         };
-        AccountPickerAuthorizationTransition::new(
-            AccountPickerAuthorizationPhase::Cleaning(cleaning),
-            CleanupTransitionOutcome::Started,
-        )
+        AccountPickerAuthorizationTransition(CleanupSuccessor::Started(cleaning))
     }
 
     pub fn complete_cleanup(
@@ -182,34 +200,19 @@ impl AccountPickerAuthorizationLifecycle {
         candidate: &str,
         evidence: CleanupEvidence,
     ) -> AccountPickerAuthorizationTransition {
-        match self.phase {
+        let next = match self.phase {
             AccountPickerAuthorizationPhase::Cleaning(cleaning) => {
                 match cleaning.complete_cleanup(candidate, evidence) {
-                    Ok(CleanupCompletion::Pending(cleaning)) => {
-                        AccountPickerAuthorizationTransition::new(
-                            AccountPickerAuthorizationPhase::Cleaning(cleaning),
-                            CleanupTransitionOutcome::Pending,
-                        )
-                    }
-                    Ok(CleanupCompletion::Activated(active)) => {
-                        AccountPickerAuthorizationTransition::new(
-                            AccountPickerAuthorizationPhase::Active(active),
-                            CleanupTransitionOutcome::Activated,
-                        )
-                    }
-                    Err(rejected) => AccountPickerAuthorizationTransition::new(
-                        AccountPickerAuthorizationPhase::Cleaning(rejected.state),
-                        CleanupTransitionOutcome::Rejected(rejected.error),
-                    ),
+                    CleanupCompletion::Pending(cleaning) => CleanupSuccessor::Pending(cleaning),
+                    CleanupCompletion::Activated(active) => CleanupSuccessor::Activated(active),
+                    CleanupCompletion::StaleEpoch(stale) => CleanupSuccessor::StaleEpoch(stale),
                 }
             }
             AccountPickerAuthorizationPhase::Active(active) => {
-                AccountPickerAuthorizationTransition::new(
-                    AccountPickerAuthorizationPhase::Active(active),
-                    CleanupTransitionOutcome::Rejected(CleanupTransitionError::NotCleaning),
-                )
+                CleanupSuccessor::NotCleaning(active)
             }
-        }
+        };
+        AccountPickerAuthorizationTransition(next)
     }
 
     #[must_use]
@@ -223,26 +226,18 @@ impl AccountPickerAuthorizationLifecycle {
     }
 
     pub fn release_cleanup(self, candidate: &str) -> AccountPickerAuthorizationTransition {
-        match self.phase {
+        let next = match self.phase {
             AccountPickerAuthorizationPhase::Cleaning(cleaning) => {
                 match cleaning.release_cleanup(candidate) {
-                    Ok(cleaning) => AccountPickerAuthorizationTransition::new(
-                        AccountPickerAuthorizationPhase::Cleaning(cleaning),
-                        CleanupTransitionOutcome::Released,
-                    ),
-                    Err(rejected) => AccountPickerAuthorizationTransition::new(
-                        AccountPickerAuthorizationPhase::Cleaning(rejected.state),
-                        CleanupTransitionOutcome::Rejected(rejected.error),
-                    ),
+                    CleanupRelease::Released(released) => CleanupSuccessor::Released(released),
+                    CleanupRelease::StaleEpoch(stale) => CleanupSuccessor::StaleEpoch(stale),
                 }
             }
             AccountPickerAuthorizationPhase::Active(active) => {
-                AccountPickerAuthorizationTransition::new(
-                    AccountPickerAuthorizationPhase::Active(active),
-                    CleanupTransitionOutcome::Rejected(CleanupTransitionError::NotCleaning),
-                )
+                CleanupSuccessor::NotCleaning(active)
             }
-        }
+        };
+        AccountPickerAuthorizationTransition(next)
     }
 
     #[must_use]
@@ -268,8 +263,8 @@ mod tests {
             transition: AccountPickerAuthorizationTransition,
             expected: CleanupTransitionOutcome,
         ) -> AccountPickerAuthorizationLifecycle {
-            assert_eq!(transition.outcome(), expected);
-            transition.into_lifecycle()
+            assert_eq!(CleanupTransitionOutcome::from(&transition), expected);
+            transition.into()
         }
 
         fn started(

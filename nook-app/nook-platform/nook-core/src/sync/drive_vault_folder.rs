@@ -62,6 +62,38 @@ pub struct DriveVaultFolderLookup<'a> {
     pub folders: &'a [DriveVaultFolderObservation],
 }
 
+/// An exact name and MIME type identify a candidate. Defer ID admission
+/// until uniqueness is known, so a malformed duplicate cannot be ignored.
+enum RootCandidate<'a> {
+    Absent,
+    Single(&'a DriveVaultFolderObservation),
+}
+
+impl<'a> RootCandidate<'a> {
+    fn observe(self, folder: &'a DriveVaultFolderObservation) -> ValidationResult<Self> {
+        match folder.mime_type {
+            DriveMimeType::Folder if folder.name == NOOK_PROVIDER_ROOT_NAME => match self {
+                Self::Absent => Ok(Self::Single(folder)),
+                Self::Single(_) => Err(ValidationError::GoogleDriveVaultFolderAmbiguous),
+            },
+            DriveMimeType::Other | DriveMimeType::Folder => Ok(self),
+        }
+    }
+}
+
+impl TryFrom<RootCandidate<'_>> for DriveVaultFolderSelection {
+    type Error = ValidationError;
+
+    fn try_from(candidate: RootCandidate<'_>) -> ValidationResult<Self> {
+        match candidate {
+            RootCandidate::Absent => Ok(Self::Create),
+            RootCandidate::Single(folder) => {
+                Ok(Self::Existing(GoogleDriveFolderId::parse(&folder.id)?))
+            }
+        }
+    }
+}
+
 impl DriveVaultFolderLookup<'_> {
     /// The fixed name of every account's Nook root folder.
     #[must_use]
@@ -72,20 +104,10 @@ impl DriveVaultFolderLookup<'_> {
     /// Reuse the one Nook root, create it when none exists, and refuse to
     /// choose between several.
     pub fn select(self) -> ValidationResult<DriveVaultFolderSelection> {
-        let matching = self
-            .folders
+        self.folders
             .iter()
-            .filter(|folder| {
-                folder.name == NOOK_PROVIDER_ROOT_NAME && folder.mime_type == DriveMimeType::Folder
-            })
-            .collect::<Vec<_>>();
-        match matching.as_slice() {
-            [] => Ok(DriveVaultFolderSelection::Create),
-            [folder] => Ok(DriveVaultFolderSelection::Existing(
-                GoogleDriveFolderId::parse(&folder.id)?,
-            )),
-            _ => Err(ValidationError::GoogleDriveVaultFolderAmbiguous),
-        }
+            .try_fold(RootCandidate::Absent, RootCandidate::observe)?
+            .try_into()
     }
 }
 
@@ -108,18 +130,22 @@ mod tests {
     }
 
     #[test]
-    fn every_account_uses_the_fixed_nook_root_name() {
-        assert_eq!(DriveVaultFolderLookup::root_name(), "meta-secret-nook");
-    }
-
-    #[test]
     fn creates_the_root_only_when_none_exists() -> anyhow::Result<()> {
         assert_eq!(select(&[])?, DriveVaultFolderSelection::Create);
-        let mut file = folder("file-1", "meta-secret-nook");
+        let name = DriveVaultFolderLookup::root_name();
+        assert_eq!(name, "meta-secret-nook");
+        let mut file = folder("file-1", name);
         file.mime_type = DriveMimeType::Other;
+        let mut entries = vec![
+            file,
+            folder("old-1", "nook-events"),
+            folder("old-2", "Nook"),
+        ];
+        assert_eq!(select(&entries)?, DriveVaultFolderSelection::Create);
+        entries.push(folder("root", name));
         assert_eq!(
-            select(&[file, folder("other", "nook-events")])?,
-            DriveVaultFolderSelection::Create
+            select(&entries)?,
+            DriveVaultFolderSelection::Existing(GoogleDriveFolderId::parse("root")?)
         );
         Ok(())
     }
@@ -147,23 +173,10 @@ mod tests {
     }
 
     #[test]
-    fn earlier_named_folders_are_ignored() -> anyhow::Result<()> {
-        assert_eq!(
-            select(&[
-                folder("old-1", "nook-events"),
-                folder("old-2", "Nook"),
-                folder("root", "meta-secret-nook"),
-            ])?,
-            DriveVaultFolderSelection::Existing(GoogleDriveFolderId::parse("root")?)
-        );
-        Ok(())
-    }
-
-    #[test]
     fn a_duplicated_root_fails_without_guessing() {
         assert_eq!(
             select(&[
-                folder("a", "meta-secret-nook"),
+                folder("bad/id", "meta-secret-nook"),
                 folder("b", "meta-secret-nook")
             ]),
             Err(ValidationError::GoogleDriveVaultFolderAmbiguous)

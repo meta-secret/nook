@@ -147,9 +147,9 @@ impl CheckedProviderEnrollment<'_> {
     fn build(self) -> ValidationResult<EnrollmentProvider> {
         match self.onboarding {
             OnboardingType::PersonalCredentialTransfer => {
-                self.personal().map(EnrollmentProvider::personal)
+                self.personal().map(EnrollmentProvider::from)
             }
-            OnboardingType::SharedProviderGrant => self.shared().map(EnrollmentProvider::shared),
+            OnboardingType::SharedProviderGrant => self.shared().map(EnrollmentProvider::from),
         }
     }
 }
@@ -273,7 +273,7 @@ impl CheckedProviderEnrollment<'_> {
             ),
             // The location travels with the chosen key, like the GitHub token.
             (StoredProvider::S3(connection), choice) => {
-                PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+                PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                     location: connection.enrollment_location(),
                     key: choice.s3_key(connection)?,
                 })
@@ -289,7 +289,7 @@ impl CheckedProviderEnrollment<'_> {
             (
                 StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(drive)),
                 EnrollmentCredentialChoice::Inviter,
-            ) => PersonalEnrollmentProvider::oauth_file(OAuthFileEnrollment::GoogleDrive {
+            ) => PersonalEnrollmentProvider::from(OAuthFileEnrollment::GoogleDrive {
                 access_token: drive.authorization.access_token.clone(),
                 expires_at: drive.authorization.expires_at.clone(),
                 account: drive.account.clone(),
@@ -298,7 +298,7 @@ impl CheckedProviderEnrollment<'_> {
             (
                 StoredProvider::OauthFile(OAuthFileProvider::ICloud(icloud)),
                 EnrollmentCredentialChoice::Inviter,
-            ) => PersonalEnrollmentProvider::oauth_file(OAuthFileEnrollment::ICloud {
+            ) => PersonalEnrollmentProvider::from(OAuthFileEnrollment::ICloud {
                 web_auth_token: icloud.web_auth_token.clone(),
                 account: icloud.account.clone(),
                 share_target: icloud.share_target.as_str().to_owned(),
@@ -342,12 +342,9 @@ impl CheckedProviderEnrollment<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::ptr;
-
     use super::{
-        CheckedProviderEnrollment, EnrollmentAudience, EnrollmentCredentialChoice,
-        ProviderEnrollmentRequest, SharedEnrollmentAudience, SharedGrantProviderOutcome,
-        SharedGrantProviderSelection,
+        EnrollmentAudience, EnrollmentCredentialChoice, ProviderEnrollmentRequest,
+        SharedEnrollmentAudience, SharedGrantProviderOutcome, SharedGrantProviderSelection,
     };
     use crate::errors::ValidationError;
     use crate::{
@@ -424,17 +421,18 @@ mod tests {
             drive.onboarding_type(&VaultArchitecture::default()),
             Ok(OnboardingType::SharedProviderGrant)
         );
+        let grant = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
+            "joiner@example.com".to_owned(),
+            "folder-1".to_owned(),
+        ));
+        let audience = || shared_audience(" joiner@example.com ");
         assert_eq!(
-            build(
-                &drive,
-                &VaultArchitecture::default(),
-                shared_audience(" joiner@example.com ")
-            )?,
-            EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
-                "joiner@example.com".to_owned(),
-                "folder-1".to_owned(),
-            ))
+            build(&drive, &VaultArchitecture::default(), audience())?,
+            grant
         );
+        let shared = build(&drive, &shared_architecture(), audience())?;
+        assert_eq!(shared, grant);
+        assert!(!serde_json::to_string(&shared)?.contains("access_token"));
         let icloud = row(StoredProvider::icloud_fixture()?);
         let StoredProvider::OauthFile(crate::OAuthFileProvider::ICloud(share)) = &icloud.provider
         else {
@@ -447,7 +445,7 @@ mod tests {
         )?;
         assert_eq!(
             payload,
-            EnrollmentProvider::shared(SharedEnrollmentProvider::icloud(
+            EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
                 "m@icloud.com".to_owned(),
                 share.share_target.as_str().to_owned(),
             ))
@@ -466,7 +464,7 @@ mod tests {
                 folder_id,
                 ..
             },
-        )) = companion.data()
+        )) = EnrollmentProviderDataRef::from(&companion)
         else {
             anyhow::bail!("a companion handoff builds a personal OAuth payload");
         };
@@ -491,7 +489,7 @@ mod tests {
         ] {
             assert_eq!(
                 build(&row(provider), &personal, inviter())?,
-                EnrollmentProvider::personal(PersonalEnrollmentProvider::local())
+                EnrollmentProvider::from(PersonalEnrollmentProvider::local())
             );
         }
         assert_eq!(
@@ -500,7 +498,7 @@ mod tests {
                 &personal,
                 inviter()
             )?,
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
+            EnrollmentProvider::from(PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::Included {
                     pat: ProviderSecretText::try_from("github_pat_11TESTONLYNOTREAL".to_owned())?,
                 },
@@ -513,14 +511,14 @@ mod tests {
         };
         assert_eq!(
             build(&s3, &personal, inviter())?,
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                 location: connection.enrollment_location(),
                 key: connection.enrollment_key(),
             }))
         );
         let icloud = row(StoredProvider::icloud_fixture()?);
         assert!(matches!(
-            build(&icloud, &personal, inviter())?.data(),
+            EnrollmentProviderDataRef::from(&build(&icloud, &personal, inviter())?),
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::OauthFile(
                 OAuthFileEnrollment::ICloud { .. }
             ))
@@ -561,7 +559,7 @@ mod tests {
         };
         assert_eq!(
             build(&s3, &personal, saved_key(" device-b "))?,
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                 location: connection.enrollment_location(),
                 key: S3EnrollmentKey::Included {
                     access_key_id: "device-b".to_owned(),
@@ -673,7 +671,7 @@ mod tests {
         let payload = build(&s3, &personal, joiner())?;
         assert_eq!(
             payload,
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                 location: connection.enrollment_location(),
                 key: S3EnrollmentKey::JoinerProvides,
             }))
@@ -681,7 +679,7 @@ mod tests {
         let github = build(&row(StoredProvider::github_fixture()?), &personal, joiner())?;
         assert_eq!(
             github,
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
+            EnrollmentProvider::from(PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::JoinerProvides,
                 "team-vault".to_owned(),
             ))
@@ -725,28 +723,6 @@ mod tests {
             build(&provider, &VaultArchitecture::default(), inviter()),
             Err(ValidationError::GithubRepoChars)
         );
-        Ok(())
-    }
-
-    #[test]
-    fn admitted_selection_retains_original_request_until_consuming_construction()
-    -> anyhow::Result<()> {
-        let provider = row(StoredProvider::google_drive_fixture()?);
-        let architecture = shared_architecture();
-        let checked: CheckedProviderEnrollment<'_> = ProviderEnrollmentRequest {
-            provider: &provider,
-            architecture: &architecture,
-            audience: shared_audience(" joiner@example.com "),
-        }
-        .admit()?;
-        assert!(ptr::eq(checked.request.provider, &raw const provider));
-        assert!(ptr::eq(
-            checked.request.architecture,
-            &raw const architecture
-        ));
-        assert_eq!(checked.onboarding, OnboardingType::SharedProviderGrant);
-        let encoded = serde_json::to_string(&checked.build()?)?;
-        assert!(!encoded.contains("access_token"));
         Ok(())
     }
 

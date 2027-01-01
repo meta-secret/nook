@@ -7,7 +7,9 @@ use super::{
 use crate::storage::keyring::StoredKeyringProtection;
 
 impl PreparedProtectedKeyring<'_> {
-    pub(super) async fn persist(self) -> Result<ProtectedLocalKeyringSave, NookError> {
+    pub(in crate::storage::keyring) async fn persist(
+        self,
+    ) -> Result<ProtectedLocalKeyringSave, NookError> {
         NookDatabase::write_local_key_store(LocalKeyStoreDbWrite {
             store: self.store,
             key_store: self.key_store,
@@ -18,17 +20,7 @@ impl PreparedProtectedKeyring<'_> {
             directory: &self.directory,
         })
         .await?;
-        let keyring = self
-            .directory
-            .keyrings()
-            .iter()
-            .find(|keyring| keyring.keyring_id == self.keyring_id)
-            .cloned()
-            .ok_or_else(|| NookError::Database("Protected keyring disappeared".to_owned()))?;
-        Ok(ProtectedLocalKeyringSave {
-            keyring,
-            signing_public_key: self.signing.public_key().clone(),
-        })
+        Ok(self.saved)
     }
 }
 

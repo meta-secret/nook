@@ -14,7 +14,7 @@ use crate::{
     AppId, Keyring, KeyringDirectory, KeyringVaultBinding, StoreId, WrappedDeviceIdentity,
 };
 use nook_app_common::VersionFamily;
-use sha2::{Digest, Sha256};
+use nook_auth2::CredentialLabelPresence;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyringVaultAppGrantKind {
@@ -98,7 +98,8 @@ impl DeviceAccessProfileV1 {
         let profile = DeviceAccessProfileVersions::V1(stored).curr();
         match &profile.credential {
             DeviceCredentialProfile::Passkey(passkey)
-                if passkey.credential_fingerprint.trim().is_empty() =>
+                if CredentialLabelPresence::from(&passkey.credential_fingerprint)
+                    == CredentialLabelPresence::Blank =>
             {
                 DeviceAccessProfileDecodeResult::Invalid
             }
@@ -152,32 +153,6 @@ impl DeviceAccessKeyringObservation<'_> {
 }
 
 impl PasskeyAccessProfile {
-    /// Stable, non-secret correlation id for a Nook-managed `WebAuthn` credential.
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: hashes the browser WebAuthn credential-id ArrayBuffer bytes"
-        )
-    )]
-    pub fn credential_identifier(credential_id: &[u8]) -> String {
-        Self::short_identifier("passkey", credential_id)
-    }
-
-    /// Stable, non-secret correlation id for the RP-scoped `WebAuthn` user handle.
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: hashes the browser WebAuthn user-handle ArrayBuffer bytes"
-        )
-    )]
-    pub fn user_handle_identifier(user_handle: &[u8]) -> String {
-        Self::short_identifier("user", user_handle)
-    }
-
     pub fn normalize_provider_label(value: &str) -> Result<String, DeviceAccessProviderLabelError> {
         let value = value.trim();
         if value.chars().count() > DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS {
@@ -191,12 +166,6 @@ impl PasskeyAccessProfile {
 
     pub fn normalize_name(value: &str) -> Result<String, DeviceAccessProviderLabelError> {
         Self::normalize_provider_label(value)
-    }
-
-    fn short_identifier(prefix: &str, bytes: &[u8]) -> String {
-        let digest = Sha256::digest(bytes);
-        let short = digest.into_iter().take(8).collect::<Vec<_>>();
-        format!("{prefix}_{}", hex::encode(short))
     }
 }
 

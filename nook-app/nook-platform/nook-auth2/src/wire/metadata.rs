@@ -18,6 +18,21 @@ use std::fmt;
 pub struct Sha256Hex(String);
 
 impl Sha256Hex {
+    /// Protocols that bind a canonical digest reject alternate hex spellings.
+    pub fn require_lowercase(&self) -> ValidationResult<()> {
+        let Self(text) = self;
+        match text.len() {
+            HEX_32_BYTE_LEN
+                if text
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                Ok(())
+            }
+            _ => Err(ValidationError::Sha256HexInvalid),
+        }
+    }
+
     pub fn parse(raw: &str) -> ValidationResult<Self> {
         let hex = raw.trim();
         if hex.len() != HEX_32_BYTE_LEN || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -51,6 +66,55 @@ impl Sha256Hex {
     )]
     pub fn from_bytes(bytes: &[u8]) -> Self {
         Self(hex::encode(Sha256::digest(bytes)))
+    }
+}
+
+/// The complete unencrypted discovery header. Only serialization lowers
+/// the digest and timestamp to the existing JSON scalar fields.
+#[derive(Serialize)]
+pub struct DriveEnrollmentHint {
+    entry_id: Sha256Hex,
+    entry_label: crate::EnrollmentEntryLabel,
+    issued_at: IsoTimestamp,
+}
+
+impl crate::EnrollmentEmail<'_> {
+    fn discovery_id(self, issued_at: &str) -> Sha256Hex {
+        let email = self.value.trim().to_ascii_lowercase();
+        Sha256Hex::from_bytes(format!("{issued_at}\n{email}").as_bytes())
+    }
+}
+
+impl IsoTimestamp {
+    #[must_use]
+    pub fn drive_hint(&self, account: crate::EnrollmentEmail<'_>) -> DriveEnrollmentHint {
+        let Self(issued_at) = self;
+        DriveEnrollmentHint {
+            entry_id: account.discovery_id(issued_at),
+            entry_label: crate::EnrollmentEntryLabel::Unlabeled,
+            issued_at: self.clone(),
+        }
+    }
+}
+
+impl Sha256Hex {
+    /// Compare the exact wire spelling. Trimming or case folding would let a
+    /// different entry identifier select this invitation.
+    fn check_entry(&self, envelope: &crate::EnrollmentCodeEnvelope) -> crate::EnrollmentResult<()> {
+        if self.0 != envelope.entry_id {
+            return Err(crate::EnrollmentError::InvalidCode);
+        }
+        Ok(())
+    }
+}
+
+impl crate::EnrollmentCodeEnvelope {
+    /// A discovery hint selects a candidate. Only a decrypted grant authorizes it.
+    pub fn check_drive_hint(
+        &self,
+        account: crate::EnrollmentEmail<'_>,
+    ) -> crate::EnrollmentResult<()> {
+        account.discovery_id(&self.issued_at).check_entry(self)
     }
 }
 

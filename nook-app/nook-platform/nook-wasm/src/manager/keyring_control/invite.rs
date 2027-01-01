@@ -82,7 +82,7 @@ pub(super) struct InviteJoinOperation<'a> {
 
 impl InviteJoinOperation<'_> {
     pub(super) fn operation(&self) -> Result<KeyringControlOperation, NookError> {
-        let invite_key = self.invite.signing_seed.signing_key()?;
+        let invite_key = (&self.invite.signing_seed).try_into()?;
         let epochs = self
             .invite
             .vaults
@@ -341,7 +341,7 @@ impl NookVaultManager {
         let opened = self.opened_keyring_vault_keys(&state)?;
         let invite_id = KeyringInviteId::generate()?;
         let signing_seed = InviteSigningSeed::generate()?;
-        let invite_key = signing_seed.signing_key()?;
+        let invite_key = (&signing_seed).try_into()?;
         let expires_at = Self::invite_expiry()?;
         let vaults = opened
             .into_iter()

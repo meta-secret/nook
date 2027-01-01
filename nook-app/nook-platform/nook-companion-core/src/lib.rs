@@ -183,29 +183,31 @@ pub use extension_pairing_state::{
     ActiveExtensionVault, AuthorizedExtensionGrant, CreateExtensionPairingStateInput,
     EXTENSION_GRANT_KEY_PREFIX, EXTENSION_KEYRING_KEY_PREFIX, EXTENSION_SETUP_KEY,
     ExtensionActiveVaultScope, ExtensionConnectScope, ExtensionDefaultVaultSelectionInput,
-    ExtensionGrantAuthority, ExtensionGrantAuthorityRequest,
+    ExtensionEventLogProjection, ExtensionGrantAuthority, ExtensionGrantAuthorityRequest,
     ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingEntry,
     ExtensionPairingGrantApproval, ExtensionPairingGrantRemovalInput, ExtensionPairingRecord,
     ExtensionPairingState, ExtensionPairingStateError, ExtensionPairingVaultType,
     ExtensionReadySetup, ExtensionReadySetupStatus, ExtensionSetupAfterRemoval,
     ExtensionVaultConnection, GrantAuthorityResponseError, GrantAuthorityResponseJson,
-    ImportedExtensionEventLog, PairingStorageJson, RefreshExtensionPairingGrantInput,
-    SelectedExtensionPairingGrant, StoredExtensionKeyring, StoredExtensionPairingGrant,
-    UnknownExtensionConnectScope, UnknownExtensionPairingVaultType,
+    ImportedExtensionEventLog, ImportedExtensionEventLogReceipt, PairingDirectory,
+    PairingStorageJson, RefreshExtensionPairingGrantInput, SelectedExtensionPairingGrant,
+    StoredExtensionKeyring, StoredExtensionPairingGrant, UnknownExtensionConnectScope,
+    UnknownExtensionPairingVaultType,
 };
 pub use extension_persistence::{
     ExtensionPersistenceArea, ExtensionPersistenceDatabaseState, ExtensionPersistenceObservation,
     ExtensionPersistenceStoreState, InvalidExtensionPersistenceArea,
 };
 pub use extension_session_protocol::{
-    DevicePassphraseSetupResponse, ExtensionEventLogRecord, ExtensionSessionRequest,
-    ExtensionSessionRequestValidation, ExtensionSessionRequestWire, ExtensionVaultEventLogFailure,
-    ExtensionVaultEventLogGrantDecision, ExtensionVaultEventLogGrantDecodeRequest,
-    ExtensionVaultEventLogRequest, ExtensionVaultEventLogRequestMessage,
-    ExtensionVaultEventLogResponse, ExtensionVaultEventLogResponseAdmission,
-    ExtensionVaultEventLogResponseDecodeRequest, ExtensionVaultEventLogResponseError,
-    LoginPickerOpenResponse, LoginPickerOpenResponseDecodeError, LoginPickerOpenResponseWire,
-    SessionSecretText, SubmittedLoginSaveTarget, SubmittedWebsiteLoginSaveRequest,
+    DevicePassphraseDisplayError, DevicePassphraseSetupResponse, ExtensionEventLogRecord,
+    ExtensionSessionRequest, ExtensionSessionRequestValidation, ExtensionSessionRequestWire,
+    ExtensionVaultEventLogFailure, ExtensionVaultEventLogGrantDecision,
+    ExtensionVaultEventLogGrantDecodeRequest, ExtensionVaultEventLogRequest,
+    ExtensionVaultEventLogRequestMessage, ExtensionVaultEventLogResponse,
+    ExtensionVaultEventLogResponseAdmission, ExtensionVaultEventLogResponseDecodeRequest,
+    ExtensionVaultEventLogResponseError, LoginPickerOpenResponse,
+    LoginPickerOpenResponseDecodeError, LoginPickerOpenResponseWire, SessionSecretText,
+    SubmittedLoginSaveTarget, SubmittedWebsiteLoginSaveRequest,
 };
 pub use extension_session_status_response::{
     ExtensionSessionDeviceProtectionStatusWire, ExtensionSessionDeviceResponse,
@@ -279,7 +281,8 @@ pub use authentication_workflow::{
 
 pub use backup_code_candidates::{
     AuthenticationBackupCodeExtraction, AuthenticationBackupCodeExtractionRequest,
-    AuthenticationBackupCodeText, AuthenticationBackupCodeTextError, BackupCodePageText,
+    AuthenticationBackupCodeText, AuthenticationBackupCodeTextError, BackupCodeCandidates,
+    BackupCodePageText,
 };
 
 pub use vault_host_policy::{

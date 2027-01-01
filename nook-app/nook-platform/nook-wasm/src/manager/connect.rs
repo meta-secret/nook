@@ -14,7 +14,6 @@
 mod keyring_completion;
 
 use super::event_log::LocalEventSnapshot;
-use super::verified_access::VerifiedVaultAccessFlow;
 use super::{NookVaultManager, SyncOutbox, VaultNameState};
 use crate::KeyringDbEnsureLocalKeyringForAppKey;
 use crate::NookDatabase;
@@ -39,6 +38,8 @@ mod tests {
     use crate::TypedOutput;
     use crate::manager::VaultNameState;
     use crate::manager::{OutboxTarget, PreparedProvider};
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    use crate::storage::event_db::CorruptEventFixture;
     use crate::test_fixtures::WasmFixture;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use nook_core::{EventId, StoreId};
@@ -333,9 +334,9 @@ mod tests {
             ))
         ));
         let event = EventId::from_sha256_hex(&"ab".repeat(32))?;
-        NookDatabase::install_corrupt_event_fixture(crate::EventDbSaveEventBytes {
+        NookDatabase::install_corrupt_event_fixture(CorruptEventFixture {
             store_id: store.as_str(),
-            event_id: event.as_str(),
+            event_id: &event,
             bytes: b"invalid event",
         })
         .await?;
@@ -542,13 +543,10 @@ impl NookVaultManager {
             drop(self.status.tx.send("GITHUB_INIT_SUCCESS".to_owned()));
         }
 
-        if let Err(error) = self.resume_pending_security_epoch_rotation(&identity).await {
+        if let Err(error) = self.resume_connected_access(&identity).await {
             self.reset_vault_session();
             return Err(error);
         }
-        VerifiedVaultAccessFlow::Connect
-            .complete(Ok(()), identity.app_id(), &self.vault.store_id)
-            .await?;
         let pending_cleanup = match match completed_genesis {
             SimpleGenesisProgress::Pending(completed) => {
                 Ok(SimpleGenesisProgress::Pending(completed))

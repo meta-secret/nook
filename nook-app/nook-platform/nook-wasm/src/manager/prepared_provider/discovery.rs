@@ -6,7 +6,7 @@ use super::checkpoint::CheckpointAction;
 use super::cloud::{NativeInventories, NativeScope};
 use super::{PreparedGoogleDrive, PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
-use crate::storage::ResumeEvidence;
+use crate::storage::CheckpointDevice;
 use crate::storage::checked_event_write::CheckedEventWrite;
 use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DriveProbe, DrivePublication};
 use crate::storage::event_store::{EventStore, RemoteEventStore};
@@ -19,11 +19,9 @@ use crate::storage::icloud::{
 use crate::storage::remote_event::RemoteEventRead;
 use crate::storage::s3::{S3Discovery, S3EventStore, S3Storage, SegmentCache};
 use nook_core::AppKey;
-use nook_core::{
-    EventId, EventLogLocation, PlacedNamespace, ProviderSecretText, Sha256Hex, VaultPlacement,
-};
+use nook_core::{CredentialGeneration, EventId, EventLogLocation, PlacedNamespace, VaultPlacement};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 #[derive(Default)]
 pub(in crate::manager) struct ProviderInventories {
@@ -41,44 +39,82 @@ impl ProviderInventories {
 #[derive(Default)]
 struct LogInventories {
     sessions: BTreeMap<ProviderCacheRef, restore::LiveSession>,
-    github: BTreeMap<ProviderCacheRef, AuthorizedScope<GitHubDiscovery>>,
-    drive: BTreeMap<ProviderCacheRef, AuthorizedScope<DriveDiscovery>>,
-    icloud: BTreeMap<ProviderCacheRef, AuthorizedScope<ICloudDiscovery>>,
+    feeds: BTreeMap<ProviderCacheRef, AuthorizedScope>,
 }
 
-struct AuthorizedScope<T> {
-    generation: Sha256Hex,
-    inventory: T,
-}
+impl TryFrom<&RemoteProvider> for CredentialGeneration {
+    type Error = NookError;
 
-struct InventoryRequest<'a, T> {
-    inventories: &'a mut BTreeMap<ProviderCacheRef, AuthorizedScope<T>>,
-    provider: ProviderCacheRef,
-    token: &'a ProviderSecretText,
-}
-
-impl<'a, T: Default> InventoryRequest<'a, T> {
-    fn scoped(self) -> &'a mut T {
-        let generation = Sha256Hex::from_bytes(self.token.expose().as_bytes());
-        let scope = self
-            .inventories
-            .entry(self.provider)
-            .or_insert_with(|| AuthorizedScope {
-                generation: generation.clone(),
-                inventory: T::default(),
-            });
-        if scope.generation != generation {
-            *scope = AuthorizedScope {
-                generation,
-                inventory: T::default(),
-            };
+    fn try_from(provider: &RemoteProvider) -> Result<Self, Self::Error> {
+        match provider {
+            RemoteProvider::Github(github) => Ok(Self::from(&github.token)),
+            RemoteProvider::GoogleDrive(drive) => Ok(Self::from(&drive.token)),
+            RemoteProvider::ICloud(icloud) => Ok(Self::from(&icloud.token)),
+            RemoteProvider::S3(_) => Err(NookError::CloudInventoryConflict),
         }
-        &mut scope.inventory
+    }
+}
+
+// Each provider key has one authenticated cursor. Replacing the credential
+// discards that cursor. Reading or checkpointing never creates a fresh one.
+struct AuthorizedScope {
+    generation: CredentialGeneration,
+    cursor: InventoryCursor,
+}
+
+enum InventoryCursor {
+    Github(GitHubDiscovery),
+    Drive(DriveDiscovery),
+    ICloud(ICloudDiscovery),
+}
+
+impl TryFrom<&RemoteProvider> for InventoryCursor {
+    type Error = NookError;
+
+    fn try_from(provider: &RemoteProvider) -> Result<Self, Self::Error> {
+        match provider {
+            RemoteProvider::Github(_) => Ok(Self::Github(GitHubDiscovery::default())),
+            RemoteProvider::GoogleDrive(_) => Ok(Self::Drive(DriveDiscovery::default())),
+            RemoteProvider::ICloud(_) => Ok(Self::ICloud(ICloudDiscovery::default())),
+            RemoteProvider::S3(_) => Err(NookError::CloudInventoryConflict),
+        }
+    }
+}
+
+impl LogInventories {
+    fn scoped(&mut self, remote: &PreparedRemote) -> Result<&mut InventoryCursor, NookError> {
+        let generation = CredentialGeneration::try_from(&remote.provider)?;
+        let scope = match self.feeds.entry(remote.cache_ref()) {
+            Entry::Occupied(entry) => {
+                let scope = entry.into_mut();
+                if scope.generation != generation {
+                    *scope = AuthorizedScope {
+                        generation,
+                        cursor: InventoryCursor::try_from(&remote.provider)?,
+                    };
+                }
+                scope
+            }
+            Entry::Vacant(entry) => entry.insert(AuthorizedScope {
+                generation,
+                cursor: InventoryCursor::try_from(&remote.provider)?,
+            }),
+        };
+        Ok(&mut scope.cursor)
+    }
+
+    fn current(&self, remote: &PreparedRemote) -> Result<&InventoryCursor, NookError> {
+        let generation = CredentialGeneration::try_from(&remote.provider)?;
+        self.feeds
+            .get(&remote.cache_ref())
+            .filter(|entry| entry.generation == generation)
+            .map(|entry| &entry.cursor)
+            .ok_or(NookError::CloudInventoryConflict)
     }
 }
 
 pub(in crate::manager) struct PullDiscovery<'a> {
-    pub(in crate::manager) device: ResumeEvidence<AppKey>,
+    pub(in crate::manager) device: CheckpointDevice,
     pub(in crate::manager) location: &'a EventLogLocation,
     pub(in crate::manager) inventories: &'a mut ProviderInventories,
 }
@@ -100,17 +136,10 @@ impl PreparedGoogleDrive {
         };
         let store = DriveEventStore {
             token: &self.token,
-            parent: self.namespace_folder(placed).await?,
-            location: placed.location(),
+            target: self.namespace_folder(placed).await?,
         };
         store
-            .discover_with_probe(
-                discovery,
-                DriveProbe::Mounted {
-                    root: &self.root,
-                    placed,
-                },
-            )
+            .discover_with_probe(discovery, DriveProbe::Mounted)
             .await
     }
 }
@@ -121,18 +150,18 @@ impl PreparedRemote {
         request: InventoryRead<'_>,
     ) -> Result<RemoteEventRead, NookError> {
         let store = self.event_store(request.placed).await?;
-        if let (RemoteProvider::Github(github), RemoteEventStore::Github(pinned)) =
+        if let (RemoteProvider::Github(_), RemoteEventStore::Github(pinned)) =
             (&self.provider, &store)
         {
-            let generation = Sha256Hex::from_bytes(github.token.expose().as_bytes());
-            let cursor = request
+            let log = request
                 .inventories
                 .logs
                 .get(request.placed.location())
-                .and_then(|log| log.github.get(&self.cache_ref()))
-                .filter(|entry| entry.generation == generation)
                 .ok_or(NookError::CloudInventoryConflict)?;
-            return cursor.inventory.read(pinned, request.id).await;
+            let InventoryCursor::Github(cursor) = log.current(self)? else {
+                return Err(NookError::CloudInventoryConflict);
+            };
+            return cursor.read(pinned, request.id).await;
         }
         store.read(request.id).await
     }
@@ -156,17 +185,22 @@ impl PreparedRemote {
         self.begin_discovery(&mut request).await?;
         let location = request.location;
         let inventories = request.inventories;
-        let provider = self.cache_ref();
-        let log = inventories.logs.entry(location.clone()).or_default();
         self.forget_placement(location);
-        let (placement, ids) = match &self.provider {
-            RemoteProvider::Github(github) => {
-                let discovery = InventoryRequest {
-                    inventories: &mut log.github,
-                    provider,
-                    token: &github.token,
-                }
-                .scoped();
+        if let RemoteProvider::S3(s3) = &self.provider {
+            return self
+                .discover_s3(
+                    &s3.connection,
+                    PullDiscovery {
+                        device: CheckpointDevice::Unavailable,
+                        location,
+                        inventories,
+                    },
+                )
+                .await;
+        }
+        let log = inventories.logs.entry(location.clone()).or_default();
+        let (placement, ids) = match (&self.provider, log.scoped(self)?) {
+            (RemoteProvider::Github(github), InventoryCursor::Github(discovery)) => {
                 let listing: GitHubListing =
                     GitHubRepository::prepared(&github.token, github.repository.as_str())
                         .discover(GitHubDiscoveryRequest {
@@ -176,13 +210,7 @@ impl PreparedRemote {
                         .await?;
                 (listing.placement, listing.ids)
             }
-            RemoteProvider::ICloud(icloud) => {
-                let discovery = InventoryRequest {
-                    inventories: &mut log.icloud,
-                    provider,
-                    token: &icloud.token,
-                }
-                .scoped();
+            (RemoteProvider::ICloud(icloud), InventoryCursor::ICloud(discovery)) => {
                 let listing: ICloudListing = ICloudLocation {
                     token: &icloud.token,
                     share: Cow::Borrowed(&icloud.share),
@@ -194,29 +222,12 @@ impl PreparedRemote {
                 .await?;
                 (listing.placement, listing.ids)
             }
-            RemoteProvider::GoogleDrive(drive) => {
-                let discovery = InventoryRequest {
-                    inventories: &mut log.drive,
-                    provider,
-                    token: &drive.token,
-                }
-                .scoped();
+            (RemoteProvider::GoogleDrive(drive), InventoryCursor::Drive(discovery)) => {
                 let placement = self.placement(location).await?;
                 let ids = drive.discover_at(&placement, discovery).await?;
                 (placement, ids)
             }
-            RemoteProvider::S3(s3) => {
-                return self
-                    .discover_s3(
-                        &s3.connection,
-                        PullDiscovery {
-                            device: ResumeEvidence::Cold,
-                            location,
-                            inventories,
-                        },
-                    )
-                    .await;
-            }
+            _ => return Err(NookError::CloudInventoryConflict),
         };
         let target = self.floor_ref()?;
         let state = inventories.native.log(&target, location);
@@ -298,8 +309,8 @@ impl ProviderInventories {
         } = request;
         let target = remote.floor_ref()?;
         let action = match &device {
-            ResumeEvidence::Cold => CheckpointAction::FloorOnly,
-            ResumeEvidence::Available(device) => {
+            CheckpointDevice::Unavailable => CheckpointAction::FloorOnly,
+            CheckpointDevice::Unlocked(device) => {
                 let log = self
                     .logs
                     .get(placed.location())
@@ -359,57 +370,39 @@ impl ProviderInventories {
             .logs
             .get_mut(placed.location())
             .ok_or(NookError::CloudInventoryConflict)?;
-        let provider = remote.cache_ref();
-        match (&remote.provider, remote.event_store(placed).await?) {
-            (RemoteProvider::Github(github), RemoteEventStore::Github(store)) => {
-                let discovery = InventoryRequest {
-                    inventories: &mut log.github,
-                    provider,
-                    token: &github.token,
-                }
-                .scoped();
+        let store = remote.event_store(placed).await?;
+        let confirmed = match (log.scoped(remote)?, store) {
+            (InventoryCursor::Github(discovery), RemoteEventStore::Github(store)) => {
                 store
                     .publish_events(GitHubPublication {
                         events,
                         approved,
                         discovery,
                     })
-                    .await?;
+                    .await?
             }
-            (RemoteProvider::GoogleDrive(drive), RemoteEventStore::GoogleDrive(store)) => {
-                let discovery = InventoryRequest {
-                    inventories: &mut log.drive,
-                    provider,
-                    token: &drive.token,
-                }
-                .scoped();
+            (InventoryCursor::Drive(discovery), RemoteEventStore::GoogleDrive(store)) => {
                 store
                     .publish_events(DrivePublication {
                         events,
                         approved,
                         discovery,
                     })
-                    .await?;
+                    .await?
             }
-            (RemoteProvider::ICloud(icloud), RemoteEventStore::ICloud(store)) => {
-                let discovery = InventoryRequest {
-                    inventories: &mut log.icloud,
-                    provider,
-                    token: &icloud.token,
-                }
-                .scoped();
+            (InventoryCursor::ICloud(discovery), RemoteEventStore::ICloud(store)) => {
                 store
                     .publish_events(ICloudPublication {
                         events,
                         approved,
                         discovery,
                     })
-                    .await?;
+                    .await?
             }
             _ => return Err(NookError::CloudInventoryConflict),
-        }
+        };
         slot.published(
-            next,
+            confirmed.reconcile(next)?,
             CheckpointAction::Record {
                 device,
                 feed: log.feed(remote)?,
@@ -420,7 +413,7 @@ impl ProviderInventories {
 }
 pub(in crate::manager) struct NativeAdmission<'a> {
     pub(in crate::manager) remote: &'a PreparedRemote,
-    pub(in crate::manager) device: ResumeEvidence<AppKey>,
+    pub(in crate::manager) device: CheckpointDevice,
     pub(in crate::manager) placed: &'a PlacedNamespace,
     pub(in crate::manager) ids: &'a BTreeSet<EventId>,
 }
@@ -439,45 +432,51 @@ mod tests {
         )
     )]
     fn alternating_targets_retain_inventories_until_the_credential_changes() -> anyhow::Result<()> {
-        let mut inventories = BTreeMap::new();
-        let token = ProviderSecretText::try_from("first-token".to_owned())?;
-        let replacement = ProviderSecretText::try_from("second-token".to_owned())?;
-        let first = ProviderCacheRef::fixture("first");
-        let second = ProviderCacheRef::fixture("second");
-        let state: &mut BTreeSet<ProviderCacheRef> = InventoryRequest {
-            inventories: &mut inventories,
-            provider: first.clone(),
-            token: &token,
-        }
-        .scoped();
-        state.insert(first.clone());
-        assert!(
-            InventoryRequest {
-                inventories: &mut inventories,
-                provider: second,
-                token: &token
-            }
-            .scoped()
-            .is_empty()
-        );
-        assert!(
-            InventoryRequest {
-                inventories: &mut inventories,
-                provider: first.clone(),
-                token: &token
-            }
-            .scoped()
-            .contains(&first)
-        );
-        assert!(
-            InventoryRequest {
-                inventories: &mut inventories,
-                provider: first,
-                token: &replacement
-            }
-            .scoped()
-            .is_empty()
-        );
+        use super::super::PreparedProvider;
+        let PreparedProvider::Remote(first) =
+            PreparedProvider::github_fixture("first-token", "owner/repo")?
+        else {
+            anyhow::bail!("GitHub is remote");
+        };
+        let PreparedProvider::Remote(second) =
+            PreparedProvider::drive_fixture("drive-token", "folder")?
+        else {
+            anyhow::bail!("Drive is remote");
+        };
+        let PreparedProvider::Remote(replacement) =
+            PreparedProvider::github_fixture("second-token", "owner/repo")?
+        else {
+            anyhow::bail!("GitHub is remote");
+        };
+        let mut inventories = LogInventories::default();
+        assert!(matches!(
+            inventories.scoped(&first)?,
+            InventoryCursor::Github(GitHubDiscovery::Cold)
+        ));
+        assert!(matches!(
+            inventories.scoped(&second)?,
+            InventoryCursor::Drive(_)
+        ));
+        assert!(matches!(
+            inventories.feed(&first)?,
+            super::super::checkpoint::Feed::Github(..)
+        ));
+        assert!(matches!(
+            inventories.feed(&replacement),
+            Err(NookError::CloudInventoryConflict)
+        ));
+        assert!(matches!(
+            inventories.scoped(&replacement)?,
+            InventoryCursor::Github(GitHubDiscovery::Cold)
+        ));
+        assert!(matches!(
+            inventories.current(&first),
+            Err(NookError::CloudInventoryConflict)
+        ));
+        assert!(matches!(
+            inventories.current(&second)?,
+            InventoryCursor::Drive(_)
+        ));
         Ok(())
     }
 }

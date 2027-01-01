@@ -20,14 +20,14 @@ pub struct AccountPickerAuthorizationTransition {
 #[wasm_bindgen]
 impl AccountPickerAuthorizationTransition {
     pub fn outcome(&self) -> Result<tsify::Ts<CleanupTransitionOutcome>, wasm_bindgen::JsError> {
-        let result = { self.inner.outcome() };
+        let result = CleanupTransitionOutcome::from(&self.inner);
         Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
     }
 
     #[must_use]
     pub fn into_lifecycle(self) -> AccountPickerAuthorizationLifecycle {
         AccountPickerAuthorizationLifecycle {
-            inner: self.inner.into_lifecycle(),
+            inner: self.inner.into(),
         }
     }
 }
@@ -93,26 +93,29 @@ mod tests {
     fn wrapper_returns_the_successor_after_activation_and_rejection() {
         let active = AccountPickerAuthorizationLifecycle::new("opening".to_owned());
         let started = active.begin_cleanup("cleanup".to_owned());
-        assert_eq!(started.inner.outcome(), CleanupTransitionOutcome::Started);
+        assert_eq!(
+            CleanupTransitionOutcome::from(&started.inner),
+            CleanupTransitionOutcome::Started
+        );
         let cleaning = started.into_lifecycle();
         assert!(!cleaning.is_current("opening"));
         let rejected = cleaning.complete_cleanup("stale", CleanupEvidence::Full);
         assert_eq!(
-            rejected.inner.outcome(),
+            CleanupTransitionOutcome::from(&rejected.inner),
             CleanupTransitionOutcome::Rejected(CleanupTransitionError::StaleEpoch)
         );
         let cleaning = rejected.into_lifecycle();
         assert_eq!(cleaning.snapshot(), "cleanup");
         let completed = cleaning.complete_cleanup("cleanup", CleanupEvidence::Partial);
         assert_eq!(
-            completed.inner.outcome(),
+            CleanupTransitionOutcome::from(&completed.inner),
             CleanupTransitionOutcome::Activated
         );
         let active = completed.into_lifecycle();
         assert!(active.is_current("cleanup"));
         let rejected = active.release_cleanup("cleanup");
         assert_eq!(
-            rejected.inner.outcome(),
+            CleanupTransitionOutcome::from(&rejected.inner),
             CleanupTransitionOutcome::Rejected(CleanupTransitionError::NotCleaning)
         );
         assert!(rejected.into_lifecycle().is_current("cleanup"));
@@ -127,14 +130,20 @@ mod tests {
         assert!(cleaning.is_final_cleanup("cleanup", CleanupEvidence::Partial));
 
         let released = cleaning.release_cleanup("cleanup");
-        assert_eq!(released.inner.outcome(), CleanupTransitionOutcome::Released);
+        assert_eq!(
+            CleanupTransitionOutcome::from(&released.inner),
+            CleanupTransitionOutcome::Released
+        );
         let cleaning = released.into_lifecycle();
         assert_eq!(cleaning.snapshot(), "cleanup");
         assert!(!cleaning.is_final_cleanup("cleanup", CleanupEvidence::Partial));
         assert!(!cleaning.is_final_cleanup("cleanup", CleanupEvidence::Full));
 
         let restarted = cleaning.begin_cleanup("ignored".to_owned());
-        assert_eq!(restarted.inner.outcome(), CleanupTransitionOutcome::Started);
+        assert_eq!(
+            CleanupTransitionOutcome::from(&restarted.inner),
+            CleanupTransitionOutcome::Started
+        );
         let cleaning = restarted.into_lifecycle();
         assert_eq!(cleaning.snapshot(), "cleanup");
         assert!(!cleaning.is_final_cleanup("cleanup", CleanupEvidence::Partial));
@@ -142,7 +151,7 @@ mod tests {
 
         let completed = cleaning.complete_cleanup("cleanup", CleanupEvidence::Full);
         assert_eq!(
-            completed.inner.outcome(),
+            CleanupTransitionOutcome::from(&completed.inner),
             CleanupTransitionOutcome::Activated
         );
         assert!(completed.into_lifecycle().is_current("cleanup"));

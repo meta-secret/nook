@@ -5,8 +5,9 @@ mod recovery;
 mod replication;
 mod storage;
 pub use invitation::{
-    FreshKeyringNaming, KeyringConnectionKey, KeyringConnectionKeyRequest,
-    KeyringInvitationBinding, KeyringInvitationBindingRequest, LocalKeyringLog,
+    FreshKeyringNaming, JoinApplicant, JoinReservations, KeyringConnectionKey,
+    KeyringConnectionKeyRequest, KeyringInvitationBinding, KeyringInvitationBindingRequest,
+    LocalKeyringLog, LocalKeyringState, ProvisionalKeyring,
 };
 pub use public_name::{
     KeyringPublicName, PublicKeyringLabel, PublicKeyringLabelError, PublicKeyringLabelErrorKind,
@@ -189,7 +190,7 @@ impl KeyringDirectoryV1 {
                 .any(|record| &record.keyring_id == keyring_id)
             {
                 return Err(MultiDeviceError::KeyringNotFound {
-                    keyring_id: keyring_id.to_string(),
+                    keyring_id: keyring_id.clone(),
                 });
             }
             self.selection = KeyringSelection::Selected(keyring_id.clone());
@@ -268,7 +269,7 @@ impl KeyringDirectoryV1 {
             .iter()
             .find(|keyring| keyring.keyring_id == *request.keyring_id)
             .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: request.keyring_id.to_string(),
+                keyring_id: request.keyring_id.clone(),
             })?;
         owner.open_vault_dek(request.vault)
     }
@@ -518,12 +519,19 @@ mod tests {
                     app_id: app_key.app_id(),
                     signing_public_key: &key,
                 })?;
-        for keyring in [record, signed] {
+        for (keyring, expected) in [
+            (record, crate::DeviceSigningPublicKey::Unavailable),
+            (signed, key),
+        ] {
             let selected = KeyringSelection::Selected(keyring.keyring_id.clone());
             let directory = KeyringDirectory::from_records(vec![keyring], selected)?;
             let stored = serde_json::to_string(&directory)?;
             let read = KeyringDirectoryV1::decode(&stored)?;
             let current = read.into_validated()?;
+            let [owner] = current.selected()?.members.as_slice() else {
+                anyhow::bail!("a single owner should survive the directory round trip");
+            };
+            assert_eq!(owner.signing_public_key, expected);
             assert_eq!(current, directory);
             assert_eq!(KeyringDirectoryV1::encode(&current)?, stored);
         }

@@ -1,5 +1,7 @@
 //! Session-specific authenticator replies: typed admission before browser use.
-use crate::authenticator_code_response::AuthenticatorCodeSecret;
+use crate::authenticator_code_response::{
+    AuthenticatorCodeExpiryWire, AuthenticatorCodeSecret, AuthenticatorCodeWire,
+};
 use crate::{AuthenticatorCodeExpiryEpochMilliseconds, AuthenticatorEnrollmentPreview};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -20,8 +22,8 @@ pub enum AuthenticatorSessionResponseError {
 #[serde(rename_all = "camelCase")]
 pub struct AuthenticatorCodeSessionWire {
     ok: bool,
-    code: AuthenticatorCodeSecret,
-    expires_at: AuthenticatorCodeExpiryEpochMilliseconds,
+    code: AuthenticatorCodeWire,
+    expires_at: AuthenticatorCodeExpiryWire,
 }
 #[derive(Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
@@ -34,13 +36,19 @@ pub struct AuthenticatorCodeSessionResponse {
 impl TryFrom<AuthenticatorCodeSessionWire> for AuthenticatorCodeSessionResponse {
     type Error = AuthenticatorSessionResponseError;
     fn try_from(wire: AuthenticatorCodeSessionWire) -> Result<Self, Self::Error> {
-        if !wire.ok || !wire.expires_at.is_valid() {
+        if !wire.ok {
             return Err(AuthenticatorSessionResponseError::InvalidCode);
         }
         Ok(Self {
             ok: true,
-            code: wire.code,
-            expires_at: wire.expires_at,
+            code: wire
+                .code
+                .try_into()
+                .map_err(|_| AuthenticatorSessionResponseError::InvalidCode)?,
+            expires_at: wire
+                .expires_at
+                .try_into()
+                .map_err(|_| AuthenticatorSessionResponseError::InvalidCode)?,
         })
     }
 }
@@ -172,7 +180,31 @@ mod tests {
         );
         let roundtrip: AuthenticatorCodeSessionWire = serde_json::from_str(&encoded)?;
         assert!(roundtrip.ok);
-        assert!(roundtrip.expires_at.is_valid());
+        assert_eq!(
+            AuthenticatorCodeExpiryEpochMilliseconds::try_from(roundtrip.expires_at)?,
+            response.expires_at
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn session_code_rejects_invalid_digits_even_with_valid_expiry() -> anyhow::Result<()> {
+        for code in [
+            "",
+            "12345",
+            "123456789",
+            "12a456",
+            "１２３４５６",
+            "123456 ",
+        ] {
+            let wire: AuthenticatorCodeSessionWire = serde_json::from_value(
+                serde_json::json!({"ok":true, "code":code, "expiresAt":1_700_000_030_000_u64}),
+            )?;
+            assert!(matches!(
+                AuthenticatorCodeSessionResponse::try_from(wire),
+                Err(AuthenticatorSessionResponseError::InvalidCode)
+            ));
+        }
         Ok(())
     }
 
@@ -263,7 +295,7 @@ mod tests {
         ] {
             // Serde's numeric value decoder permits testing non-JSON values that
             // can arrive from JavaScript without manufacturing the private newtype.
-            let expires_at = AuthenticatorCodeExpiryEpochMilliseconds::deserialize(
+            let expires_at = AuthenticatorCodeExpiryWire::deserialize(
                 F64Deserializer::<ValueError>::new(expiry),
             )?;
             let code = AuthenticatorSessionScenario::code()?;
@@ -282,7 +314,7 @@ mod tests {
     #[test]
     fn code_admission_accepts_safe_positive_expiry_limits() -> anyhow::Result<()> {
         for expiry in [1.0, 9_007_199_254_740_991.0] {
-            let expires_at = AuthenticatorCodeExpiryEpochMilliseconds::deserialize(
+            let expires_at = AuthenticatorCodeExpiryWire::deserialize(
                 F64Deserializer::<ValueError>::new(expiry),
             )?;
             let wire = AuthenticatorSessionScenario::code()?;
@@ -291,7 +323,10 @@ mod tests {
                     expires_at,
                     ..wire
                 })?;
-            assert_eq!(response.expires_at, expires_at);
+            assert_eq!(
+                serde_json::to_string(&response.expires_at)?,
+                serde_json::to_string(&expiry)?
+            );
         }
         Ok(())
     }

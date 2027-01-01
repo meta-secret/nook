@@ -1,18 +1,29 @@
 //! Readers used only on the baseline → isolated transition. Format dispatch
 //! happens before decoding. A rejected record never selects another reader.
+use super::migration::VaultGenerationChange;
 use super::{
     EventStorageBytes, KeyringEvent, KeyringId, StoreId, VaultFormatDocument,
     VaultGenerationImage as Image, VaultGenerationMigrationError as Error,
     VaultGenerationStoreV1 as Store, VaultGenerationValueV1 as Value,
 };
-use crate::ProjectionMigration;
+use crate::{ProjectionMigration, StoredVaultYaml};
 use nook_auth2::{LocalKeyStore, LocalKeyStoreVersions};
 use nook_event_log::KeyringEventMigration;
 use serde::Deserialize;
 
 enum Row {
     Preserve,
-    Replace(Value),
+    Replace(Replacement),
+}
+
+enum Replacement {
+    Record(Value),
+    Projection(StoredVaultYaml),
+}
+
+struct StoreIsolationRequest {
+    store: Store,
+    candidate: VaultGenerationChange,
 }
 
 // Dispatch on wire type only. The owning decoder checks the actual version,
@@ -30,25 +41,60 @@ enum Header {
     },
 }
 
+impl Replacement {
+    fn apply(self, existing: &mut Value) {
+        match self {
+            Self::Record(value) => *existing = value,
+            Self::Projection(document) => document.replace_projection(existing),
+        }
+    }
+}
+
+impl VaultGenerationChange {
+    // Clone only on the first changed row. The original stays available to
+    // verify the source has not changed before publication.
+    fn into_candidate(self, original: &Image) -> Image {
+        match self {
+            Self::Converted(image) => image,
+            Self::Preserved => Image {
+                stores: original.stores.clone(),
+            },
+        }
+    }
+}
+
 impl Image {
-    pub(super) fn isolate_baseline(&self) -> Result<Option<Self>, Error> {
-        let mut candidate = None;
-        for store in [Store::Vault, Store::Events] {
-            for (key, value) in self.rows(store) {
-                if let Row::Replace(new) = value.isolate_row(store, key)? {
-                    // Keep the original for publication. Clone at most once,
-                    // and only when historical bytes actually need conversion.
-                    let image = candidate.get_or_insert_with(|| Self {
-                        stores: self.stores.clone(),
-                    });
-                    let existing = image
-                        .stores
-                        .get_mut(&store)
-                        .and_then(|rows| rows.get_mut(key))
-                        .ok_or(Error::ImageMismatch)?;
-                    *existing = new;
-                }
-            }
+    pub(super) fn isolate_baseline(&self) -> Result<VaultGenerationChange, Error> {
+        let vault = self.isolate_store(StoreIsolationRequest {
+            store: Store::Vault,
+            candidate: VaultGenerationChange::Preserved,
+        })?;
+        self.isolate_store(StoreIsolationRequest {
+            store: Store::Events,
+            candidate: vault,
+        })
+    }
+
+    fn isolate_store(
+        &self,
+        request: StoreIsolationRequest,
+    ) -> Result<VaultGenerationChange, Error> {
+        let StoreIsolationRequest {
+            store,
+            mut candidate,
+        } = request;
+        for (key, value) in self.rows(store) {
+            let Row::Replace(replacement) = value.isolate_row(store, key)? else {
+                continue;
+            };
+            let mut image = candidate.into_candidate(self);
+            let existing = image
+                .stores
+                .get_mut(&store)
+                .and_then(|rows| rows.get_mut(key))
+                .ok_or(Error::ImageMismatch)?;
+            replacement.apply(existing);
+            candidate = VaultGenerationChange::Converted(image);
         }
         Ok(candidate)
     }
@@ -67,7 +113,7 @@ impl Value {
                         let store = LocalKeyStore::migrate_v3_6_0(raw).map_err(|_| invalid)?;
                         let tagged = serde_json::to_string(&LocalKeyStoreVersions::from(store))
                             .map_err(|_| invalid)?;
-                        Ok(Row::Replace(Self::Text(tagged)))
+                        Ok(Row::Replace(Replacement::Record(Self::Text(tagged))))
                     }
                 }
             }
@@ -76,13 +122,13 @@ impl Value {
                     return Ok(Row::Preserve);
                 };
                 let store = StoreId::parse(id).map_err(|_| invalid)?;
-                match VaultFormatDocument::new(self.text()?)
+                match VaultFormatDocument::from(self.text()?)
                     .migrate_v1(&store)
                     .map_err(|_| invalid)?
                 {
                     ProjectionMigration::Current => Ok(Row::Preserve),
                     ProjectionMigration::Converted(document) => {
-                        Ok(Row::Replace(Self::Text(document.into_inner())))
+                        Ok(Row::Replace(Replacement::Projection(document)))
                     }
                 }
             }
@@ -98,7 +144,7 @@ impl Value {
                     KeyringEventMigration::Migrated(event) => {
                         let bytes = event.serialize_storage_yaml().map_err(|_| invalid)?;
                         let yaml = String::from_utf8(bytes.into()).map_err(|_| invalid)?;
-                        Ok(Row::Replace(Self::Text(yaml)))
+                        Ok(Row::Replace(Replacement::Record(Self::Text(yaml))))
                     }
                 }
             }
@@ -114,6 +160,7 @@ mod tests {
     use nook_app_common::ObjectVersion;
     use serde::Serialize;
     use std::collections::BTreeMap;
+    use std::ptr;
 
     #[derive(Serialize)]
     struct HistoricalStore {
@@ -183,19 +230,20 @@ mod tests {
         let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
         assert!(source.validate_migration().is_err());
         plan.validate_source(&source)?;
-        let candidate = plan.execute(&source)?.ok_or(Error::ImageMismatch)?;
+        let isolated = plan.execute(&source)?;
+        let candidate = isolated.candidate();
         candidate.validate_migration()?;
-        assert!(plan.execute(&candidate)?.is_none());
+        assert!(ptr::eq(plan.execute(candidate)?.candidate(), candidate));
         for (store, key, original) in [
             (Store::Vault, Baseline::DOCUMENT, Baseline::YAML),
             (Store::Events, Baseline::EVENT, Baseline::SIGNED),
         ] {
             let source_unchanged = Baseline::get(&source, store, key)?.text()? == original;
             assert!(source_unchanged);
-            let candidate_changed = Baseline::get(&candidate, store, key)?.text()? != original;
+            let candidate_changed = Baseline::get(candidate, store, key)?.text()? != original;
             assert!(candidate_changed);
         }
-        let receipt = Baseline::get(&candidate, Store::ProviderReceipts, "floor")?;
+        let receipt = Baseline::get(candidate, Store::ProviderReceipts, "floor")?;
         let receipt_preserved = receipt == &Value::Bytes(vec![7, 9]);
         assert!(receipt_preserved);
         Ok(())
@@ -245,20 +293,21 @@ mod tests {
         ])?;
         let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
         plan.validate_source(&source)?;
-        let candidate = plan.execute(&source)?.ok_or(Error::ImageMismatch)?;
+        let isolated = plan.execute(&source)?;
+        let candidate = isolated.candidate();
         assert!(
             Baseline::get(&source, Store::Vault, Baseline::STORE)?
                 .read_key_store()
                 .is_err()
         );
-        let current = Baseline::get(&candidate, Store::Vault, Baseline::STORE)?.read_key_store()?;
+        let current = Baseline::get(candidate, Store::Vault, Baseline::STORE)?.read_key_store()?;
         let [entry] = current.entries() else {
             anyhow::bail!("expected one migrated entry");
         };
         let material = entry
             .wrapped_app_key()
             .unlock_passkey(&crate::PasskeyIdentityUnlock {
-                stored_device_id: entry.app_id().as_str(),
+                stored_device_id: entry.app_id(),
                 prf_output: &output,
             })?;
         let unlocked = crate::AppKey::from_secret_str(&material)?;

@@ -135,12 +135,15 @@ impl Graph {
                 "nook_auth2::auth::keyring_directory::KeyringSelection"
                 | "nook_auth2::auth::keyring::KeyringVaultDekEpoch"
                 | "nook_auth2::member_label::MemberLabelState",
+            )
+            | (
+                "nook_core::vault::device_access::DeviceAccessProfileV1",
+                "nook_auth2::wire::keyring::PasskeyObservedPlatform",
             ) => true,
             ("nook_core::vault::device_access::DeviceAccessProfileV1", component) => matches!(
                 component.strip_prefix("nook_core::vault::device_access::"),
                 Some(
                     "credential_profile::DeviceCredentialProfile"
-                        | "passkey_observation::PasskeyObservedPlatform"
                         | "passkey_observation::PasskeyObservedBrowser"
                         | "passkey_observation::AuthenticatorGuidEvidence"
                         | "passkey_observation::PasskeyBackupState"
@@ -164,73 +167,90 @@ impl Graph {
     }
 }
 
-#[test]
-fn a_directory_member_cannot_gain_a_second_frozen_key() {
-    use serde_json::json;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discovery::document::{Declaration, Family};
 
-    let key = json!({"path":MEMBER_KEY_V1,"args":null});
-    let signing = json!({"name":"signing_public_key","ty":key});
-    assert!(Graph::directory_signing_slot(std::slice::from_ref(
-        &signing
-    )));
-    let nested = json!({"path":"alloc::vec::Vec","args":[key]});
-    for ty in [key, nested] {
-        let other = json!({"name":"other","ty":ty});
-        assert!(!Graph::directory_signing_slot(&[signing.clone(), other]));
-    }
-}
+    #[test]
+    fn a_directory_member_cannot_gain_a_second_frozen_key() {
+        use serde_json::json;
 
-#[test]
-fn keyring_exceptions_apply_only_to_the_original_signed_body_and_directory_member() {
-    use super::document::{Declaration, Family};
-
-    let mut graph = Graph::default();
-    for (name, id, version) in [
-        ("event", KeyringEvent, 2),
-        (DIRECTORY_V1, KeyringDirectory, 1),
-        ("directory-v2", KeyringDirectory, 2),
-        (MEMBER_KEY_V1, DeviceSigningPublicKey, 1),
-        ("signed-key", DeviceSigningPublicKey, 1),
-        ("operation", KeyringControlOperation, 1),
-        ("evidence", nook_app_common::ObjectId::KeyringProvenance, 1),
-    ] {
-        graph.families.insert(
-            name.into(),
-            Family {
-                id,
-                current: name.into(),
-                advances: false,
-            },
-        );
-        graph.versions.insert(
-            name.into(),
-            Declaration {
-                family: name.into(),
-                version: nook_app_common::ObjectVersion::new(version),
-            },
-        );
-    }
-
-    let body = "nook_event_log::keyring_control::wire::KeyringEventBody";
-    assert!(
-        graph
-            .fixed_child((DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1))
-            .is_ok()
-    );
-    for invalid in [
-        ("directory-v2", DIRECTORY_MEMBER, MEMBER_KEY_V1),
-        (DIRECTORY_V1, "sibling", MEMBER_KEY_V1),
-        (DIRECTORY_V1, DIRECTORY_MEMBER, "signed-key"),
-    ] {
-        assert!(graph.fixed_child(invalid).is_err());
-    }
-    for child in ["signed-key", "operation"] {
-        assert!(graph.fixed_child(("event", body, child)).is_ok());
-        for other in ["event", "sibling"] {
-            assert!(graph.fixed_child(("event", other, child)).is_err());
+        let key = json!({"path":MEMBER_KEY_V1,"args":null});
+        let signing = json!({"name":"signing_public_key","ty":key});
+        assert!(Graph::directory_signing_slot(std::slice::from_ref(
+            &signing
+        )));
+        let nested = json!({"path":"alloc::vec::Vec","args":[key]});
+        for ty in [key, nested] {
+            let other = json!({"name":"other","ty":ty});
+            assert!(!Graph::directory_signing_slot(&[signing.clone(), other]));
         }
     }
-    for other in ["event", body] {
-        assert!(graph.fixed_child(("event", other, "evidence")).is_err());
+
+    #[test]
+    fn keyring_exceptions_apply_only_to_the_original_signed_body_and_directory_member() {
+        let mut graph = Graph::default();
+        for (name, id, version) in [
+            ("event", KeyringEvent, 2),
+            (DIRECTORY_V1, KeyringDirectory, 1),
+            ("directory-v2", KeyringDirectory, 2),
+            (MEMBER_KEY_V1, DeviceSigningPublicKey, 1),
+            ("signed-key", DeviceSigningPublicKey, 1),
+            ("operation", KeyringControlOperation, 1),
+            ("evidence", nook_app_common::ObjectId::KeyringProvenance, 1),
+        ] {
+            graph.families.insert(
+                name.into(),
+                Family {
+                    id,
+                    current: name.into(),
+                    advances: false,
+                },
+            );
+            graph.versions.insert(
+                name.into(),
+                Declaration {
+                    family: name.into(),
+                    version: nook_app_common::ObjectVersion::new(version),
+                },
+            );
+        }
+
+        let body = "nook_event_log::keyring_control::wire::KeyringEventBody";
+        assert!(
+            graph
+                .fixed_child((DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1))
+                .is_ok()
+        );
+        for invalid in [
+            ("directory-v2", DIRECTORY_MEMBER, MEMBER_KEY_V1),
+            (DIRECTORY_V1, "sibling", MEMBER_KEY_V1),
+            (DIRECTORY_V1, DIRECTORY_MEMBER, "signed-key"),
+        ] {
+            assert!(graph.fixed_child(invalid).is_err());
+        }
+        for child in ["signed-key", "operation"] {
+            assert!(graph.fixed_child(("event", body, child)).is_ok());
+            for other in ["event", "sibling"] {
+                assert!(graph.fixed_child(("event", other, child)).is_err());
+            }
+        }
+        for other in ["event", body] {
+            assert!(graph.fixed_child(("event", other, "evidence")).is_err());
+        }
+        let profile = "nook_core::vault::device_access::DeviceAccessProfileV1";
+        let platform = "nook_auth2::wire::keyring::PasskeyObservedPlatform";
+        assert!(graph.frozen_component((profile, platform)));
+        assert!(!graph.frozen_component((DIRECTORY_V1, platform)));
+        assert!(!graph.frozen_component((
+            "nook_core::vault::device_access::DeviceAccessProfileV2",
+            platform,
+        )));
+        assert!(!graph.frozen_component((
+            profile,
+            "nook_core::vault::device_access::passkey_observation::PasskeyObservedPlatform",
+        )));
+        assert!(!graph.frozen_component((profile, "other::PasskeyObservedPlatform")));
     }
 }

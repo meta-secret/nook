@@ -133,7 +133,7 @@ mod session_request_admission_tests {
             panic!("valid status request must decode");
         };
         assert!(matches!(
-            decoded.0.decoded(),
+            ExtensionSessionRequest::from(decoded.0),
             ExtensionSessionRequest::Status(_)
         ));
     }
@@ -172,7 +172,7 @@ pub fn decode_extension_session_request(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
     let result = {
         let ExtensionSessionRequestAdmission(request) = request;
-        request.decoded()
+        nook_companion_core::ExtensionSessionRequest::from(request)
     };
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -191,7 +191,7 @@ pub fn decode_extension_session_status_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
     let result = {
         let ExtensionSessionStatusAdmission(response) = response;
-        ExtensionSessionStatusAvailability::decode_extension_session_status_response(&response)
+        ExtensionSessionStatusAvailability::from(response)
     };
     Ok(result)
 }
@@ -209,7 +209,7 @@ pub fn decode_website_login_options(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let WebsiteLoginOptionsAdmission(response) = response;
-    let result = WebsiteLoginOptions::from_wire(response)
+    let result = WebsiteLoginOptions::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -223,9 +223,12 @@ pub fn decode_website_passkey_account_list(
     response: wasm_bindgen::JsValue,
 ) -> Result<tsify::Ts<nook_companion_core::WebsitePasskeyAccountList>, wasm_bindgen::JsError> {
     let result = {
-        serde_wasm_bindgen::from_value(response).map_or_else(
+        serde_wasm_bindgen::from_value::<nook_companion_core::WebsitePasskeyAccountListWire>(
+            response,
+        )
+        .map_or_else(
             |_| WebsitePasskeyAccountList::invalid(),
-            WebsitePasskeyAccountList::from_wire,
+            WebsitePasskeyAccountList::from,
         )
     };
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
@@ -302,7 +305,7 @@ pub fn decode_login_picker_open_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let LoginPickerOpenAdmission(response) = response;
-    let result = LoginPickerOpenResponse::decode_login_picker_open_response(response)
+    let result = LoginPickerOpenResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -321,7 +324,7 @@ pub fn decode_authenticator_picker_open_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticatorPickerOpenAdmission(response) = response;
-    let result = AuthenticatorPickerOpenResponse::from_wire(response)
+    let result = AuthenticatorPickerOpenResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -357,7 +360,7 @@ pub fn decode_generated_password_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let GeneratedPasswordAdmission(response) = response;
-    let result = GeneratedPasswordResponse::from_wire(response)
+    let result = GeneratedPasswordResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -375,7 +378,7 @@ pub fn decode_authenticator_options_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticatorOptionsAdmission(response) = response;
-    let result = AuthenticatorOptionsResponse::from_wire(response)
+    let result = AuthenticatorOptionsResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -393,7 +396,7 @@ pub fn decode_authenticator_preview_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticatorPreviewAdmission(response) = response;
-    let result = AuthenticatorPreviewResponse::from_wire(response)
+    let result = AuthenticatorPreviewResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }

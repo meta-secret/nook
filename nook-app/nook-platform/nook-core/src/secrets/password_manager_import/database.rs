@@ -1,111 +1,133 @@
 //! Authenticated database projection. Only current entries outside the recycle bin are imported.
-use super::{AdmittedDatabase, Database, DatabaseKey, ErrorKind, PasswordManagerImportPlan};
+use super::{
+    AdmittedDatabase, ErrorKind, PasswordManagerImportPlan, admission::AuthenticatedDatabase,
+};
 use crate::secrets::keepassxc_import::KeePassFields;
 use keepass::db::{EntryRef, GroupId, GroupRef, fields};
 use quick_xml::{Reader, events::Event};
+use std::{cmp::Ordering, mem};
 use zeroize::Zeroizing;
 
-const MAX_PROJECTED_BYTES: usize = 16 * 1024 * 1024;
+#[derive(Default)]
+struct XmlBudget {
+    depth: u32,
+    entries: u32,
+}
+impl XmlBudget {
+    fn enter(&mut self, element: &str) -> Result<(), ErrorKind> {
+        self.depth += 1;
+        match element {
+            "Binaries" => return Err(ErrorKind::Unsupported),
+            "Entry" => self.entries += 1,
+            _ => (),
+        }
+        match self {
+            Self {
+                depth: 0..=64,
+                entries: 0..=100_000,
+            } => Ok(()),
+            _ => Err(ErrorKind::TooLarge),
+        }
+    }
+}
 
 impl AdmittedDatabase<'_> {
-    pub(super) fn open(self, password: &str) -> Result<PasswordManagerImportPlan, ErrorKind> {
-        if password.is_empty() {
-            return Err(ErrorKind::PasswordRequired);
-        }
-        // get_xml verifies the encrypted file before handing back XML. Check
-        // resource limits before the reader can expand legacy XML attachments
-        // or recurse through nested groups. Drop the temporary before reopening.
-        {
-            let mut source = self.bytes();
-            let xml = Zeroizing::new(
-                Database::get_xml(&mut source, DatabaseKey::new().with_password(password))
-                    .map_err(|_| ErrorKind::UnlockFailed)?,
-            );
-            Self::check_xml(&xml)?;
-        }
-        let db = Database::parse(self.bytes(), DatabaseKey::new().with_password(password))
-            .map_err(|_| ErrorKind::UnlockFailed)?;
-        let mut entries = Entries::default();
-        entries.visit(&db.root(), db.recycle_bin().map(|group| group.id()), 0)?;
-        Ok(PasswordManagerImportPlan {
-            items: entries.items,
-            source_count: entries.source.into(),
-            skipped_unsupported: entries.skipped.into(),
-        })
-    }
-    fn check_xml(xml: &[u8]) -> Result<(), ErrorKind> {
-        if xml.len() > MAX_PROJECTED_BYTES {
+    const MAX_PROJECTED_BYTES: usize = 16 * 1024 * 1024;
+    pub(super) fn check_xml(xml: &[u8]) -> Result<(), ErrorKind> {
+        if let Ordering::Greater = xml.len().cmp(&Self::MAX_PROJECTED_BYTES) {
             return Err(ErrorKind::TooLarge);
         }
         let mut reader = Reader::from_reader(xml);
-        let mut depth = 0_u32;
-        let mut entries = 0_u32;
+        let mut budget = XmlBudget::default();
         loop {
             match reader.read_event().map_err(|_| ErrorKind::Invalid)? {
-                Event::Start(element) => {
-                    depth += 1;
-                    match element.local_name().as_ref() {
-                        "Binaries" => return Err(ErrorKind::Unsupported),
-                        "Entry" => entries += 1,
-                        _ => (),
-                    }
-                    if depth > 64 || entries > 100_000 {
-                        return Err(ErrorKind::TooLarge);
-                    }
+                Event::Start(element) => budget.enter(element.local_name().as_ref())?,
+                Event::End(_) => {
+                    budget.depth = budget.depth.checked_sub(1).ok_or(ErrorKind::Invalid)?;
                 }
-                Event::End(_) => depth = depth.checked_sub(1).ok_or(ErrorKind::Invalid)?,
                 Event::DocType(_) => return Err(ErrorKind::Unsupported),
-                Event::Eof => {
-                    return if depth == 0 {
-                        Ok(())
-                    } else {
-                        Err(ErrorKind::Invalid)
-                    };
-                }
+                Event::Eof => break,
                 _ => (),
             }
         }
+        match budget.depth {
+            0 => Ok(()),
+            _ => Err(ErrorKind::Invalid),
+        }
     }
+}
+
+pub(super) struct GroupVisit<'a> {
+    pub(super) group: GroupRef<'a>,
+    pub(super) recycle: Option<GroupId>,
+    pub(super) depth: u32,
+}
+struct EntryVisit<'a> {
+    entry: EntryRef<'a>,
+    group: &'a str,
 }
 
 #[derive(Default)]
 struct Entries {
-    items: Vec<crate::SecretValue>,
+    items: Zeroizing<Vec<crate::SecretValue>>,
     source: usize,
     group_bytes: usize,
-    skipped: usize,
+    skipped: crate::SecretImportUnsupportedRecordCount,
+}
+
+impl TryFrom<AuthenticatedDatabase> for PasswordManagerImportPlan {
+    type Error = ErrorKind;
+    fn try_from(database: AuthenticatedDatabase) -> Result<Self, Self::Error> {
+        let mut entries = Entries::default();
+        entries.visit(database.start_projection())?;
+        Ok(Self {
+            items: mem::take(&mut *entries.items),
+            source_count: entries.source.into(),
+            skipped_unsupported: entries.skipped,
+        })
+    }
 }
 
 impl Entries {
-    fn visit(
-        &mut self,
-        group: &GroupRef<'_>,
-        recycle: Option<GroupId>,
-        depth: u32,
-    ) -> Result<(), ErrorKind> {
-        if Some(group.id()) == recycle {
+    fn visit(&mut self, visit: GroupVisit<'_>) -> Result<(), ErrorKind> {
+        let GroupVisit {
+            group,
+            recycle,
+            depth,
+        } = visit;
+        if let Some(id) = recycle
+            && id == group.id()
+        {
             return Ok(());
         }
-        if depth > 64 {
+        if let 65.. = depth {
             return Err(ErrorKind::TooLarge);
         }
         for entry in group.entries() {
-            self.add(&entry, &group.name)?;
+            self.add(EntryVisit {
+                entry,
+                group: &group.name,
+            })?;
         }
         for child in group.groups() {
-            self.visit(&child, recycle, depth + 1)?;
+            self.visit(GroupVisit {
+                group: child,
+                recycle,
+                depth: depth + 1,
+            })?;
         }
         Ok(())
     }
-    fn add(&mut self, entry: &EntryRef<'_>, group: &str) -> Result<(), ErrorKind> {
+    fn add(&mut self, visit: EntryVisit<'_>) -> Result<(), ErrorKind> {
+        let EntryVisit { entry, group } = visit;
         // Each group name occurs once in the XML but once per child in notes.
         // Charge repeated bytes before allocating any of the entry's strings.
         self.group_bytes = self.group_bytes.saturating_add(group.len());
-        if self.group_bytes > MAX_PROJECTED_BYTES {
+        if let Ordering::Greater = self.group_bytes.cmp(&AdmittedDatabase::MAX_PROJECTED_BYTES) {
             return Err(ErrorKind::TooLarge);
         }
         self.source += 1;
-        if self.source > 100_000 {
+        if let 100_001.. = self.source {
             return Err(ErrorKind::TooLarge);
         }
         let custom = entry
@@ -121,17 +143,20 @@ impl Entries {
             .as_ref()
             .map_or(0, |history| history.get_entries().len());
         let record = KeePassFields {
-            group: group.to_owned(),
-            title: entry.get_title().unwrap_or_default().to_owned(),
-            username: entry.get_username().unwrap_or_default().to_owned(),
-            password: entry.get_password().unwrap_or_default().to_owned(),
-            url: entry.get_url().unwrap_or_default().to_owned(),
-            notes: entry.get(fields::NOTES).unwrap_or_default().to_owned(),
-            totp: entry.get(fields::OTP).unwrap_or_default().to_owned(),
+            group,
+            title: entry.get_title().unwrap_or_default(),
+            username: entry.get_username().unwrap_or_default(),
+            password: (&entry).into(),
+            url: entry.get_url().unwrap_or_default(),
+            notes: entry.get(fields::NOTES).unwrap_or_default(),
+            totp: entry.get(fields::OTP).unwrap_or_default(),
         };
-        let (items, skipped) = record.convert().map_err(|_| ErrorKind::Invalid)?;
-        self.skipped += skipped + custom + attachments + history;
-        self.items.extend(items);
+        let row = record.convert().map_err(|_| ErrorKind::Invalid)?;
+        self.skipped = self
+            .skipped
+            .plus(row.skipped)
+            .plus((custom + attachments + history).into());
+        self.items.extend(row.items);
         Ok(())
     }
 }
@@ -139,6 +164,7 @@ impl Entries {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use keepass::Database;
     #[test]
     fn repeated_group_names_are_charged_before_entry_conversion() {
         let mut database = Database::new();
@@ -146,11 +172,15 @@ mod tests {
         group.name = "Folder".to_owned();
         group.add_entry().set_unprotected(fields::TITLE, "Demo");
         let mut entries = Entries {
-            group_bytes: MAX_PROJECTED_BYTES - 5,
+            group_bytes: AdmittedDatabase::MAX_PROJECTED_BYTES - 5,
             ..Entries::default()
         };
         assert_eq!(
-            entries.visit(&database.root(), None, 0),
+            entries.visit(GroupVisit {
+                group: database.root(),
+                recycle: None,
+                depth: 0
+            }),
             Err(ErrorKind::TooLarge)
         );
         assert!(entries.items.is_empty());

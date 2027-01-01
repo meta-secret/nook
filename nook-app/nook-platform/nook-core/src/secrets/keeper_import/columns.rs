@@ -7,6 +7,7 @@
 use super::super::import_support::{CsvHeader, CsvHeaders};
 use super::KeeperImportError;
 use crate::secrets::import_support::CsvExportColumn;
+use crate::secrets::import_support::csv_reader::OptionalPasswordColumn;
 use csv::StringRecord;
 use std::collections;
 #[derive(Clone)]
@@ -14,7 +15,7 @@ pub(super) struct KeeperColumns {
     pub(super) folder: CsvExportColumn,
     pub(super) title: usize,
     pub(super) login: usize,
-    pub(super) password: usize,
+    pub(super) password: OptionalPasswordColumn,
     pub(super) website: usize,
     pub(super) notes: usize,
     pub(super) shared_folder: CsvExportColumn,
@@ -36,19 +37,26 @@ pub(super) enum CustomFieldColumn {
     },
 }
 
-pub(super) struct KeeperHeaders<'a> {
+struct KeeperHeaders<'a> {
     record: &'a StringRecord,
     headers: CsvHeaders,
 }
-impl<'a> KeeperHeaders<'a> {
-    #[must_use]
-    pub(super) fn new(record: &'a StringRecord) -> Self {
+impl TryFrom<&StringRecord> for KeeperColumns {
+    type Error = KeeperImportError;
+    fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
+        KeeperHeaders::from(record).admit()
+    }
+}
+impl<'a> From<&'a StringRecord> for KeeperHeaders<'a> {
+    fn from(record: &'a StringRecord) -> Self {
         Self {
             record,
             headers: CsvHeaders::from(record),
         }
     }
-    pub(super) fn admit(self) -> Result<KeeperColumns, KeeperImportError> {
+}
+impl KeeperHeaders<'_> {
+    fn admit(self) -> Result<KeeperColumns, KeeperImportError> {
         let folder = self.headers.find(&["folder"]);
         let title = self
             .headers
@@ -58,10 +66,8 @@ impl<'a> KeeperHeaders<'a> {
             .headers
             .find(&["login", "username", "user name"])
             .required(KeeperImportError::MissingColumn("login"))?;
-        let password = self
-            .headers
-            .find(&["password"])
-            .required(KeeperImportError::MissingColumn("password"))?;
+        let password = OptionalPasswordColumn::try_from(&self.headers)
+            .map_err(|_| KeeperImportError::MissingColumn("password"))?;
         let website = self
             .headers
             .find(&[
@@ -82,7 +88,7 @@ impl<'a> KeeperHeaders<'a> {
             folder,
             CsvExportColumn::Exported(title),
             CsvExportColumn::Exported(login),
-            CsvExportColumn::Exported(password),
+            self.headers.find(&["password"]),
             CsvExportColumn::Exported(website),
             CsvExportColumn::Exported(notes),
             shared_folder,
@@ -132,7 +138,7 @@ impl<'a> KeeperHeaders<'a> {
                 }
                 continue;
             }
-            let normalized_header = CsvHeader::new(raw).normalized();
+            let normalized_header = CsvHeader::from(raw).normalized();
             if normalized_header == "customfields" {
                 blob = CsvExportColumn::Exported(index);
                 continue;
@@ -223,7 +229,7 @@ impl KeeperCustomPairHeader {
 #[cfg(test)]
 mod tests {
     use super::{
-        CustomFieldColumn, KeeperCustomPairComponent, KeeperCustomPairHeader, KeeperHeaders,
+        CustomFieldColumn, KeeperColumns, KeeperCustomPairComponent, KeeperCustomPairHeader,
     };
     use csv::StringRecord;
 
@@ -241,7 +247,7 @@ mod tests {
             "Notes",
             "Title",
         ]);
-        let columns = KeeperHeaders::new(&headers).admit()?;
+        let columns = KeeperColumns::try_from(&headers)?;
         assert_eq!(columns.title, 4);
         assert_eq!(columns.login, 5);
         assert_eq!(columns.website, 7);
@@ -282,7 +288,7 @@ mod tests {
             "Custom Field3 Name",
             "$type",
         ]);
-        let columns = KeeperHeaders::new(&headers).admit()?;
+        let columns = KeeperColumns::try_from(&headers)?;
         assert!(matches!(
             columns.custom_fields.as_slice(),
             [

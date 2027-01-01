@@ -107,6 +107,18 @@ impl NookDatabase {
     pub(crate) async fn save_sentinel_genesis_share_delivery(
         request: SentinelDbSaveSentinelGenesisShareDelivery<'_>,
     ) -> Result<(), NookError> {
+        AdmittedSentinelDelivery::try_from(request)?.persist().await
+    }
+}
+
+struct AdmittedSentinelDelivery(SentinelGenesisShareCatalogEntry);
+
+impl TryFrom<SentinelDbSaveSentinelGenesisShareDelivery<'_>> for AdmittedSentinelDelivery {
+    type Error = NookError;
+
+    fn try_from(
+        request: SentinelDbSaveSentinelGenesisShareDelivery<'_>,
+    ) -> Result<Self, Self::Error> {
         let SentinelDbSaveSentinelGenesisShareDelivery {
             store_id,
             device_id,
@@ -121,6 +133,17 @@ impl NookDatabase {
             ));
         }
         StoredSentinelGenesisDelivery::validate_for_storage(store_id, device_id, delivery_json)?;
+        Ok(Self(SentinelGenesisShareCatalogEntry {
+            store_id: store_id.to_owned(),
+            device_id: device_id.to_owned(),
+            delivery_json: delivery_json.to_owned(),
+        }))
+    }
+}
+
+impl AdmittedSentinelDelivery {
+    async fn persist(self) -> Result<(), NookError> {
+        let Self(admitted) = self;
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
@@ -144,37 +167,35 @@ impl NookDatabase {
             }
             _ => Vec::new(),
         };
-        catalog.retain(|entry| entry.store_id != store_id || entry.device_id != device_id);
+        catalog.retain(|entry| {
+            entry.store_id != admitted.store_id || entry.device_id != admitted.device_id
+        });
         for entry in &catalog {
             entry.validate_for_storage()?;
         }
-        catalog.push(SentinelGenesisShareCatalogEntry {
-            store_id: store_id.to_owned(),
-            device_id: device_id.to_owned(),
-            delivery_json: delivery_json.to_owned(),
-        });
         let delivery_key = serde_wasm_bindgen::to_value(&NookDatabase::sentinel_genesis_share_key(
             SentinelDbSentinelGenesisShareKey {
-                store_id,
-                device_id,
+                store_id: &admitted.store_id,
+                device_id: &admitted.device_id,
             },
         ))
         .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
-        let delivery_value = serde_wasm_bindgen::to_value(delivery_json)
+        let delivery_value = serde_wasm_bindgen::to_value(&admitted.delivery_json)
             .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
-        store
-            .put(&delivery_value, Some(&delivery_key))
-            .await
-            .map_err(|e| NookError::IndexedDb(format!("Put error: {e:?}")))?;
+        catalog.push(admitted);
         let catalog_json = serde_json::to_string(&catalog).map_err(|e| {
             NookError::IndexedDb(format!("Sentinel share catalog serialize error: {e}"))
         })?;
         let catalog_value = serde_wasm_bindgen::to_value(&catalog_json)
             .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
         store
-            .put(&catalog_value, Some(&catalog_key))
+            .put(&delivery_value, Some(&delivery_key))
             .await
             .map_err(|e| NookError::IndexedDb(format!("Put error: {e:?}")))?;
+        if let Err(error) = store.put(&catalog_value, Some(&catalog_key)).await {
+            drop(transaction.abort().await);
+            return Err(NookError::IndexedDb(format!("Put error: {error:?}")));
+        }
         transaction
             .done()
             .await
@@ -279,41 +300,6 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn verified_sentinel_genesis_share_delivery_round_trips() -> anyhow::Result<()> {
-        let _ = Rexie::delete("nook_db").await;
-        let (store, device, delivery) = StoredSentinelGenesisDelivery::fixture()?;
-        let (store_id, device_id, payload) = (store.as_str(), device.as_str(), delivery.as_str());
-        NookDatabase::save_sentinel_genesis_share_delivery(
-            SentinelDbSaveSentinelGenesisShareDelivery {
-                store_id,
-                device_id,
-                delivery_json: payload,
-            },
-        )
-        .await?;
-
-        assert_eq!(
-            NookDatabase::load_sentinel_genesis_share_delivery(
-                SentinelDbLoadSentinelGenesisShareDelivery {
-                    store_id,
-                    device_id: device_id
-                }
-            )
-            .await?,
-            StoredSentinelShareDelivery::Delivered((payload).to_owned())
-        );
-        assert_eq!(
-            NookDatabase::list_sentinel_genesis_share_deliveries(device_id).await?,
-            vec![SentinelGenesisShareCatalogEntry {
-                store_id: store_id.to_owned(),
-                device_id: device_id.to_owned(),
-                delivery_json: payload.to_owned(),
-            }]
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
     async fn sentinel_storage_rejects_empty_inputs_without_writes() -> Result<(), crate::NookError>
     {
         let _ = Rexie::delete("nook_db").await;
@@ -380,6 +366,16 @@ mod browser_tests {
             )
             .await
             .is_err()
+        );
+        assert_eq!(
+            NookDatabase::load_sentinel_genesis_share_delivery(
+                SentinelDbLoadSentinelGenesisShareDelivery {
+                    store_id: &first.0,
+                    device_id: &first.1,
+                }
+            )
+            .await?,
+            StoredSentinelShareDelivery::Delivered(first.2.clone())
         );
         assert_eq!(
             NookDatabase::list_sentinel_genesis_share_deliveries(&first.1).await?,

@@ -16,7 +16,7 @@ use super::{
     PersonalFieldGroup, PersonalFieldKind,
 };
 use crate::PageInputFieldObservation;
-use crate::credential_fill::field;
+use crate::credential_fill::field::{self, CredentialFieldPosition};
 
 /// One planned field and the personal value it receives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -55,24 +55,23 @@ pub enum PersonalFillOpportunity {
     Available(PersonalFillPlan),
 }
 
-/// Whether the host reported a scope field as the focused field.
+/// The host can mark any input, including an unclassified one, as focused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FieldFocus {
-    Focused,
-    Unfocused,
+enum ScopeField {
+    Focused(PersonalFieldClassification),
+    Other(PersonalFieldClassification),
 }
 
-/// One observed scope field and its focus.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ScopeField {
-    observation: PageInputFieldObservation,
-    focus: FieldFocus,
+enum ScopeObservations {
+    Collecting(Vec<ScopeField>),
+    Oversized,
 }
 
-/// Observed inputs of the focused field's form scope, in document order.
+/// Only the classification and document position survive the browser observation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersonalFillScope {
-    fields: Vec<ScopeField>,
+    observations: ScopeObservations,
 }
 
 impl Default for PersonalFillScope {
@@ -81,149 +80,130 @@ impl Default for PersonalFillScope {
     }
 }
 
-/// A classified scope field with its host index.
-struct IndexedPersonalField {
-    index: field::Index,
-    field: ClassifiedPersonalField,
-}
-
 impl PersonalFillScope {
     #[must_use]
     pub const fn new() -> Self {
-        Self { fields: Vec::new() }
+        Self {
+            observations: ScopeObservations::Collecting(Vec::new()),
+        }
     }
 
     /// Add the next unfocused scope field.
     #[must_use]
-    pub fn with_field(mut self, observation: PageInputFieldObservation) -> Self {
-        self.fields.push(ScopeField {
-            observation,
-            focus: FieldFocus::Unfocused,
-        });
-        self
+    pub fn with_field(self, observation: &PageInputFieldObservation) -> Self {
+        self.observe(ScopeField::Other(observation.into()))
     }
 
     /// Add the next scope field and mark it as the focused field.
     #[must_use]
-    pub fn with_focused_field(mut self, observation: PageInputFieldObservation) -> Self {
-        self.fields.push(ScopeField {
-            observation,
-            focus: FieldFocus::Focused,
-        });
-        self
+    pub fn with_focused_field(self, observation: &PageInputFieldObservation) -> Self {
+        self.observe(ScopeField::Focused(observation.into()))
+    }
+
+    fn observe(self, field: ScopeField) -> Self {
+        let observations = match self.observations {
+            ScopeObservations::Collecting(mut fields)
+                if fields.len() < crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize =>
+            {
+                fields.push(field);
+                ScopeObservations::Collecting(fields)
+            }
+            ScopeObservations::Collecting(_) | ScopeObservations::Oversized => {
+                ScopeObservations::Oversized
+            }
+        };
+        Self { observations }
     }
 
     /// Plan the focused field's record group across the scope.
     #[must_use]
     pub fn plan(&self) -> PersonalFillOpportunity {
-        match u32::try_from(self.fields.len()) {
-            Ok(count) if count <= u32::from(field::Count::MAXIMUM) => {}
-            Ok(_) | Err(_) => {
-                return PersonalFillOpportunity::Unavailable(
-                    PersonalFillUnavailability::TooManyObservedFields,
-                );
+        match FocusedGroup::try_from(self) {
+            Ok(group) => PersonalFillOpportunity::Available(group.into()),
+            Err(reason) => PersonalFillOpportunity::Unavailable(reason),
+        }
+    }
+}
+
+/// One classified focus bound to the same bounded slice that will be planned.
+struct FocusedGroup<'a> {
+    fields: &'a [ScopeField],
+    anchor: ClassifiedPersonalField,
+    index: field::Index,
+}
+
+impl<'a> TryFrom<&'a PersonalFillScope> for FocusedGroup<'a> {
+    type Error = PersonalFillUnavailability;
+
+    fn try_from(scope: &'a PersonalFillScope) -> Result<Self, Self::Error> {
+        let ScopeObservations::Collecting(fields) = &scope.observations else {
+            return Err(Self::Error::TooManyObservedFields);
+        };
+        let mut focus = Err(Self::Error::FocusedFieldMissing);
+        for (entry, position) in fields
+            .iter()
+            .zip((0_u32..).map(CredentialFieldPosition::from))
+        {
+            let ScopeField::Focused(classification) = entry else {
+                continue;
+            };
+            let Err(Self::Error::FocusedFieldMissing) = focus else {
+                return Err(Self::Error::MultipleFocusedFields);
+            };
+            focus = match classification {
+                PersonalFieldClassification::Unclassified => {
+                    Err(Self::Error::FocusedFieldUnclassified)
+                }
+                PersonalFieldClassification::Classified(anchor) => Ok(Self {
+                    fields,
+                    anchor: *anchor,
+                    index: position.into(),
+                }),
+            };
+        }
+        focus
+    }
+}
+
+impl From<FocusedGroup<'_>> for PersonalFillPlan {
+    fn from(scope: FocusedGroup<'_>) -> Self {
+        let group = scope.anchor.group;
+        let mut claimed = HashSet::from([scope.anchor.kind]);
+        for entry in scope.fields {
+            match entry {
+                ScopeField::Other(PersonalFieldClassification::Classified(field))
+                    if field.group == group
+                        && field.evidence == PersonalFieldEvidence::Autocomplete =>
+                {
+                    claimed.insert(field.kind);
+                }
+                ScopeField::Focused(_) | ScopeField::Other(_) => {}
             }
         }
-        let focused_indices = self
+        let mut fields = Vec::new();
+        for (entry, position) in scope
             .fields
             .iter()
-            .zip(0_u32..)
-            .filter_map(|(scope_field, position)| match scope_field.focus {
-                FieldFocus::Focused => Some(field::Index::from(position)),
-                FieldFocus::Unfocused => None,
-            })
-            .collect::<Vec<_>>();
-        let focused_index = match focused_indices.as_slice() {
-            [index] => *index,
-            [] => {
-                return PersonalFillOpportunity::Unavailable(
-                    PersonalFillUnavailability::FocusedFieldMissing,
-                );
-            }
-            [_, _, ..] => {
-                return PersonalFillOpportunity::Unavailable(
-                    PersonalFillUnavailability::MultipleFocusedFields,
-                );
-            }
-        };
-        let classified = self.classified_fields();
-        let Some(focused) = classified
-            .iter()
-            .find(|candidate| candidate.index == focused_index)
-            .map(|candidate| candidate.field)
-        else {
-            return PersonalFillOpportunity::Unavailable(
-                PersonalFillUnavailability::FocusedFieldUnclassified,
-            );
-        };
-        PersonalFillOpportunity::Available(PersonalFillPlan::from_group_fields(GroupFields {
-            focused_index,
-            focused,
-            classified,
-        }))
-    }
-
-    fn classified_fields(&self) -> Vec<IndexedPersonalField> {
-        self.fields
-            .iter()
-            .zip(0_u32..)
-            .filter_map(
-                |(scope_field, position)| match PersonalFieldClassification::from_page_input(
-                    &scope_field.observation,
-                ) {
-                    PersonalFieldClassification::Classified(field) => Some(IndexedPersonalField {
-                        index: field::Index::from(position),
-                        field,
-                    }),
-                    PersonalFieldClassification::Unclassified => None,
-                },
-            )
-            .collect()
-    }
-}
-
-/// Classified scope fields anchored on the focused field.
-struct GroupFields {
-    focused_index: field::Index,
-    focused: ClassifiedPersonalField,
-    classified: Vec<IndexedPersonalField>,
-}
-
-impl PersonalFillPlan {
-    fn from_group_fields(scope: GroupFields) -> Self {
-        let GroupFields {
-            focused_index,
-            focused,
-            classified,
-        } = scope;
-        let group = focused.group;
-        let group_fields = classified
-            .into_iter()
-            .filter(|candidate| candidate.field.group == group)
-            .collect::<Vec<_>>();
-        let mut claimed_kinds = group_fields
-            .iter()
-            .filter_map(|candidate| match candidate.field.evidence {
-                PersonalFieldEvidence::Autocomplete => Some(candidate.field.kind),
-                PersonalFieldEvidence::IdentityText => None,
-            })
-            .collect::<HashSet<_>>();
-        claimed_kinds.insert(focused.kind);
-        let fields = group_fields
-            .into_iter()
-            .filter(|candidate| {
-                match (candidate.index == focused_index, candidate.field.evidence) {
-                    (true, _) | (false, PersonalFieldEvidence::Autocomplete) => true,
-                    (false, PersonalFieldEvidence::IdentityText) => {
-                        claimed_kinds.insert(candidate.field.kind)
-                    }
+            .zip((0_u32..).map(CredentialFieldPosition::from))
+        {
+            match entry {
+                ScopeField::Focused(_) => fields.push(PersonalFillField {
+                    index: scope.index,
+                    kind: scope.anchor.kind,
+                }),
+                ScopeField::Other(PersonalFieldClassification::Classified(field))
+                    if field.group == group
+                        && (field.evidence == PersonalFieldEvidence::Autocomplete
+                            || claimed.insert(field.kind)) =>
+                {
+                    fields.push(PersonalFillField {
+                        index: position.into(),
+                        kind: field.kind,
+                    });
                 }
-            })
-            .map(|candidate| PersonalFillField {
-                index: candidate.index,
-                kind: candidate.field.kind,
-            })
-            .collect();
+                ScopeField::Other(_) => {}
+            }
+        }
         Self { group, fields }
     }
 }
@@ -265,7 +245,7 @@ mod tests {
 
     fn planned(index: u32, kind: PersonalFieldKind) -> PersonalFillField {
         PersonalFillField {
-            index: field::Index::from(index),
+            index: CredentialFieldPosition::from(index).into(),
             kind,
         }
     }
@@ -277,17 +257,17 @@ mod tests {
     #[test]
     fn sign_up_form_plans_person_fields_and_skips_credentials() {
         let scope = PersonalFillScope::new()
-            .with_focused_field(InputFixture::text("First name"))
-            .with_field(InputFixture::text("Last name"))
-            .with_field(PageInputFieldObservation {
+            .with_focused_field(&InputFixture::text("First name"))
+            .with_field(&InputFixture::text("Last name"))
+            .with_field(&PageInputFieldObservation {
                 input_type: PageInputType::Email,
                 ..InputFixture::tokens(&["email"])
             })
-            .with_field(InputFixture::tokens(&["username"]))
-            .with_field(InputFixture::password())
-            .with_field(InputFixture::tokens(&["tel"]))
-            .with_field(InputFixture::tokens(&["postal-code"]))
-            .with_field(InputFixture::tokens(&["bday"]));
+            .with_field(&InputFixture::tokens(&["username"]))
+            .with_field(&InputFixture::password())
+            .with_field(&InputFixture::tokens(&["tel"]))
+            .with_field(&InputFixture::tokens(&["postal-code"]))
+            .with_field(&InputFixture::tokens(&["bday"]));
         assert_eq!(
             scope.plan(),
             available(PersonalFillPlan {
@@ -306,14 +286,14 @@ mod tests {
     #[test]
     fn address_form_plans_only_the_focused_group() {
         let scope = PersonalFillScope::new()
-            .with_field(InputFixture::tokens(&["name"]))
-            .with_field(InputFixture::tokens(&["shipping", "address-line1"]))
-            .with_focused_field(InputFixture::tokens(&["shipping", "address-line2"]))
-            .with_field(InputFixture::text("City"))
-            .with_field(InputFixture::text("State / Province"))
-            .with_field(InputFixture::text("ZIP code"))
-            .with_field(InputFixture::tokens(&["country"]))
-            .with_field(InputFixture::tokens(&["cc-number"]));
+            .with_field(&InputFixture::tokens(&["name"]))
+            .with_field(&InputFixture::tokens(&["shipping", "address-line1"]))
+            .with_focused_field(&InputFixture::tokens(&["shipping", "address-line2"]))
+            .with_field(&InputFixture::text("City"))
+            .with_field(&InputFixture::text("State / Province"))
+            .with_field(&InputFixture::text("ZIP code"))
+            .with_field(&InputFixture::tokens(&["country"]))
+            .with_field(&InputFixture::tokens(&["cc-number"]));
         assert_eq!(
             scope.plan(),
             available(PersonalFillPlan {
@@ -333,12 +313,12 @@ mod tests {
     #[test]
     fn card_form_plans_card_fields() {
         let scope = PersonalFillScope::new()
-            .with_field(InputFixture::tokens(&["cc-name"]))
-            .with_focused_field(InputFixture::tokens(&["cc-number"]))
-            .with_field(InputFixture::tokens(&["cc-exp-month"]))
-            .with_field(InputFixture::tokens(&["cc-exp-year"]))
-            .with_field(InputFixture::text("CVC"))
-            .with_field(InputFixture::tokens(&["billing", "postal-code"]));
+            .with_field(&InputFixture::tokens(&["cc-name"]))
+            .with_focused_field(&InputFixture::tokens(&["cc-number"]))
+            .with_field(&InputFixture::tokens(&["cc-exp-month"]))
+            .with_field(&InputFixture::tokens(&["cc-exp-year"]))
+            .with_field(&InputFixture::text("CVC"))
+            .with_field(&InputFixture::tokens(&["billing", "postal-code"]));
         assert_eq!(
             scope.plan(),
             available(PersonalFillPlan {
@@ -357,12 +337,12 @@ mod tests {
     #[test]
     fn identity_word_kinds_join_at_most_once_but_explicit_tokens_repeat() {
         let scope = PersonalFillScope::new()
-            .with_field(InputFixture::text("Phone"))
-            .with_field(InputFixture::text("Phone"))
-            .with_focused_field(InputFixture::text("Email"))
-            .with_field(InputFixture::text("Confirm email"))
-            .with_field(InputFixture::tokens(&["home", "tel"]))
-            .with_field(InputFixture::tokens(&["work", "tel"]));
+            .with_field(&InputFixture::text("Phone"))
+            .with_field(&InputFixture::text("Phone"))
+            .with_focused_field(&InputFixture::text("Email"))
+            .with_field(&InputFixture::text("Confirm email"))
+            .with_field(&InputFixture::tokens(&["home", "tel"]))
+            .with_field(&InputFixture::tokens(&["work", "tel"]));
         assert_eq!(
             scope.plan(),
             available(PersonalFillPlan {
@@ -379,8 +359,8 @@ mod tests {
     #[test]
     fn focused_identity_word_field_claims_its_kind_first() {
         let scope = PersonalFillScope::new()
-            .with_field(InputFixture::text("City"))
-            .with_focused_field(InputFixture::text("Town"));
+            .with_field(&InputFixture::text("City"))
+            .with_focused_field(&InputFixture::text("Town"));
         assert_eq!(
             scope.plan(),
             available(PersonalFillPlan {
@@ -410,8 +390,8 @@ mod tests {
             },
         ] {
             let scope = PersonalFillScope::new()
-                .with_field(InputFixture::tokens(&["given-name"]))
-                .with_focused_field(focused);
+                .with_field(&InputFixture::tokens(&["given-name"]))
+                .with_focused_field(&focused);
             assert_eq!(
                 scope.plan(),
                 PersonalFillOpportunity::Unavailable(
@@ -425,20 +405,20 @@ mod tests {
     fn malformed_scopes_fail_closed() {
         assert_eq!(
             PersonalFillScope::new()
-                .with_field(InputFixture::tokens(&["given-name"]))
+                .with_field(&InputFixture::tokens(&["given-name"]))
                 .plan(),
             PersonalFillOpportunity::Unavailable(PersonalFillUnavailability::FocusedFieldMissing)
         );
         assert_eq!(
             PersonalFillScope::default()
-                .with_focused_field(InputFixture::tokens(&["given-name"]))
-                .with_focused_field(InputFixture::tokens(&["family-name"]))
+                .with_focused_field(&InputFixture::tokens(&["given-name"]))
+                .with_focused_field(&InputFixture::tokens(&["family-name"]))
                 .plan(),
             PersonalFillOpportunity::Unavailable(PersonalFillUnavailability::MultipleFocusedFields)
         );
-        let oversized = (0..u32::from(field::Count::MAXIMUM)).fold(
-            PersonalFillScope::new().with_focused_field(InputFixture::tokens(&["given-name"])),
-            |scope, _| scope.with_field(InputFixture::tokens(&["family-name"])),
+        let oversized = (0..crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT).fold(
+            PersonalFillScope::new().with_focused_field(&InputFixture::tokens(&["given-name"])),
+            |scope, _| scope.with_field(&InputFixture::tokens(&["family-name"])),
         );
         assert_eq!(
             oversized.plan(),
@@ -448,9 +428,9 @@ mod tests {
 
     #[test]
     fn maximum_scope_still_plans() {
-        let scope = (1..u32::from(field::Count::MAXIMUM)).fold(
-            PersonalFillScope::new().with_focused_field(InputFixture::tokens(&["given-name"])),
-            |scope, _| scope.with_field(InputFixture::text("Message")),
+        let scope = (1..crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT).fold(
+            PersonalFillScope::new().with_focused_field(&InputFixture::tokens(&["given-name"])),
+            |scope, _| scope.with_field(&InputFixture::text("Message")),
         );
         assert_eq!(
             scope.plan(),

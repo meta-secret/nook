@@ -3,7 +3,7 @@
 use super::checkpoint::{CheckpointAction, Origin, Receipt};
 use super::{PreparedRemote, RemoteProvider};
 use crate::NookError;
-use crate::storage::ResumeEvidence;
+use crate::storage::ResumeRevision;
 use crate::storage::cloud_floor::{CloudFloor, CloudGuard};
 use crate::storage::icloud::ICloudLocation;
 use nook_core::{
@@ -38,11 +38,38 @@ pub(super) struct NativeInventories {
 
 #[derive(Default)]
 pub(super) struct NativeLog {
-    in_flight: bool,
     admitted: CloudInventory,
-    staged: ResumeEvidence<CloudInventory>,
+    observation: NativeObservation,
     floor: FloorState,
-    revision: ResumeEvidence<Sha256Hex>,
+    revision: ResumeRevision,
+}
+
+/// Empty observations are admissible but do not leave a cursor in flight.
+#[derive(Default)]
+enum NativeObservation {
+    #[default]
+    Idle,
+    InFlight,
+    Empty(CloudInventory),
+    AwaitingAdmission(CloudInventory),
+}
+
+impl NativeObservation {
+    fn abandon(self) -> Self {
+        match self {
+            Self::Idle | Self::Empty(_) => Self::Idle,
+            Self::InFlight | Self::AwaitingAdmission(_) => Self::InFlight,
+        }
+    }
+
+    fn preparing(self) -> Self {
+        match self {
+            Self::Idle | Self::InFlight => Self::InFlight,
+            Self::Empty(inventory) | Self::AwaitingAdmission(inventory) => {
+                Self::AwaitingAdmission(inventory)
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -75,8 +102,10 @@ impl NativeLog {
     // A dropped or failed operation can leave an advanced native cursor
     // without signed admission. Never reuse that cursor as a known copy.
     pub(super) fn begin(&mut self) -> bool {
-        self.staged = ResumeEvidence::Cold;
-        mem::replace(&mut self.in_flight, true)
+        matches!(
+            mem::replace(&mut self.observation, NativeObservation::InFlight),
+            NativeObservation::InFlight | NativeObservation::AwaitingAdmission(_)
+        )
     }
 
     pub(super) async fn unfiled(
@@ -84,16 +113,16 @@ impl NativeLog {
         target: &str,
         location: &EventLogLocation,
     ) -> Result<(), NookError> {
-        self.staged = ResumeEvidence::Cold;
+        self.observation = mem::take(&mut self.observation).abandon();
         self.admitted.require_empty()?;
         CloudFloor::require_unfiled(target, location).await?;
-        self.in_flight = false;
+        self.observation = NativeObservation::Idle;
         Ok(())
     }
 
     pub(super) fn guard(&mut self, guard: CloudGuard) {
         self.floor = FloorState::Guarded(guard);
-        self.revision = ResumeEvidence::Cold;
+        self.revision = ResumeRevision::Cold;
     }
 
     /// A prior process may have sealed less history than this manager has
@@ -115,12 +144,12 @@ impl NativeLog {
 
     pub(super) fn resume(&mut self, membership: CloudInventory, revision: Sha256Hex) {
         self.admitted = membership;
-        self.revision = ResumeEvidence::Available(revision);
+        self.revision = ResumeRevision::Available(revision);
     }
 
     pub(super) fn reset_guard(&mut self) {
         self.floor = FloorState::Cold;
-        self.revision = ResumeEvidence::Cold;
+        self.revision = ResumeRevision::Cold;
     }
 
     fn floor(&mut self, scope: NativeScope<'_>) -> Result<&CloudFloor, NookError> {
@@ -149,7 +178,7 @@ impl NativeLog {
         scope: NativeScope<'_>,
         ids: &BTreeSet<EventId>,
     ) -> Result<BTreeSet<EventId>, NookError> {
-        self.staged = ResumeEvidence::Cold;
+        self.observation = mem::take(&mut self.observation).abandon();
         let next = self.admitted.observe(CloudInventoryUpdate {
             scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
             placement: scope.placed,
@@ -157,8 +186,11 @@ impl NativeLog {
         })?;
         self.floor(scope)?.check(ids).await?;
         let observed = next.event_ids();
-        self.staged = ResumeEvidence::Available(next);
-        self.in_flight = !ids.is_empty();
+        self.observation = if ids.is_empty() {
+            NativeObservation::Empty(next)
+        } else {
+            NativeObservation::AwaitingAdmission(next)
+        };
         Ok(observed)
     }
 
@@ -168,8 +200,17 @@ impl NativeLog {
         ids: &BTreeSet<EventId>,
         action: CheckpointAction<'_>,
     ) -> Result<(), NookError> {
-        let ResumeEvidence::Available(staged) = mem::take(&mut self.staged) else {
-            return Err(NookError::CloudInventoryConflict);
+        let staged = match mem::take(&mut self.observation) {
+            NativeObservation::Empty(inventory) => inventory,
+            NativeObservation::AwaitingAdmission(inventory) => {
+                self.observation = NativeObservation::InFlight;
+                inventory
+            }
+            NativeObservation::Idle => return Err(NookError::CloudInventoryConflict),
+            NativeObservation::InFlight => {
+                self.observation = NativeObservation::InFlight;
+                return Err(NookError::CloudInventoryConflict);
+            }
         };
         if staged.event_ids() != *ids {
             return Err(NookError::CloudInventoryConflict);
@@ -177,7 +218,7 @@ impl NativeLog {
         let previous = if self.admitted.event_ids() == *ids {
             self.revision.clone()
         } else {
-            ResumeEvidence::Cold
+            ResumeRevision::Cold
         };
         let confirmation = Receipt {
             floor: self.floor(scope)?,
@@ -187,7 +228,7 @@ impl NativeLog {
         };
         self.revision = confirmation.confirm(action, &previous).await?;
         self.admitted = staged;
-        self.in_flight = false;
+        self.observation = NativeObservation::Idle;
         Ok(())
     }
 
@@ -197,7 +238,7 @@ impl NativeLog {
         approved: &BTreeSet<EventId>,
         batch: &BTreeSet<EventId>,
     ) -> Result<CloudInventory, NookError> {
-        self.in_flight = true;
+        self.observation = mem::take(&mut self.observation).preparing();
         let base = if self.admitted.event_ids() == *approved {
             self.floor(scope)?.check(approved).await?;
             &self.admitted
@@ -205,7 +246,7 @@ impl NativeLog {
             // Only a verified interrupted epoch pair reaches publication without
             // prior admission. Its visible half is never itself a new floor.
             self.floor(scope)?.require_prior(approved).await?;
-            let ResumeEvidence::Available(staged) = &self.staged else {
+            let NativeObservation::AwaitingAdmission(staged) = &self.observation else {
                 return Err(NookError::CloudInventoryConflict);
             };
             if staged.event_ids() != *approved {
@@ -237,8 +278,7 @@ impl NativeLog {
         };
         self.revision = confirmation.confirm(action, &self.revision).await?;
         self.admitted = next;
-        self.in_flight = false;
-        self.staged = ResumeEvidence::Cold;
+        self.observation = NativeObservation::Idle;
         Ok(())
     }
 }

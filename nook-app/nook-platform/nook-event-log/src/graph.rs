@@ -4,10 +4,10 @@ mod authorization;
 mod roster;
 use crate::canonical::EventId;
 use crate::event::VaultEvent;
-use crate::{EventCount, EventError, EventResult};
+use crate::{EventCount, EventError, EventResult, StoreId};
 use nook_replication::{
-    CausalEventInsertion, CausalGraph, CausalGraphError, CausalInsertStatus, CausalQuarantine,
-    CausalQuarantineReason, EventParents,
+    ApplicableHistory, CausalEventInsertion, CausalGraph, CausalGraphError, CausalInsertStatus,
+    CausalQuarantine, CausalQuarantineReason, EventParents,
 };
 pub use roster::{VaultAuthorizedRoster, VaultRosterMember};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,10 +64,90 @@ impl EventGraphRejection {
         self.cause
     }
 }
-enum EventGraphAdmission {
-    Duplicate,
-    Conflict(EventId),
-    Insert(EventId),
+
+pub(crate) struct SelectedVaultEvent<'a> {
+    pub(crate) event: VaultEvent,
+    pub(crate) expected_store_id: &'a StoreId,
+}
+
+/// An envelope bound to the expected store and its canonical address.
+/// Being verified does not imply that the actor was authorized by its ancestors.
+#[derive(Clone)]
+pub(crate) struct VerifiedVaultEvent {
+    id: EventId,
+    event: VaultEvent,
+}
+
+impl TryFrom<EventGraphInsert<'_>> for VerifiedVaultEvent {
+    type Error = EventError;
+
+    fn try_from(request: EventGraphInsert<'_>) -> EventResult<Self> {
+        Self::try_from(SelectedVaultEvent {
+            event: request.event,
+            expected_store_id: &StoreId::parse(request.expected_store_id)?,
+        })
+    }
+}
+
+impl TryFrom<SelectedVaultEvent<'_>> for VerifiedVaultEvent {
+    type Error = EventError;
+
+    fn try_from(request: SelectedVaultEvent<'_>) -> EventResult<Self> {
+        let id = request.event.validate_envelope(request.expected_store_id)?;
+        Ok(Self {
+            id,
+            event: request.event,
+        })
+    }
+}
+
+impl VerifiedVaultEvent {
+    pub(crate) fn id(&self) -> &EventId {
+        &self.id
+    }
+}
+
+pub(crate) struct VerifiedGraphInsert {
+    pub(crate) graph: EventGraph,
+    pub(crate) verified: VerifiedVaultEvent,
+}
+
+/// Only the graph that supplied these complete parent sets has been
+/// checked for epoch structure and actor authority.
+pub(crate) struct AuthorizedHistory<'a> {
+    graph: &'a EventGraph,
+    applicable: ApplicableHistory<'a, EventId>,
+}
+
+pub(crate) struct AuthorizedEvent<'a> {
+    pub(crate) id: EventId,
+    pub(crate) event: &'a VaultEvent,
+}
+
+impl<'a> AuthorizedHistory<'a> {
+    fn order(self) -> EventResult<Vec<EventId>> {
+        self.applicable
+            .topological_order()
+            .map_err(|error| match error {
+                CausalGraphError::Cycle => EventError::GraphCycle,
+                CausalGraphError::TopologicalSortStalled => EventError::TopologicalSortStalled,
+            })
+    }
+
+    pub(crate) fn replay(
+        self,
+    ) -> EventResult<impl Iterator<Item = EventResult<AuthorizedEvent<'a>>>> {
+        let graph = self.graph;
+        Ok(self.order()?.into_iter().map(move |id| {
+            let event = graph
+                .events
+                .get(&id)
+                .ok_or_else(|| EventError::MissingEvent {
+                    event_id: id.clone(),
+                })?;
+            Ok(AuthorizedEvent { id, event })
+        }))
+    }
 }
 
 /// Vault architecture implied by immutable operation history.
@@ -213,82 +293,111 @@ impl EventGraph {
     /// Insert an event after envelope and current-schema signature validation.
     #[allow(clippy::result_large_err)]
     pub fn insert(
-        mut self,
+        self,
         request: EventGraphInsert<'_>,
     ) -> Result<EventGraphInsertion, EventGraphRejection> {
-        let EventGraphInsert {
-            event,
-            expected_store_id,
-        } = request;
-        let admission: EventResult<EventGraphAdmission> = (|| {
-            let event_id = event.validate_envelope(&crate::StoreId::parse(expected_store_id)?)?;
-            if let Some(existing) = self.events.get(&event_id) {
-                if existing.body.to_canonical_bytes()? == event.body.to_canonical_bytes()? {
-                    return Ok(EventGraphAdmission::Duplicate);
-                }
-                return Ok(EventGraphAdmission::Conflict(event_id));
+        match VerifiedVaultEvent::try_from(request) {
+            Ok(verified) => VerifiedGraphInsert {
+                graph: self,
+                verified,
             }
-            Ok(EventGraphAdmission::Insert(event_id))
-        })();
-        let event_id = match admission {
-            Err(cause) => return Err(EventGraphRejection { graph: self, cause }),
-            Ok(EventGraphAdmission::Duplicate) => {
-                return Ok(EventGraphInsertion {
-                    graph: self,
+            .try_into(),
+            Err(cause) => Err(EventGraphRejection { graph: self, cause }),
+        }
+    }
+}
+
+enum GraphAdmission {
+    Insert,
+    Duplicate,
+    Conflict(EventId),
+}
+
+impl VerifiedVaultEvent {
+    fn admission(&self, graph: &EventGraph) -> EventResult<GraphAdmission> {
+        let EventLookup::Recorded(existing) = graph.get(&self.id) else {
+            return Ok(GraphAdmission::Insert);
+        };
+        let stored = existing.body.to_canonical_bytes()?;
+        match self.event.body.to_canonical_bytes()? {
+            incoming if incoming == stored => Ok(GraphAdmission::Duplicate),
+            _ => Ok(GraphAdmission::Conflict(self.id.clone())),
+        }
+    }
+}
+
+impl From<CausalInsertStatus<EventId, VaultRejection>> for EventInsertStatus {
+    fn from(status: CausalInsertStatus<EventId, VaultRejection>) -> Self {
+        match status {
+            CausalInsertStatus::Applied => Self::Applied,
+            CausalInsertStatus::Pending { missing_parents } => {
+                Self::Pending(EventPendingReason::MissingParents(missing_parents))
+            }
+            CausalInsertStatus::Quarantined { reason } => Self::Quarantined(reason),
+            CausalInsertStatus::Duplicate => Self::Duplicate,
+            CausalInsertStatus::Conflict => {
+                Self::Quarantined(CausalQuarantineReason::ConflictingParents)
+            }
+        }
+    }
+}
+
+impl TryFrom<VerifiedGraphInsert> for EventGraphInsertion {
+    type Error = EventGraphRejection;
+
+    fn try_from(request: VerifiedGraphInsert) -> Result<Self, Self::Error> {
+        let VerifiedGraphInsert {
+            mut graph,
+            verified,
+        } = request;
+        let VerifiedVaultEvent {
+            id: event_id,
+            event,
+        } = match verified.admission(&graph) {
+            Err(cause) => return Err(EventGraphRejection { graph, cause }),
+            Ok(GraphAdmission::Duplicate) => {
+                return Ok(Self {
+                    graph,
                     status: EventInsertStatus::Duplicate,
                 });
             }
-            Ok(EventGraphAdmission::Conflict(event_id)) => {
-                self.causal = self.causal.quarantine(CausalQuarantine {
-                    id: event_id,
+            Ok(GraphAdmission::Conflict(id)) => {
+                graph.causal = graph.causal.quarantine(CausalQuarantine {
+                    id,
                     reason: EventQuarantineReason::Policy(VaultRejection::ConflictingBytes),
                 });
-                return Ok(EventGraphInsertion {
-                    graph: self,
+                return Ok(Self {
+                    graph,
                     status: EventInsertStatus::Quarantined(EventQuarantineReason::Policy(
                         VaultRejection::HashMismatch,
                     )),
                 });
             }
-            Ok(EventGraphAdmission::Insert(event_id)) => event_id,
+            Ok(GraphAdmission::Insert) => verified,
         };
         let parents = event.body.parents.clone();
-        self.events.insert(event_id.clone(), event);
-        let inserted = self.causal.insert(CausalEventInsertion {
+        graph.events.insert(event_id.clone(), event);
+        let inserted = graph.causal.insert(CausalEventInsertion {
             id: event_id.clone(),
             parents,
         });
-        self.causal = inserted.graph;
-        self = self.quarantine_rejected_applicable_events()?;
-        let status = if let Some(reason) = self.causal.quarantined().get(&event_id) {
-            EventInsertStatus::Quarantined(reason.clone())
-        } else {
-            match inserted.status {
-                CausalInsertStatus::Applied => EventInsertStatus::Applied,
-                CausalInsertStatus::Pending { missing_parents } => {
-                    EventInsertStatus::Pending(EventPendingReason::MissingParents(missing_parents))
-                }
-                CausalInsertStatus::Quarantined { reason } => {
-                    EventInsertStatus::Quarantined(reason)
-                }
-                CausalInsertStatus::Duplicate => EventInsertStatus::Duplicate,
-                CausalInsertStatus::Conflict => {
-                    EventInsertStatus::Quarantined(CausalQuarantineReason::ConflictingParents)
-                }
-            }
+        graph.causal = inserted.graph;
+        graph = graph.quarantine_rejected_applicable_events()?;
+        let status = match graph.causal.quarantined().get(&event_id) {
+            Some(reason) => EventInsertStatus::Quarantined(reason.clone()),
+            None => inserted.status.into(),
         };
-        Ok(EventGraphInsertion {
-            graph: self,
-            status,
-        })
+        Ok(EventGraphInsertion { graph, status })
     }
+}
 
+impl EventGraph {
     /// Events whose parents are all present (ready for projection).
     #[must_use]
     pub fn applicable_events(&self) -> Vec<&VaultEvent> {
         self.causal
-            .applicable_ids()
-            .into_iter()
+            .applicable_history()
+            .ids()
             .filter_map(|id| self.events.get(id))
             .collect()
     }
@@ -320,32 +429,37 @@ impl EventGraph {
 
     /// Deterministic topological order — ties broken by event id lexicographic order.
     pub fn topological_order(&self) -> EventResult<Vec<EventId>> {
-        self.validate_authorizations()?;
-        self.causal
-            .topological_order()
-            .map_err(|error| match error {
-                CausalGraphError::Cycle => EventError::GraphCycle,
-                CausalGraphError::TopologicalSortStalled => EventError::TopologicalSortStalled,
-            })
+        self.authorized_history()?.order()
     }
 
-    /// Validate all applicable events against actors authorized in their causal
-    /// past. Pending events wait until all parents are present.
     pub fn validate_authorizations(&self) -> EventResult<()> {
-        let applicable = self.applicable_events();
-        if applicable
-            .iter()
-            .filter(|event| event.body.parents.is_empty())
-            .count()
-            > 1
-        {
+        self.authorized_history().map(drop)
+    }
+
+    /// Recheck after union, which can complete previously pending ancestry.
+    /// Preserve the precedence of multiple roots over event-specific failures.
+    pub(crate) fn authorized_history(&self) -> EventResult<AuthorizedHistory<'_>> {
+        let applicable = self.causal.applicable_history();
+        let events = applicable
+            .ids()
+            .map(|id| {
+                self.events.get(id).ok_or_else(|| EventError::MissingEvent {
+                    event_id: id.clone(),
+                })
+            })
+            .collect::<EventResult<Vec<_>>>()?;
+        let mut roots = events.iter().filter(|event| event.body.parents.is_empty());
+        let None = roots.nth(1) else {
             return Err(EventError::MultipleGenesisRoots);
-        }
-        for event in applicable {
+        };
+        for event in events {
             self.validate_epoch_checkpoint_structure(event)?;
             self.validate_event_actor_authorized(event)?;
         }
-        Ok(())
+        Ok(AuthorizedHistory {
+            graph: self,
+            applicable,
+        })
     }
 
     /// Union of events from two graphs (commutative, associative, idempotent).
@@ -426,84 +540,23 @@ mod tests {
     }
 
     #[test]
-    fn union_is_commutative_on_ids() -> anyhow::Result<()> {
-        let key = signing_key();
-        let genesis = VaultEvent::fixture_genesis(&key)?;
+    fn union_rechecks_authority_when_pending_ancestry_becomes_complete() -> EventResult<()> {
+        let root = VaultEvent::fixture_genesis(&signing_key())?;
         let child = ChildSecret {
-            parents: vec![genesis.id()?],
+            parents: vec![root.id()?],
             secret_id: "secret_child000010",
         }
-        .sign(&key)?;
-
-        let mut left = EventGraph::new();
-        left = left.insert_fixture_event(genesis.clone())?.graph;
-        let mut right = EventGraph::new();
-        right = right.insert_fixture_event(child.clone())?.graph;
-        right = right.insert_fixture_event(genesis.clone())?.graph;
-
-        let mut only_left = EventGraph::new();
-        only_left = only_left.insert_fixture_event(genesis)?.graph;
-        only_left = only_left.insert_fixture_event(child)?.graph;
-
-        assert_eq!(left.union(&right).len(), only_left.len());
-        assert_eq!(right.union(&only_left).len(), only_left.len());
-        Ok(())
-    }
-
-    #[test]
-    fn concurrent_events_are_detected() -> anyhow::Result<()> {
-        let key = signing_key();
-
-        let mut graph = EventGraph::new();
-        graph = graph
-            .insert_fixture_event(VaultEvent::fixture_genesis(&key)?)?
-            .graph;
-        let head = graph
-            .heads()
-            .first()
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("genesis insert must establish a graph head"))?;
-        let a = ChildSecret {
-            parents: vec![head.clone()],
-            secret_id: "secret_concurrenta",
-        }
-        .sign(&key)?;
-        let b = ChildSecret {
-            parents: vec![head],
-            secret_id: "secret_concurrentb",
-        }
-        .sign(&key)?;
-        let a_id = a.id()?;
-        let b_id = b.id()?;
-        graph = graph.insert_fixture_event(a)?.graph;
-        graph = graph.insert_fixture_event(b)?.graph;
-        assert!(graph.are_concurrent(&a_id, &b_id));
-        assert_eq!(graph.heads().len(), 2);
-        Ok(())
-    }
-
-    #[test]
-    fn pending_events_until_parent_arrives() -> EventResult<()> {
-        let key = signing_key();
-
-        let genesis = VaultEvent::fixture_genesis(&key)?;
-        let genesis_id = genesis.id()?;
-
-        let child = ChildSecret {
-            parents: vec![genesis_id.clone()],
-            secret_id: "secret_pending0010",
-        }
-        .sign(&key)?;
-
-        let mut graph = EventGraph::new();
-        let insertion = graph.insert_fixture_event(child)?;
-        graph = insertion.graph;
-        let status = insertion.status;
-        assert!(matches!(status, EventInsertStatus::Pending(_)));
-        assert_eq!(graph.pending_events().len(), 1);
-
-        graph = graph.insert_fixture_event(genesis)?.graph;
-        assert!(graph.pending_events().is_empty());
+        .sign(&signing_key())?;
+        let waiting = EventGraph::new().insert_fixture_event(child)?;
+        assert!(matches!(waiting.status, EventInsertStatus::Pending(_)));
+        assert!(waiting.graph.topological_order()?.is_empty());
+        let roots = EventGraph::new().insert_fixture_event(root)?.graph;
+        let joined = roots.union(&waiting.graph);
+        assert!(joined.pending_events().is_empty());
+        assert!(matches!(
+            crate::VaultProjection::for_store(&joined, &store()?),
+            Err(EventError::UnauthorizedActor { .. })
+        ));
         Ok(())
     }
 
@@ -534,113 +587,42 @@ mod tests {
     }
 
     #[test]
-    fn is_ancestor_is_transitive() -> anyhow::Result<()> {
+    fn join_event_collapses_multiple_heads() -> EventResult<()> {
         let key = signing_key();
-
-        let mut graph = EventGraph::new();
-        graph = graph
-            .insert_fixture_event(VaultEvent::fixture_genesis(&key)?)?
-            .graph;
-        let head = graph
-            .heads()
-            .first()
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("genesis insert must establish a graph head"))?;
-        let child = ChildSecret {
-            parents: vec![head.clone()],
-            secret_id: "secret_child000010",
-        }
-        .sign(&key)?;
-        let child_id = child.id()?;
-        graph = graph.insert_fixture_event(child)?.graph;
-
-        let grandchild = ChildSecret {
-            parents: vec![child_id.clone()],
-            secret_id: "secret_grandchild1",
-        }
-        .sign(&key)?;
-        let grandchild_id = grandchild.id()?;
-        graph = graph.insert_fixture_event(grandchild)?.graph;
-
-        assert!(graph.is_ancestor(&head, &grandchild_id));
-        assert!(!graph.is_ancestor(&grandchild_id, &head));
-        Ok(())
-    }
-
-    #[test]
-    fn join_event_collapses_multiple_heads() -> anyhow::Result<()> {
-        let key = signing_key();
-
-        let mut graph = EventGraph::new();
-        graph = graph
-            .insert_fixture_event(VaultEvent::fixture_genesis(&key)?)?
-            .graph;
-        let head = graph
-            .heads()
-            .first()
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("genesis insert must establish a graph head"))?;
+        let genesis = VaultEvent::fixture_genesis(&key)?;
+        let root = genesis.id()?;
+        let base = EventGraph::new().insert_fixture_event(genesis)?.graph;
         let a = ChildSecret {
-            parents: vec![head.clone()],
+            parents: vec![root.clone()],
             secret_id: "secret_concurrenta",
         }
         .sign(&key)?;
         let b = ChildSecret {
-            parents: vec![head],
+            parents: vec![root.clone()],
             secret_id: "secret_concurrentb",
         }
         .sign(&key)?;
         let a_id = a.id()?;
         let b_id = b.id()?;
-        graph = graph.insert_fixture_event(a)?.graph;
-        graph = graph.insert_fixture_event(b)?.graph;
-        assert_eq!(graph.heads().len(), 2);
-
+        let left = base.clone().insert_fixture_event(a)?.graph;
+        let right = base.insert_fixture_event(b)?.graph;
+        let forward = left.clone().union(&right);
+        let reversed = right.union(&left);
+        assert!(forward.are_concurrent(&a_id, &b_id));
+        let mut parents = vec![a_id, b_id];
+        parents.sort();
+        assert_eq!(forward.heads(), parents);
+        assert_eq!(forward.topological_order()?, reversed.topological_order()?);
         let join = ChildSecret {
-            parents: vec![a_id, b_id],
+            parents,
             secret_id: "secret_joinmerge10",
         }
         .sign(&key)?;
-        graph = graph.insert_fixture_event(join)?.graph;
-        assert_eq!(graph.heads().len(), 1);
-        Ok(())
-    }
-
-    #[test]
-    fn topological_order_is_deterministic_under_concurrency() -> anyhow::Result<()> {
-        let key = signing_key();
-
-        let mut graph = EventGraph::new();
-        graph = graph
-            .insert_fixture_event(VaultEvent::fixture_genesis(&key)?)?
-            .graph;
-        let head = graph
-            .heads()
-            .first()
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("genesis insert must establish a graph head"))?;
-        graph = graph
-            .insert_fixture_event(
-                ChildSecret {
-                    parents: vec![head.clone()],
-                    secret_id: "secret_concurrenta",
-                }
-                .sign(&key)?,
-            )?
-            .graph;
-        graph = graph
-            .insert_fixture_event(
-                ChildSecret {
-                    parents: vec![head],
-                    secret_id: "secret_concurrentb",
-                }
-                .sign(&key)?,
-            )?
-            .graph;
-
-        let first = graph.topological_order()?;
-        let second = graph.topological_order()?;
-        assert_eq!(first, second);
+        let tip = join.id()?;
+        let joined = forward.insert_fixture_event(join)?.graph;
+        assert!(joined.is_ancestor(&root, &tip));
+        assert!(!joined.is_ancestor(&tip, &root));
+        assert_eq!(joined.heads(), vec![tip]);
         Ok(())
     }
 

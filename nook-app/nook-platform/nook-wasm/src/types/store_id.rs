@@ -1,11 +1,11 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
-use crate::NookError;
+use crate::{NookError, TypedOutput};
 use nook_core::StoreId;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
-pub(crate) enum StoreIdPresenceError {
+pub enum StoreIdPresenceError {
     #[error("vault store identity is absent")]
     Absent,
     #[error(transparent)]
@@ -25,19 +25,25 @@ impl From<StoreIdPresenceError> for NookError {
 
 #[wasm_bindgen]
 #[derive(Debug, Clone)]
-pub struct NookStoreId(StoreId);
+pub struct NookStoreId {
+    value: tsify::Ts<StoreId>,
+}
 
-impl From<StoreId> for NookStoreId {
-    fn from(value: StoreId) -> Self {
-        Self(value)
+impl TryFrom<&StoreId> for NookStoreId {
+    type Error = crate::TypedBoundaryError;
+
+    fn try_from(store_id: &StoreId) -> Result<Self, Self::Error> {
+        Ok(Self {
+            value: store_id.encode()?,
+        })
     }
 }
 
 #[wasm_bindgen]
 impl NookStoreId {
     #[wasm_bindgen(getter)]
-    pub fn value(&self) -> String {
-        self.0.as_str().to_owned()
+    pub fn value(&self) -> tsify::Ts<StoreId> {
+        self.value.clone()
     }
 }
 
@@ -48,24 +54,35 @@ pub enum NookStoreIdPresenceState {
     Present,
 }
 
+enum VaultStoreIdentity {
+    Absent,
+    Present(StoreId),
+}
+
 #[wasm_bindgen]
-pub struct NookStoreIdPresence(Option<StoreId>);
+pub struct NookStoreIdPresence(VaultStoreIdentity);
 
-impl NookStoreIdPresence {
-    pub(crate) fn from_raw(value: &str) -> Result<Self, StoreIdPresenceError> {
-        if value.trim().is_empty() {
-            return Ok(Self(None));
+impl TryFrom<&str> for NookStoreIdPresence {
+    type Error = StoreIdPresenceError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        match value.trim() {
+            "" => Ok(Self(VaultStoreIdentity::Absent)),
+            _ => Ok(Self(VaultStoreIdentity::Present(StoreId::parse(value)?))),
         }
-        StoreId::parse(value)
-            .map(|store_id| Self(Some(store_id)))
-            .map_err(StoreIdPresenceError::Invalid)
     }
+}
 
-    fn store_id_result(&self) -> Result<NookStoreId, StoreIdPresenceError> {
-        self.0
-            .clone()
-            .map(NookStoreId::from)
-            .ok_or(StoreIdPresenceError::Absent)
+impl<'a> TryFrom<&'a NookStoreIdPresence> for &'a StoreId {
+    type Error = StoreIdPresenceError;
+
+    fn try_from(
+        NookStoreIdPresence(identity): &'a NookStoreIdPresence,
+    ) -> Result<Self, Self::Error> {
+        match identity {
+            VaultStoreIdentity::Absent => Err(StoreIdPresenceError::Absent),
+            VaultStoreIdentity::Present(id) => Ok(id),
+        }
     }
 }
 
@@ -73,14 +90,15 @@ impl NookStoreIdPresence {
 impl NookStoreIdPresence {
     #[wasm_bindgen(getter)]
     pub fn state(&self) -> NookStoreIdPresenceState {
-        match self.0 {
-            Some(_) => NookStoreIdPresenceState::Present,
-            None => NookStoreIdPresenceState::Absent,
+        let Self(identity) = self;
+        match identity {
+            VaultStoreIdentity::Absent => NookStoreIdPresenceState::Absent,
+            VaultStoreIdentity::Present(_) => NookStoreIdPresenceState::Present,
         }
     }
 
     pub fn store_id(&self) -> Result<NookStoreId, crate::NookRejection> {
-        self.store_id_result().map_err(Into::into)
+        Ok(NookStoreId::try_from(<&StoreId>::try_from(self)?)?)
     }
 }
 
@@ -88,32 +106,29 @@ impl NookStoreIdPresence {
 mod tests {
     use super::*;
 
-    struct StoreIdValueScenario;
+    #[cfg(target_arch = "wasm32")]
+    use crate::TypedInput;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test;
 
-    impl StoreIdValueScenario {
-        fn valid() -> &'static str {
-            "store_abcdefghijk"
-        }
-    }
-
-    #[test]
-    fn generated_store_id_has_an_explicit_string_edge() -> Result<(), StoreIdPresenceError> {
-        let presence = NookStoreIdPresence::from_raw(StoreIdValueScenario::valid())?;
-        assert_eq!(presence.state(), NookStoreIdPresenceState::Present);
-        let Ok(store_id) = presence.store_id_result() else {
-            panic!("present store identity must expose its typed value");
-        };
-        assert_eq!(store_id.value(), StoreIdValueScenario::valid());
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test]
+    fn generated_store_id_has_an_explicit_string_edge() -> Result<(), crate::NookRejection> {
+        let presence = crate::NookStoreIdPresence::try_from("store_abcdefghijk")?;
+        assert_eq!(presence.state(), crate::NookStoreIdPresenceState::Present);
+        let expected: nook_auth2::StoreId = StoreId::before_genesis_placeholder();
+        let value: crate::NookStoreId = presence.store_id()?;
+        assert_eq!(value.value().decode()?, expected);
         Ok(())
     }
 
     #[test]
     fn absent_store_id_returns_a_typed_error_without_constructing_a_js_error()
     -> Result<(), StoreIdPresenceError> {
-        let presence = NookStoreIdPresence::from_raw("")?;
+        let presence = NookStoreIdPresence::try_from("")?;
         assert_eq!(presence.state(), NookStoreIdPresenceState::Absent);
         assert!(matches!(
-            presence.store_id_result(),
+            <&StoreId>::try_from(&presence),
             Err(StoreIdPresenceError::Absent)
         ));
         Ok(())
@@ -122,7 +137,7 @@ mod tests {
     #[test]
     fn malformed_store_id_preserves_core_validation() {
         assert!(matches!(
-            NookStoreIdPresence::from_raw("invalid"),
+            NookStoreIdPresence::try_from("store with spaces"),
             Err(StoreIdPresenceError::Invalid(
                 nook_core::ValidationError::StoreIdInvalid
             ))

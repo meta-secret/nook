@@ -4,7 +4,7 @@ use crate::EventDbSaveHeads;
 use crate::EventDbSaveKeyEpoch;
 use crate::storage::event_db::StoredKeyEpoch;
 use crate::storage::indexed_db::{RegistryLabelUpdate, SaveVaultBlobRequest, VaultSnapshotLookup};
-use crate::storage::keyring::LocalKeyringSigner;
+use crate::storage::keyring::{CheckedKeyringSigningMaterial, LocalKeyringSigner};
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventError, IsoTimestamp, StoreId, VaultError, VaultMetaGraphProjection,
@@ -12,7 +12,7 @@ use nook_core::{
     VaultProjection, VaultSessionProjection, VaultStoreIdentityRef, VaultVersionWrite,
 };
 mod extension_import;
-pub(in crate::manager) use extension_import::ExtensionImportTargets;
+pub(in crate::manager) use extension_import::{ExtensionImportRequest, ExtensionImportSource};
 mod provider_io;
 mod provider_sync;
 pub(in crate::manager) use provider_sync::ManifestWrite;
@@ -24,7 +24,7 @@ mod security_epoch;
 pub(in crate::manager) use records::{
     EventLogStorageRecord, ExtensionEventLogImportStatus, ExternalEventLogRecord,
 };
-pub(in crate::manager) use security_epoch::SecurityEpochRotationFailure;
+pub(in crate::manager) use security_epoch::EpochRevocation;
 
 use super::{NookVaultManager, VaultCryptoState, VaultNameState, VaultSessionState};
 
@@ -38,7 +38,11 @@ use nook_core::{
 
 pub(super) struct BuiltVaultEvent {
     pub(super) event: VaultEvent,
-    pub(super) bytes: Vec<u8>,
+    pub(super) bytes: nook_core::EventStorageBytes,
+}
+struct QueuedVaultEvent<'a> {
+    event_id: &'a EventId,
+    bytes: &'a nook_core::EventStorageBytes,
 }
 
 pub(super) enum LocalEventSnapshot {
@@ -160,36 +164,29 @@ impl NookVaultManager {
     pub(in crate::manager) async fn ensure_signing_identity(
         &mut self,
     ) -> Result<SigningIdentity, NookError> {
-        Ok(self.authenticated_signer().await?.0)
+        Ok(self.authenticated_signer().await?.into())
     }
 
-    async fn authenticated_signer(
-        &mut self,
-    ) -> Result<(SigningIdentity, zeroize::Zeroizing<String>), NookError> {
+    async fn authenticated_signer(&mut self) -> Result<CheckedKeyringSigningMaterial, NookError> {
         // A different tab may have removed this keyring since unlock. Never
         // sign with a stale seed or mint a replacement for a missing member.
         self.event_log.signing_public_key = nook_core::DeviceSigningPublicKey::Unavailable;
         let app_key = self.device_identity()?;
-        let seed = LocalKeyringSigner { app_key: &app_key }
+        let signing = LocalKeyringSigner { app_key: &app_key }
             .load_protected()
             .await?;
-        let signing = SigningIdentity::from_seed_hex_stored(&seed)?;
-        self.event_log.signing_public_key = signing.public_key();
-        Ok((signing, seed))
+        self.event_log.signing_public_key = signing.identity().public_key();
+        Ok(signing)
     }
 
-    pub(in crate::manager) async fn load_event_heads(&mut self) -> Result<Vec<String>, NookError> {
+    pub(in crate::manager) async fn load_event_heads(&mut self) -> Result<Vec<EventId>, NookError> {
         if !self.vault.store_id.is_empty() {
             let store = NookDatabase::load_local_event_store(&self.vault.store_id).await?;
             if !store.event_ids().is_empty() {
                 // Prefer applicable causal heads so a quarantined/unauthorized
                 // approval cannot remain a permanent parent tip.
                 let graph = store.load_graph(&self.vault.store_id)?;
-                let heads = graph
-                    .heads()
-                    .into_iter()
-                    .map(|id| id.as_str().to_owned())
-                    .collect::<Vec<_>>();
+                let heads = graph.heads();
                 if !heads.is_empty() {
                     if self.event_log.heads != heads {
                         self.event_log.heads = heads;
@@ -209,29 +206,26 @@ impl NookVaultManager {
         Ok(self.event_log.heads.clone())
     }
 
-    pub(in crate::manager) async fn ensure_key_epoch(&mut self) -> Result<String, NookError> {
-        if !self.event_log.key_epoch.is_empty() {
-            return Ok(self.event_log.key_epoch.clone());
+    pub(in crate::manager) async fn ensure_key_epoch(&mut self) -> Result<EventId, NookError> {
+        if let StoredKeyEpoch::Recorded(epoch) = &self.event_log.key_epoch {
+            return Ok(epoch.clone());
         }
         if let StoredKeyEpoch::Recorded(epoch) =
             NookDatabase::load_key_epoch(&self.vault.store_id).await?
         {
-            self.event_log.key_epoch = epoch;
-            return Ok(self.event_log.key_epoch.clone());
+            self.event_log.key_epoch = StoredKeyEpoch::Recorded(epoch.clone());
+            return Ok(epoch);
         }
-        let epoch = EventId::from_sha256_hex(
-            nook_auth2::Sha256Hex::from_bytes(self.vault.store_id.as_bytes()).as_str(),
-        )?
-        .into_inner();
-        self.event_log.key_epoch = epoch;
+        let epoch = EventId::initial_key_epoch(&self.vault.store_id);
+        self.event_log.key_epoch = StoredKeyEpoch::Recorded(epoch.clone());
         if !self.vault.store_id.is_empty() {
             NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
                 store_id: &self.vault.store_id,
-                epoch: &self.event_log.key_epoch,
+                epoch: &epoch,
             })
             .await?;
         }
-        Ok(self.event_log.key_epoch.clone())
+        Ok(epoch)
     }
 
     pub(super) async fn local_event_snapshot(&self) -> Result<LocalEventSnapshot, NookError> {
@@ -269,11 +263,7 @@ impl NookVaultManager {
             })
             .collect::<Vec<_>>();
         let parents = if targets.is_empty() {
-            self.load_event_heads()
-                .await?
-                .iter()
-                .map(|parent| EventId::parse(parent))
-                .collect::<Result<_, _>>()?
+            self.load_event_heads().await?
         } else {
             self.edit_parents(&targets).await?
         };
@@ -311,28 +301,11 @@ impl NookVaultManager {
         operations: Vec<VaultOperation>,
         parents: Vec<EventId>,
     ) -> Result<EventId, NookError> {
-        let key_epoch = EventId::parse(&self.ensure_key_epoch().await?)?;
+        let key_epoch = self.ensure_key_epoch().await?;
         let built = self
             .build_vault_operations_event(operations, parents, key_epoch)
             .await?;
         self.persist_built_vault_event(built).await
-    }
-
-    /// A security transition must descend from one signed checkpoint.
-    async fn ensure_causal_event_checkpoint(
-        &mut self,
-        expected_epoch: &EventId,
-    ) -> Result<EventId, NookError> {
-        let heads = VaultEventPersistence::new(&self.vault.store_id)
-            .strict_epoch_heads(expected_epoch)
-            .await?;
-        match heads.as_slice() {
-            [] => Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultEventLogRequired,
-            )),
-            [head] => Ok(head.clone()),
-            _ => self.append_observed_operations(Vec::new(), heads).await,
-        }
     }
 
     pub(super) async fn build_vault_operations_event(
@@ -342,22 +315,19 @@ impl NookVaultManager {
         key_epoch: EventId,
     ) -> Result<BuiltVaultEvent, NookError> {
         let signing = self.ensure_signing_identity().await?;
-        let actor_id = signing.actor_id()?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
         let created_at = IsoTimestamp::parse(&crate::BrowserTimestamp::now().into_iso_string())?;
-        let (event, bytes) = AppendEventInput::build(AppendEventInput {
+        let signed = AppendEventInput::build(AppendEventInput {
             store_id: &store_id,
-            actor_id: &actor_id,
             signing_identity: &signing,
-            parents,
+            parents: parents.into(),
             key_epoch: &key_epoch,
             created_at: &created_at,
             operations,
         })?;
-        Ok(BuiltVaultEvent {
-            event,
-            bytes: bytes.into(),
-        })
+        let bytes = nook_core::EventStorageBytes::try_from(&signed)?;
+        let event = nook_core::VaultEvent::from(signed);
+        Ok(BuiltVaultEvent { event, bytes })
     }
 
     pub(super) async fn persist_built_vault_event(
@@ -374,7 +344,7 @@ impl NookVaultManager {
         self.event_log.heads = VaultEventPersistence::new(&self.vault.store_id)
             .append(EventAppend {
                 event: &event,
-                bytes: &bytes,
+                bytes: bytes.clone(),
             })
             .await?;
         if self.vault.crypto.is_unlocked() || self.ensure_vault_crypto_from_cache().await.is_ok() {
@@ -389,8 +359,11 @@ impl NookVaultManager {
                 )?;
             }
         }
-        self.queue_event_outbox_for_current_provider(&event_id, &bytes)
-            .await?;
+        self.queue_event_outbox_for_current_provider(QueuedVaultEvent {
+            event_id: &event_id,
+            bytes: &bytes,
+        })
+        .await?;
         self.persist_projection_cache().await?;
         Ok(event_id)
     }
@@ -501,8 +474,9 @@ impl NookVaultManager {
         &self,
         prior: &str,
     ) -> Result<nook_core::StoredVaultYaml, NookError> {
-        let records = nook_core::VaultRecordSet::new(&self.vault.meta.to_stored_records());
-        let records = records.replacing(&nook_core::VaultFormatDocument::new(prior))?;
+        let stored = self.vault.meta.to_stored_records();
+        let records = nook_core::VaultRecordSet::from(stored.as_slice());
+        let records = records.replacing(&nook_core::VaultFormatDocument::from(prior))?;
         let yaml = records.write_yaml_with_name_architecture(
             VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),
             match &self.vault.vault_name {

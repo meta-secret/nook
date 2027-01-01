@@ -2,15 +2,16 @@
 //! record names from the independently admitted set and recheck the caller
 //! before attaching this position to a live zone request.
 
-use super::super::diagnostics::{CloudKitRequest, ServerError};
+use super::super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
+use super::ICloudCaller;
 use super::{
     DiscoveryState, ICloudDiscovery, ICloudEventStore, ICloudLocation, RecordName, ZoneHistory,
     ZoneIndex,
 };
 use crate::NookError;
-use crate::storage::ResumeEvidence;
 use crate::storage::icloud::{ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT};
 use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::{ICloudResume, ResumeRevision};
 use nook_core::ICloudRequest;
 use nook_core::{
     EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget, PlacedNamespace,
@@ -59,7 +60,7 @@ struct User {
 impl ICloudLocation<'_> {
     /// The caller endpoint is always in the container's public database,
     /// including when the requested record hierarchy is shared or private.
-    async fn caller(&self, client: &Client) -> Result<ResumeEvidence<Sha256Hex>, NookError> {
+    async fn caller(&self, client: &Client) -> Result<ICloudCaller, NookError> {
         let endpoint = format!(
             "https://api.apple-cloudkit.com/database/1/{ICLOUD_CONTAINER_ID}/{ICLOUD_ENVIRONMENT}/public/users/caller"
         );
@@ -68,11 +69,11 @@ impl ICloudLocation<'_> {
         let request = request.fetch_cache_no_store();
         let operation = ICloudRequest::AuthenticationCheck;
         let response = operation
-            .send(request.query(&ICloudEventStore::icloud_auth_query(self.token.expose())))
+            .send(request.query(&CloudKitQuery::from(self.token)))
             .await?;
         match response.status() {
             StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => {
-                return Ok(ResumeEvidence::Cold);
+                return Ok(ICloudCaller::Unidentified);
             }
             status if !status.is_success() => {
                 return Err(operation.answered(status));
@@ -86,14 +87,14 @@ impl ICloudLocation<'_> {
             }
             // Without a stable keyring the session may still use the fresh
             // zone API, but no retained cursor is eligible for this caller.
-            CallerResponse::Unidentified { .. } => return Ok(ResumeEvidence::Cold),
+            CallerResponse::Unidentified { .. } => return Ok(ICloudCaller::Unidentified),
         };
         if self.share.role == ICloudShareRole::Owner
             && user.name.expose() != self.share.owner_record_name
         {
             return Err(NookError::CloudInventoryConflict);
         }
-        Ok(ResumeEvidence::Available(Sha256Hex::from_bytes(
+        Ok(ICloudCaller::Authenticated(Sha256Hex::from_bytes(
             user.name.expose().as_bytes(),
         )))
     }
@@ -111,13 +112,13 @@ impl ICloudLocation<'_> {
                     return Err(NookError::CloudInventoryConflict);
                 }
                 match self.caller(client).await? {
-                    ResumeEvidence::Cold => Ok(ZoneIndex::start(
+                    ICloudCaller::Unidentified => Ok(ZoneIndex::start(
                         &self.share,
                         location,
                         ICloudDiscovery::default(),
                     )),
-                    caller @ ResumeEvidence::Available(_) if caller == index.caller => Ok(*index),
-                    caller @ ResumeEvidence::Available(_) => {
+                    caller @ ICloudCaller::Authenticated(_) if caller == index.caller => Ok(*index),
+                    caller @ ICloudCaller::Authenticated(_) => {
                         // Another participant may be independently authorized
                         // for this share. Never send the previous user's token.
                         let mut fresh =
@@ -163,34 +164,34 @@ impl ICloudDiscovery {
     }
 
     /// Coalesce unchanged checkpoints without reconstructing the ID set.
-    pub(crate) fn revision(&self) -> ResumeEvidence<Sha256Hex> {
+    pub(crate) fn revision(&self) -> ResumeRevision {
         let DiscoveryState::Current(index) = &self.0 else {
-            return ResumeEvidence::Cold;
+            return ResumeRevision::Cold;
         };
-        let (ResumeEvidence::Available(caller), ZoneHistory::Since(cursor)) =
+        let (ICloudCaller::Authenticated(caller), ZoneHistory::Since(cursor)) =
             (&index.caller, &index.since)
         else {
-            return ResumeEvidence::Cold;
+            return ResumeRevision::Cold;
         };
         let mut input = Zeroizing::new(caller.as_str().as_bytes().to_vec());
         input.extend_from_slice(cursor.expose().as_bytes());
-        ResumeEvidence::Available(Sha256Hex::from_bytes(&input))
+        ResumeRevision::Available(Sha256Hex::from_bytes(&input))
     }
 
-    pub(crate) fn checkpoint(&self) -> Result<ResumeEvidence<ICloudCheckpoint>, NookError> {
+    pub(crate) fn checkpoint(&self) -> Result<ICloudResume, NookError> {
         let DiscoveryState::Current(index) = &self.0 else {
-            return Ok(ResumeEvidence::Cold);
+            return Ok(ICloudResume::Cold);
         };
-        let (ResumeEvidence::Available(caller), ZoneHistory::Since(cursor)) =
+        let (ICloudCaller::Authenticated(caller), ZoneHistory::Since(cursor)) =
             (&index.caller, &index.since)
         else {
-            return Ok(ResumeEvidence::Cold);
+            return Ok(ICloudResume::Cold);
         };
         let current = index.listing()?;
         let VaultPlacement::Filed(placed) = current.placement else {
-            return Ok(ResumeEvidence::Cold);
+            return Ok(ICloudResume::Cold);
         };
-        Ok(ResumeEvidence::Available(ICloudCheckpoint {
+        Ok(ICloudResume::Available(ICloudCheckpoint {
             scope: ICloudCheckpoint::scope(&index.target, &placed, &current.ids)?,
             target: index.target.clone(),
             caller: caller.clone(),
@@ -226,7 +227,7 @@ impl ICloudDiscovery {
             target: checkpoint.target,
             location: placed.location().clone(),
             since: ZoneHistory::Since(checkpoint.cursor),
-            caller: ResumeEvidence::Available(checkpoint.caller),
+            caller: ICloudCaller::Authenticated(checkpoint.caller),
             records: BTreeMap::from([(placed.clone(), records)]),
         }))))
     }
@@ -296,8 +297,8 @@ mod tests {
         scope.target.root_record_name = "new-root".into();
         assert!(ICloudDiscovery::restore(scope, &f.placed, &f.ids).is_err());
         let restored = f.restored()?;
-        assert!(matches!(restored.revision(), ResumeEvidence::Cold));
-        assert!(matches!(restored.checkpoint()?, ResumeEvidence::Cold));
+        assert!(matches!(restored.revision(), ResumeRevision::Cold));
+        assert!(matches!(restored.checkpoint()?, ICloudResume::Cold));
         let DiscoveryState::Restored(index) = restored.0 else {
             anyhow::bail!("missing provisional zone")
         };
@@ -359,10 +360,10 @@ mod tests {
         let stub = FetchStub::install(vec![Fixture::caller(), Fixture::empty(), Fixture::empty()])?;
         assert_eq!(f.refresh(&mut discovery).await?.ids, f.ids);
         let revision = discovery.revision();
-        assert!(matches!(revision, ResumeEvidence::Available(_)));
+        assert!(matches!(revision, ResumeRevision::Available(_)));
         assert_eq!(f.refresh(&mut discovery).await?.ids, f.ids);
         assert!(discovery.revision() == revision);
-        let ResumeEvidence::Available(checkpoint) = discovery.checkpoint()? else {
+        let ICloudResume::Available(checkpoint) = discovery.checkpoint()? else {
             anyhow::bail!("checkpoint not available")
         };
         let body = serde_json::to_string(&checkpoint)?;
@@ -433,7 +434,7 @@ mod tests {
         ])?;
         let mut unidentified = f.restored()?;
         assert!(f.refresh(&mut unidentified).await?.ids.is_empty());
-        assert!(matches!(unidentified.checkpoint()?, ResumeEvidence::Cold));
+        assert!(matches!(unidentified.checkpoint()?, ICloudResume::Cold));
         assert_eq!(stub.calls().len(), 2);
         drop(stub);
         let stub = FetchStub::install(vec![FetchRoute::ok(

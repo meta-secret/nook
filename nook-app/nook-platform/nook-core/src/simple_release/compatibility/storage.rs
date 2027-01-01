@@ -180,30 +180,6 @@ impl SimpleLocalContents {
 }
 
 impl SimpleKeyringHeader {
-    pub(super) fn check_reader(
-        self,
-        source: VaultGenerationFormat,
-        reader: &super::SimpleReleaseCapabilities,
-    ) -> Result<(), super::SimpleCompatibilityStatus> {
-        use super::{HeaderProfile, SimpleCompatibilityStatus as Status};
-        match (self, reader.reader_profile) {
-            (Self::V2, HeaderProfile::BrowserKeyringV2) => Ok(()),
-            (Self::PasskeyV1, HeaderProfile::BrowserKeyringV1)
-                if source == VaultGenerationFormat::Baseline && reader.direct == source =>
-            {
-                Ok(())
-            }
-            (Self::PasskeyV1, HeaderProfile::BrowserKeyringV2)
-                if source == VaultGenerationFormat::Baseline
-                    && reader.direct == VaultGenerationFormat::Isolated =>
-            {
-                Ok(())
-            }
-            (Self::Absent | Self::Unknown, _) => Err(Status::Unknown),
-            (Self::V2 | Self::PasskeyV1 | Self::Other(_), _) => Err(Status::Incompatible),
-        }
-    }
-
     pub(super) fn storage(self, keyring: SimpleKeyringEvidence) -> SimpleKeyringStorage {
         match self {
             SimpleKeyringHeader::PasskeyV1 => SimpleKeyringStorage::Observed {
@@ -247,42 +223,6 @@ mod tests {
             assert_eq!(SimpleLocalMigration::outbox_index(&index), expected);
         }
         Ok(())
-    }
-
-    #[test]
-    fn passkey_v1_requires_a_compatible_reader_and_an_unused_destination() {
-        use super::super::{HeaderProfile, SimpleCompatibilityStatus as Status};
-        use std::collections::BTreeMap;
-        let source = SimpleLocalGeneration {
-            format: VaultGenerationFormat::Baseline,
-            state: SimpleLocalState::Active,
-            contents: SimpleLocalContents::VaultAndKeyring,
-            keyring: SimpleKeyringHeader::PasskeyV1,
-            keyring_evidence: SimpleKeyringEvidence::Unchecked,
-            migration: SimpleLocalMigration::NoKnownBlocker,
-        };
-        let target = SimpleLocalGeneration {
-            format: VaultGenerationFormat::Isolated,
-            state: SimpleLocalState::Missing,
-            contents: SimpleLocalContents::None,
-            keyring: SimpleKeyringHeader::Absent,
-            ..source
-        };
-        let copies = [(VaultGenerationFormat::Isolated, target)].into();
-        let original =
-            HeaderProfile::BrowserKeyringV1.capabilities(VaultGenerationFormat::Baseline);
-        let current = HeaderProfile::BrowserKeyringV2.capabilities(VaultGenerationFormat::Baseline);
-        let upgrade = HeaderProfile::BrowserKeyringV2.capabilities(VaultGenerationFormat::Isolated);
-        assert_eq!(source.classify(Some(&original), &copies), Status::Direct);
-        assert_eq!(
-            source.classify(Some(&current), &copies),
-            Status::Incompatible
-        );
-        assert_eq!(source.classify(Some(&upgrade), &copies), Status::Migration);
-        assert_eq!(
-            source.classify(Some(&upgrade), &BTreeMap::new()),
-            Status::Unknown
-        );
     }
 
     #[test]

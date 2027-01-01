@@ -41,8 +41,9 @@ mod recovery;
 pub(crate) mod simple_genesis;
 pub(crate) use genesis_cleanup::SimpleGenesisCompletion;
 pub(crate) use local_key_store::{
-    ApprovedKeyringJoin, LocalKeyStoreDbRebindLocalKeyring, LocalKeyStoreDbSaveAddedPasskeyKeyring,
-    LocalKeyringSigner, MemberSigner, ProtectedLocalKeyringSave,
+    ApprovedKeyringJoin, CheckedKeyringSigningMaterial, LocalKeyStoreDbRebindLocalKeyring,
+    LocalKeyStoreDbSaveAddedPasskeyKeyring, LocalKeyringSigner, MemberSigner,
+    ProtectedLocalKeyringSave,
 };
 
 /// Named values required by `NookDatabase::local_key_entry_for_app_id_from_store`.
@@ -117,16 +118,21 @@ pub(crate) struct KeyringDbEnsureLocalKeyringForAppKey<'a> {
     pub(crate) label: &'a str,
 }
 
+enum LocalKeyringBootstrap<'a> {
+    Ordinary,
+    Protecting(&'a nook_core::LocalKeyStore),
+}
+
 /// Named values required by `NookDatabase::ensure_local_keyring_in_directory`.
 pub(crate) struct KeyringDbEnsureLocalKeyringInDirectory<'a> {
     pub(crate) directory: KeyringDirectory,
     pub(crate) app_key: &'a nook_core::AppKey,
     pub(crate) label: &'a str,
-    pub(crate) allow_peer_only_bootstrap: bool,
+    bootstrap: LocalKeyringBootstrap<'a>,
 }
 
 mod directory_write;
-pub(crate) use directory_write::KeyringDirectoryWrite;
+use directory_write::{DirectoryEdit, OwnedKeyring};
 
 /// Named values required by `NookDatabase::generate_vault_dek_for_keyring`.
 pub(crate) struct KeyringDbGenerateVaultDekForKeyring<'a> {
@@ -304,32 +310,11 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    pub(crate) async fn update_keyring_directory<F, T>(update: F) -> Result<T, NookError>
-    where
-        F: FnOnce(KeyringDirectory) -> Result<KeyringDirectoryWrite<T>, NookError>,
-    {
-        let rexie = NookDatabase::open_nook_database().await?;
-        let transaction = rexie
-            .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Keyring update error: {error:?}")))?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring update store error: {error:?}"))
-        })?;
-        let directory = NookDatabase::load_directory_for_write(&store).await?;
-        let KeyringDirectoryWrite { directory, value } = update(directory)?;
-        NookDatabase::write_keyring_directory(KeyringDbWriteKeyringDirectory {
-            store: &store,
-            directory: &directory,
-        })
-        .await?;
-        transaction
-            .done()
-            .await
-            .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring update completion error: {error:?}"))
-            })?;
-        Ok(value)
+    pub(crate) async fn update_keyring_directory(
+        update: impl FnOnce(KeyringDirectory) -> Result<KeyringDirectory, NookError>,
+    ) -> Result<(), NookError> {
+        let edit = DirectoryEdit::begin().await?;
+        edit.publication.commit(update(edit.directory)?).await
     }
 }
 
@@ -403,16 +388,25 @@ impl NookDatabase {
             directory,
             app_key,
             wrapped_app_key: record,
-            label,
         };
-        let keyring = match target {
-            ProtectedKeyringTarget::Existing => publication.save_existing(signer).await,
-            ProtectedKeyringTarget::New(scope) => publication.save_new(signer, scope).await,
+        let target = match target {
+            ProtectedKeyringTarget::Existing => {
+                local_key_store::ProtectionTarget::Existing { label, signer }
+            }
+            ProtectedKeyringTarget::New(scope) => local_key_store::ProtectionTarget::New {
+                label,
+                signer,
+                scope,
+            },
         };
-        if keyring.is_err() {
-            drop(transaction.abort().await);
-            return keyring;
-        }
+        let prepared = publication.prepare(target).await?;
+        let keyring = match prepared.persist().await {
+            Ok(saved) => saved,
+            Err(error) => {
+                drop(transaction.abort().await);
+                return Err(error);
+            }
+        };
         if !transaction
             .done()
             .await
@@ -423,7 +417,7 @@ impl NookDatabase {
         {
             return Err(NookError::IndexedDb(format!("{context} was aborted.")));
         }
-        keyring
+        Ok(keyring)
     }
 }
 
@@ -448,7 +442,6 @@ impl NookDatabase {
                         signing_public_key: &signing_public_key,
                     },
                 })
-                .map(KeyringDirectoryWrite::from)
                 .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))
         })
         .await
@@ -464,29 +457,28 @@ impl NookDatabase {
         request: KeyringDbEnsureLocalKeyringForAppKey<'_>,
     ) -> Result<nook_core::Keyring, NookError> {
         let KeyringDbEnsureLocalKeyringForAppKey { app_key, label } = request;
-        NookDatabase::update_keyring_directory(move |directory| {
-            NookDatabase::ensure_local_keyring_in_directory(
-                KeyringDbEnsureLocalKeyringInDirectory {
-                    directory,
-                    app_key,
-                    label,
-                    allow_peer_only_bootstrap: false,
-                },
-            )
-        })
-        .await
+        let edit = DirectoryEdit::begin().await?;
+        let owned =
+            Self::ensure_local_keyring_in_directory(KeyringDbEnsureLocalKeyringInDirectory {
+                directory: edit.directory,
+                app_key,
+                label,
+                bootstrap: LocalKeyringBootstrap::Ordinary,
+            })?;
+        edit.publication.commit(owned.directory).await?;
+        Ok(owned.keyring)
     }
 }
 
 impl NookDatabase {
     fn ensure_local_keyring_in_directory(
         request: KeyringDbEnsureLocalKeyringInDirectory<'_>,
-    ) -> Result<KeyringDirectoryWrite<nook_core::Keyring>, NookError> {
+    ) -> Result<OwnedKeyring, NookError> {
         let KeyringDbEnsureLocalKeyringInDirectory {
             mut directory,
             app_key,
             label,
-            allow_peer_only_bootstrap,
+            bootstrap,
         } = request;
         let keyring_id = match directory
             .keyring_for_app_key(app_key)
@@ -494,7 +486,9 @@ impl NookDatabase {
         {
             AppKeyMembership::Enrolled(keyring_id) => keyring_id,
             AppKeyMembership::Unenrolled
-                if directory.keyrings().is_empty() || allow_peer_only_bootstrap =>
+                if directory.keyrings().is_empty()
+                    || matches!(bootstrap, LocalKeyringBootstrap::Protecting(store)
+                        if store.entries().is_empty() && matches!(directory.selection(), KeyringSelection::Empty)) =>
             {
                 let resolved_keyring = directory
                     .create_keyring(KeyringCreation {
@@ -510,17 +504,15 @@ impl NookDatabase {
                 return Err(NookError::from(MultiDeviceError::KeyringEnrollmentRequired));
             }
         };
-        let value = directory
+        let keyring = directory
             .keyrings()
             .iter()
             .find(|keyring| keyring.keyring_id == keyring_id)
             .cloned()
-            .ok_or_else(|| {
-                NookError::MultiDevice(MultiDeviceError::KeyringNotFound {
-                    keyring_id: keyring_id.to_string(),
-                })
-            })?;
-        Ok(KeyringDirectoryWrite { directory, value })
+            .ok_or(NookError::MultiDevice(MultiDeviceError::KeyringNotFound {
+                keyring_id,
+            }))?;
+        Ok(OwnedKeyring { directory, keyring })
     }
 }
 
@@ -533,21 +525,16 @@ impl NookDatabase {
             app_key,
             store_id,
         } = request;
-        let keyring_id = keyring_id.clone();
-        let app_key = app_key.clone();
-        NookDatabase::update_keyring_directory(move |directory| {
-            directory
-                .open_or_generate_vault_dek_for_keyring(DirectoryOwnedVaultOpening {
-                    keyring_id: &keyring_id,
-                    vault: KeyringVaultKeyOpening {
-                        app_key: &app_key,
-                        store_id,
-                    },
-                })
-                .map(KeyringDirectoryWrite::from)
-                .map_err(|rejected| NookError::from(rejected.into_cause()))
-        })
-        .await
+        let edit = DirectoryEdit::begin().await?;
+        let opened = edit
+            .directory
+            .open_or_generate_vault_dek_for_keyring(DirectoryOwnedVaultOpening {
+                keyring_id,
+                vault: KeyringVaultKeyOpening { app_key, store_id },
+            })
+            .map_err(|rejected| NookError::from(rejected.into_cause()))?;
+        edit.publication.commit(opened.directory).await?;
+        Ok(opened.keys)
     }
 }
 
@@ -566,7 +553,7 @@ pub(crate) use local_key_store::{
 #[cfg(test)]
 mod tests {
 
-    use crate::storage::keyring::KeyringDirectoryWrite;
+    use crate::storage::keyring::DirectoryEdit;
 
     use nook_core::KeyringCreation;
     use nook_core::{AppKey, KeyringDirectory, KeyringSelection};
@@ -610,17 +597,16 @@ mod tests {
             })
             .await?;
         let second_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
-        let second_id = NookDatabase::update_keyring_directory(move |directory| {
-            directory
-                .create_keyring(KeyringCreation {
-                    label: "Work",
-                    app_key: &second_key,
-                    member_label: MemberLabelState::Unnamed,
-                })
-                .map(KeyringDirectoryWrite::from)
-                .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))
-        })
-        .await?;
+        let edit = DirectoryEdit::begin().await?;
+        let second = edit
+            .directory
+            .create_keyring(KeyringCreation {
+                label: "Work",
+                app_key: &second_key,
+                member_label: MemberLabelState::Unnamed,
+            })
+            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+        edit.publication.commit(second.directory).await?;
 
         let resolved =
             NookDatabase::ensure_local_keyring_for_app_key(KeyringDbEnsureLocalKeyringForAppKey {
@@ -632,7 +618,7 @@ mod tests {
         assert_eq!(resolved.keyring_id, first.keyring_id);
         assert_eq!(
             NookDatabase::load_keyring_directory().await?.selection(),
-            &KeyringSelection::Selected(second_id),
+            &KeyringSelection::Selected(second.keyring_id),
         );
         NookDatabase::clear_keyring_directory_for_test().await
     }

@@ -472,7 +472,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn policy_wrappers_project_edit_and_sync_start_paths() {
+    fn policy_wrappers_project_edit_and_sync_start_paths() -> Result<(), crate::NookRejection> {
         let policy = NookVaultClientPolicy::new();
 
         assert_eq!(
@@ -481,6 +481,21 @@ mod tests {
         );
         assert!(policy.edits_blocked(0, false));
         assert!(!policy.edits_blocked(0, true));
+        let catalog = nook_core::AppLocale::get_translation_catalog("en");
+        assert_eq!(
+            policy.edit_block_message(1, false, catalog, "en")?,
+            "Security conflict detected. Sync from all devices before editing."
+        );
+        assert!(
+            policy
+                .edit_block_message(0, true, catalog, "en")
+                .is_err_and(|error| matches!(
+                    error.failure(),
+                    nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
+                        nook_core::EnginePrecondition::StateInvariant
+                    ))
+                ))
+        );
 
         assert!(policy.should_sync_from_providers(false, false, false, false, false, 1));
         assert!(policy.should_sync_from_providers(true, true, true, true, true, 1));
@@ -515,6 +530,7 @@ mod tests {
             ),
             nook_core::VaultSyncTimerTickDecision::SkipNoRemoteUpdates
         );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -680,69 +696,19 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn policy_adapter_executes_sync_connection_and_projection_paths_in_wasm() {
+    fn policy_adapter_executes_sync_connection_and_projection_paths_in_wasm()
+    -> Result<(), crate::NookRejection> {
         let policy = NookVaultClientPolicy::new();
-        let _ = policy.manual_sync_has_target(true, 1);
-        let _ = policy.manual_sync_has_target(false, 0);
-        let _ = policy.edit_block_reason(1, false);
-        let _ = policy.edit_block_reason(0, true);
-        let _ = policy.edits_blocked(1, false);
-        let _ = policy.edits_blocked(0, true);
-        let _ = policy.edit_block_message(1, false, "{}", "en");
-        let _ = policy.is_sync_activity_visible(true, false, false, false);
-        let _ = policy.should_sync_from_providers(true, true, true, true, true, 1);
-        let _ = policy.vault_sync_timer_start_decision(
-            true,
-            false,
-            nook_core::JoinEnrollmentState::NeedsRequest,
-            true,
-        );
-        let _ = policy.vault_sync_timer_tick_decision(
-            false,
-            false,
-            false,
-            false,
-            true,
-            nook_core::JoinEnrollmentState::Pending,
-            true,
-            1,
-        );
-        for freshness in [
-            nook_core::ProviderSyncFreshness::Scheduled,
-            nook_core::ProviderSyncFreshness::Forced,
-        ] {
-            let _ = policy.vault_storage_sync_decision(
-                freshness, false, false, false, false, true, 1, true, true,
-            );
-        }
-        let _ = policy.should_auto_unlock(false, true, 1, false, false);
-        let _ = policy.should_show_login_vault_picker(false, 2, false, false, false, true);
-        for status in [
-            nook_core::VaultAccessStatus::RemoteMissing,
-            nook_core::VaultAccessStatus::NeedsEnrollment,
-            nook_core::VaultAccessStatus::Ready,
-            nook_core::VaultAccessStatus::JoinPending,
-        ] {
-            let _ = policy.vault_connect_probe_decision(status, false, 1);
-            let _ = policy.vault_connect_gate_decision(status);
-            let _ = policy.unauthenticated_sync_decision(
-                true,
-                true,
-                status,
-                nook_core::JoinEnrollmentState::None,
-                false,
-            );
-        }
-        let _ = policy.should_auto_connect_after_approval(false, false, false, false);
-        let _ = policy.normalized_secret_page_offset(10, 20, 5);
-        for (selected, id, verifying) in [
-            (false, "", false),
-            (true, "store-1", false),
-            (true, "store-1", true),
-        ] {
-            let decision = policy.vault_switch_target("store-2", selected, id, verifying);
-            let _ = decision.state();
-            let _ = decision.target();
-        }
+        assert!(policy.manual_sync_has_target(true, 1));
+        assert!(!policy.manual_sync_has_target(false, 0));
+        let first = policy.vault_switch_target("store-2", false, "", false);
+        assert_eq!(first.target()?, "store-2");
+        let selected = policy.vault_switch_target(" store-2 ", true, "store-1", false);
+        assert_eq!(selected.state(), NookVaultSwitchState::Switch);
+        assert_eq!(selected.target()?, "store-2");
+        let verifying = policy.vault_switch_target("store-2", true, "store-1", true);
+        assert_eq!(verifying.state(), NookVaultSwitchState::NoChange);
+        assert!(verifying.target().is_err());
+        Ok(())
     }
 }

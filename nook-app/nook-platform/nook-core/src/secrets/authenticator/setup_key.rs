@@ -5,66 +5,65 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use super::{AuthenticatorSecret, TotpSecret};
+use super::{AuthenticatorSecret, DecodedSecretKey, TotpSecret};
 use crate::ValidationError;
 use std::mem;
 use zeroize::Zeroizing;
 
 const MIN_SECRET_BYTES: usize = 10;
 
-impl TotpSecret {
-    pub fn parse(value: &str) -> Result<Self, ValidationError> {
-        let mut normalized = Base32SetupKey(value).normalize();
-        let decoded = Base32SetupKey(&normalized).decode()?;
-        if decoded.len() < MIN_SECRET_BYTES {
-            return Err(ValidationError::AuthenticatorSecretInvalid);
-        }
+impl TryFrom<&str> for TotpSecret {
+    type Error = ValidationError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let mut normalized = Zeroizing::new(String::with_capacity(value.len()));
+        normalized.extend(
+            value
+                .chars()
+                .filter(|character| !character.is_ascii_whitespace() && *character != '-')
+                .map(|character| character.to_ascii_uppercase()),
+        );
+        let unpadded_len = normalized.trim_end_matches('=').len();
+        normalized.truncate(unpadded_len);
+        DecodedSecretKey::try_from(Base32SetupKey(&normalized))?;
         Ok(Self(mem::take(&mut *normalized)))
     }
+}
 
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: decodes the Base32 TOTP secret into RFC algorithm key bytes"
-        )
-    )]
-    pub fn decoded(&self) -> Result<Zeroizing<Vec<u8>>, ValidationError> {
-        Base32SetupKey(&self.0).decode()
+impl TotpSecret {
+    pub(super) fn canonicalize(&self) -> Result<Self, ValidationError> {
+        let Self(text) = self;
+        Self::try_from(text.as_str())
     }
 
     /// Compare a manual key after canonicalization; a valid URI always replaces setup.
     pub fn replacement_differs(&self, candidate: &str) -> Result<bool, ValidationError> {
-        let stored = Self::parse(self.as_str())?;
+        let stored = self.canonicalize()?;
         if candidate.trim().starts_with("otpauth://") {
             AuthenticatorSecret::from_otpauth_uri(candidate)?;
             return Ok(true);
         }
-        Ok(stored != Self::parse(candidate)?)
+        Ok(stored != Self::try_from(candidate)?)
     }
 }
 
 struct Base32SetupKey<'a>(&'a str);
 
-impl Base32SetupKey<'_> {
-    fn normalize(&self) -> Zeroizing<String> {
-        let mut normalized = Zeroizing::new(
-            self.0
-                .chars()
-                .filter(|character| !character.is_ascii_whitespace() && *character != '-')
-                .map(|character| character.to_ascii_uppercase())
-                .collect::<String>(),
-        );
-        let unpadded_len = normalized.trim_end_matches('=').len();
-        normalized.truncate(unpadded_len);
-        normalized
-    }
+impl TryFrom<&TotpSecret> for DecodedSecretKey {
+    type Error = ValidationError;
 
-    fn decode(&self) -> Result<Zeroizing<Vec<u8>>, ValidationError> {
-        let mut output = Zeroizing::new(Vec::with_capacity(self.0.len() * 5 / 8));
+    fn try_from(TotpSecret(encoded): &TotpSecret) -> Result<Self, Self::Error> {
+        Self::try_from(Base32SetupKey(encoded))
+    }
+}
+
+impl TryFrom<Base32SetupKey<'_>> for DecodedSecretKey {
+    type Error = ValidationError;
+    fn try_from(Base32SetupKey(encoded): Base32SetupKey<'_>) -> Result<Self, Self::Error> {
+        let mut output = Zeroizing::new(Vec::with_capacity(encoded.len() * 5 / 8));
         let mut buffer = 0_u32;
         let mut bits = 0_u8;
-        for character in self.0.trim_end_matches('=').chars() {
+        for character in encoded.trim_end_matches('=').chars() {
             let digit = match character {
                 'A'..='Z' => u32::from(character) - u32::from('A'),
                 '2'..='7' => u32::from(character) - u32::from('2') + 26,
@@ -72,7 +71,7 @@ impl Base32SetupKey<'_> {
             };
             buffer = (buffer << 5) | digit;
             bits += 5;
-            if bits >= 8 {
+            if let 8.. = bits {
                 bits -= 8;
                 output.push(
                     u8::try_from((buffer >> bits) & 0xff)
@@ -81,48 +80,61 @@ impl Base32SetupKey<'_> {
                 buffer &= (1_u32 << bits) - 1;
             }
         }
-        if output.is_empty() {
-            return Err(ValidationError::AuthenticatorSecretInvalid);
+        match output.len() {
+            MIN_SECRET_BYTES.. => Ok(Self(output)),
+            _ => Err(ValidationError::AuthenticatorSecretInvalid),
         }
-        Ok(output)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Base32SetupKey;
+    use super::{Base32SetupKey, DecodedSecretKey};
     use crate::{AuthenticatorSecret, TotpSecret, ValidationError};
     use zeroize::{Zeroize, Zeroizing};
+
+    impl DecodedSecretKey {
+        fn assert_ten_bytes_and_wipe(mut self) {
+            let Self(bytes) = &mut self;
+            assert_eq!(bytes.len(), 10);
+            bytes.zeroize();
+            assert!(bytes.is_empty());
+        }
+    }
 
     #[test]
     fn normalization_only_removes_ascii_whitespace_hyphens_and_terminal_padding()
     -> anyhow::Result<()> {
-        let normalized = Base32SetupKey(" jb-sw\tY3dp\nehpk3pxp==== ").normalize();
-        assert_eq!(normalized.as_str(), "JBSWY3DPEHPK3PXP");
+        let normalized = TotpSecret::try_from(" jb-sw\tY3dp\nehpk3pxp==== ")?;
+        assert_eq!(normalized, TotpSecret::try_from("JBSWY3DPEHPK3PXP")?);
+        assert_eq!(TotpSecret::try_from("JBSWY3DPEHPK3PXP====")?, normalized);
         assert!(matches!(
-            TotpSecret::parse("JBSWY3DP\u{2003}EHPK3PXP"),
+            TotpSecret::try_from("JBSWY3DP\u{2003}EHPK3PXP"),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
         assert!(matches!(
-            TotpSecret::parse("JBSWY3DP=EHPK3PXP"),
+            TotpSecret::try_from("JBSWY3DP=EHPK3PXP"),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
-        assert_eq!(TotpSecret::parse(&normalized)?.decoded()?.len(), 10);
+        DecodedSecretKey::try_from(&normalized)?.assert_ten_bytes_and_wipe();
         Ok(())
     }
 
     #[test]
     fn decoder_preserves_discarded_trailing_bits_and_minimum_length() -> anyhow::Result<()> {
-        let canonical = TotpSecret::parse("JBSWY3DPEHPK3PXP")?;
-        let trailing = TotpSecret::parse("JBSWY3DPEHPK3PXP7")?;
-        assert_eq!(*canonical.decoded()?, *trailing.decoded()?);
-        assert_ne!(canonical.as_str(), trailing.as_str());
+        let canonical = TotpSecret::try_from("JBSWY3DPEHPK3PXP")?;
+        let trailing = TotpSecret::try_from("JBSWY3DPEHPK3PXP7")?;
+        assert!(
+            DecodedSecretKey::try_from(&canonical)?.eq(&DecodedSecretKey::try_from(&trailing)?),
+            "unused trailing bits changed the decoded key"
+        );
+        assert_ne!(canonical, trailing);
         assert!(matches!(
-            TotpSecret::parse("JBSWY3DPEHPK3PX"),
+            TotpSecret::try_from("JBSWY3DPEHPK3PX"),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
         assert!(matches!(
-            Base32SetupKey("A").decode(),
+            DecodedSecretKey::try_from(Base32SetupKey("A")),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
         Ok(())
@@ -132,14 +144,14 @@ mod tests {
     fn decode_failure_does_not_mutate_the_source_and_success_is_zeroizing() -> anyhow::Result<()> {
         let source = Zeroizing::new("JBSWY3DPEHPK3PXP!".to_owned());
         assert!(matches!(
-            Base32SetupKey(&source).decode(),
+            DecodedSecretKey::try_from(Base32SetupKey(&source)),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
-        assert_eq!(source.as_str(), "JBSWY3DPEHPK3PXP!");
-        let mut decoded: Zeroizing<Vec<u8>> = Base32SetupKey("JBSWY3DPEHPK3PXP").decode()?;
-        assert_eq!(decoded.len(), 10);
-        decoded.zeroize();
-        assert!(decoded.iter().all(|byte| *byte == 0));
+        assert!(
+            source.eq(&Zeroizing::new("JBSWY3DPEHPK3PXP!".to_owned())),
+            "failed decoding changed the input key"
+        );
+        DecodedSecretKey::try_from(Base32SetupKey("JBSWY3DPEHPK3PXP"))?.assert_ten_bytes_and_wipe();
         Ok(())
     }
 
@@ -188,12 +200,13 @@ mod tests {
 
     #[test]
     fn comparison_validates_uri_instead_of_treating_any_prefix_as_changed() -> anyhow::Result<()> {
-        let stored = TotpSecret::parse("JBSWY3DPEHPK3PXP")?;
+        let stored = TotpSecret::try_from("JBSWY3DPEHPK3PXP")?;
         assert!(matches!(
             stored.replacement_differs("otpauth://hotp/item?secret=JBSWY3DPEHPK3PXP"),
             Err(ValidationError::AuthenticatorUriInvalid)
         ));
-        assert!(!stored.replacement_differs("jbsw y3dp ehpk 3pxp===")?);
+        assert!(!stored.replacement_differs("jbsw-y3dp ehpk-3pxp===")?);
+        assert!(stored.replacement_differs("KRUGS4ZANFZSAYJA")?);
         assert!(
             stored.replacement_differs("otpauth://totp/Issuer:account?secret=JBSWY3DPEHPK3PXP")?
         );

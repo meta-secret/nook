@@ -103,10 +103,7 @@ impl VaultAppRoster {
         let mut roster = Self::default();
         for event_id in graph.topological_order()? {
             let EventLookup::Recorded(event) = graph.get(&event_id) else {
-                return Err(EventError::MissingEvent {
-                    event_id: event_id.to_string(),
-                }
-                .into());
+                return Err(EventError::MissingEvent { event_id }.into());
             };
             event.validate_envelope(request.store_id)?;
             for operation in &event.body.operations {

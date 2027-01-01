@@ -1,8 +1,8 @@
 //! Build-time catalog ownership and application composition, shared with the Rust code generator.
 
+use serde::Serialize;
 use serde::de::{Deserialize, Deserializer, Error as DeserializeError, MapAccess, Visitor};
-use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -116,46 +116,94 @@ impl Owner {
         }
     }
 
-    const fn belongs_to(self, application: Application) -> bool {
+    const fn audience(self, application: Application) -> Audience {
         match application {
-            Application::Complete => true,
-            // Both vault entrypoints mount the shared vault-app. It presents the web side
-            // of the extension handshake, but never renders the extension's own surfaces.
-            Application::Simple | Application::Sentinel => !matches!(self, Self::BrowserExtension),
-            Application::Extension => matches!(
-                self,
+            Application::Complete => Audience::Included,
+            Application::Simple | Application::Sentinel => match self {
+                Self::BrowserExtension => Audience::Excluded,
                 Self::Shared
-                    | Self::Errors
-                    | Self::VaultAuth
-                    | Self::ExtensionBridge
-                    | Self::VaultSecrets
-                    | Self::Login
-                    | Self::BrowserExtension
-            ),
+                | Self::Errors
+                | Self::VaultShell
+                | Self::VaultAuth
+                | Self::VaultContent
+                | Self::ExtensionBridge
+                | Self::VaultSecrets
+                | Self::PasswordImport
+                | Self::Login
+                | Self::Keyrings
+                | Self::Join
+                | Self::Providers
+                | Self::Settings => Audience::Included,
+            },
+            Application::Extension => match self {
+                Self::Shared
+                | Self::Errors
+                | Self::VaultAuth
+                | Self::ExtensionBridge
+                | Self::VaultSecrets
+                | Self::Login
+                | Self::BrowserExtension => Audience::Included,
+                Self::VaultShell
+                | Self::VaultContent
+                | Self::PasswordImport
+                | Self::Keyrings
+                | Self::Join
+                | Self::Providers
+                | Self::Settings => Audience::Excluded,
+            },
+        }
+    }
+
+    fn sources(self, root: &Path) -> SourceFiles {
+        let directory = root.join(self.directory());
+        SourceFiles {
+            owner: self,
+            english: directory.join("en.json"),
+            russian: directory.join("ru.json"),
         }
     }
 }
 
+enum Audience {
+    Included,
+    Excluded,
+}
+
+struct SourceFiles {
+    owner: Owner,
+    english: PathBuf,
+    russian: PathBuf,
+}
+
+impl SourceFiles {
+    fn read(self) -> Result<SourcePair, CatalogError> {
+        Ok(SourcePair {
+            owner: self.owner,
+            path: String::new(),
+            english: SourceNode::read(&self.english)?,
+            russian: SourceNode::read(&self.russian)?,
+        })
+    }
+}
+
 impl Locale {
+    #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
             Self::En => "en",
             Self::Ru => "ru",
         }
     }
-
-    fn path(self, root: &Path, owner: Owner) -> PathBuf {
-        root.join(owner.directory())
-            .join(format!("{}.json", self.code()))
-    }
 }
 
 #[derive(Debug)]
 enum SourceNode {
-    Text(String),
+    Text(Message),
     Group(BTreeMap<String, Self>),
 }
 
+// Serde's derived map decoder would silently replace repeated keys. Check
+// names and duplicates while MapAccess still exposes every source entry.
 struct SourceVisitor;
 
 impl<'de> Visitor<'de> for SourceVisitor {
@@ -166,11 +214,11 @@ impl<'de> Visitor<'de> for SourceVisitor {
     }
 
     fn visit_str<E: DeserializeError>(self, value: &str) -> Result<Self::Value, E> {
-        Ok(SourceNode::Text(value.to_owned()))
+        Ok(SourceNode::Text(Message(value.to_owned())))
     }
 
     fn visit_string<E: DeserializeError>(self, value: String) -> Result<Self::Value, E> {
-        Ok(SourceNode::Text(value))
+        Ok(SourceNode::Text(Message(value)))
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Self::Value, A::Error> {
@@ -211,149 +259,390 @@ impl SourceNode {
     }
 }
 
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Message(String);
+
+impl Message {
+    /// Encode a bootstrap message directly into the generated `TypeScript` literal.
+    pub fn write_literal(&self, output: &mut String) {
+        let Self(text) = self;
+        output.push('\'');
+        for character in text.chars() {
+            match character {
+                '\\' => output.push_str("\\\\"),
+                '\'' => output.push_str("\\'"),
+                '\n' => output.push_str("\\n"),
+                '\r' => output.push_str("\\r"),
+                other => output.push(other),
+            }
+        }
+        output.push('\'');
+    }
+}
+
+/// Two independently decoded documents belonging to a single source.
+struct SourcePair {
+    owner: Owner,
+    path: String,
+    english: SourceNode,
+    russian: SourceNode,
+}
+
+/// A feature that passed the bilateral shape check. Its root is always a group.
+struct Feature {
+    owner: Owner,
+    entries: BTreeMap<String, CatalogNode>,
+}
+
 enum CatalogNode {
     Group(BTreeMap<String, Self>),
     Message {
         owner: Owner,
-        en: String,
-        ru: String,
+        translations: Translations,
     },
 }
 
-impl CatalogNode {
-    fn pair(
-        owner: Owner,
-        path: &str,
-        en: SourceNode,
-        ru: SourceNode,
-    ) -> Result<Self, CatalogError> {
-        match (en, ru) {
-            (SourceNode::Text(en), SourceNode::Text(ru)) if !path.is_empty() => {
-                Ok(Self::Message { owner, en, ru })
-            }
-            (SourceNode::Group(en), SourceNode::Group(mut ru)) if !en.is_empty() => {
-                let mut children = BTreeMap::new();
-                for (name, value) in en {
-                    let next = Self::child_path(path, &name);
-                    let translated =
-                        ru.remove(&name)
-                            .ok_or_else(|| CatalogError::MissingRussian {
-                                directory: owner.directory(),
-                                path: next.clone(),
-                            })?;
-                    children.insert(name, Self::pair(owner, &next, value, translated)?);
+impl TryFrom<SourcePair> for Feature {
+    type Error = CatalogError;
+
+    fn try_from(pair: SourcePair) -> Result<Self, Self::Error> {
+        let owner = pair.owner;
+        match CatalogNode::try_from(pair)? {
+            CatalogNode::Group(entries) => Ok(Self { owner, entries }),
+            CatalogNode::Message { .. } => Err(CatalogError::MismatchedShape {
+                directory: owner.directory(),
+                path: String::new(),
+            }),
+        }
+    }
+}
+
+impl TryFrom<SourcePair> for CatalogNode {
+    type Error = CatalogError;
+
+    fn try_from(pair: SourcePair) -> Result<Self, Self::Error> {
+        let SourcePair {
+            owner,
+            path,
+            english,
+            russian,
+        } = pair;
+        match (english, russian) {
+            (SourceNode::Text(english), SourceNode::Text(russian)) => Ok(Self::Message {
+                owner,
+                translations: Translations { english, russian },
+            }),
+            (SourceNode::Group(english), SourceNode::Group(russian)) if !english.is_empty() => {
+                GroupPair {
+                    owner,
+                    path,
+                    english,
+                    russian,
                 }
-                if let Some(name) = ru.keys().next() {
-                    return Err(CatalogError::MissingEnglish {
-                        directory: owner.directory(),
-                        path: Self::child_path(path, name),
-                    });
-                }
-                Ok(Self::Group(children))
+                .join()
             }
             _ => Err(CatalogError::MismatchedShape {
                 directory: owner.directory(),
-                path: path.to_owned(),
+                path,
             }),
         }
     }
+}
 
-    fn child_path(parent: &str, name: &str) -> String {
-        if parent.is_empty() {
-            name.to_owned()
-        } else {
-            format!("{parent}.{name}")
+struct GroupPair {
+    owner: Owner,
+    path: String,
+    english: BTreeMap<String, SourceNode>,
+    russian: BTreeMap<String, SourceNode>,
+}
+
+impl GroupPair {
+    fn join(self) -> Result<CatalogNode, CatalogError> {
+        let Self {
+            owner,
+            path,
+            english,
+            mut russian,
+        } = self;
+        let mut children = BTreeMap::new();
+        for (name, value) in english {
+            let next = CatalogPrefix(&path).child(&name);
+            let translated = russian
+                .remove(&name)
+                .ok_or_else(|| CatalogError::MissingRussian {
+                    directory: owner.directory(),
+                    path: next.clone(),
+                })?;
+            let pair = SourcePair {
+                owner,
+                path: next,
+                english: value,
+                russian: translated,
+            };
+            children.insert(name, CatalogNode::try_from(pair)?);
         }
-    }
-
-    fn merge(self, owner: Owner, path: &str, other: Self) -> Result<Self, CatalogError> {
-        match (self, other) {
-            (Self::Group(mut existing), Self::Group(incoming)) => {
-                for (name, node) in incoming {
-                    let merged = if let Some(previous) = existing.remove(&name) {
-                        previous.merge(owner, &Self::child_path(path, &name), node)?
-                    } else {
-                        node
-                    };
-                    existing.insert(name, merged);
-                }
-                Ok(Self::Group(existing))
-            }
-            _ => Err(CatalogError::DuplicateOwner {
+        if let Some(name) = russian.keys().next() {
+            return Err(CatalogError::MissingEnglish {
                 directory: owner.directory(),
-                path: path.to_owned(),
-            }),
+                path: CatalogPrefix(&path).child(name),
+            });
+        }
+        Ok(CatalogNode::Group(children))
+    }
+}
+
+struct Insertion {
+    owner: Owner,
+    path: String,
+    node: CatalogNode,
+}
+
+struct CatalogPrefix<'a>(&'a str);
+
+impl CatalogPrefix<'_> {
+    fn child(self, name: &str) -> String {
+        match self {
+            Self("") => name.to_owned(),
+            Self(parent) => format!("{parent}.{name}"),
         }
     }
+}
 
-    fn project(&self, application: Application, locale: Locale) -> Option<Value> {
+impl CatalogNode {
+    fn merge(self, incoming: Insertion) -> Result<Self, CatalogError> {
+        let Insertion { owner, path, node } = incoming;
+        let (Self::Group(mut existing), Self::Group(incoming)) = (self, node) else {
+            return Err(CatalogError::DuplicateOwner {
+                directory: owner.directory(),
+                path,
+            });
+        };
+        for (name, node) in incoming {
+            let merged = match existing.remove(&name) {
+                Some(previous) => previous.merge(Insertion {
+                    owner,
+                    path: CatalogPrefix(&path).child(&name),
+                    node,
+                })?,
+                None => node,
+            };
+            existing.insert(name, merged);
+        }
+        Ok(Self::Group(existing))
+    }
+
+    fn project(&self, selection: Selection) -> Projection<'_> {
         match self {
-            Self::Message { owner, en, ru } => owner.belongs_to(application).then(|| {
-                Value::String(
-                    match locale {
-                        Locale::En => en,
-                        Locale::Ru => ru,
-                    }
-                    .clone(),
-                )
-            }),
-            Self::Group(children) => {
-                let object: Map<String, Value> = children
-                    .iter()
-                    .filter_map(|(name, node)| {
-                        node.project(application, locale)
-                            .map(|value| (name.clone(), value))
-                    })
-                    .collect();
-                (!object.is_empty()).then_some(Value::Object(object))
+            Self::Message {
+                owner,
+                translations,
+            } => match owner.audience(selection.application) {
+                Audience::Excluded => Projection::Excluded,
+                Audience::Included => {
+                    Projection::Included(Entry::Message(translations.select(selection.locale)))
+                }
+            },
+            Self::Group(children) => selection.project_group(children),
+        }
+    }
+}
+
+struct Translations {
+    english: Message,
+    russian: Message,
+}
+
+impl Translations {
+    fn select(&self, locale: Locale) -> &Message {
+        match locale {
+            Locale::En => &self.english,
+            Locale::Ru => &self.russian,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Selection {
+    pub application: Application,
+    pub locale: Locale,
+}
+
+impl Selection {
+    fn project_group(self, children: &BTreeMap<String, CatalogNode>) -> Projection<'_> {
+        let mut visible = BTreeMap::new();
+        for (name, child) in children {
+            if let Projection::Included(entry) = child.project(self) {
+                visible.insert(name.as_str(), entry);
             }
         }
+        match visible.len() {
+            0 => Projection::Excluded,
+            _ => Projection::Included(Entry::Group(visible)),
+        }
+    }
+}
+
+enum Projection<'a> {
+    Included(Entry<'a>),
+    Excluded,
+}
+
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Entry<'a> {
+    Message(&'a Message),
+    Group(BTreeMap<&'a str, Self>),
+}
+
+/// A locale projection can only contain text or nested translation groups.
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Bundle<'a> {
+    entries: BTreeMap<&'a str, Entry<'a>>,
+}
+
+pub enum Lookup<'a> {
+    Missing,
+    Message(&'a Message),
+    Group(&'a BTreeMap<&'a str, Entry<'a>>),
+}
+
+impl Bundle<'_> {
+    #[must_use]
+    pub fn lookup(&self, path: &str) -> Lookup<'_> {
+        let mut current = Lookup::Group(&self.entries);
+        for part in path.split('.') {
+            let Lookup::Group(group) = current else {
+                return Lookup::Missing;
+            };
+            current = match group.get(part) {
+                Some(Entry::Message(message)) => Lookup::Message(message),
+                Some(Entry::Group(group)) => Lookup::Group(group),
+                None => return Lookup::Missing,
+            };
+        }
+        current
+    }
+}
+
+#[derive(Default)]
+struct Assembly {
+    entries: BTreeMap<String, CatalogNode>,
+}
+
+impl Assembly {
+    fn add(mut self, feature: Feature) -> Result<Self, CatalogError> {
+        let Feature { owner, entries } = feature;
+        for (name, node) in entries {
+            let merged = match self.entries.remove(&name) {
+                Some(previous) => previous.merge(Insertion {
+                    owner,
+                    path: name.clone(),
+                    node,
+                })?,
+                None => node,
+            };
+            self.entries.insert(name, merged);
+        }
+        Ok(self)
     }
 }
 
 pub struct Catalogs {
-    root: CatalogNode,
+    contents: Assembly,
 }
 
 impl Catalogs {
     pub fn source_files(app_root: &Path) -> impl Iterator<Item = [PathBuf; 2]> + '_ {
-        Owner::ALL
-            .into_iter()
-            .map(move |owner| [Locale::En, Locale::Ru].map(|locale| locale.path(app_root, owner)))
+        Owner::ALL.into_iter().map(move |owner| {
+            let files = owner.sources(app_root);
+            [files.english, files.russian]
+        })
     }
 
+    /// # Errors
+    /// Rejects unreadable, malformed, asymmetric or multiply owned fragments.
     pub fn load(app_root: &Path) -> Result<Self, CatalogError> {
-        let mut root = CatalogNode::Group(BTreeMap::new());
-        for (owner, [english, russian]) in Owner::ALL.into_iter().zip(Self::source_files(app_root))
-        {
-            let en = SourceNode::read(&english)?;
-            let ru = SourceNode::read(&russian)?;
-            root = root.merge(owner, "", CatalogNode::pair(owner, "", en, ru)?)?;
+        let mut contents = Assembly::default();
+        for owner in Owner::ALL {
+            let pair = owner.sources(app_root).read()?;
+            contents = contents.add(Feature::try_from(pair)?)?;
         }
-        Ok(Self { root })
+        Ok(Self { contents })
     }
 
-    pub fn compose(&self, application: Application, locale: Locale) -> Value {
-        self.root
-            .project(application, locale)
-            .unwrap_or_else(|| Value::Object(Map::new()))
+    #[must_use]
+    pub fn compose(&self, selection: Selection) -> Bundle<'_> {
+        let mut entries = BTreeMap::new();
+        for (name, node) in &self.contents.entries {
+            if let Projection::Included(entry) = node.project(selection) {
+                entries.insert(name.as_str(), entry);
+            }
+        }
+        Bundle { entries }
+    }
+
+    /// Dotted key names come directly from the checked bilingual tree.
+    #[must_use]
+    pub fn generated_paths(&self) -> BTreeSet<String> {
+        let mut paths = BTreeSet::new();
+        let mut pending: Vec<_> = self
+            .contents
+            .entries
+            .iter()
+            .map(|(key, node)| (key.clone(), node))
+            .collect();
+        while let Some((path, node)) = pending.pop() {
+            let CatalogNode::Group(children) = node else {
+                paths.insert(path);
+                continue;
+            };
+            for (name, child) in children {
+                pending.push((CatalogPrefix(&path).child(name), child));
+            }
+        }
+        paths
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Application, CatalogNode, Catalogs, Locale, Owner, SourceNode};
-    use serde_json::Value;
+    use super::*;
     use std::io;
     use std::path::Path;
 
-    fn fragment(owner: Owner, en: &str, ru: &str) -> anyhow::Result<CatalogNode> {
-        Ok(CatalogNode::pair(
-            owner,
-            "",
-            serde_json::from_str(en)?,
-            serde_json::from_str(ru)?,
-        )?)
+    struct FixturePair<'a> {
+        english: &'a str,
+        russian: &'a str,
+    }
+
+    impl FixturePair<'_> {
+        fn feature(self, owner: Owner) -> anyhow::Result<Feature> {
+            Ok(Feature::try_from(SourcePair {
+                owner,
+                path: String::new(),
+                english: serde_json::from_str(self.english)?,
+                russian: serde_json::from_str(self.russian)?,
+            })?)
+        }
+    }
+
+    impl Catalogs {
+        /// Assemble a browser fixture using the same parser and ownership checks.
+        ///
+        /// # Errors
+        /// Rejects malformed or empty fixture data.
+        pub fn extension_fixture(input: &str) -> anyhow::Result<Self> {
+            let feature = FixturePair {
+                english: input,
+                russian: input,
+            }
+            .feature(Owner::BrowserExtension)?;
+            Ok(Self {
+                contents: Assembly::default().add(feature)?,
+            })
+        }
     }
 
     #[test]
@@ -369,67 +658,61 @@ mod tests {
             })
             .ok_or_else(|| io::Error::other("Nook application catalog root not found"))?;
         let catalogs = Catalogs::load(&app_root)?;
-        for locale in [Locale::En, Locale::Ru] {
-            let extension = catalogs.compose(Application::Extension, locale);
-            let simple = catalogs.compose(Application::Simple, locale);
-            assert!(extension.pointer("/extension/widget/open_vault").is_some());
-            assert!(simple.pointer("/extension/widget/open_vault").is_none());
-            assert!(simple.pointer("/extension/consent/title").is_some());
-            assert!(simple.pointer("/vault_migration/title").is_some());
-            assert!(extension.pointer("/vault_migration/title").is_none());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn per_application_catalogs_include_their_features_in_both_languages() -> anyhow::Result<()> {
-        let shared = fragment(
-            Owner::Shared,
-            r#"{"common":{"back":"Back"}}"#,
-            r#"{"common":{"back":"Назад"}}"#,
-        )?;
-        let extension = fragment(
-            Owner::BrowserExtension,
-            r#"{"extension":{"popup":"Popup"}}"#,
-            r#"{"extension":{"popup":"Расширение"}}"#,
-        )?;
-        let vault = fragment(
-            Owner::Settings,
-            r#"{"settings":{"idle":"Lock"}}"#,
-            r#"{"settings":{"idle":"Заблокировать"}}"#,
-        )?;
-        let catalogs = Catalogs {
-            root: shared
-                .merge(Owner::BrowserExtension, "", extension)?
-                .merge(Owner::Settings, "", vault)?,
-        };
-        for (locale, back, popup, idle) in [
-            (Locale::En, "Back", "Popup", "Lock"),
-            (Locale::Ru, "Назад", "Расширение", "Заблокировать"),
+        for (locale, back, settings, popup) in [
+            (Locale::En, "Back", "Settings", "Password fields"),
+            (Locale::Ru, "Назад", "Настройки", "Поля пароля"),
         ] {
-            for app in [Application::Simple, Application::Sentinel] {
-                let assembled = catalogs.compose(app, locale);
+            for application in [
+                Application::Complete,
+                Application::Simple,
+                Application::Sentinel,
+                Application::Extension,
+            ] {
+                let document = serde_json::to_value(catalogs.compose(Selection {
+                    application,
+                    locale,
+                }))?;
                 assert_eq!(
-                    assembled.pointer("/common/back").and_then(Value::as_str),
+                    document
+                        .pointer("/common/back")
+                        .and_then(serde_json::Value::as_str),
                     Some(back)
                 );
+                let vault = application != Application::Extension;
+                let browser = matches!(application, Application::Complete | Application::Extension);
                 assert_eq!(
-                    assembled.pointer("/settings/idle").and_then(Value::as_str),
-                    Some(idle)
+                    document
+                        .pointer("/settings/title")
+                        .and_then(serde_json::Value::as_str),
+                    vault.then_some(settings)
                 );
-                assert!(assembled.get("extension").is_none());
+                assert_eq!(
+                    document
+                        .pointer("/extension/popup/password_fields")
+                        .and_then(serde_json::Value::as_str),
+                    browser.then_some(popup)
+                );
+                assert_eq!(
+                    document
+                        .pointer("/extension/widget/open_vault")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some(),
+                    browser
+                );
+                assert_eq!(
+                    document
+                        .pointer("/vault_migration/title")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some(),
+                    vault
+                );
+                assert!(
+                    document
+                        .pointer("/extension/consent/title")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some()
+                );
             }
-            let assembled = catalogs.compose(Application::Extension, locale);
-            assert_eq!(
-                assembled
-                    .pointer("/extension/popup")
-                    .and_then(Value::as_str),
-                Some(popup)
-            );
-            assert!(assembled.get("settings").is_none());
-            let complete = catalogs.compose(Application::Complete, locale);
-            assert!(complete.pointer("/extension/popup").is_some());
-            assert!(complete.pointer("/settings/idle").is_some());
         }
         Ok(())
     }
@@ -438,19 +721,17 @@ mod tests {
     fn owners_can_share_a_group_but_must_not_define_the_same_leaf() -> anyhow::Result<()> {
         let bridge = r#"{"extension":{"consent":"Consent"}}"#;
         let popup = r#"{"extension":{"popup":"Popup"}}"#;
-        let existing = fragment(Owner::ExtensionBridge, bridge, bridge)?.merge(
-            Owner::BrowserExtension,
-            "",
-            fragment(Owner::BrowserExtension, popup, popup)?,
-        )?;
-        let Err(error) = existing.merge(
-            Owner::BrowserExtension,
-            "",
-            fragment(Owner::BrowserExtension, bridge, bridge)?,
-        ) else {
-            return Err(io::Error::other("duplicate leaf was accepted").into());
+        let pair = |source| FixturePair {
+            english: source,
+            russian: source,
         };
-        assert!(error.to_string().contains("extension.consent"));
+        let existing = Assembly::default()
+            .add(pair(bridge).feature(Owner::ExtensionBridge)?)?
+            .add(pair(popup).feature(Owner::BrowserExtension)?)?;
+        assert!(matches!(
+            existing.add(pair(bridge).feature(Owner::BrowserExtension)?),
+            Err(CatalogError::DuplicateOwner {path,..}) if path == "extension.consent"
+        ));
         Ok(())
     }
 
@@ -458,7 +739,7 @@ mod tests {
     fn asymmetric_locale_keys_report_the_missing_translation() {
         let english = r#"{"setup":{"title":"Title","next":"Next"}}"#;
         let russian = r#"{"setup":{"title":"Название"}}"#;
-        let Err(error) = fragment(Owner::Login, english, russian) else {
+        let Err(error) = (FixturePair { english, russian }).feature(Owner::Login) else {
             panic!("missing translation must fail assembly");
         };
         assert!(
@@ -466,7 +747,11 @@ mod tests {
                 .to_string()
                 .contains("setup.next: missing Russian translation")
         );
-        let Err(error) = fragment(Owner::Login, russian, english) else {
+        let Err(error) = (FixturePair {
+            english: russian,
+            russian: english,
+        })
+        .feature(Owner::Login) else {
             panic!("extra translation must fail assembly");
         };
         assert!(
@@ -489,11 +774,27 @@ mod tests {
             );
         }
         assert!(
-            fragment(
-                Owner::Login,
-                r#"{"id":{"title":"Text"}}"#,
-                r#"{"id":"Текст"}"#
-            )
+            FixturePair {
+                english: r#""title""#,
+                russian: r#""Заголовок""#
+            }
+            .feature(Owner::Login)
+            .is_err()
+        );
+        assert!(
+            FixturePair {
+                english: "{}",
+                russian: "{}"
+            }
+            .feature(Owner::Login)
+            .is_err()
+        );
+        assert!(
+            FixturePair {
+                english: r#"{"id":{"title":"Text"}}"#,
+                russian: r#"{"id":"Текст"}"#
+            }
+            .feature(Owner::Login)
             .is_err()
         );
     }

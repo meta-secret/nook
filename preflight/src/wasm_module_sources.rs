@@ -3,15 +3,15 @@ pub(crate) mod projects;
 use crate::javascript_literals::JavaScriptLiteralFailure;
 use inputs::ModuleSource;
 mod traversal;
-use traversal::ModuleTraversal;
+use traversal::{CallableQuery, FactoryQuery, ModuleTraversal, SymbolQuery, SymbolTraversal};
 pub struct WasmModuleSources<'scan> {
     pub module: &'scan str,
     pub source_path: &'scan ModuleSource<'scan>,
 }
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
-use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use crate::javascript_literals::JavaScriptLiteral;
 use crate::javascript_scopes::ScopedBinding;
@@ -51,9 +51,8 @@ enum ForwardedExport {
 
 impl WasmModuleSources<'_> {
     pub fn is_wasm_callable_source(&self) -> bool {
-        ModuleTraversal::new(self.source_path.inputs)
-            .any(self.module, self.source_path)
-            .1
+        let (_, found) = ModuleTraversal::default().any(self);
+        found.is_ok()
     }
 }
 
@@ -63,9 +62,12 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> bool {
-        ModuleTraversal::new(source_path.inputs)
-            .symbol(module, exported_name, source_path)
-            .1
+        let (_, found) = SymbolTraversal::default().symbol(SymbolQuery {
+            module,
+            exported_name,
+            source_path,
+        });
+        found.is_ok()
     }
 }
 
@@ -76,9 +78,15 @@ impl WasmModuleSources<'_> {
         source_path: &ModuleSource<'_>,
         callable_names: &HashSet<String>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
-            .callable(module, exported_name, source_path, callable_names)
-            .1
+        let (_, name) = SymbolTraversal::default().callable(CallableQuery {
+            symbol: SymbolQuery {
+                module,
+                exported_name,
+                source_path,
+            },
+            callable_names,
+        });
+        name
     }
 }
 
@@ -88,9 +96,12 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> bool {
-        ModuleTraversal::new(source_path.inputs)
-            .symbol(module, exported_name, source_path)
-            .1
+        let (_, found) = SymbolTraversal::default().symbol(SymbolQuery {
+            module,
+            exported_name,
+            source_path,
+        });
+        found.is_ok()
     }
 }
 
@@ -100,9 +111,12 @@ impl WasmModuleSources<'_> {
         exported_name: &str,
         source_path: &ModuleSource<'_>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
-            .namespace(module, exported_name, source_path)
-            .1
+        let (_, namespace) = SymbolTraversal::default().namespace(SymbolQuery {
+            module,
+            exported_name,
+            source_path,
+        });
+        namespace.map(|path| path.to_string_lossy().into_owned())
     }
 }
 
@@ -113,9 +127,15 @@ impl WasmModuleSources<'_> {
         source_path: &ModuleSource<'_>,
         wasm_type_names: &HashSet<String>,
     ) -> Result<String, ExportResolutionFailure> {
-        ModuleTraversal::new(source_path.inputs)
-            .factory(module, exported_name, source_path, wasm_type_names)
-            .1
+        let (_, return_type) = SymbolTraversal::default().factory(FactoryQuery {
+            symbol: SymbolQuery {
+                module,
+                exported_name,
+                source_path,
+            },
+            wasm_type_names,
+        });
+        return_type
     }
 }
 
@@ -850,9 +870,7 @@ struct FactoryReturnTraversal<'a> {
     reason = "typed export resolution causes are retained for diagnostics"
 )]
 pub(super) enum ExportResolutionFailure {
-    SourceRead(io::Error),
-    Language(tree_sitter::LanguageError),
-    ParseUnavailable,
+    Read(Arc<inputs::ModuleReadFailure>),
     InvalidSource,
     Literal(JavaScriptLiteralFailure),
     NoMatchingFactory,

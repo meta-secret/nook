@@ -1,15 +1,14 @@
 //! End-to-end vault workflows mirroring the WASM session save path.
 
-use nook_core::RecordTypeDeclarationV1;
-use nook_core::{AgeArmoredCiphertext, SecretRecord, SecretRecordFilter};
+use nook_core::{SecretRecord, SecretRecordFilter, SessionError};
 use std::io;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_core::{
-    ApiKeySecret, Database, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeyUser,
-    PasswordGenerationOptions, PlaintextSecretSession, ReplaceSecretInput, SecretId, SecretType,
-    SecretValue, StoredRecordPayload, SymmetricKey, VaultCrypto, VaultFormat, VaultFormatDocument,
-    VaultMetaState, VaultRecordSet,
+    AgeArmoredCiphertext, ApiKeySecret, Database, PasskeyRegistrationRequest, PasskeyRelyingParty,
+    PasskeyUser, PasswordGenerationOptions, PlaintextSecretSession, RecordTypeDeclarationV1,
+    ReplaceSecretInput, SecretId, SecretType, SecretValue, StoredSecretRecord, StoredVaultYaml,
+    SymmetricKey, VaultCrypto, VaultFormatDocument, VaultMetaState, VaultRecordSet,
 };
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -33,17 +32,6 @@ fn api_key(value: &str) -> SecretValue {
 
 fn test_key() -> anyhow::Result<SymmetricKey> {
     Ok(SymmetricKey::parse(TEST_PASSPHRASE)?)
-}
-
-fn encrypted_api_key(crypto: &VaultCrypto, value: &str) -> anyhow::Result<String> {
-    Ok(crypto
-        .encrypt_value(api_key(value).to_yaml()?.as_str())?
-        .as_str()
-        .to_owned())
-}
-
-fn api_key_yaml(value: &str) -> anyhow::Result<String> {
-    Ok(api_key(value).to_yaml()?.as_str().to_owned())
 }
 
 fn sample_db() -> Database {
@@ -79,39 +67,55 @@ fn passkey() -> anyhow::Result<SecretValue> {
     Ok(SecretValue::Passkey(passkey))
 }
 
-fn armored_cache_from_db(
-    db: &Database,
-    crypto: &VaultCrypto,
-) -> anyhow::Result<HashMap<SecretId, String>> {
-    Ok(db
-        .to_stored_records_with_crypto(crypto)?
-        .into_iter()
-        .map(|record| (record.key, record.value.as_str().to_owned()))
-        .collect())
+#[derive(Default)]
+struct ArmoredCache {
+    rows: HashMap<SecretId, (SecretType, AgeArmoredCiphertext)>,
 }
 
-fn save_armored_cache(armored: &HashMap<SecretId, String>) -> anyhow::Result<String> {
-    let secret_types = armored
-        .keys()
-        .map(|key| (key.clone(), SecretType::ApiKey))
-        .collect();
-    let records = Database::stored_records_from_armored(armored, &secret_types);
-    Ok(VaultRecordSet::serialize(&records, VaultFormat::Yaml)?
-        .as_str()
-        .to_owned())
-}
+impl TryFrom<&[StoredSecretRecord]> for ArmoredCache {
+    type Error = anyhow::Error;
 
-fn load_vault(
-    yaml: &str,
-    crypto: &VaultCrypto,
-) -> anyhow::Result<(Database, HashMap<SecretId, String>)> {
-    let records = VaultFormatDocument::new(yaml).deserialize(VaultFormat::Yaml)?;
-    let mut armored = HashMap::with_capacity(records.len());
-    for record in &records {
-        armored.insert(record.key.clone(), record.value.as_str().to_owned());
+    fn try_from(records: &[StoredSecretRecord]) -> anyhow::Result<Self> {
+        let mut rows = HashMap::with_capacity(records.len());
+        for record in records {
+            let RecordTypeDeclarationV1::Secret(kind) = record.secret_type else {
+                anyhow::bail!("expected a declared user record");
+            };
+            rows.insert(
+                record.key.clone(),
+                (kind, AgeArmoredCiphertext::try_from(&record.value)?),
+            );
+        }
+        Ok(Self { rows })
     }
-    let db = Database::from_stored_records_with_crypto(&records, crypto)?;
-    Ok((db, armored))
+}
+
+impl ArmoredCache {
+    fn encrypt(db: &Database, crypto: &VaultCrypto) -> anyhow::Result<Self> {
+        Self::try_from(db.to_stored_records_with_crypto(crypto)?.as_slice())
+    }
+
+    fn save(&self) -> anyhow::Result<StoredVaultYaml> {
+        let records = Database::stored_records_from_armored(&self.rows);
+        Ok(VaultRecordSet::serialize_yaml(&records)?)
+    }
+
+    fn load(yaml: &StoredVaultYaml, crypto: &VaultCrypto) -> anyhow::Result<(Database, Self)> {
+        let records = VaultFormatDocument::from(yaml).deserialize_yaml()?;
+        let db = Database::from_stored_records_with_crypto(&records, crypto)?;
+        Ok((db, Self::try_from(records.as_slice())?))
+    }
+
+    fn put_api_key(
+        &mut self,
+        crypto: &VaultCrypto,
+        id: SecretId,
+        value: &str,
+    ) -> anyhow::Result<()> {
+        let ciphertext = crypto.encrypt_value(api_key(value).to_yaml()?)?;
+        self.rows.insert(id, (SecretType::ApiKey, ciphertext));
+        Ok(())
+    }
 }
 
 #[test]
@@ -135,8 +139,8 @@ fn passkey_round_trips_through_encrypted_vault_storage() -> anyhow::Result<()> {
     assert!(!stored_record.value.as_str().contains("alice@example.com"));
     assert!(!stored_record.value.as_str().contains("login.example.com"));
 
-    let yaml = VaultRecordSet::serialize(&stored, VaultFormat::Yaml)?;
-    let parsed = VaultFormatDocument::new(yaml.as_str()).deserialize(VaultFormat::Yaml)?;
+    let yaml = VaultRecordSet::serialize_yaml(&stored)?;
+    let parsed = VaultFormatDocument::from(&yaml).deserialize_yaml()?;
     let restored = Database::from_stored_records_with_crypto(&parsed, &crypto)?;
 
     assert_eq!(
@@ -155,18 +159,15 @@ fn passkey_round_trips_through_encrypted_vault_storage() -> anyhow::Result<()> {
 fn incremental_add_secret_matches_full_reencrypt() -> anyhow::Result<()> {
     let crypto = VaultCrypto::new(&test_key()?)?;
     let db = sample_db();
-    let mut armored = armored_cache_from_db(&db, &crypto)?;
+    let mut armored = ArmoredCache::encrypt(&db, &crypto)?;
 
     assert!(SecretId::parse("  secret_SMypl8K0w9Y  ").is_err());
     let label = SecretId::parse("secret_SMypl8K0w9Y")?;
     SecretValue::validate_secret_data("generated-secret")?;
-    armored.insert(
-        label.clone(),
-        encrypted_api_key(&crypto, "generated-secret")?,
-    );
+    armored.put_api_key(&crypto, label.clone(), "generated-secret")?;
 
-    let yaml = save_armored_cache(&armored)?;
-    let (restored, reloaded_armored) = load_vault(&yaml, &crypto)?;
+    let yaml = armored.save()?;
+    let (restored, reloaded_armored) = ArmoredCache::load(&yaml, &crypto)?;
 
     assert_eq!(restored.list().len(), 3);
     assert_eq!(
@@ -178,187 +179,123 @@ fn incremental_add_secret_matches_full_reencrypt() -> anyhow::Result<()> {
             .data,
         api_key("generated-secret")
     );
-    assert_eq!(armored.len(), reloaded_armored.len());
+    assert_eq!(armored.rows.len(), reloaded_armored.rows.len());
     Ok(())
 }
 
-#[test]
-fn incremental_delete_secret() -> anyhow::Result<()> {
-    let crypto = VaultCrypto::new(&test_key()?)?;
-    let mut armored = armored_cache_from_db(&sample_db(), &crypto)?;
+struct ReplacementSession {
+    db: Database,
+    state: VaultMetaState,
+    crypto: VaultCrypto,
+}
 
-    armored.remove(&sid("work-vpn"));
-    let yaml = save_armored_cache(&armored)?;
-    let (restored, _) = load_vault(&yaml, &crypto)?;
+impl ReplacementSession {
+    const PREVIOUS: &str = "secret_aaaaaaaaaaa";
+    const REPLACEMENT: &str = "secret_bbbbbbbbbbb";
 
-    assert_eq!(restored.list().len(), 1);
-    assert_eq!(
-        restored.list().first().map(|item| &item.id),
-        Some(&sid("github.com"))
-    );
-    Ok(())
+    fn load(db: Database) -> anyhow::Result<Self> {
+        let crypto = VaultCrypto::new(&test_key()?)?;
+        let state =
+            VaultMetaState::from_stored_records(&db.to_stored_records_with_crypto(&crypto)?)?;
+        Ok(Self { db, state, crypto })
+    }
+
+    fn replace(&mut self, old_id: &str) -> Result<(), SessionError> {
+        PlaintextSecretSession {
+            database: &mut self.db,
+            state: &mut self.state,
+            crypto: &self.crypto,
+        }
+        .replace(&ReplaceSecretInput {
+            old_id,
+            new_id: Self::REPLACEMENT,
+            secret_type: SecretType::ApiKey,
+            data_yaml: &api_key("new-token").to_yaml()?,
+        })
+    }
 }
 
 #[test]
 fn incremental_replace_secret_swaps_id_and_updates_armored_cache() -> anyhow::Result<()> {
-    let crypto = VaultCrypto::new(&test_key()?)?;
     let mut db = Database::new();
-    let mut state = VaultMetaState::default();
-
-    let old_secret_id = sid("github.com");
-    let old_id = old_secret_id.as_str().to_owned();
-    let old_yaml = api_key_yaml("hunter2")?;
-    db.insert(old_secret_id.clone(), api_key("hunter2"));
-    state.secrets.insert(
-        old_secret_id.clone(),
-        (
-            SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(crypto.encrypt_value(&old_yaml)?.as_str().to_owned()),
-        ),
+    db.insert(
+        SecretId::parse(ReplacementSession::PREVIOUS)?,
+        api_key("hunter2"),
     );
-
-    let new_secret_id = sid("github-updated.com");
-    let new_id = new_secret_id.as_str().to_owned();
-    let new_yaml = api_key_yaml("new-token")?;
-    PlaintextSecretSession {
-        database: &mut db,
-        state: &mut state,
-        crypto: &crypto,
+    let mut session = ReplacementSession::load(db)?;
+    session.replace(ReplacementSession::PREVIOUS)?;
+    let restored = Database::from_stored_records_with_crypto(
+        &session.state.to_stored_records(),
+        &session.crypto,
+    )?;
+    for database in [&session.db, &restored] {
+        let records = database.list();
+        let [item] = records.as_slice() else {
+            anyhow::bail!("replacement must leave exactly one row");
+        };
+        assert_eq!(item.id, SecretId::parse(ReplacementSession::REPLACEMENT)?);
+        assert_eq!(item.data, api_key("new-token"));
     }
-    .replace(&ReplaceSecretInput {
-        old_id: &old_id,
-        new_id: &new_id,
-        secret_type: SecretType::ApiKey,
-        data_yaml: &new_yaml,
-    })?;
-
-    assert_eq!(db.list().len(), 1);
-    let items = db.list();
-    let item = items
-        .first()
-        .unwrap_or_else(|| panic!("database fixture must contain one item"));
-    assert_eq!(item.id.as_str(), new_id);
-    assert_eq!(item.data, api_key("new-token"));
-
-    assert!(!state.secrets.contains_key(&old_secret_id));
-    assert!(state.secrets.contains_key(&new_secret_id));
-    assert_eq!(
-        state.secrets.get(&new_secret_id).map(|(t, _)| *t),
-        Some(SecretType::ApiKey)
-    );
-
-    let decrypted = crypto.decrypt_value(&AgeArmoredCiphertext::from_trusted_armored(
-        state
+    assert!(
+        !session
+            .state
             .secrets
-            .get(&new_secret_id)
-            .ok_or_else(|| io::Error::other("replacement secret must exist"))?
-            .1
-            .as_str()
-            .to_owned(),
-    ))?;
-    assert_eq!(decrypted.as_str(), new_yaml);
+            .contains_key(&SecretId::parse(ReplacementSession::PREVIOUS)?)
+    );
+    assert!(matches!(
+        session
+            .state
+            .secrets
+            .get(&SecretId::parse(ReplacementSession::REPLACEMENT)?),
+        Some((SecretType::ApiKey, _))
+    ));
     Ok(())
 }
 
 #[test]
-fn incremental_replace_secret_rejects_missing_old_id() -> anyhow::Result<()> {
-    let crypto = VaultCrypto::new(&test_key()?)?;
+fn rejected_replacement_preserves_the_original_rows_and_armor() -> anyhow::Result<()> {
     let mut db = Database::new();
-    let mut state = VaultMetaState::default();
-    let missing_id = sid("missing").into_inner();
-    let new_id = sid("new-id").into_inner();
-
-    let err = PlaintextSecretSession {
-        database: &mut db,
-        state: &mut state,
-        crypto: &crypto,
-    }
-    .replace(&ReplaceSecretInput {
-        old_id: &missing_id,
-        new_id: &new_id,
-        secret_type: SecretType::ApiKey,
-        data_yaml: &api_key_yaml("value")?,
-    })
-    .err()
-    .ok_or_else(|| anyhow::anyhow!("vault workflow test should reject invalid input"))?;
-    assert!(err.to_string().contains("not found"));
-    Ok(())
-}
-
-#[test]
-fn incremental_replace_secret_rejects_duplicate_new_id() -> anyhow::Result<()> {
-    let crypto = VaultCrypto::new(&test_key()?)?;
-    let mut db = Database::new();
-    let mut state = VaultMetaState::default();
-
-    db.insert(sid("keep"), api_key("a"));
-    db.insert(sid("replace-me"), api_key("b"));
-    state.secrets.insert(
-        sid("keep"),
-        (
-            SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(
-                crypto
-                    .encrypt_value(api_key_yaml("a")?)?
-                    .as_str()
-                    .to_owned(),
-            ),
-        ),
+    db.insert(SecretId::parse(ReplacementSession::PREVIOUS)?, api_key("a"));
+    db.insert(
+        SecretId::parse(ReplacementSession::REPLACEMENT)?,
+        api_key("b"),
     );
-    state.secrets.insert(
-        sid("replace-me"),
-        (
-            SecretType::ApiKey,
-            StoredRecordPayload::from_trusted(
-                crypto
-                    .encrypt_value(api_key_yaml("b")?)?
-                    .as_str()
-                    .to_owned(),
-            ),
-        ),
+    let mut session = ReplacementSession::load(db)?;
+    let original = session.state.clone();
+    let before = session.db.list();
+    let absent = "secret_ccccccccccc";
+    assert!(
+        matches!(session.replace(absent), Err(SessionError::SecretNotFound { id }) if id == SecretId::parse(absent)?)
     );
-    let replace_id = sid("replace-me").into_inner();
-    let keep_id = sid("keep").into_inner();
-
-    let err = PlaintextSecretSession {
-        database: &mut db,
-        state: &mut state,
-        crypto: &crypto,
-    }
-    .replace(&ReplaceSecretInput {
-        old_id: &replace_id,
-        new_id: &keep_id,
-        secret_type: SecretType::ApiKey,
-        data_yaml: &api_key_yaml("c")?,
-    })
-    .err()
-    .ok_or_else(|| anyhow::anyhow!("vault workflow test should reject invalid input"))?;
-    assert!(err.to_string().contains("already exists"));
+    assert!(
+        matches!(session.replace(ReplacementSession::PREVIOUS), Err(SessionError::SecretAlreadyExists { id }) if id == SecretId::parse(ReplacementSession::REPLACEMENT)?)
+    );
+    assert_eq!(before, session.db.list());
+    assert_eq!(session.state, original);
     Ok(())
 }
 
 #[test]
 fn incremental_update_secret_replaces_armored_entry() -> anyhow::Result<()> {
     let crypto = VaultCrypto::new(&test_key()?)?;
-    let mut armored = armored_cache_from_db(&sample_db(), &crypto)?;
+    let mut armored = ArmoredCache::encrypt(&sample_db(), &crypto)?;
     let old = armored
+        .rows
         .get(&sid("github.com"))
         .ok_or_else(|| io::Error::other("GitHub fixture must exist"))?
         .clone();
 
-    armored.insert(
-        sid("github.com"),
-        encrypted_api_key(&crypto, "new-password")?,
-    );
+    armored.put_api_key(&crypto, sid("github.com"), "new-password")?;
     assert_ne!(
         armored
+            .rows
             .get(&sid("github.com"))
             .ok_or_else(|| io::Error::other("updated armor must exist"))?,
         &old
     );
 
-    let yaml = save_armored_cache(&armored)?;
-    let (restored, _) = load_vault(&yaml, &crypto)?;
+    let yaml = armored.save()?;
+    let (restored, _) = ArmoredCache::load(&yaml, &crypto)?;
     assert_eq!(
         restored
             .list()
@@ -382,14 +319,18 @@ fn generated_password_can_be_stored_and_reloaded() -> anyhow::Result<()> {
         symbols: nook_core::PasswordCharacterSet::Included,
     })?;
 
-    let mut armored = HashMap::new();
-    armored.insert(sid("generated"), encrypted_api_key(&crypto, &password)?);
-
-    let yaml = save_armored_cache(&armored)?;
-    let (restored, _) = load_vault(&yaml, &crypto)?;
+    let expected = SecretValue::ApiKey(password.apply_to_api_key(ApiKeySecret {
+        website_url: "https://example.com".to_owned(),
+        key: String::new(),
+        expires_at: String::new(),
+    }));
+    let mut database = Database::new();
+    database.insert(sid("generated"), expected.clone());
+    let yaml = ArmoredCache::encrypt(&database, &crypto)?.save()?;
+    let (restored, _) = ArmoredCache::load(&yaml, &crypto)?;
     assert_eq!(
         restored.list().first().map(|item| &item.data),
-        Some(&api_key(&password))
+        Some(&expected)
     );
     Ok(())
 }
@@ -397,8 +338,8 @@ fn generated_password_can_be_stored_and_reloaded() -> anyhow::Result<()> {
 #[test]
 fn filter_secrets_on_loaded_vault() -> anyhow::Result<()> {
     let crypto = VaultCrypto::new(&test_key()?)?;
-    let yaml = save_armored_cache(&armored_cache_from_db(&sample_db(), &crypto)?)?;
-    let (db, _) = load_vault(&yaml, &crypto)?;
+    let yaml = ArmoredCache::encrypt(&sample_db(), &crypto)?.save()?;
+    let (db, _) = ArmoredCache::load(&yaml, &crypto)?;
     let records = db.list();
 
     assert_eq!(
@@ -437,37 +378,30 @@ fn filter_secrets_on_loaded_vault() -> anyhow::Result<()> {
 #[test]
 fn yaml_vault_survives_add_delete_add_cycle() -> anyhow::Result<()> {
     let crypto = VaultCrypto::new(&test_key()?)?;
-    let mut armored = armored_cache_from_db(&sample_db(), &crypto)?;
+    let mut armored = ArmoredCache::encrypt(&sample_db(), &crypto)?;
 
-    armored.remove(&sid("work-vpn"));
-    armored.insert(sid("staging"), encrypted_api_key(&crypto, "stage-pass")?);
-    let mid = save_armored_cache(&armored)?;
-    let (mid_db, mut mid_armored) = load_vault(&mid, &crypto)?;
+    armored.rows.remove(&sid("work-vpn"));
+    armored.put_api_key(&crypto, sid("staging"), "stage-pass")?;
+    let mid = armored.save()?;
+    let (mid_db, mut mid_armored) = ArmoredCache::load(&mid, &crypto)?;
     assert_eq!(mid_db.list().len(), 2);
 
-    mid_armored.remove(&sid("staging"));
-    mid_armored.insert(sid("prod"), encrypted_api_key(&crypto, "prod-pass")?);
-    let final_yaml = save_armored_cache(&mid_armored)?;
-    let (final_db, _) = load_vault(&final_yaml, &crypto)?;
+    mid_armored.rows.remove(&sid("staging"));
+    mid_armored.put_api_key(&crypto, sid("prod"), "prod-pass")?;
+    let final_yaml = mid_armored.save()?;
+    let (final_db, _) = ArmoredCache::load(&final_yaml, &crypto)?;
 
     let records = final_db.list();
-    let keys: Vec<String> = records.iter().map(|r| r.id.as_str().to_owned()).collect();
-    assert_eq!(
-        keys,
-        vec![sid("github.com").into_inner(), sid("prod").into_inner()]
-    );
+    let keys = records.iter().map(|record| &record.id).collect::<Vec<_>>();
+    assert_eq!(keys, vec![&sid("github.com"), &sid("prod")]);
     Ok(())
 }
 
 #[test]
 fn stored_records_from_armored_matches_serialize_order() -> anyhow::Result<()> {
     let crypto = VaultCrypto::new(&test_key()?)?;
-    let armored = armored_cache_from_db(&sample_db(), &crypto)?;
-    let secret_types = armored
-        .keys()
-        .map(|key| (key.clone(), SecretType::ApiKey))
-        .collect();
-    let records = Database::stored_records_from_armored(&armored, &secret_types);
+    let armored = ArmoredCache::encrypt(&sample_db(), &crypto)?;
+    let records = Database::stored_records_from_armored(&armored.rows);
 
     let first = records
         .first()
@@ -477,6 +411,7 @@ fn stored_records_from_armored_matches_serialize_order() -> anyhow::Result<()> {
         .unwrap_or_else(|| panic!("record fixture must contain second record"));
     assert_eq!(first.key, sid("github.com"));
     assert_eq!(second.key, sid("work-vpn"));
+    assert_ne!(first.value, second.value);
     assert!(first.value.as_str().contains("BEGIN AGE ENCRYPTED FILE"));
     Ok(())
 }

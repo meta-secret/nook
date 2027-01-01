@@ -4,7 +4,7 @@ use super::{
     Admission, EventId, LocalEventBytes, NookDatabase, NookError, NookVaultManager, StoreId,
     VaultSnapshotLookup,
 };
-use crate::storage::event_db::{InventoryCoverage, LocalInventory};
+use crate::storage::event_db::{InventoryCoverage, LocalInventory, StoredKeyEpoch};
 use crate::storage::indexed_db::StoredStringRecord;
 use nook_core::{AppId, LocalEventStore, Sha256Hex, StorageMode};
 use std::collections::BTreeMap;
@@ -23,8 +23,8 @@ pub(in crate::manager) enum PullCheckpoint {
         device: AppId,
         bodies: BTreeMap<EventId, Sha256Hex>,
         coverage: Coverage,
-        heads: Vec<String>,
-        epoch: String,
+        heads: Vec<EventId>,
+        epoch: StoredKeyEpoch,
         projection: Sha256Hex,
     },
 }
@@ -89,11 +89,7 @@ impl NookVaultManager {
             || inventory.heads != *heads
             || self.event_log.key_epoch != *epoch
             || inventory.bodies != *bodies
-            || !inventory
-                .index
-                .iter()
-                .map(String::as_str)
-                .eq(bodies.keys().map(EventId::as_str))
+            || !inventory.index.iter().eq(bodies.keys())
             || !self
                 .device_identity()
                 .is_ok_and(|identity| identity.app_id() == device)
@@ -101,10 +97,12 @@ impl NookVaultManager {
         {
             return Ok(false);
         }
-        match &inventory.epoch {
-            StoredStringRecord::MissingKey if !epoch.is_empty() => return Ok(false),
-            StoredStringRecord::Stored(value) if epoch != value => return Ok(false),
-            StoredStringRecord::MissingKey | StoredStringRecord::Stored(_) => {}
+        match (&inventory.epoch, epoch) {
+            (StoredStringRecord::MissingKey, StoredKeyEpoch::NotRecorded) => {}
+            (StoredStringRecord::Stored(value), StoredKeyEpoch::Recorded(expected))
+                if value.trim() == value
+                    && EventId::parse(value).is_ok_and(|id| &id == expected) => {}
+            _ => return Ok(false),
         }
         if self
             .session_projection_yaml(&self.vault.last_synced_content)?
@@ -178,6 +176,15 @@ mod tests {
         let heads = mem::take(&mut inventory.heads);
         assert!(!manager.can_retain_projection(&inventory).await?);
         inventory.heads = heads;
+        let epoch = mem::replace(&mut inventory.epoch, StoredStringRecord::MissingKey);
+        assert!(!manager.can_retain_projection(&inventory).await?);
+        let StoredStringRecord::Stored(value) = &epoch else {
+            anyhow::bail!("expected a durable epoch");
+        };
+        inventory.epoch = StoredStringRecord::Stored(format!(" {value}"));
+        assert!(!manager.can_retain_projection(&inventory).await?);
+        inventory.epoch = epoch;
+        assert!(manager.can_retain_projection(&inventory).await?);
         let saved = mem::take(&mut manager.vault.meta);
         assert!(!manager.can_retain_projection(&inventory).await?);
         manager.vault.meta = saved;

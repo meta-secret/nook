@@ -19,8 +19,9 @@ use nook_core::{
 };
 
 use crate::NookError;
+use crate::storage::checked_event_write::EventWriteProvider;
 use crate::storage::drive_events::DriveEventStore;
-use crate::storage::drive_namespace::DriveNamespace;
+use crate::storage::drive_namespace::{DriveNamespace, ResolvedDriveFolder};
 use crate::storage::event_store::RemoteEventStore;
 use crate::storage::github_events::{GitHubEventStore, GitHubRepository};
 use crate::storage::icloud::{ICloudEventStore, ICloudLocation};
@@ -49,6 +50,17 @@ pub(in crate::manager) struct PreparedRemote {
     /// The keyring folder each vault was found in or filed under here,
     /// learned while this provider stays prepared.
     placements: RefCell<BTreeMap<StoreId, PlacedNamespace>>,
+}
+
+impl From<&PreparedRemote> for EventWriteProvider {
+    fn from(remote: &PreparedRemote) -> Self {
+        match &remote.provider {
+            RemoteProvider::Github(_) => Self::GitHub,
+            RemoteProvider::GoogleDrive(_) => Self::Drive,
+            RemoteProvider::ICloud(_) => Self::CloudKit,
+            RemoteProvider::S3(_) => Self::S3,
+        }
+    }
 }
 
 /// One remote provider kind, prepared.
@@ -84,7 +96,7 @@ pub(in crate::manager) struct PreparedGoogleDrive {
     pub(in crate::manager) root: DriveEventParent,
     /// The Drive folder of each namespace, resolved or created while
     /// prepared.
-    folders: RefCell<BTreeMap<PlacedNamespace, DriveEventParent>>,
+    folders: RefCell<BTreeMap<PlacedNamespace, ResolvedDriveFolder>>,
 }
 
 /// The `CloudKit` share this account syncs under.
@@ -245,16 +257,6 @@ impl PreparedRemote {
         }
     }
 
-    /// Names the provider in a refused write ("GitHub event parse: …").
-    pub(in crate::manager) fn label(&self) -> &'static str {
-        match &self.provider {
-            RemoteProvider::Github(_) => "GitHub",
-            RemoteProvider::GoogleDrive(_) => "Drive",
-            RemoteProvider::ICloud(_) => "CloudKit",
-            RemoteProvider::S3(_) => "S3",
-        }
-    }
-
     /// Every namespace of one kind at the provider, each in the keyring
     /// folder that files it.
     pub(in crate::manager) async fn namespaces(
@@ -314,7 +316,7 @@ impl PreparedRemote {
                 )
                 .await?
                 .into_iter()
-                .filter(|folder| folder.placed.location() == &location)
+                .filter(|folder| folder.target.placement().location() == &location)
                 .collect::<Vec<_>>();
                 // Both directory levels were checked for duplicates in this
                 // listing. Reuse only its single match until the next discovery
@@ -323,9 +325,12 @@ impl PreparedRemote {
                     drive
                         .folders
                         .borrow_mut()
-                        .insert(folder.placed.clone(), folder.folder.clone());
+                        .insert(folder.target.placement().clone(), folder.target.clone());
                 }
-                Ok(matches.into_iter().map(|folder| folder.placed).collect())
+                Ok(matches
+                    .into_iter()
+                    .map(|folder| folder.target.placement().clone())
+                    .collect())
             }
             RemoteProvider::Github(_) => {
                 let location = EventLogLocation::Vault(store_id.clone());
@@ -406,8 +411,7 @@ impl PreparedRemote {
             }),
             RemoteProvider::GoogleDrive(drive) => RemoteEventStore::GoogleDrive(DriveEventStore {
                 token: &drive.token,
-                parent: drive.namespace_folder(placed).await?,
-                location: placed.location(),
+                target: drive.namespace_folder(placed).await?,
             }),
             RemoteProvider::ICloud(icloud) => RemoteEventStore::ICloud(ICloudEventStore {
                 web_auth_token: &icloud.token,
@@ -430,7 +434,7 @@ impl PreparedGoogleDrive {
     async fn namespace_folder(
         &self,
         placed: &PlacedNamespace,
-    ) -> Result<DriveEventParent, NookError> {
+    ) -> Result<ResolvedDriveFolder, NookError> {
         if let Some(folder) = self.folders.borrow().get(placed) {
             return Ok(folder.clone());
         }
@@ -611,7 +615,8 @@ mod drive_tests {
             let RemoteEventStore::GoogleDrive(store) = remote.event_store(&placed).await? else {
                 anyhow::bail!("expected Drive event store")
             };
-            assert_eq!(store.parent.folder_id, id);
+            assert_eq!(store.target.event_parent().folder_id, id);
+            assert_eq!(store.target.placement(), &placed);
             assert_eq!(stub.calls().len(), 2);
         }
         for routes in [

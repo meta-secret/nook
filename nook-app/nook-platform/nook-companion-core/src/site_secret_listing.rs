@@ -254,12 +254,11 @@ impl SiteSecretListingRequest {
         vaults
             .vaults
             .into_iter()
-            .map(|vault| vault.section(page_need))
             .fold(
-                SiteSecretSectionGrouping::default(),
-                SiteSecretSectionGrouping::with_section,
+                SiteSecretSectionGrouping::from(page_need),
+                SiteSecretSectionGrouping::with_vault,
             )
-            .listing(page_need)
+            .into()
     }
 }
 

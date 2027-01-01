@@ -53,6 +53,37 @@ pub enum PasskeyBackupStatus {
     BackedUp,
 }
 
+impl From<&PasskeySecretV1> for PasskeyDiscoverability {
+    fn from(record: &PasskeySecretV1) -> Self {
+        match record {
+            PasskeySecretV1 {
+                discoverable: true, ..
+            } => Self::Discoverable,
+            PasskeySecretV1 {
+                discoverable: false,
+                ..
+            } => Self::NonDiscoverable,
+        }
+    }
+}
+
+impl TryFrom<&PasskeySecretV1> for PasskeyBackupStatus {
+    type Error = SecretPayloadError;
+
+    fn try_from(record: &PasskeySecretV1) -> SecretPayloadResult<Self> {
+        Ok(match (record.backup_eligible, record.backup_state) {
+            (false, false) => Self::NotEligible,
+            (true, false) => Self::EligibleNotBackedUp,
+            (true, true) => Self::BackedUp,
+            (false, true) => {
+                return Err(SecretPayloadError::InvalidPasskey {
+                    reason: "backup state requires backup eligibility".to_owned(),
+                });
+            }
+        })
+    }
+}
+
 impl PasskeyBackupStatus {
     #[must_use]
     pub const fn translation_key(self) -> keys::VaultKey {
@@ -147,21 +178,8 @@ impl PasskeySecretV1 {
             algorithm: self.key.algorithm(),
             public_key_fingerprint: self.key.public_key_fingerprint()?,
             signature_count: self.signature_count,
-            discoverability: if self.discoverable {
-                PasskeyDiscoverability::Discoverable
-            } else {
-                PasskeyDiscoverability::NonDiscoverable
-            },
-            backup_status: match (self.backup_eligible, self.backup_state) {
-                (false, false) => PasskeyBackupStatus::NotEligible,
-                (true, false) => PasskeyBackupStatus::EligibleNotBackedUp,
-                (true, true) => PasskeyBackupStatus::BackedUp,
-                (false, true) => {
-                    return Err(SecretPayloadError::InvalidPasskey {
-                        reason: "backup state requires backup eligibility".to_owned(),
-                    });
-                }
-            },
+            discoverability: PasskeyDiscoverability::from(self),
+            backup_status: PasskeyBackupStatus::try_from(self)?,
         })
     }
 }

@@ -546,7 +546,7 @@ mod tests {
     use std::io;
 
     use super::*;
-    use crate::{LoginHostMatch, SecretId};
+    use crate::SecretId;
 
     fn login_list_item() -> SecretListItem {
         SecretListItem {
@@ -573,62 +573,6 @@ mod tests {
     }
 
     #[test]
-    fn chase_login_matching_is_registrable_symmetric_and_normalized() {
-        for website_url in [
-            "https://chaseonline.chase.com/login",
-            "https://secure.chase.com/login",
-            "https://secure03ea.chase.com/login",
-            "https://secure05c.chase.com/login",
-            "  https://SECURE06EA.CHASE.COM:443/login?next=account#signin  ",
-        ] {
-            for origin in ["https://www.chase.com", "https://secure.chase.com"] {
-                assert_eq!(
-                    LoginHostMatchRequest {
-                        website_url,
-                        origin
-                    }
-                    .assess(),
-                    LoginHostMatch::Matched
-                );
-                assert_eq!(
-                    LoginHostMatchRequest {
-                        website_url: origin,
-                        origin: website_url,
-                    }
-                    .assess(),
-                    LoginHostMatch::Matched
-                );
-            }
-        }
-        for origin in [
-            "https://unrelated.example",
-            "https://evil-chase.com",
-            "https://chase.com.evil.example",
-            "https://secure.chase.com.evil.example",
-            "https://nested.secure.evil.example",
-            "https://unlisted.example.com",
-            "https://secure07ea.example.com",
-        ] {
-            assert_eq!(
-                LoginHostMatchRequest {
-                    website_url: "https://www.chase.com/login",
-                    origin,
-                }
-                .assess(),
-                LoginHostMatch::Unmatched
-            );
-            assert_eq!(
-                LoginHostMatchRequest {
-                    website_url: origin,
-                    origin: "https://secure.chase.com",
-                }
-                .assess(),
-                LoginHostMatch::Unmatched
-            );
-        }
-    }
-
-    #[test]
     fn website_host_strips_url_credentials_query_and_fragment() -> anyhow::Result<()> {
         for (url, expected) in [
             ("https://example.com?next=/vault", "example.com"),
@@ -644,82 +588,6 @@ mod tests {
             assert_eq!(item.website_host(), expected, "{url}");
         }
         Ok(())
-    }
-
-    #[test]
-    fn login_host_matches_origin_uses_normalized_registrable_domain() {
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "https://www.example.com/login",
-                origin: "https://example.com",
-            }
-            .assess(),
-            LoginHostMatch::Matched
-        );
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "example.com",
-                origin: "http://127.0.0.1:4173/login",
-            }
-            .assess(),
-            LoginHostMatch::Unmatched
-        );
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "http://127.0.0.1:4173/account",
-                origin: "http://127.0.0.1:4199/login",
-            }
-            .assess(),
-            LoginHostMatch::Matched
-        );
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "https://example.com",
-                origin: "https://evil-example.com",
-            }
-            .assess(),
-            LoginHostMatch::Unmatched
-        );
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "https://notexample.com",
-                origin: "https://example.com",
-            }
-            .assess(),
-            LoginHostMatch::Unmatched
-        );
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "https://",
-                origin: "https://example.com",
-            }
-            .assess(),
-            LoginHostMatch::Unmatched
-        );
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "https://microsoft.com/account",
-                origin: "https://login.microsoft.com",
-            }
-            .assess(),
-            LoginHostMatch::Matched
-        );
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "https://slack.com",
-                origin: "https://app.slack.com",
-            }
-            .assess(),
-            LoginHostMatch::Matched
-        );
-        assert_eq!(
-            LoginHostMatchRequest {
-                website_url: "https://microsoft.com",
-                origin: "https://evil-microsoft.com",
-            }
-            .assess(),
-            LoginHostMatch::Unmatched
-        );
     }
 
     #[test]

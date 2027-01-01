@@ -4,7 +4,8 @@
 //! pending_joins?, vault_members?}`) consumed by the web layer's sync timer.
 //! Event-log vaults union remote events. Projection YAML is never a sync source.
 
-use super::{CeremonyState, NookVaultManager, SyncOutbox};
+use super::sentinel::{GenesisCeremony, ShareInvitation, UnlockCeremony};
+use super::{NookVaultManager, SyncOutbox};
 use crate::SyncResultSessionRequest;
 use crate::TypedInput;
 use crate::vault_api_local::NookActiveVaultSelectionState;
@@ -39,11 +40,11 @@ impl NookVaultManager {
                 || self.event_log.enabled
                 || !self.event_log.heads.is_empty()
                 || !matches!(self.sync_outbox, SyncOutbox::Unbound)
-                || !matches!(self.sentinel_genesis, CeremonyState::Inactive)
-                || !matches!(self.sentinel_unlock, CeremonyState::Inactive)
-                || !matches!(
+                || matches!(self.sentinel_genesis, GenesisCeremony::Roster(_))
+                || matches!(self.sentinel_unlock, UnlockCeremony::Collecting(_))
+                || matches!(
                     self.pending_sentinel_genesis_request,
-                    CeremonyState::Inactive
+                    ShareInvitation::AwaitingDelivery(_)
                 ))
         {
             return Err(refused().into());
@@ -68,7 +69,7 @@ impl NookVaultManager {
         let VaultSnapshotLookup::Stored(content) = NookDatabase::load_vault_blob(id).await? else {
             return Err(refused().into());
         };
-        let architecture = VaultFormatDocument::new(&content).architecture()?;
+        let architecture = VaultFormatDocument::from(content.as_str()).architecture()?;
         self.application
             .validate_session_access(architecture.vault_type)?;
         if NookDatabase::store_id_from_yaml(&content)? != id
@@ -355,12 +356,12 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn a_locked_projection_failure_cannot_confirm_a_successful_pull() -> anyhow::Result<()> {
-        use crate::storage::event_db::EventDbSaveEventBytes;
+        use crate::storage::event_db::CorruptEventFixture;
         let store = StoreId::generate()?;
         let id = nook_core::EventId::parse(&format!("sha256u:{}", "E".repeat(43)))?;
-        NookDatabase::install_corrupt_event_fixture(EventDbSaveEventBytes {
+        NookDatabase::install_corrupt_event_fixture(CorruptEventFixture {
             store_id: store.as_str(),
-            event_id: id.as_str(),
+            event_id: &id,
             bytes: b"corrupt event bytes",
         })
         .await?;

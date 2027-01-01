@@ -15,7 +15,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen_futures::JsFuture;
 mod handles;
-pub(crate) use handles::LocalFolderHandles;
+pub(crate) use handles::{LocalFolderHandles, OpenedLocalFolder};
 mod event_write;
 pub(crate) use event_write::LocalFolderEventWrite;
 mod vault_listing;
@@ -95,10 +95,14 @@ pub(crate) struct LocalFolderEventFile {
     pub content: String,
 }
 
-/// Successful acquisition under the existing browser permission observations.
-/// Browser permission may change and is still enforced by each underlying operation.
-pub(crate) struct OpenedLocalFolder {
-    root: Object,
+struct FolderChild {
+    name: String,
+    handle: Object,
+}
+
+struct FolderEventEntry {
+    event_id: EventId,
+    handle: Object,
 }
 #[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
 #[strum(serialize_all = "lowercase")]
@@ -108,12 +112,12 @@ enum FolderEntryKind {
 }
 
 struct LocalFolderEventName<'a> {
-    name: &'a str,
+    file: nook_core::EventFileName<'a>,
 }
-impl<'a> LocalFolderEventName<'a> {
-    fn new(name: &'a str) -> Self {
-        Self { name }
-    }
+
+struct FileLookup<'a> {
+    dir: &'a Object,
+    lookup: ChildLookup,
 }
 
 enum FolderDirectory {
@@ -232,7 +236,7 @@ impl FolderObject<'_> {
 impl FolderObject<'_> {
     /// Every child of this directory with its name: `entries()` where the
     /// handle offers it, else `values()` with each handle's own name.
-    async fn named_children(&self) -> Result<Vec<(String, Object)>, NookError> {
+    async fn named_children(&self) -> Result<Vec<FolderChild>, NookError> {
         let dir = self.object;
         let mut children = Vec::new();
         if matches!(
@@ -242,7 +246,10 @@ impl FolderObject<'_> {
             for value in FolderObject::new(dir).iterator_values("entries").await? {
                 let array = Array::from(&value);
                 let name = array.get(0).as_string().unwrap_or_default();
-                children.push((name, array.get(1).unchecked_into()));
+                children.push(FolderChild {
+                    name,
+                    handle: array.get(1).unchecked_into(),
+                });
             }
             return Ok(children);
         }
@@ -251,28 +258,16 @@ impl FolderObject<'_> {
                 .property("name")?
                 .as_string()
                 .unwrap_or_default();
-            children.push((name, handle));
+            children.push(FolderChild { name, handle });
         }
         Ok(children)
     }
 
-    fn is_kind(handle: &Object, kind: FolderEntryKind) -> Result<bool, NookError> {
-        Ok(FolderObject::new(handle)
-            .property("kind")?
-            .as_string()
-            .is_some_and(|value| value.parse::<FolderEntryKind>() == Ok(kind)))
-    }
-
-    async fn event_entries(&self) -> Result<Vec<(String, Object)>, NookError> {
+    async fn event_entries(&self) -> Result<Vec<FolderEventEntry>, NookError> {
         let mut entries = Vec::new();
-        for (name, handle) in self.named_children().await? {
-            if Self::is_kind(&handle, FolderEntryKind::File)?
-                && matches!(
-                    LocalFolderEventName::new(&name).event_id(),
-                    FolderEventName::Event(_)
-                )
-            {
-                entries.push((name, handle));
+        for child in self.named_children().await? {
+            if let NamedFolderChild::Event(entry) = child.classify()? {
+                entries.push(entry);
             }
         }
         Ok(entries)
@@ -281,12 +276,37 @@ impl FolderObject<'_> {
     /// Names of the subdirectories directly inside this directory.
     async fn directory_names(&self) -> Result<Vec<String>, NookError> {
         let mut names = Vec::new();
-        for (name, handle) in self.named_children().await? {
-            if Self::is_kind(&handle, FolderEntryKind::Directory)? && !name.is_empty() {
+        for child in self.named_children().await? {
+            if let NamedFolderChild::Directory(name) = child.classify()? {
                 names.push(name);
             }
         }
         Ok(names)
+    }
+}
+
+enum NamedFolderChild {
+    Event(FolderEventEntry),
+    Directory(String),
+    Unrelated,
+}
+
+impl FolderChild {
+    fn classify(self) -> Result<NamedFolderChild, NookError> {
+        let kind = FolderObject::new(&self.handle).property("kind")?;
+        Ok(match kind.as_string().map(|value| value.parse()) {
+            Some(Ok(FolderEntryKind::Directory)) if !self.name.is_empty() => {
+                NamedFolderChild::Directory(self.name)
+            }
+            Some(Ok(FolderEntryKind::File)) => match FolderEventName::from(self.name.as_str()) {
+                FolderEventName::Event(event_id) => NamedFolderChild::Event(FolderEventEntry {
+                    event_id,
+                    handle: self.handle,
+                }),
+                FolderEventName::Unrelated => NamedFolderChild::Unrelated,
+            },
+            None | Some(Err(_) | Ok(FolderEntryKind::Directory)) => NamedFolderChild::Unrelated,
+        })
     }
 }
 
@@ -304,10 +324,16 @@ impl FolderObject<'_> {
     }
 }
 
-impl FolderObject<'_> {
-    async fn child_file(&self, request: ChildLookupRequest<'_>) -> Result<FolderFile, NookError> {
-        let parent = self.object;
-        let ChildLookupRequest { name, lookup } = request;
+impl LocalFolderEventName<'_> {
+    fn creation_failure(&self) -> NookError {
+        NookError::Database(format!("Could not create backup event file: {}", self.file))
+    }
+
+    async fn open_at(&self, request: FileLookup<'_>) -> Result<FolderFile, NookError> {
+        let FileLookup {
+            dir: parent,
+            lookup,
+        } = request;
         let create = matches!(lookup, ChildLookup::Create);
         let options = lookup.options()?;
         let FolderMethod::Callable(function) = FolderObject::new(parent).method("getFileHandle")?
@@ -316,7 +342,9 @@ impl FolderObject<'_> {
                 "Local folder handle cannot open files.".to_owned(),
             ));
         };
-        let call = function.call2(parent, &JsString::from(name), &options);
+        let name = serde_wasm_bindgen::to_value(&self.file)
+            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let call = function.call2(parent, &name, &options);
         match call {
             Ok(promise) => FolderPromise {
                 value: promise.unchecked_into(),
@@ -343,9 +371,8 @@ impl FolderObject<'_> {
     }
 }
 
-impl LocalFolderEventName<'_> {
-    fn event_id(&self) -> FolderEventName {
-        let name = self.name;
+impl From<&str> for FolderEventName {
+    fn from(name: &str) -> Self {
         let Some(digest) = name.strip_suffix(".yaml") else {
             return FolderEventName::Unrelated;
         };
@@ -356,12 +383,11 @@ impl LocalFolderEventName<'_> {
     }
 }
 
-impl LocalFolderEventName<'_> {
-    fn from_event_id(event_id: &str) -> Result<String, NookError> {
-        Ok(format!(
-            "{}.yaml",
-            EventId::parse(event_id)?.encoded_digest()
-        ))
+impl<'a> From<&'a EventId> for LocalFolderEventName<'a> {
+    fn from(event_id: &'a EventId) -> Self {
+        Self {
+            file: event_id.into(),
+        }
     }
 }
 
@@ -370,19 +396,18 @@ impl OpenedLocalFolder {
         &self,
         placed: &nook_core::PlacedNamespace,
     ) -> Result<Vec<LocalFolderEventFile>, NookError> {
-        let root = &self.root;
-        let FolderDirectory::Opened(dir) = FolderObject::new(root)
+        let FolderDirectory::Opened(dir) = FolderObject::from(self)
             .event_directory(placed, ChildLookup::Existing)
             .await?
         else {
             return Ok(Vec::new());
         };
         let mut records = Vec::new();
-        for (name, file_handle) in FolderObject::new(&dir).event_entries().await? {
-            let FolderEventName::Event(event_id) = LocalFolderEventName::new(&name).event_id()
-            else {
-                continue;
-            };
+        for FolderEventEntry {
+            event_id,
+            handle: file_handle,
+        } in FolderObject::new(&dir).event_entries().await?
+        {
             records.push(LocalFolderEventFile {
                 event_id: event_id.as_str().to_owned(),
                 content: FolderObject::new(&file_handle).read_text().await?,
@@ -396,7 +421,7 @@ impl OpenedLocalFolder {
         &self,
         placed: &nook_core::PlacedNamespace,
     ) -> Result<usize, NookError> {
-        let FolderDirectory::Opened(dir) = FolderObject::new(&self.root)
+        let FolderDirectory::Opened(dir) = FolderObject::from(self)
             .event_directory(placed, ChildLookup::Existing)
             .await?
         else {
@@ -429,7 +454,7 @@ impl OpenedLocalFolder {
         &self,
         kind: nook_core::EventLogNamespaceKind,
     ) -> Result<Vec<nook_core::PlacedNamespace>, NookError> {
-        let FolderDirectory::Opened(provider_root) = FolderObject::new(&self.root)
+        let FolderDirectory::Opened(provider_root) = FolderObject::from(self)
             .child_directory(ChildLookupRequest {
                 name: nook_core::PROVIDER_ROOT_DIR,
                 lookup: ChildLookup::Existing,
@@ -475,7 +500,7 @@ impl OpenedLocalFolder {
                 "Namespace root {root} has no directory to delete."
             )));
         };
-        let mut current = FolderDirectory::Opened(self.root.clone());
+        let mut current = FolderDirectory::Opened(FolderObject::from(self).object.clone());
         for part in parents {
             let FolderDirectory::Opened(parent) = current else {
                 return Ok(());
@@ -559,7 +584,7 @@ mod tests {
         .map_err(|error| {
             FolderFailure::new(&error.unchecked_into()).into_error("fixture directory")
         })?;
-        let folder = OpenedLocalFolder { root: directory };
+        let folder = OpenedLocalFolder::observe(directory).await?;
         assert!(folder.read_events(&fixture_location()?).await?.is_empty());
         match folder.write_events(&fixture_location()?, &[]).await {
             Err(NookError::Database(message)) => {
@@ -571,11 +596,10 @@ mod tests {
             Err(error) => return Err(error.into()),
             Ok(()) => anyhow::bail!("creating a denied directory must reject"),
         }
-        match (OpenedLocalFolder {
-            root: Object::new(),
-        })
-        .read_events(&fixture_location()?)
-        .await
+        match OpenedLocalFolder::observe(Object::new())
+            .await?
+            .read_events(&fixture_location()?)
+            .await
         {
             Err(NookError::Database(message)) => {
                 assert_eq!(message, "Local folder handle cannot open subdirectories.");
@@ -596,10 +620,13 @@ mod tests {
     )]
     fn filenames_preserve_digest_and_reject_non_event_entries() -> anyhow::Result<()> {
         let id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-        let filename = LocalFolderEventName::from_event_id(id.as_str())?;
-        assert_eq!(filename, format!("{}.yaml", id.encoded_digest()));
+        let filename = format!("{}.yaml", "A".repeat(43));
         assert_eq!(
-            LocalFolderEventName::new(&filename).event_id(),
+            serde_json::to_value(LocalFolderEventName::from(&id).file)?,
+            filename
+        );
+        assert_eq!(
+            FolderEventName::from(filename.as_str()),
             FolderEventName::Event(id)
         );
         for name in [
@@ -610,7 +637,7 @@ mod tests {
             ".yaml",
         ] {
             assert!(matches!(
-                LocalFolderEventName::new(name).event_id(),
+                FolderEventName::from(name),
                 FolderEventName::Unrelated
             ));
         }
@@ -628,20 +655,16 @@ mod tests {
     async fn entries_and_values_filter_event_files_and_sort_records() -> anyhow::Result<()> {
         let first = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let second = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
+        let first_name = format!("{}.yaml", "A".repeat(43));
+        let second_name = "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo.yaml".to_owned();
         for method in ["entries", "values"] {
             let fixture = EventFixture::new(StreamOutcome::Success)?;
             let items = Array::new();
             for (name, kind) in [
-                (
-                    LocalFolderEventName::from_event_id(second.as_str())?,
-                    "file",
-                ),
+                (second_name.clone(), "file"),
                 ("notes.txt".to_owned(), "file"),
-                (LocalFolderEventName::from_event_id(first.as_str())?, "file"),
-                (
-                    LocalFolderEventName::from_event_id(second.as_str())?,
-                    "directory",
-                ),
+                (first_name.clone(), "file"),
+                (second_name.clone(), "directory"),
             ] {
                 let file = Object::assign(&Object::new(), &fixture.file);
                 for (key, value) in [("name", name.as_str()), ("kind", kind)] {
@@ -689,11 +712,10 @@ mod tests {
             .map_err(|error| {
                 FolderFailure::new(&error.unchecked_into()).into_error("fixture enumeration")
             })?;
-            let records = (OpenedLocalFolder {
-                root: fixture.directory.clone(),
-            })
-            .read_events(&fixture_location()?)
-            .await?;
+            let records = OpenedLocalFolder::observe(fixture.directory.clone())
+                .await?
+                .read_events(&fixture_location()?)
+                .await?;
             assert_eq!(records.len(), 2);
             assert_eq!(records[0].event_id, first.as_str());
             assert_eq!(records[1].event_id, second.as_str());

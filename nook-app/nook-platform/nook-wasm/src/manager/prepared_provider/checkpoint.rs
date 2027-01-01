@@ -1,39 +1,16 @@
 //! Device-encrypted restart material is a starting position for one live
 //! provider query. It cannot add events to either signed graph.
-use crate::storage::ResumeEvidence;
-use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor};
-use crate::storage::drive_events::{DriveCheckpoint, DriveDiscovery};
-use crate::storage::github_events::{GitHubCheckpointVersions, GitHubDiscovery};
-use crate::storage::icloud::{ICloudCheckpoint, ICloudDiscovery};
+use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor, Cursor, Restart};
+use crate::storage::drive_events::DriveDiscovery;
+use crate::storage::github_events::GitHubDiscovery;
+use crate::storage::icloud::ICloudDiscovery;
+use crate::storage::{DriveResume, GitHubResume, ICloudResume, ResumeRevision};
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    AppKey, CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, EventId,
-    EventLogLocation, KeyringControlState, Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
+    AppKey, CloudInventory, CloudInventorySave, EventId, EventLogLocation, KeyringControlState,
+    Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
 };
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Restart {
-    pub(super) membership: CloudInventoryCheckpoint,
-    pub(super) cursor: Cursor,
-    pub(super) revision: Sha256Hex,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) enum Cursor {
-    Github {
-        account: Sha256Hex,
-        state: GitHubCheckpointVersions,
-    },
-    Drive {
-        account: Sha256Hex,
-        state: DriveCheckpoint,
-    },
-    ICloud(ICloudCheckpoint),
-}
 
 pub(super) enum Feed<'a> {
     Github(&'a Sha256Hex, &'a GitHubDiscovery),
@@ -41,8 +18,13 @@ pub(super) enum Feed<'a> {
     ICloud(&'a ICloudDiscovery),
 }
 
+enum CapturedCursor {
+    Cold,
+    Available(Cursor),
+}
+
 impl Feed<'_> {
-    fn revision(&self) -> ResumeEvidence<Sha256Hex> {
+    fn revision(&self) -> ResumeRevision {
         match self {
             Self::Github(_, feed) => feed.revision(),
             Self::Drive(_, feed) => feed.revision(),
@@ -50,11 +32,11 @@ impl Feed<'_> {
         }
     }
 
-    fn capture(&self) -> Result<ResumeEvidence<Cursor>, NookError> {
+    fn capture(&self) -> Result<CapturedCursor, NookError> {
         let cursor = match self {
             Self::Github(account, feed) => {
-                let ResumeEvidence::Available(state) = feed.checkpoint()? else {
-                    return Ok(ResumeEvidence::Cold);
+                let GitHubResume::Available(state) = feed.checkpoint()? else {
+                    return Ok(CapturedCursor::Cold);
                 };
                 Cursor::Github {
                     account: (*account).clone(),
@@ -62,8 +44,8 @@ impl Feed<'_> {
                 }
             }
             Self::Drive(account, feed) => {
-                let ResumeEvidence::Available(state) = feed.checkpoint()? else {
-                    return Ok(ResumeEvidence::Cold);
+                let DriveResume::Available(state) = feed.checkpoint()? else {
+                    return Ok(CapturedCursor::Cold);
                 };
                 Cursor::Drive {
                     account: (*account).clone(),
@@ -71,13 +53,13 @@ impl Feed<'_> {
                 }
             }
             Self::ICloud(feed) => {
-                let ResumeEvidence::Available(state) = feed.checkpoint()? else {
-                    return Ok(ResumeEvidence::Cold);
+                let ICloudResume::Available(state) = feed.checkpoint()? else {
+                    return Ok(CapturedCursor::Cold);
                 };
                 Cursor::ICloud(state)
             }
         };
-        Ok(ResumeEvidence::Available(cursor))
+        Ok(CapturedCursor::Available(cursor))
     }
 }
 
@@ -99,58 +81,56 @@ pub(super) struct Receipt<'a> {
 }
 
 impl Receipt<'_> {
-    async fn floor_only(&self) -> Result<ResumeEvidence<Sha256Hex>, NookError> {
+    async fn floor_only(&self) -> Result<ResumeRevision, NookError> {
         match self.origin {
             Origin::Discovered => self.floor.admit(self.ids).await?,
             Origin::Published => self.floor.published(self.ids).await?,
         }
-        Ok(ResumeEvidence::Cold)
+        Ok(ResumeRevision::Cold)
     }
 
     pub(super) async fn confirm(
         &self,
         action: CheckpointAction<'_>,
-        previous: &ResumeEvidence<Sha256Hex>,
-    ) -> Result<ResumeEvidence<Sha256Hex>, NookError> {
+        previous: &ResumeRevision,
+    ) -> Result<ResumeRevision, NookError> {
         let CheckpointAction::Record { device, feed } = action else {
             return self.floor_only().await;
         };
-        let ResumeEvidence::Available(revision) = feed.revision() else {
+        let ResumeRevision::Available(revision) = feed.revision() else {
             self.floor.omit_checkpoint(self.ids).await?;
-            return Ok(ResumeEvidence::Cold);
+            return Ok(ResumeRevision::Cold);
         };
         if matches!(self.origin, Origin::Discovered)
-            && matches!(previous,ResumeEvidence::Available(known) if *known==revision)
+            && matches!(previous,ResumeRevision::Available(known) if *known==revision)
         {
             self.floor.admit_unchanged(self.ids).await?;
-            return Ok(ResumeEvidence::Available(revision));
+            return Ok(ResumeRevision::Available(revision));
         }
         let CloudInventorySave::Ready(membership) = self.membership.bounded_checkpoint()? else {
             tracing::warn!(
                 "Cloud inventory exceeds the restart cache limit; a fresh inventory is required on restart."
             );
             self.floor.omit_checkpoint(self.ids).await?;
-            return Ok(ResumeEvidence::Available(revision));
+            return Ok(ResumeRevision::Available(revision));
         };
-        let ResumeEvidence::Available(cursor) = feed.capture()? else {
+        let CapturedCursor::Available(cursor) = feed.capture()? else {
             self.floor.omit_checkpoint(self.ids).await?;
-            return Ok(ResumeEvidence::Cold);
+            return Ok(ResumeRevision::Cold);
         };
         let checkpoint = Restart {
             membership,
             cursor,
             revision: revision.clone(),
         };
-        let record = CloudCheckpoint {
-            device,
-            ids: self.ids,
-            checkpoint: &checkpoint,
-        };
-        match self.origin {
-            Origin::Discovered => self.floor.admit_checkpoint(record).await?,
-            Origin::Published => self.floor.published_checkpoint(record).await?,
-        }
-        Ok(ResumeEvidence::Available(revision))
+        self.floor
+            .checkpoint(CloudCheckpoint::Record {
+                device,
+                ids: self.ids,
+                checkpoint: Box::new(checkpoint),
+            })
+            .await?;
+        Ok(ResumeRevision::Available(revision))
     }
 }
 

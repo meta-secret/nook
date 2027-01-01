@@ -98,11 +98,12 @@ mod tests {
                     prf_input: setup.prf_input(),
                     prf_output: &output,
                 })?;
-            let entry = crate::LocalKeyStoreEntry::protected(
-                keyring.keyring_id,
-                &app_key,
-                wrapped,
-                &"11".repeat(32),
+            let entry = app_key.prepare_local_protection(wrapped)?.seal(
+                nook_auth2::KeyringSigningSeed {
+                    app_id: app_key.app_id(),
+                    keyring_id: keyring.keyring_id,
+                    seed: &nook_auth2::SigningSeedHex::try_from("11".repeat(32))?,
+                },
             )?;
             Ok(Self {
                 directory: keyring.directory,

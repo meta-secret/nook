@@ -10,21 +10,26 @@ use super::{
     EntryKind, FileMode, GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead,
     TreeConflict,
 };
-use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use crate::storage::checked_event_write::{
+    CheckedEventWrite, CheckedEventWriteRequest, EventWriteProvider,
+};
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
 use crate::storage::provider_request::ProviderRequestExt;
 use crate::{NookDatabase, NookError};
 use compare::ComparisonResult;
 use futures_util::{StreamExt, TryStreamExt, stream};
 use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
+use nook_core::{
+    CredentialGeneration, GitBlobChecksum, GitHubObject, GitObjectId as GitSha, LocalEventBytes,
+};
 use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex, VaultPlacement};
-use nook_core::{GitBlobChecksum, LocalEventBytes};
 use nook_core::{GithubRepoName, LocalEventWrite};
 pub(crate) use publication::GitHubPublication;
 use reqwest::Response;
 use reqwest::{Method, StatusCode, Url};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
@@ -52,7 +57,7 @@ pub(crate) enum GitHubDiscovery {
 pub(crate) struct Scope {
     repository: Url,
     location: EventLogLocation,
-    generation: Sha256Hex,
+    generation: CredentialGeneration,
 }
 
 impl Scope {
@@ -78,7 +83,7 @@ impl Scope {
         Ok(Self {
             repository: url,
             location: location.clone(),
-            generation: Sha256Hex::from_bytes(repository.token.expose().as_bytes()),
+            generation: CredentialGeneration::from(repository.token),
         })
     }
 }
@@ -162,15 +167,17 @@ impl Inventory {
             .map(|(id, sha)| async move {
                 if let LocalEventBytes::Stored(bytes) =
                     NookDatabase::local_event_bytes(placed.location(), id).await?
-                    && GitBlobChecksum::of(&bytes).as_str() != sha.0
+                    && GitSha::from(GitBlobChecksum::from(&bytes)) != *sha
                 {
-                    let local = CheckedEventWrite::parse(CheckedEventWriteRequest {
-                        bytes: bytes.as_ref(),
+                    let local = CheckedEventWrite::try_from(CheckedEventWriteRequest {
+                        bytes: Cow::Owned(bytes),
                         event_id: id,
                         location: placed.location(),
-                        provider: "GitHub",
+                        provider: EventWriteProvider::GitHub,
                     })?;
-                    if !local.matches(store.blob(sha).await?.as_ref()) {
+                    if local.compare(&store.blob(sha).await?)
+                        == nook_core::EventCopyComparison::Diverged
+                    {
                         return Err(NookError::CloudInventoryConflict);
                     }
                 }
@@ -195,27 +202,6 @@ impl Inventory {
     }
 }
 
-#[derive(Clone, Deserialize, serde::Serialize, PartialEq, Eq)]
-#[serde(try_from = "String")]
-struct GitSha(String);
-#[derive(Debug, thiserror::Error)]
-#[error("Invalid Git object ID")]
-struct InvalidGitObjectId;
-
-impl TryFrom<String> for GitSha {
-    type Error = InvalidGitObjectId;
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        if value.len() == 40
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        {
-            Ok(Self(value))
-        } else {
-            Err(InvalidGitObjectId)
-        }
-    }
-}
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
 struct BranchCommit {
@@ -298,11 +284,13 @@ impl GitHubRepository<'_> {
     }
 
     async fn pinned(&self, scope: &Scope, tree: &GitSha) -> Result<Inventory, NookError> {
-        let url = format!("{}/git/trees/{}?recursive=1", scope.repository, tree.0);
+        let url = GitHubObject::RecursiveTree(tree)
+            .endpoint(&scope.repository)
+            .map_err(|_| NookError::CloudInventoryConflict)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,
-                url: &url,
+                url: url.as_str(),
             })
             .send()
             .await
@@ -465,7 +453,7 @@ mod tests {
         ] {
             assert!(matches!(
                 GitSha::try_from(invalid.clone()),
-                Err(InvalidGitObjectId)
+                Err(nook_core::InvalidGitObjectId)
             ));
             assert!(serde_json::from_str::<GitSha>(&serde_json::to_string(&invalid)?).is_err());
         }
@@ -489,10 +477,16 @@ mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     mod browser {
         use super::*;
-        use crate::storage::ResumeEvidence;
+        use crate::storage::GitHubResume;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use crate::test_fixtures::WasmFixture;
         use nook_core::{KeyringId, StoreId};
+
+        #[derive(Clone, Copy)]
+        struct TreeRoute<'a> {
+            repository: &'a str,
+            reply: &'a PinnedTree,
+        }
 
         struct Revision {
             sha: GitSha,
@@ -501,9 +495,12 @@ mod tests {
         }
 
         impl Revision {
+            const PRIMARY: &str = "owner/repo";
+            const OTHER: &str = "other/repo";
+
             fn original() -> anyhow::Result<Self> {
                 Ok(Self {
-                    sha: GitSha("a".repeat(40)),
+                    sha: GitSha::try_from("a".repeat(40))?,
                     placed: PlacedNamespace::vault(
                         KeyringId::parse("idn_abcdefghijk")?,
                         StoreId::parse("store_abcdefghijk")?,
@@ -528,23 +525,27 @@ mod tests {
                 ))
             }
 
-            fn tree(&self) -> PinnedTree {
-                PinnedTree {
+            fn tree(&self) -> anyhow::Result<PinnedTree> {
+                Ok(PinnedTree {
                     sha: self.sha.clone(),
                     tree: vec![File {
                         path: self.placed.event_path(&self.id),
                         kind: EntryKind::Blob,
-                        sha: GitSha("f".repeat(40)),
+                        sha: GitSha::try_from("f".repeat(40))?,
                         mode: FileMode::Regular,
                     }],
                     truncated: false,
-                }
+                })
             }
 
-            fn route(&self, reply: &PinnedTree) -> anyhow::Result<FetchRoute> {
+            fn route(&self, route: TreeRoute<'_>) -> anyhow::Result<FetchRoute> {
+                let TreeRoute { repository, reply } = route;
+                let root = Url::parse(&format!("https://api.github.com/repos/{repository}"))?;
                 Ok(FetchRoute::ok(
                     "GET",
-                    &format!("/git/trees/{}?recursive=1", self.sha.0),
+                    GitHubObject::RecursiveTree(&self.sha)
+                        .endpoint(&root)?
+                        .as_str(),
                     &serde_json::to_string(reply)?,
                 ))
             }
@@ -572,7 +573,7 @@ mod tests {
         -> anyhow::Result<()> {
             let first = Revision::original()?;
             let moved = Revision {
-                sha: GitSha("b".repeat(40)),
+                sha: GitSha::try_from("b".repeat(40))?,
                 placed: PlacedNamespace::vault(
                     KeyringId::parse("idn_zyxwvutsrqp")?,
                     StoreId::parse("store_abcdefghijk")?,
@@ -581,17 +582,26 @@ mod tests {
             };
             let stub = FetchStub::install(vec![
                 first.tip()?,
-                first.route(&first.tree())?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &first.tree()?,
+                })?,
                 first.tip()?,
                 moved.tip()?,
                 FetchRoute::failing("GET", "/compare/", 404),
-                moved.route(&moved.tree())?,
+                moved.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &moved.tree()?,
+                })?,
                 moved.tip()?,
                 FetchRoute::failing("GET", "/compare/", 404),
-                moved.route(&moved.tree())?,
+                moved.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &moved.tree()?,
+                })?,
             ])?;
             let token = WasmFixture::secret("pat")?;
-            let repository = GitHubRepository::prepared(&token, "owner/repo");
+            let repository = GitHubRepository::prepared(&token, Revision::PRIMARY);
             let mut discovery = GitHubDiscovery::default();
             for revision in [&first, &first] {
                 let listing = repository.discover(first.request(&mut discovery)).await?;
@@ -600,7 +610,7 @@ mod tests {
                     VaultPlacement::Filed(revision.placed.clone())
                 );
                 assert_eq!(listing.ids, BTreeSet::from([revision.id.clone()]));
-                let ResumeEvidence::Available(base) = discovery.checkpoint()? else {
+                let GitHubResume::Available(base) = discovery.checkpoint()? else {
                     anyhow::bail!("missing restart base")
                 };
                 discovery =
@@ -629,15 +639,24 @@ mod tests {
             let first = Revision::original()?;
             let stub = FetchStub::install(vec![
                 first.tip()?,
-                first.route(&first.tree())?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &first.tree()?,
+                })?,
                 first.tip()?,
-                first.route(&first.tree())?,
+                first.route(TreeRoute {
+                    repository: Revision::OTHER,
+                    reply: &first.tree()?,
+                })?,
                 first.tip()?,
-                first.route(&first.tree())?,
+                first.route(TreeRoute {
+                    repository: Revision::OTHER,
+                    reply: &first.tree()?,
+                })?,
             ])?;
             let token = WasmFixture::secret("pat")?;
-            let repository = GitHubRepository::prepared(&token, "owner/repo");
-            let other = GitHubRepository::prepared(&token, "other/repo");
+            let repository = GitHubRepository::prepared(&token, Revision::PRIMARY);
+            let other = GitHubRepository::prepared(&token, Revision::OTHER);
             let mut discovery = GitHubDiscovery::default();
             repository.discover(first.request(&mut discovery)).await?;
             other.discover(first.request(&mut discovery)).await?;
@@ -653,7 +672,23 @@ mod tests {
                 VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring))
             );
             assert!(listing.ids.is_empty());
-            assert_eq!(stub.calls().len(), 6);
+            let calls = stub.calls();
+            assert_eq!(calls.len(), 6);
+            for (pair, path) in
+                calls
+                    .chunks_exact(2)
+                    .zip([Revision::PRIMARY, Revision::OTHER, Revision::OTHER])
+            {
+                let [tip, tree] = pair else {
+                    anyhow::bail!("expected a tip and its pinned tree")
+                };
+                let prefix = format!("GET https://api.github.com/repos/{path}");
+                assert!(tip.starts_with(&format!("{prefix}/commits?per_page=1&_=")));
+                assert_eq!(
+                    tree,
+                    &format!("{prefix}/git/trees/{}?recursive=1", "a".repeat(40))
+                );
+            }
             Ok(())
         }
 
@@ -667,11 +702,11 @@ mod tests {
         )]
         async fn incomplete_or_ambiguous_replies_never_seed_a_warm_listing() -> anyhow::Result<()> {
             let first = Revision::original()?;
-            let mut truncated = first.tree();
+            let mut truncated = first.tree()?;
             truncated.truncated = true;
-            let mut mismatch = first.tree();
-            mismatch.sha = GitSha("b".repeat(40));
-            let mut ambiguous = first.tree();
+            let mut mismatch = first.tree()?;
+            mismatch.sha = GitSha::try_from("b".repeat(40))?;
+            let mut ambiguous = first.tree()?;
             let other = PlacedNamespace::vault(
                 KeyringId::parse("idn_zyxwvutsrqp")?,
                 StoreId::parse("store_abcdefghijk")?,
@@ -679,24 +714,36 @@ mod tests {
             ambiguous.tree.push(File {
                 path: other.event_path(&first.id),
                 kind: EntryKind::Blob,
-                sha: GitSha("f".repeat(40)),
+                sha: GitSha::try_from("f".repeat(40))?,
                 mode: FileMode::Regular,
             });
             let stub = FetchStub::install(vec![
                 FetchRoute::failing("GET", "/commits?", 403),
                 first.tip()?,
-                first.route(&truncated)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &truncated,
+                })?,
                 first.tip()?,
-                first.route(&mismatch)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &mismatch,
+                })?,
                 first.tip()?,
-                first.route(&ambiguous)?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &ambiguous,
+                })?,
                 first.tip()?,
                 FetchRoute::failing("GET", "/git/trees/", 404),
                 first.tip()?,
-                first.route(&first.tree())?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &first.tree()?,
+                })?,
             ])?;
             let token = WasmFixture::secret("pat")?;
-            let repository = GitHubRepository::prepared(&token, "owner/repo");
+            let repository = GitHubRepository::prepared(&token, Revision::PRIMARY);
             let mut discovery = GitHubDiscovery::default();
             for _ in 0..5 {
                 assert!(
@@ -732,10 +779,13 @@ mod tests {
                     ..FetchRoute::failing("GET", "/commits?", 409)
                 },
                 first.tip()?,
-                first.route(&first.tree())?,
+                first.route(TreeRoute {
+                    repository: Revision::PRIMARY,
+                    reply: &first.tree()?,
+                })?,
             ])?;
             let token = WasmFixture::secret("pat")?;
-            let repository = GitHubRepository::prepared(&token, "owner/repo");
+            let repository = GitHubRepository::prepared(&token, Revision::PRIMARY);
             let mut discovery = GitHubDiscovery::default();
             let listing = repository.discover(first.request(&mut discovery)).await?;
             assert_eq!(listing.placement, VaultPlacement::Unfiled);

@@ -7,9 +7,9 @@ use tsify::Tsify;
 use zeroize::Zeroizing;
 
 use crate::{
-    AppKey, CreationOrigin, CreationRpId, EventError, KeyringControlOperation, KeyringControlState,
-    KeyringEvent, KeyringMemberKeys, KeyringProvenance, PasskeyObservedPlatform, SigningIdentity,
-    VaultResult,
+    AppKey, CreationOrigin, CreationRpId, EventError, KeyringControlLog, KeyringControlOperation,
+    KeyringControlState, KeyringEvent, KeyringEventInsertStatus, KeyringMemberKeys,
+    KeyringProvenance, PasskeyObservedPlatform, SigningIdentity, VaultResult,
 };
 
 pub struct KeyringCreationEvidence<'a> {
@@ -21,7 +21,99 @@ pub struct KeyringCreationEvidence<'a> {
 
 pub struct VaultRegistrationEvidence<'a> {
     pub event: KeyringEvent,
-    pub state: &'a KeyringControlState,
+    pub log: &'a KeyringControlLog,
+}
+
+/// Recipient choice uses only the applicable parents of this exact registration.
+struct VerifiedRegistration {
+    event: KeyringEvent,
+    audience: KeyringControlState,
+}
+
+impl TryFrom<VaultRegistrationEvidence<'_>> for VerifiedRegistration {
+    type Error = crate::VaultError;
+
+    fn try_from(request: VaultRegistrationEvidence<'_>) -> VaultResult<Self> {
+        let VaultRegistrationEvidence { event, log } = request;
+        // A registration can carry the member's private naming operation as well.
+        event
+            .body
+            .operations
+            .iter()
+            .find(|operation| matches!(operation, KeyringControlOperation::VaultRegistered { .. }))
+            .ok_or_else(|| {
+                EventError::KeyringControlInvalid("expected a vault registration".to_owned())
+            })?;
+        match &event.body.parents {
+            parents if parents == &log.applicable_heads() => {}
+            _ => {
+                return Err(EventError::KeyringControlInvalid(
+                    "registration does not extend the current keyring".to_owned(),
+                )
+                .into());
+            }
+        }
+        let inserted = log
+            .clone()
+            .insert(event.clone())
+            .map_err(|rejected| rejected.cause)?;
+        match inserted.status {
+            KeyringEventInsertStatus::Applied => {}
+            KeyringEventInsertStatus::Pending { .. }
+            | KeyringEventInsertStatus::Quarantined { .. }
+            | KeyringEventInsertStatus::Duplicate => {
+                return Err(EventError::KeyringControlInvalid(
+                    "registration must apply to the current keyring".to_owned(),
+                )
+                .into());
+            }
+        }
+        let audience = KeyringControlState::project(log)?;
+        audience
+            .app_members()
+            .find(|(app, _)| app.keys.signing_public_key == event.body.actor_signing_public_key)
+            .ok_or_else(|| {
+                EventError::KeyringControlInvalid(
+                    "only an active app can register a vault".to_owned(),
+                )
+            })?;
+        Ok(Self { event, audience })
+    }
+}
+
+/// Only a matching event and recipient population may be signed. The
+/// padded observation exists once per operation and is wiped after sealing.
+struct SealedCreation<'a> {
+    event: KeyringEvent,
+    signing: ProvenanceSigning<'a>,
+}
+
+struct PaddedPlatform(Zeroizing<Vec<u8>>);
+
+impl TryFrom<PasskeyObservedPlatform> for PaddedPlatform {
+    type Error = EventError;
+
+    fn try_from(platform: PasskeyObservedPlatform) -> Result<Self, Self::Error> {
+        let mut bytes = Zeroizing::new(serde_json::to_vec(&platform)?);
+        bytes.resize(32, b' ');
+        Ok(Self(bytes))
+    }
+}
+
+impl PaddedPlatform {
+    fn seal_for(&self, member: &KeyringMemberKeys) -> VaultResult<MemberSealedPlatform> {
+        let Self(bytes) = self;
+        Ok(MemberSealedPlatform {
+            app_id: member.app_id.clone(),
+            ciphertext: member.encryption_public_key.seal_bytes(bytes)?,
+        })
+    }
+}
+
+impl SealedCreation<'_> {
+    fn sign(self) -> VaultResult<KeyringEvent> {
+        Ok(self.event.with_provenance(self.signing)?)
+    }
 }
 
 impl KeyringCreationEvidence<'_> {
@@ -34,49 +126,62 @@ impl KeyringCreationEvidence<'_> {
                 EventError::KeyringControlInvalid("expected keyring genesis".to_owned()).into(),
             );
         };
-        let recipient = self.seal_for(founder)?;
-        Ok(genesis.with_provenance(ProvenanceSigning {
-            origin: self.origin,
-            rp_id: self.rp_id,
-            recipients: vec![recipient],
-            signer: self.signer,
-        })?)
-    }
-
-    /// Seal only to active app members at registration, never recovery keys.
-    pub fn register(self, request: VaultRegistrationEvidence<'_>) -> VaultResult<KeyringEvent> {
-        let VaultRegistrationEvidence { event, state } = request;
-        match &event.body.keyring_id {
-            id if id == &state.keyring_id => {}
+        match genesis.body.parents.as_slice() {
+            [] if genesis.body.actor_signing_public_key == founder.signing_public_key
+                && self.signer.public_key() == founder.signing_public_key => {}
             _ => {
                 return Err(EventError::KeyringControlInvalid(
-                    "registration belongs to another keyring".to_owned(),
+                    "expected the founding signer".to_owned(),
                 )
                 .into());
             }
         }
-        let recipients = state
-            .app_members()
-            .map(|(member, _)| self.seal_for(&member.keys))
-            .collect::<VaultResult<Vec<_>>>()?;
-        Ok(event.with_provenance(ProvenanceSigning {
-            origin: self.origin,
-            rp_id: self.rp_id,
-            recipients,
-            signer: self.signer,
-        })?)
+        genesis.validate_envelope(&genesis.body.keyring_id)?;
+        let recipient = PaddedPlatform::try_from(self.platform)?.seal_for(founder)?;
+        SealedCreation {
+            event: genesis,
+            signing: ProvenanceSigning {
+                origin: self.origin,
+                rp_id: self.rp_id,
+                recipients: vec![recipient],
+                signer: self.signer,
+            },
+        }
+        .sign()
     }
 
-    fn seal_for(&self, member: &KeyringMemberKeys) -> VaultResult<MemberSealedPlatform> {
-        // Pad the small JSON value so its encrypted length cannot distinguish
-        // an Android device from a Mac, for example.
-        let mut bytes =
-            Zeroizing::new(serde_json::to_vec(&self.platform).map_err(EventError::from)?);
-        bytes.resize(32, b' ');
-        Ok(MemberSealedPlatform {
-            app_id: member.app_id.clone(),
-            ciphertext: member.encryption_public_key.seal_bytes(&bytes)?,
-        })
+    /// Seal only to active app members at registration, never recovery keys.
+    pub fn register(self, request: VaultRegistrationEvidence<'_>) -> VaultResult<KeyringEvent> {
+        let VerifiedRegistration { event, audience } =
+            match VerifiedRegistration::try_from(request)? {
+                registration
+                    if self.signer.public_key()
+                        == registration.event.body.actor_signing_public_key =>
+                {
+                    registration
+                }
+                _ => {
+                    return Err(EventError::KeyringControlInvalid(
+                        "registration evidence must come from its author".to_owned(),
+                    )
+                    .into());
+                }
+            };
+        let observation = PaddedPlatform::try_from(self.platform)?;
+        let recipients = audience
+            .app_members()
+            .map(|(member, _)| observation.seal_for(&member.keys))
+            .collect::<VaultResult<_>>()?;
+        SealedCreation {
+            event,
+            signing: ProvenanceSigning {
+                origin: self.origin,
+                rp_id: self.rp_id,
+                recipients,
+                signer: self.signer,
+            },
+        }
+        .sign()
     }
 }
 
@@ -120,7 +225,7 @@ impl CreatorDevice {
         let Ok(plaintext) = app_key.open_utf8(&sealed.ciphertext) else {
             return Self::Unreadable;
         };
-        match serde_json::from_str(plaintext.as_str()) {
+        match PasskeyObservedPlatform::try_from(plaintext) {
             Ok(PasskeyObservedPlatform::Unknown) => Self::Unavailable,
             Ok(platform) => Self::Observed { platform },
             Err(_) => Self::Unreadable,
@@ -132,9 +237,9 @@ impl CreatorDevice {
 mod tests {
     use super::*;
     use crate::{
-        KeyringControlLog, KeyringEventSigning, KeyringGenesisRequest, KeyringId,
-        KeyringMemberAddition, KeyringRecoveryAddition, KeyringVaultRegistration, MemberDevice,
-        ObservedRpId, OpenedVaultDek, StoreId,
+        KeyringEventSigning, KeyringGenesisRequest, KeyringId, KeyringMemberAddition,
+        KeyringRecoveryAddition, KeyringVaultRegistration, MemberDevice, ObservedRpId,
+        OpenedVaultDek, StoreId,
     };
     use nook_app_common::VersionFamily;
     use nook_auth2::{
@@ -163,7 +268,7 @@ mod tests {
                 app_id: self.key.app_id().clone(),
                 encryption_public_key: self.key.public_key(),
                 signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted(String::new()),
+                label: MemberLabel::from(String::new()),
             }
         }
 
@@ -230,14 +335,28 @@ mod tests {
 
     #[test]
     fn signed_but_unreadable_platform_is_distinct_from_missing_evidence() -> anyhow::Result<()> {
+        const CANARY: &str = "private-platform-canary";
         let founder = App::new()?;
-        for key in [founder.key.public_key(), App::new()?.key.public_key()] {
+        let invalid = founder
+            .key
+            .public_key()
+            .seal_bytes(br#""private-platform-canary""#)?;
+        let Err(refusal) = PasskeyObservedPlatform::try_from(founder.key.open_utf8(&invalid)?)
+        else {
+            anyhow::bail!("an unknown platform cannot become a device observation");
+        };
+        assert!(!format!("{refusal}").contains(CANARY));
+        assert!(!format!("{refusal:?}").contains(CANARY));
+        for ciphertext in [
+            invalid,
+            App::new()?.key.public_key().seal_bytes(br#""android""#)?,
+        ] {
             let event = founder.genesis()?.with_provenance(ProvenanceSigning {
                 origin: CreationOrigin::try_from("https://nokey.sh".to_owned())?,
                 rp_id: CreationRpId::Unrecorded,
                 recipients: vec![MemberSealedPlatform {
                     app_id: founder.key.app_id().clone(),
-                    ciphertext: key.seal_bytes(b"unsupported")?,
+                    ciphertext,
                 }],
                 signer: &founder.signer,
             })?;
@@ -254,7 +373,7 @@ mod tests {
         let genesis = founder.genesis()?;
         let epoch = genesis.id()?;
         let mut log = KeyringControlLog::new(genesis.body.keyring_id.clone())
-            .insert(genesis)?
+            .insert(genesis.clone())?
             .log;
         let add =
             KeyringControlState::project(&log)?.addition_operation(&KeyringMemberAddition {
@@ -265,8 +384,7 @@ mod tests {
         let event = log.build_append(vec![add], &founder.signing())?;
         log = log.insert(event)?.log;
         let recovery = RecoverySecret::generate()?;
-        let recovery_signer =
-            SigningIdentity::from_seed_hex_stored(recovery.signing_seed().as_str())?;
+        let recovery_signer = SigningIdentity::try_from(recovery.signing_seed())?;
         let strength = RecoveryStrength::Standard;
         let recovery_ops = KeyringControlState::project(&log)?.recovery_addition_operations(
             &KeyringRecoveryAddition {
@@ -274,7 +392,7 @@ mod tests {
                     app_id: recovery.app_key().app_id().clone(),
                     encryption_public_key: recovery.app_key().public_key(),
                     signing_public_key: recovery_signer.public_key(),
-                    label: MemberLabel::from_trusted(String::new()),
+                    label: MemberLabel::from(String::new()),
                 },
                 sealed_secret: &recovery.seal(&RecoveryPhrase::generate(strength)?)?,
                 strength,
@@ -292,12 +410,40 @@ mod tests {
                 keys: &VaultKeys::generate()?,
             },
         })?;
+        let unsigned_evidence = log.build_append(vec![registration], &second.signing())?;
+        assert!(
+            founder
+                .evidence()?
+                .register(VaultRegistrationEvidence {
+                    event: genesis,
+                    log: &log,
+                })
+                .is_err()
+        );
+        assert!(
+            founder
+                .evidence()?
+                .register(VaultRegistrationEvidence {
+                    event: unsigned_evidence.clone(),
+                    log: &log,
+                })
+                .is_err()
+        );
         let event = second.evidence()?.register(VaultRegistrationEvidence {
-            event: log.build_append(vec![registration], &second.signing())?,
-            state: &state,
+            event: unsigned_evidence.clone(),
+            log: &log,
         })?;
         let parsed = KeyringEvent::parse_storage_bytes(&event.serialize_storage_yaml()?)?;
-        log.insert(parsed.clone())?;
+        let later = log.insert(parsed.clone())?.log;
+        assert!(
+            second
+                .evidence()?
+                .register(VaultRegistrationEvidence {
+                    event: unsigned_evidence,
+                    log: &later,
+                })
+                .is_err()
+        );
         for member in [&founder, &second] {
             assert_eq!(
                 member.open(&parsed),

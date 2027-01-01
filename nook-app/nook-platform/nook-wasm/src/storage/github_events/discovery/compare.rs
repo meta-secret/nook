@@ -6,7 +6,7 @@ use super::{
     ObservedListing, Revision,
 };
 use crate::storage::provider_request::ProviderRequestExt;
-use nook_core::GitHubRequest as Operation;
+use nook_core::{GitHubObject, GitHubRequest as Operation};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -110,16 +110,16 @@ impl GitHubRepository<'_> {
         prior: &ObservedListing,
         head: &GitSha,
     ) -> Result<ComparisonResult, NookError> {
-        let url = format!(
-            "https://api.github.com/repos/{}/compare/{}...{}",
-            self.path(),
-            prior.commit.0,
-            head.0
-        );
+        let url = GitHubObject::Comparison {
+            base: &prior.commit,
+            head,
+        }
+        .endpoint(&prior.scope.repository)
+        .map_err(|_| NookError::CloudInventoryConflict)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,
-                url: &url,
+                url: url.as_str(),
             })
             .send()
             .await
@@ -163,7 +163,7 @@ mod tests {
                 files: vec![ChangedFile {
                     filename: path.into(),
                     status: Change::Added,
-                    sha: GitSha("d".repeat(40)),
+                    sha: head.clone(),
                 }],
             }
         }
@@ -183,11 +183,11 @@ mod tests {
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let prior = ObservedListing {
             scope: Scope::new(&repo, placed.location())?,
-            commit: GitSha("a".repeat(40)),
-            tree: GitSha("b".repeat(40)),
+            commit: GitSha::try_from("a".repeat(40))?,
+            tree: GitSha::try_from("b".repeat(40))?,
             inventory: Inventory::empty(placed.location()),
         };
-        let head = GitSha("c".repeat(40));
+        let head = GitSha::try_from("c".repeat(40))?;
         let id = EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?;
         let reply = || Comparison::addition(&prior, &head, &placed.event_path(&id));
         let ComparisonResult::Applied(updated) = reply().apply(&prior, &head)? else {
@@ -239,7 +239,7 @@ mod tests {
     async fn resumed_keyring_accepts_a_peer_addition_via_compare_without_another_tree()
     -> anyhow::Result<()> {
         use super::super::{BranchCommit, GitCommit, GitHubDiscovery, GitHubDiscoveryRequest};
-        use crate::storage::ResumeEvidence;
+        use crate::storage::GitHubResume;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
         let token = WasmFixture::secret("pat")?;
@@ -249,23 +249,23 @@ mod tests {
         let mut inventory = Inventory::empty(placed.location());
         inventory
             .blobs
-            .insert(original.clone(), GitSha("e".repeat(40)));
+            .insert(original.clone(), GitSha::try_from("e".repeat(40))?);
         let prior = ObservedListing {
             scope: Scope::new(&repo, placed.location())?,
-            commit: GitSha("a".repeat(40)),
-            tree: GitSha("b".repeat(40)),
+            commit: GitSha::try_from("a".repeat(40))?,
+            tree: GitSha::try_from("b".repeat(40))?,
             inventory,
         };
         let tip = BranchCommit {
-            sha: GitSha("c".repeat(40)),
+            sha: GitSha::try_from("c".repeat(40))?,
             commit: GitCommit {
                 tree: Revision {
-                    sha: GitSha("f".repeat(40)),
+                    sha: GitSha::try_from("f".repeat(40))?,
                 },
             },
         };
         let compare = Comparison::addition(&prior, &tip.sha, &placed.event_path(&peer));
-        let uri = format!("/compare/{}...{}", prior.commit.0, tip.sha.0);
+        let uri = format!("/compare/{}...{}", "a".repeat(40), "c".repeat(40));
         let stub = FetchStub::install(vec![
             FetchRoute::ok(
                 "GET",
@@ -274,7 +274,7 @@ mod tests {
             ),
             FetchRoute::ok("GET", &uri, &serde_json::to_string(&compare)?),
         ])?;
-        let ResumeEvidence::Available(cursor) =
+        let GitHubResume::Available(cursor) =
             GitHubDiscovery::Complete(Box::new(prior)).checkpoint()?
         else {
             anyhow::bail!("missing prior")

@@ -5,12 +5,13 @@
 //! phone is the person's mobile phone. Company, username, and title have no
 //! Nook field.
 
-use super::BitwardenText;
+use super::BitwardenItemsWire;
+use crate::secrets::import_support::ImportItemDisposition;
 use crate::secrets::import_support::personal::{PersonalImportItem, PersonalImportPart};
-use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use crate::secrets::personal_data::PresentParts;
 use crate::{AddressFields, IdentityDocumentFields, IdentityDocumentKind, PersonFields};
 use serde::Deserialize;
+use zeroize::Zeroizing;
 
 /// Foreign Bitwarden identity declaration: present, or absent/null.
 #[derive(Deserialize)]
@@ -29,56 +30,47 @@ impl Default for BitwardenIdentityPayload {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct BitwardenIdentity {
-    #[serde(default)]
-    first_name: BitwardenText,
-    #[serde(default)]
-    middle_name: BitwardenText,
-    #[serde(default)]
-    last_name: BitwardenText,
-    #[serde(default)]
-    address1: BitwardenText,
-    #[serde(default)]
-    address2: BitwardenText,
-    #[serde(default)]
-    address3: BitwardenText,
-    #[serde(default)]
-    city: BitwardenText,
-    #[serde(default)]
-    state: BitwardenText,
-    #[serde(default)]
-    postal_code: BitwardenText,
-    #[serde(default)]
-    country: BitwardenText,
-    #[serde(default)]
-    email: BitwardenText,
-    #[serde(default)]
-    phone: BitwardenText,
-    #[serde(default)]
-    passport_number: BitwardenText,
-    #[serde(default)]
-    license_number: BitwardenText,
-    #[serde(default)]
-    ssn: BitwardenText,
-}
-
-impl BitwardenIdentityPayload {
-    pub(super) fn disposition(&self, name: &str) -> ImportItemDisposition {
-        let Self::Identity(identity) = self else {
-            return ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload);
-        };
-        identity.disposition(name)
-    }
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    first_name: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    middle_name: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    last_name: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    address1: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    address2: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    address3: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    city: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    state: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    postal_code: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    country: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    email: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    phone: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    passport_number: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    license_number: Zeroizing<String>,
+    #[serde(default, deserialize_with = "BitwardenItemsWire::nullable_text")]
+    ssn: Zeroizing<String>,
 }
 
 impl BitwardenIdentity {
-    fn disposition(&self, name: &str) -> ImportItemDisposition {
+    pub(super) fn disposition(&self, name: &str) -> ImportItemDisposition {
         let address_line2 = PresentParts {
             parts: &[&self.address2, &self.address3],
             separator: ", ",
         }
         .joined();
         // Bitwarden exports no printed name for its documents.
-        let document = |kind, number: &BitwardenText| {
+        let document = |kind, number: &str| {
             PersonalImportPart::document(IdentityDocumentFields {
                 kind,
                 number,
@@ -133,9 +125,9 @@ mod tests {
 
     #[test]
     fn identity_produces_person_address_passport_license_and_ssn() -> anyhow::Result<()> {
-        let plan = BitwardenItems::parse(IDENTITY)?.plan();
-        assert_eq!(usize::from(plan.source_count), 1);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        let plan = BitwardenItems::try_from(IDENTITY)?.plan();
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         let [
             SecretValue::Person(person),
             SecretValue::Address(address),
@@ -167,9 +159,9 @@ mod tests {
         let json = r#"{"items":[{"type":4,"name":"Taxpayer","identity":{"firstName":"Ada",
           "lastName":"Lovelace","address1":"1 Main St","city":"Springfield","country":"US",
           "ssn":"912-70-1234"}}]}"#;
-        let plan = BitwardenItems::parse(json)?.plan();
-        assert_eq!(usize::from(plan.source_count), 1);
-        assert_eq!(usize::from(plan.skipped_unsupported), 0);
+        let plan = BitwardenItems::try_from(json)?.plan();
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(plan.skipped_unsupported, 0.into());
         assert!(matches!(
             plan.items.as_slice(),
             [SecretValue::Person(_), SecretValue::Address(_)]
@@ -181,7 +173,7 @@ mod tests {
     fn sparse_identity_produces_only_present_records() -> anyhow::Result<()> {
         let json = r#"{"items":[{"type":4,"name":"Mail","identity":{"firstName":null,
           "lastName":null,"address1":"1 Main St","city":"Springfield","country":"US"}}]}"#;
-        let plan = BitwardenItems::parse(json)?.plan();
+        let plan = BitwardenItems::try_from(json)?.plan();
         let [SecretValue::Address(address)] = plan.items.as_slice() else {
             anyhow::bail!("expected one address");
         };
@@ -197,9 +189,9 @@ mod tests {
           {"type":4,"name":"No payload","identity":null},
           {"id":"bitwarden-identity-1","type":4,"name":"Skipped identity"},
           {"type":2,"name":"Note","notes":"kept"}]}"#;
-        let plan = BitwardenItems::parse(json)?.plan();
-        assert_eq!(usize::from(plan.source_count), 5);
-        assert_eq!(usize::from(plan.skipped_unsupported), 4);
+        let plan = BitwardenItems::try_from(json)?.plan();
+        assert_eq!(plan.source_count, 5.into());
+        assert_eq!(plan.skipped_unsupported, 4.into());
         assert!(matches!(
             plan.items.as_slice(),
             [SecretValue::SecureNote(_)]

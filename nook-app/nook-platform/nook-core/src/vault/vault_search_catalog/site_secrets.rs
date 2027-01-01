@@ -666,7 +666,7 @@ mod tests {
                 issuer: "Namecheap".to_owned(),
                 account: "bynull".to_owned(),
                 website_url: String::new(),
-                secret: TotpSecret::parse("JBSWY3DPEHPK3PXP")?,
+                secret: TotpSecret::try_from("JBSWY3DPEHPK3PXP")?,
                 algorithm: TotpAlgorithm::Sha1,
                 digits: TotpDigits::Six,
                 period: TotpPeriod::default(),
@@ -683,10 +683,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             stored.insert(
                 SecretId::from_vault_record(&format!("secret_record{index:05}")),
-                (
-                    value.secret_type(),
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (value.secret_type(), StoredRecordPayload::from(ciphertext)),
             );
         }
         let mut catalog = SecretSearchCatalog::default();

@@ -31,9 +31,8 @@ use crate::VaultMemberProjectionRequest;
 use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
-    AppKey, DeviceIdentitySecret, MultiDeviceError, SentinelGenesisPhase, StorageConnection,
-    SymmetricKey, VaultKeys, VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef,
-    VaultType, VaultVersionWrite,
+    AppKey, DeviceIdentitySecret, MultiDeviceError, StorageConnection, SymmetricKey, VaultKeys,
+    VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite,
 };
 use nook_core::{VaultMetaState, VaultOperation};
 use secrecy::{ExposeSecret, SecretString};
@@ -95,12 +94,14 @@ pub(in crate::manager) use prepared_provider::{
     PreparedProvider, PreparedRemote, ProviderPreparation, ProviderSwitch,
 };
 pub(in crate::manager) use session::{
-    CeremonyState, EventLogSessionState, OutboxTarget, SearchCatalogRestore, SearchCatalogState,
-    StorageSession, SyncOutbox, VaultCryptoState, VaultNameState, VaultSessionState,
+    EventLogSessionState, OutboxTarget, RecoveryEnrollment, SearchCatalogRestore,
+    SearchCatalogState, StorageSession, SyncOutbox, VaultCryptoState, VaultNameState,
+    VaultSessionState,
 };
 
 use crate::NookError;
 use crate::{NookJoinRequest, NookSecretRecord, NookVaultArchitecture, NookVaultMember};
+use sentinel::{GenesisCeremony, ShareInvitation, UnlockCeremony};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -124,7 +125,7 @@ impl NookVaultManager {
     pub fn vault_store_id_presence(
         &self,
     ) -> Result<crate::NookStoreIdPresence, crate::NookRejection> {
-        crate::NookStoreIdPresence::from_raw(&self.vault.store_id).map_err(Into::into)
+        crate::NookStoreIdPresence::try_from(self.vault.store_id.as_str()).map_err(Into::into)
     }
 
     #[wasm_bindgen(getter, js_name = vaultVersion)]
@@ -409,7 +410,7 @@ impl NookVaultManager {
         &mut self,
         content: &str,
     ) -> Result<(), NookError> {
-        let metadata = nook_core::VaultContent::new(content).capture_metadata()?;
+        let metadata = nook_core::VaultContent::from(content).capture_metadata()?;
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;
         self.vault.store_id = metadata.store_id;
@@ -432,14 +433,13 @@ impl NookVaultManager {
 
     fn end_private_operations(&mut self) {
         self.first_device = FirstDeviceSlot::default();
-        self.sentinel_genesis = CeremonyState::Inactive;
-        self.sentinel_genesis_phase = SentinelGenesisPhase::Inactive;
-        self.pending_sentinel_genesis_request = CeremonyState::Inactive;
-        self.sentinel_unlock = CeremonyState::Inactive;
+        self.sentinel_genesis = GenesisCeremony::Inactive;
+        self.pending_sentinel_genesis_request = ShareInvitation::Absent;
+        self.sentinel_unlock = UnlockCeremony::Inactive;
         // Drop the live credential without acknowledging any durable outbox rows.
         self.sync_outbox = SyncOutbox::Unbound;
         self.clear_keyring_passkey_check();
-        self.recovery_passphrase = CeremonyState::Inactive;
+        self.recovery_passphrase = RecoveryEnrollment::Idle;
     }
 
     pub(in crate::manager) fn clear_vault_keys(&mut self) {
@@ -460,21 +460,7 @@ impl NookVaultManager {
             return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         }
         let identity = self.unlocked_app_key()?;
-        if !self.vault.last_synced_content.trim().is_empty() {
-            let (secrets_key, members_key) =
-                nook_core::VaultProjectionCache::new(&self.vault.last_synced_content)
-                    .unlock(&identity)?;
-            self.apply_vault_keys(VaultKeys {
-                secrets_key,
-                members_key,
-            })?;
-            return Ok(());
-        }
-        // The stored cache is the active local vault's, which need not be the
-        // vault this session reads: only that vault's own cache unlocks it.
-        if let VaultSnapshotLookup::Stored(cache) = NookDatabase::load_from_indexed_db().await?
-            && !cache.trim().is_empty()
-        {
+        let restore = |cache: &str| -> Result<VaultKeys, NookError> {
             let session_store;
             let scope = if self.vault.store_id.trim().is_empty() {
                 nook_core::ProjectionCacheScope::Unselected
@@ -482,12 +468,22 @@ impl NookVaultManager {
                 session_store = nook_core::StoreId::parse(self.vault.store_id.trim())?;
                 nook_core::ProjectionCacheScope::Vault(&session_store)
             };
-            let (secrets_key, members_key) =
-                nook_core::VaultProjectionCache::new(&cache).unlock_for(&identity, scope)?;
-            self.apply_vault_keys(VaultKeys {
-                secrets_key,
-                members_key,
-            })?;
+            Ok(nook_core::VaultProjectionCache::from(cache)
+                .bind(scope)?
+                .unlock(&identity)?)
+        };
+        if !self.vault.last_synced_content.trim().is_empty() {
+            let keys = restore(&self.vault.last_synced_content)?;
+            self.apply_vault_keys(keys)?;
+            return Ok(());
+        }
+        // The stored cache is the active local vault's, which need not be the
+        // vault this session reads: only that vault's own cache unlocks it.
+        if let VaultSnapshotLookup::Stored(cache) = NookDatabase::load_from_indexed_db().await?
+            && !cache.trim().is_empty()
+        {
+            let keys = restore(&cache)?;
+            self.apply_vault_keys(keys)?;
             self.vault.last_synced_content = cache;
             return Ok(());
         }

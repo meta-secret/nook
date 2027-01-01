@@ -1,4 +1,5 @@
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
+use crate::{FileAttachmentSecretForm, SecretPayloadYaml};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -54,82 +55,165 @@ impl fmt::Debug for FileAttachmentSecret {
     }
 }
 
-impl FileAttachmentSecret {
-    pub fn validate(&self) -> SecretPayloadResult<()> {
-        let title = self.title.trim();
-        let file_name = self.file_name.trim();
-        let mime_type = self.mime_type.trim();
-        if title.is_empty() {
-            return FileAttachmentSecret::invalid_file_attachment("title is required");
+/// Both ingress paths borrow the original base64, even for the largest allowed file.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentView<'a> {
+    title: &'a str,
+    file_name: &'a str,
+    mime_type: &'a str,
+    size_bytes: FileAttachmentByteCount,
+    content_base64: &'a str,
+}
+
+impl<'a> From<&'a FileAttachmentSecretForm> for AttachmentView<'a> {
+    fn from(form: &'a FileAttachmentSecretForm) -> Self {
+        Self {
+            title: match form.title.trim() {
+                "" => &form.file_name,
+                _ => &form.title,
+            },
+            file_name: &form.file_name,
+            mime_type: match form.mime_type.trim() {
+                "" => "application/octet-stream",
+                _ => &form.mime_type,
+            },
+            size_bytes: form.size_bytes,
+            content_base64: &form.content_base64,
         }
-        if title.chars().count() > FILE_ATTACHMENT_MAX_TITLE_CHARS {
-            return FileAttachmentSecret::invalid_file_attachment("title is too long");
+    }
+}
+
+impl<'a> From<&'a FileAttachmentSecret> for AttachmentView<'a> {
+    fn from(file: &'a FileAttachmentSecret) -> Self {
+        Self {
+            title: &file.title,
+            file_name: &file.file_name,
+            mime_type: &file.mime_type,
+            size_bytes: file.size_bytes,
+            content_base64: &file.content_base64,
         }
-        if title.chars().any(char::is_control) {
-            return FileAttachmentSecret::invalid_file_attachment(
-                "title contains control characters",
-            );
+    }
+}
+
+/// A content decoder can only be entered after metadata has passed validation.
+struct AttachmentMetadata<'a>(AttachmentView<'a>);
+
+impl<'a> TryFrom<AttachmentView<'a>> for AttachmentMetadata<'a> {
+    type Error = SecretPayloadError;
+
+    fn try_from(file: AttachmentView<'a>) -> SecretPayloadResult<Self> {
+        let title = file.title.trim();
+        let name = file.file_name.trim();
+        let mime = file.mime_type.trim();
+        match title {
+            "" => return Err(Self::invalid("title is required")),
+            text if text.chars().count() > FILE_ATTACHMENT_MAX_TITLE_CHARS => {
+                return Err(Self::invalid("title is too long"));
+            }
+            text if text.chars().any(char::is_control) => {
+                return Err(Self::invalid("title contains control characters"));
+            }
+            _ => {}
         }
-        if file_name.is_empty() {
-            return FileAttachmentSecret::invalid_file_attachment("file name is required");
+        match name {
+            "" => return Err(Self::invalid("file name is required")),
+            text if text.chars().count() > FILE_ATTACHMENT_MAX_FILE_NAME_CHARS => {
+                return Err(Self::invalid("file name is too long"));
+            }
+            text if text.contains(['/', '\\', '\0']) => {
+                return Err(Self::invalid("file name must not contain path separators"));
+            }
+            text if text.chars().any(char::is_control) => {
+                return Err(Self::invalid("file name contains control characters"));
+            }
+            _ => {}
         }
-        if file_name.chars().count() > FILE_ATTACHMENT_MAX_FILE_NAME_CHARS {
-            return FileAttachmentSecret::invalid_file_attachment("file name is too long");
+        match mime {
+            "" => Err(Self::invalid("mime type is required")),
+            text if text.chars().count() > FILE_ATTACHMENT_MAX_MIME_TYPE_CHARS => {
+                Err(Self::invalid("mime type is too long"))
+            }
+            text if text.chars().any(char::is_control) => {
+                Err(Self::invalid("mime type contains control characters"))
+            }
+            text if text.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'+' | b'.')
+            }) =>
+            {
+                Ok(Self(file))
+            }
+            _ => Err(Self::invalid("mime type has an invalid format")),
         }
-        if file_name.contains('/') || file_name.contains('\\') || file_name.contains('\0') {
-            return FileAttachmentSecret::invalid_file_attachment(
-                "file name must not contain path separators",
-            );
+    }
+}
+
+impl<'a> AttachmentMetadata<'a> {
+    fn invalid(message: &str) -> SecretPayloadError {
+        SecretPayloadError::InvalidFileAttachment {
+            reason: message.to_owned(),
         }
-        if file_name.chars().any(char::is_control) {
-            return FileAttachmentSecret::invalid_file_attachment(
-                "file name contains control characters",
-            );
-        }
-        if mime_type.is_empty() {
-            return FileAttachmentSecret::invalid_file_attachment("mime type is required");
-        }
-        if mime_type.chars().count() > FILE_ATTACHMENT_MAX_MIME_TYPE_CHARS {
-            return FileAttachmentSecret::invalid_file_attachment("mime type is too long");
-        }
-        if mime_type.chars().any(char::is_control) {
-            return FileAttachmentSecret::invalid_file_attachment(
-                "mime type contains control characters",
-            );
-        }
-        if !mime_type
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'+' | b'.'))
-        {
-            return FileAttachmentSecret::invalid_file_attachment(
-                "mime type has an invalid format",
-            );
-        }
+    }
+
+    fn admit(self) -> SecretPayloadResult<CheckedAttachment<'a>> {
+        let Self(file) = self;
         let mut decoded = Zeroizing::new(Vec::new());
         STANDARD
-            .decode_vec(&self.content_base64, &mut decoded)
-            .map_err(|_| SecretPayloadError::InvalidFileAttachment {
-                reason: "content is not valid standard base64".to_owned(),
-            })?;
-        if decoded.is_empty() {
-            return FileAttachmentSecret::invalid_file_attachment("file content is empty");
-        }
-        if decoded.len() > FILE_ATTACHMENT_MAX_BYTES {
-            return FileAttachmentSecret::invalid_file_attachment(format!(
-                "file exceeds the {FILE_ATTACHMENT_MAX_BYTES}-byte limit"
-            ));
-        }
-        if u64::try_from(decoded.len()).unwrap_or(u64::MAX) != u64::from(self.size_bytes) {
-            return FileAttachmentSecret::invalid_file_attachment(
+            .decode_vec(file.content_base64, &mut decoded)
+            .map_err(|_| Self::invalid("content is not valid standard base64"))?;
+        let length = match decoded.len() {
+            0 => return Err(Self::invalid("file content is empty")),
+            bytes @ 1..=FILE_ATTACHMENT_MAX_BYTES => {
+                FileAttachmentByteCount::from(u64::try_from(bytes).map_err(|_| {
+                    Self::invalid("sizeBytes does not match decoded content length")
+                })?)
+            }
+            _ => {
+                return Err(Self::invalid(&format!(
+                    "file exceeds the {FILE_ATTACHMENT_MAX_BYTES}-byte limit"
+                )));
+            }
+        };
+        match file.size_bytes {
+            declared if declared != length => Err(Self::invalid(
                 "sizeBytes does not match decoded content length",
-            );
+            )),
+            _ if Zeroizing::new(STANDARD.encode(decoded.as_slice())).as_str()
+                != file.content_base64 =>
+            {
+                Err(Self::invalid("content is not canonical standard base64"))
+            }
+            _ => Ok(CheckedAttachment(file)),
         }
-        if Zeroizing::new(STANDARD.encode(&decoded)).as_str() != self.content_base64 {
-            return FileAttachmentSecret::invalid_file_attachment(
-                "content is not canonical standard base64",
-            );
-        }
-        Ok(())
+    }
+}
+
+/// The admitted borrow binds the file name, MIME type, byte count and canonical content.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub(super) struct CheckedAttachment<'a>(AttachmentView<'a>);
+
+impl<'a> TryFrom<&'a FileAttachmentSecret> for CheckedAttachment<'a> {
+    type Error = SecretPayloadError;
+    fn try_from(file: &'a FileAttachmentSecret) -> SecretPayloadResult<Self> {
+        AttachmentMetadata::try_from(AttachmentView::from(file))?.admit()
+    }
+}
+
+impl TryFrom<&FileAttachmentSecretForm> for SecretPayloadYaml {
+    type Error = SecretPayloadError;
+
+    fn try_from(form: &FileAttachmentSecretForm) -> SecretPayloadResult<Self> {
+        let checked = AttachmentMetadata::try_from(AttachmentView::from(form))?.admit()?;
+        serde_yaml::to_string(&checked)
+            .map(Self::from)
+            .map_err(|_| SecretPayloadError::Serialize)
+    }
+}
+
+impl FileAttachmentSecret {
+    pub fn validate(&self) -> SecretPayloadResult<()> {
+        CheckedAttachment::try_from(self).map(|_| ())
     }
 
     pub fn zeroize_plaintext(&mut self) {
@@ -150,14 +234,6 @@ impl Drop for FileAttachmentSecret {
 impl Zeroize for FileAttachmentSecret {
     fn zeroize(&mut self) {
         self.zeroize_plaintext();
-    }
-}
-
-impl FileAttachmentSecret {
-    fn invalid_file_attachment<T>(reason: impl Into<String>) -> SecretPayloadResult<T> {
-        Err(SecretPayloadError::InvalidFileAttachment {
-            reason: reason.into(),
-        })
     }
 }
 
@@ -207,6 +283,19 @@ mod tests {
     }
 
     #[test]
+    fn malformed_and_empty_content_cannot_be_serialized() {
+        let mut malformed = file_attachment();
+        malformed.content_base64 = "abc!".to_owned();
+        assert!(matches!(SecretValue::FileAttachment(malformed).to_yaml(),
+            Err(SecretPayloadError::InvalidFileAttachment { reason }) if reason == "content is not valid standard base64"));
+        let mut empty = file_attachment();
+        empty.content_base64.clear();
+        empty.size_bytes = 0.into();
+        assert!(matches!(SecretValue::FileAttachment(empty).to_yaml(),
+            Err(SecretPayloadError::InvalidFileAttachment { reason }) if reason == "file content is empty"));
+    }
+
+    #[test]
     fn file_attachment_debug_and_zeroize_redact_content() {
         let mut value = SecretValue::FileAttachment(file_attachment());
         let encoded_content = STANDARD.encode(b"hello vault file");
@@ -220,6 +309,6 @@ mod tests {
         };
         assert!(value.content_base64.is_empty());
         assert!(value.file_name.is_empty());
-        assert_eq!(u64::from(value.size_bytes), 0);
+        assert_eq!(value.size_bytes, 0.into());
     }
 }

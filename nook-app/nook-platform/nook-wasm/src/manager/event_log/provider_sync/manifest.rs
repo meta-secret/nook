@@ -7,6 +7,7 @@ use super::{
 };
 use crate::manager::prepared_provider::{CloudPublication, NativeAdmission};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use crate::storage::event_db::StoredKeyEpoch;
 use crate::storage::event_store::RemoteEventStore;
 use crate::storage::s3::S3Publication;
 use nook_core::{
@@ -14,6 +15,7 @@ use nook_core::{
     MultiDeviceError, NativeHistory, ProjectionEpoch, StorageMode, VaultMetaGraphProjection,
     VaultMetaState, VaultPlacement, VaultProjection, VaultType,
 };
+use std::borrow::Cow;
 
 pub(in crate::manager) struct ManifestWrite<'a> {
     pub(in crate::manager) approved: &'a BTreeSet<EventId>,
@@ -91,8 +93,8 @@ impl NookVaultManager {
         let pending = NookDatabase::load_outbox(&provider_id)
             .await?
             .into_iter()
-            .map(|(id, _)| EventId::parse(&id))
-            .collect::<Result<BTreeSet<_>, _>>()?;
+            .map(|(id, _)| id)
+            .collect::<BTreeSet<_>>();
         let batch = PendingManifest::prepare(
             PublicationOrder {
                 local: &local,
@@ -112,7 +114,7 @@ impl NookVaultManager {
         let publisher = self.unlocked_app_key()?;
         let signing_key = self.ensure_signing_identity().await?.public_key();
         let projection = VaultProjection::from_graph(graph, &self.vault.store_id)?;
-        if !matches!(&projection.epoch, ProjectionEpoch::Current(KeyEpoch(epoch)) if epoch.as_str() == self.event_log.key_epoch)
+        if !matches!((&projection.epoch, &self.event_log.key_epoch), (ProjectionEpoch::Current(KeyEpoch(epoch)), StoredKeyEpoch::Recorded(current)) if epoch == current)
             || graph
                 .authorized_roster()?
                 .revoked
@@ -200,11 +202,11 @@ impl NookVaultManager {
         let checked = events
             .iter()
             .map(|(event_id, bytes)| {
-                CheckedEventWrite::parse(CheckedEventWriteRequest {
-                    bytes: bytes.as_ref(),
+                CheckedEventWrite::try_from(CheckedEventWriteRequest {
+                    bytes: Cow::Borrowed(bytes),
                     event_id,
                     location,
-                    provider: remote.label(),
+                    provider: remote.into(),
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -332,7 +334,7 @@ mod tests {
             .merge_provider_inventory(&listed, PullPurpose::Sync)
             .await?;
         assert!(matches!(outcome, VaultPull::ManifestRepair));
-        manager.event_log.key_epoch.clear();
+        manager.event_log.key_epoch = StoredKeyEpoch::NotRecorded;
         assert!(manager.authorize_manifest_writer(&graph).await.is_err());
         manager.clear_vault_keys();
         assert!(matches!(

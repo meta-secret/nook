@@ -26,12 +26,11 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use js_sys::Date;
 use nook_core::{
-    EventId, EventLogNamespaceKind, EventStorageBytes, PlacedNamespace, S3Connection,
-    S3EventAddress, S3ExistingEvent, S3KeyringFolder, S3ListObjects, S3ListPage, S3ListedEvent,
-    S3ListedKey, S3ListedNamespace, S3ListingContinuation, S3ObjectListing, S3ObjectRead,
-    S3ObjectUpload, S3ObjectWrite, S3Request, S3RequestFailure, S3RequestSigner, S3Response,
+    EventId, EventLogNamespaceKind, PlacedNamespace, S3Connection, S3EventAddress, S3KeyringFolder,
+    S3ListObjects, S3ListPage, S3ListedEvent, S3ListedKey, S3ListedNamespace,
+    S3ListingContinuation, S3ObjectListing, S3ObjectRead, S3Request, S3RequestFailure,
+    S3RequestSigner,
 };
-use reqwest::StatusCode;
 
 use super::checked_event_write::CheckedEventWrite;
 use super::event_store::EventStore;
@@ -164,60 +163,6 @@ impl S3EventStore<'_> {
             })
             .await?;
         Ok(ids)
-    }
-
-    /// Create one event object. A key already taken is read back: the same
-    /// bytes mean the event is stored, any other bytes fail the write.
-    async fn upload_event(&self, checked: &CheckedEventWrite<'_>) -> Result<(), NookError> {
-        let event_id = checked.event_id();
-        let event = S3EventAddress {
-            placed: self.placed,
-            event_id,
-        };
-        let requested = EventStorageBytes::from(checked.bytes().to_vec());
-        for _ in 0..3 {
-            let request = self
-                .storage
-                .signer()
-                .put_object_if_absent(S3ObjectUpload {
-                    event,
-                    body: &requested,
-                })
-                .signed_for(S3Request::ObjectWrite)?;
-            // Encrypted event bodies may include attachments. Do not apply the
-            // small metadata request deadline to a potentially large upload.
-            let reply = S3Response {
-                status: request.execute().await?.status(),
-                body: Vec::new().into(),
-            };
-            if reply.status == StatusCode::CONFLICT {
-                continue;
-            }
-            return match reply.into_object_write().at(S3Request::ObjectWrite)? {
-                S3ObjectWrite::Created => Ok(()),
-                S3ObjectWrite::AlreadyExists => {
-                    let stored = self
-                        .storage
-                        .signer()
-                        .get_object(event)
-                        .signed_for(S3Request::ObjectRead)?
-                        .send()
-                        .await?
-                        .into_object_read()
-                        .at(S3Request::ObjectRead)?;
-                    S3ExistingEvent {
-                        event_id,
-                        requested: &requested,
-                    }
-                    .settle(stored)
-                    .at(S3Request::ObjectWrite)
-                }
-            };
-        }
-        Err(NookError::S3Request {
-            request: S3Request::ObjectWrite,
-            failure: S3RequestFailure::ManifestConflict,
-        })
     }
 }
 
@@ -787,7 +732,7 @@ mod browser_tests {
         .map_err(|error| anyhow::anyhow!("{error}"))?;
         assert!(matches!(
             fixture.publish().await,
-            Err(NookError::S3Request { request: S3Request::PlacementWrite, failure: S3RequestFailure::Answered(answer) }) if answer.status() == reqwest::StatusCode::FORBIDDEN
+            Err(NookError::S3Request { request: S3Request::PlacementWrite, failure: S3RequestFailure::Answered(answer) }) if answer == nook_core::ProviderAnswer::from(reqwest::StatusCode::FORBIDDEN)
         ));
         assert!(matches!(
             fixture.publish().await,
@@ -908,7 +853,7 @@ mod browser_tests {
                         approved: &approved
                     })
                     .await,
-                Err(NookError::S3Request { request, failure: S3RequestFailure::Answered(answer) }) if request == expected && answer.status() == reqwest::StatusCode::FORBIDDEN
+                Err(NookError::S3Request { request, failure: S3RequestFailure::Answered(answer) }) if request == expected && answer == nook_core::ProviderAnswer::from(reqwest::StatusCode::FORBIDDEN)
             ));
         }
         let calls = stub.calls();

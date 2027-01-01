@@ -60,12 +60,8 @@ impl NookVaultManager {
                 })
                 .observe()
                 {
-                    super::CreationSite::Website(evidence) => {
-                        evidence.register(nook_core::VaultRegistrationEvidence {
-                            event,
-                            state: &KeyringControlState::project(&log)?,
-                        })?
-                    }
+                    super::CreationSite::Website(evidence) => evidence
+                        .register(nook_core::VaultRegistrationEvidence { event, log: &log })?,
                     super::CreationSite::Unavailable => event,
                 },
                 None => event,
@@ -252,9 +248,7 @@ impl NookVaultManager {
                 }
                 _ => {
                     return Err(NookDatabase::map_domain_error(
-                        MultiDeviceError::KeyringAlreadyInUse {
-                            keyring_id: keyring_id.to_string(),
-                        },
+                        MultiDeviceError::KeyringAlreadyInUse { keyring_id },
                     )
                     .into());
                 }

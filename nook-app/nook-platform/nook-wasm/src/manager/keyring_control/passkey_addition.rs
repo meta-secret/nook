@@ -94,8 +94,7 @@ impl NookVaultManager {
             .await?;
         if selection == AddedKeyringSelection::InUse {
             self.reset_vault_session();
-            let signing =
-                nook_core::SigningIdentity::from_seed_hex_stored(passkey.signer.as_str())?;
+            let signing = nook_core::SigningIdentity::try_from(&passkey.signer)?;
             self.use_unlocked_app_key(&passkey.app_key, signing.public_key());
             self.device.authentication = DeviceAuthentication::Passkey;
             self.device.ceremony_rp = passkey.ceremony_rp;
@@ -152,7 +151,10 @@ mod browser_tests {
             ceremony_rp: nook_core::CreationRpId::Observed(nook_core::ObservedRpId::try_from(
                 "nokey.sh".to_owned(),
             )?),
-            fingerprint: nook_core::PasskeyAccessProfile::credential_identifier(&CREDENTIAL_ID),
+            fingerprint: nook_auth2::CredentialFingerprint::from(
+                &nook_core::WebAuthnCredentialId::try_from(CREDENTIAL_ID.to_vec())?,
+            )
+            .into(),
             app_key: AppKey::from_secret_str(material.identity_secret())?,
             record: material.record().clone(),
             signer: signer.clone(),
@@ -228,7 +230,7 @@ mod browser_tests {
         let PasskeyMemberSigner::Derived(signer) = material.signer().clone() else {
             anyhow::bail!("a passkey-derived app key derives its signer");
         };
-        let derived = SigningIdentity::from_seed_hex_stored(signer.as_str())?.public_key();
+        let derived = SigningIdentity::try_from(&signer)?.public_key();
         assert_eq!(
             manager.ensure_signing_identity().await?.public_key(),
             derived

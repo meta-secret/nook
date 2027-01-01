@@ -3,7 +3,7 @@ use super::outcome::{LoginAuthFieldPresence, LoginControlLabel};
 use crate::LoginSubmissionOrigin;
 use crate::browser_tab_target::WebScheme;
 use crate::{AuthenticationWorkflowKind, CompanionEpochMilliseconds};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de};
 use tsify::Tsify;
 use url::Url;
 
@@ -18,7 +18,7 @@ pub enum LoginSaveContextError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "i32", into = "i32")]
+#[serde(try_from = "i32")]
 #[tsify(type = "number")]
 pub struct LoginSaveTabId(i32);
 
@@ -38,15 +38,8 @@ impl TryFrom<i32> for LoginSaveTabId {
         }
     }
 }
-impl From<LoginSaveTabId> for i32 {
-    fn from(id: LoginSaveTabId) -> Self {
-        let LoginSaveTabId(value) = id;
-        value
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "i32", into = "i32")]
+#[serde(try_from = "i32")]
 #[tsify(type = "number")]
 pub struct LoginSaveFrameId(i32);
 
@@ -66,13 +59,6 @@ impl TryFrom<i32> for LoginSaveFrameId {
         }
     }
 }
-impl From<LoginSaveFrameId> for i32 {
-    fn from(id: LoginSaveFrameId) -> Self {
-        let LoginSaveFrameId(value) = id;
-        value
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct LoginSaveSenderContext {
@@ -113,34 +99,47 @@ impl LoginSaveSenderContext {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[serde(try_from = "String")]
 #[tsify(type = "string")]
 pub struct LoginSubmissionPageUrl(Url);
+
+impl Serialize for LoginSubmissionPageUrl {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(url) = self;
+        serializer.serialize_str(url.as_str())
+    }
+}
 
 impl TryFrom<String> for LoginSubmissionPageUrl {
     type Error = LoginSaveContextError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        let false = value.len() > crate::MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES else {
+        Self::parse_input(&value).map(Self)
+    }
+}
+
+impl LoginSubmissionPageUrl {
+    /// Both capture and the final browser message admit the same external URL.
+    /// The manager receives the parsed URL as part of untrusted input only.
+    pub(crate) fn deserialize_origin<'de, D: serde::Deserializer<'de>>(
+        decoder: D,
+    ) -> Result<Url, D::Error> {
+        Self::parse_input(&String::deserialize(decoder)?).map_err(de::Error::custom)
+    }
+
+    fn parse_input(value: &str) -> Result<Url, LoginSaveContextError> {
+        if value.len() > crate::MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES {
             return Err(LoginSaveContextError::InvalidUrl);
-        };
-        let parsed = Url::parse(&value).map_err(|_| LoginSaveContextError::InvalidUrl)?;
+        }
+        let parsed = Url::parse(value).map_err(|_| LoginSaveContextError::InvalidUrl)?;
         parsed
             .scheme()
             .parse::<WebScheme>()
             .map_err(|_| LoginSaveContextError::InvalidUrl)?;
-        let true =
-            (parsed.has_host() && parsed.username().is_empty() && parsed.password().is_none())
-        else {
+        if !parsed.has_host() || !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(LoginSaveContextError::InvalidUrl);
-        };
-        Ok(Self(parsed))
-    }
-}
-impl From<LoginSubmissionPageUrl> for String {
-    fn from(page: LoginSubmissionPageUrl) -> Self {
-        let LoginSubmissionPageUrl(url) = page;
-        url.into()
+        }
+        Ok(parsed)
     }
 }
 

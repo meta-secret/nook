@@ -65,7 +65,7 @@ impl EventGraph {
             .events
             .get(id)
             .ok_or_else(|| EventError::MissingEvent {
-                event_id: id.as_str().to_owned(),
+                event_id: id.clone(),
             })?;
         if !self.event_ancestors_present(event) {
             return Ok(EventQuarantineDecision::Retain);
@@ -122,7 +122,7 @@ impl EventGraph {
                     self.events
                         .get(parent_id)
                         .ok_or_else(|| EventError::MissingEvent {
-                            event_id: parent_id.as_str().to_owned(),
+                            event_id: parent_id.clone(),
                         })?;
                 match parent.body.security_rotation_trigger() {
                     SecurityRotationTrigger::Other => {

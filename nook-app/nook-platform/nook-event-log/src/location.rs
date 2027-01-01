@@ -23,6 +23,7 @@
 use nook_auth2::{KeyringId, StoreId};
 
 use crate::{EventError, EventId, EventResult};
+use std::fmt;
 
 /// The root every provider target keeps its keyrings and vaults under.
 pub const PROVIDER_ROOT_DIR: &str = "meta-secret-nook";
@@ -63,6 +64,27 @@ impl EventLogLocation {
 pub struct PlacedNamespace {
     keyring: KeyringId,
     location: EventLogLocation,
+}
+
+/// The same path is streamed directly into the inventory hash or rendered
+/// into a provider path. The display spelling is part of the wire protocol.
+pub(crate) struct NamespaceRoot<'a>(&'a PlacedNamespace);
+
+impl<'a> From<&'a PlacedNamespace> for NamespaceRoot<'a> {
+    fn from(namespace: &'a PlacedNamespace) -> Self {
+        Self(namespace)
+    }
+}
+
+impl fmt::Display for NamespaceRoot<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let namespace = self.0;
+        write!(formatter, "{PROVIDER_ROOT_DIR}/{}/", namespace.keyring)?;
+        match &namespace.location {
+            EventLogLocation::Vault(store) => write!(formatter, "{store}/{EVENTS_DIR}"),
+            EventLogLocation::Keyring(_) => write!(formatter, "{KEYRING_LOG_DIR}/{EVENTS_DIR}"),
+        }
+    }
 }
 
 impl PlacedNamespace {
@@ -113,7 +135,7 @@ impl PlacedNamespace {
     /// The folder holding this namespace's event files, for path providers.
     #[must_use]
     pub fn root(&self) -> String {
-        format!("{}/{}/{EVENTS_DIR}", self.keyring_dir(), self.folder_name())
+        NamespaceRoot::from(self).to_string()
     }
 
     /// Immutable path of one event under this namespace.

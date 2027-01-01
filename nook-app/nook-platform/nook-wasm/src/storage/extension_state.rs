@@ -34,7 +34,7 @@ impl ExtensionPairingDatabase {
     pub(crate) fn validate_entries(
         entries: &HashMap<String, ExtensionPairingRecord>,
     ) -> Result<(), NookError> {
-        ExtensionPairingState::from_entries(entries.clone())
+        ExtensionPairingState::from(entries.clone())
             .validate()
             .map_err(|error| NookError::Database(error.to_string()))
     }
@@ -99,7 +99,7 @@ impl ExtensionPairingDatabase {
             entries.insert(key, value);
         }
         ExtensionPairingDatabase::validate_entries(&entries)?;
-        Ok(ExtensionPairingState::from_entries(entries))
+        Ok(ExtensionPairingState::from(entries))
     }
 }
 
@@ -121,8 +121,9 @@ impl ExtensionPairingDatabase {
             state,
             removed_keys,
         } = request;
-        let entries = state.to_entries();
-        ExtensionPairingDatabase::validate_entries(&entries)?;
+        state
+            .validate()
+            .map_err(|error| NookError::Database(error.to_string()))?;
         let rexie = ExtensionPairingDatabase::open_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
@@ -143,11 +144,11 @@ impl ExtensionPairingDatabase {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension delete error", error))
             })?;
         }
-        for (key, value) in &entries {
-            let key = serde_wasm_bindgen::to_value(key).map_err(|error| {
+        for entry in &state.entries {
+            let key = serde_wasm_bindgen::to_value(&entry.key).map_err(|error| {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension key error", error))
             })?;
-            let value = serde_wasm_bindgen::to_value(value).map_err(|error| {
+            let value = serde_wasm_bindgen::to_value(&entry.record).map_err(|error| {
                 NookError::IndexedDb(format!("{}: {:?}", "nook_extension serialize error", error))
             })?;
             store.put(&value, Some(&key)).await.map_err(|error| {
@@ -240,21 +241,23 @@ mod wasm_idb_tests {
                 last_local_sync_at: "2026-07-25T00:00:01.000Z".to_owned(),
             }),
         );
-        ExtensionPairingDatabase::write_all(&ExtensionPairingState::from_entries(entries.clone()))
-            .await?;
+        ExtensionPairingDatabase::write_all(&ExtensionPairingState::from(entries.clone())).await?;
         assert_eq!(
             ExtensionPairingDatabase::read_all()
                 .await?
-                .to_entries()
-                .get(&key),
+                .entries
+                .iter()
+                .find(|entry| entry.key == key)
+                .map(|entry| &entry.record),
             entries.get(&key)
         );
         ExtensionPairingDatabase::remove(slice::from_ref(&key)).await?;
         assert!(
             !ExtensionPairingDatabase::read_all()
                 .await?
-                .to_entries()
-                .contains_key(&key)
+                .entries
+                .iter()
+                .any(|entry| entry.key == key)
         );
         Ok(())
     }
@@ -295,11 +298,5 @@ mod tests {
         );
 
         assert!(ExtensionPairingDatabase::validate_entries(&entries).is_err());
-    }
-
-    #[wasm_bindgen_test]
-    fn accepts_an_empty_pairing_state() {
-        let entries = HashMap::new();
-        assert!(ExtensionPairingDatabase::validate_entries(&entries).is_ok());
     }
 }

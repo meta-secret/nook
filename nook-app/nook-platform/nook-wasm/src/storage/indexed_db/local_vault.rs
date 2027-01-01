@@ -24,12 +24,16 @@ impl RegistryLabelUpdate<'_> {
     }
 }
 
-/// Named values required by `NookDatabase::upsert_registry_entry`.
-pub(crate) struct UpsertRegistryEntryRequest<'a> {
-    pub(crate) registry: &'a mut VaultRegistry,
-    pub(crate) store_id: &'a str,
-    pub(crate) label: RegistryLabelUpdate<'a>,
-    pub(crate) touch_unlock: bool,
+pub(super) enum RegistryUpdate<'a> {
+    Description {
+        store_id: &'a str,
+        label: RegistryLabelUpdate<'a>,
+    },
+    Unlocked {
+        store_id: &'a str,
+        label: RegistryLabelUpdate<'a>,
+        timestamp: IsoTimestamp,
+    },
 }
 
 /// Named values required by `NookDatabase::save_vault_blob`.
@@ -39,8 +43,13 @@ pub(crate) struct SaveVaultBlobRequest<'a> {
 }
 
 pub(crate) enum SecretSearchBucketMutation {
-    Write { bucket: u8, ciphertext: String },
-    Delete { bucket: u8 },
+    Write {
+        bucket: u8,
+        ciphertext: nook_core::AgeArmoredCiphertext,
+    },
+    Delete {
+        bucket: u8,
+    },
 }
 
 impl SecretSearchBucketMutation {
@@ -53,7 +62,7 @@ impl SecretSearchBucketMutation {
 
 /// Named values required by `NookDatabase::save_secret_search_catalog_buckets`.
 pub(crate) struct SaveSecretSearchCatalogBucketsRequest<'a> {
-    pub(crate) store_id: &'a str,
+    pub(crate) store_id: &'a nook_core::StoreId,
     pub(crate) writes: &'a [SecretSearchBucketMutation],
 }
 
@@ -82,7 +91,7 @@ pub(crate) enum VaultSnapshotLookup {
 
 impl NookDatabase {
     pub(crate) fn store_id_from_yaml(content: &str) -> Result<String, NookError> {
-        match nook_core::VaultFormatDocument::new(content)
+        match nook_core::VaultFormatDocument::from(content)
             .store_id()
             .map_err(|e| NookError::Database(e.to_string()))?
         {
@@ -96,7 +105,7 @@ impl NookDatabase {
 
 impl NookDatabase {
     pub(crate) fn label_from_yaml(content: &str) -> Result<VaultName, NookError> {
-        nook_core::VaultFormatDocument::new(content)
+        nook_core::VaultFormatDocument::from(content)
             .name()
             .map_err(|error| NookError::Database(error.to_string()))
     }
@@ -196,20 +205,19 @@ impl NookDatabase {
     }
 }
 
-impl NookDatabase {
-    pub(crate) fn upsert_registry_entry(request: UpsertRegistryEntryRequest<'_>) {
-        let UpsertRegistryEntryRequest {
-            registry,
-            store_id,
-            label,
-            touch_unlock,
-        } = request;
-        let now = if touch_unlock {
-            VaultUnlockHistory::Unlocked(NookDatabase::chrono_lite_now())
-        } else {
-            VaultUnlockHistory::NeverUnlocked
+impl VaultRegistry {
+    pub(super) fn upsert(mut self, update: RegistryUpdate<'_>) -> Self {
+        let (store_id, label, history) = match update {
+            RegistryUpdate::Description { store_id, label } => {
+                (store_id, label, VaultUnlockHistory::NeverUnlocked)
+            }
+            RegistryUpdate::Unlocked {
+                store_id,
+                label,
+                timestamp,
+            } => (store_id, label, VaultUnlockHistory::Unlocked(timestamp)),
         };
-        if let Some(entry) = registry
+        if let Some(entry) = self
             .vaults
             .iter_mut()
             .find(|entry| entry.store_id == store_id)
@@ -217,12 +225,12 @@ impl NookDatabase {
             if let RegistryLabelUpdate::Set(text) = label {
                 entry.label = text.to_owned();
             }
-            if touch_unlock {
-                entry.last_unlocked_at = now;
+            if let VaultUnlockHistory::Unlocked(_) = history {
+                entry.last_unlocked_at = history;
             }
-            return;
+            return self;
         }
-        registry.vaults.push(VaultRegistryEntry {
+        self.vaults.push(VaultRegistryEntry {
             store_id: store_id.to_owned(),
             label: match label {
                 RegistryLabelUpdate::PreserveOrDefault => {
@@ -230,8 +238,9 @@ impl NookDatabase {
                 }
                 RegistryLabelUpdate::Set(text) => text.to_owned(),
             },
-            last_unlocked_at: now,
+            last_unlocked_at: history,
         });
+        self
     }
 }
 
@@ -275,19 +284,20 @@ impl SaveVaultBlobRequest<'_> {
         label: RegistryLabelUpdate<'_>,
     ) -> Result<(), NookError> {
         let SaveVaultBlobRequest { store_id, content } = self;
-        nook_core::VaultFormatDocument::new(content).validate_for_storage()?;
+        nook_core::VaultFormatDocument::from(content).validate_for_storage()?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: &NookDatabase::vault_blob_key(store_id),
             value: content,
         })
         .await?;
-        let mut registry = NookDatabase::load_vault_registry().await?;
-        NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-            registry: &mut registry,
-            store_id,
-            label,
-            touch_unlock: true,
-        });
+        let registry =
+            NookDatabase::load_vault_registry()
+                .await?
+                .upsert(RegistryUpdate::Unlocked {
+                    store_id,
+                    label,
+                    timestamp: NookDatabase::chrono_lite_now(),
+                });
         NookDatabase::save_vault_registry(&registry).await?;
         NookDatabase::set_active_vault_id(store_id).await?;
         NookDatabase::clear_pending_new_local_vault().await
@@ -300,10 +310,12 @@ impl NookDatabase {
         request: SeedSecretSearchCatalogRequest<'_>,
     ) -> Result<(), NookError> {
         const BUCKET_COUNT: u8 = nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT;
-        let store_id = request.store_id.as_str();
+        let store_id = request.store_id;
         let key_for = |bucket| {
-            let key =
-                Self::secret_search_bucket_key(SecretSearchBucketKeyRequest { store_id, bucket });
+            let key = Self::secret_search_bucket_key(SecretSearchBucketKeyRequest::Write {
+                store_id,
+                bucket,
+            });
             serde_wasm_bindgen::to_value(&key).map_err(|_| {
                 NookError::IndexedDb("Failed to encode catalog bucket key.".to_owned())
             })
@@ -369,10 +381,11 @@ impl NookDatabase {
             .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
         let mut buckets = Vec::new();
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
-            let key = NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest {
-                store_id,
-                bucket,
-            });
+            let key =
+                NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest::Existing {
+                    store_id,
+                    bucket,
+                });
             let id_key = serde_wasm_bindgen::to_value(&key)
                 .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
             let value = store
@@ -412,7 +425,7 @@ impl NookDatabase {
                     "Secret search bucket {bucket} is out of range."
                 )));
             }
-            let key = NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest {
+            let key = NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest::Write {
                 store_id,
                 bucket,
             });
@@ -483,7 +496,7 @@ impl NookDatabase {
     ) -> Result<(), NookError> {
         let SetLocalVaultLabelRequest { store_id, label } = request;
         let trimmed = RegistryLabelUpdate::validated_label(label)?;
-        let mut registry = NookDatabase::load_vault_registry().await?;
+        let registry = NookDatabase::load_vault_registry().await?;
         if !registry
             .vaults
             .iter()
@@ -493,21 +506,19 @@ impl NookDatabase {
                 "Vault {store_id} is not registered on this device."
             )));
         }
-        NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-            registry: &mut registry,
+        let registry = registry.upsert(RegistryUpdate::Description {
             store_id,
             label: RegistryLabelUpdate::Set(trimmed),
-            touch_unlock: false,
         });
         if let VaultSnapshotLookup::Stored(content) =
             NookDatabase::load_vault_blob(store_id).await?
         {
-            let document = nook_core::VaultFormatDocument::new(&content);
+            let document = nook_core::VaultFormatDocument::from(content.as_str());
             let named = document.rename_in_place(&nook_core::VaultLabelUpdate {
                 store_id,
                 name: trimmed,
             })?;
-            nook_core::VaultFormatDocument::new(named.as_str()).validate_for_storage()?;
+            nook_core::VaultFormatDocument::from(&named).validate_for_storage()?;
             NookDatabase::idb_put_string(IdbPutStringRequest {
                 key: &NookDatabase::vault_blob_key(store_id),
                 value: named.as_str(),
@@ -547,114 +558,111 @@ impl NookDatabase {
         })
         .await?;
         if let VaultName::Named(label) = NookDatabase::label_from_yaml(content)? {
-            let mut registry = NookDatabase::load_vault_registry().await?;
-            NookDatabase::upsert_registry_entry(UpsertRegistryEntryRequest {
-                registry: &mut registry,
-                store_id: &store_id,
-                label: RegistryLabelUpdate::Set(&label),
-                touch_unlock: false,
-            });
+            let registry =
+                NookDatabase::load_vault_registry()
+                    .await?
+                    .upsert(RegistryUpdate::Description {
+                        store_id: &store_id,
+                        label: RegistryLabelUpdate::Set(&label),
+                    });
             NookDatabase::save_vault_registry(&registry).await?;
         }
         Ok(store_id)
     }
 }
 
-/// Whether a vault may be removed from this browser's registry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LocalVaultRemoval {
-    /// The entry was dropped; the vault's local data may be deleted.
-    Removed,
-    /// This browser has no such vault.
-    NotRegistered,
-    /// The vault is the active one (open, or chosen to unlock); another vault
-    /// must become active before it can be removed.
-    Active,
+#[derive(Clone, Copy)]
+pub(super) struct LocalRemovalRequest<'a> {
+    pub(super) store_id: &'a str,
+    pub(super) active: &'a ActiveVaultScope,
 }
 
-/// Named values required by `NookDatabase::remove_registry_entry`.
-pub(crate) struct RemoveRegistryEntryRequest<'a> {
-    pub(crate) registry: &'a mut VaultRegistry,
-    pub(crate) store_id: &'a str,
-    pub(crate) active: &'a ActiveVaultScope,
+#[derive(Debug)]
+pub(super) enum LocalRemovalRefusal {
+    NotRegistered(VaultRegistry),
+    Active(VaultRegistry),
 }
 
-impl NookDatabase {
-    /// Drop a vault from the registry unless it is unknown or active. The
-    /// registry is left unchanged when the removal is refused.
-    pub(crate) fn remove_registry_entry(
-        request: RemoveRegistryEntryRequest<'_>,
-    ) -> LocalVaultRemoval {
-        let RemoveRegistryEntryRequest {
-            registry,
-            store_id,
-            active,
-        } = request;
-        if !registry
-            .vaults
-            .iter()
-            .any(|entry| entry.store_id == store_id)
+#[derive(Debug)]
+pub(super) struct RemovedVault<'a> {
+    store_id: &'a str,
+    pub(super) remaining: VaultRegistry,
+}
+
+impl VaultRegistry {
+    /// A local removal must never delete an active vault, even if the caller
+    /// can also retire an unselected vault through membership reconciliation.
+    pub(super) fn remove_local(
+        self,
+        request: LocalRemovalRequest<'_>,
+    ) -> Result<RemovedVault<'_>, LocalRemovalRefusal> {
+        if matches!(request.active, ActiveVaultScope::StoreId(id) if id == request.store_id)
+            && self
+                .vaults
+                .iter()
+                .any(|entry| entry.store_id == request.store_id)
         {
-            return LocalVaultRemoval::NotRegistered;
+            return Err(LocalRemovalRefusal::Active(self));
         }
-        if matches!(active, ActiveVaultScope::StoreId(active_id) if active_id == store_id) {
-            return LocalVaultRemoval::Active;
+        self.unregister(request.store_id)
+            .map_err(LocalRemovalRefusal::NotRegistered)
+    }
+
+    /// A signed keyring deletion retires an active vault too. The caller
+    /// clears its active pointer before deleting the rows.
+    pub(super) fn unregister(mut self, store_id: &str) -> Result<RemovedVault<'_>, Self> {
+        let count = self.vaults.len();
+        self.vaults.retain(|entry| entry.store_id != store_id);
+        if count == self.vaults.len() {
+            return Err(self);
         }
-        registry.vaults.retain(|entry| entry.store_id != store_id);
-        LocalVaultRemoval::Removed
+        Ok(RemovedVault {
+            store_id,
+            remaining: self,
+        })
+    }
+}
+
+impl RemovedVault<'_> {
+    async fn persist(self) -> Result<(), NookError> {
+        NookDatabase::delete_local_vault_data(self.store_id).await?;
+        NookDatabase::save_vault_registry(&self.remaining).await
     }
 }
 
 impl NookDatabase {
-    /// Remove a vault from this browser only: its encrypted snapshot, search
-    /// catalog and event log, then its registry entry. Copies on sync
-    /// providers and other devices stay, so it can be imported again. The
-    /// active vault is refused.
     pub(crate) async fn remove_local_vault(store_id: &str) -> Result<(), NookError> {
-        let mut registry = NookDatabase::load_vault_registry().await?;
+        let registry = NookDatabase::load_vault_registry().await?;
         let active = NookDatabase::get_active_vault_id().await?;
-        match NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
+        match registry.remove_local(LocalRemovalRequest {
             store_id,
             active: &active,
         }) {
-            LocalVaultRemoval::NotRegistered => {
-                return Err(NookError::Database(format!(
+            Err(LocalRemovalRefusal::NotRegistered(registry)) => {
+                drop(registry);
+                Err(NookError::Database(format!(
                     "Vault {store_id} is not registered on this device."
-                )));
+                )))
             }
-            LocalVaultRemoval::Active => {
-                return Err(NookError::Database(format!(
+            Err(LocalRemovalRefusal::Active(registry)) => {
+                drop(registry);
+                Err(NookError::Database(format!(
                     "Vault {store_id} is the active vault; switch to another vault before removing it."
-                )));
+                )))
             }
-            LocalVaultRemoval::Removed => {}
+            Ok(removal) => removal.persist().await,
         }
-        NookDatabase::delete_local_vault_data(store_id).await?;
-        NookDatabase::save_vault_registry(&registry).await
     }
-}
 
-impl NookDatabase {
-    /// Drop this browser's copy of a vault the keyring deleted everywhere.
-    /// Nothing to do when it is not stored here; an active copy stops being
-    /// active, since the vault no longer exists to open.
     pub(crate) async fn forget_vault_removed_from_keyring(store_id: &str) -> Result<(), NookError> {
-        let mut registry = NookDatabase::load_vault_registry().await?;
+        let registry = NookDatabase::load_vault_registry().await?;
         let active = NookDatabase::get_active_vault_id().await?;
         if matches!(&active, ActiveVaultScope::StoreId(active_id) if active_id == store_id) {
             NookDatabase::clear_active_vault_id().await?;
         }
-        match NookDatabase::remove_registry_entry(RemoveRegistryEntryRequest {
-            registry: &mut registry,
-            store_id,
-            active: &ActiveVaultScope::Unselected,
-        }) {
-            LocalVaultRemoval::NotRegistered | LocalVaultRemoval::Active => Ok(()),
-            LocalVaultRemoval::Removed => {
-                NookDatabase::delete_local_vault_data(store_id).await?;
-                NookDatabase::save_vault_registry(&registry).await
-            }
+        match registry.unregister(store_id) {
+            Err(_) => Ok(()),
+            Ok(removal) => removal.persist().await,
         }
     }
 }
@@ -665,7 +673,7 @@ impl NookDatabase {
         let mut keys = vec![NookDatabase::vault_blob_key(store_id)];
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
             keys.push(NookDatabase::secret_search_bucket_key(
-                SecretSearchBucketKeyRequest { store_id, bucket },
+                SecretSearchBucketKeyRequest::Existing { store_id, bucket },
             ));
         }
         keys

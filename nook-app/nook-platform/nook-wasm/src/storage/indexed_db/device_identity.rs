@@ -99,11 +99,9 @@ impl NookDatabase {
 
 impl NookDatabase {
     pub(crate) async fn load_wrapped_device_identity_for_app_id(
-        app_id: &str,
+        app_id: &AppId,
     ) -> Result<ProtectedKeyringLookup, NookError> {
-        let app_id =
-            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
-        Ok(match NookDatabase::load_entry_for_app_id(&app_id).await? {
+        Ok(match NookDatabase::load_entry_for_app_id(app_id).await? {
             StoredKeyringProtection::Protected(entry) => {
                 ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
@@ -261,10 +259,7 @@ mod tests {
         let ProtectedLocalKeyring {
             app_id,
             wrapped_identity: reloaded,
-        } = *match NookDatabase::load_wrapped_device_identity_for_app_id(
-            first_key.app_id().as_str(),
-        )
-        .await?
+        } = *match NookDatabase::load_wrapped_device_identity_for_app_id(first_key.app_id()).await?
         {
             ProtectedKeyringLookup::Configured(value) => Ok(value),
             ProtectedKeyringLookup::Unconfigured => {

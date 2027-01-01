@@ -1,10 +1,9 @@
 //! A saved passkey can be tried from welcome without publishing a keyring.
-use super::{
-    BrowserPasskeyClient, BrowserPasskeyObservation, NookError, NookVaultManager, device_access,
-};
+use super::{BrowserPasskeyClient, NookError, NookVaultManager, device_access};
+use crate::passkey_browser::{ReportedCredentialId, ReportedUserHandle};
 use nook_core::{
-    CreationRpId, PasskeyAccessProfile, PasskeyBrowserObservation, PasskeyDeviceIdentityMaterial,
-    PasskeyRecoveryInput, Refusal, WebAuthnCredentialId, WebAuthnUserHandle,
+    CreationRpId, PasskeyBrowserObservation, PasskeyDeviceIdentityMaterial, PasskeyRecoveryInput,
+    Refusal, WebAuthnCredentialId, WebAuthnPrfOutput, WebAuthnUserHandle,
 };
 use std::{
     cell::Cell,
@@ -15,7 +14,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 struct FirstDevice {
     material: PasskeyDeviceIdentityMaterial,
     rp: CreationRpId,
-    fingerprint: String,
+    fingerprint: nook_auth2::CredentialLabel,
     observation: PasskeyBrowserObservation,
 }
 
@@ -67,20 +66,19 @@ impl NookVaultManager {
         self.require_empty_device_for_setup().await?;
         let options = BrowserPasskeyClient::recovery_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&options).await?;
-        let id = BrowserPasskeyClient::credential_id(&credential)?;
-        let fingerprint = PasskeyAccessProfile::credential_identifier(&id);
+        let id = ReportedCredentialId::try_from(&credential)?;
+        let credential_id = WebAuthnCredentialId::try_from(id)?;
+        let fingerprint = nook_auth2::CredentialFingerprint::from(&credential_id).into();
         let input = PasskeyRecoveryInput {
-            credential_id: &WebAuthnCredentialId::try_from(id)?,
-            user_handle: &WebAuthnUserHandle::try_from(
-                BrowserPasskeyClient::assertion_user_handle(&credential)?,
-            )?,
-            prf_output: &BrowserPasskeyClient::require_prf_output(&credential)?,
+            credential_id: &credential_id,
+            user_handle: &WebAuthnUserHandle::try_from(ReportedUserHandle::try_from(&credential)?)?,
+            prf_output: &WebAuthnPrfOutput::try_from(&credential)?,
         };
         Ok(self.first_device.stage(FirstDevice {
             material: input.protect_invited_device()?,
             rp: BrowserPasskeyClient::ceremony_rp(rp_id),
             fingerprint,
-            observation: BrowserPasskeyObservation::new(&credential).observe_assertion(),
+            observation: PasskeyBrowserObservation::from(&credential),
         }))
     }
 
@@ -112,7 +110,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_core::{DeviceProtectionStatus, WebAuthnPrfOutput};
+    use nook_core::DeviceProtectionStatus;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn stage(manager: &mut NookVaultManager) -> Result<NookPendingFirstDevice, NookError> {
@@ -124,7 +122,7 @@ mod tests {
         Ok(manager.first_device.stage(FirstDevice {
             material: input.protect_invited_device()?,
             rp: CreationRpId::Unrecorded,
-            fingerprint: String::new(),
+            fingerprint: nook_auth2::CredentialFingerprint::from(input.credential_id).into(),
             observation: PasskeyBrowserObservation::default(),
         }))
     }

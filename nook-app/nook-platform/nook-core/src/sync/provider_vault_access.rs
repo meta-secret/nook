@@ -18,6 +18,7 @@ use crate::{
     ListingAppKey, ListingKeyring, ListingLocalKeyring, LocalEventStore, LocalEventWrite,
     LocalKeyStore, LocalKeyringLog, StoreId, VaultMetaGraphProjection, VaultMetaState,
 };
+use nook_auth2::LocalKeyringState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tsify::Tsify;
@@ -70,20 +71,20 @@ impl BrowserVaultKeys<'_> {
         else {
             return ListingKeyring::NoKeyringInUse;
         };
-        let fresh = self
+        let local = match self
             .directory
             .keyrings()
             .iter()
             .find(|keyring| &keyring.keyring_id == selected)
-            .is_some_and(|keyring| keyring.is_fresh_local_keyring(local_log));
+            .map(|keyring| keyring.local_state(local_log))
+        {
+            Some(LocalKeyringState::Provisional(_)) => ListingLocalKeyring::Fresh,
+            Some(LocalKeyringState::Established(_)) | None => ListingLocalKeyring::InUse,
+        };
         ListingKeyring::InUse(ListingAppKey {
             app_id: entry.app_id().clone(),
             keyring_id: selected.clone(),
-            local: if fresh {
-                ListingLocalKeyring::Fresh
-            } else {
-                ListingLocalKeyring::InUse
-            },
+            local,
         })
     }
 
@@ -260,21 +261,6 @@ pub enum ProviderVaultAccess {
     Locked,
 }
 
-impl ProviderVaultAccess {
-    /// The order the listing shows vaults in: the ones that sync, then the
-    /// ones this device can bring in, then the ones it cannot open.
-    pub(crate) fn listing_rank(&self) -> u8 {
-        match self {
-            Self::Syncs => 0,
-            Self::Granted => 1,
-            Self::OtherKeyringHere { .. } => 2,
-            Self::Unchecked => 3,
-            Self::Requested => 4,
-            Self::Locked => 5,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,9 +365,13 @@ mod tests {
                     prf_input: setup.prf_input(),
                     prf_output: &output,
                 })?;
-            Ok(crate::LocalKeyStoreEntry::protected(
-                keyring_id, app_key, wrapped, seed,
-            )?)
+            Ok(app_key
+                .prepare_local_protection(wrapped)?
+                .seal(nook_auth2::KeyringSigningSeed {
+                    app_id: app_key.app_id(),
+                    keyring_id,
+                    seed: &nook_auth2::SigningSeedHex::parse(seed)?,
+                })?)
         }
 
         fn new() -> anyhow::Result<Self> {

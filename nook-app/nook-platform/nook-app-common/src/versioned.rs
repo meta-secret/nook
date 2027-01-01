@@ -2,11 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 use std::any::{TypeId, type_name};
-use std::cmp::Ordering;
 use std::fmt;
 use std::num::{NonZeroU32, TryFromIntError};
 use strum::EnumString;
 use thiserror::Error;
+
+mod migration;
 
 /// Persistent identity in the format registry, independent of the owning Rust type's name.
 #[derive(Clone, Copy, Debug, EnumString, Eq, Ord, PartialEq, PartialOrd)]
@@ -51,50 +52,75 @@ pub enum ObjectId {
     WrappedDeviceIdentity,
 }
 
-impl ObjectId {
-    /// Stable keys in history filenames and references to nested versioned objects.
-    #[must_use]
-    pub const fn wire_id(self) -> &'static str {
-        match self {
-            Self::BrowserGenerationState => "browser-generation-state",
-            Self::CreationRpId => "creation-rp-id",
-            Self::DeviceAccessProfile => "device-access-profile",
-            Self::DeviceMode => "device-mode",
-            Self::DeviceSigningPublicKey => "device-signing-public-key",
-            Self::EpochMetadataState => "epoch-metadata-state",
-            Self::EpochVaultName => "epoch-vault-name",
-            Self::GitHubCheckpoint => "github-checkpoint",
-            Self::KeyringControlOperation => "identity-control-operation",
-            Self::KeyringDirectory => "identity-directory",
-            Self::KeyringEvent => "identity-event",
-            Self::KeyringMountTarget => "identity-mount-target",
-            Self::KeyringProvenance => "identity-provenance",
-            Self::LocalKeyStore => "local-identity-keyring",
-            Self::LocalKeyringRecovery => "local-identity-recovery",
-            Self::MemberDevice => "member-device",
-            Self::PasskeySecret => "passkey-secret",
-            Self::PendingKeyringReconciliation => "pending-identity-reconciliation",
-            Self::PendingSimpleGenesis => "pending-simple-genesis",
-            Self::RecordTypeDeclaration => "record-type-declaration",
-            Self::RecoveryStrength => "recovery-strength",
-            Self::ReplicationType => "replication-type",
-            Self::S3KeyPrefix => "s3-key-prefix",
-            Self::SecretSearchCatalogBucket => "secret-search-catalog-bucket",
-            Self::SecretType => "secret-type",
-            Self::SentinelConfiguration => "sentinel-configuration",
-            Self::StoredVaultYaml => "stored-vault-yaml",
-            Self::VaultEvent => "vault-event",
-            Self::VaultGenerationFormat => "vault-generation-format",
-            Self::VaultGenerationStore => "vault-generation-store",
-            Self::VaultGenerationValue => "vault-generation-value",
-            Self::VaultMetaRecord => "vault-meta-record",
-            Self::VaultName => "vault-name",
-            Self::VaultOperation => "vault-operation",
-            Self::VaultStoreIdentity => "vault-store-identity",
-            Self::VaultType => "vault-type",
-            Self::WrappedDeviceIdentity => "wrapped-device-identity",
-        }
+/// Stable history filename stem and JSON identifier of a persisted object.
+/// Only the owning family ID can select a spelling.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(transparent)]
+pub struct HistoryKey {
+    spelling: &'static str,
+}
+
+impl From<ObjectId> for HistoryKey {
+    fn from(id: ObjectId) -> Self {
+        let spelling = match id {
+            ObjectId::BrowserGenerationState => "browser-generation-state",
+            ObjectId::CreationRpId => "creation-rp-id",
+            ObjectId::DeviceAccessProfile => "device-access-profile",
+            ObjectId::DeviceMode => "device-mode",
+            ObjectId::DeviceSigningPublicKey => "device-signing-public-key",
+            ObjectId::EpochMetadataState => "epoch-metadata-state",
+            ObjectId::EpochVaultName => "epoch-vault-name",
+            ObjectId::GitHubCheckpoint => "github-checkpoint",
+            ObjectId::KeyringControlOperation => "identity-control-operation",
+            ObjectId::KeyringDirectory => "identity-directory",
+            ObjectId::KeyringEvent => "identity-event",
+            ObjectId::KeyringMountTarget => "identity-mount-target",
+            ObjectId::KeyringProvenance => "identity-provenance",
+            ObjectId::LocalKeyStore => "local-identity-keyring",
+            ObjectId::LocalKeyringRecovery => "local-identity-recovery",
+            ObjectId::MemberDevice => "member-device",
+            ObjectId::PasskeySecret => "passkey-secret",
+            ObjectId::PendingKeyringReconciliation => "pending-identity-reconciliation",
+            ObjectId::PendingSimpleGenesis => "pending-simple-genesis",
+            ObjectId::RecordTypeDeclaration => "record-type-declaration",
+            ObjectId::RecoveryStrength => "recovery-strength",
+            ObjectId::ReplicationType => "replication-type",
+            ObjectId::S3KeyPrefix => "s3-key-prefix",
+            ObjectId::SecretSearchCatalogBucket => "secret-search-catalog-bucket",
+            ObjectId::SecretType => "secret-type",
+            ObjectId::SentinelConfiguration => "sentinel-configuration",
+            ObjectId::StoredVaultYaml => "stored-vault-yaml",
+            ObjectId::VaultEvent => "vault-event",
+            ObjectId::VaultGenerationFormat => "vault-generation-format",
+            ObjectId::VaultGenerationStore => "vault-generation-store",
+            ObjectId::VaultGenerationValue => "vault-generation-value",
+            ObjectId::VaultMetaRecord => "vault-meta-record",
+            ObjectId::VaultName => "vault-name",
+            ObjectId::VaultOperation => "vault-operation",
+            ObjectId::VaultStoreIdentity => "vault-store-identity",
+            ObjectId::VaultType => "vault-type",
+            ObjectId::WrappedDeviceIdentity => "wrapped-device-identity",
+        };
+        Self { spelling }
     }
+}
+
+impl HistoryKey {
+    #[must_use]
+    pub fn matches_stem(self, candidate: &str) -> bool {
+        self.spelling == candidate
+    }
+}
+
+/// Explain registry identity failures without exposing the history key as text.
+#[derive(Debug, Error)]
+pub enum HistoryKeyError {
+    #[error("duplicate registration {} ({path})", .key.spelling)]
+    DuplicateRegistration { key: HistoryKey, path: String },
+    #[error("duplicate family ID {}", .key.spelling)]
+    DuplicateFamily { key: HistoryKey },
+    #[error("{}: linked type needs an active history", .key.spelling)]
+    MissingActiveHistory { key: HistoryKey },
 }
 
 /// Positive discriminator for a persisted payload. The owning family decides
@@ -221,40 +247,7 @@ pub trait VersionFamily: Sized {
     /// # Errors
     /// Reject a mismatched source, unsupported path or wrong destination.
     fn migrate(self, migration: Migration) -> Result<Self, MigrationError> {
-        let mut actual = self.version();
-        match actual.cmp(&migration.from) {
-            Ordering::Equal => {}
-            Ordering::Less | Ordering::Greater => {
-                return Err(MigrationError::SourceMismatch {
-                    declared: migration.from,
-                    actual,
-                });
-            }
-        }
-        match migration.to.cmp(&Current::<Self>::VERSION) {
-            Ordering::Greater => return Err(MigrationError::Unsupported(migration)),
-            Ordering::Less | Ordering::Equal => {}
-        }
-        let mut value = self;
-        loop {
-            match actual.cmp(&migration.to) {
-                Ordering::Equal => return Ok(value),
-                Ordering::Greater => return Err(MigrationError::Unsupported(migration)),
-                Ordering::Less => {}
-            }
-            let previous = actual;
-            value = value.advance();
-            actual = value.version();
-            match actual.cmp(&previous) {
-                Ordering::Greater => {}
-                Ordering::Less | Ordering::Equal => {
-                    return Err(MigrationError::TargetMismatch {
-                        requested: migration.to,
-                        actual,
-                    });
-                }
-            }
-        }
+        migration.resolve(self)
     }
 }
 
@@ -388,7 +381,7 @@ mod tests {
                 "pending-identity-reconciliation",
             ),
         ] {
-            assert_eq!(id.wire_id(), expected);
+            assert!(HistoryKey::from(id).matches_stem(expected));
         }
     }
 
@@ -397,7 +390,7 @@ mod tests {
         let mut keys = BTreeSet::new();
         for id in ObjectId::iter() {
             assert!(
-                keys.insert(id.wire_id()),
+                keys.insert(HistoryKey::from(id)),
                 "duplicate history key for {id:?}"
             );
         }
@@ -407,7 +400,7 @@ mod tests {
     fn descriptor_carries_the_persisted_identity_and_concrete_rust_type() {
         let descriptor = ProfileV1::descriptor();
         assert_eq!(descriptor.id(), ObjectId::StoredVaultYaml);
-        assert_eq!(descriptor.id().wire_id(), "stored-vault-yaml");
+        assert!(HistoryKey::from(descriptor.id()).matches_stem("stored-vault-yaml"));
         assert_eq!(descriptor.version(), ProfileV1::VERSION);
         assert_eq!(descriptor.rust_type().id(), TypeId::of::<ProfileV1>());
         assert_eq!(descriptor.rust_type().name(), type_name::<ProfileV1>());
@@ -586,36 +579,28 @@ mod tests {
     }
 
     #[test]
-    fn version_lookup_returns_the_declared_revision_for_each_variant() {
+    fn traverses_adjacent_steps_and_can_stop_at_a_requested_intermediate()
+    -> Result<(), MigrationError> {
         const ORIGINAL: ObjectVersion = VersionedObject::version_of(&ModeV1);
         const CURRENT: ObjectVersion = VersionedObject::version_of(&ModeV4 {
             location: Location::Cloud,
         });
-
-        assert_eq!(ORIGINAL, ModeV1::VERSION);
-        assert_eq!(CURRENT, ModeV4::VERSION);
-        assert_eq!(ModeVersions::V1(ModeV1).version(), ORIGINAL);
-        assert_eq!(ModeVersions::V2(ModeV2::Online).version(), ModeV2::VERSION);
-        let current = ModeVersions::V4(ModeV4 {
-            location: Location::Local,
-        });
-        assert_eq!(current.version(), CURRENT);
-    }
-
-    #[test]
-    fn traverses_adjacent_steps_and_can_stop_at_a_requested_intermediate()
-    -> Result<(), MigrationError> {
         let original = ModeVersions::V1(ModeV1);
         let at_v2 = original.migrate(Migration {
-            from: ModeV1::VERSION,
+            from: ORIGINAL,
             to: ModeV2::VERSION,
         })?;
         assert_eq!(at_v2, ModeVersions::V2(ModeV2::Offline));
+        let unchanged = at_v2.migrate(Migration {
+            from: ModeV2::VERSION,
+            to: ModeV2::VERSION,
+        })?;
+        assert_eq!(unchanged, ModeVersions::V2(ModeV2::Offline));
         let mode: ModeV4 = ModeVersions::V1(ModeV1).curr();
         assert_eq!(mode.location, Location::Local);
         let migrated = ModeVersions::V1(ModeV1).migrate(Migration {
-            from: ModeV1::VERSION,
-            to: ModeV4::VERSION,
+            from: ORIGINAL,
+            to: CURRENT,
         })?;
         assert_eq!(migrated, ModeVersions::V4(mode));
         assert_eq!(ModeVersions::CURRENT, ModeV4::VERSION);
@@ -692,13 +677,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_future_tag_even_when_the_payload_shape_matches() {
-        let wire = r#"{"version":"V2","data":"Personal"}"#;
-        assert!(serde_json::from_str::<LabelVersions>(wire).is_err());
-    }
-
-    #[test]
     fn rejects_numeric_pairs_unknown_tags_and_ambiguous_fields() {
+        let future = r#"{"version":"V2","data":"Personal"}"#;
+        assert!(serde_json::from_str::<LabelVersions>(future).is_err());
         for invalid in [
             r#"[2,"Online"]"#,
             "[1,null]",
@@ -749,12 +730,6 @@ mod tests {
         assert_eq!(mode.location, Location::Stalled);
         assert_eq!(label, LabelV1::Personal);
         Ok(())
-    }
-
-    #[test]
-    fn selects_the_concrete_current_payload_from_an_older_variant() {
-        let mode: ModeV4 = ModeVersions::V2(ModeV2::Online).curr();
-        assert_eq!(mode.location, Location::Cloud);
     }
 
     #[test]

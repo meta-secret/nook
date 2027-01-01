@@ -6,9 +6,13 @@ use super::{
     MAX_CHANGES, ManifestAddition, ManifestChange, ManifestDigest, ManifestDocument,
     ManifestPlacement, ManifestPublisher,
 };
+use crate::location::NamespaceRoot;
 use crate::{EventError, EventId, EventResult, PlacedNamespace, Sha256Hex};
 pub use checkpoint::{CloudInventoryCheckpoint, CloudInventorySave};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{self, Write};
 use std::sync::Arc;
 
 /// IDs bound to a single authenticated provider target.
@@ -23,14 +27,21 @@ pub struct CloudInventoryUpdate<'a> {
 /// Cloning leaves unmodified Automerge partitions shared with the old view.
 #[derive(Clone, Default)]
 pub struct CloudInventory {
-    observed: Option<Arc<Observed>>,
+    state: InventoryState,
+}
+
+#[derive(Clone, Default)]
+enum InventoryState {
+    #[default]
+    Uninitialized,
+    Admitted(Arc<Observed>),
 }
 
 #[derive(Clone)]
 struct Observed {
     target: Sha256Hex,
     placement: ManifestPlacement,
-    partitions: BTreeMap<Partition, Arc<ManifestDocument>>,
+    partitions: BTreeMap<ManifestPartition, Arc<ManifestDocument>>,
     // Derived exclusively from Automerge root keys. Never hydrate from the
     // provider listing, cursors, or a local event store.
     materialized: BTreeSet<EventId>,
@@ -40,133 +51,188 @@ struct Observed {
 // Bound even an adversarial concentration of actors in one document.
 const MAX_PARTITION_ACTORS: u64 = 8192;
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Partition([u8; 2]);
+/// Hash the canonical wire spelling without allocating an intermediate
+/// string or reopening a validated identifier as bytes.
+#[derive(Default)]
+struct ManifestHasher(Sha256);
 
-impl ManifestPublisher {
-    fn for_event(event: &EventId) -> Self {
-        Self(ManifestDigest(Sha256Hex::from_bytes(
-            event.as_str().as_bytes(),
-        )))
+impl Write for ManifestHasher {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0.update(text);
+        Ok(())
     }
 }
 
-impl ManifestPlacement {
-    fn for_namespace(namespace: &PlacedNamespace) -> Self {
-        Self(ManifestDigest(Sha256Hex::from_bytes(
-            namespace.root().as_bytes(),
-        )))
+impl TryFrom<&PlacedNamespace> for ManifestPlacement {
+    type Error = EventError;
+
+    fn try_from(namespace: &PlacedNamespace) -> EventResult<Self> {
+        let mut hasher = ManifestHasher::default();
+        write!(hasher, "{}", NamespaceRoot::from(namespace))
+            .map_err(|_| EventError::InvalidManifestChange)?;
+        let digest = Sha256Hex::try_from(hex::encode(hasher.0.finalize()))?;
+        Ok(Self(ManifestDigest(digest)))
     }
 }
 
-impl Partition {
-    fn for_publisher(publisher: &ManifestPublisher) -> EventResult<Self> {
-        publisher
-            .0
-            .as_str()
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+struct ManifestPartition([u8; 2]);
+
+/// The checkpoint partition and publisher derive from the same event address.
+struct ManifestActorDigest {
+    digest: Sha256Hex,
+    partition: ManifestPartition,
+}
+
+impl TryFrom<&EventId> for ManifestActorDigest {
+    type Error = EventError;
+
+    fn try_from(event: &EventId) -> EventResult<Self> {
+        let mut hasher = ManifestHasher::default();
+        write!(hasher, "{event}").map_err(|_| EventError::InvalidManifestChange)?;
+        let encoded = hex::encode(hasher.0.finalize());
+        let prefix = encoded
             .as_bytes()
             .first_chunk()
             .copied()
-            .map(Self)
-            .ok_or(EventError::InvalidManifestChange)
+            .ok_or(EventError::InvalidManifestChange)?;
+        Ok(Self {
+            digest: Sha256Hex::try_from(encoded)?,
+            partition: ManifestPartition(prefix),
+        })
     }
 }
 
-#[derive(Clone, Copy)]
-enum InventoryEvidence {
-    CompleteListing,
-    VerifiedWrites,
+enum InventoryEvidence<'a> {
+    CompleteListing(CloudInventoryUpdate<'a>),
+    VerifiedWrites(CloudInventoryUpdate<'a>),
+}
+
+/// A listing must account for the entire admitted history. A verified
+/// write batch only needs to be present in the resulting materialization.
+struct StagedInventory<'a> {
+    observed: Arc<Observed>,
+    evidence: InventoryEvidence<'a>,
+}
+
+impl TryFrom<StagedInventory<'_>> for CloudInventory {
+    type Error = EventError;
+
+    fn try_from(staged: StagedInventory<'_>) -> EventResult<Self> {
+        let StagedInventory { observed, evidence } = staged;
+        match evidence {
+            InventoryEvidence::CompleteListing(change) if observed.materialized != *change.ids => {
+                Err(EventError::IncompleteEventManifest)
+            }
+            InventoryEvidence::VerifiedWrites(change)
+                if !change.ids.is_subset(&observed.materialized) =>
+            {
+                Err(EventError::IncompleteEventManifest)
+            }
+            InventoryEvidence::CompleteListing(_) | InventoryEvidence::VerifiedWrites(_) => {
+                Ok(Self {
+                    state: InventoryState::Admitted(observed),
+                })
+            }
+        }
+    }
 }
 
 impl CloudInventory {
+    /// Confirm the staged target, placement and complete history after a write.
+    /// The receipt cannot initialize a new inventory or add missing entries.
+    pub fn confirm(self, update: CloudInventoryUpdate<'_>) -> EventResult<Self> {
+        let InventoryState::Admitted(observed) = &self.state else {
+            return Err(EventError::InvalidManifestChange);
+        };
+        if &observed.target != update.scope
+            || observed.placement != ManifestPlacement::try_from(update.placement)?
+            || &observed.materialized != update.ids
+        {
+            return Err(EventError::InvalidManifestChange);
+        }
+        Ok(self)
+    }
+
     /// Stage only previously unseen additions. A provider omitting an
     /// admitted immutable event cannot silently authorize a smaller history.
     pub fn observe(&self, update: CloudInventoryUpdate<'_>) -> EventResult<Self> {
-        self.stage(update, InventoryEvidence::CompleteListing)
+        self.stage(InventoryEvidence::CompleteListing(update))?
+            .try_into()
     }
 
-    /// Stage only a batch of verified immutable writes. Never use this path
-    /// for provider listings, where omitted prior events must be detected.
+    /// A verified write batch need not repeat the whole provider listing.
     pub fn append(&self, update: CloudInventoryUpdate<'_>) -> EventResult<Self> {
-        self.stage(update, InventoryEvidence::VerifiedWrites)
+        self.stage(InventoryEvidence::VerifiedWrites(update))?
+            .try_into()
     }
 
-    fn stage(
-        &self,
-        update: CloudInventoryUpdate<'_>,
-        evidence: InventoryEvidence,
-    ) -> EventResult<Self> {
+    fn stage<'a>(&self, evidence: InventoryEvidence<'a>) -> EventResult<StagedInventory<'a>> {
+        let (InventoryEvidence::CompleteListing(update)
+        | InventoryEvidence::VerifiedWrites(update)) = &evidence;
         if u64::try_from(update.ids.len()).map_err(|_| EventError::InvalidManifestChange)?
             > MAX_CHANGES
         {
             return Err(EventError::InvalidManifestChange);
         }
-        let placement = ManifestPlacement::for_namespace(update.placement);
-        if let Some(prior) = &self.observed
-            && (&prior.target != update.scope || prior.placement != placement)
-        {
-            return Err(EventError::InvalidManifestChange);
-        }
-        let empty = BTreeSet::new();
-        let previous = self
-            .observed
-            .as_ref()
-            .map_or(&empty, |prior| &prior.materialized);
-        if matches!(evidence, InventoryEvidence::CompleteListing) && !previous.is_subset(update.ids)
-        {
-            return Err(EventError::IncompleteEventManifest);
-        }
-        let mut additions = update.ids.difference(previous).peekable();
-        if self.observed.is_some() && additions.peek().is_none() {
-            return Ok(self.clone());
-        }
-        let mut observed = self
-            .observed
-            .as_deref()
-            .cloned()
-            .unwrap_or_else(|| Observed {
+        let placement = ManifestPlacement::try_from(update.placement)?;
+        let mut observed = match &self.state {
+            InventoryState::Uninitialized => Arc::new(Observed {
                 target: update.scope.clone(),
                 placement,
                 partitions: BTreeMap::new(),
                 materialized: BTreeSet::new(),
-            });
-        observed.extend(additions)?;
-        let verified = match evidence {
-            InventoryEvidence::CompleteListing => observed.materialized == *update.ids,
-            InventoryEvidence::VerifiedWrites => update.ids.is_subset(&observed.materialized),
+            }),
+            InventoryState::Admitted(prior)
+                if &prior.target != update.scope || prior.placement != placement =>
+            {
+                return Err(EventError::InvalidManifestChange);
+            }
+            InventoryState::Admitted(prior) => Arc::clone(prior),
         };
-        if !verified {
-            return Err(EventError::IncompleteEventManifest);
+        match evidence {
+            InventoryEvidence::CompleteListing(_)
+                if !observed.materialized.is_subset(update.ids) =>
+            {
+                return Err(EventError::IncompleteEventManifest);
+            }
+            InventoryEvidence::CompleteListing(_) | InventoryEvidence::VerifiedWrites(_) => {}
         }
-        Ok(Self {
-            observed: Some(Arc::new(observed)),
-        })
+        let additions = update
+            .ids
+            .iter()
+            .filter(|id| !observed.materialized.contains(*id))
+            .collect::<Vec<_>>();
+        let [_, ..] = additions.as_slice() else {
+            return Ok(StagedInventory { observed, evidence });
+        };
+        Arc::make_mut(&mut observed).extend(additions.into_iter())?;
+        Ok(StagedInventory { observed, evidence })
     }
 
-    /// An unfiled namespace is valid only before any accepted event.
     pub fn require_empty(&self) -> EventResult<()> {
-        if self
-            .observed
-            .as_ref()
-            .is_some_and(|state| !state.partitions.is_empty())
-        {
-            return Err(EventError::IncompleteEventManifest);
+        match &self.state {
+            InventoryState::Admitted(view) if !view.partitions.is_empty() => {
+                Err(EventError::IncompleteEventManifest)
+            }
+            InventoryState::Admitted(_) | InventoryState::Uninitialized => Ok(()),
         }
-        Ok(())
     }
 
     /// The materialized Automerge root keys are the only membership index.
     #[must_use]
     pub fn event_ids(&self) -> BTreeSet<EventId> {
-        self.observed
-            .as_ref()
-            .map_or_else(BTreeSet::new, |state| state.materialized.clone())
+        match &self.state {
+            InventoryState::Uninitialized => BTreeSet::new(),
+            InventoryState::Admitted(state) => state.materialized.clone(),
+        }
     }
 }
 
 impl Observed {
     fn extend<'a>(&mut self, additions: impl Iterator<Item = &'a EventId>) -> EventResult<()> {
-        let mut groups = BTreeMap::<Partition, Vec<_>>::new();
+        let mut groups = BTreeMap::<ManifestPartition, Vec<_>>::new();
         let count = u64::try_from(self.materialized.len())
             .map_err(|_| EventError::InvalidManifestChange)?;
         for (count, event) in (count..).zip(additions) {
@@ -175,8 +241,11 @@ impl Observed {
             }
             // An event's actor is independent of local arrival order and feed
             // batching. ManifestChange binds it to the exact placement.
-            let publisher = ManifestPublisher::for_event(event);
-            let key = Partition::for_publisher(&publisher)?;
+            let ManifestActorDigest {
+                digest,
+                partition: key,
+            } = ManifestActorDigest::try_from(event)?;
+            let publisher = ManifestPublisher(ManifestDigest(digest));
             let group = groups.entry(key).or_default();
             let prior = self.partitions.get(&key).map_or(0, |doc| doc.count);
             let pending =
@@ -245,9 +314,10 @@ mod tests {
 
     impl CloudInventory {
         fn observed_state(&self) -> anyhow::Result<&Arc<Observed>> {
-            self.observed
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("observation missing"))
+            let InventoryState::Admitted(view) = &self.state else {
+                anyhow::bail!("observation missing");
+            };
+            Ok(view)
         }
     }
 
@@ -347,9 +417,6 @@ mod tests {
             feed.stage(&accepted, &BTreeSet::from([replacement]))
                 .is_err()
         );
-        let mut invalid = ids.clone();
-        invalid.insert(EventId::from_trusted("malformed".to_owned()));
-        assert!(feed.stage(&accepted, &invalid).is_err());
         feed.placed = PlacedNamespace::vault(
             feed.placed.keyring().clone(),
             StoreId::parse("store_abcdefghijk")?,

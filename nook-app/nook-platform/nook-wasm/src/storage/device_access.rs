@@ -10,7 +10,7 @@
 
 use crate::NookError;
 use js_sys::Date;
-use nook_core::IsoTimestamp;
+use nook_core::{AppId, IsoTimestamp};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use nook_core::{DeviceIdentityProtection, PasskeyProtectionInput};
 #[cfg(test)]
@@ -35,7 +35,7 @@ pub(super) const DEVICE_ACCESS_PROFILE_KEY: &str = "device_access_profile";
 
 #[cfg(test)]
 pub(crate) struct SelectedPasskeyCreation<'a> {
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) nook_name: &'a str,
     pub(crate) observation: PasskeyBrowserObservation,
     pub(crate) ceremony: PasskeyCreationCeremony,
@@ -72,7 +72,7 @@ impl SelectedPasskeyCreation<'_> {
 
 pub(crate) struct AppPasskeyCreation<'a> {
     pub(crate) app_id: &'a str,
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) nook_name: &'a str,
     pub(crate) observation: PasskeyBrowserObservation,
     pub(crate) ceremony: PasskeyCreationCeremony,
@@ -99,11 +99,13 @@ impl AppPasskeyCreation<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        DeviceAccessProfileKey::for_app_id(app_id)
+        let local_app =
+            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
+        DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
-                    app_id,
+                    app_id: &local_app,
                     expected: credential_fingerprint,
                 },
                 update: move |profile: DeviceAccessProfile| {
@@ -135,7 +137,7 @@ impl AppPasskeyCreation<'_> {
 
 pub(crate) struct AppPasskeyUse<'a> {
     pub(crate) app_id: &'a str,
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) observation: PasskeyBrowserObservation,
 }
 impl AppPasskeyUse<'_> {
@@ -147,11 +149,13 @@ impl AppPasskeyUse<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        DeviceAccessProfileKey::for_app_id(app_id)
+        let local_app =
+            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
+        DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
-                    app_id,
+                    app_id: &local_app,
                     expected: credential_fingerprint,
                 },
                 update: move |profile: DeviceAccessProfile| {
@@ -164,7 +168,7 @@ impl AppPasskeyUse<'_> {
 }
 
 pub(crate) struct PasskeyProviderLabelUpdate<'a> {
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) label: &'a str,
 }
 impl PasskeyProviderLabelUpdate<'_> {
@@ -197,8 +201,8 @@ impl PasskeyProviderLabelUpdate<'_> {
 }
 
 pub(crate) struct AppPasskeyNameUpdate<'a> {
-    pub(crate) app_id: &'a str,
-    pub(crate) credential_fingerprint: &'a str,
+    pub(crate) app_id: &'a AppId,
+    pub(crate) credential_fingerprint: &'a nook_auth2::CredentialLabel,
     pub(crate) name: &'a str,
 }
 impl AppPasskeyNameUpdate<'_> {
@@ -240,11 +244,14 @@ mod tests {
     use crate::KeyringDbSaveNewProtectedLocalKeyring;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::{IdbPutStringRequest, StoredStringRecord};
-    use crate::{NookDatabase, SaveWrappedDeviceIdentityRequest};
+    use crate::{
+        KeyringDbSaveProtectedLocalKeyring, NookDatabase, NookDeviceAccessTextKind,
+        NookPasskeyTimestampEvidenceKind, NookVaultManager, SaveWrappedDeviceIdentityRequest,
+    };
     use nook_core::{
-        AppId, AppKey, AuthenticatorGuidEvidence, DeviceKeyProtectionSetup, IsoTimestamp,
+        AppKey, AuthenticatorGuidEvidence, DeviceKeyProtectionSetup, IsoTimestamp,
         PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyObservedBrowser,
-        PasskeyObservedPlatform, PasskeyTransport, StoreId,
+        PasskeyObservedPlatform, PasskeyTransport,
     };
     use rexie::Rexie;
 
@@ -254,10 +261,12 @@ mod tests {
     use super::{DEVICE_ACCESS_PROFILE_KEY, VerifiedVaultAccessUpdate};
     use super::{
         DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileKey, NookError,
-        PasskeyAccessProfile, PasskeyBrowserObservation, PasskeyCreatedAtEvidence,
-        PasskeyCreationCeremony, PasskeyLastUsedAtEvidence, PasskeyProviderLabelUpdate,
-        PasskeyRecordMetadata, SelectedPasskeyCreation, WrappedDeviceIdentity,
+        PasskeyBrowserObservation, PasskeyCreatedAtEvidence, PasskeyCreationCeremony,
+        PasskeyLastUsedAtEvidence, PasskeyProviderLabelUpdate, PasskeyRecordMetadata,
+        SelectedPasskeyCreation, WrappedDeviceIdentity,
     };
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    use nook_core::{AppId, StoreId};
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -314,7 +323,7 @@ mod tests {
     -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:first",
+            &nook_auth2::CredentialLabel::from("passkey:first"),
             "First credential",
             BrowserObservationFixture::SAFARI_MACOS.observe(),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
@@ -330,7 +339,7 @@ mod tests {
         replacement.aaguid = AuthenticatorGuidEvidence::Reported("aaguid-two".to_owned());
         replacement.transports = vec![PasskeyTransport::Hybrid];
         profile = profile.record_passkey_created(
-            "passkey:replacement",
+            &nook_auth2::CredentialLabel::from("passkey:replacement"),
             "Replacement credential",
             replacement,
             IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
@@ -359,7 +368,7 @@ mod tests {
             platform: PasskeyObservedPlatform::Linux,
         };
         profile = profile.record_passkey_used(
-            "passkey:replacement",
+            &nook_auth2::CredentialLabel::from("passkey:replacement"),
             usage,
             IsoTimestamp::from_trusted("2026-03-01T00:00:00.000Z".to_owned()),
         );
@@ -390,7 +399,7 @@ mod tests {
     {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:old",
+            &nook_auth2::CredentialLabel::from("passkey:old"),
             "Old credential",
             BrowserObservationFixture::SAFARI_MACOS.observe(),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
@@ -407,141 +416,20 @@ mod tests {
             platform: PasskeyObservedPlatform::Linux,
         };
         profile = profile.record_passkey_used(
-            "passkey:recovered",
+            &nook_auth2::CredentialLabel::from("passkey:recovered"),
             recovered_observation.clone(),
             IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
         );
 
         let passkey = profile.require_passkey()?;
-        assert_eq!(passkey.credential_fingerprint, "passkey:recovered");
+        assert_eq!(
+            passkey.credential_fingerprint,
+            nook_auth2::CredentialLabel::from("passkey:recovered")
+        );
         assert!(passkey.nook_name.is_empty());
         assert!(passkey.provider_label.is_empty());
         assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
         assert_eq!(passkey.observation, recovered_observation);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn provider_label_update_rejects_a_replaced_credential() -> anyhow::Result<()> {
-        let mut profile = DeviceAccessProfile::default();
-        profile = profile.record_passkey_created(
-            "passkey:current",
-            "Current credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
-            IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
-            PasskeyCreationCeremony::RegistrationOnly,
-        );
-
-        let Err(rejection) =
-            profile.set_passkey_provider_label("passkey:stale", "Bitwarden".to_owned())
-        else {
-            anyhow::bail!("stale credential must reject");
-        };
-        let mut profile = rejection.profile;
-        assert!(profile.require_passkey()?.provider_label.is_empty());
-
-        profile = profile.set_passkey_provider_label("passkey:current", "Bitwarden".to_owned())?;
-        assert_eq!(profile.require_passkey()?.provider_label, "Bitwarden");
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn provider_label_update_initializes_recoverable_missing_metadata() -> anyhow::Result<()> {
-        let mut profile = DeviceAccessProfile::default();
-
-        profile =
-            profile.set_passkey_provider_label("passkey:current", "Proton Pass".to_owned())?;
-
-        let passkey = profile.require_passkey()?;
-        assert_eq!(passkey.credential_fingerprint, "passkey:current");
-        assert_eq!(passkey.provider_label, "Proton Pass");
-        assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn timestamp_evidence_round_trips_current_states() -> anyhow::Result<()> {
-        let explicit = PasskeyAccessProfile {
-            created_at: PasskeyCreatedAtEvidence::Known {
-                timestamp: IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
-            },
-            last_used_at: PasskeyLastUsedAtEvidence::NotYetObserved,
-            ..PasskeyAccessProfile::default()
-        };
-        let serialized = serde_json::to_string(&explicit)?;
-        let round_trip: PasskeyAccessProfile = serde_json::from_str(&serialized)?;
-        assert_eq!(round_trip.created_at, explicit.created_at);
-        assert_eq!(
-            round_trip.last_used_at,
-            PasskeyLastUsedAtEvidence::NotYetObserved
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn verified_access_is_scoped_by_keyring_and_store_and_refreshes_one_pair() -> anyhow::Result<()>
-    {
-        let mut profile = DeviceAccessProfile::default();
-        let device_a = AppId::parse("0123456789abcdef")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let device_b = AppId::parse("fedcba9876543210")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let store_id = StoreId::parse("store_testtoken11")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        profile = profile.record_verified_vault_access(
-            &device_a,
-            &store_id,
-            IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
-        );
-        profile = profile.record_verified_vault_access(
-            &device_b,
-            &store_id,
-            IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
-        );
-        profile = profile.record_verified_vault_access(
-            &device_a,
-            &store_id,
-            IsoTimestamp::from_trusted("2026-03-01T00:00:00.000Z".to_owned()),
-        );
-
-        assert_eq!(profile.verified_vaults.len(), 2);
-        let refreshed = profile
-            .verified_vaults
-            .iter()
-            .find(|entry| entry.device_id == device_a)
-            .ok_or_else(|| anyhow::anyhow!("verified device and vault pair is missing"))?;
-        assert_eq!(
-            refreshed.verified_at,
-            IsoTimestamp::from_trusted("2026-03-01T00:00:00.000Z".to_owned())
-        );
         Ok(())
     }
 
@@ -557,7 +445,7 @@ mod tests {
         DeviceAccessProfileKey::clear_companion().await?;
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:persisted",
+            &nook_auth2::CredentialLabel::from("passkey:persisted"),
             "Persisted credential",
             BrowserObservationFixture::SAFARI_MACOS.observe(),
             IsoTimestamp::from_trusted("2026-04-01T00:00:00.000Z".to_owned()),
@@ -608,7 +496,7 @@ mod tests {
 
         assert!(
             PasskeyProviderLabelUpdate {
-                credential_fingerprint: "passkey:stale",
+                credential_fingerprint: &nook_auth2::CredentialLabel::from("passkey:stale"),
                 label: "Bitwarden"
             }
             .apply()
@@ -616,7 +504,7 @@ mod tests {
             .is_err()
         );
         let credential_fingerprint =
-            nook_core::PasskeyAccessProfile::credential_identifier(&credential_id);
+            nook_auth2::CredentialFingerprint::from(&typed_credential).into();
         PasskeyProviderLabelUpdate {
             credential_fingerprint: &credential_fingerprint,
             label: "Bitwarden",
@@ -630,6 +518,7 @@ mod tests {
             .map_err(|_| NookError::Database("Recovered passkey profile is missing".to_owned()))?;
         assert_eq!(passkey.credential_fingerprint, credential_fingerprint);
         assert_eq!(passkey.provider_label, "Bitwarden");
+        assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
         drop(Rexie::delete("nook_db").await);
         Ok(())
     }
@@ -643,15 +532,14 @@ mod tests {
     )]
     #[wasm_bindgen_test]
     async fn stale_passkey_ceremony_cannot_overwrite_replaced_keyring_metadata()
-    -> Result<(), NookError> {
+    -> Result<(), crate::NookRejection> {
         drop(Rexie::delete("nook_db").await);
         let setup = DeviceKeyProtectionSetup::generate()?;
         let identity = AppKey::generate()?;
         let current_credential = [8u8; 32];
         let typed_credential =
             nook_core::WebAuthnCredentialId::try_from(current_credential.to_vec())?;
-        let current_fingerprint =
-            nook_core::PasskeyAccessProfile::credential_identifier(&current_credential);
+        let current_fingerprint = nook_auth2::CredentialFingerprint::from(&typed_credential).into();
         let current_wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
             credential_id: &typed_credential,
             user_handle: setup.user_handle(),
@@ -672,9 +560,10 @@ mod tests {
         .apply()
         .await?;
         SelectedPasskeyCreation {
-            credential_fingerprint: &nook_core::PasskeyAccessProfile::credential_identifier(
-                &[7u8; 32],
-            ),
+            credential_fingerprint: &nook_auth2::CredentialFingerprint::from(
+                &nook_core::WebAuthnCredentialId::try_from([7u8; 32].to_vec())?,
+            )
+            .into(),
             nook_name: "Stale credential",
             observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
@@ -690,6 +579,41 @@ mod tests {
             .map_err(|_| NookError::Database("Passkey profile is missing".to_owned()))?;
         assert_eq!(passkey.credential_fingerprint, current_fingerprint);
         assert_eq!(passkey.nook_name, "Current credential");
+
+        let request = NookVaultManager::new().device_access_snapshot_request()?;
+        let current = request.resolve().await?;
+        assert_eq!(current.passkey_name().value()?, "Current credential");
+        assert_eq!(
+            current.created_at().kind(),
+            NookPasskeyTimestampEvidenceKind::Known
+        );
+        assert_eq!(current.observed_browser(), PasskeyObservedBrowser::Safari);
+
+        // Replacing the wrapped credential leaves the same app's older profile on disk.
+        let replacement = NookDatabase::passkey_fixture(&identity)?;
+        NookDatabase::save_protected_local_keyring(KeyringDbSaveProtectedLocalKeyring {
+            app_key: &identity,
+            record: &replacement,
+            label: "Personal",
+        })
+        .await?;
+        let replaced = request.resolve().await?;
+        assert!(
+            !replaced
+                .credential_id()
+                .value()?
+                .eq(&current.credential_id().value()?),
+            "the dashboard must identify the replacement credential"
+        );
+        assert_eq!(
+            replaced.passkey_name().kind(),
+            NookDeviceAccessTextKind::Unknown
+        );
+        assert_eq!(
+            replaced.created_at().kind(),
+            NookPasskeyTimestampEvidenceKind::Unavailable
+        );
+        assert_eq!(replaced.observed_browser(), PasskeyObservedBrowser::Unknown);
         drop(Rexie::delete("nook_db").await);
         Ok(())
     }
@@ -755,8 +679,7 @@ mod tests {
         })
         .await?;
 
-        let first_fingerprint =
-            nook_core::PasskeyAccessProfile::credential_identifier(&first_credential);
+        let first_fingerprint = nook_auth2::CredentialFingerprint::from(&typed_credential).into();
         AppPasskeyCreation {
             app_id: first_key.app_id().as_str(),
             credential_fingerprint: &first_fingerprint,
@@ -767,7 +690,7 @@ mod tests {
         .apply()
         .await?;
 
-        let first_profile = DeviceAccessProfileKey::for_app_id(first_key.app_id().as_str())
+        let first_profile = DeviceAccessProfileKey::for_app_id(first_key.app_id())
             .await?
             .load()
             .await?;
@@ -779,7 +702,7 @@ mod tests {
             "Personal passkey"
         );
         assert_eq!(
-            DeviceAccessProfileKey::for_app_id(second_key.app_id().as_str())
+            DeviceAccessProfileKey::for_app_id(second_key.app_id())
                 .await?
                 .load()
                 .await?,
@@ -821,7 +744,7 @@ mod tests {
         );
         assert!(
             PasskeyProviderLabelUpdate {
-                credential_fingerprint: "passkey:future",
+                credential_fingerprint: &nook_auth2::CredentialLabel::from("passkey:future"),
                 label: "1Password"
             }
             .apply()

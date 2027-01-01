@@ -172,7 +172,7 @@ impl VaultMember {
             records.push(StoredSecretRecord {
                 key: SecretId::from_vault_record(&entry.pk_id.member_record_key()),
                 secret_type: RecordTypeDeclarationV1::Undeclared,
-                value: StoredRecordPayload::from_age_armored(MemberEntry::encrypt_member_entry(
+                value: StoredRecordPayload::from(MemberEntry::encrypt_member_entry(
                     EncryptMemberEntryRequest {
                         entry: &entry,
                         members_key: members_key,
@@ -576,12 +576,12 @@ mod tests {
             label: MemberLabelState::Unnamed,
             enrolled_at: EnrollmentFixture::ENROLLED_AT.to_owned(),
         };
-        substituted.value = StoredRecordPayload::from_age_armored(
-            MemberEntry::encrypt_member_entry(EncryptMemberEntryRequest {
+        substituted.value = StoredRecordPayload::from(MemberEntry::encrypt_member_entry(
+            EncryptMemberEntryRequest {
                 entry: &entry,
                 members_key: &keys.members_key,
-            })?,
-        );
+            },
+        )?);
         assert!(matches!(
             resolve(&[substituted]),
             Err(MultiDeviceError::InvalidMemberId)

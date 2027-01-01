@@ -7,13 +7,17 @@ use super::{
 };
 use crate::storage::checked_event_write::ParsedLogEvent;
 use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::remote_event::ConfirmedHistory;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_core::VaultOperation;
 use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
-use nook_core::{EventId, EventStorageBytes, GitBlobChecksum, VaultPlacement};
-use reqwest::{Method, StatusCode};
+use nook_core::{
+    Base64EventDocument, EventId, EventStorageBytes, GitBlobChecksum, GitHubObject, VaultPlacement,
+};
+use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::io::{self, Write};
 
 pub(crate) struct GitHubPublication<'a> {
     pub(crate) events: &'a [CheckedEventWrite<'a>],
@@ -24,7 +28,7 @@ pub(crate) struct GitHubPublication<'a> {
 #[derive(Serialize)]
 struct Addition {
     path: String,
-    contents: String,
+    contents: Base64EventDocument,
     #[serde(skip)]
     boundary: CommitBoundary,
 }
@@ -33,8 +37,8 @@ enum CommitBoundary {
     WithParent,
 }
 
-impl CommitBoundary {
-    fn of(event: &CheckedEventWrite<'_>) -> Self {
+impl From<&CheckedEventWrite<'_>> for CommitBoundary {
+    fn from(event: &CheckedEventWrite<'_>) -> Self {
         match event.parsed() {
             ParsedLogEvent::Vault(vault)
                 if vault
@@ -49,19 +53,44 @@ impl CommitBoundary {
         }
     }
 }
-impl Addition {
+/// Count the serialized field without retaining another copy of an attachment.
+#[derive(Default)]
+struct CommitSize(usize);
+
+impl Write for CommitSize {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0 += data.len();
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+struct CommitBatch<'a> {
+    additions: &'a [Addition],
+    remaining: &'a [Addition],
+}
+
+impl<'a> TryFrom<&'a [Addition]> for CommitBatch<'a> {
+    type Error = NookError;
+
     // Native publication places a checkpoint directly after its trigger.
     // Never expose an intermediate commit with only the revocation.
-    fn batch(pending: &[Self]) -> Result<(&[Self], &[Self]), NookError> {
-        let mut size = 0;
-        let mut count = pending
-            .iter()
-            .take(200)
-            .take_while(|file| {
-                size += file.contents.len() + file.path.len() + 64;
-                size <= 16 * 1024 * 1024
-            })
-            .count();
+    fn try_from(pending: &'a [Addition]) -> Result<Self, Self::Error> {
+        let mut size = CommitSize::default();
+        let mut count = 0;
+        for file in pending.iter().take(200) {
+            // The two JSON quotes count towards the existing 64-byte overhead.
+            serde_json::to_writer(&mut size, &file.contents)
+                .map_err(|error| NookError::Serialization(error.to_string()))?;
+            size.0 += file.path.len() + 62;
+            if size.0 > 16 * 1024 * 1024 {
+                break;
+            }
+            count += 1;
+        }
         while count > 0
             && pending
                 .get(count)
@@ -76,13 +105,61 @@ impl Addition {
         {
             return Err(Operation::CommitCreate.protocol(ProtocolViolation::TransferBudgetExceeded));
         }
-        Ok(pending.split_at(count))
+        let (additions, remaining) = pending.split_at(count);
+        Ok(Self {
+            additions,
+            remaining,
+        })
     }
 }
+/// Only an observed empty repository can use the contents endpoint. Every
+/// other change is conditional on the last confirmed branch head.
+enum BranchBase {
+    Unborn,
+    Pinned(Commit),
+}
+
+enum PublicationPlan<'a> {
+    AlreadyPresent,
+    Initialize {
+        first: &'a Addition,
+        remaining: &'a [Addition],
+    },
+    Append(PendingChanges<'a>),
+}
+
+struct PendingChanges<'a> {
+    parent: Commit,
+    remaining: &'a [Addition],
+}
+
+impl BranchBase {
+    fn plan(self, additions: &[Addition]) -> Result<PublicationPlan<'_>, NookError> {
+        let Some((first, remaining)) = additions.split_first() else {
+            return Ok(PublicationPlan::AlreadyPresent);
+        };
+        match self {
+            Self::Pinned(parent) => Ok(PublicationPlan::Append(PendingChanges {
+                parent,
+                remaining: additions,
+            })),
+            Self::Unborn
+                if matches!(first.boundary, CommitBoundary::WithParent)
+                    || remaining.first().is_some_and(|next| {
+                        matches!(next.boundary, CommitBoundary::WithParent)
+                    }) =>
+            {
+                Err(NookError::CloudInventoryConflict)
+            }
+            Self::Unborn => Ok(PublicationPlan::Initialize { first, remaining }),
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Bootstrap<'a> {
     message: &'static str,
-    content: &'a str,
+    content: &'a Base64EventDocument,
 }
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
@@ -229,6 +306,11 @@ impl Answer {
     }
 }
 
+struct PinnedPublication<'a> {
+    inventory: &'a Inventory,
+    request: &'a GitHubPublication<'a>,
+}
+
 impl GitHubEventStore<'_> {
     const MESSAGE: &'static str = "Append encrypted Nook events";
     const MUTATION: &'static str = "mutation Append($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid tree { oid } } } }";
@@ -267,20 +349,8 @@ impl GitHubEventStore<'_> {
         }
     }
 
-    async fn commit(
-        &self,
-        branch: Branch<'_>,
-        parent: &GitSha,
-        additions: &[Addition],
-    ) -> Result<Commit, NookError> {
-        let input = CommitInput {
-            branch,
-            expected_head_oid: parent,
-            file_changes: Changes { additions },
-            message: Message {
-                headline: Self::MESSAGE,
-            },
-        };
+    async fn commit(&self, input: CommitInput<'_>) -> Result<Commit, NookError> {
+        let parent = input.expected_head_oid;
         let mutation = Mutation {
             query: Self::MUTATION,
             variables: Variables { input },
@@ -337,11 +407,8 @@ impl GitHubEventStore<'_> {
         Ok(branch)
     }
 
-    async fn additions(
-        &self,
-        inventory: &Inventory,
-        request: &GitHubPublication<'_>,
-    ) -> Result<Vec<Addition>, NookError> {
+    async fn additions(&self, request: PinnedPublication<'_>) -> Result<Vec<Addition>, NookError> {
+        let PinnedPublication { inventory, request } = request;
         if matches!(&inventory.placement,VaultPlacement::Filed(placed) if placed!=self.placed)
             || !inventory.blobs.keys().eq(request.approved.iter())
         {
@@ -359,14 +426,15 @@ impl GitHubEventStore<'_> {
                 return Err(NookError::CloudInventoryConflict);
             }
             if let Some(sha) = inventory.blobs.get(id) {
-                if !event.matches(self.blob(sha).await?.as_ref()) {
+                if event.compare(&self.blob(sha).await?) == nook_core::EventCopyComparison::Diverged
+                {
                     return Err(NookError::CloudInventoryConflict);
                 }
             } else {
                 additions.push(Addition {
                     path,
-                    contents: STANDARD.encode(event.bytes()),
-                    boundary: CommitBoundary::of(event),
+                    contents: event.storage().into(),
+                    boundary: event.into(),
                 });
             }
         }
@@ -376,7 +444,8 @@ impl GitHubEventStore<'_> {
     pub(crate) async fn publish_events(
         &self,
         request: GitHubPublication<'_>,
-    ) -> Result<(), NookError> {
+    ) -> Result<ConfirmedHistory, NookError> {
+        let confirmation = self.pending_publication(&request);
         let scope = Scope::new(
             &GitHubRepository::prepared(self.token, self.repo),
             self.placed.location(),
@@ -385,62 +454,67 @@ impl GitHubEventStore<'_> {
         let (inventory, head) = match &*request.discovery {
             GitHubDiscovery::Complete(old) if old.scope == scope => (
                 &old.inventory,
-                Some(Commit {
+                BranchBase::Pinned(Commit {
                     oid: old.commit.clone(),
                     tree: Tree {
                         oid: old.tree.clone(),
                     },
                 }),
             ),
-            GitHubDiscovery::Empty(saved) if **saved == scope => (&empty, None),
+            GitHubDiscovery::Empty(saved) if **saved == scope => (&empty, BranchBase::Unborn),
             _ => return Err(NookError::CloudInventoryConflict),
         };
-        let additions = self.additions(inventory, &request).await?;
-        let mut pending = additions.as_slice();
-        let mut parent = match (head, pending.split_first()) {
-            (_, None) => return Ok(()),
-            (Some(sha), _) => sha,
-            (None, Some((first, rest))) => {
-                if matches!(first.boundary, CommitBoundary::WithParent)
-                    || rest
-                        .first()
-                        .is_some_and(|next| matches!(next.boundary, CommitBoundary::WithParent))
-                {
-                    return Err(NookError::CloudInventoryConflict);
-                }
-                pending = rest;
-                self.create_root(first).await?
+        let additions = self
+            .additions(PinnedPublication {
+                inventory,
+                request: &request,
+            })
+            .await?;
+        let pending = match head.plan(&additions)? {
+            PublicationPlan::AlreadyPresent => {
+                return confirmation.confirm(inventory.blobs.keys().cloned().collect());
             }
+            PublicationPlan::Initialize { first, remaining } => PendingChanges {
+                parent: self.create_root(first).await?,
+                remaining,
+            },
+            PublicationPlan::Append(pending) => pending,
         };
-        if !pending.is_empty() {
+        let PendingChanges {
+            mut parent,
+            mut remaining,
+        } = pending;
+        if !remaining.is_empty() {
             let name = self.default_branch(&scope).await?;
-            while !pending.is_empty() {
-                let (batch, rest) = Addition::batch(pending)?;
+            while !remaining.is_empty() {
+                let batch = CommitBatch::try_from(remaining)?;
                 parent = self
-                    .commit(
-                        Branch {
+                    .commit(CommitInput {
+                        branch: Branch {
                             repository_name_with_owner: self.repo,
                             branch_name: &name,
                         },
-                        &parent.oid,
-                        batch,
-                    )
+                        expected_head_oid: &parent.oid,
+                        file_changes: Changes {
+                            additions: batch.additions,
+                        },
+                        message: Message {
+                            headline: Self::MESSAGE,
+                        },
+                    })
                     .await?;
-                pending = rest;
+                remaining = batch.remaining;
             }
         }
         // Advance only after every conditional commit was confirmed. Never
         // predict a branch tip for a partial or ambiguous publication.
         let mut blobs = inventory.blobs.clone();
         for event in request.events {
-            blobs.entry(event.event_id().clone()).or_insert_with(|| {
-                GitSha(
-                    GitBlobChecksum::of(&event.bytes().to_vec().into())
-                        .as_str()
-                        .to_owned(),
-                )
-            });
+            blobs
+                .entry(event.event_id().clone())
+                .or_insert_with(|| GitBlobChecksum::from(event.storage()).into());
         }
+        let confirmed = confirmation.confirm(blobs.keys().cloned().collect())?;
         *request.discovery = GitHubDiscovery::Complete(Box::new(ObservedListing {
             scope,
             commit: parent.oid,
@@ -450,17 +524,20 @@ impl GitHubEventStore<'_> {
                 blobs,
             },
         }));
-        Ok(())
+        Ok(confirmed)
     }
     pub(super) async fn blob(&self, sha: &GitSha) -> Result<EventStorageBytes, NookError> {
-        let url = format!(
-            "https://api.github.com/repos/{}/git/blobs/{}",
-            self.repo, sha.0
-        );
+        let repository = Url::parse(&format!("https://api.github.com/repos/{}", self.repo))
+            .map_err(|_| {
+                Operation::RepositoryCheck.protocol(ProtocolViolation::InvalidRepository)
+            })?;
+        let url = GitHubObject::Blob(sha)
+            .endpoint(&repository)
+            .map_err(|_| NookError::CloudInventoryConflict)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,
-                url: &url,
+                url: url.as_str(),
             })
             .send()
             .await
@@ -477,7 +554,7 @@ impl GitHubEventStore<'_> {
             .decode(blob.content.replace(['\r', '\n'], ""))
             .map_err(|_| Operation::BlobRead.malformed(AnswerDefect::UnexpectedShape))?
             .into();
-        if GitBlobChecksum::of(&bytes).as_str() != sha.0 {
+        if GitSha::from(GitBlobChecksum::from(&bytes)) != *sha {
             return Err(NookError::CloudInventoryConflict);
         }
         Ok(bytes)
@@ -488,11 +565,13 @@ impl GitHubEventStore<'_> {
 mod tests {
     use super::super::{BranchCommit, GitCommit, GitHubDiscoveryRequest};
     use super::*;
-    use crate::storage::ResumeEvidence;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+    use crate::storage::{GitHubResume, ResumeRevision};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{KeyringId, PlacedNamespace, StoreId};
+    use nook_core::{
+        CloudInventory, CloudInventoryUpdate, KeyringId, PlacedNamespace, Sha256Hex, StoreId,
+    };
     use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use std::collections::BTreeMap;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -520,8 +599,8 @@ mod tests {
         ) -> anyhow::Result<GitHubDiscovery> {
             Ok(GitHubDiscovery::Complete(Box::new(ObservedListing {
                 scope: Scope::new(repo, self.placed.location())?,
-                commit: GitSha("a".repeat(40)),
-                tree: GitSha("b".repeat(40)),
+                commit: GitSha::try_from("a".repeat(40))?,
+                tree: GitSha::try_from("b".repeat(40))?,
                 inventory: Inventory {
                     placement: VaultPlacement::Filed(self.placed.clone()),
                     blobs,
@@ -543,18 +622,18 @@ mod tests {
         let work = Workspace::new()?;
         let token = WasmFixture::secret("pat")?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
-        let sha = GitSha(
-            GitBlobChecksum::of(&work.event.bytes.clone().into())
-                .as_str()
-                .to_owned(),
-        );
+        let sha = GitSha::from(GitBlobChecksum::from(&EventStorageBytes::from(
+            work.event.bytes.clone(),
+        )));
         let mut discovery =
             work.observed(&repo, [(work.event.event_id.clone(), sha.clone())].into())?;
         let approved = BTreeSet::from([work.event.event_id.clone()]);
         let route = |bytes: &[u8]| -> anyhow::Result<FetchRoute> {
             Ok(FetchRoute::ok(
                 "GET",
-                &format!("/git/blobs/{}", sha.0),
+                GitHubObject::Blob(&sha)
+                    .endpoint(&Url::parse("https://api.github.com")?)?
+                    .path(),
                 &serde_json::to_string(&Blob {
                     sha: sha.clone(),
                     encoding: BlobEncoding::Base64,
@@ -575,13 +654,26 @@ mod tests {
                 .await,
             Err(NookError::CloudInventoryConflict)
         ));
-        store
+        let confirmed = store
             .publish_events(GitHubPublication {
                 events: &events,
                 approved: &approved,
                 discovery: &mut discovery,
             })
             .await?;
+        let elsewhere = PlacedNamespace::vault(
+            KeyringId::parse("idn_abcdefghijl")?,
+            StoreId::parse("store_testtoken11")?,
+        );
+        let unrelated = CloudInventory::default().observe(CloudInventoryUpdate {
+            scope: &Sha256Hex::from_bytes(b"github:owner/repo:"),
+            placement: &elsewhere,
+            ids: &approved,
+        })?;
+        assert!(matches!(
+            confirmed.reconcile(unrelated),
+            Err(NookError::CloudInventoryConflict)
+        ));
         assert_eq!(stub.calls().len(), 2);
         Ok(())
     }
@@ -651,7 +743,7 @@ mod tests {
         let mut changes = (0..201)
             .map(|i| Addition {
                 path: i.to_string(),
-                contents: String::new(),
+                contents: Base64EventDocument::from(&EventStorageBytes::from(Vec::new())),
                 boundary: CommitBoundary::Independent,
             })
             .collect::<Vec<_>>();
@@ -659,11 +751,14 @@ mod tests {
             .last_mut()
             .ok_or_else(|| anyhow::anyhow!("missing addition"))?
             .boundary = CommitBoundary::WithParent;
-        let (first, last) = Addition::batch(&changes)?;
+        let CommitBatch {
+            additions: first,
+            remaining: last,
+        } = CommitBatch::try_from(changes.as_slice())?;
         assert_eq!(first.len(), 199);
-        assert_eq!(Addition::batch(last)?.0.len(), 2);
+        assert_eq!(CommitBatch::try_from(last)?.additions.len(), 2);
         assert!(
-            Addition::batch(
+            CommitBatch::try_from(
                 last.get(1..)
                     .ok_or_else(|| anyhow::anyhow!("missing checkpoint"))?
             )
@@ -686,8 +781,8 @@ mod tests {
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let store = repo.store(&work.placed);
         let mut discovery = work.observed(&repo, BTreeMap::new())?;
-        let head = GitSha("c".repeat(40));
-        let tree = GitSha("d".repeat(40));
+        let head = GitSha::try_from("c".repeat(40))?;
+        let tree = GitSha::try_from("d".repeat(40))?;
         let answer = Answer {
             errors: Vec::new(),
             data: Some(Data {
@@ -725,7 +820,7 @@ mod tests {
             })
             .await?;
         let ids = BTreeSet::from([work.event.event_id.clone()]);
-        let ResumeEvidence::Available(cursor) = discovery.checkpoint()? else {
+        let GitHubResume::Available(cursor) = discovery.checkpoint()? else {
             anyhow::bail!("missing publication cursor")
         };
         let mut restarted = GitHubDiscovery::restore(cursor, &store, &ids)?;
@@ -746,7 +841,7 @@ mod tests {
                 cause: ProviderFailureCause::Answered(StatusCode::UNAUTHORIZED.into()),
             })
         );
-        assert!(matches!(restarted.revision(), ResumeEvidence::Cold));
+        assert!(matches!(restarted.revision(), ResumeRevision::Cold));
         let current = repo
             .discover(GitHubDiscoveryRequest {
                 location: work.placed.location(),

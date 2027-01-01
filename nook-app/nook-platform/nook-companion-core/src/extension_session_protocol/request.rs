@@ -19,59 +19,17 @@ use super::queue::{
 use super::vault_event_log::ExportVaultEventLogPayload;
 use crate::ExtensionVaultEventPayload;
 use crate::credential_fill::CredentialKind;
-use nook_auth2::StoreId;
+use nook_auth2::{DeviceKeyProtectionError, DevicePassphraseDisplay, StoreId};
+use secrecy::SecretBox;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::mem;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize, Serialize)]
-#[serde(try_from = "u32", into = "u32")]
-#[tsify(type = "0 | 1")]
-pub struct PasskeyDeviceModeWire(nook_authenticator_domain::PasskeyDeviceProtectionMode);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("device mode is not supported")]
-pub struct UnsupportedPasskeyDeviceMode;
-
-impl TryFrom<u32> for PasskeyDeviceModeWire {
-    type Error = UnsupportedPasskeyDeviceMode;
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: decodes the extension passkey setup mode from its 0 or 1 tag"
-        )
-    )]
-    fn try_from(value: u32) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(Self(
-                nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard,
-            )),
-            1 => Ok(Self(
-                nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker,
-            )),
-            _ => Err(UnsupportedPasskeyDeviceMode),
-        }
-    }
-}
-
-impl From<PasskeyDeviceModeWire> for u32 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the extension passkey setup mode as 0 or 1"
-        )
-    )]
-    fn from(value: PasskeyDeviceModeWire) -> Self {
-        match value.0 {
-            nook_authenticator_domain::PasskeyDeviceProtectionMode::Standard => 0,
-            nook_authenticator_domain::PasskeyDeviceProtectionMode::AntiHacker => 1,
-        }
-    }
-}
+mod passkey_device_mode;
+pub use passkey_device_mode::*;
 
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,11 +48,20 @@ impl Debug for SessionSecretText {
     }
 }
 
-impl SessionSecretText {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        let Self(value) = self;
-        value
+impl From<&SessionSecretText> for super::SessionSecretPresence {
+    fn from(SessionSecretText(value): &SessionSecretText) -> Self {
+        match value.as_str() {
+            "" => Self::Empty,
+            _ => Self::Populated,
+        }
+    }
+}
+
+/// Compare the browser's owned values under the session's zeroization policy.
+impl From<Vec<String>> for crate::LoginCapturedValueMatches {
+    fn from(values: Vec<String>) -> Self {
+        let protected: Vec<_> = values.into_iter().map(SessionSecretText).collect();
+        Self::from(protected.as_slice())
     }
 }
 
@@ -192,10 +159,35 @@ pub struct DevicePassphraseSetupResponse {
     words: SessionSecretText,
 }
 
-impl DevicePassphraseSetupResponse {
-    #[must_use]
-    pub fn into_words(self) -> Option<SessionSecretText> {
-        (self.ok && !self.words.as_str().trim().is_empty()).then_some(self.words)
+#[derive(Debug, thiserror::Error)]
+pub enum DevicePassphraseDisplayError {
+    #[error("Extension session rejected device passphrase setup.")]
+    Rejected,
+    #[error(transparent)]
+    InvalidWords(DeviceKeyProtectionError),
+}
+
+impl TryFrom<DevicePassphraseSetupResponse> for DevicePassphraseDisplay {
+    type Error = DevicePassphraseDisplayError;
+
+    fn try_from(response: DevicePassphraseSetupResponse) -> Result<Self, Self::Error> {
+        let true = response.ok else {
+            return Err(Self::Error::Rejected);
+        };
+        response.words.validate_setup_display()
+    }
+}
+
+impl SessionSecretText {
+    fn validate_setup_display(
+        mut self,
+    ) -> Result<DevicePassphraseDisplay, DevicePassphraseDisplayError> {
+        let Self(words) = &mut self;
+        let false = words.trim().is_empty() else {
+            return Err(DevicePassphraseDisplayError::Rejected);
+        };
+        DevicePassphraseDisplay::try_from(SecretBox::new(Box::new(mem::take(words))))
+            .map_err(DevicePassphraseDisplayError::InvalidWords)
     }
 }
 
@@ -368,21 +360,6 @@ pub struct BackupAttachPayload {
     queue: QueueDisposition,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct LoginSaveActionPayload {
-    origin: String,
-    offer_id: String,
-    queue: QueueDisposition,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, Tsify)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct RequestPayload {
-    request_id: String,
-    queue: QueueDisposition,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Tsify)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DirectRequestPayload {
@@ -502,13 +479,13 @@ pub enum ExtensionSessionRequest {
 #[serde(transparent)]
 pub struct ExtensionSessionRequestWire(ExtensionSessionRequest);
 
-impl ExtensionSessionRequestWire {
-    #[must_use]
-    pub fn decoded(self) -> ExtensionSessionRequest {
-        self.0
+impl From<ExtensionSessionRequestWire> for ExtensionSessionRequest {
+    fn from(ExtensionSessionRequestWire(request): ExtensionSessionRequestWire) -> Self {
+        request
     }
 }
 
+#[cfg(test)]
 impl ExtensionSessionRequestValidation {
     #[must_use]
     pub fn validate_extension_session_request_json(
@@ -648,7 +625,7 @@ mod tests {
         ] {
             let serialized = serde_json::to_string(&request)?;
             let wire: ExtensionSessionRequestWire = serde_json::from_str(&serialized)?;
-            assert_eq!(wire.decoded(), request);
+            assert_eq!(ExtensionSessionRequest::from(wire), request);
             let injected = serialized.replace(r#""queue":"#, r#""pin":"injected","queue":"#);
             assert!(serde_json::from_str::<ExtensionSessionRequestWire>(&injected).is_err());
         }
@@ -659,22 +636,43 @@ mod tests {
             let wire: ExtensionSessionRequestWire = serde_json::from_str(&serialized)?;
             assert!(!format!("{wire:?}").contains("one two"));
             let (ExtensionSessionRequest::FinishDevicePassphraseSetup(payload)
-            | ExtensionSessionRequest::UnlockDevicePassphrase(payload)) = wire.decoded()
+            | ExtensionSessionRequest::UnlockDevicePassphrase(payload)) =
+                ExtensionSessionRequest::from(wire)
             else {
                 anyhow::bail!("unexpected PIN operation");
             };
-            assert_eq!(payload.pin.as_str(), "one two three four five");
+            assert_eq!(
+                payload.pin,
+                serde_json::from_str(r#""one two three four five""#)?
+            );
         }
         let response: DevicePassphraseSetupResponse =
-            serde_json::from_str(r#"{"ok":true,"words":"one two three four five"}"#)?;
-        assert!(!format!("{response:?}").contains("one two"));
-        assert!(response.into_words().is_some());
+            serde_json::from_str(r#"{"ok":true,"words":"acorn cabin dawn kitten ocean"}"#)?;
+        assert!(!format!("{response:?}").contains("acorn"));
+        let display = DevicePassphraseDisplay::try_from(response)?;
+        let mut wire = zeroize::Zeroizing::new(Vec::new());
+        serde_json::to_writer(&mut *wire, &display)?;
+        assert!(
+            wire.as_slice().eq(br#""acorn-cabin-dawn-kitten-ocean""#),
+            "serialized device passphrase differs from the expected display"
+        );
+        let malformed: DevicePassphraseSetupResponse =
+            serde_json::from_str(r#"{"ok":true,"words":"1"}"#)?;
+        assert!(matches!(
+            DevicePassphraseDisplay::try_from(malformed),
+            Err(DevicePassphraseDisplayError::InvalidWords(
+                DeviceKeyProtectionError::Decrypt
+            ))
+        ));
         for invalid in [
             r#"{"ok":false,"words":"one two three four five"}"#,
             r#"{"ok":true,"words":" "}"#,
         ] {
             let rejected: DevicePassphraseSetupResponse = serde_json::from_str(invalid)?;
-            assert!(rejected.into_words().is_none());
+            assert!(matches!(
+                DevicePassphraseDisplay::try_from(rejected),
+                Err(DevicePassphraseDisplayError::Rejected)
+            ));
         }
         assert!(serde_json::from_str::<DevicePassphraseSetupResponse>(r#"{"ok":true}"#).is_err());
         Ok(())
@@ -692,7 +690,7 @@ mod tests {
         let rendering = format!("{wire:?}");
         assert!(rendering.contains("[REDACTED]"));
         assert!(!rendering.contains("191"));
-        let mut decoded = wire.decoded();
+        let mut decoded = ExtensionSessionRequest::from(wire);
         let ExtensionSessionRequest::UnlockPasskey(payload) = &mut decoded else {
             anyhow::bail!("decoded request must preserve its concrete variant");
         };
@@ -986,7 +984,7 @@ mod tests {
     #[test]
     fn direct_session_requests_reject_deadline_queue_semantics() {
         for request in [
-            r#"{"type":"nook:extension-session-dismiss-login-save","payload":{"origin":"https://example.com","offerId":"offer","queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#,
+            r#"{"type":"nook:extension-session-dismiss-login-save","payload":{"origin":"https://example.com","offerId":"offer","sender":{"tab_id":7,"frame_id":0},"queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#,
             r#"{"type":"nook:extension-session-cancel-passkey","payload":{"requestId":"request","queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#,
         ] {
             assert_eq!(

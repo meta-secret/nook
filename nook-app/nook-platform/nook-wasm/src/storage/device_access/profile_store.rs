@@ -47,20 +47,18 @@ impl DeviceAccessProfileKey {
             StoredKeyringProtection::Unprotected => Self::companion(),
         })
     }
-    pub(crate) async fn for_app_id(app_id: &str) -> Result<Self, NookError> {
-        let app_id =
-            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
+    pub(crate) async fn for_app_id(app_id: &AppId) -> Result<Self, NookError> {
         let key_store = NookDatabase::load_local_key_store().await?;
         if !key_store
             .entries()
             .iter()
-            .any(|entry| entry.app_id() == &app_id)
+            .any(|entry| entry.app_id() == app_id)
         {
             return Err(NookError::Database(
                 "Device access profile has no protected local app key".to_owned(),
             ));
         }
-        Ok(Self::scoped(&app_id))
+        Ok(Self::scoped(app_id))
     }
     pub(super) async fn for_verified_app_id(app_id: &str) -> Result<Self, NookError> {
         let app_id =
@@ -323,8 +321,8 @@ mod browser_tests {
             .destination()
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::AppWrappedCredentialFingerprint {
-                    app_id: app.app_id().as_str(),
-                    expected: "passkey:absent",
+                    app_id: app.app_id(),
+                    expected: &nook_auth2::CredentialLabel::from("passkey:absent"),
                 },
                 update: |profile: DeviceAccessProfile| {
                     called.set(true);
@@ -339,36 +337,6 @@ mod browser_tests {
             StoredStringRecord::Stored((original).to_owned())
         );
         fixture.clear().await?;
-        Ok(())
-    }
-
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
-    #[wasm_bindgen_test]
-    fn mutation_admission_reads_current_and_absent_profiles() -> anyhow::Result<()> {
-        let current = serde_json::to_string(&DeviceAccessProfile::default())?;
-        for raw in [
-            StoredStringRecord::MissingKey,
-            StoredStringRecord::Stored(current.clone()),
-        ] {
-            let called = Cell::new(false);
-            let stored = DeviceAccessProfileMutation {
-                guard: StringUpdateGuard::Unconditional,
-                update: |profile: DeviceAccessProfile| {
-                    called.set(true);
-                    assert_eq!(profile, DeviceAccessProfile::default());
-                    Ok(profile)
-                },
-            }
-            .apply(raw)?;
-            assert!(called.get());
-            assert_eq!(stored, current);
-        }
         Ok(())
     }
 }

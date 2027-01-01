@@ -7,10 +7,15 @@
 //! passkey metadata parsing in Rust/WASM.
 
 use js_sys::{JsString, Object, Promise, Reflect, Uint8Array};
-use nook_core::{AppId, PasskeyRefusal, Refusal};
+use nook_core::{
+    AppId, DeviceKeyProtectionError, PasskeyRefusal, Refusal, WebAuthnCredentialId,
+    WebAuthnUserHandle,
+};
+#[path = "passkey_observation.rs"]
+mod observation;
+pub(crate) use observation::BrowserPasskeyObservation;
 mod options;
 mod prf;
-pub(crate) use prf::*;
 
 use crate::NookError;
 use wasm_bindgen::JsCast;
@@ -26,7 +31,7 @@ pub(crate) enum WebProtocol {
 }
 
 #[derive(strum::EnumString)]
-enum CeremonyException {
+pub(crate) enum CeremonyException {
     #[strum(serialize = "NotAllowedError")]
     NotAllowed,
     #[strum(serialize = "SecurityError")]
@@ -39,6 +44,68 @@ enum CeremonyException {
     NotSupported,
     #[strum(serialize = "ConstraintError")]
     Constraint,
+    #[strum(disabled)]
+    Unrecognized,
+}
+
+/// Only the operation that created its promise can admit this response.
+struct PendingRegistration(Promise);
+struct PendingAssertion(Promise);
+
+pub(crate) struct RegistrationCredential(PublicKeyCredential);
+pub(crate) struct AssertionCredential(PublicKeyCredential);
+
+/// Nonempty browser reports. Recovery checks the PRF before admitting the
+/// credential lengths, while unlock uses `rawId` solely for display metadata.
+pub(crate) struct ReportedCredentialId(Vec<u8>);
+pub(crate) struct ReportedUserHandle(Vec<u8>);
+
+impl TryFrom<&RegistrationCredential> for ReportedCredentialId {
+    type Error = NookError;
+    fn try_from(
+        RegistrationCredential(credential): &RegistrationCredential,
+    ) -> Result<Self, Self::Error> {
+        Self::read(credential)
+    }
+}
+
+impl TryFrom<&AssertionCredential> for ReportedCredentialId {
+    type Error = NookError;
+    fn try_from(
+        AssertionCredential(credential): &AssertionCredential,
+    ) -> Result<Self, Self::Error> {
+        Self::read(credential)
+    }
+}
+
+impl ReportedCredentialId {
+    fn read(credential: &PublicKeyCredential) -> Result<Self, NookError> {
+        BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+            value: &credential.raw_id(),
+            name: "passkey rawId",
+        })
+        .map(Self)
+    }
+}
+
+impl TryFrom<ReportedCredentialId> for WebAuthnCredentialId {
+    type Error = DeviceKeyProtectionError;
+    fn try_from(ReportedCredentialId(bytes): ReportedCredentialId) -> Result<Self, Self::Error> {
+        Self::try_from(bytes)
+    }
+}
+
+impl From<ReportedCredentialId> for nook_auth2::CredentialFingerprint {
+    fn from(ReportedCredentialId(bytes): ReportedCredentialId) -> Self {
+        Self::from(bytes.as_slice())
+    }
+}
+
+impl TryFrom<ReportedUserHandle> for WebAuthnUserHandle {
+    type Error = DeviceKeyProtectionError;
+    fn try_from(ReportedUserHandle(bytes): ReportedUserHandle) -> Result<Self, Self::Error> {
+        Self::try_from(bytes)
+    }
 }
 
 /// Browser property reports retain undefined versus explicit null at the JS edge.
@@ -135,34 +202,46 @@ pub(crate) struct BrowserPasskeyGetOptionalBool<'a> {
 impl BrowserPasskeyClient {
     pub(crate) async fn create_credential(
         options: &CredentialCreationOptions,
-    ) -> Result<PublicKeyCredential, NookError> {
-        let client = BrowserPasskeyClient::require_passkey_support()?;
-        let promise = client
+    ) -> Result<RegistrationCredential, NookError> {
+        Self::require_passkey_support()?
+            .begin_registration(options)?
+            .complete()
+            .await
+    }
+
+    pub(crate) async fn get_credential(
+        options: &CredentialRequestOptions,
+    ) -> Result<AssertionCredential, NookError> {
+        Self::require_passkey_support()?
+            .begin_assertion(options)?
+            .complete()
+            .await
+    }
+
+    fn begin_registration(
+        self,
+        options: &CredentialCreationOptions,
+    ) -> Result<PendingRegistration, NookError> {
+        let promise = self
             .window
             .navigator()
             .credentials()
             .create_with_options(options)
-            .map_err(|error| {
-                BrowserPasskeyClient::credential_ceremony_error(&error.unchecked_into())
-            })?;
-        BrowserPasskeyClient::credential_from_promise(promise).await
+            .map_err(|error| CeremonyException::from(error.unchecked_ref::<Object>()))?;
+        Ok(PendingRegistration(promise))
     }
-}
 
-impl BrowserPasskeyClient {
-    pub(crate) async fn get_credential(
+    fn begin_assertion(
+        self,
         options: &CredentialRequestOptions,
-    ) -> Result<PublicKeyCredential, NookError> {
-        let client = BrowserPasskeyClient::require_passkey_support()?;
-        let promise = client
+    ) -> Result<PendingAssertion, NookError> {
+        let promise = self
             .window
             .navigator()
             .credentials()
             .get_with_options(options)
-            .map_err(|error| {
-                BrowserPasskeyClient::credential_ceremony_error(&error.unchecked_into())
-            })?;
-        BrowserPasskeyClient::credential_from_promise(promise).await
+            .map_err(|error| CeremonyException::from(error.unchecked_ref::<Object>()))?;
+        Ok(PendingAssertion(promise))
     }
 }
 
@@ -192,15 +271,6 @@ impl BrowserPasskeyClient {
 }
 
 impl BrowserPasskeyClient {
-    pub(crate) fn credential_id(credential: &PublicKeyCredential) -> Result<Vec<u8>, NookError> {
-        BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
-            value: &credential.raw_id(),
-            name: "passkey rawId",
-        })
-    }
-}
-
-impl BrowserPasskeyClient {
     pub(crate) fn passkey_label_with_device_id(
         request: BrowserPasskeyPasskeyLabelWithDeviceId<'_>,
     ) -> String {
@@ -217,10 +287,11 @@ impl BrowserPasskeyClient {
     }
 }
 
-impl BrowserPasskeyClient {
-    pub(crate) fn assertion_user_handle(
-        credential: &PublicKeyCredential,
-    ) -> Result<Vec<u8>, NookError> {
+impl TryFrom<&AssertionCredential> for ReportedUserHandle {
+    type Error = NookError;
+    fn try_from(
+        AssertionCredential(credential): &AssertionCredential,
+    ) -> Result<Self, Self::Error> {
         // WebAuthn responses are structurally typed browser objects. Some valid
         // implementations (including browser-compatible test doubles) do not
         // inherit from the exposed `AuthenticatorAssertionResponse` constructor,
@@ -236,6 +307,7 @@ impl BrowserPasskeyClient {
             value: &user_handle,
             name: "passkey userHandle",
         })
+        .map(Self)
     }
 }
 
@@ -281,35 +353,58 @@ impl BrowserPasskeyClient {
     }
 }
 
-impl BrowserPasskeyClient {
-    async fn credential_from_promise(
-        promise: js_sys::Promise,
-    ) -> Result<PublicKeyCredential, NookError> {
+impl PendingRegistration {
+    async fn complete(self) -> Result<RegistrationCredential, NookError> {
+        let Self(promise) = self;
         JsFuture::from(promise)
             .await
-            .map_err(|error| Self::credential_ceremony_error(&error.unchecked_into()))?
+            .map_err(|error| CeremonyException::from(error.unchecked_ref::<Object>()))?
             .dyn_into()
+            .map(RegistrationCredential)
             .map_err(|_| NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted)))
     }
+}
 
-    /// Only use the DOM exception name. The message may expose an origin,
-    /// account, or other browser details, and cancellation is ambiguous.
-    pub(crate) fn credential_ceremony_error(error: &js_sys::Object) -> NookError {
-        let name = Reflect::get(error, &JsString::from("name"))
-            .ok()
-            .and_then(|value| value.as_string());
-        let refusal = match name.and_then(|name| name.parse::<CeremonyException>().ok()) {
-            Some(CeremonyException::NotAllowed) => PasskeyRefusal::CeremonyNotAllowed,
-            Some(CeremonyException::Security) => PasskeyRefusal::CeremonyBlocked,
-            Some(CeremonyException::Abort) => PasskeyRefusal::CeremonyAborted,
-            Some(CeremonyException::InvalidState) => PasskeyRefusal::CredentialExcluded,
-            Some(CeremonyException::NotSupported) => PasskeyRefusal::CeremonyUnsupported,
-            Some(CeremonyException::Constraint) => PasskeyRefusal::CeremonyConstraint,
-            None => PasskeyRefusal::AuthenticatorFailed,
-        };
-        NookError::Refusal(Refusal::Passkey(refusal))
+impl PendingAssertion {
+    async fn complete(self) -> Result<AssertionCredential, NookError> {
+        let Self(promise) = self;
+        JsFuture::from(promise)
+            .await
+            .map_err(|error| CeremonyException::from(error.unchecked_ref::<Object>()))?
+            .dyn_into()
+            .map(AssertionCredential)
+            .map_err(|_| NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted)))
     }
+}
 
+impl From<&Object> for CeremonyException {
+    /// Only the exception name is admitted. The message may expose an origin
+    /// or account and cannot reliably distinguish a cancellation.
+    fn from(error: &Object) -> Self {
+        Reflect::get(error, &JsString::from("name"))
+            .ok()
+            .and_then(|value| value.as_string())
+            .and_then(|name| name.parse().ok())
+            .unwrap_or(Self::Unrecognized)
+    }
+}
+
+impl From<CeremonyException> for NookError {
+    fn from(exception: CeremonyException) -> Self {
+        let refusal = match exception {
+            CeremonyException::NotAllowed => PasskeyRefusal::CeremonyNotAllowed,
+            CeremonyException::Security => PasskeyRefusal::CeremonyBlocked,
+            CeremonyException::Abort => PasskeyRefusal::CeremonyAborted,
+            CeremonyException::InvalidState => PasskeyRefusal::CredentialExcluded,
+            CeremonyException::NotSupported => PasskeyRefusal::CeremonyUnsupported,
+            CeremonyException::Constraint => PasskeyRefusal::CeremonyConstraint,
+            CeremonyException::Unrecognized => PasskeyRefusal::AuthenticatorFailed,
+        };
+        Self::Refusal(Refusal::Passkey(refusal))
+    }
+}
+
+impl BrowserPasskeyClient {
     async fn try_signal_current_user_details(
         request: BrowserPasskeyTrySignalCurrentUserDetails<'_>,
     ) -> Result<(), NookError> {
@@ -497,7 +592,10 @@ mod tests {
             let request: PasskeyFailureRequest = serde_json::from_value(serde_json::json!({
                 "action": action, "hostname": "untrusted.example", "failure": failure,
             }))?;
-            assert_eq!(request.report().disposition, PasskeyDisposition::Unchanged);
+            assert_eq!(
+                PasskeyDisposition::from(request.report()),
+                PasskeyDisposition::Unchanged
+            );
         }
         Ok(())
     }
@@ -515,7 +613,7 @@ mod tests {
         ] {
             let error = js_sys::Error::new("SecurityError: secret origin, NotAllowedError");
             error.set_name(name);
-            let result = BrowserPasskeyClient::credential_ceremony_error(&error);
+            let result = NookError::from(CeremonyException::from(error.unchecked_ref::<Object>()));
             assert_eq!(
                 nook_core::NookFailure::from(&result),
                 nook_core::NookFailure::Refusal(Refusal::Passkey(refusal))
@@ -538,9 +636,8 @@ mod browser_tests {
         let empty_error = BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
             value: &empty,
             name: "passkey rawId",
-        })
-        .expect_err("empty browser buffers must be rejected");
-        assert!(matches!(empty_error, NookError::Database(_)));
+        });
+        assert!(matches!(empty_error, Err(NookError::Database(_))));
 
         let buffer = ArrayBuffer::new(3);
         let bytes = Uint8Array::new(&buffer);
@@ -673,7 +770,7 @@ mod browser_tests {
             &JsString::from("cancelled"),
         )
         .map_err(|_| NookError::invariant("failed to set error message"))?;
-        let converted = BrowserPasskeyClient::credential_ceremony_error(&error);
+        let converted = NookError::from(CeremonyException::from(&error));
         assert!(matches!(
             converted,
             NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted))
@@ -685,23 +782,25 @@ mod browser_tests {
         )
         .map_err(|_| NookError::invariant("failed to set not-allowed error name"))?;
         assert!(matches!(
-            BrowserPasskeyClient::credential_ceremony_error(&error),
+            NookError::from(CeremonyException::from(&error)),
             NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyNotAllowed))
         ));
         Ok(())
     }
 
     #[wasm_bindgen_test]
-    async fn promise_credential_conversion_reports_rejection_and_cancellation() {
+    async fn promise_credential_conversion_reports_rejection_and_cancellation()
+    -> Result<(), NookError> {
         let plain_object = Object::new();
         let resolved_object = Promise::resolve(&plain_object);
-        let cancelled =
-            BrowserPasskeyClient::credential_from_promise(resolved_object.unchecked_into())
-                .await
-                .expect_err("plain objects are not credentials");
+        let cancelled = PendingRegistration(resolved_object.unchecked_into())
+            .complete()
+            .await;
         assert!(matches!(
             cancelled,
-            NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyAborted))
+            Err(NookError::Refusal(Refusal::Passkey(
+                PasskeyRefusal::CeremonyAborted
+            )))
         ));
 
         let rejection = Object::new();
@@ -710,13 +809,16 @@ mod browser_tests {
             &JsString::from("name"),
             &JsString::from("NotAllowedError"),
         )
-        .expect("set rejection name");
-        let rejected = BrowserPasskeyClient::credential_from_promise(Promise::reject(&rejection))
-            .await
-            .expect_err("rejected browser promises must remain errors");
+        .map_err(|_| NookError::invariant("failed to set rejection name"))?;
+        let rejected = PendingAssertion(Promise::reject(&rejection))
+            .complete()
+            .await;
         assert!(matches!(
             rejected,
-            NookError::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyNotAllowed))
+            Err(NookError::Refusal(Refusal::Passkey(
+                PasskeyRefusal::CeremonyNotAllowed
+            )))
         ));
+        Ok(())
     }
 }

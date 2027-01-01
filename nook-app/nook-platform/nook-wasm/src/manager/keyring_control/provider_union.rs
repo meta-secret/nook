@@ -175,7 +175,7 @@ mod tests {
 
     #[derive(Serialize)]
     struct Blob {
-        sha: String,
+        sha: GitBlobChecksum,
         mode: &'static str,
         path: String,
         r#type: &'static str,
@@ -183,7 +183,7 @@ mod tests {
 
     #[derive(Serialize)]
     struct File {
-        sha: String,
+        sha: GitBlobChecksum,
         encoding: &'static str,
         content: String,
     }
@@ -259,7 +259,7 @@ mod tests {
                 .events
                 .iter()
                 .map(|(id, bytes)| Blob {
-                    sha: GitBlobChecksum::of(bytes).as_str().to_owned(),
+                    sha: GitBlobChecksum::from(bytes),
                     mode: "100644",
                     path: placed.event_path(id),
                     r#type: "blob",
@@ -279,7 +279,7 @@ mod tests {
 
         fn file(bytes: &EventStorageBytes) -> anyhow::Result<FetchRoute> {
             let file = File {
-                sha: GitBlobChecksum::of(bytes).as_str().to_owned(),
+                sha: GitBlobChecksum::from(bytes),
                 encoding: "base64",
                 content: STANDARD.encode(bytes.as_ref()),
             };
@@ -440,7 +440,7 @@ mod tests {
             manager
                 .union_keyring_log_with_current_provider(&history.id)
                 .await,
-            Err(NookError::Provider(nook_core::ProviderFailure { request: nook_core::ProviderRequest::GitHub(nook_core::GitHubRequest::BlobRead), cause: nook_core::ProviderFailureCause::Answered(answer) })) if answer.status() == reqwest::StatusCode::NOT_FOUND
+            Err(NookError::Provider(nook_core::ProviderFailure { request: nook_core::ProviderRequest::GitHub(nook_core::GitHubRequest::BlobRead), cause: nook_core::ProviderFailureCause::Answered(answer) })) if answer == nook_core::ProviderAnswer::from(reqwest::StatusCode::NOT_FOUND)
         ));
         assert!(
             NookDatabase::load_keyring_log(&history.id)

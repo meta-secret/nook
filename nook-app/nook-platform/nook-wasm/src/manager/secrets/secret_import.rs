@@ -4,17 +4,14 @@
     forbid(invalid_unowned_function_suppression)
 )]
 use super::NookVaultManager;
-use crate::manager::search_catalog::extension_hint::{
-    ImportedSearchCatalogHintSource, NookEncryptedSearchCatalogHint,
-};
 use crate::{NookError, NookImportResult};
 use nook_core::BitwardenExportAccess;
+use nook_core::SecretImportUnsupportedRecordCount;
 use nook_core::{
     ApplePasswordsExportInput, DashlaneExport, GoogleAuthenticatorMigrationInput,
     OnePasswordExport, PasswordManagerExport, PasswordManagerSource, ProtonPassImportInput,
 };
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
-use nook_core::{SecretImportUnsupportedRecordCount, VaultOperation, VaultType};
 #[cfg(all(test, feature = "browser-wasm-tests"))]
 use nook_i18n::keys;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -22,12 +19,8 @@ use zeroize::Zeroizing;
 
 mod preparation;
 mod proton_crypto;
-mod source;
-use preparation::{
-    CoalescedSecretImport, ImportPreparation, ImportSearchCatalog, PreparedSecretImport,
-};
+use preparation::{IncomingImport, SecretImportSource};
 use proton_crypto::ProtonPassCrypto;
-use source::SecretImportSource;
 
 impl NookVaultManager {
     // An integer WASM parameter would wrap File.size at 4 GiB before Rust
@@ -64,93 +57,17 @@ impl NookVaultManager {
         skipped_unsupported: SecretImportUnsupportedRecordCount,
         source: SecretImportSource,
     ) -> Result<NookImportResult, NookError> {
-        drop(self.status.tx.send(source.status().to_owned()));
-        self.ensure_vault_crypto_from_cache().await?;
-        if !self
-            .vault
-            .architecture
-            .can_create_secret_with_records(&self.stored_records_snapshot())
-        {
-            return Err(NookError::Database(
-                "Sentinel vault is not ready for secret import.".to_owned(),
-            ));
+        IncomingImport {
+            items,
+            source,
+            skipped_unsupported,
         }
-
-        let secrets_key = &self.vault.crypto.keys()?.secrets_key;
-        let coalesced = CoalescedSecretImport::new(items, secrets_key)?;
-        let dedup_state = self.live_secret_dedup_state().await?;
-        let crypto = self.vault.crypto.get()?;
-        let catalog = if self.application.is_simple()
-            && self.vault.architecture.vault_type == VaultType::Simple
-        {
-            ImportSearchCatalog::collecting()
-        } else {
-            ImportSearchCatalog::Disabled
-        };
-        let prepared = coalesced
-            .prepare(ImportPreparation {
-                dedup_state,
-                crypto,
-                catalog,
-            })
-            .await?;
-        prepared.commit(self, source, skipped_unsupported).await
-    }
-}
-
-impl PreparedSecretImport {
-    async fn commit(
-        self,
-        manager: &mut NookVaultManager,
-        source: SecretImportSource,
-        skipped_unsupported: SecretImportUnsupportedRecordCount,
-    ) -> Result<NookImportResult, NookError> {
-        let Self {
-            operations,
-            catalog,
-            skipped_duplicates,
-        } = self;
-        let imported = operations
-            .iter()
-            .filter(|operation| {
-                matches!(
-                    operation,
-                    VaultOperation::SecretCreated { .. } | VaultOperation::SecretReplaced { .. }
-                )
-            })
-            .count();
-        if !operations.is_empty() {
-            let committed_event = manager.append_vault_operations(operations).await?;
-            match catalog {
-                ImportSearchCatalog::Collecting { rows, .. } => {
-                    manager
-                        .create_imported_search_catalog_hint(ImportedSearchCatalogHintSource {
-                            committed_event,
-                            rows,
-                        })
-                        .await;
-                }
-                ImportSearchCatalog::Disabled => {
-                    manager.vault.encrypted_search_catalog_hint =
-                        NookEncryptedSearchCatalogHint::Absent;
-                }
-            }
-        }
-        drop(manager.status.tx.send("READY".to_owned()));
-        tracing::info!(
-            scope = "wasm-secrets",
-            action = source.action(),
-            import_source = source.label(),
-            imported,
-            skipped_unsupported = usize::from(skipped_unsupported),
-            skipped_duplicates,
-            "Secret import completed"
-        );
-        Ok(NookImportResult::new(
-            imported,
-            usize::from(skipped_unsupported),
-            skipped_duplicates,
-        ))
+        .load(self)
+        .await?
+        .prepare()
+        .await?
+        .commit()
+        .await
     }
 }
 
@@ -270,7 +187,7 @@ impl NookVaultManager {
         csv: String,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
-        let plan = LastPassCsvInput::new(csv.as_str())
+        let plan = LastPassCsvInput::from(csv.as_str())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(csv);
@@ -321,7 +238,7 @@ impl NookVaultManager {
         archive: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let archive = Zeroizing::new(archive);
-        let plan = OnePasswordExport::from_bytes(archive.as_slice())
+        let plan = OnePasswordExport::from(archive.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(archive);
@@ -350,7 +267,7 @@ impl NookVaultManager {
         export: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
-        let plan = ApplePasswordsExportInput::from_bytes(export.as_slice())
+        let plan = ApplePasswordsExportInput::from(export.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(export);
@@ -371,7 +288,7 @@ impl NookVaultManager {
         csv: String,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let csv = Zeroizing::new(csv);
-        let plan = ChromePasswordsCsvInput::new(csv.as_str())
+        let plan = ChromePasswordsCsvInput::from(csv.as_str())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(csv);
@@ -399,7 +316,7 @@ impl NookVaultManager {
         export: Vec<u8>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
-        let plan = DashlaneExport::from_bytes(export.as_slice())
+        let plan = DashlaneExport::from(export.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(export);
@@ -420,7 +337,7 @@ impl NookVaultManager {
         migration_uris: Vec<String>,
     ) -> Result<NookImportResult, crate::NookRejection> {
         let migration_uris = Zeroizing::new(migration_uris);
-        let plan = GoogleAuthenticatorMigrationInput::from_uris(migration_uris.as_slice())
+        let plan = GoogleAuthenticatorMigrationInput::from(migration_uris.as_slice())
             .plan()
             .map_err(|error| NookError::Database(error.to_string()))?;
         drop(migration_uris);
@@ -449,7 +366,7 @@ impl NookVaultManager {
     ) -> Result<NookImportResult, crate::NookRejection> {
         let export = Zeroizing::new(export);
         let password = Zeroizing::new(password);
-        let plan = ProtonPassImportInput::from_bytes(export.as_slice())
+        let plan = ProtonPassImportInput::from(export.as_slice())
             .plan_with_password(password.as_str(), &ProtonPassCrypto)
             .await?;
         drop(password);
@@ -577,25 +494,25 @@ mod secret_import_browser_tests {
                 manager
                     .import_proton_pass(b"-----BEGIN PGP MESSAGE-----".to_vec(), String::new())
                     .await,
-                keys::PasswordImportKey::PasswordRequired.as_str(),
+                keys::PasswordImportKey::PasswordRequired,
             ),
             (
                 manager
                     .import_proton_pass(malformed.clone(), "fixture".to_owned())
                     .await,
-                keys::PasswordImportKey::InvalidExport.as_str(),
+                keys::PasswordImportKey::InvalidExport,
             ),
             (
                 manager
                     .import_keeper(malformed.clone(), "fixture".to_owned())
                     .await,
-                keys::PasswordImportKey::InvalidExport.as_str(),
+                keys::PasswordImportKey::InvalidExport,
             ),
             (
                 manager
                     .import_keepassxc(malformed, "fixture".to_owned())
                     .await,
-                keys::PasswordImportKey::InvalidExport.as_str(),
+                keys::PasswordImportKey::InvalidExport,
             ),
         ] {
             let Err(error) = result else {
@@ -604,7 +521,7 @@ mod secret_import_browser_tests {
             let report = error
                 .failure()
                 .report(nook_core::MessageKey::of(keys::AuthStorageKey::SyncFailed));
-            assert_eq!(report.message_key.as_str(), expected);
+            assert_eq!(report.message_key, nook_core::MessageKey::of(expected));
             assert!(!String::from(error.message()).contains("fixture"));
         }
         assert!(manager.drain_status_log().is_empty());
@@ -778,26 +695,25 @@ mod secret_import_browser_tests {
         let before = NookDatabase::load_local_event_store(&store_id)
             .await?
             .event_ids();
-        manager.ensure_vault_crypto_from_cache().await?;
-        let secrets_key = &manager.vault.crypto.keys()?.secrets_key;
-        let dedup_state = manager.live_secret_dedup_state().await?;
-        let prepared = {
-            let coalesced = CoalescedSecretImport::new(
-                (0..33)
-                    .map(|index| {
-                        SecretValue::SecureNote(nook_core::SecureNoteSecret {
-                            title: format!("Batch note {index}"),
-                            note: format!("Batch content {index}"),
-                        })
+        let batch = || {
+            (0..33)
+                .map(|index| {
+                    SecretValue::SecureNote(nook_core::SecureNoteSecret {
+                        title: format!("Batch note {index}"),
+                        note: format!("Batch content {index}"),
                     })
-                    .collect(),
-                secrets_key,
-            )?;
-            let preparation = coalesced.prepare(ImportPreparation {
-                dedup_state,
-                crypto: manager.vault.crypto.get()?,
-                catalog: ImportSearchCatalog::Disabled,
-            });
+                })
+                .collect::<Vec<_>>()
+        };
+        let loaded = IncomingImport {
+            source: SecretImportSource::Bitwarden,
+            skipped_unsupported: SecretImportUnsupportedRecordCount::default(),
+            items: batch(),
+        }
+        .load(&mut manager)
+        .await?;
+        let prepared = {
+            let preparation = loaded.prepare();
             futures_util::pin_mut!(preparation);
             let browser_task = future::sleep(Duration::ZERO);
             futures_util::pin_mut!(browser_task);
@@ -821,31 +737,44 @@ mod secret_import_browser_tests {
                 }
             }
         };
-        let result = WasmFixture::js(
-            prepared
-                .commit(
-                    &mut manager,
-                    SecretImportSource::Bitwarden,
-                    SecretImportUnsupportedRecordCount::default(),
-                )
-                .await,
-        )?;
+        let result = WasmFixture::js(prepared.commit().await)?;
         assert_eq!(result.imported(), 33);
-        let after = NookDatabase::load_local_event_store(&store_id)
-            .await?
-            .event_ids();
+        assert_eq!(result.skipped_duplicates(), 0);
+        assert_status(&manager, "IMPORT_BITWARDEN");
+        let store = NookDatabase::load_local_event_store(&store_id).await?;
+        let after = store.event_ids();
         assert_eq!(after.len(), before.len() + 1);
+        let graph = store.load_graph(&store_id)?;
+        let heads = graph.heads();
+        let [head] = heads.as_slice() else {
+            anyhow::bail!("one import head expected");
+        };
+        let nook_core::EventLookup::Recorded(event) = graph.get(head) else {
+            anyhow::bail!("missing import event");
+        };
+        assert_eq!(event.body.operations.len(), 33);
+        let session = nook_core::VaultSecretSession::new(
+            &manager.vault.meta.secrets,
+            manager.vault.crypto.get()?,
+        );
+        let mut expected = batch();
+        for operation in &event.body.operations {
+            let nook_core::VaultOperation::SecretCreated { secret } = operation else {
+                anyhow::bail!("new records must produce only create operations");
+            };
+            let mut record = session.decrypt(&secret.id)?;
+            let found = expected.iter().position(|note| note == &record.data);
+            record.zeroize_plaintext();
+            let Some(index) = found else {
+                anyhow::bail!("unexpected or repeated secure note in the import batch");
+            };
+            expected.swap_remove(index).zeroize_plaintext();
+        }
+        assert!(expected.is_empty());
         let duplicate = WasmFixture::js(
             manager
                 .commit_secret_import(
-                    (0..33)
-                        .map(|index| {
-                            SecretValue::SecureNote(nook_core::SecureNoteSecret {
-                                title: format!("Batch note {index}"),
-                                note: format!("Batch content {index}"),
-                            })
-                        })
-                        .collect(),
+                    batch(),
                     SecretImportUnsupportedRecordCount::default(),
                     SecretImportSource::Bitwarden,
                 )

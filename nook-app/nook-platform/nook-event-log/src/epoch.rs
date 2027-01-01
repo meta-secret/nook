@@ -35,8 +35,8 @@ pub enum EpochTransition {
     Rotated(EpochRotationReason),
 }
 
-/// Named values required by `EpochRotationReason::concurrent_epoch_rotations_conflict`.
-#[derive(Clone, Copy)]
+/// Rotation reasons of two concurrent event branches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConcurrentEpochRotations {
     pub left: EpochRotationReason,
     pub right: EpochRotationReason,
@@ -63,9 +63,8 @@ pub struct EpochRecord {
 }
 
 /// Detect whether an operation starts a new key epoch.
-impl VaultOperationV2 {
-    #[must_use]
-    pub fn operation_starts_epoch(operation: &VaultOperation) -> EpochTransition {
+impl From<&VaultOperationV2> for EpochTransition {
+    fn from(operation: &VaultOperationV2) -> Self {
         match operation {
             VaultOperation::VaultImported { .. } => {
                 EpochTransition::Rotated(EpochRotationReason::Genesis)
@@ -90,29 +89,31 @@ impl VaultOperationV2 {
     }
 }
 
-/// Whether two epoch-starting events are a security conflict when concurrent.
-impl EpochRotationReason {
-    #[must_use]
-    pub fn concurrent_epoch_rotations_conflict(request: ConcurrentEpochRotations) -> bool {
-        let ConcurrentEpochRotations { left, right } = request;
-        let left_rotates_access = matches!(left, EpochRotationReason::DeviceRevoked);
-        let right_rotates_access = matches!(right, EpochRotationReason::DeviceRevoked);
-        let left_mutates_access = matches!(
-            left,
-            EpochRotationReason::AccessGrant | EpochRotationReason::ConcurrentVaultMutation
-        );
-        let right_mutates_access = matches!(
-            right,
-            EpochRotationReason::AccessGrant | EpochRotationReason::ConcurrentVaultMutation
-        );
+/// Genesis can never conflict with a concurrent rotation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EpochOverlap {
+    Compatible,
+    SecurityConflict(ConcurrentEpochRotations),
+}
 
-        (left_rotates_access && (right_rotates_access || right_mutates_access))
-            || (right_rotates_access && left_mutates_access)
+impl From<ConcurrentEpochRotations> for EpochOverlap {
+    fn from(request: ConcurrentEpochRotations) -> Self {
+        use EpochRotationReason::{AccessGrant, ConcurrentVaultMutation, DeviceRevoked, Genesis};
+        match (request.left, request.right) {
+            (Genesis, Genesis | DeviceRevoked | AccessGrant | ConcurrentVaultMutation)
+            | (DeviceRevoked | AccessGrant | ConcurrentVaultMutation, Genesis)
+            | (AccessGrant | ConcurrentVaultMutation, AccessGrant | ConcurrentVaultMutation) => {
+                Self::Compatible
+            }
+            (DeviceRevoked, DeviceRevoked | AccessGrant | ConcurrentVaultMutation)
+            | (AccessGrant | ConcurrentVaultMutation, DeviceRevoked) => {
+                Self::SecurityConflict(request)
+            }
+        }
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unnecessary_wraps)]
 mod tests {
     use super::*;
 
@@ -139,64 +140,55 @@ mod tests {
 
     #[test]
     fn genesis_and_revoke_rotations_do_not_conflict() {
-        assert!(!EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::Genesis,
-                right: EpochRotationReason::DeviceRevoked
-            }
-        ));
-    }
-
-    #[test]
-    fn concurrent_revokes_conflict() -> anyhow::Result<()> {
-        assert!(EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::DeviceRevoked,
-                right: EpochRotationReason::DeviceRevoked
-            }
-        ));
-        Ok(())
+        let pair = ConcurrentEpochRotations {
+            left: EpochRotationReason::Genesis,
+            right: EpochRotationReason::DeviceRevoked,
+        };
+        assert_eq!(EpochOverlap::from(pair), EpochOverlap::Compatible);
     }
 
     #[test]
     fn concurrent_access_grant_and_rotation_conflict() {
-        assert!(EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::AccessGrant,
-                right: EpochRotationReason::DeviceRevoked
-            }
-        ));
-        assert!(!EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::AccessGrant,
-                right: EpochRotationReason::AccessGrant
-            }
-        ));
-        assert!(EpochRotationReason::concurrent_epoch_rotations_conflict(
-            ConcurrentEpochRotations {
-                left: EpochRotationReason::ConcurrentVaultMutation,
-                right: EpochRotationReason::DeviceRevoked
-            }
-        ));
+        let pair = ConcurrentEpochRotations {
+            left: EpochRotationReason::AccessGrant,
+            right: EpochRotationReason::DeviceRevoked,
+        };
+        assert_eq!(
+            EpochOverlap::from(pair),
+            EpochOverlap::SecurityConflict(pair)
+        );
+        let pair = ConcurrentEpochRotations {
+            left: EpochRotationReason::AccessGrant,
+            right: EpochRotationReason::AccessGrant,
+        };
+        assert_eq!(EpochOverlap::from(pair), EpochOverlap::Compatible);
+        let pair = ConcurrentEpochRotations {
+            left: EpochRotationReason::ConcurrentVaultMutation,
+            right: EpochRotationReason::DeviceRevoked,
+        };
+        assert_eq!(
+            EpochOverlap::from(pair),
+            EpochOverlap::SecurityConflict(pair)
+        );
     }
 
     #[test]
     fn operation_starts_epoch_maps_security_ops() -> anyhow::Result<()> {
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::VaultImported {
+            EpochTransition::from(&VaultOperation::VaultImported {
                 source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
                 secrets: Vec::new(),
             }),
             EpochTransition::Rotated(EpochRotationReason::Genesis)
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::DeviceRevoked {
+            EpochTransition::from(&VaultOperation::DeviceRevoked {
                 device_id: crate::AppId::parse("0123456789abcdef")?,
             }),
             EpochTransition::Rotated(EpochRotationReason::DeviceRevoked)
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::SecretCreated {
+            EpochTransition::from(&VaultOperation::SecretCreated {
                 secret: event::EncryptedSecretPayload {
                     id: crate::SecretId::from_vault_record("secret_epoch000001"),
                     secret_type: crate::SecretType::ApiKey,
@@ -210,15 +202,11 @@ mod tests {
             EpochTransition::Unchanged
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(
-                &Installation::new()?.keys("Phone").sentinel_enrolment()
-            ),
+            EpochTransition::from(&Installation::new()?.keys("Phone").sentinel_enrolment()),
             EpochTransition::Unchanged
         );
         assert_eq!(
-            VaultOperation::operation_starts_epoch(&VaultOperation::SentinelSharesIssued {
-                shares: Vec::new()
-            }),
+            EpochTransition::from(&VaultOperation::SentinelSharesIssued { shares: Vec::new() }),
             EpochTransition::Unchanged
         );
         Ok(())

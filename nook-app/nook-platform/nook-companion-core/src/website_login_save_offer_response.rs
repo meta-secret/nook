@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Tsify, Deserialize)]
-#[serde(try_from = "u32", into = "u32")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Tsify, Deserialize)]
+#[serde(try_from = "u32")]
 #[tsify(type = "0 | 1")]
 #[repr(u32)]
 pub enum WebsiteLoginSaveOfferDecision {
@@ -17,16 +17,9 @@ pub enum WebsiteLoginSaveOfferDecision {
     Update = 1,
 }
 
-impl From<WebsiteLoginSaveOfferDecision> for u32 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the website login offer as 0 for create or 1 for update"
-        )
-    )]
-    fn from(decision: WebsiteLoginSaveOfferDecision) -> Self {
-        decision as u32
+impl Serialize for WebsiteLoginSaveOfferDecision {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u32(*self as u32)
     }
 }
 
@@ -36,13 +29,6 @@ pub struct UnsupportedLoginSaveOfferDecision;
 
 impl TryFrom<u32> for WebsiteLoginSaveOfferDecision {
     type Error = UnsupportedLoginSaveOfferDecision;
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: decodes the website login offer tag for create or update"
-        )
-    )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(Self::Create),
@@ -198,7 +184,7 @@ mod tests {
     use crate::LoginCapturedFieldIndex;
     use crate::LoginSaveCaptureSelection;
     use crate::LoginSaveCaptureSource;
-    use crate::credential_fill::field::Index;
+    use crate::credential_fill::field::{CredentialFieldPosition, Index};
     use crate::{
         AuthenticationWorkflowKind, LoginAuthFieldPresence, LoginSaveCaptureBaseline,
         LoginSubmissionPageUrl,
@@ -358,7 +344,7 @@ mod tests {
             LoginSaveCaptureSelection::SubmittedLogin {
                 username_field_index: LoginCapturedFieldIndex::from(Index::ZERO),
                 password_field_index: LoginCapturedFieldIndex::from(Index::from(
-                    crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
+                    CredentialFieldPosition::SCOPE_LIMIT,
                 )),
             },
         ] {

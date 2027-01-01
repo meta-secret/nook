@@ -109,7 +109,7 @@ impl OtpParameters {
             issuer,
             account,
             website_url: String::new(),
-            secret: TotpSecret::parse(&encoded_secret)
+            secret: TotpSecret::try_from(encoded_secret.as_str())
                 .map_err(|_| OtpParameterError::Unsupported)?,
             algorithm,
             digits,

@@ -12,8 +12,8 @@ use std::iter;
 
 /// The sync providers an invite carries, in the inviter's order: at least
 /// one by its type. On the wire it is a JSON array; an empty one is refused.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<EnrollmentProvider>", into = "Vec<EnrollmentProvider>")]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "Vec<EnrollmentProvider>")]
 pub struct EnrollmentProviders {
     first: EnrollmentProvider,
     rest: Vec<EnrollmentProvider>,
@@ -57,11 +57,11 @@ impl TryFrom<Vec<EnrollmentProvider>> for EnrollmentProviders {
     }
 }
 
-impl From<EnrollmentProviders> for Vec<EnrollmentProvider> {
-    fn from(providers: EnrollmentProviders) -> Self {
-        let EnrollmentProviders { first, mut rest } = providers;
-        rest.insert(0, first);
-        rest
+impl Serialize for EnrollmentProviders {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Deriving via an owned Vec clones each credential during both sizing
+        // and sealing. Serde can stream the borrowed head and tail as one array.
+        serializer.collect_seq(self.iter())
     }
 }
 
@@ -98,7 +98,7 @@ mod tests {
         }
 
         fn provider(self) -> EnrollmentProvider {
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(S3EnrollmentConnection {
+            EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                 location: S3EnrollmentLocation::fixture(),
                 key: self,
             }))
@@ -113,7 +113,7 @@ mod tests {
         }
 
         fn provider(self) -> EnrollmentProvider {
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
+            EnrollmentProvider::from(PersonalEnrollmentProvider::github(
                 self,
                 "team-vault".to_owned(),
             ))
@@ -126,7 +126,7 @@ mod tests {
             S3EnrollmentKey::JoinerProvides.provider(),
             GithubEnrollmentToken::included_fixture()?.provider(),
             GithubEnrollmentToken::JoinerProvides.provider(),
-            EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+            EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
                 "joiner@example.com".to_owned(),
                 "folder-1".to_owned(),
             )),
@@ -137,6 +137,12 @@ mod tests {
     fn a_list_of_every_credential_variant_round_trips_in_order() -> anyhow::Result<()> {
         let providers = EnrollmentProviders::try_from(every_credential_variant()?)?;
         providers.validate()?;
+        let issued = zeroize::Zeroizing::new(serde_json::to_vec(&providers)?);
+        let expected = zeroize::Zeroizing::new(serde_json::to_vec(&every_credential_variant()?)?);
+        assert!(
+            issued.eq(&expected),
+            "serialized enrollment credentials differ in content or order"
+        );
         let wire = serde_json::to_value(&providers)?;
         assert_eq!(wire.as_array().map(Vec::len), Some(5));
         let read: EnrollmentProviders = serde_json::from_value(wire)?;
@@ -168,7 +174,7 @@ mod tests {
 
     #[test]
     fn each_provider_in_the_list_is_validated() {
-        let blank_repo = EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
+        let blank_repo = EnrollmentProvider::from(PersonalEnrollmentProvider::github(
             GithubEnrollmentToken::JoinerProvides,
             String::new(),
         ));
@@ -253,7 +259,7 @@ mod tests {
                 key: S3EnrollmentKey::included_fixture()?,
             };
             blank(&mut connection);
-            let provider = EnrollmentProvider::personal(PersonalEnrollmentProvider::s3(connection));
+            let provider = EnrollmentProvider::from(PersonalEnrollmentProvider::from(connection));
             assert!(matches!(
                 provider.validate(),
                 Err(EnrollmentError::MalformedS3Provider)

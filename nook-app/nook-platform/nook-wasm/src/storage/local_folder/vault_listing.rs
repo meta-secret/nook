@@ -8,10 +8,11 @@ use std::future::{self, Future};
 
 use nook_core::{EventId, EventLogNamespaceKind, KeyringId, LocalEventWrite, PlacedNamespace};
 
-use super::{LocalFolderEventWrite, OpenedLocalFolder};
+use super::OpenedLocalFolder;
 use crate::NookError;
+use crate::storage::checked_event_write::EventWriteProvider;
 use crate::storage::provider_vault_listing::{
-    CountedVaultNamespace, ListedVault, NamespaceWrite, ObservedVault, ProviderLocation,
+    CheckedKeyringWrite, CountedVaultNamespace, ListedVault, ObservedVault, ProviderLocation,
 };
 
 /// The namespaces in one local folder the user picked.
@@ -21,7 +22,7 @@ pub(crate) struct LocalFolderLocation {
 
 impl ProviderLocation for LocalFolderLocation {
     type Namespace = PlacedNamespace;
-    const PROVIDER: &'static str = "Folder";
+    const PROVIDER: EventWriteProvider = EventWriteProvider::Folder;
 
     async fn namespaces(
         &self,
@@ -71,17 +72,7 @@ impl ProviderLocation for LocalFolderLocation {
         future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
     }
 
-    async fn put_event(&self, write: NamespaceWrite<'_, PlacedNamespace>) -> Result<(), NookError> {
-        let content = String::from_utf8(write.event.bytes().to_vec())
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
-        self.folder
-            .write_events(
-                write.namespace,
-                &[LocalFolderEventWrite {
-                    event_id: write.event.event_id().as_str().to_owned(),
-                    content,
-                }],
-            )
-            .await
+    async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
+        self.folder.write_checked_keyring(write).await
     }
 }

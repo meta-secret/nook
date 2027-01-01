@@ -9,11 +9,10 @@ use nook_core::{EventId, LocalEventBytes, Sha256Hex};
 use reqwest::Client;
 
 use super::{
-    DiscoveryState, DriveChecksum, DriveDiscovery, DriveEventStore, DriveIndex, IndexedEvent,
-    NookError,
+    DiscoveryState, DriveChecksum, DriveDiscovery, DriveEventStore, DriveIndex, NookError,
 };
 use crate::storage::drive_events::{
-    ListedEventFiles, ListedEventRead, ParsedLogEvent, VerifiedDriveWrite,
+    ListedEventFiles, ListedEventRead, LogDocument, VerifiedDriveWrite,
 };
 
 struct Copies {
@@ -37,35 +36,21 @@ impl DriveDiscovery {
     // Apply the observed file before the feed so later moves and removals win.
     pub(in crate::storage::drive_events) fn with_verified_write(
         self,
-        id: &EventId,
         write: VerifiedDriveWrite,
     ) -> Result<Self, NookError> {
+        let id = write.event_id().clone();
         let DiscoveryState::Current(mut index) = self.0 else {
             return Err(NookError::CloudInventoryConflict);
         };
         if index
             .verified
-            .get(id)
-            .is_some_and(|prior| prior != &write.digest)
+            .get(&id)
+            .is_some_and(|prior| prior != write.digest())
         {
             return Err(DriveRequest::ChangesList.protocol(ProtocolViolation::EventContentDiverged));
         }
-        index.verified.insert(id.clone(), write.digest);
-        for (file, checksum) in write.files {
-            if index
-                .files
-                .insert(
-                    file,
-                    IndexedEvent {
-                        id: id.clone(),
-                        checksum,
-                    },
-                )
-                .is_some_and(|prior| prior.id != *id)
-            {
-                return Err(NookError::CloudInventoryConflict);
-            }
-        }
+        index.verified.insert(id, write.digest().clone());
+        write.record_files(&mut index.files)?;
         Ok(Self(DiscoveryState::Current(index)))
     }
 }
@@ -106,7 +91,8 @@ impl DriveIndex {
                 }
                 continue;
             };
-            let local = NookDatabase::local_event_bytes(store.location, id).await?;
+            let local =
+                NookDatabase::local_event_bytes(store.target.placement().location(), id).await?;
             let digest = copies.resolve(store, id, local).await?;
             if let Some(prior) = self.verified.insert(id.clone(), digest.clone())
                 && prior != digest
@@ -133,7 +119,7 @@ impl Copies {
         if let DriveChecksum::Known(digest) = self.shared_checksum
             && match &local {
                 LocalEventBytes::UnknownEvent => true,
-                LocalEventBytes::Stored(bytes) => Sha256Hex::from_bytes(bytes.as_ref()) == digest,
+                LocalEventBytes::Stored(bytes) => Sha256Hex::from(bytes) == digest,
             }
         {
             return Ok(digest);
@@ -147,13 +133,22 @@ impl Copies {
             .await?
             .bytes;
         if let LocalEventBytes::Stored(local) = local
-            && ParsedLogEvent::parse(local.as_ref(), store.location)?.compare_copy(
-                &ParsedLogEvent::parse_provider(bytes.as_ref(), store.location)?,
+            && (LogDocument {
+                bytes: &local,
+                location: store.target.placement().location(),
+            })
+            .current()?
+            .compare_copy(
+                &LogDocument {
+                    bytes: &bytes,
+                    location: store.target.placement().location(),
+                }
+                .provider()?,
             ) == nook_core::EventCopyComparison::Diverged
         {
             return Err(DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged));
         }
-        Ok(Sha256Hex::from_bytes(bytes.as_ref()))
+        Ok(Sha256Hex::from(&bytes))
     }
 }
 
@@ -162,10 +157,14 @@ mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::drive_events::DriveFileId;
+    use crate::storage::drive_namespace::DriveFolderFixture;
     use crate::storage::event_db::EventDbSaveEventBytes;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{DriveEventParent, Ed25519Signature, EventLogLocation, StoreId, VaultEvent};
+    use nook_core::{
+        DriveEventParent, Ed25519Signature, EventLogLocation, KeyringId, PlacedNamespace, StoreId,
+        VaultEvent,
+    };
     use std::str;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -184,32 +183,33 @@ mod tests {
         let store = fixture.store("vault");
         let mut discovery = DriveDiscovery::default();
         let event = EventFixture::new()?;
-        let digest = Sha256Hex::from_bytes(&event.bytes);
         let stub = FetchStub::install(vec![
             Fixture::start()?,
             Fixture::empty()?,
             Fixture::idle("initial")?,
+            Fixture::empty()?,
+            Fixture::created_event(&event)?,
+            FetchRoute::ok(
+                "GET",
+                "files/created?alt=media",
+                str::from_utf8(&event.bytes)?,
+            ),
             Fixture::remove("warm", "created", "after")?,
         ])?;
-        assert!(store.discover_event_ids(&mut discovery).await?.is_empty());
-        discovery = discovery.with_verified_write(
-            &event.event_id,
-            VerifiedDriveWrite {
-                files: BTreeMap::from([(
-                    DriveFileId::try_from("created".to_owned())?,
-                    DriveChecksum::Known(digest.clone()),
-                )]),
-                digest,
-            },
-        )?;
         assert!(matches!(
-            store.discover_event_ids(&mut discovery).await,
+            store
+                .publish_events(crate::storage::drive_events::DrivePublication {
+                    events: &[event.checked(store.target.placement().location())?],
+                    approved: &BTreeSet::new(),
+                    discovery: &mut discovery,
+                })
+                .await,
             Err(NookError::Provider(nook_core::ProviderFailure {
                 cause: nook_core::ProviderFailureCause::Protocol(ProtocolViolation::MissingEvent),
                 ..
             }))
         ));
-        assert_eq!(stub.calls().len(), 4);
+        assert_eq!(stub.calls().len(), 7);
         Ok(())
     }
 
@@ -229,13 +229,20 @@ mod tests {
         let token = WasmFixture::secret("drive-test")?;
         let store = DriveEventStore {
             token: &token,
-            parent: DriveEventParent::shared_folder_id("vault"),
-            location: &location,
+            target: DriveFolderFixture {
+                root: &DriveEventParent::shared_folder_id("root-folder"),
+                placed: &PlacedNamespace::vault(
+                    KeyringId::parse("idn_abcdefghijk")?,
+                    store_id.clone(),
+                ),
+                folder: "vault",
+            }
+            .into(),
         };
         NookDatabase::save_event_bytes(EventDbSaveEventBytes {
             store_id: store_id.as_str(),
-            event_id: fixture.event_id.as_str(),
-            bytes: &fixture.bytes,
+            event_id: &fixture.event_id,
+            bytes: &fixture.bytes.into(),
         })
         .await?;
         let signed = NookDatabase::local_event_bytes(&location, &fixture.event_id).await?;
@@ -246,7 +253,7 @@ mod tests {
         );
         NookDatabase::clear_local_event_store(store_id.as_str()).await?;
         let mut edited = fixture.event;
-        edited.signature = Ed25519Signature::from_trusted(format!("ed25519:{}", "11".repeat(64)));
+        edited.signature = Ed25519Signature::try_from(format!("ed25519:{}", "11".repeat(64)))?;
         let bytes = VaultEvent::serialize_event_storage_yaml(&edited)?;
         assert_eq!(edited.id()?, fixture.event_id);
         let stub = FetchStub::install(vec![FetchRoute::ok(

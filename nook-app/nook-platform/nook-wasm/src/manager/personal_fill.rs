@@ -102,10 +102,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse(id)?,
-                (
-                    value.secret_type(),
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (value.secret_type(), StoredRecordPayload::from(ciphertext)),
             );
         }
         manager.vault.crypto = VaultCryptoState::unlock(keys)?;

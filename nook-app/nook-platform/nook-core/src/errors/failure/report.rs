@@ -9,7 +9,6 @@
 //! the message of the step that failed.
 
 use std::borrow::Cow;
-use std::fmt;
 
 use nook_i18n::{
     BundledLookupRequest, CatalogApplication, SupportedAppLocale, TranslationKey,
@@ -39,15 +38,18 @@ impl MessageKey {
         Self(Cow::Borrowed(key.as_str()))
     }
 
-    /// Admit a key a host names, such as its operation's failure message.
-    pub fn parse(key: &str) -> Result<Self, UnknownMessageKey> {
-        Self::try_from(key.to_owned())
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
+    #[cfg(test)]
+    pub(super) fn assert_translated(&self) {
         let Self(key) = self;
-        key
+        for locale in SupportedAppLocale::ALL {
+            assert!(
+                matches!(
+                    CatalogApplication::Full.lookup(BundledLookupRequest { locale, key }),
+                    TranslationLookup::Found(message) if !message.is_empty()
+                ),
+                "missing translation of {self:?} in {locale:?}"
+            );
+        }
     }
 }
 
@@ -159,7 +161,7 @@ impl NookFailure {
             request: ProviderRequest::GitHub(GitHubRequest::RepositoryCheck),
             cause: ProviderFailureCause::Answered(answer),
         }) = self.primary_cause()
-            && let StatusMeaning::NotFound = answer.meaning()
+            && let StatusMeaning::NotFound = StatusMeaning::from(*answer)
         {
             GitHubRepositoryOutcome::NotFound
         } else {
@@ -299,12 +301,6 @@ impl InviteRefusal {
             | Self::InstallationRemoved
             | Self::KeyInUse => InviteContinuation::Retryable,
         }
-    }
-}
-
-impl fmt::Display for MessageKey {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
     }
 }
 
@@ -821,13 +817,9 @@ mod tests {
 
     #[test]
     fn a_host_names_only_operation_messages_the_catalog_holds() -> anyhow::Result<()> {
-        assert_eq!(
-            MessageKey::parse(keys::JoinKey::InviteNotAccepted.as_str()),
-            Ok(MessageKey::of(keys::JoinKey::InviteNotAccepted))
-        );
         for unknown in ["", "join", "join.no_such_message", "Drive error: 401"] {
             assert_eq!(
-                MessageKey::parse(unknown),
+                MessageKey::try_from(unknown.to_owned()),
                 Err(UnknownMessageKey),
                 "{unknown}"
             );

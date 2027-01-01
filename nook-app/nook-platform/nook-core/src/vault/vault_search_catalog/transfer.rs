@@ -158,7 +158,7 @@ impl SignedSearchCatalogHint {
         let body = SearchCatalogHintBody {
             format: SearchCatalogHintFormat::V1,
             store_id: context.store_id.clone(),
-            heads: ObservedHeads::from_event_ids(&context.graph.heads()).as_parents(),
+            heads: context.graph.heads(),
             epoch: context.graph.current_epoch_checkpoint()?.into(),
             issuer: issuer.clone(),
             buckets,
@@ -173,7 +173,7 @@ impl SignedSearchCatalogHint {
         }
         let signed = Self {
             body,
-            signature: Ed25519Signature::parse(&signer.sign_bytes(&bytes))?,
+            signature: signer.sign_bytes(&bytes),
         };
         let encoded = serde_json::to_string(&signed)
             .map_err(|_| SessionError::SearchCatalogSerialize("signed hint".to_owned()))?;
@@ -190,7 +190,7 @@ impl SignedSearchCatalogHint {
         let graph = request.context.graph;
         Self::decode(request.encoded)?.verify(SearchCatalogHintVerification {
             context: request.context,
-            heads: ObservedHeads::from_event_ids(&graph.heads()),
+            heads: graph.heads().into(),
             epoch: graph.current_epoch_checkpoint()?,
         })
     }
@@ -266,7 +266,7 @@ impl SignedSearchCatalogHint {
         let heads = heads.into_iter().collect::<Vec<_>>();
         signed.verify(SearchCatalogHintVerification {
             context: request.hint.context,
-            heads: ObservedHeads::from_event_ids(&heads),
+            heads: heads.into(),
             epoch,
         })
     }
@@ -289,20 +289,18 @@ impl SignedSearchCatalogHint {
             heads,
             epoch,
         } = request;
-        if heads.is_empty()
-            || &self.body.store_id != context.store_id
-            || self.body.heads != heads.as_event_ids()
+        heads
+            .verify_publication(&self.body.heads)
+            .map_err(|_| Self::invalid())?;
+        if &self.body.store_id != context.store_id
             || self.body.epoch != SearchCatalogHintEpoch::from(epoch)
         {
             return Err(Self::invalid());
         }
         let key = self.body.active_issuer_key(context.graph)?;
         let verifying_key = SigningIdentity::verifying_key_from_public_key_hex(key.as_str())?;
-        SigningIdentity::verify_bytes(
-            &self.body.canonical_bytes()?,
-            self.signature.as_str(),
-            &verifying_key,
-        )?;
+        self.signature
+            .verify(&self.body.canonical_bytes()?, &verifying_key)?;
         if !self
             .body
             .buckets
@@ -691,10 +689,10 @@ mod tests {
             }
         )?);
         let mut signed: SignedSearchCatalogHint = serde_json::from_str(&encoded.0)?;
-        signed.body.heads = ObservedHeads::from_event_ids(&revoked.heads()).as_parents();
+        signed.body.heads = revoked.heads();
         signed.body.epoch = revoked.current_epoch_checkpoint()?.into();
         let bytes = signed.body.canonical_bytes()?;
-        signed.signature = Ed25519Signature::parse(&member.signing.sign_bytes(&bytes))?;
+        signed.signature = member.signing.sign_bytes(&bytes);
         let edited = EncodedSearchCatalogHint(serde_json::to_string(&signed)?);
         assert!(
             SignedSearchCatalogHint::admit(SearchCatalogHintAdmitRequest {

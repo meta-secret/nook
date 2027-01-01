@@ -2,9 +2,9 @@
 use super::{RecoveryPlanning, keyring};
 use crate::{NookDatabase, NookError};
 use nook_core::KeyringDirectory;
-pub(super) struct RecoveryDirectory {
-    pub(super) value: KeyringDirectory,
-    pub(super) readable: bool,
+pub(super) enum RecoveryDirectory {
+    Readable(KeyringDirectory),
+    FullReset(KeyringDirectory),
 }
 impl RecoveryPlanning<'_> {
     pub(super) async fn directory(&self) -> Result<RecoveryDirectory, NookError> {
@@ -14,30 +14,30 @@ impl RecoveryPlanning<'_> {
         let raw = store.get(directory_key).await.map_err(|error| {
             NookError::IndexedDb(format!("Keyring reset read error: {error:?}"))
         })?;
-        let (mut directory, readable) =
-            match raw.filter(|value| !value.is_undefined() && !value.is_null()) {
-                Some(value) => match serde_wasm_bindgen::from_value::<String>(value)
-                    .ok()
-                    .and_then(|raw| NookDatabase::decode_directory_value(&raw).ok())
-                {
-                    Some(directory) => (directory, true),
-                    None => (KeyringDirectory::empty(), false),
-                },
-                // A missing directory cannot prove which keyring owns a surviving
-                // keyring entry. Route recovery through the same safe full-reset
-                // path as corrupt or future-incompatible directory metadata.
-                None => (KeyringDirectory::empty(), false),
-            };
+        let decoded = raw
+            .filter(|value| !value.is_undefined() && !value.is_null())
+            .and_then(|value| serde_wasm_bindgen::from_value::<String>(value).ok())
+            .and_then(|raw| NookDatabase::decode_directory_value(&raw).ok());
+        // Missing and unreadable metadata cannot attribute surviving keys.
+        // Preserve independently recorded tombstones in both branches.
+        let mut recovery = match decoded {
+            Some(directory) => RecoveryDirectory::Readable(directory),
+            None => RecoveryDirectory::FullReset(KeyringDirectory::empty()),
+        };
         for app_id in NookDatabase::load_retired_app_ids(store)
             .await
             .unwrap_or_default()
         {
-            directory = directory.retire_app_id(app_id);
+            recovery = match recovery {
+                RecoveryDirectory::Readable(directory) => {
+                    RecoveryDirectory::Readable(directory.retire_app_id(app_id))
+                }
+                RecoveryDirectory::FullReset(directory) => {
+                    RecoveryDirectory::FullReset(directory.retire_app_id(app_id))
+                }
+            };
         }
-        Ok(RecoveryDirectory {
-            value: directory,
-            readable,
-        })
+        Ok(recovery)
     }
 }
 

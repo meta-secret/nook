@@ -147,6 +147,15 @@ mod tests {
             },
         );
         assert!(manager.ensure_sentinel_architecture_from_shares().is_err());
+        let second = manager
+            .vault
+            .meta
+            .sentinel_shares
+            .get_mut(&AppId::parse("fedcba9876543210")?)
+            .ok_or_else(|| anyhow::anyhow!("missing second share"))?;
+        second.threshold = 3.into();
+        second.share_index = 1.into();
+        assert!(manager.ensure_sentinel_architecture_from_shares().is_err());
         Ok(())
     }
 }

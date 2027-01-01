@@ -258,7 +258,7 @@ impl CheckedAuthenticationControl<'_> {
             })
     }
 
-    fn has_semantic_submit_ceremony(&self) -> bool {
+    pub(super) fn has_semantic_submit_ceremony(&self) -> bool {
         let authentication_scope_owns_control = matches!(
             self.observation.ownership,
             PageControlOwnership::OwnedForm | PageControlOwnership::LocallyScoped
@@ -291,36 +291,6 @@ impl CheckedAuthenticationControl<'_> {
             || (authentication_scope_owns_control
                 && AuthenticationRouteIdentity::new(&observation.form_identity)
                     .indicates_authentication())
-    }
-
-    pub(super) fn accepts_authentication_advance(&self) -> bool {
-        let semantic_submit_ceremony_present = self.has_semantic_submit_ceremony();
-        let authentication_scope_owns_control = matches!(
-            self.observation.ownership,
-            PageControlOwnership::OwnedForm | PageControlOwnership::LocallyScoped
-        );
-        let observation = self.observation;
-        let accepted_semantic_submit = authentication_scope_owns_control
-            && matches!(observation.semantics, PageControlSemantics::SemanticSubmit)
-            && semantic_submit_ceremony_present
-            && (observation.semantic_submit_control_count.is_single()
-                || AuthenticationAdvanceControlObservation::looks_like_login_advance_control_label(
-                    &observation.label,
-                )
-                || AuthenticationControlIdentity::new(&observation.label).is_explicit_advance());
-        let accepted_scoped_activation = authentication_scope_owns_control
-            && matches!(observation.semantics, PageControlSemantics::Activation)
-            && semantic_submit_ceremony_present
-            && AuthenticationAdvanceControlObservation::looks_like_login_advance_control_label(
-                &observation.label,
-            );
-        let accepted_login_label = authentication_scope_owns_control
-            && AuthenticationAdvanceControlObservation::looks_like_login_advance_control_label(
-                &observation.label,
-            )
-            && (semantic_submit_ceremony_present
-                || AuthenticationControlIdentity::new(&observation.label).is_explicit_advance());
-        accepted_semantic_submit || accepted_scoped_activation || accepted_login_label
     }
 
     pub(super) fn one_time_code_control_lacks_authentication_context(&self) -> bool {
@@ -659,6 +629,8 @@ mod tests {
             let mut rejected = observation.clone();
             mutate(&mut rejected);
             assert!(!rejected.authentication_advance_control_is_safe());
+            rejected.actionability = PageControlActionability::Inert;
+            assert!(!rejected.allows_tesla_password_disclosure_planning());
         }
     }
 
@@ -785,6 +757,9 @@ mod tests {
             submission_destination_source: PageControlSubmissionDestinationSource::Omitted,
         };
         assert!(claude.authentication_advance_control_is_safe());
+        let mut authored = claude.clone();
+        authored.submission_destination_source = PageControlSubmissionDestinationSource::Authored;
+        assert!(authored.authentication_advance_control_is_safe());
 
         let mut generic_email_get = claude.clone();
         generic_email_get.submission_method = PageControlSubmissionMethod::Get;
@@ -912,6 +887,24 @@ mod tests {
             submission_destination_source: PageControlSubmissionDestinationSource::Omitted,
         };
         assert!(netflix.authentication_advance_control_is_safe());
+        let mut authored = netflix.clone();
+        authored.submission_destination_source = PageControlSubmissionDestinationSource::Authored;
+        assert!(authored.authentication_advance_control_is_safe());
+        let generic = crate::AuthenticationPageObservationFacts {
+            fields: crate::AuthenticationFieldObservationFacts {
+                username_field_count: 1.into(),
+                generic_password_field_count: 1.into(),
+                actionable_password_field_count: 1.into(),
+                ..Default::default()
+            },
+            detailed_advance_control:
+                crate::AuthenticationDetailedAdvanceControlObservation::observed(authored),
+            ..Default::default()
+        };
+        assert_eq!(
+            generic.form_priority(),
+            crate::AuthenticationFormObservationPriority::GenericPassword
+        );
 
         for method in [
             PageControlSubmissionMethod::Get,

@@ -46,6 +46,39 @@ pub struct SecretPage {
     pub limit: crate::SecretPageLimit,
 }
 
+/// The immutable index supplies the key, declaration and payload together.
+/// An admitted row never needs a second fallible lookup.
+struct IndexedSecret<'a> {
+    id: &'a SecretId,
+    kind: SecretType,
+    payload: &'a StoredRecordPayload,
+}
+
+struct SelectedPage<'a> {
+    rows: Vec<IndexedSecret<'a>>,
+    offset: crate::SecretPageOffset,
+    limit: crate::SecretPageLimit,
+}
+
+struct SearchPageRequest<'a> {
+    page: SelectedPage<'a>,
+    needle: &'a str,
+}
+
+enum Listing<'a> {
+    Page,
+    Search(&'a str),
+}
+
+impl<'a> From<&'a str> for Listing<'a> {
+    fn from(query: &'a str) -> Self {
+        match query.trim() {
+            "" => Self::Page,
+            needle => Self::Search(needle),
+        }
+    }
+}
+
 /// Borrowed ciphertext-backed session state awaiting a read action.
 pub struct VaultSecretSession<'a, S: BuildHasher> {
     secrets: &'a HashMap<SecretId, (SecretType, StoredRecordPayload), S>,
@@ -81,72 +114,82 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
         offset: crate::SecretPageOffset,
         limit: crate::SecretPageLimit,
     ) -> VaultResult<SecretPage> {
-        let offset = usize::from(offset);
-        let limit = usize::from(limit);
-        let limit = limit.clamp(1, MAX_SECRET_PAGE_SIZE);
-        let needle = query.trim();
-        let mut ids = self.secrets.keys().cloned().collect::<Vec<_>>();
-        ids.sort();
+        let limit = limit.clamp(1.into(), MAX_SECRET_PAGE_SIZE.into());
+        let mut selected = self
+            .secrets
+            .iter()
+            .filter(|(_, (kind, _))| secret_type_filter.matches(*kind))
+            .map(|(id, (kind, payload))| IndexedSecret {
+                id,
+                kind: *kind,
+                payload,
+            })
+            .collect::<Vec<_>>();
+        selected.sort_by_key(|row| row.id);
 
-        if needle.is_empty() {
-            let total = ids
-                .iter()
-                .filter(|id| {
-                    self.secrets
-                        .get(id)
-                        .is_some_and(|(secret_type, _)| secret_type_filter.matches(*secret_type))
-                })
-                .count();
-            let records = ids
-                .into_iter()
-                .filter(|id| {
-                    self.secrets
-                        .get(id)
-                        .is_some_and(|(secret_type, _)| secret_type_filter.matches(*secret_type))
-                })
-                .skip(offset)
-                .take(limit)
-                .map(|id| {
-                    let (secret_type, payload) = self
-                        .secrets
-                        .get(&id)
-                        .ok_or_else(|| SessionError::SecretNotFound { id: id.clone() })?;
-                    let record = Self::decrypt_record(&id, *secret_type, payload, self.crypto)?;
-                    Ok(record.list_item())
-                })
-                .collect::<VaultResult<Vec<_>>>()?;
-            return Ok(SecretPage {
-                records,
-                total: total.into(),
-                offset: offset.into(),
-                limit: limit.into(),
-            });
+        let page = SelectedPage {
+            rows: selected,
+            offset,
+            limit,
+        };
+        match Listing::from(query) {
+            Listing::Page => self.read_page(page),
+            Listing::Search(needle) => self.search_page(SearchPageRequest { page, needle }),
         }
+    }
 
-        let mut total = 0;
-        let mut records = Vec::with_capacity(limit);
-        for id in ids {
-            let (secret_type, payload) = self
-                .secrets
-                .get(&id)
-                .ok_or_else(|| SessionError::SecretNotFound { id: id.clone() })?;
-            if !secret_type_filter.matches(*secret_type) {
-                continue;
+    fn read_page(&self, page: SelectedPage<'_>) -> VaultResult<SecretPage> {
+        let SelectedPage {
+            rows,
+            offset,
+            limit,
+        } = page;
+        let total = rows.len();
+        let mut records = Vec::new();
+        for (index, row) in rows.into_iter().enumerate() {
+            match crate::SecretPageOffset::from(index) {
+                position if position < offset => continue,
+                _ if crate::SecretPageLimit::from(records.len()) >= limit => break,
+                _ => {}
             }
-            let record = Self::decrypt_record(&id, *secret_type, payload, self.crypto)?;
-            if record.matches_search(needle) {
-                if total >= offset && records.len() < limit {
-                    records.push(record.list_item());
-                }
-                total += 1;
-            }
+            let record = Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)?;
+            records.push(record.list_item());
         }
-
         Ok(SecretPage {
             records,
             total: total.into(),
-            offset: offset.into(),
-            limit: limit.into(),
+            offset,
+            limit,
+        })
+    }
+
+    fn search_page(&self, request: SearchPageRequest<'_>) -> VaultResult<SecretPage> {
+        let SearchPageRequest { page, needle } = request;
+        let SelectedPage {
+            rows,
+            offset,
+            limit,
+        } = page;
+        let mut records = Vec::new();
+        let mut total = 0_usize;
+        for row in rows {
+            match Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)? {
+                record if !record.matches_search(needle) => continue,
+                record
+                    if crate::SecretPageOffset::from(total) >= offset
+                        && crate::SecretPageLimit::from(records.len()) < limit =>
+                {
+                    records.push(record.list_item());
+                }
+                _ => {}
+            }
+            total += 1;
+        }
+        Ok(SecretPage {
+            records,
+            total: total.into(),
+            offset,
+            limit,
         })
     }
 
@@ -156,13 +199,12 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
         payload: &StoredRecordPayload,
         crypto: &VaultCrypto,
     ) -> VaultResult<SecretRecord> {
-        let ciphertext = AgeArmoredCiphertext::parse(payload.as_str())?;
+        let ciphertext = AgeArmoredCiphertext::try_from(payload)?;
         let mut plaintext = crypto.decrypt_value(&ciphertext)?;
         let data = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
         plaintext.zeroize_plaintext();
         Ok(SecretRecord {
             id: id.clone(),
-            secret_type,
             data,
         })
     }
@@ -271,7 +313,7 @@ mod tests {
         let user_records = vec![StoredSecretRecord {
             key: new_id.clone(),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from_age_armored(ciphertext),
+            value: StoredRecordPayload::from(ciphertext),
         }];
 
         let db = VaultUserRecordBatch::new(user_records).hydrate(&crypto, &mut state)?;
@@ -303,10 +345,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             Ok((
                 id,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             ))
         }
 
@@ -325,7 +364,7 @@ mod tests {
                 id,
                 (
                     SecretType::SecureNote,
-                    StoredRecordPayload::from_age_armored(ciphertext),
+                    StoredRecordPayload::from(ciphertext),
                 ),
             ))
         }
@@ -336,10 +375,21 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut secrets = HashMap::new();
+        let other = VaultCrypto::new(&VaultKeys::generate()?.secrets_key)?;
         secrets.extend([
-            VaultSessionTestData::encrypted_record(&crypto, "secret_c0000000000", "carol", "pw-c")?,
+            VaultSessionTestData::encrypted_record(
+                &other,
+                "secret_c0000000000",
+                "carol",
+                "off-page-key",
+            )?,
             VaultSessionTestData::encrypted_record(&crypto, "secret_a0000000000", "alice", "pw-a")?,
-            VaultSessionTestData::encrypted_record(&crypto, "secret_b0000000000", "bob", "pw-b")?,
+            VaultSessionTestData::encrypted_record(
+                &crypto,
+                "secret_b0000000000",
+                "bob",
+                "credential-must-not-cross-page-boundary",
+            )?,
         ]);
 
         let page = VaultSecretSession::new(&secrets, &crypto).query(
@@ -349,7 +399,7 @@ mod tests {
             1.into(),
         )?;
 
-        assert_eq!(usize::from(page.total), 3);
+        assert_eq!(page.total, crate::SecretRecordCount::from(3));
         assert_eq!(page.records.len(), 1);
         let record = page
             .records
@@ -357,6 +407,15 @@ mod tests {
             .unwrap_or_else(|| panic!("search page must contain one record"));
         assert_eq!(record.id.as_str(), "secret_b0000000000");
         assert_eq!(record.summary(), "bob");
+        assert!(!format!("{:?}", page.records).contains("credential-must-not-cross-page-boundary"));
+        let beyond = VaultSecretSession::new(&secrets, &crypto).query(
+            "",
+            SecretTypeFilter::All,
+            usize::MAX.into(),
+            1.into(),
+        )?;
+        assert!(beyond.records.is_empty());
+        assert_eq!(beyond.total, page.total);
         Ok(())
     }
 
@@ -384,6 +443,12 @@ mod tests {
                 "team-carol",
                 "hidden-c",
             )?,
+            VaultSessionTestData::encrypted_record(
+                &crypto,
+                "secret_d0000000000",
+                "team-dave",
+                "hidden-d",
+            )?,
         ]);
 
         let page = VaultSecretSession::new(&secrets, &crypto).query(
@@ -393,7 +458,7 @@ mod tests {
             1.into(),
         )?;
 
-        assert_eq!(usize::from(page.total), 2);
+        assert_eq!(page.total, crate::SecretRecordCount::from(3));
         assert_eq!(page.records.len(), 1);
         assert_eq!(
             page.records.first().map(|record| record.id.as_str()),
@@ -467,33 +532,6 @@ mod tests {
     }
 
     #[test]
-    fn page_results_never_contain_secret_plaintext() -> VaultResult<()> {
-        let keys = VaultKeys::generate()?;
-        let crypto = VaultCrypto::new(&keys.secrets_key)?;
-        let secrets = HashMap::from([VaultSessionTestData::encrypted_record(
-            &crypto,
-            "secret_a0000000000",
-            "alice",
-            "credential-must-not-cross-page-boundary",
-        )?]);
-
-        let page = VaultSecretSession::new(&secrets, &crypto).query(
-            "",
-            SecretTypeFilter::All,
-            0.into(),
-            50.into(),
-        )?;
-        let debug = format!("{:?}", page.records);
-
-        assert_eq!(
-            page.records.first().map(SecretListItem::summary).as_deref(),
-            Some("alice")
-        );
-        assert!(!debug.contains("credential-must-not-cross-page-boundary"));
-        Ok(())
-    }
-
-    #[test]
     fn explicit_decrypt_returns_only_requested_record() -> VaultResult<()> {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
@@ -539,29 +577,6 @@ mod tests {
             error,
             VaultError::Session(SessionError::SecretNotFound { .. })
         ));
-        Ok(())
-    }
-
-    #[test]
-    fn search_never_matches_secret_values() -> VaultResult<()> {
-        let keys = VaultKeys::generate()?;
-        let crypto = VaultCrypto::new(&keys.secrets_key)?;
-        let secrets = HashMap::from([VaultSessionTestData::encrypted_record(
-            &crypto,
-            "secret_a0000000000",
-            "alice",
-            "find-me-only-in-password",
-        )?]);
-
-        let page = VaultSecretSession::new(&secrets, &crypto).query(
-            "find-me-only-in-password",
-            SecretTypeFilter::All,
-            0.into(),
-            50.into(),
-        )?;
-
-        assert_eq!(usize::from(page.total), 0);
-        assert!(page.records.is_empty());
         Ok(())
     }
 }

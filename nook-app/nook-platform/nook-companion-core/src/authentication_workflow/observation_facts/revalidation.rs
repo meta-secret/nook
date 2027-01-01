@@ -1,7 +1,9 @@
-use super::{AuthenticationPageObservationFacts, AuthenticationPageObservationFactsBatch};
+use super::{
+    AuthenticationPageObservationFacts, AuthenticationPageObservationFactsBatch, BoundedFacts,
+};
 use crate::{
-    AuthenticationObservationBindingToken, AuthenticationWorkflowMatch,
-    AuthenticationWorkflowObservationIndex,
+    AuthenticationObservationBindingError, AuthenticationPasskeyControlObservation,
+    AuthenticationWorkflowMatch, AuthenticationWorkflowObservationIndex,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -29,98 +31,75 @@ pub(super) enum ApprovedObservationCompatibility {
     Changed,
 }
 
+/// The original browser batch must pass admission before account availability
+/// from the approved observation can replace any reported values.
+struct AdmittedRevalidation {
+    approved: AuthenticationPageObservationFacts,
+    live: AuthenticationPageObservationFactsBatch,
+}
+
+impl TryFrom<ApprovedAuthenticationWorkflowRevalidation> for AdmittedRevalidation {
+    type Error = AuthenticationObservationBindingError;
+
+    fn try_from(request: ApprovedAuthenticationWorkflowRevalidation) -> Result<Self, Self::Error> {
+        let ApprovedAuthenticationWorkflowRevalidation { approved, live } = request;
+        BoundedFacts::try_from(&live)?;
+        BoundedFacts::try_from(&approved)?;
+        Ok(Self { approved, live })
+    }
+}
+
+impl AdmittedRevalidation {
+    fn confirmed_index(
+        mut self,
+    ) -> Result<AuthenticationWorkflowObservationIndex, AuthenticationObservationBindingError> {
+        use AuthenticationPasskeyControlObservation::{Absent, Present};
+        let accounts = &self.approved.authenticator;
+        let approved_passkey = AuthenticationPasskeyControlObservation::from(
+            accounts
+                .detailed_passkey_control
+                .authentication_passkey_control_evidence_is_safe(),
+        );
+        for facts in &mut self.live.observations {
+            let authenticator = &mut facts.authenticator;
+            let live_passkey = AuthenticationPasskeyControlObservation::from(
+                authenticator
+                    .detailed_passkey_control
+                    .authentication_passkey_control_evidence_is_safe(),
+            );
+            authenticator.matching_passkey_account_count = match (approved_passkey, live_passkey) {
+                (Absent, Present) => return Err(AuthenticationObservationBindingError),
+                (Present, Present) => accounts.matching_passkey_account_count,
+                (Absent | Present, Absent) => 0_u32.into(),
+            };
+            authenticator.passkey_account_availability = accounts.passkey_account_availability;
+        }
+
+        BoundedFacts::try_from(&self.live)?.confirm_selection(&self.approved)
+    }
+}
+
 impl ApprovedAuthenticationWorkflowRevalidation {
     /// Reclassify in the original observation order. Browser scope identity remains
-    /// a host check on the selected index; this result grants no execution authority.
+    /// a host check on the selected index. This grants no execution authority.
     #[must_use]
-    pub fn revalidate(mut self) -> ApprovedAuthenticationWorkflowDecision {
-        use ApprovedAuthenticationWorkflowDecision::{Matched, Rejected};
-        let approved_passkey = self
-            .approved
-            .authenticator
-            .detailed_passkey_control
-            .authentication_passkey_control_evidence_is_safe();
-        if !approved_passkey
-            && self.live.observations.iter().any(|facts| {
-                facts
-                    .authenticator
-                    .detailed_passkey_control
-                    .authentication_passkey_control_evidence_is_safe()
-            })
-        {
-            return Rejected;
-        }
-        for facts in &mut self.live.observations {
-            facts.authenticator.passkey_account_availability =
-                self.approved.authenticator.passkey_account_availability;
-            facts.authenticator.matching_passkey_account_count = if facts
-                .authenticator
-                .detailed_passkey_control
-                .authentication_passkey_control_evidence_is_safe()
-            {
-                self.approved.authenticator.matching_passkey_account_count
-            } else {
-                0u32.into()
-            };
-        }
-        let AuthenticationWorkflowMatch::Matched(snapshot) = self.live.classify() else {
-            return Rejected;
-        };
-        let Some(selected) = self
-            .live
-            .observations
-            .get(u32::from(snapshot.observation_index) as usize)
-        else {
-            return Rejected;
-        };
-        let approved = AuthenticationPageObservationFactsBatch {
-            observations: vec![self.approved],
-        };
-        let live = AuthenticationPageObservationFactsBatch {
-            observations: vec![selected.clone()],
-        };
-        let Ok(binding) =
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &approved,
-            )
-        else {
-            return Rejected;
-        };
-        if !AuthenticationObservationBindingToken::authentication_page_observation_facts_match_binding(&binding, &live) {
-            return Rejected;
-        }
-        let Some(approved_facts) = approved.observations.first() else {
-            return Rejected;
-        };
-        if selected
-            .ceremony
-            .authentication_context
-            .approved_scope_compatibility(&approved_facts.ceremony.authentication_context)
-            == ApprovedObservationCompatibility::Changed
-        {
-            return Rejected;
-        }
-        if selected
-            .fields
-            .approved_role_compatibility(approved_facts.fields)
-            == ApprovedObservationCompatibility::Changed
-        {
-            return Rejected;
-        }
-        match live
-            .classify()
-            .approved_semantics_compatibility(approved.classify())
-        {
-            ApprovedObservationCompatibility::Changed => Rejected,
-            ApprovedObservationCompatibility::Unchanged => Matched {
-                observation_index: snapshot.observation_index,
-            },
+    pub fn revalidate(self) -> ApprovedAuthenticationWorkflowDecision {
+        match AdmittedRevalidation::try_from(self).and_then(AdmittedRevalidation::confirmed_index) {
+            Ok(observation_index) => {
+                ApprovedAuthenticationWorkflowDecision::Matched { observation_index }
+            }
+            Err(AuthenticationObservationBindingError) => {
+                ApprovedAuthenticationWorkflowDecision::Rejected
+            }
         }
     }
 }
 
 impl AuthenticationWorkflowMatch {
-    fn approved_semantics_compatibility(self, approved: Self) -> ApprovedObservationCompatibility {
+    pub(super) fn approved_semantics_compatibility(
+        self,
+        approved: Self,
+    ) -> ApprovedObservationCompatibility {
         use ApprovedObservationCompatibility::{Changed, Unchanged};
         match (self, approved) {
             (Self::NoMatch, Self::NoMatch) | (Self::Rejected, Self::Rejected) => Unchanged,
@@ -129,7 +108,9 @@ impl AuthenticationWorkflowMatch {
             {
                 Unchanged
             }
-            _ => Changed,
+            (Self::Matched(_), Self::Matched(_) | Self::Rejected | Self::NoMatch)
+            | (Self::NoMatch, Self::Matched(_) | Self::Rejected)
+            | (Self::Rejected, Self::Matched(_) | Self::NoMatch) => Changed,
         }
     }
 }

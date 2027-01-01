@@ -166,7 +166,7 @@ mod tests {
                         issuer: "example.com".to_owned(),
                         account: "alice@example.com".to_owned(),
                         website_url: "https://www.example.com/login".to_owned(),
-                        secret: TotpSecret::parse("JBSWY3DPEHPK3PXP")?,
+                        secret: TotpSecret::try_from("JBSWY3DPEHPK3PXP")?,
                         algorithm: TotpAlgorithm::Sha1,
                         digits: TotpDigits::Six,
                         period: TotpPeriod::default(),
@@ -184,7 +184,7 @@ mod tests {
                 SecretId::parse(record.id)?,
                 (
                     record.value.secret_type(),
-                    StoredRecordPayload::from_age_armored(ciphertext),
+                    StoredRecordPayload::from(ciphertext),
                 ),
             );
             Ok(self)
@@ -267,10 +267,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
@@ -325,10 +322,7 @@ mod tests {
             let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
-                (
-                    SecretType::Login,
-                    StoredRecordPayload::from_age_armored(ciphertext),
-                ),
+                (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
             let mut catalog = SecretSearchCatalog::default();
             catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
@@ -405,10 +399,7 @@ mod tests {
         let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
         manager.vault.meta.secrets.insert(
             selected,
-            (
-                SecretType::Login,
-                StoredRecordPayload::from_age_armored(ciphertext),
-            ),
+            (SecretType::Login, StoredRecordPayload::from(ciphertext)),
         );
         let mut catalog = SecretSearchCatalog::default();
         catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
@@ -470,8 +461,11 @@ mod tests {
         .classify() else {
             anyhow::bail!("expected the synthetic page to be a website target");
         };
-        let origin = tab.origin().as_str();
-        assert_eq!(origin, "https://example.com");
+        let origin = "https://example.com";
+        assert_eq!(
+            serde_json::to_value(tab)?,
+            serde_json::json!({"origin": origin, "display_host": "example.com"})
+        );
 
         let accounts = manager.list_matching_login_accounts(origin)?;
         let [account] = accounts.as_slice() else {
@@ -564,18 +558,13 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    fn listing_requires_unlocked_crypto() {
+    fn focused_reveal_requires_unlocked_crypto_and_strict_secret_identity() -> anyhow::Result<()> {
         let manager = NookVaultManager::new();
         assert!(
             manager
                 .list_matching_login_accounts("https://example.com")
                 .is_err()
         );
-    }
-
-    #[wasm_bindgen_test]
-    fn focused_reveal_requires_unlocked_crypto_and_strict_secret_identity() -> anyhow::Result<()> {
-        let manager = NookVaultManager::new();
         let origin = nook_core::FocusedLoginFillOrigin::try_from("https://example.com".to_owned())?;
         assert!(
             manager

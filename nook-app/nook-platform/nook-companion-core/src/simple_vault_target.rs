@@ -13,7 +13,8 @@ use thiserror::Error;
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use crate::vault_host_policy::{SentinelVaultMatch, VaultHostPolicy, VaultHostPolicyError};
+pub use crate::vault_host_policy::SimpleVaultBaseUrl;
+use crate::vault_host_policy::{SentinelVaultMatch, VaultHostPolicyError};
 
 mod extension_package;
 pub use extension_package::{
@@ -87,72 +88,19 @@ impl KnownSimpleVault {
         }
     }
 
-    /// Suffix after `nook-passwords` / `extension` in this target's download
-    /// file names. Only a non-default production target is suffixed, so its
-    /// package sits beside the default package; local packages keep their names.
-    #[must_use]
-    pub const fn downloads_suffix(self) -> &'static str {
-        match self {
-            Self::Nokey | Self::Localhost => "",
-            Self::MetaSecret => "-meta-secret",
-        }
-    }
-
-    /// The store listing belongs to the default production target alone.
-    #[must_use]
-    pub const fn package_distribution(self) -> ExtensionPackageDistribution {
-        match self {
-            Self::Nokey | Self::Localhost => ExtensionPackageDistribution::StoreOnProductionChannel,
-            Self::MetaSecret => ExtensionPackageDistribution::ManualZip,
-        }
-    }
-
-    fn name_list() -> String {
+    pub(crate) fn name_list() -> String {
         Self::ALL.map(Self::name).join(", ")
     }
 }
 
-/// Normalized Simple vault base URL: absolute, trailing slash, no query,
-/// fragment, or userinfo, HTTPS except for loopback development.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SimpleVaultBaseUrl {
-    normalized: String,
-}
-
-impl SimpleVaultBaseUrl {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.normalized
-    }
-}
-
-impl TryFrom<&str> for SimpleVaultBaseUrl {
+impl TryFrom<SimpleVaultTarget> for SimpleVaultBaseUrl {
     type Error = VaultHostPolicyError;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Ok(Self {
-            normalized: VaultHostPolicy::new(value).normalize_simple_vault_base_url()?,
-        })
-    }
-}
-
-impl From<KnownSimpleVault> for SimpleVaultBaseUrl {
-    fn from(known: KnownSimpleVault) -> Self {
-        Self {
-            normalized: known.base_url().to_owned(),
+    fn try_from(target: SimpleVaultTarget) -> Result<Self, Self::Error> {
+        match target {
+            SimpleVaultTarget::Known(known) => Self::try_from(known.base_url()),
+            SimpleVaultTarget::ExplicitUrl(base) => Ok(base),
         }
-    }
-}
-
-impl From<SimpleVaultBaseUrl> for String {
-    fn from(base_url: SimpleVaultBaseUrl) -> Self {
-        base_url.normalized
-    }
-}
-
-impl fmt::Display for SimpleVaultBaseUrl {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.normalized)
     }
 }
 
@@ -165,36 +113,21 @@ pub enum SimpleVaultTarget {
 }
 
 impl SimpleVaultTarget {
-    /// Normalized Simple vault base URL the build pairs with.
-    #[must_use]
-    pub fn base_url(self) -> SimpleVaultBaseUrl {
-        match self {
-            Self::Known(known) => SimpleVaultBaseUrl::from(known),
-            Self::ExplicitUrl(base_url) => base_url,
-        }
-    }
-
     /// Download file-name suffix; an explicit URL keeps the unsuffixed names.
     #[must_use]
     pub fn downloads_suffix(&self) -> &'static str {
-        match self {
-            Self::Known(known) => known.downloads_suffix(),
-            Self::ExplicitUrl(_) => "",
-        }
+        self.extension_identity_scope().downloads_suffix()
     }
 
     /// Distribution of this build's package; an explicit URL keeps the channel rule.
     #[must_use]
     pub fn package_distribution(&self) -> ExtensionPackageDistribution {
-        match self {
-            Self::Known(known) => known.package_distribution(),
-            Self::ExplicitUrl(_) => ExtensionPackageDistribution::StoreOnProductionChannel,
-        }
+        self.extension_identity_scope().distribution()
     }
 
     fn from_explicit_url(input: &str) -> Result<Self, SimpleVaultTargetError> {
         match Url::parse(input) {
-            Ok(_) => SimpleVaultBaseUrl::try_from(input)
+            Ok(url) => SimpleVaultBaseUrl::try_from(url)
                 .map(Self::from)
                 .map_err(|reason| SimpleVaultTargetError::rejected_url(input, reason)),
             Err(_) => Err(SimpleVaultTargetError::UnknownTarget {
@@ -207,10 +140,7 @@ impl SimpleVaultTarget {
 /// A base URL equal to a known target's base names that target.
 impl From<SimpleVaultBaseUrl> for SimpleVaultTarget {
     fn from(base_url: SimpleVaultBaseUrl) -> Self {
-        match KnownSimpleVault::ALL
-            .into_iter()
-            .find(|known| known.base_url() == base_url.as_str())
-        {
+        match base_url.known_deployment() {
             Some(known) => Self::Known(known),
             None => Self::ExplicitUrl(base_url),
         }
@@ -232,35 +162,48 @@ impl FromStr for SimpleVaultTarget {
     }
 }
 
-/// Rejected vault target text, echoed in diagnostics.
+/// Keep only simple build names in diagnostics. A malformed or rejected
+/// URL can include credentials, path tokens or a query before parsing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SimpleVaultTargetInput {
-    text: String,
+pub struct SimpleVaultTargetInput(TargetDiagnostic);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TargetDiagnostic {
+    Name(String),
+    Redacted,
 }
 
 impl From<&str> for SimpleVaultTargetInput {
     fn from(text: &str) -> Self {
-        Self {
-            text: text.to_owned(),
+        if text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        {
+            Self(TargetDiagnostic::Name(text.to_owned()))
+        } else {
+            Self(TargetDiagnostic::Redacted)
         }
     }
 }
 
 impl fmt::Display for SimpleVaultTargetInput {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.text)
+        match &self.0 {
+            TargetDiagnostic::Name(name) => write!(formatter, "Simple vault target \"{name}\""),
+            TargetDiagnostic::Redacted => formatter.write_str("Simple vault target [redacted]"),
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SimpleVaultTargetError {
     #[error(
-        "Unknown Simple vault target \"{input}\": use one of {known}, or an absolute Simple vault URL.",
+        "Unknown {input}: use one of {known}, or an absolute Simple vault URL.",
         known = KnownSimpleVault::name_list()
     )]
     UnknownTarget { input: SimpleVaultTargetInput },
     #[error(
-        "Simple vault target \"{input}\" is not a usable Simple vault URL ({reason}): use one of {known}, or an absolute Simple vault URL.",
+        "{input} is not a usable Simple vault URL ({reason}): use one of {known}, or an absolute Simple vault URL.",
         known = KnownSimpleVault::name_list()
     )]
     RejectedUrl {
@@ -326,21 +269,13 @@ mod tests {
                 "{}",
                 case.name
             );
-            assert_eq!(target.base_url().as_str(), case.base_url, "{}", case.name);
-            assert_eq!(case.target.name(), case.name);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn known_base_urls_are_already_normalized() -> anyhow::Result<()> {
-        for known in KnownSimpleVault::ALL {
             assert_eq!(
-                SimpleVaultBaseUrl::try_from(known.base_url())?,
-                SimpleVaultBaseUrl::from(known),
+                serde_json::to_value(SimpleVaultBaseUrl::try_from(target)?)?,
+                case.base_url,
                 "{}",
-                known.name()
+                case.name
             );
+            assert_eq!(case.target.name(), case.name);
         }
         Ok(())
     }
@@ -349,11 +284,11 @@ mod tests {
     fn absent_target_selects_the_nokey_production_vault() -> anyhow::Result<()> {
         assert_eq!(KnownSimpleVault::DEFAULT, KnownSimpleVault::Nokey);
         assert_eq!(
-            KnownSimpleVault::DEFAULT
-                .name()
-                .parse::<SimpleVaultTarget>()?
-                .base_url()
-                .as_str(),
+            serde_json::to_value(SimpleVaultBaseUrl::try_from(
+                KnownSimpleVault::DEFAULT
+                    .name()
+                    .parse::<SimpleVaultTarget>()?
+            )?)?,
             crate::DEFAULT_SIMPLE_VAULT_URL
         );
         Ok(())
@@ -386,7 +321,12 @@ mod tests {
                 "{}",
                 case.input
             );
-            assert_eq!(target.base_url().as_str(), case.base_url, "{}", case.input);
+            assert_eq!(
+                serde_json::to_value(SimpleVaultBaseUrl::try_from(target)?)?,
+                case.base_url,
+                "{}",
+                case.input
+            );
         }
         Ok(())
     }
@@ -442,7 +382,7 @@ mod tests {
             "http://example.com/"
                 .parse::<SimpleVaultTarget>()
                 .map_err(|error| error.to_string()),
-            Err("Simple vault target \"http://example.com/\" is not a usable Simple vault URL (The Simple Vault URL must use HTTPS, except for localhost development.): use one of nokey, meta-secret, localhost, or an absolute Simple vault URL.".to_owned())
+            Err("Simple vault target [redacted] is not a usable Simple vault URL (The Simple Vault URL must use HTTPS, except for localhost development.): use one of nokey, meta-secret, localhost, or an absolute Simple vault URL.".to_owned())
         );
     }
 
@@ -464,6 +404,34 @@ mod tests {
                 "{message:?}"
             );
         }
+    }
+
+    #[test]
+    fn target_diagnostics_never_retain_rejected_url_secrets() -> anyhow::Result<()> {
+        let malformed = SimpleVaultTargetError::UnknownTarget {
+            input: SimpleVaultTargetInput(TargetDiagnostic::Redacted),
+        };
+        let insecure = SimpleVaultTargetError::RejectedUrl {
+            input: SimpleVaultTargetInput(TargetDiagnostic::Redacted),
+            reason: VaultHostPolicyError::InsecureNonLocalhost,
+        };
+        for (input, expected) in [
+            ("https://sensitive:password@[bad-host/", &malformed),
+            (
+                "http://sensitive:password@simple.meta-secret.io/",
+                &insecure,
+            ),
+            ("http://example.test/?token=sensitive", &insecure),
+            ("https://[bad-host/?token=sensitive", &malformed),
+        ] {
+            let error = input
+                .parse::<SimpleVaultTarget>()
+                .err()
+                .ok_or_else(|| anyhow::anyhow!("rejected target expected"))?;
+            assert_eq!(&error, expected);
+            assert!(!format!("{error} {error:?}").contains("sensitive"));
+        }
+        Ok(())
     }
 
     struct DownloadsCase {

@@ -1,9 +1,10 @@
 //! Per-device pointers publish immutable, digest-bound chains. Session state
 //! avoids rereading an unchanged chain. Durable pins reject lost history.
 use nook_core::{
-    AppId, EventId, ManifestChange, ManifestDocument, S3HeadMarker, S3HeadNamespace, S3HeadPayload,
-    S3HeadScope, S3ManifestPage, S3ObjectWrite, S3PreviousSegment, S3PublisherHeads, S3Request,
-    S3RequestFailure, S3Segment, S3SegmentWrite, StoreId, VaultPlacement,
+    AppId, EventId, ManifestChange, ManifestDocument, S3EventAddress, S3ExistingEvent,
+    S3HeadMarker, S3HeadNamespace, S3HeadPayload, S3HeadScope, S3ManifestPage, S3ObjectUpload,
+    S3ObjectWrite, S3PreviousSegment, S3PublisherHeads, S3Request, S3RequestFailure, S3Response,
+    S3Segment, S3SegmentWrite, StoreId, VaultPlacement,
 };
 use reqwest::StatusCode;
 use std::{cell::Cell, collections::BTreeSet, iter, rc::Rc};
@@ -60,9 +61,128 @@ struct ChainDelta {
     changes: Vec<ManifestChange>,
 }
 
-enum Attempt<T> {
-    Complete(T),
+enum ChainRead {
+    Loaded(ChainDelta),
+    Moved,
+}
+
+enum HeadRead {
+    Current(Rc<Snapshot>),
+    Moved,
+}
+
+enum SegmentCreation {
+    Stored(Box<S3SegmentWrite>),
     Contended,
+}
+
+enum HeadPublication {
+    AlreadyPresent,
+    Updated,
+    Contended,
+}
+
+struct PendingObject<'a> {
+    store: &'a S3EventStore<'a>,
+    checked: &'a CheckedEventWrite<'a>,
+}
+
+impl PendingObject<'_> {
+    /// Create one event object. A key already taken is read back: the same
+    /// bytes mean the event is stored, any other bytes fail the write.
+    async fn upload(self) -> Result<(), NookError> {
+        let Self { store, checked } = self;
+        let event_id = checked.event_id();
+        let event = S3EventAddress {
+            placed: store.placed,
+            event_id,
+        };
+        let requested = checked.storage();
+        for _ in 0..3 {
+            let request = store
+                .storage
+                .signer()
+                .put_object_if_absent(S3ObjectUpload {
+                    event,
+                    body: requested,
+                })
+                .signed_for(S3Request::ObjectWrite)?;
+            // Encrypted event bodies may include attachments. Do not apply the
+            // small metadata request deadline to a potentially large upload.
+            let reply = S3Response {
+                status: request.execute().await?.status(),
+                body: Vec::new().into(),
+            };
+            if reply.status == StatusCode::CONFLICT {
+                continue;
+            }
+            return match reply.into_object_write().at(S3Request::ObjectWrite)? {
+                S3ObjectWrite::Created => Ok(()),
+                S3ObjectWrite::AlreadyExists => {
+                    let stored = store
+                        .storage
+                        .signer()
+                        .get_object(event)
+                        .signed_for(S3Request::ObjectRead)?
+                        .send()
+                        .await?
+                        .into_object_read()
+                        .at(S3Request::ObjectRead)?;
+                    S3ExistingEvent {
+                        event_id,
+                        requested,
+                    }
+                    .settle(stored)
+                    .at(S3Request::ObjectWrite)
+                }
+            };
+        }
+        Err(NookError::S3Request {
+            request: S3Request::ObjectWrite,
+            failure: S3RequestFailure::ManifestConflict,
+        })
+    }
+}
+
+enum ObjectBatch<'a> {
+    Pending {
+        writes: Vec<PendingObject<'a>>,
+        ids: BTreeSet<EventId>,
+    },
+    Uploaded(UploadedObjects),
+}
+
+struct UploadedObjects {
+    ids: BTreeSet<EventId>,
+}
+
+impl ObjectBatch<'_> {
+    fn ids(&self) -> &BTreeSet<EventId> {
+        match self {
+            Self::Pending { ids, .. } => ids,
+            Self::Uploaded(objects) => &objects.ids,
+        }
+    }
+
+    /// Retries repeat the conditional head update only. A partially
+    /// completed upload cannot be used as evidence for that update.
+    async fn settle(self) -> Result<UploadedObjects, NookError> {
+        match self {
+            Self::Pending { writes, ids } => {
+                for write in writes {
+                    write.upload().await?;
+                }
+                Ok(UploadedObjects { ids })
+            }
+            Self::Uploaded(objects) => Ok(objects),
+        }
+    }
+}
+
+struct HeadUpdate<'a> {
+    snapshot: &'a Snapshot,
+    marker: S3HeadMarker,
+    uploaded: &'a UploadedObjects,
 }
 
 impl S3Discovery {
@@ -227,11 +347,11 @@ impl S3EventStore<'_> {
         marker: S3HeadMarker,
         previous: Option<&Rc<PublisherChain>>,
         remaining: usize,
-    ) -> Result<Attempt<ChainDelta>, NookError> {
+    ) -> Result<ChainRead, NookError> {
         if let Some(prior) = previous
             && marker == prior.marker
         {
-            return Ok(Attempt::Complete(ChainDelta {
+            return Ok(ChainRead::Loaded(ChainDelta {
                 chain: Rc::clone(prior),
                 changes: Vec::new(),
             }));
@@ -245,7 +365,7 @@ impl S3EventStore<'_> {
             response.status,
             StatusCode::NOT_FOUND | StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED
         ) {
-            return Ok(Attempt::Contended);
+            return Ok(ChainRead::Moved);
         }
         let tip = marker.decode(response).at(S3Request::HeadRead)?;
         let mut cursor = tip.clone();
@@ -280,7 +400,7 @@ impl S3EventStore<'_> {
         }
         // Segment links point backwards. Automerge dependencies come first.
         changes.reverse();
-        Ok(Attempt::Complete(ChainDelta {
+        Ok(ChainRead::Loaded(ChainDelta {
             changes,
             chain: Rc::new(PublisherChain {
                 marker,
@@ -291,7 +411,7 @@ impl S3EventStore<'_> {
         }))
     }
 
-    async fn refresh(&self, discovery: &S3Discovery) -> Result<Attempt<Rc<Snapshot>>, NookError> {
+    async fn refresh(&self, discovery: &S3Discovery) -> Result<HeadRead, NookError> {
         let heads = self.list_heads().await?;
         let previous = discovery
             .snapshot
@@ -301,7 +421,7 @@ impl S3EventStore<'_> {
             && snapshot.heads == heads
         {
             snapshot.check(self).await?;
-            return Ok(Attempt::Complete(Rc::clone(snapshot)));
+            return Ok(HeadRead::Current(Rc::clone(snapshot)));
         }
         let markers = self
             .head_namespace()
@@ -325,7 +445,7 @@ impl S3EventStore<'_> {
         for marker in markers {
             let prior = previous.and_then(|old| old.publisher(&marker));
             match self.load_chain(marker, prior, remaining).await? {
-                Attempt::Complete(delta) => {
+                ChainRead::Loaded(delta) => {
                     remaining = remaining
                         .checked_sub(delta.chain.lineage.len())
                         .ok_or_else(|| NookError::S3Request {
@@ -335,7 +455,7 @@ impl S3EventStore<'_> {
                     chains.push(delta.chain);
                     changes.extend(delta.changes);
                 }
-                Attempt::Contended => return Ok(Attempt::Contended),
+                ChainRead::Moved => return Ok(HeadRead::Moved),
             }
         }
         let manifest = previous
@@ -349,7 +469,7 @@ impl S3EventStore<'_> {
             chains,
         });
         snapshot.check(self).await?;
-        Ok(Attempt::Complete(snapshot))
+        Ok(HeadRead::Current(snapshot))
     }
 
     pub(crate) async fn discover_event_ids(
@@ -358,7 +478,7 @@ impl S3EventStore<'_> {
     ) -> Result<BTreeSet<EventId>, NookError> {
         let claim = discovery.claim.take();
         for _ in 0..ATTEMPTS {
-            if let Attempt::Complete(snapshot) = self.refresh(discovery).await? {
+            if let HeadRead::Current(snapshot) = self.refresh(discovery).await? {
                 let ids = snapshot.ids.clone();
                 if let Claim::Resolved(scope) = claim
                     && scope == self.head_namespace().scope()
@@ -375,13 +495,13 @@ impl S3EventStore<'_> {
         })
     }
 
-    async fn create_segment(&self, write: &S3SegmentWrite) -> Result<Attempt<()>, NookError> {
+    async fn create_segment(&self, write: S3SegmentWrite) -> Result<SegmentCreation, NookError> {
         let request = write
             .create(self.storage.signer())
             .signed_for(S3Request::SegmentWrite)?;
         let response = request.clone().head_status().await?;
         if response.status == StatusCode::CONFLICT {
-            return Ok(Attempt::Contended);
+            return Ok(SegmentCreation::Contended);
         }
         if response.into_object_write().at(S3Request::SegmentWrite)? == S3ObjectWrite::AlreadyExists
         {
@@ -394,7 +514,30 @@ impl S3EventStore<'_> {
                 .at(S3Request::SegmentRead)?;
         }
         SegmentCache::remember(&write.segment(), &request.http).await?;
-        Ok(Attempt::Complete(()))
+        Ok(SegmentCreation::Stored(Box::new(write)))
+    }
+
+    fn pending_objects<'a>(
+        &'a self,
+        events: &'a [CheckedEventWrite<'a>],
+    ) -> Result<ObjectBatch<'a>, NookError> {
+        let mut ids = BTreeSet::new();
+        let mut writes = Vec::with_capacity(events.len());
+        for checked in events {
+            if checked.location() != self.placed.location() {
+                return Err(NookError::S3Request {
+                    request: S3Request::HeadPublish,
+                    failure: S3RequestFailure::MalformedResponse,
+                });
+            }
+            if ids.insert(checked.event_id().clone()) {
+                writes.push(PendingObject {
+                    store: self,
+                    checked,
+                });
+            }
+        }
+        Ok(ObjectBatch::Pending { ids, writes })
     }
 
     /// All immutable objects must have settled before one conditional pointer
@@ -410,20 +553,7 @@ impl S3EventStore<'_> {
         if events.is_empty() {
             return Ok(());
         }
-        if events
-            .iter()
-            .any(|event| event.location() != self.placed.location())
-        {
-            return Err(NookError::S3Request {
-                request: S3Request::HeadPublish,
-                failure: S3RequestFailure::MalformedResponse,
-            });
-        }
-        let batch = events
-            .iter()
-            .map(|event| event.event_id().clone())
-            .collect::<BTreeSet<_>>();
-        let mut uploaded = BTreeSet::new();
+        let mut batch = self.pending_objects(events)?;
         if admitted.is_none() {
             self.ensure_placement().await?;
         }
@@ -435,7 +565,7 @@ impl S3EventStore<'_> {
                 snapshot.check(self).await?;
                 snapshot
             } else {
-                let Attempt::Complete(snapshot) = self.refresh(discovery).await? else {
+                let HeadRead::Current(snapshot) = self.refresh(discovery).await? else {
                     continue;
                 };
                 snapshot
@@ -449,23 +579,30 @@ impl S3EventStore<'_> {
                     failure: S3RequestFailure::ManifestRollback,
                 });
             }
-            if observed.difference(approved).any(|id| !batch.contains(id)) {
+            if observed
+                .difference(approved)
+                .any(|id| !batch.ids().contains(id))
+            {
                 return Err(NookError::S3Request {
                     request: S3Request::HeadPublish,
                     failure: S3RequestFailure::ManifestConflict,
                 });
             }
-            for event in events {
-                if uploaded.insert(event.event_id().clone()) {
-                    self.upload_event(event).await?;
-                }
-            }
+            let uploaded = batch.settle().await?;
             let marker = self
                 .head_namespace()
                 .publisher(&snapshot.heads, publisher)
                 .at(S3Request::HeadPublish)?;
-            if let Attempt::Complete(()) = self.append_events(&snapshot, marker, &uploaded).await? {
-                return Ok(());
+            match self
+                .append_events(HeadUpdate {
+                    snapshot: &snapshot,
+                    marker,
+                    uploaded: &uploaded,
+                })
+                .await?
+            {
+                HeadPublication::Updated | HeadPublication::AlreadyPresent => return Ok(()),
+                HeadPublication::Contended => batch = ObjectBatch::Uploaded(uploaded),
             }
         }
         Err(NookError::S3Request {
@@ -474,12 +611,13 @@ impl S3EventStore<'_> {
         })
     }
 
-    async fn append_events(
-        &self,
-        snapshot: &Snapshot,
-        marker: S3HeadMarker,
-        events: &BTreeSet<EventId>,
-    ) -> Result<Attempt<()>, NookError> {
+    async fn append_events(&self, update: HeadUpdate<'_>) -> Result<HeadPublication, NookError> {
+        let HeadUpdate {
+            snapshot,
+            marker,
+            uploaded,
+        } = update;
+        let events = &uploaded.ids;
         let prior = snapshot.publisher(&marker);
         let occupied = snapshot
             .chains
@@ -503,16 +641,16 @@ impl S3EventStore<'_> {
                 None => marker.first(event).at(S3Request::SegmentWrite)?,
                 Some(tip) => marker.append(tip, event).at(S3Request::SegmentWrite)?,
             };
-            if let Attempt::Contended = self.create_segment(&write).await? {
-                return Ok(Attempt::Contended);
-            }
+            let SegmentCreation::Stored(write) = self.create_segment(write).await? else {
+                return Ok(HeadPublication::Contended);
+            };
             changes.push(write.change());
             suffix.push(write.segment());
             last = Some(write);
         }
         let Some(write) = last else {
             snapshot.pin(self).await?;
-            return Ok(Attempt::Complete(()));
+            return Ok(HeadPublication::AlreadyPresent);
         };
         snapshot.validate_append(changes, events)?;
         let response = write
@@ -524,7 +662,7 @@ impl S3EventStore<'_> {
             response.status,
             StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED
         ) {
-            return Ok(Attempt::Contended);
+            return Ok(HeadPublication::Contended);
         }
         response
             .into_head_publication()
@@ -550,7 +688,7 @@ impl S3EventStore<'_> {
             )
             .chain(suffix.iter());
         SegmentCache::pin(self, tips, lineage).await?;
-        Ok(Attempt::Complete(()))
+        Ok(HeadPublication::Updated)
     }
 
     pub(super) async fn require_removed(&self) -> Result<(), NookError> {

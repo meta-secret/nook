@@ -11,40 +11,17 @@ use crate::{
 };
 use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
-use std::{fmt, marker::PhantomData};
 use strum::{EnumString, IntoStaticStr};
 
 use crate::errors::{EnrollmentError, EnrollmentResult};
 
 mod code;
 mod providers;
+pub(crate) use code::EnrollmentTransfer;
 pub use code::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, EnrollmentIssuance, EnrollmentLinkInput,
 };
 pub use providers::EnrollmentProviders;
-
-/// Marker state for enrollment payloads that intentionally transfer the
-/// selected provider credential inside the encrypted enrollment code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PersonalCredentialTransfer;
-
-/// Marker state for enrollment payloads that carry only a shared provider
-/// target. There is deliberately no credential-bearing constructor for this
-/// state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SharedProviderGrant;
-
-mod enrollment_state_sealed {
-    pub trait Sealed {}
-}
-
-/// Sealed mapping from an onboarding typestate to the only provider data shape
-/// legal in that state.
-pub trait EnrollmentState:
-    enrollment_state_sealed::Sealed + fmt::Debug + Clone + PartialEq + Eq
-{
-    type Provider: fmt::Debug + Clone + PartialEq + Eq;
-}
 
 /// The account an OAuth sign-in names. It outlives the sign-in, so a later
 /// sign-in that names none keeps the one known before.
@@ -243,76 +220,52 @@ pub enum SharedEnrollmentProviderData {
     },
 }
 
-impl enrollment_state_sealed::Sealed for PersonalCredentialTransfer {}
-
-impl EnrollmentState for PersonalCredentialTransfer {
-    type Provider = PersonalEnrollmentProviderData;
-}
-
-impl enrollment_state_sealed::Sealed for SharedProviderGrant {}
-
-impl EnrollmentState for SharedProviderGrant {
-    type Provider = SharedEnrollmentProviderData;
-}
-
-/// A provider whose legal fields are selected by the compile-time onboarding
-/// state. The private fields prevent constructing a shared state from personal
-/// provider data (and therefore from OAuth/PAT credentials).
+/// An encrypted handoff can carry provider credentials. A shared handoff
+/// cannot be constructed from this payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-#[serde(bound(
-    serialize = "State::Provider: Serialize",
-    deserialize = "State::Provider: Deserialize<'de>"
-))]
-pub struct TypedEnrollmentProvider<State: EnrollmentState> {
-    provider: State::Provider,
-    #[serde(skip)]
-    state: PhantomData<State>,
+pub struct PersonalEnrollmentProvider {
+    data: PersonalEnrollmentProviderData,
 }
 
-pub type PersonalEnrollmentProvider = TypedEnrollmentProvider<PersonalCredentialTransfer>;
-pub type SharedEnrollmentProvider = TypedEnrollmentProvider<SharedProviderGrant>;
+/// Only shared destinations and joiner identities are representable here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SharedEnrollmentProvider {
+    data: SharedEnrollmentProviderData,
+}
 
 impl PersonalEnrollmentProvider {
     #[must_use]
     pub fn local() -> Self {
         Self {
-            provider: PersonalEnrollmentProviderData::Local,
-            state: PhantomData,
+            data: PersonalEnrollmentProviderData::Local,
         }
     }
 
     #[must_use]
     pub fn github(token: GithubEnrollmentToken, repo: String) -> Self {
         Self {
-            provider: PersonalEnrollmentProviderData::Github { token, repo },
-            state: PhantomData,
+            data: PersonalEnrollmentProviderData::Github { token, repo },
         }
     }
+}
 
-    /// An S3 location and the key choice for it, transferred like the GitHub
-    /// token.
-    #[must_use]
-    pub fn s3(connection: S3EnrollmentConnection) -> Self {
+/// An S3 location and its key choice travel together.
+impl From<S3EnrollmentConnection> for PersonalEnrollmentProvider {
+    fn from(connection: S3EnrollmentConnection) -> Self {
         Self {
-            provider: PersonalEnrollmentProviderData::S3(connection),
-            state: PhantomData,
+            data: PersonalEnrollmentProviderData::S3(connection),
         }
     }
+}
 
-    /// This browser's OAuth sign-in and the provider's shared target, for the
-    /// same-browser companion only.
-    #[must_use]
-    pub fn oauth_file(enrollment: OAuthFileEnrollment) -> Self {
+/// Transfer this browser's sign-in only for the same-browser companion.
+impl From<OAuthFileEnrollment> for PersonalEnrollmentProvider {
+    fn from(enrollment: OAuthFileEnrollment) -> Self {
         Self {
-            provider: PersonalEnrollmentProviderData::OauthFile(enrollment),
-            state: PhantomData,
+            data: PersonalEnrollmentProviderData::OauthFile(enrollment),
         }
-    }
-
-    #[must_use]
-    pub const fn data(&self) -> &PersonalEnrollmentProviderData {
-        &self.provider
     }
 }
 
@@ -331,37 +284,29 @@ impl SharedEnrollmentProvider {
     #[must_use]
     pub fn google_drive(joiner_identity: String, storage_target_id: String) -> Self {
         Self {
-            provider: SharedEnrollmentProviderData::GoogleDrive {
+            data: SharedEnrollmentProviderData::GoogleDrive {
                 sync_provider_type: SharedProviderType::OauthFile,
                 oauth_preset: SharedOAuthPreset::GoogleDrive,
                 joiner_identity_kind: JoinerIdentityKind::Email,
                 joiner_identity,
                 storage_target_id,
             },
-            state: PhantomData,
         }
     }
 
     #[must_use]
     pub fn icloud(joiner_identity: String, storage_target_id: String) -> Self {
         Self {
-            provider: SharedEnrollmentProviderData::ICloud {
+            data: SharedEnrollmentProviderData::ICloud {
                 joiner_identity,
                 storage_target_id,
             },
-            state: PhantomData,
         }
-    }
-
-    #[must_use]
-    pub const fn data(&self) -> &SharedEnrollmentProviderData {
-        &self.provider
     }
 }
 
-/// Type-erased enrollment provider used at serialization and WASM boundaries.
-/// Each variant contains a provider already proven to be in the corresponding
-/// typestate, so a shared payload cannot contain personal credentials.
+/// The onboarding tag selects the credential-bearing or shared data shape
+/// at both serialization and WASM boundaries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "onboardingType",
@@ -379,26 +324,25 @@ pub enum EnrollmentProviderDataRef<'a> {
     Shared(&'a SharedEnrollmentProviderData),
 }
 
-impl EnrollmentProvider {
-    #[must_use]
-    pub const fn personal(provider: PersonalEnrollmentProvider) -> Self {
+impl From<PersonalEnrollmentProvider> for EnrollmentProvider {
+    fn from(provider: PersonalEnrollmentProvider) -> Self {
         Self::PersonalCredentialTransfer(provider)
     }
+}
 
-    #[must_use]
-    pub const fn shared(provider: SharedEnrollmentProvider) -> Self {
+impl From<SharedEnrollmentProvider> for EnrollmentProvider {
+    fn from(provider: SharedEnrollmentProvider) -> Self {
         Self::SharedProviderGrant(provider)
     }
+}
 
-    #[must_use]
-    pub const fn data(&self) -> EnrollmentProviderDataRef<'_> {
-        match self {
-            Self::PersonalCredentialTransfer(provider) => {
-                EnrollmentProviderDataRef::Personal(provider.data())
+impl<'a> From<&'a EnrollmentProvider> for EnrollmentProviderDataRef<'a> {
+    fn from(provider: &'a EnrollmentProvider) -> Self {
+        match provider {
+            EnrollmentProvider::PersonalCredentialTransfer(provider) => {
+                Self::Personal(&provider.data)
             }
-            Self::SharedProviderGrant(provider) => {
-                EnrollmentProviderDataRef::Shared(provider.data())
-            }
+            EnrollmentProvider::SharedProviderGrant(provider) => Self::Shared(&provider.data),
         }
     }
 }
@@ -414,11 +358,11 @@ pub struct EnrollmentKeyringTarget {
 
 impl EnrollmentKeyringTarget {
     fn check(&self) -> EnrollmentResult<()> {
-        crate::KeyringId::parse(self.keyring_id.as_str()).map_err(|_| {
-            EnrollmentError::MissingField {
+        self.keyring_id
+            .check_encoding()
+            .map_err(|_| EnrollmentError::MissingField {
                 field: "identity_id",
-            }
-        })?;
+            })?;
         if self.label.trim().is_empty() {
             return Err(EnrollmentError::MissingField {
                 field: "identity_label",
@@ -459,12 +403,13 @@ impl InviteSigningSeed {
             .map(Self)
             .map_err(|_| ValidationError::SymmetricKeyInvalid)
     }
+}
 
-    /// The invite uses an Ed25519 seed and retains its original validation error.
-    pub fn signing_key(&self) -> ValidationResult<SigningKey> {
-        let Self(seed) = self;
-        seed.signing_key()
-            .map_err(|_| ValidationError::SymmetricKeyInvalid)
+impl TryFrom<&InviteSigningSeed> for SigningKey {
+    type Error = ValidationError;
+
+    fn try_from(InviteSigningSeed(seed): &InviteSigningSeed) -> ValidationResult<Self> {
+        Self::try_from(seed).map_err(|_| ValidationError::SymmetricKeyInvalid)
     }
 }
 
@@ -622,18 +567,20 @@ pub struct EnrollmentCodeEnvelope {
     pub ct: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct EnrollmentProviderPayload<P = EnrollmentProviders, I = EnrollmentInvite> {
-    pub(crate) providers: P,
+/// Incoming plaintext has one fixed shape. Vault keys are never serializable
+/// through it, even inside the crate.
+#[derive(Deserialize)]
+pub(crate) struct EnrollmentProviderPayload {
+    pub(crate) providers: EnrollmentProviders,
     #[serde(rename = "identity")]
     pub(crate) keyring: EnrollmentKeyringTarget,
-    pub(crate) invite: I,
+    pub(crate) invite: EnrollmentInvite,
 }
 
 impl EnrollmentProvider {
     fn validate(&self) -> EnrollmentResult<()> {
-        match self {
-            EnrollmentProvider::PersonalCredentialTransfer(provider) => match provider.data() {
+        match EnrollmentProviderDataRef::from(self) {
+            EnrollmentProviderDataRef::Personal(data) => match data {
                 PersonalEnrollmentProviderData::Local => Ok(()),
                 // A carried token is never blank by its type; the repository
                 // is required whoever adds the token.
@@ -644,7 +591,7 @@ impl EnrollmentProvider {
                 PersonalEnrollmentProviderData::OauthFile(enrollment) => enrollment.check(),
                 PersonalEnrollmentProviderData::S3(connection) => connection.check(),
             },
-            EnrollmentProvider::SharedProviderGrant(provider) => match provider.data() {
+            EnrollmentProviderDataRef::Shared(data) => match data {
                 SharedEnrollmentProviderData::GoogleDrive {
                     sync_provider_type: SharedProviderType::OauthFile,
                     oauth_preset: SharedOAuthPreset::GoogleDrive,
@@ -726,7 +673,7 @@ mod tests {
             ("oauth_preset", "icloud"),
             ("joiner_identity_kind", "phone"),
         ] {
-            let mut wire = serde_json::to_value(grant.data())?;
+            let mut wire = serde_json::to_value(&grant)?;
             *wire
                 .get_mut(name)
                 .ok_or_else(|| anyhow::anyhow!("missing grant field"))? = invalid.into();
@@ -758,22 +705,20 @@ mod tests {
                 pat: ProviderSecretText::try_from("github_pat_TEST-ONLY".to_owned())?,
             })
         };
-        EnrollmentProvider::personal(PersonalEnrollmentProvider::github(token()?, " ".to_owned()))
+        EnrollmentProvider::from(PersonalEnrollmentProvider::github(token()?, " ".to_owned()))
             .validate()?;
-        let missing = EnrollmentProvider::personal(PersonalEnrollmentProvider::github(
-            token()?,
-            String::new(),
-        ));
+        let missing =
+            EnrollmentProvider::from(PersonalEnrollmentProvider::github(token()?, String::new()));
         assert!(matches!(
             missing.validate(),
             Err(EnrollmentError::MalformedGithubProvider)
         ));
-        EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             " a@b.c ".to_owned(),
             " folder ".to_owned(),
         ))
         .validate()?;
-        let missing_target = EnrollmentProvider::shared(SharedEnrollmentProvider::google_drive(
+        let missing_target = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             "a@b.c".to_owned(),
             " ".to_owned(),
         ));
@@ -782,12 +727,12 @@ mod tests {
             Err(EnrollmentError::MalformedSharedProviderGrant)
         ));
         // Enrollment checks this prefix; parsing the share target belongs elsewhere.
-        EnrollmentProvider::shared(SharedEnrollmentProvider::icloud(
+        EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
             "member@icloud.com".to_owned(),
             "  icloud-share-v1:anything  ".to_owned(),
         ))
         .validate()?;
-        let wrong_case = EnrollmentProvider::shared(SharedEnrollmentProvider::icloud(
+        let wrong_case = EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
             "member@icloud.com".to_owned(),
             "ICloud-share-v1:anything".to_owned(),
         ));
@@ -796,7 +741,7 @@ mod tests {
             Err(EnrollmentError::MalformedSharedProviderGrant)
         ));
         // The invite names the authorized iCloud account the new device uses.
-        let missing_account = EnrollmentProvider::shared(SharedEnrollmentProvider::icloud(
+        let missing_account = EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
             " ".to_owned(),
             "icloud-share-v1:anything".to_owned(),
         ));
@@ -824,10 +769,6 @@ mod tests {
                 share_target: share_target.to_owned(),
             })
         }
-
-        fn provider(self) -> EnrollmentProvider {
-            EnrollmentProvider::personal(PersonalEnrollmentProvider::oauth_file(self))
-        }
     }
 
     #[test]
@@ -836,7 +777,7 @@ mod tests {
             OAuthFileEnrollment::google_drive_fixture("folder-1")?,
             OAuthFileEnrollment::icloud_fixture("icloud-share-v1:{}")?,
         ] {
-            let provider = enrollment.provider();
+            let provider = EnrollmentProvider::from(PersonalEnrollmentProvider::from(enrollment));
             provider.validate()?;
             let wire = serde_json::to_value(&provider)?;
             assert_eq!(
@@ -846,9 +787,9 @@ mod tests {
             assert!(!format!("{provider:?}").contains("TEST-ONLY"));
         }
         assert_eq!(
-            serde_json::to_value(
-                OAuthFileEnrollment::google_drive_fixture("folder-1")?.provider()
-            )?,
+            serde_json::to_value(EnrollmentProvider::from(PersonalEnrollmentProvider::from(
+                OAuthFileEnrollment::google_drive_fixture("folder-1")?
+            )))?,
             json!({
                 "onboardingType": "personal-credential-transfer",
                 "provider": {
@@ -866,7 +807,7 @@ mod tests {
             OAuthFileEnrollment::icloud_fixture("")?,
         ] {
             assert!(matches!(
-                missing.provider().validate(),
+                EnrollmentProvider::from(PersonalEnrollmentProvider::from(missing)).validate(),
                 Err(EnrollmentError::MalformedOauthFileProvider)
             ));
         }

@@ -41,10 +41,11 @@ mod remote_epoch_visibility;
 mod signing;
 mod store;
 
-pub use builder::{AppendEventInput, ObservedHeads};
-pub use canonical::{Ed25519Signature, EventId};
+pub use builder::{AppendEventInput, ObservedHeads, SignedVaultEvent};
+pub use canonical::{Ed25519Signature, EventFileName, EventId};
 pub use epoch::{
-    ConcurrentEpochRotations, EpochRecord, EpochRotationReason, EpochTransition, KeyEpoch,
+    ConcurrentEpochRotations, EpochOverlap, EpochRecord, EpochRotationReason, EpochTransition,
+    KeyEpoch,
 };
 pub use epoch_checkpoint_state::{
     EpochMetadataState, EpochMetadataStateV2, EpochMetadataStateVersions,
@@ -57,7 +58,11 @@ pub use event::{
     SentinelShareIssuedPayload, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
     VaultEventVersions, VaultOperation, VaultOperationV2, VaultOperationVersions,
 };
-pub use event_bytes::{CanonicalEventBodyBytes, EventStorageBytes};
+pub use event_bytes::{
+    Base64EventDocument, CanonicalEventBodyBytes, EpochRecoveryDocuments, EventStorageBytes,
+    EventStorageDocument, EventStorageText, GitBlobChecksum, GitObjectId, GitObjectReference,
+    InvalidGitObjectId, MultipartEvent,
+};
 pub use fingerprint::{SecretFingerprint, SecretFingerprintError};
 pub use graph::{
     EventGraph, EventGraphInsert, EventGraphInsertion, EventGraphRejection,
@@ -77,10 +82,11 @@ pub use keyring_control::{
     KeyringMemberKeys, KeyringMemberKind, KeyringMountTarget, KeyringMountTargetV1,
     KeyringMountTargetVersions, KeyringNaming, KeyringProvenance, KeyringProvenanceV2,
     KeyringProvenanceVersions, KeyringProviderMount, KeyringQuarantineReason,
-    KeyringRecoveryAddition, KeyringRecoveryApproval, KeyringRecoveryMember, KeyringVaultDekGrant,
-    KeyringVaultDekLookup, KeyringVaultEpochDeks, KeyringVaultRegistration, MemberDevice,
-    MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberSealedPlatform, MemberVaultDek,
-    ObservedRpId, OpenedVaultDek, ProvenanceSigning, ProviderMountId, S3MountTarget,
+    KeyringRecoveryAddition, KeyringRecoveryApproval, KeyringRecoveryMember, KeyringResealing,
+    KeyringVaultDekGrant, KeyringVaultDekLookup, KeyringVaultEpochDeks, KeyringVaultRegistration,
+    MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberSealedPlatform,
+    MemberVaultDek, ObservedRpId, OpenedVaultDek, ProvenanceSigning, ProviderMountId,
+    S3MountTarget,
 };
 pub use location::{
     EventLogLocation, EventLogNamespaceKind, KEYRING_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
@@ -103,7 +109,8 @@ pub use store::{
     CheckedRemoteEvent, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
     LocalEventStore, LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval,
     LocalOutboxRemovalResult, LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion,
-    LocalRemoteUnionOutcome, RemoteEventBatch, RemoteEventLogClassification, RemoteStoreIdentity,
+    LocalRemoteUnionOutcome, LocalStoreClaim, RemoteEventBatch, RemoteEventLogClassification,
+    RemoteStoreIdentity,
 };
 
 // Re-export typed wire values that appear in the event-log public API.

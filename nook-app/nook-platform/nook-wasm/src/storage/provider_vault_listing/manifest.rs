@@ -41,7 +41,7 @@ impl DirectLog<'_> {
                     let event = KeyringEvent::parse_storage_bytes(&entry.bytes)?;
                     if event.id()? != entry.event_id {
                         return Err(EventError::RemoteEventIdMismatch {
-                            event_id: entry.event_id.to_string(),
+                            event_id: entry.event_id.clone(),
                         }
                         .into());
                     }
@@ -55,7 +55,7 @@ impl DirectLog<'_> {
                     let event = VaultEvent::parse_remote_event_storage_bytes(&entry.bytes)?;
                     if event.id()? != entry.event_id {
                         return Err(EventError::RemoteEventIdMismatch {
-                            event_id: entry.event_id.to_string(),
+                            event_id: entry.event_id.clone(),
                         }
                         .into());
                     }

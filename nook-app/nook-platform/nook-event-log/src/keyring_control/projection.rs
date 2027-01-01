@@ -778,30 +778,11 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_vault_drops_it_and_records_the_tombstone() -> anyhow::Result<()> {
-        let mut fixture = Fixture::new()?;
-        let kept = StoreId::generate()?;
-        let removed = StoreId::generate()?;
-        fixture.register_vault(&VaultKeys::generate()?, &kept)?;
-        fixture.register_vault(&VaultKeys::generate()?, &removed)?;
-        let founder = fixture.founder();
-        fixture.append(
-            &founder,
-            vec![KeyringControlOperation::VaultRemoved {
-                store_id: removed.clone(),
-            }],
-        )?;
-        let state = fixture.state()?;
-        assert!(state.vault(&removed).is_none());
-        assert!(state.vault(&kept).is_some());
-        assert_eq!(state.removed_vaults, vec![removed]);
-        Ok(())
-    }
-
-    #[test]
     fn a_later_grant_does_not_bring_a_removed_vault_back() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let store_id = StoreId::generate()?;
+        let kept = StoreId::generate()?;
+        fixture.register_vault(&VaultKeys::generate()?, &kept)?;
         fixture.register_vault(&VaultKeys::generate()?, &store_id)?;
         let founder = fixture.founder();
         let rotated = VaultKeys::generate()?;
@@ -817,6 +798,9 @@ mod tests {
                 store_id: store_id.clone(),
             }],
         )?;
+        let removed = fixture.state()?;
+        assert!(removed.vault(&store_id).is_none());
+        assert!(removed.vault(&kept).is_some());
         fixture.append(&founder, vec![regrant])?;
         let state = fixture.state()?;
         assert!(state.vault(&store_id).is_none());

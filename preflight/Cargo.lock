@@ -331,6 +331,7 @@ dependencies = [
  "serde_json",
  "syn 3.0.10",
  "tempfile",
+ "thiserror",
  "tree-sitter",
  "tree-sitter-svelte-next",
  "tree-sitter-typescript",

@@ -37,18 +37,19 @@ pub struct StartSentinelGenesisArgs {
 }
 
 /// Portable Sentinel setup phase shared by every host.
+/// Explicit values preserve the published WebAssembly discriminants.
 ///
 /// Hosts may separately track request-in-flight state while a transition is
 /// being performed; that transient UI state is not a genesis phase.
 #[wasm_bindgen]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SentinelGenesisPhase {
-    Inactive,
-    CollectingParticipants,
-    ReadyToFinalize,
-    DeliveringShares,
-    Complete,
-    AwaitingCompletionCheck,
+    Inactive = 0,
+    CollectingParticipants = 1,
+    ReadyToFinalize = 2,
+    DeliveringShares = 3,
+    Complete = 4,
+    AwaitingCompletionCheck = 5,
 }
 
 impl SentinelGenesisPhase {

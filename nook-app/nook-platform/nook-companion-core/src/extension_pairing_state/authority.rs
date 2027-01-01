@@ -1,6 +1,6 @@
 //! Exact-key classification of untrusted browser pairing storage.
 
-use super::{ExtensionPairingRecord, StoredExtensionPairingGrant};
+use super::{ExtensionPairingStateError, StoredExtensionPairingGrant};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -71,8 +71,9 @@ pub enum ExtensionGrantAuthority {
 impl ExtensionGrantAuthorityRequest {
     #[must_use]
     pub fn classify(self) -> ExtensionGrantAuthority {
+        let PairingStorageJson(stored_json) = self.stored_json;
         let Ok(mut entries) =
-            serde_json::from_str::<BTreeMap<String, StoredGrantEntry>>(&self.stored_json.0)
+            serde_json::from_str::<BTreeMap<String, StoredGrantEntry>>(&stored_json)
         else {
             return ExtensionGrantAuthority::InvalidStoredAuthority;
         };
@@ -90,24 +91,22 @@ impl ExtensionGrantAuthorityRequest {
             };
         };
         match value {
-            StoredGrantEntry::Grant(grant) => {
-                ExtensionGrantAuthority::from_target_grant(grant, &key)
-            }
+            StoredGrantEntry::Grant(grant) => match grant.authorize(&self.vault_store_id) {
+                Ok(verified) => ExtensionGrantAuthority::Authorized(Box::new(verified)),
+                Err(_) => ExtensionGrantAuthority::InvalidStoredAuthority,
+            },
             StoredGrantEntry::Invalid(_) => ExtensionGrantAuthority::InvalidStoredAuthority,
         }
     }
 }
 
-impl ExtensionGrantAuthority {
-    fn from_target_grant(grant: StoredExtensionPairingGrant, key: &str) -> Self {
-        let record = ExtensionPairingRecord::Grant(grant);
-        let Ok(()) = record.validate_for_key(key) else {
-            return ExtensionGrantAuthority::InvalidStoredAuthority;
-        };
-        let ExtensionPairingRecord::Grant(grant) = record else {
-            return ExtensionGrantAuthority::InvalidStoredAuthority;
-        };
-        ExtensionGrantAuthority::Authorized(Box::new(AuthorizedExtensionGrant { grant }))
+impl StoredExtensionPairingGrant {
+    fn authorize(
+        self,
+        requested: &StoreId,
+    ) -> Result<AuthorizedExtensionGrant, ExtensionPairingStateError> {
+        self.validate_for_store(requested)?;
+        Ok(AuthorizedExtensionGrant { grant: self })
     }
 }
 

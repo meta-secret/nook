@@ -77,6 +77,23 @@ impl EventTransaction {
             kind,
         })
     }
+    pub(super) async fn finish(
+        self,
+        publication: Result<Vec<EventId>, NookError>,
+    ) -> Result<Vec<EventId>, NookError> {
+        match publication {
+            Ok(heads) => {
+                self.complete().await?;
+                Ok(heads)
+            }
+            Err(error) => {
+                // A Rust error does not cancel requests already queued in IndexedDB.
+                drop(self.transaction.abort().await);
+                Err(error)
+            }
+        }
+    }
+
     pub(super) async fn complete(self) -> Result<(), NookError> {
         self.transaction
             .done()
@@ -127,7 +144,10 @@ impl EventString<'_> {
     }
 }
 impl EventString<'_> {
-    pub(super) async fn put(&self, value: &str) -> Result<(), NookError> {
+    pub(super) async fn put(
+        &self,
+        value: &(impl serde::Serialize + ?Sized),
+    ) -> Result<(), NookError> {
         let Self {
             store,
             key,
@@ -160,15 +180,14 @@ impl TransactionEvents<'_> {
     }
 }
 impl PersistedEventIds<'_> {
-    pub(super) fn removed(&self, accepted_ids: &[String]) -> Vec<String> {
-        let persisted_ids = self.ids;
-        let accepted = accepted_ids
+    pub(super) fn removed(&self, accepted_ids: &[EventId]) -> Vec<String> {
+        let accepted = accepted_ids.iter().collect::<BTreeSet<_>>();
+        self.ids
             .iter()
-            .map(String::as_str)
-            .collect::<BTreeSet<_>>();
-        persisted_ids
-            .iter()
-            .filter(|event_id| !accepted.contains(event_id.as_str()))
+            .filter(|raw| {
+                raw.trim() != raw.as_str()
+                    || !EventId::parse(raw).is_ok_and(|id| accepted.contains(&id))
+            })
             .cloned()
             .collect()
     }
@@ -209,6 +228,7 @@ impl TransactionEvents<'_> {
             StoredStringRecord::Stored(json) => serde_json::from_str(&json)
                 .map_err(|error| NookError::Serialization(error.to_string()))?,
         };
+        IndexedEvents::validate_physical_ids(&ids)?;
         ids.sort();
         let mut local = LocalEventStore::new();
         for raw_id in &ids {
@@ -244,12 +264,24 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test callback"
         )
     )]
-    fn remote_contraction_identifies_orphan_rows_for_deletion() {
-        let persisted = vec!["accepted".to_owned(), "quarantined".to_owned()];
-        let accepted = vec!["accepted".to_owned()];
+    fn remote_contraction_identifies_orphan_rows_for_deletion() -> anyhow::Result<()> {
+        const RETAINED: &str = "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo";
+        const QUARANTINED: &str = "sha256u:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let persisted = vec![
+            RETAINED.to_owned(),
+            QUARANTINED.to_owned(),
+            format!(" {RETAINED}"),
+            "unreadable".to_owned(),
+        ];
+        let accepted = vec![super::EventId::parse(RETAINED)?];
         assert_eq!(
             PersistedEventIds { ids: &persisted }.removed(&accepted),
-            vec!["quarantined".to_owned()]
+            vec![
+                QUARANTINED.to_owned(),
+                format!(" {RETAINED}"),
+                "unreadable".to_owned()
+            ]
         );
+        Ok(())
     }
 }

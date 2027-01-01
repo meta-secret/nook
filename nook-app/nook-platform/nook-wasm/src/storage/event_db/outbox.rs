@@ -5,11 +5,11 @@ use super::{
     STORE_OUTBOX, StoredStringRecord,
 };
 use futures_util::future::try_join;
+use nook_core::{EventId, EventStorageBytes, EventStorageText};
 use rexie::{Rexie, Store, Transaction, TransactionMode};
-use std::str;
 
 enum OutboxMutation<'a> {
-    Queue(&'a str),
+    Queue(EventStorageText<'a>),
     Remove,
 }
 
@@ -74,15 +74,25 @@ impl OutboxTransaction {
         }
     }
 
-    async fn index(&self, key: &str) -> Result<Vec<String>, NookError> {
+    async fn index(&self, key: &str) -> Result<Vec<EventId>, NookError> {
         match self.read(key).await? {
             StoredStringRecord::MissingKey => Ok(Vec::new()),
-            StoredStringRecord::Stored(json) => serde_json::from_str(&json)
-                .map_err(|error| NookError::Serialization(error.to_string())),
+            StoredStringRecord::Stored(json) => {
+                let ids = serde_json::from_str::<Vec<String>>(&json)
+                    .map_err(|error| NookError::Serialization(error.to_string()))?;
+                super::IndexedEvents::validate_physical_ids(&ids)?;
+                ids.into_iter()
+                    .map(EventId::try_from)
+                    .collect::<Result<_, _>>()
+                    .map_err(NookError::from)
+            }
         }
     }
 
-    async fn rows(&self, provider_id: &str) -> Result<Vec<(String, Vec<u8>)>, NookError> {
+    async fn rows(
+        &self,
+        provider_id: &str,
+    ) -> Result<Vec<(EventId, EventStorageBytes)>, NookError> {
         let ids = self.index(&format!("outbox_index:{provider_id}")).await?;
         let mut rows = Vec::with_capacity(ids.len());
         for event_id in ids {
@@ -91,7 +101,7 @@ impl OutboxTransaction {
                 event_id: &event_id,
             });
             if let StoredStringRecord::Stored(text) = self.read(&key).await? {
-                rows.push((event_id, text.into_bytes()));
+                rows.push((event_id, text.into_bytes().into()));
             }
         }
         Ok(rows)
@@ -105,12 +115,12 @@ impl OutboxTransaction {
         let index_key = format!("outbox_index:{}", key.provider_id);
         let row_key = NookDatabase::outbox_key(key);
         let mut ids = self.index(&index_key).await?;
-        let indexed = ids.iter().any(|id| id == key.event_id);
+        let indexed = ids.contains(key.event_id);
         match change {
             OutboxMutation::Remove => ids.retain(|id| id != key.event_id),
             OutboxMutation::Queue(_) => {
                 if !indexed {
-                    ids.push(key.event_id.to_owned());
+                    ids.push(key.event_id.clone());
                 }
             }
         }
@@ -129,7 +139,9 @@ impl OutboxTransaction {
         let save_index = self.store.put(&index, Some(&index_key));
         match change {
             OutboxMutation::Queue(text) => {
-                let value = encode(text)?;
+                let value = serde_wasm_bindgen::to_value(&text).map_err(|error| {
+                    NookError::IndexedDb(format!("Outbox text error: {error:?}"))
+                })?;
                 try_join(self.store.put(&value, Some(&row_key)), save_index)
                     .await
                     .map_err(|error| Self::error(&error))?;
@@ -171,7 +183,11 @@ impl NookDatabase {
     pub(crate) async fn queue_outbox_entry(
         request: EventDbQueueOutboxEntry<'_>,
     ) -> Result<(), NookError> {
-        Self::checked_vault_event(request.bytes)?;
+        if Self::checked_vault_event(request.bytes)?.id()? != *request.event_id {
+            return Err(NookError::Serialization(
+                "Stored event ID does not match its body".to_owned(),
+            ));
+        }
         Self::persist_outbox_entry(request).await
     }
 
@@ -188,7 +204,7 @@ impl NookDatabase {
             event_id,
             bytes,
         } = request;
-        let value = str::from_utf8(bytes)
+        let value = EventStorageText::try_from(bytes)
             .map_err(|error| NookError::Serialization(format!("Event bytes not UTF-8: {error}")))?;
         OutboxTransaction::update(
             EventDbOutboxKey {
@@ -202,7 +218,7 @@ impl NookDatabase {
 
     pub(crate) async fn load_outbox(
         provider_id: &str,
-    ) -> Result<Vec<(String, Vec<u8>)>, NookError> {
+    ) -> Result<Vec<(EventId, EventStorageBytes)>, NookError> {
         let db = NookDatabase::open_nook_database().await?;
         let transaction = OutboxTransaction::begin(&db, TransactionMode::ReadOnly)?;
         let rows = transaction.rows(provider_id).await;
@@ -228,6 +244,8 @@ impl NookDatabase {
 }
 #[cfg(test)]
 mod tests {
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    use super::super::CorruptEventFixture;
     use super::super::{
         EVENT_LOG_MODE_KEY, EventDbSaveHeads, EventDbSaveKeyEpoch, EventDbStoreDelete, STORE_VAULT,
         StoredKeyEpoch,
@@ -240,10 +258,10 @@ mod tests {
     impl NookDatabase {
         /// Install an invalid historic row for corruption-handling tests only.
         pub(crate) async fn install_corrupt_event_fixture(
-            request: crate::EventDbSaveEventBytes<'_>,
+            request: CorruptEventFixture<'_>,
         ) -> Result<(), NookError> {
-            use super::super::{EventDbStorePut, STORE_EVENTS};
-            let crate::EventDbSaveEventBytes {
+            use super::super::{EventDbStorePut, EventDbValue, STORE_EVENTS};
+            let CorruptEventFixture {
                 store_id,
                 event_id,
                 bytes,
@@ -253,7 +271,7 @@ mod tests {
             Self::store_put(EventDbStorePut {
                 store_name: STORE_EVENTS,
                 key: &format!("event:{store_id}:{event_id}"),
-                value,
+                value: EventDbValue::Text(value),
             })
             .await?;
             let ids = serde_json::to_string(&[event_id])
@@ -261,7 +279,7 @@ mod tests {
             Self::store_put(EventDbStorePut {
                 store_name: STORE_EVENTS,
                 key: &format!("event_index:{store_id}"),
-                value: &ids,
+                value: EventDbValue::Text(&ids),
             })
             .await
         }
@@ -280,50 +298,51 @@ mod tests {
         assert!(NookDatabase::is_event_log_mode().await?);
 
         let store_id = "projection-round-trip";
-        let heads = vec!["head-b".to_owned(), "head-a".to_owned()];
+        let heads = vec![second.event_id.clone(), first.event_id.clone()];
         NookDatabase::save_heads(EventDbSaveHeads {
             store_id,
             heads: &heads,
         })
         .await?;
         assert_eq!(NookDatabase::load_heads(store_id).await?, heads);
+        let epoch = nook_core::EventId::from_sha256_hex(&"ab".repeat(32))?;
         NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
             store_id,
-            epoch: "epoch-2",
+            epoch: &epoch,
         })
         .await?;
         assert_eq!(
             NookDatabase::load_key_epoch(store_id).await?,
-            StoredKeyEpoch::Recorded("epoch-2".to_owned())
+            StoredKeyEpoch::Recorded(epoch)
         );
 
         NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
             provider_id: "drive",
-            event_id: "event-2",
-            bytes: &second.bytes,
+            event_id: &second.event_id,
+            bytes: &second.bytes.clone().into(),
         })
         .await?;
         NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
             provider_id: "drive",
-            event_id: "event-1",
-            bytes: &first.bytes,
+            event_id: &first.event_id,
+            bytes: &first.bytes.clone().into(),
         })
         .await?;
         assert_eq!(
             NookDatabase::load_outbox("drive").await?,
             vec![
-                ("event-2".to_owned(), second.bytes.clone()),
-                ("event-1".to_owned(), first.bytes.clone()),
+                (second.event_id.clone(), second.bytes.into()),
+                (first.event_id.clone(), first.bytes.clone().into()),
             ]
         );
         NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
             provider_id: "drive",
-            event_id: "event-2",
+            event_id: &second.event_id,
         })
         .await?;
         assert_eq!(
             NookDatabase::load_outbox("drive").await?,
-            vec![("event-1".to_owned(), first.bytes.clone())]
+            vec![(first.event_id.clone(), first.bytes.clone().into())]
         );
 
         NookDatabase::clear_local_event_store(store_id).await?;
@@ -331,7 +350,7 @@ mod tests {
             store_name: STORE_OUTBOX,
             key: &NookDatabase::outbox_key(EventDbOutboxKey {
                 provider_id: "drive",
-                event_id: "event-1",
+                event_id: &first.event_id,
             }),
         })
         .await?;
@@ -358,19 +377,20 @@ mod tests {
     async fn duplicate_queue_is_indexed_once_and_acknowledgement_removes_both_records()
     -> anyhow::Result<()> {
         let provider_id = &StoreId::generate()?.to_string();
-        let event_id = "event";
         let fixture = EventFixture::new()?;
+        let event_id = &fixture.event_id;
+        let bytes = EventStorageBytes::from(fixture.bytes);
         for _ in 0..2 {
             NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
                 provider_id,
                 event_id,
-                bytes: &fixture.bytes,
+                bytes: &bytes,
             })
             .await?;
         }
         assert_eq!(
             NookDatabase::load_outbox(provider_id).await?,
-            [(event_id.to_owned(), fixture.bytes)]
+            [(event_id.clone(), bytes)]
         );
         NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
             provider_id,
@@ -402,13 +422,20 @@ mod tests {
     )]
     async fn interrupted_queue_and_acknowledgement_roll_back_both_records() -> anyhow::Result<()> {
         let provider_id = &StoreId::generate()?.to_string();
+        let event_id = EventId::from_sha256_hex(&"11".repeat(32))?;
+        let payload = EventStorageBytes::from(b"payload".to_vec());
         let key = EventDbOutboxKey {
             provider_id,
-            event_id: "first",
+            event_id: &event_id,
         };
         let db = NookDatabase::open_nook_database().await?;
         let pending = OutboxTransaction::begin(&db, TransactionMode::ReadWrite)?;
-        pending.apply(key, OutboxMutation::Queue("payload")).await?;
+        pending
+            .apply(
+                key,
+                OutboxMutation::Queue(EventStorageText::try_from(&payload)?),
+            )
+            .await?;
         let interrupted = || Err::<(), _>(NookError::Database("interrupted".to_owned()));
         assert!(pending.finish(interrupted()).await.is_err());
         let check = OutboxTransaction::begin(&db, TransactionMode::ReadOnly)?;
@@ -424,13 +451,17 @@ mod tests {
         );
         check.finish(Ok(())).await?;
 
-        OutboxTransaction::update(key, OutboxMutation::Queue("payload")).await?;
+        OutboxTransaction::update(
+            key,
+            OutboxMutation::Queue(EventStorageText::try_from(&payload)?),
+        )
+        .await?;
         let ack = OutboxTransaction::begin(&db, TransactionMode::ReadWrite)?;
         ack.apply(key, OutboxMutation::Remove).await?;
         assert!(ack.finish(interrupted()).await.is_err());
         assert_eq!(
             NookDatabase::load_outbox(provider_id).await?,
-            [("first".to_owned(), b"payload".to_vec())]
+            [(event_id.clone(), payload)]
         );
         OutboxTransaction::update(key, OutboxMutation::Remove).await?;
         Ok(())
@@ -449,43 +480,46 @@ mod tests {
         let provider_id = &StoreId::generate()?.to_string();
         let first = NookDatabase::open_nook_database().await?;
         let other = Rexie::builder("nook_db").version(2).build().await?;
+        let a_id = EventId::from_sha256_hex(&"11".repeat(32))?;
+        let one = EventStorageBytes::from(b"one".to_vec());
         let a = EventDbOutboxKey {
             provider_id,
-            event_id: "a",
+            event_id: &a_id,
         };
+        let b_id = EventId::from_sha256_hex(&"22".repeat(32))?;
+        let two = EventStorageBytes::from(b"two".to_vec());
         let b = EventDbOutboxKey {
             provider_id,
-            event_id: "b",
+            event_id: &b_id,
         };
+        let c_id = EventId::from_sha256_hex(&"33".repeat(32))?;
+        let three = EventStorageBytes::from(b"three".to_vec());
         let c = EventDbOutboxKey {
             provider_id,
-            event_id: "c",
+            event_id: &c_id,
         };
         let write = |db: &Rexie| OutboxTransaction::begin(db, TransactionMode::ReadWrite);
         try_join(
-            write(&first)?.publish(a, OutboxMutation::Queue("one")),
-            write(&other)?.publish(b, OutboxMutation::Queue("two")),
+            write(&first)?.publish(a, OutboxMutation::Queue(EventStorageText::try_from(&one)?)),
+            write(&other)?.publish(b, OutboxMutation::Queue(EventStorageText::try_from(&two)?)),
         )
         .await?;
         assert_eq!(
             NookDatabase::load_outbox(provider_id).await?,
-            [
-                ("a".to_owned(), b"one".to_vec()),
-                ("b".to_owned(), b"two".to_vec())
-            ]
+            [(a_id.clone(), one.clone()), (b_id.clone(), two.clone())]
         );
         try_join(
             write(&other)?.publish(a, OutboxMutation::Remove),
-            write(&first)?.publish(c, OutboxMutation::Queue("three")),
+            write(&first)?.publish(
+                c,
+                OutboxMutation::Queue(EventStorageText::try_from(&three)?),
+            ),
         )
         .await?;
         other.close();
         assert_eq!(
             NookDatabase::load_outbox(provider_id).await?,
-            [
-                ("b".to_owned(), b"two".to_vec()),
-                ("c".to_owned(), b"three".to_vec())
-            ]
+            [(b_id.clone(), two.clone()), (c_id.clone(), three.clone())]
         );
         try_join(
             write(&first)?.publish(b, OutboxMutation::Remove),

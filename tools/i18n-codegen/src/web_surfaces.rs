@@ -19,45 +19,69 @@ pub(crate) enum WebSurfaceError {
     FormatLabels(#[from] std::fmt::Error),
 }
 
-pub(crate) fn outputs(root: &Path) -> Result<Vec<Output>, WebSurfaceError> {
-    let mut routes = Vec::new();
-    for route in ReleaseRoute::ALL {
-        for &path in route.relative_paths() {
-            if ReleaseRoute::from_relative_path(path) != Some(route) {
+pub(super) struct WebSurfaces<'a> {
+    pub(super) root: &'a Path,
+}
+
+impl ReleaseRoute {
+    fn verify(self) -> Result<(), WebSurfaceError> {
+        for &path in self.relative_paths() {
+            if Self::from_relative_path(path) != Some(self) {
                 return Err(WebSurfaceError::ConflictingRoute(path));
             }
         }
-        routes.push(serde_json::json!({
-            "file": route.file(),
-            "suffix": route.suffix(),
-            "paths": route.relative_paths(),
-        }));
+        Ok(())
     }
-    let serialized =
-        serde_json::to_string_pretty(&routes).map_err(WebSurfaceError::EncodeRoutes)? + "\n";
-    let routes_output =
-        root.join("nook-app/nook-web/nook-web-shared/config/generated-release-routes.json");
-    Ok(vec![(routes_output, serialized), research_labels(root)?])
 }
 
-/// The research workflow is an English-only experiment. Render its step labels at build time.
-fn research_labels(root: &Path) -> Result<Output, WebSurfaceError> {
-    let feature =
-        root.join("nook-app/nook-web/nook-web-research/src/experiments/vault-auth-workflow");
-    let messages: BTreeMap<String, String> =
-        serde_json::from_slice(&fs::read(feature.join("locales/en.json"))?)
-            .map_err(WebSurfaceError::DecodeLabels)?;
-    let mut source = format!("{HEADER}\nexport const VAULT_AUTH_STEPS = {{\n");
-    for (name, label) in &messages {
-        writeln!(
-            source,
-            "  {}: {},",
-            pascal_case(name),
-            typescript_string(label)
-        )?;
+impl WebSurfaces<'_> {
+    pub(super) fn render(self) -> Result<Vec<Output>, WebSurfaceError> {
+        let mut routes = Vec::new();
+        for route in ReleaseRoute::ALL {
+            route.verify()?;
+            routes.push(serde_json::json!({
+                "file": route.file(),
+                "suffix": route.suffix(),
+                "paths": route.relative_paths(),
+            }));
+        }
+        let serialized =
+            serde_json::to_string_pretty(&routes).map_err(WebSurfaceError::EncodeRoutes)? + "\n";
+        let routes_output = self
+            .root
+            .join("nook-app/nook-web/nook-web-shared/config/generated-release-routes.json");
+        Ok(vec![
+            Output {
+                path: routes_output,
+                content: serialized,
+            },
+            self.research_labels()?,
+        ])
     }
-    source.push_str("} as const\n");
-    Ok((feature.join("_shared/generated-step-labels.ts"), source))
+
+    /// The research workflow is an English-only experiment. Render its step labels at build time.
+    fn research_labels(self) -> Result<Output, WebSurfaceError> {
+        let feature = self
+            .root
+            .join("nook-app/nook-web/nook-web-research/src/experiments/vault-auth-workflow");
+        let messages: BTreeMap<String, String> =
+            serde_json::from_slice(&fs::read(feature.join("locales/en.json"))?)
+                .map_err(WebSurfaceError::DecodeLabels)?;
+        let mut source = format!("{HEADER}\nexport const VAULT_AUTH_STEPS = {{\n");
+        for (name, label) in &messages {
+            writeln!(
+                source,
+                "  {}: {},",
+                pascal_case(name),
+                typescript_string(label)
+            )?;
+        }
+        source.push_str("} as const\n");
+        Ok(Output {
+            path: feature.join("_shared/generated-step-labels.ts"),
+            content: source,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -68,7 +92,7 @@ mod tests {
     fn missing_and_malformed_research_labels_are_distinct() -> std::io::Result<()> {
         let root = tempfile::tempdir()?;
         assert!(matches!(
-            research_labels(root.path()),
+            WebSurfaces {root:root.path()}.research_labels(),
             Err(WebSurfaceError::ReadLabels(source)) if source.kind() == std::io::ErrorKind::NotFound
         ));
         let locales = root.path().join(
@@ -77,7 +101,7 @@ mod tests {
         fs::create_dir_all(&locales)?;
         fs::write(locales.join("en.json"), b"{")?;
         assert!(matches!(
-            research_labels(root.path()),
+            WebSurfaces {root:root.path()}.research_labels(),
             Err(WebSurfaceError::DecodeLabels(source)) if source.is_eof()
         ));
         Ok(())

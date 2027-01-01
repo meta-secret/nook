@@ -22,6 +22,7 @@ use nook_core::{
     KeyringJoinRequestPlan, KeyringMemberKeys, PasskeyDeviceProtectionMode, PasskeyKeyringAddition,
     PasskeyRegistration, PasskeyRegistrationInput, ProviderKeyringJoinRequest,
     ProviderKeyringKeyInUse, ProviderKeyringLogEvents, SigningIdentity, WebAuthnPrfInput,
+    WebAuthnPrfOutput,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -39,7 +40,6 @@ use crate::storage::keyring::{
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::storage::keyring_log::KeyringLogWrite;
 use crate::storage::opened_location::OpenedLocation;
-use crate::storage::provider_vault_listing::KeyringEventPut;
 use crate::{
     BrowserPasskeyClient, BrowserPasskeyRequestOptions, KeyringDbEnsureLocalKeyringForAppKey,
     NookDatabase, NookError,
@@ -227,26 +227,12 @@ impl NookVaultManager {
         .plan()?;
         // A lost provider response does not mean the signed write failed.
         // Reserve before upload. Already-pending requests reuse their event ID.
-        let event_id = match &plan {
-            KeyringJoinRequestPlan::Write(write) => &write.event_id,
-            KeyringJoinRequestPlan::AlreadyPending { event_id, .. } => event_id,
-        };
-        JoinReservation::publish(app_key.app_id(), &[JoinReservation::Hold(event_id)]).await?;
-        let requested_at = match plan {
-            KeyringJoinRequestPlan::Write(write) => {
-                location
-                    .put_keyring_event(KeyringEventPut {
-                        keyring_id: &keyring_id,
-                        publisher: app_key.app_id(),
-                        approved: &write.approved,
-                        event_id: &write.event_id,
-                        bytes: &write.bytes,
-                    })
-                    .await?;
-                write.requested_at
-            }
-            KeyringJoinRequestPlan::AlreadyPending { requested_at, .. } => requested_at,
-        };
+        JoinReservation::publish(plan.applicant(), &[JoinReservation::Hold(plan.event_id())])
+            .await?;
+        let requested_at = plan.requested_at().clone();
+        if let KeyringJoinRequestPlan::Write(write) = plan {
+            location.publish_join(write.into()).await?;
+        }
         let requested = NookKeyringJoinRequested {
             keyring_id: keyring_id.as_str().to_owned(),
             app_id: app_key.app_id().as_str().to_owned(),
@@ -355,12 +341,13 @@ impl NookVaultManager {
         let key_in_use_signing = self.ensure_signing_identity().await?;
         let location = self.keyring_source(&source).await?;
         let mut events = location.keyring_events(&keyring_id).await?;
-        let membership = ProviderKeyringKeyInUse {
+        let approver = ProviderKeyringKeyInUse {
             keyring_id: &keyring_id,
             events: &events,
             key_in_use: &key_in_use,
         }
-        .verify()?;
+        .verify()?
+        .authorize(&key_in_use_signing)?;
         let StoredKeyringProtection::Protected(entry) =
             NookDatabase::load_entry_for_app_id(key_in_use.app_id()).await?
         else {
@@ -378,8 +365,8 @@ impl NookVaultManager {
                 prf_input: prf_input.as_ref(),
             })?;
         let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
-        let prf_output = BrowserPasskeyClient::require_prf_output(&credential)?;
-        let material = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let prf_output = WebAuthnPrfOutput::try_from(&credential)?;
+        let material = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: &user_handle,
             prf_input: &prf_input,
@@ -394,12 +381,11 @@ impl NookVaultManager {
             signing_public_key: new_signing.public_key(),
             label: in_use_member.label,
         };
-        let write = membership.addition(&KeyInUseAddition {
+        let write = approver.addition(&KeyInUseAddition {
             member: &new_member,
-            signing: &key_in_use_signing,
             created_at: &Self::keyring_event_time()?,
         })?;
-        events.push(write.bytes.clone());
+        events.push(write.bytes().clone());
         let keyring_logs = [ProviderKeyringLogEvents {
             keyring_id: keyring_id.clone(),
             events,
@@ -414,15 +400,7 @@ impl NookVaultManager {
             directory: &NookDatabase::load_keyring_directory().await?,
         }
         .add()?;
-        location
-            .put_keyring_event(KeyringEventPut {
-                keyring_id: &keyring_id,
-                publisher: key_in_use.app_id(),
-                approved: &write.approved,
-                event_id: &write.event_id,
-                bytes: &write.bytes,
-            })
-            .await?;
+        location.publish_join(write).await?;
         let selection =
             NookDatabase::save_added_passkey_keyring(LocalKeyStoreDbSaveAddedPasskeyKeyring {
                 app_key: &new_key,
@@ -483,6 +461,7 @@ mod browser_tests {
     use crate::public_api::NookRemoteSource;
     use crate::storage::local_folder::LocalFolderHandles;
     use crate::test_fixtures::WasmFixture;
+    use nook_auth2::JoinReservations;
     use nook_core::LocalFolderHandleId;
     use nook_core::{AppKey, EventId, KeyringMemberKeys, MemberLabel, SigningIdentity};
     use wasm_bindgen_test::*;
@@ -540,7 +519,10 @@ mod browser_tests {
         };
         NookDatabase::save_keyring_events(KeyringLogWrite {
             keyring_id,
-            events: &[(write.event_id, write.bytes)],
+            events: &[(
+                write.publication().event_id().clone(),
+                write.publication().bytes().clone(),
+            )],
         })
         .await?;
         Ok(app.app_id().clone())
@@ -649,7 +631,10 @@ mod browser_tests {
             let joined = NookDatabase::load_keyring_directory().await?;
             assert_eq!(joined.keyrings().len(), 2);
             assert_eq!(joined.selected()?.keyring_id, keyring_id);
-            assert!(!joined.selected()?.has_reserved_join());
+            assert!(matches!(
+                joined.selected()?.reservations(),
+                JoinReservations::Clear
+            ));
             assert_eq!(
                 NookDatabase::load_keyring_log(&original)
                     .await?
@@ -718,12 +703,13 @@ mod browser_tests {
         // A pending signed request still reserves its applicant when this
         // browser rediscovers it, even after the local reservation is lost.
         let applicant = manager.unlocked_app_key()?;
-        assert!(
+        assert!(matches!(
             NookDatabase::load_keyring_directory()
                 .await?
                 .selected()?
-                .has_reserved_join()
-        );
+                .reservations(),
+            JoinReservations::Pending(_)
+        ));
         let remote = source.decode()?;
         let events = manager
             .keyring_source(&remote)
@@ -739,12 +725,13 @@ mod browser_tests {
             .ok_or_else(|| anyhow::anyhow!("missing request"))?;
         JoinReservation::publish(applicant.app_id(), &[JoinReservation::ReleaseDenied(first)])
             .await?;
-        assert!(
-            !NookDatabase::load_keyring_directory()
+        assert!(matches!(
+            NookDatabase::load_keyring_directory()
                 .await?
                 .selected()?
-                .has_reserved_join()
-        );
+                .reservations(),
+            JoinReservations::Clear
+        ));
         let location = source.decode()?;
         manager
             .keyring_source(&location)
@@ -752,7 +739,10 @@ mod browser_tests {
             .listing(applicant.app_id().as_str())
             .await?;
         let directory = NookDatabase::load_keyring_directory().await?;
-        assert!(directory.selected()?.has_reserved_join());
+        assert!(matches!(
+            directory.selected()?.reservations(),
+            JoinReservations::Pending(_)
+        ));
         let applicant_id = directory.selected()?.keyring_id.clone();
         assert!(manager.name_fresh_keyring("Mine".to_owned()).await.is_err());
         assert!(manager.ensure_keyring_control_log().await.is_err());

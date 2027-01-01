@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use super::diagnostics::CloudKitRequest;
+use super::event_write::CloudKitWrite;
 use nook_core::{EventId, ICloudRequest, ICloudViolation, VaultPlacement};
 
 use super::{
@@ -13,6 +14,7 @@ use super::{
 };
 use crate::NookError;
 use crate::storage::checked_event_write::CheckedEventWrite;
+use crate::storage::remote_event::ConfirmedHistory;
 
 pub(crate) struct ICloudPublication<'a> {
     pub(crate) events: &'a [CheckedEventWrite<'a>],
@@ -37,18 +39,24 @@ impl ICloudEventStore<'_> {
     pub(crate) async fn publish_events(
         &self,
         request: ICloudPublication<'_>,
-    ) -> Result<(), NookError> {
+    ) -> Result<ConfirmedHistory, NookError> {
+        let confirmation = self.pending_publication(&request)?;
         let ICloudPublication {
             events,
             approved,
             discovery,
         } = request;
         let location = self.placed.location();
-        let mut submitted = BTreeSet::new();
-        for event in events {
-            if event.location() != location || !submitted.insert(event.event_id()) {
-                return Err(NookError::CloudInventoryConflict);
-            }
+        let writes = events
+            .iter()
+            .map(|event| self.bind(event))
+            .collect::<Result<Vec<_>, _>>()?;
+        let submitted = writes
+            .iter()
+            .map(CloudKitWrite::event_id)
+            .collect::<BTreeSet<_>>();
+        if submitted.len() != events.len() {
+            return Err(NookError::CloudInventoryConflict);
         }
         let cloud = ICloudLocation {
             token: self.web_auth_token,
@@ -71,15 +79,14 @@ impl ICloudEventStore<'_> {
         }
         // Validate every replay before creating anything. A partial previous
         // attempt can only be resumed with the exact same checked events.
-        for event in events {
-            if current.ids.contains(event.event_id()) {
-                self.confirm_event(event).await?;
-            }
+        let (replays, creates): (Vec<_>, Vec<_>) = writes
+            .into_iter()
+            .partition(|write| current.ids.contains(write.event_id()));
+        for replay in replays {
+            replay.confirm().await?;
         }
-        for event in events {
-            if !current.ids.contains(event.event_id()) {
-                self.create_event(event).await?;
-            }
+        for addition in creates {
+            addition.create().await?;
         }
         // Do not advance a cursor from a modify acknowledgement. Drain the
         // feed again to detect concurrent publication and revoked access.
@@ -89,22 +96,18 @@ impl ICloudEventStore<'_> {
                 discovery,
             })
             .await?;
-        if !matches!(after.placement, VaultPlacement::Filed(ref placed) if placed == self.placed)
-            || !current.ids.is_subset(&after.ids)
-            || !submitted.iter().all(|id| after.ids.contains(*id))
-            || after
-                .ids
-                .difference(&current.ids)
-                .any(|id| !submitted.contains(id))
-        {
-            return Err(NookError::CloudInventoryConflict);
+        match after.placement {
+            VaultPlacement::Filed(placed) if &placed == self.placed => {
+                confirmation.confirm(after.ids)
+            }
+            _ => Err(NookError::CloudInventoryConflict),
         }
-        Ok(())
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
+    use super::super::wire::{ICloudCreate, ICloudCreateOperation, ZoneRequest};
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
@@ -134,17 +137,13 @@ mod tests {
         }
 
         fn record(store: &ICloudEventStore<'_>, fixture: &EventFixture) -> anyhow::Result<String> {
-            let namespace = store.namespace();
-            let name = ICloudEventStore::icloud_event_record_name(&namespace, &fixture.event_id);
-            let body = ICloudEventStore::icloud_event_create_body(
-                store.target,
-                &namespace,
-                &fixture.event_id,
-                &name,
-                str::from_utf8(&fixture.bytes)?,
-            );
-            let [operation] = body.payload.operations;
-            Ok(serde_json::to_string(&operation.record)?)
+            let checked = fixture.checked(store.placed.location())?;
+            let write = store.bind(&checked)?;
+            let [ICloudCreateOperation::Create { record }] =
+                ZoneRequest::<ICloudCreate<'_>>::try_from(&write)?
+                    .payload
+                    .operations;
+            Ok(serde_json::to_string(&record)?)
         }
     }
 

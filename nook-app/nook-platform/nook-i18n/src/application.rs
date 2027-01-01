@@ -1,8 +1,10 @@
 //! Each application resolves messages against its own bundled vocabulary.
 use super::{
-    AppLocale, BundledLookupRequest, SupportedAppLocale, TranslateFromCatalogRequest,
-    TranslateWithReplacementsRequest, TranslationCatalog, TranslationLookup,
+    AppLocale, BundledLookupRequest, LookupTranslationRequest, ParsedMessage, SupportedAppLocale,
+    Template, TranslateFromCatalogRequest, TranslateWithReplacementsRequest, TranslationCatalog,
+    TranslationLookup,
 };
+use crate::locale_option::LocaleOption;
 use flate2::read::ZlibDecoder;
 use std::{io::Read, sync::OnceLock};
 
@@ -34,13 +36,95 @@ impl EmbeddedCatalog {
 
     fn parsed(&self) -> &serde_json::Result<TranslationCatalog> {
         self.parsed
-            .get_or_init(|| TranslationCatalog::parse(self.text()))
+            .get_or_init(|| TranslationCatalog::try_from(self.text()))
     }
 
-    fn lookup(&self, key: &str) -> TranslationLookup {
-        match self.parsed() {
-            Ok(catalog) => catalog.lookup_dynamic(key),
-            Err(_) => TranslationLookup::InvalidCatalog,
+    fn lookup(&self, key: &str) -> Result<ParsedMessage, InvalidCatalog> {
+        self.parsed()
+            .as_ref()
+            .map(|catalog| catalog.search(key))
+            .map_err(|_| InvalidCatalog)
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("invalid translation catalog")]
+struct InvalidCatalog;
+
+// TranslationLookup is the existing public presentation contract. Materialize
+// its text only when the caller requests a lookup without a fallback.
+impl From<Result<ParsedMessage, InvalidCatalog>> for TranslationLookup {
+    fn from(outcome: Result<ParsedMessage, InvalidCatalog>) -> Self {
+        match outcome {
+            Ok(ParsedMessage::Found(template)) => Self::Found(template.render(&[])),
+            Ok(ParsedMessage::Missing) => Self::Missing,
+            Err(InvalidCatalog) => Self::InvalidCatalog,
+        }
+    }
+}
+
+/// A supplied document can only be queried with the key that passed the
+/// selected application's ownership check.
+enum LookupPlan<'a> {
+    Bundled {
+        catalog: &'static EmbeddedCatalog,
+        key: &'a str,
+    },
+    Authorized(LookupTranslationRequest<'a, &'a str>),
+    OutsideApplication,
+}
+
+impl LookupPlan<'_> {
+    fn execute(self) -> Result<ParsedMessage, InvalidCatalog> {
+        match self {
+            Self::Bundled { catalog, key } => catalog.lookup(key),
+            Self::OutsideApplication => Ok(ParsedMessage::Missing),
+            Self::Authorized(request) => {
+                let catalog = TranslationCatalog::try_from(request.catalog_json)
+                    .map_err(|_| InvalidCatalog)?;
+                Ok(catalog.search(request.key))
+            }
+        }
+    }
+}
+
+struct MessageLocation<'a> {
+    locale: AppLocale,
+    key: &'a str,
+}
+
+enum Fallback<'a> {
+    RetryEnglish {
+        catalog: &'static EmbeddedCatalog,
+        key: &'a str,
+    },
+    ShowKey(&'a str),
+}
+
+impl<'a> MessageLocation<'a> {
+    fn fallback(self, application: CatalogApplication) -> Fallback<'a> {
+        let Self { locale, key } = self;
+        match locale {
+            AppLocale::English => Fallback::ShowKey(key),
+            AppLocale::Russian | AppLocale::Unsupported => Fallback::RetryEnglish {
+                catalog: application.embedded(SupportedAppLocale::English),
+                key,
+            },
+        }
+    }
+}
+
+impl Fallback<'_> {
+    fn resolve(self, outcome: Result<ParsedMessage, InvalidCatalog>) -> Template {
+        if let Ok(ParsedMessage::Found(template)) = outcome {
+            return template;
+        }
+        match self {
+            Self::ShowKey(key) => Template(key.to_owned()),
+            Self::RetryEnglish { catalog, key } => match catalog.lookup(key) {
+                Ok(ParsedMessage::Found(template)) => template,
+                Ok(ParsedMessage::Missing) | Err(InvalidCatalog) => Template(key.to_owned()),
+            },
         }
     }
 }
@@ -115,18 +199,14 @@ impl CatalogApplication {
     /// What this application's bundled catalog holds at a runtime key.
     #[must_use]
     pub fn lookup(self, request: BundledLookupRequest<'_>) -> TranslationLookup {
-        self.embedded(request.locale).lookup(request.key)
+        self.embedded(request.locale).lookup(request.key).into()
     }
 
     /// Looks up an authored or runtime key in this application's bundled catalog.
     #[must_use]
     pub fn translate_key(self, locale: SupportedAppLocale, key: &str) -> String {
-        match self.embedded(locale).lookup(key) {
-            TranslationLookup::Found(text) => text,
-            TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
-                self.english_fallback(locale.into(), key)
-            }
-        }
+        self.bundled(BundledLookupRequest { locale, key })
+            .render(&[])
     }
 
     /// Format a message directly from the selected application's cached catalog.
@@ -137,45 +217,76 @@ impl CatalogApplication {
         key: &str,
         replacements: &[(String, String)],
     ) -> String {
-        Self::interpolate(self.translate_key(locale, key), replacements)
+        self.bundled(BundledLookupRequest { locale, key })
+            .render(replacements)
     }
 
-    fn english_fallback(self, locale: AppLocale, key: &str) -> String {
-        if locale != AppLocale::English
-            && let TranslationLookup::Found(text) =
-                self.embedded(SupportedAppLocale::English).lookup(key)
-        {
-            return text;
+    fn bundled(self, request: BundledLookupRequest<'_>) -> Template {
+        let result = self.embedded(request.locale).lookup(request.key);
+        MessageLocation {
+            locale: request.locale.into(),
+            key: request.key,
         }
-        key.to_owned()
+        .fallback(self)
+        .resolve(result)
     }
 
-    fn permits_custom_lookup(self, key: &str) -> bool {
-        self == Self::Full
-            || matches!(
-                self.embedded(SupportedAppLocale::English).lookup(key),
-                TranslationLookup::Found(_)
-            )
-            || matches!(
-                Self::Full.embedded(SupportedAppLocale::English).lookup(key),
-                TranslationLookup::Missing
-            )
-    }
-
-    pub(super) fn lookup_catalog(self, catalog_json: &str, key: &str) -> TranslationLookup {
+    fn plan<'a>(self, request: LookupTranslationRequest<'a, &'a str>) -> LookupPlan<'a> {
         for locale in SupportedAppLocale::ALL {
-            let embedded = self.embedded(locale);
-            if embedded.json.get().is_some_and(|text| text == catalog_json) {
-                return embedded.lookup(key);
+            let catalog = self.embedded(locale);
+            if catalog
+                .json
+                .get()
+                .is_some_and(|text| text == request.catalog_json)
+            {
+                return LookupPlan::Bundled {
+                    catalog,
+                    key: request.key,
+                };
             }
         }
-        if !self.permits_custom_lookup(key) {
-            return TranslationLookup::Missing;
+        match self {
+            Self::Full => LookupPlan::Authorized(request),
+            Self::Simple | Self::Sentinel | Self::Extension => self.scoped_plan(request),
         }
-        match TranslationCatalog::parse(catalog_json) {
-            Ok(custom) => custom.lookup_dynamic(key),
-            Err(_) => TranslationLookup::InvalidCatalog,
+    }
+
+    fn scoped_plan<'a>(self, request: LookupTranslationRequest<'a, &'a str>) -> LookupPlan<'a> {
+        let english = self.embedded(SupportedAppLocale::English);
+        if let Ok(ParsedMessage::Found(_)) = english.lookup(request.key) {
+            return LookupPlan::Authorized(request);
         }
+        match Self::Full
+            .embedded(SupportedAppLocale::English)
+            .lookup(request.key)
+        {
+            Ok(ParsedMessage::Missing) => LookupPlan::Authorized(request),
+            Ok(ParsedMessage::Found(_)) | Err(InvalidCatalog) => LookupPlan::OutsideApplication,
+        }
+    }
+
+    pub(super) fn lookup_catalog(
+        self,
+        request: LookupTranslationRequest<'_, &str>,
+    ) -> TranslationLookup {
+        self.plan(request).execute().into()
+    }
+
+    fn custom(self, request: TranslateFromCatalogRequest<'_, &str>) -> Template {
+        let TranslateFromCatalogRequest {
+            catalog_json,
+            locale,
+            key,
+        } = request;
+        let result = self
+            .plan(LookupTranslationRequest { catalog_json, key })
+            .execute();
+        MessageLocation {
+            locale: AppLocale::parse_app_locale(locale),
+            key,
+        }
+        .fallback(self)
+        .resolve(result)
     }
 
     /// Custom catalogs may add keys while canonical keys retain their application ownership.
@@ -184,15 +295,7 @@ impl CatalogApplication {
         self,
         request: TranslateFromCatalogRequest<'_, &str>,
     ) -> String {
-        let TranslateFromCatalogRequest {
-            catalog_json,
-            locale,
-            key,
-        } = request;
-        if let TranslationLookup::Found(text) = self.lookup_catalog(catalog_json, key) {
-            return text;
-        }
-        self.english_fallback(AppLocale::parse_app_locale(locale), key)
+        self.custom(request).render(&[])
     }
 
     #[must_use]
@@ -200,18 +303,18 @@ impl CatalogApplication {
         self,
         request: TranslateWithReplacementsRequest<'_, &str>,
     ) -> String {
-        let text = self.translate_from_catalog_dynamic(TranslateFromCatalogRequest {
+        self.custom(TranslateFromCatalogRequest {
             catalog_json: request.catalog_json,
             locale: request.locale,
             key: request.key,
-        });
-        Self::interpolate(text, request.replacements)
+        })
+        .render(request.replacements)
     }
+}
 
-    fn interpolate(text: String, replacements: &[(String, String)]) -> String {
-        if replacements.is_empty() {
-            return text;
-        }
+impl Template {
+    fn render(self, replacements: &[(String, String)]) -> String {
+        let Self(text) = self;
         let mut message = String::with_capacity(text.len());
         let mut remaining = text.as_str();
         while let Some((prefix, tail)) = remaining.split_once('{') {
@@ -260,8 +363,8 @@ impl SupportedAppLocale {
     }
 
     #[must_use]
-    pub const fn autonym(self) -> &'static str {
-        self.option().autonym
+    pub fn autonym(self) -> &'static str {
+        LocaleOption::from(self).autonym
     }
 }
 
@@ -396,18 +499,27 @@ mod tests {
             ("other".to_owned(), "B".to_owned()),
             ("name".to_owned(), "duplicate".to_owned()),
         ];
+        let template = "{name}/{name}/{other}/{unknown}";
+        let supplied = json!({"common":{"back":template},"template":template}).to_string();
         let request = TranslateWithReplacementsRequest {
-            catalog_json: r#"{"template":"{name}/{name}/{other}/{unknown}"}"#,
+            catalog_json: &supplied,
             locale: "en",
-            key: "template",
+            key: CommonKey::Back,
             replacements: &replacements,
         };
         assert_eq!(
-            CatalogApplication::Full.translate_with_replacements_dynamic(request),
+            TranslationCatalog::translate_with_replacements(request),
             "A{other}/A{other}/B/{unknown}"
         );
         assert_eq!(
-            TranslationCatalog::translate_with_replacements_dynamic(request),
+            TranslationCatalog::translate_with_replacements_dynamic(
+                TranslateWithReplacementsRequest {
+                    key: "template",
+                    catalog_json: request.catalog_json,
+                    locale: request.locale,
+                    replacements: request.replacements,
+                }
+            ),
             "A{other}/A{other}/B/{unknown}"
         );
     }

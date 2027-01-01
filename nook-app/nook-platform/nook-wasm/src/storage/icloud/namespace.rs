@@ -1,7 +1,7 @@
 //! Whole-namespace `CloudKit` operations: which keyrings and vaults a target holds,
 //! and deleting every record of one log (a vault deleted everywhere).
 
-use super::diagnostics::{CloudKitRequest, ServerError};
+use super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
 use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudLocation};
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::ICloudRequest;
@@ -32,10 +32,25 @@ const DELETE_BATCH: usize = 200;
 
 /// Named values required by `ICloudEventStore::query_records`.
 struct RecordQuery<'a> {
-    web_auth_token: &'a str,
+    web_auth_token: &'a ProviderSecretText,
     target: &'a ICloudSharedTarget,
     comparator: super::wire::Comparator,
     location: &'a str,
+}
+
+impl From<&[String]> for ICloudDelete {
+    fn from(batch: &[String]) -> Self {
+        Self {
+            operations: batch
+                .iter()
+                .map(|name| ICloudDeleteOperation::ForceDelete {
+                    record: ICloudRecordReference {
+                        record_name: name.clone(),
+                    },
+                })
+                .collect(),
+        }
+    }
 }
 
 impl ICloudEventStore<'_> {
@@ -69,12 +84,10 @@ impl ICloudEventStore<'_> {
                 },
                 target,
             );
-            let mut request = client
+            let request = client
                 .post(Self::icloud_database_url(target, PATH))
-                .header("Content-Type", "application/json");
-            for (name, value) in Self::icloud_auth_query(web_auth_token) {
-                request = request.query(&[(name, value)]);
-            }
+                .header("Content-Type", "application/json")
+                .query(&CloudKitQuery::from(web_auth_token));
             let operation = ICloudRequest::RecordQuery;
             let result: ICloudQueryResult = operation.json(request.json(&body)).await?;
             let parsed = match result {
@@ -127,9 +140,8 @@ impl ICloudEventStore<'_> {
             target,
             prefix,
         } = request;
-        let token = web_auth_token.expose();
         let records = Self::query_records(RecordQuery {
-            web_auth_token: token,
+            web_auth_token,
             target,
             comparator: super::wire::Comparator::BeginsWith,
             location: prefix,
@@ -173,23 +185,10 @@ impl ICloudEventStore<'_> {
             .collect::<Vec<_>>();
         let client = Client::new();
         for batch in names.chunks(DELETE_BATCH) {
-            let body = Self::with_icloud_zone(
-                ICloudDelete {
-                    operations: batch
-                        .iter()
-                        .map(|name| ICloudDeleteOperation {
-                            operation_type: super::wire::RecordOperation::ForceDelete,
-                            record: ICloudRecordReference {
-                                record_name: name.clone(),
-                            },
-                        })
-                        .collect(),
-                },
-                self.target,
-            );
+            let body = Self::with_icloud_zone(ICloudDelete::from(batch), self.target);
             let request = client
                 .post(Self::icloud_database_url(self.target, "records/modify"))
-                .query(&Self::icloud_auth_query(self.web_auth_token.expose()))
+                .query(&CloudKitQuery::from(self.web_auth_token))
                 .json(&body);
             let reply: Deletion = ICloudRequest::RecordDelete.json(request).await?;
             reply.confirm(batch)?;
@@ -270,10 +269,12 @@ impl Deletion {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod fetch_tests {
+    use super::super::wire::{ICloudCreate, ICloudCreateOperation, ZoneRequest};
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::test_fixtures::WasmFixture;
     use nook_core::{KeyringId, PlacedNamespace, StoreId};
+    use std::slice;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const QUERY: &str = "records/query";
@@ -365,15 +366,21 @@ mod fetch_tests {
         };
         let event = crate::storage::checked_event_write::tests::EventFixture::new()?;
         let name = ICloudEventStore::icloud_event_record_name(&tag, &event.event_id);
-        let body = ICloudEventStore::icloud_event_create_body(
-            store.target,
-            &tag,
-            &event.event_id,
-            &name,
-            str::from_utf8(&event.bytes)?,
+        let deletion = ICloudDelete::from(slice::from_ref(&name));
+        assert_eq!(
+            serde_json::to_value(&deletion)?,
+            serde_json::json!({"operations": [{
+                "operationType": "forceDelete",
+                "record": { "recordName": name }
+            }]})
         );
-        let [operation] = body.payload.operations;
-        let row = serde_json::to_string(&operation.record)?;
+        let checked = event.checked(location.location())?;
+        let write = store.bind(&checked)?;
+        let [ICloudCreateOperation::Create { record }] =
+            ZoneRequest::<ICloudCreate<'_>>::try_from(&write)?
+                .payload
+                .operations;
+        let row = serde_json::to_string(&record)?;
         let removed = format!(r#"{{"recordName":"{name}","deleted":true}}"#);
         let ack = format!(r#"{{"records":[{removed}]}}"#);
         let changes = |token: &str, rows: &str| {

@@ -2,8 +2,113 @@ use super::{
     CREDENTIAL_ID_MAX_LEN, DeviceKeyProtectionError, DeviceKeyProtectionResult, PRF_INPUT_LEN,
     PRF_OUTPUT_LEN, USER_HANDLE_MAX_LEN,
 };
+use sha2::{Digest, Sha256};
 use std::fmt;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
+
+/// The first eight digest bytes, in the stable order used by stored profiles.
+#[derive(Clone, PartialEq, Eq)]
+struct ProfileDigest {
+    bytes: [u8; 8],
+}
+
+impl From<&[u8]> for ProfileDigest {
+    fn from(value: &[u8]) -> Self {
+        let mut bytes = [0; 8];
+        for (slot, byte) in bytes.iter_mut().zip(Sha256::digest(value)) {
+            *slot = byte;
+        }
+        Self { bytes }
+    }
+}
+
+/// Non-authoritative correlation evidence for a passkey credential.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CredentialFingerprint(ProfileDigest);
+
+impl From<&WebAuthnCredentialId> for CredentialFingerprint {
+    fn from(WebAuthnCredentialId(bytes): &WebAuthnCredentialId) -> Self {
+        Self(bytes.as_slice().into())
+    }
+}
+
+impl From<&[u8]> for CredentialFingerprint {
+    /// The unlock browser report only supplies display metadata. It does not
+    /// admit a credential ID for use by a registration or recovery ceremony.
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            raw_numeric_public_api,
+            reason = "FFI boundary: hashes the browser WebAuthn rawId ArrayBuffer"
+        )
+    )]
+    fn from(raw_id: &[u8]) -> Self {
+        Self(raw_id.into())
+    }
+}
+
+/// Opaque display and storage label. Legacy labels stay byte-for-byte intact.
+/// A submitted label only acquires meaning when matched against a live credential.
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, tsify::Tsify,
+)]
+#[serde(transparent)]
+#[tsify(type = "string")]
+pub struct CredentialLabel(String);
+
+impl From<&str> for CredentialLabel {
+    fn from(submitted: &str) -> Self {
+        Self(submitted.to_owned())
+    }
+}
+
+impl From<CredentialFingerprint> for CredentialLabel {
+    fn from(CredentialFingerprint(digest): CredentialFingerprint) -> Self {
+        Self(format!("passkey_{}", hex::encode(digest.bytes)))
+    }
+}
+
+/// Only a stored profile requires a nonblank credential label. A stale or
+/// empty browser submission must still go through the live transaction guard.
+#[derive(PartialEq, Eq)]
+pub enum CredentialLabelPresence {
+    Blank,
+    Supplied,
+}
+
+impl From<&CredentialLabel> for CredentialLabelPresence {
+    fn from(CredentialLabel(label): &CredentialLabel) -> Self {
+        match label.trim() {
+            "" => Self::Blank,
+            _ => Self::Supplied,
+        }
+    }
+}
+
+/// The eight characters people compare by eye in a keyring choice.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub struct CredentialHint(String);
+
+impl From<&CredentialLabel> for CredentialHint {
+    fn from(CredentialLabel(label): &CredentialLabel) -> Self {
+        let body = label.strip_prefix("passkey_").unwrap_or(label);
+        Self(body.chars().take(8).collect())
+    }
+}
+
+/// Non-authoritative correlation evidence for an RP-scoped user handle.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, tsify::Tsify)]
+#[serde(transparent)]
+#[tsify(type = "string")]
+pub struct UserHandleFingerprint(String);
+
+impl From<&WebAuthnUserHandle> for UserHandleFingerprint {
+    fn from(WebAuthnUserHandle(bytes): &WebAuthnUserHandle) -> Self {
+        let digest = ProfileDigest::from(bytes.as_slice());
+        Self(format!("user_{}", hex::encode(digest.bytes)))
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WebAuthnCredentialId(Vec<u8>);

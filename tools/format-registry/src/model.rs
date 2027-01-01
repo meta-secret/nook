@@ -3,13 +3,6 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Registry {
-    pub manifest_version: u32,
-    pub types: Vec<TypeRecord>,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TypeKind {
@@ -124,9 +117,8 @@ impl TypeRecord {
     }
 }
 
-impl HistoricalPayload {
-    #[must_use]
-    pub fn archive_version(&self) -> Version {
-        TypeRecord::archive_version(self.version)
+impl From<&HistoricalPayload> for Version {
+    fn from(payload: &HistoricalPayload) -> Self {
+        TypeRecord::archive_version(payload.version)
     }
 }

@@ -3,32 +3,77 @@
 //! can still refer to different provider cursors.
 use super::{CloudFloor, Keys, Receipt, ReceiptRow, Snapshot};
 use crate::NookError;
-use crate::storage::ResumeEvidence;
+use crate::storage::drive_events::DriveCheckpoint;
+use crate::storage::github_events::GitHubCheckpointVersions;
+use crate::storage::icloud::ICloudCheckpoint;
 use js_sys::{JsString, Uint8Array};
 use nook_core::{
-    AppKey, CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize, EventId,
-    EventLogLocation, KeyringId, PlacedNamespace, Sha256Hex,
+    AppKey, CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize,
+    CloudInventoryCheckpoint, EventId, EventLogLocation, KeyringId, PlacedNamespace, Sha256Hex,
 };
 use rexie::TransactionMode;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, rc::Rc};
 use wasm_bindgen::JsCast;
 
-pub(crate) struct CloudCheckpoint<'a, T: ?Sized> {
-    pub(crate) device: &'a AppKey,
-    pub(crate) ids: &'a BTreeSet<EventId>,
-    pub(crate) checkpoint: &'a T,
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Restart {
+    pub(crate) membership: CloudInventoryCheckpoint,
+    pub(crate) cursor: Cursor,
+    pub(crate) revision: Sha256Hex,
 }
 
-pub(crate) struct Restored<T> {
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) enum Cursor {
+    Github {
+        account: Sha256Hex,
+        state: GitHubCheckpointVersions,
+    },
+    Drive {
+        account: Sha256Hex,
+        state: DriveCheckpoint,
+    },
+    ICloud(ICloudCheckpoint),
+}
+
+pub(crate) enum CloudCheckpoint<'a> {
+    Record {
+        device: &'a AppKey,
+        ids: &'a BTreeSet<EventId>,
+        checkpoint: Box<Restart>,
+    },
+    Omit(&'a BTreeSet<EventId>),
+}
+
+impl CloudCheckpoint<'_> {
+    fn ids(&self) -> &BTreeSet<EventId> {
+        match self {
+            Self::Record { ids, .. } | Self::Omit(ids) => ids,
+        }
+    }
+}
+
+pub(crate) struct Restored {
     pub(crate) placed: PlacedNamespace,
     pub(crate) ids: BTreeSet<EventId>,
-    pub(crate) checkpoint: T,
+    pub(crate) checkpoint: Restart,
 }
 
-pub(crate) struct CloudResume<T> {
+pub(crate) enum Restoration {
+    Cold,
+    Available(Box<Restored>),
+}
+
+pub(crate) struct CloudResume {
     pub(crate) guard: CloudGuard,
-    pub(crate) restored: ResumeEvidence<Restored<T>>,
+    pub(crate) restored: Restoration,
+}
+
+struct StagedCheckpoint {
+    snapshot: Rc<Snapshot>,
+    guard: CloudGuard,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -40,10 +85,10 @@ pub(crate) struct CloudGuard {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Envelope<T> {
+struct Envelope {
     #[serde(rename = "identity")]
     keyring: KeyringId,
-    checkpoint: T,
+    checkpoint: Restart,
 }
 
 impl Keys {
@@ -66,7 +111,7 @@ impl Keys {
 }
 
 impl CloudGuard {
-    fn open<T: DeserializeOwned>(&self, device: &AppKey, row: &Uint8Array) -> Option<Envelope<T>> {
+    fn open(&self, device: &AppKey, row: &Uint8Array) -> Option<Envelope> {
         let stamp = self.stamp.as_ref()?;
         let revision = self.revision.as_ref()?;
         if !CloudCheckpointSize::from(row.length()).supported() {
@@ -103,11 +148,11 @@ impl CloudFloor {
         Ok(guard)
     }
 
-    pub(crate) async fn open_at<T: DeserializeOwned>(
+    pub(crate) async fn open_at(
         provider: &str,
         location: &EventLogLocation,
         device: &AppKey,
-    ) -> Result<CloudResume<T>, NookError> {
+    ) -> Result<CloudResume, NookError> {
         let keys = Keys::new(provider, location);
         let db = Receipt::open(TransactionMode::ReadOnly).await?;
         let guard = keys.guard(&db).await?;
@@ -117,7 +162,7 @@ impl CloudFloor {
             .await
             .map_err(Receipt::failed)?
             .and_then(|row| row.dyn_into::<Uint8Array>().ok())
-            .and_then(|row| guard.open::<T>(device, &row));
+            .and_then(|row| guard.open(device, &row));
         let restored = if let Some(Envelope {
             keyring,
             checkpoint,
@@ -132,13 +177,13 @@ impl CloudFloor {
             };
             let floor = Self::new(provider, &placed);
             let prior = floor.read(&db).await?;
-            ResumeEvidence::Available(Restored {
+            Restoration::Available(Box::new(Restored {
                 placed,
                 ids: prior.ids.clone(),
                 checkpoint,
-            })
+            }))
         } else {
-            ResumeEvidence::Cold
+            Restoration::Cold
         };
         db.finish().await?;
         Ok(CloudResume { guard, restored })
@@ -164,32 +209,14 @@ impl CloudFloor {
         Ok(())
     }
 
-    pub(crate) async fn admit_checkpoint<T: Serialize + ?Sized>(
-        &self,
-        request: CloudCheckpoint<'_, T>,
-    ) -> Result<(), NookError> {
-        self.checkpoint(request.ids, Some(request)).await
-    }
-
-    pub(crate) async fn published_checkpoint<T: Serialize + ?Sized>(
-        &self,
-        request: CloudCheckpoint<'_, T>,
-    ) -> Result<(), NookError> {
-        self.checkpoint(request.ids, Some(request)).await
-    }
-
     pub(crate) async fn omit_checkpoint(&self, ids: &BTreeSet<EventId>) -> Result<(), NookError> {
-        self.checkpoint::<()>(ids, None).await
+        self.checkpoint(CloudCheckpoint::Omit(ids)).await
     }
 
-    async fn checkpoint<T: Serialize + ?Sized>(
-        &self,
-        ids: &BTreeSet<EventId>,
-        request: Option<CloudCheckpoint<'_, T>>,
-    ) -> Result<(), NookError> {
+    pub(crate) async fn checkpoint(&self, request: CloudCheckpoint<'_>) -> Result<(), NookError> {
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
-        let result = self.stage_checkpoint(&db, ids, request).await;
-        let (snapshot, guard) = match result {
+        let result = self.stage_checkpoint(&db, request).await;
+        let StagedCheckpoint { snapshot, guard } = match result {
             Ok(staged) => staged,
             Err(error) => {
                 db.transaction.abort().await.map_err(Receipt::failed)?;
@@ -202,19 +229,22 @@ impl CloudFloor {
         Ok(())
     }
 
-    async fn stage_checkpoint<T: Serialize + ?Sized>(
+    async fn stage_checkpoint(
         &self,
         db: &Receipt,
-        ids: &BTreeSet<EventId>,
-        request: Option<CloudCheckpoint<'_, T>>,
-    ) -> Result<(Rc<Snapshot>, CloudGuard), NookError> {
+        request: CloudCheckpoint<'_>,
+    ) -> Result<StagedCheckpoint, NookError> {
+        let ids = request.ids();
         let mut guard = self.current_guard(db).await?;
         let prior = self.read(db).await?;
         if !prior.ids.is_subset(ids) {
             return Err(Self::rollback());
         }
         if ids.is_empty() {
-            return Ok((prior, guard));
+            return Ok(StagedCheckpoint {
+                snapshot: prior,
+                guard,
+            });
         }
         let mut rows = Vec::new();
         let current = if prior.ids.len() == ids.len() {
@@ -224,17 +254,19 @@ impl CloudFloor {
         };
         let revision = current.revision.as_ref().ok_or_else(Self::rollback)?;
         let encoded = match request {
-            Some(snapshot) => CloudCheckpointCipher {
-                device: snapshot.device,
+            CloudCheckpoint::Record {
+                device, checkpoint, ..
+            } => CloudCheckpointCipher {
+                device,
                 target: &guard.target,
                 revision,
             }
             .seal(&Envelope {
                 keyring: self.keyring.clone(),
-                checkpoint: snapshot.checkpoint,
+                checkpoint: *checkpoint,
             })
             .map(Some),
-            None => Ok(None),
+            CloudCheckpoint::Omit(_) => Ok(None),
         };
         let bytes = match encoded {
             Ok(bytes) => bytes,
@@ -259,20 +291,30 @@ impl CloudFloor {
         db.write(rows).await?;
         guard.revision.clone_from(&current.revision);
         guard.stamp = Some(stamp);
-        Ok((current, guard))
+        Ok(StagedCheckpoint {
+            snapshot: current,
+            guard,
+        })
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use nook_core::StoreId;
+    use nook_core::{CloudInventory, CloudInventorySave, CloudInventoryUpdate, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
     fn keyring_checkpoint_keeps_its_persisted_field() -> anyhow::Result<()> {
-        let encoded = r#"{"identity":"idn_abcdefghijk","checkpoint":"cursor"}"#;
-        let envelope: Envelope<String> = serde_json::from_str(encoded)?;
+        let fixture = Fixture::new()?;
+        let CloudCheckpoint::Record { checkpoint, .. } = fixture.proposal("first")? else {
+            anyhow::bail!("missing checkpoint")
+        };
+        let encoded = format!(
+            r#"{{"identity":"idn_abcdefghijk","checkpoint":{}}}"#,
+            serde_json::to_string(&checkpoint)?
+        );
+        let envelope: Envelope = serde_json::from_str(&encoded)?;
         assert_eq!(envelope.keyring.as_str(), "idn_abcdefghijk");
         assert_eq!(serde_json::to_string(&envelope)?, encoded);
         Ok(())
@@ -288,7 +330,7 @@ mod tests {
     impl Fixture {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                target: format!("drive:{}", StoreId::generate()?.as_str()),
+                target: format!("github:{}", StoreId::generate()?),
                 placed: PlacedNamespace::vault(
                     KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::generate()?,
@@ -298,7 +340,7 @@ mod tests {
             })
         }
 
-        async fn restart(&self) -> Result<CloudResume<String>, NookError> {
+        async fn restart(&self) -> Result<CloudResume, NookError> {
             CloudFloor::open_at(&self.target, self.placed.location(), &self.device).await
         }
 
@@ -306,22 +348,48 @@ mod tests {
             CloudFloor::with_guard(&self.target, &self.placed, guard)
         }
 
-        fn proposal<'a>(&'a self, checkpoint: &'a str) -> CloudCheckpoint<'a, str> {
-            CloudCheckpoint {
+        fn proposal(&self, cursor: &str) -> anyhow::Result<CloudCheckpoint<'_>> {
+            let target = Sha256Hex::from_bytes(self.target.as_bytes());
+            let inventory = CloudInventory::default().observe(CloudInventoryUpdate {
+                scope: &target,
+                placement: &self.placed,
+                ids: &self.ids,
+            })?;
+            let CloudInventorySave::Ready(membership) = inventory.bounded_checkpoint()? else {
+                anyhow::bail!("fixture exceeds checkpoint budget")
+            };
+            let state = serde_json::from_value(serde_json::json!({
+                "version": "V1",
+                "target": target,
+                "commit": "a".repeat(40),
+                "tree": "b".repeat(40),
+                "entries": self.ids.iter().map(|id| (id, "c".repeat(40))).collect::<Vec<_>>(),
+            }))?;
+            Ok(CloudCheckpoint::Record {
                 device: &self.device,
                 ids: &self.ids,
-                checkpoint,
-            }
+                checkpoint: Box::new(Restart {
+                    membership,
+                    cursor: Cursor::Github {
+                        account: target,
+                        state,
+                    },
+                    revision: Sha256Hex::from_bytes(cursor.as_bytes()),
+                }),
+            })
         }
 
         async fn saved(&self, cursor: &str) -> anyhow::Result<CloudFloor> {
             let resumed = self.restart().await?;
-            let ResumeEvidence::Available(saved) = resumed.restored else {
+            let Restoration::Available(saved) = resumed.restored else {
                 anyhow::bail!("Checkpoint unexpectedly unavailable");
             };
             assert_eq!(saved.ids, self.ids);
             assert_eq!(saved.placed, self.placed);
-            assert_eq!(saved.checkpoint, cursor);
+            assert_eq!(
+                saved.checkpoint.revision,
+                Sha256Hex::from_bytes(cursor.as_bytes())
+            );
             Ok(self.floor(resumed.guard))
         }
     }
@@ -338,21 +406,19 @@ mod tests {
         let mut data = Fixture::new()?;
         let guard = CloudFloor::guard_at(&data.target, data.placed.location()).await?;
         let writer = data.floor(guard);
-        writer.admit_checkpoint(data.proposal("initial")).await?;
+        writer.checkpoint(data.proposal("initial")?).await?;
         let first = data.ids.clone();
         data.ids.insert(EventId::from_sha256_hex(&"cf".repeat(32))?);
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
         writer
-            .stage_checkpoint(&db, &data.ids, Some(data.proposal("interrupted")))
+            .stage_checkpoint(&db, data.proposal("interrupted")?)
             .await?;
         db.transaction.abort().await.map_err(Receipt::failed)?;
         let mut previous = data.ids.clone();
         data.ids.clone_from(&first);
         data.saved("initial").await?;
         std::mem::swap(&mut data.ids, &mut previous);
-        writer
-            .published_checkpoint(data.proposal("committed"))
-            .await?;
+        writer.checkpoint(data.proposal("committed")?).await?;
         let resumed = data.saved("committed").await?;
         assert!(resumed.admit(&first).await.is_err());
         resumed.admit_unchanged(&data.ids).await?;
@@ -371,28 +437,25 @@ mod tests {
     -> anyhow::Result<()> {
         let data = Fixture::new()?;
         let cold = data.restart().await?;
-        assert!(matches!(cold.restored, ResumeEvidence::Cold));
+        assert!(matches!(cold.restored, Restoration::Cold));
         let writer = data.floor(cold.guard);
-        writer.admit_checkpoint(data.proposal("initial")).await?;
+        writer.checkpoint(data.proposal("initial")?).await?;
         let other = data.saved("initial").await?;
         let stale = other.before_removal().await?;
-        writer.admit_checkpoint(data.proposal("advanced")).await?;
+        writer.checkpoint(data.proposal("advanced")?).await?;
         assert!(matches!(
             other.admit_unchanged(&data.ids).await,
             Err(NookError::CloudInventoryConflict)
         ));
         assert!(matches!(
-            other.published_checkpoint(data.proposal("stale")).await,
+            other.checkpoint(data.proposal("stale")?).await,
             Err(NookError::CloudInventoryConflict)
         ));
         assert!(stale.retire().await.is_err());
         let latest = data.saved("advanced").await?;
         latest.before_removal().await?.retire().await?;
         CloudFloor::require_unfiled(&data.target, data.placed.location()).await?;
-        assert!(matches!(
-            data.restart().await?.restored,
-            ResumeEvidence::Cold
-        ));
+        assert!(matches!(data.restart().await?.restored, Restoration::Cold));
         Ok(())
     }
 
@@ -408,14 +471,10 @@ mod tests {
     -> anyhow::Result<()> {
         let data = Fixture::new()?;
         let writer = data.floor(data.restart().await?.guard);
-        writer.admit_checkpoint(data.proposal("cursor")).await?;
-        let wrong = CloudFloor::open_at::<String>(
-            &data.target,
-            data.placed.location(),
-            &AppKey::generate()?,
-        )
-        .await?;
-        assert!(matches!(wrong.restored, ResumeEvidence::Cold));
+        writer.checkpoint(data.proposal("cursor")?).await?;
+        let wrong =
+            CloudFloor::open_at(&data.target, data.placed.location(), &AppKey::generate()?).await?;
+        assert!(matches!(wrong.restored, Restoration::Cold));
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
         db.rows
             .put(&Uint8Array::new_with_length(60), Some(&writer.keys.resume))
@@ -423,10 +482,10 @@ mod tests {
             .map_err(Receipt::failed)?;
         db.finish().await?;
         let corrupt = data.restart().await?;
-        assert!(matches!(corrupt.restored, ResumeEvidence::Cold));
+        assert!(matches!(corrupt.restored, Restoration::Cold));
         let floor = data.floor(corrupt.guard);
         assert!(floor.check(&BTreeSet::new()).await.is_err());
-        floor.admit_checkpoint(data.proposal("refreshed")).await?;
+        floor.checkpoint(data.proposal("refreshed")?).await?;
         data.saved("refreshed").await?;
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
         db.rows
@@ -459,24 +518,21 @@ mod tests {
     -> anyhow::Result<()> {
         let mut data = Fixture::new()?;
         let writer = data.floor(data.restart().await?.guard);
-        writer.admit_checkpoint(data.proposal("cursor")).await?;
+        writer.checkpoint(data.proposal("cursor")?).await?;
         let stale = data.saved("cursor").await?;
         writer.omit_checkpoint(&data.ids).await?;
-        assert!(matches!(
-            data.restart().await?.restored,
-            ResumeEvidence::Cold
-        ));
+        assert!(matches!(data.restart().await?.restored, Restoration::Cold));
         assert!(stale.omit_checkpoint(&data.ids).await.is_err());
         writer.admit_unchanged(&data.ids).await?;
         assert!(writer.check(&BTreeSet::new()).await.is_err());
-        writer.admit_checkpoint(data.proposal("new")).await?;
+        writer.checkpoint(data.proposal("new")?).await?;
         data.saved("new").await?;
         let old = data.ids.clone();
         data.ids.insert(EventId::from_sha256_hex(&"ef".repeat(32))?);
         let direct = CloudFloor::new(&data.target, &data.placed);
         direct.published(&data.ids).await?;
         let fresh = data.restart().await?;
-        assert!(matches!(fresh.restored, ResumeEvidence::Cold));
+        assert!(matches!(fresh.restored, Restoration::Cold));
         assert!(data.floor(fresh.guard).check(&old).await.is_err());
         assert!(matches!(
             writer.admit_unchanged(&old).await,

@@ -8,7 +8,7 @@ use crate::storage::keyring::MemberSigner;
 use crate::{BrowserPasskeyClient, NookPasskeyUnlockOptions};
 use nook_core::{
     AppKey, PasskeyDeviceProtectionMode, PasskeyIdentityUnlock, PasskeyRegistration,
-    PasskeyRegistrationInput, PublicKeyringLabel,
+    PasskeyRegistrationInput, PublicKeyringLabel, WebAuthnPrfOutput,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -38,7 +38,7 @@ impl NookVaultManager {
             return Err(NookError::invariant("The selected keyring changed during setup.").into());
         }
         self.cancel_local_keyring_creation();
-        if !record.has_reserved_join() {
+        if let nook_auth2::JoinReservations::Clear = record.reservations() {
             return Ok(NookFirstRunKeyringPreparation::Ready);
         }
         Self::ensure_no_pending_vault_creation().await?;
@@ -75,12 +75,12 @@ impl NookVaultManager {
         let options = NookPasskeyUnlockOptions::from_core(&record)?.request_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&options).await?;
         let material = {
-            let prf = BrowserPasskeyClient::require_prf_output(&credential)?;
+            let prf = WebAuthnPrfOutput::try_from(&credential)?;
             let _verified = record.unlock_passkey(&PasskeyIdentityUnlock {
-                stored_device_id: key.app_id().as_str(),
+                stored_device_id: key.app_id(),
                 prf_output: &prf,
             })?;
-            PasskeyRegistration::new(PasskeyRegistrationInput {
+            PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &record.credential_id()?,
                 user_handle: &record.user_handle()?,
                 prf_input: &record.prf_input()?,

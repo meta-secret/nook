@@ -26,7 +26,7 @@ pub struct PasskeyRegistrationInput<'a> {
 /// ```
 /// use nook_auth2::{PasskeyRegistration, PasskeyRegistrationInput, WebAuthnPrfOutput};
 /// let complete = |input: PasskeyRegistrationInput<'_>, output: &WebAuthnPrfOutput|
-///     -> anyhow::Result<_> { Ok(PasskeyRegistration::new(input).complete(output)?) };
+///     -> anyhow::Result<_> { Ok(PasskeyRegistration::from(input).complete(output)?) };
 /// ```
 ///
 /// ```compile_fail,E0382
@@ -70,9 +70,9 @@ pub struct PasskeyRegistration<'a> {
 /// ```
 ///
 /// ```compile_fail,E0451
-/// use nook_auth2::{AwaitingPasskeyAssertion, PasskeyRegistration, PasskeyAssertionRequest};
-/// let fabricate = |registration: PasskeyRegistration<'_>, request: PasskeyAssertionRequest| {
-///     let _ = AwaitingPasskeyAssertion { registration, request };
+/// use nook_auth2::{AwaitingPasskeyAssertion, PasskeyAssertionRequest};
+/// let substitute = |pending: AwaitingPasskeyAssertion<'_>, request: PasskeyAssertionRequest| {
+///     let _ = AwaitingPasskeyAssertion { request, ..pending };
 /// };
 /// ```
 ///
@@ -87,19 +87,21 @@ pub struct PasskeyRegistration<'a> {
 /// };
 /// ```
 pub struct AwaitingPasskeyAssertion<'a> {
-    registration: PasskeyRegistration<'a>,
+    user_handle: &'a WebAuthnUserHandle,
+    mode: PasskeyDeviceProtectionMode,
     request: PasskeyAssertionRequest,
 }
 pub enum PasskeyRegistrationOutcome<'a> {
     Complete(Box<PasskeyDeviceIdentityMaterial>),
     NeedsAssertion(AwaitingPasskeyAssertion<'a>),
 }
-impl<'a> PasskeyRegistration<'a> {
-    #[must_use]
-    pub fn new(input: PasskeyRegistrationInput<'a>) -> Self {
+impl<'a> From<PasskeyRegistrationInput<'a>> for PasskeyRegistration<'a> {
+    fn from(input: PasskeyRegistrationInput<'a>) -> Self {
         Self { input }
     }
+}
 
+impl<'a> PasskeyRegistration<'a> {
     pub fn resolve(
         self,
         output: PasskeyRegistrationPrfOutput,
@@ -116,7 +118,8 @@ impl<'a> PasskeyRegistration<'a> {
                 );
                 Ok(PasskeyRegistrationOutcome::NeedsAssertion(
                     AwaitingPasskeyAssertion {
-                        registration: self,
+                        user_handle: self.input.user_handle,
+                        mode: self.input.mode,
                         request,
                     },
                 ))
@@ -127,68 +130,82 @@ impl<'a> PasskeyRegistration<'a> {
         self,
         prf_output: &WebAuthnPrfOutput,
     ) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
-        match self.input.mode {
-            PasskeyDeviceProtectionMode::Standard => self.derive(prf_output),
-            PasskeyDeviceProtectionMode::AntiHacker => self.wrap(prf_output),
-        }
-    }
-    fn derive(
-        self,
-        prf_output: &WebAuthnPrfOutput,
-    ) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
-        let PasskeyRegistrationInput {
-            credential_id,
-            user_handle,
-            prf_input,
-            ..
-        } = self.input;
-
-        let identity_secret = user_handle.derive_identity(prf_output)?;
-        let signer = PasskeyMemberSigner::Derived(user_handle.derive_signing_seed(prf_output)?);
-        let identity = AppKey::from_secret_str(&identity_secret)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let record = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
-            credential_id,
-            user_handle,
-            prf_input,
-        })?;
-        Ok(PasskeyDeviceIdentityMaterial {
-            device_id: identity.app_id().to_string(),
-            identity_secret,
-            record,
-            signer,
-        })
-    }
-    fn wrap(
-        self,
-        prf_output: &WebAuthnPrfOutput,
-    ) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
-        let PasskeyRegistrationInput {
-            credential_id,
-            user_handle,
-            prf_input,
-            ..
-        } = self.input;
-
-        let identity =
-            AppKey::generate().map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let identity_secret = identity.secret_string();
-        let record = DeviceIdentityProtection::new(&identity_secret).with_passkey(
-            &PasskeyProtectionInput {
-                credential_id,
-                user_handle,
-                prf_input,
-                prf_output,
-            },
-        )?;
-        Ok(PasskeyDeviceIdentityMaterial {
-            device_id: identity.app_id().to_string(),
-            identity_secret,
-            record,
-            signer: PasskeyMemberSigner::Installation,
-        })
+        self.input.bind(prf_output).finish()
     }
 }
+
+/// A derived identity and signer use the same handle and PRF response.
+/// An installation seals a fresh app key and never derives its signer.
+enum PasskeyCompletion<'a> {
+    Derive {
+        metadata: PasskeyRecordMetadata<'a>,
+        output: &'a WebAuthnPrfOutput,
+    },
+    ProtectInstallation(PasskeyProtectionInput<'a>),
+}
+
+impl<'a> PasskeyRegistrationInput<'a> {
+    fn bind(self, output: &'a WebAuthnPrfOutput) -> PasskeyCompletion<'a> {
+        let Self {
+            credential_id,
+            user_handle,
+            prf_input,
+            mode,
+        } = self;
+        match mode {
+            PasskeyDeviceProtectionMode::Standard => PasskeyCompletion::Derive {
+                metadata: PasskeyRecordMetadata {
+                    credential_id,
+                    user_handle,
+                    prf_input,
+                },
+                output,
+            },
+            PasskeyDeviceProtectionMode::AntiHacker => {
+                PasskeyCompletion::ProtectInstallation(PasskeyProtectionInput {
+                    credential_id,
+                    user_handle,
+                    prf_input,
+                    prf_output: output,
+                })
+            }
+        }
+    }
+}
+
+impl PasskeyCompletion<'_> {
+    fn finish(self) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
+        match self {
+            Self::Derive { metadata, output } => {
+                let identity_secret = metadata.user_handle.derive_identity(output)?;
+                let signer =
+                    PasskeyMemberSigner::Derived(metadata.user_handle.derive_signing_seed(output)?);
+                let identity = AppKey::from_secret_str(&identity_secret)
+                    .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+                Ok(PasskeyDeviceIdentityMaterial {
+                    device_id: identity.app_id().clone(),
+                    identity_secret,
+                    record: WrappedDeviceIdentity::passkey_derived(&metadata)?,
+                    signer,
+                })
+            }
+            Self::ProtectInstallation(input) => {
+                let identity = AppKey::generate()
+                    .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+                let identity_secret = identity.secret_string();
+                let record =
+                    DeviceIdentityProtection::new(&identity_secret).with_passkey(&input)?;
+                Ok(PasskeyDeviceIdentityMaterial {
+                    device_id: identity.app_id().clone(),
+                    identity_secret,
+                    record,
+                    signer: PasskeyMemberSigner::Installation,
+                })
+            }
+        }
+    }
+}
+
 impl AwaitingPasskeyAssertion<'_> {
     #[must_use]
     pub fn request(&self) -> &PasskeyAssertionRequest {
@@ -198,20 +215,27 @@ impl AwaitingPasskeyAssertion<'_> {
         self,
         prf_output: &WebAuthnPrfOutput,
     ) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
-        self.registration.complete(prf_output)
+        PasskeyRegistrationInput {
+            credential_id: self.request.credential_id(),
+            prf_input: self.request.prf_input(),
+            user_handle: self.user_handle,
+            mode: self.mode,
+        }
+        .bind(prf_output)
+        .finish()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{
-        DeviceKeyProtectionSetup, DeviceKeyProtectionVersion, PasskeyIdentityUnlock,
-        PasskeyRecoveryInput, PasskeyRecoveryRequest, WrappedDeviceIdentity,
+        DeviceKeyProtectionSetup, PasskeyIdentityUnlock, PasskeyRecoveryInput,
+        PasskeyRecoveryRequest, WrappedDeviceIdentity,
     };
     use super::*;
     use crate::auth::mock_passkey::{
-        MemoryPasskeyAuthenticator, MockPasskeyAssertionRequest, MockPasskeyError,
-        MockPasskeyRegistration, MockPasskeyRegistrationRequest, MockPasskeyUserAuthorization,
+        MemoryPasskeyAuthenticator, MockPasskeyAssertionRequest, MockPasskeyRegistration,
+        MockPasskeyRegistrationRequest, MockPasskeyUserAuthorization,
     };
     const TEST_RP_ID: &str = "localhost";
     struct RegistrationFixture {
@@ -257,7 +281,7 @@ mod tests {
             let registration = self.approved_mock_registration(&setup)?;
             let credential_id =
                 RegistrationFixture::typed_credential_id(registration.credential_id())?;
-            let resolution = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let resolution = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: setup.user_handle(),
                 prf_input: setup.prf_input(),
@@ -286,7 +310,7 @@ mod tests {
             PasskeyDeviceProtectionMode::Standard,
             PasskeyDeviceProtectionMode::AntiHacker,
         ] {
-            let registration = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let registration = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: &user_handle,
                 prf_input: &prf_input,
@@ -299,8 +323,6 @@ mod tests {
             };
             assert_eq!(pending.request().credential_id(), &credential_id);
             assert_eq!(pending.request().prf_input(), &prf_input);
-            assert_eq!(pending.registration.input.user_handle, &user_handle);
-            assert_eq!(pending.registration.input.mode, mode);
             let material = pending.complete(&output)?;
             assert_eq!(material.record().credential_id()?, credential_id);
             assert_eq!(material.record().user_handle()?, user_handle);
@@ -313,7 +335,7 @@ mod tests {
                 })?,
                 *material.identity_secret()
             );
-            let immediate = PasskeyRegistration::new(PasskeyRegistrationInput {
+            let immediate = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
                 user_handle: &user_handle,
                 prf_input: &prf_input,
@@ -352,85 +374,12 @@ mod tests {
     }
 
     #[test]
-    fn ending_an_incomplete_continuation_keeps_borrowed_setup_unchanged() -> anyhow::Result<()> {
-        let setup = DeviceKeyProtectionSetup::generate()?;
-        let before = setup.clone();
-        let credential_id = RegistrationFixture::typed_credential_id(&[7; 48])?;
-        let original_credential = credential_id.clone();
-        {
-            let outcome = PasskeyRegistration::new(PasskeyRegistrationInput {
-                credential_id: &credential_id,
-                user_handle: setup.user_handle(),
-                prf_input: setup.prf_input(),
-                mode: PasskeyDeviceProtectionMode::AntiHacker,
-            })
-            .resolve(PasskeyRegistrationPrfOutput::Unavailable)?;
-            let PasskeyRegistrationOutcome::NeedsAssertion(pending) = outcome else {
-                anyhow::bail!("missing PRF must not create identity material");
-            };
-            assert_eq!(pending.request().credential_id(), &credential_id);
-        }
-        assert_eq!(setup, before);
-        assert_eq!(credential_id, original_credential);
-        Ok(())
-    }
-
-    #[test]
-    fn passkey_workflow_setup_completes_with_registration_prf() -> anyhow::Result<()> {
-        let mut fixture = RegistrationFixture::new();
-        let (setup, registration, material) = fixture.complete_mock_registration()?;
-
-        assert_eq!(
-            material.record().credential_id()?.as_ref(),
-            registration.credential_id()
-        );
-        assert_eq!(material.record().user_handle()?, *setup.user_handle());
-        assert_eq!(material.record().prf_input()?, *setup.prf_input());
-        assert_eq!(
-            material.identity_secret(),
-            &setup
-                .user_handle()
-                .derive_identity(&RegistrationFixture::typed_prf_output(
-                    registration.prf_output()
-                )?)?
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn mode_aware_registration_creates_wrapped_local_identity() -> anyhow::Result<()> {
-        let mut fixture = RegistrationFixture::new();
-        let setup = DeviceKeyProtectionSetup::generate()?;
-        let registration = fixture.approved_mock_registration(&setup)?;
-        let credential_id = RegistrationFixture::typed_credential_id(registration.credential_id())?;
-        let resolution = PasskeyRegistration::new(PasskeyRegistrationInput {
-            credential_id: &credential_id,
-            user_handle: setup.user_handle(),
-            prf_input: setup.prf_input(),
-            mode: PasskeyDeviceProtectionMode::AntiHacker,
-        })
-        .resolve(PasskeyRegistrationPrfOutput::Available(
-            RegistrationFixture::typed_prf_output(registration.prf_output())?,
-        ))?;
-        let PasskeyRegistrationOutcome::Complete(material) = resolution else {
-            return Err(anyhow::anyhow!(
-                "registration should complete from create() PRF output"
-            ));
-        };
-        assert!(matches!(
-            material.record(),
-            WrappedDeviceIdentity::PasskeyWrappedLocal(_)
-        ));
-        Ok(())
-    }
-
-    #[test]
     fn passkey_workflow_prf_missing_registration_falls_back_to_assertion() -> anyhow::Result<()> {
         let mut fixture = RegistrationFixture::new();
         let setup = DeviceKeyProtectionSetup::generate()?;
         let registration = fixture.approved_mock_registration(&setup)?;
         let credential_id = RegistrationFixture::typed_credential_id(registration.credential_id())?;
-        let resolution = PasskeyRegistration::new(PasskeyRegistrationInput {
+        let resolution = PasskeyRegistration::from(PasskeyRegistrationInput {
             credential_id: &credential_id,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
@@ -499,17 +448,13 @@ mod tests {
         assert_eq!(assertion.credential_id(), registration.credential_id());
         assert_eq!(&unlocked, material.identity_secret());
 
-        let mut wrong_version = material.record().clone();
-        let WrappedDeviceIdentity::PasskeyDerived(inner) = &mut wrong_version else {
-            return Err(anyhow::anyhow!("expected passkey-derived record"));
-        };
-        inner.version = DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL;
+        let wrong_output = RegistrationFixture::typed_prf_output(&[99u8; 32])?;
         assert!(matches!(
-            wrong_version.unlock_passkey(&PasskeyIdentityUnlock {
+            material.record().unlock_passkey(&PasskeyIdentityUnlock {
                 stored_device_id: material.device_id(),
-                prf_output: &RegistrationFixture::typed_prf_output(assertion.prf_output())?
+                prf_output: &wrong_output,
             }),
-            Err(DeviceKeyProtectionError::UnsupportedVersion(_))
+            Err(DeviceKeyProtectionError::DeviceIdentityMismatch)
         ));
         Ok(())
     }
@@ -544,111 +489,6 @@ mod tests {
             recovered.record().prf_input()?,
             WebAuthnPrfInput::deterministic()
         );
-        Ok(())
-    }
-
-    #[test]
-    fn passkey_workflow_denial_blocks_registration_and_assertion() -> anyhow::Result<()> {
-        let mut fixture = RegistrationFixture::new();
-        let setup = DeviceKeyProtectionSetup::generate()?;
-        let denied_registration = fixture.authenticator.register(
-            MockPasskeyRegistrationRequest::new(
-                TEST_RP_ID,
-                "Denied",
-                setup.user_handle().as_ref().to_vec(),
-                setup.prf_input().as_ref().to_vec(),
-            ),
-            MockPasskeyUserAuthorization::Denied,
-        );
-        assert!(matches!(
-            denied_registration,
-            Err(MockPasskeyError::AuthorizationDenied)
-        ));
-
-        let registration = fixture.approved_mock_registration(&setup)?;
-        let credential_id = RegistrationFixture::typed_credential_id(registration.credential_id())?;
-        let PasskeyRegistrationOutcome::NeedsAssertion(pending) =
-            PasskeyRegistration::new(PasskeyRegistrationInput {
-                credential_id: &credential_id,
-                user_handle: setup.user_handle(),
-                prf_input: setup.prf_input(),
-                mode: PasskeyDeviceProtectionMode::Standard,
-            })
-            .resolve(PasskeyRegistrationPrfOutput::Unavailable)?
-        else {
-            return Err(anyhow::anyhow!(
-                "registration without PRF output requires a follow-up assertion"
-            ));
-        };
-        let request = pending.request();
-        let denied_assertion = fixture.authenticator.authenticate(
-            &MockPasskeyAssertionRequest::with_allowed_credential(
-                TEST_RP_ID,
-                request.credential_id().as_ref().to_vec(),
-                request.prf_input().as_ref().to_vec(),
-            ),
-            MockPasskeyUserAuthorization::Denied,
-        );
-
-        assert!(matches!(
-            denied_assertion,
-            Err(MockPasskeyError::AuthorizationDenied)
-        ));
-        Ok(())
-    }
-
-    #[test]
-    fn passkey_workflow_wrong_rp_or_unknown_credential_is_rejected() -> anyhow::Result<()> {
-        let mut fixture = RegistrationFixture::new();
-        let (_, registration, material) = fixture.complete_mock_registration()?;
-        let request = material.record().assertion_request()?;
-
-        let wrong_rp = fixture.authenticator.authenticate(
-            &MockPasskeyAssertionRequest::with_allowed_credential(
-                "example.com",
-                request.credential_id().as_ref().to_vec(),
-                request.prf_input().as_ref().to_vec(),
-            ),
-            MockPasskeyUserAuthorization::Approved,
-        );
-        let unknown_credential = fixture.authenticator.authenticate(
-            &MockPasskeyAssertionRequest::with_allowed_credential(
-                TEST_RP_ID,
-                vec![44; registration.credential_id().len()],
-                request.prf_input().as_ref().to_vec(),
-            ),
-            MockPasskeyUserAuthorization::Approved,
-        );
-
-        assert!(matches!(wrong_rp, Err(MockPasskeyError::RpIdMismatch)));
-        assert!(matches!(
-            unknown_credential,
-            Err(MockPasskeyError::NoMatchingCredential)
-        ));
-        Ok(())
-    }
-
-    #[test]
-    fn passkey_workflow_reconstructs_request_metadata_and_rejects_mismatched_identity()
-    -> anyhow::Result<()> {
-        let mut fixture = RegistrationFixture::new();
-        let (_, registration, material) = fixture.complete_mock_registration()?;
-        let request = material.record().assertion_request()?;
-
-        assert_eq!(
-            request.credential_id().as_ref(),
-            registration.credential_id()
-        );
-        assert_eq!(request.prf_input(), &WebAuthnPrfInput::deterministic());
-
-        let wrong_output = RegistrationFixture::typed_prf_output(&[99u8; 32])?;
-        assert!(matches!(
-            material.record().unlock_passkey(&PasskeyIdentityUnlock {
-                stored_device_id: material.device_id(),
-                prf_output: &wrong_output
-            }),
-            Err(DeviceKeyProtectionError::DeviceIdentityMismatch)
-        ));
         Ok(())
     }
 }

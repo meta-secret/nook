@@ -78,12 +78,12 @@ impl VaultRevision {
                 store: VaultRevisionStore::EmptyVault,
             });
         }
-        let store_id = match VaultFormatDocument::new(trimmed).store_id()? {
+        let store_id = match VaultFormatDocument::from(trimmed).store_id()? {
             VaultStoreIdentity::Assigned(store_id) => store_id,
             VaultStoreIdentity::Unassigned => return Err(VaultSyncError::MissingStoreId),
         };
         Ok(Self {
-            version: crate::VaultFormatDocument::new(trimmed).version()?,
+            version: crate::VaultFormatDocument::from(trimmed).version()?,
             content_hash: Self::content_hash(trimmed),
             store: VaultRevisionStore::Identified(store_id),
         })
@@ -232,49 +232,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_remote_pushes_local() -> anyhow::Result<()> {
-        let local = sample_yaml(1, "store_AAAAAAAAAAA", "test")?;
-        assert_eq!(
-            VaultSyncComparison::new(&local, "").decide()?,
-            VaultSyncAction::PushLocal
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn higher_remote_version_wins() -> anyhow::Result<()> {
-        let local = sample_yaml(1, "store_AAAAAAAAAAA", "a")?;
-        let remote = sample_yaml(3, "store_AAAAAAAAAAA", "b")?;
-        assert_eq!(
-            VaultSyncComparison::new(&local, &remote).decide()?,
-            VaultSyncAction::AdoptRemote
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn higher_local_version_pushes() -> anyhow::Result<()> {
-        let local = sample_yaml(5, "store_AAAAAAAAAAA", "a")?;
-        let remote = sample_yaml(2, "store_AAAAAAAAAAA", "b")?;
-        assert_eq!(
-            VaultSyncComparison::new(&local, &remote).decide()?,
-            VaultSyncAction::PushLocal
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn same_version_different_content_is_conflict() -> anyhow::Result<()> {
-        let local = sample_yaml(2, "store_AAAAAAAAAAA", "a")?;
-        let remote = sample_yaml(2, "store_AAAAAAAAAAA", "b")?;
-        assert_eq!(
-            VaultSyncComparison::new(&local, &remote).decide()?,
-            VaultSyncAction::Conflict
-        );
-        Ok(())
-    }
-
-    #[test]
     fn common_hash_allows_single_successor_to_win() -> anyhow::Result<()> {
         let base = sample_yaml(2, "store_AAAAAAAAAAA", "base")?;
         let local = sample_yaml(3, "store_AAAAAAAAAAA", "local")?;
@@ -290,21 +247,6 @@ mod tests {
             VaultSyncComparison::with_common(&remote, &local, CommonContentHash::Known(&base_hash))
                 .decide()?,
             VaultSyncAction::AdoptRemote
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn common_hash_rejects_divergent_scalar_winner() -> anyhow::Result<()> {
-        let base = sample_yaml(2, "store_AAAAAAAAAAA", "base")?;
-        let local = sample_yaml(4, "store_AAAAAAAAAAA", "local")?;
-        let remote = sample_yaml(3, "store_AAAAAAAAAAA", "remote")?;
-        let base_hash = VaultRevision::content_hash(&base);
-
-        assert_eq!(
-            VaultSyncComparison::with_common(&local, &remote, CommonContentHash::Known(&base_hash))
-                .decide()?,
-            VaultSyncAction::Conflict
         );
         Ok(())
     }

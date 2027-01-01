@@ -126,7 +126,7 @@ impl From<SecretRecordCount> for usize {
 }
 
 /// Zero-based offset into a secret-query result set.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SecretPageOffset(usize);
 
 impl SecretPageOffset {
@@ -155,7 +155,7 @@ impl From<SecretPageOffset> for usize {
 }
 
 /// Maximum number of secret records requested in one page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SecretPageLimit(usize);
 
 impl From<usize> for SecretPageLimit {

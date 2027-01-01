@@ -373,23 +373,25 @@ mod tests {
                 "type":"login",
                 "content":{"passkeys":entries},
             }}]}}}))?;
-            Ok(ProtonPassImportInput::from_bytes(&bytes).plan()?)
+            Ok(ProtonPassImportInput::from(bytes.as_slice()).plan()?)
         }
 
         fn assert_skipped(cases: impl IntoIterator<Item = (Value, Reason)>) -> anyhow::Result<()> {
             for (entry, reason) in cases {
                 let plan = Self::plan(&[entry])?;
                 assert!(plan.items.is_empty(), "{reason:?} imported");
-                assert_eq!(Self::skips(&plan), [(reason, 1)]);
-                assert_eq!(usize::from(plan.skipped_unsupported), 1);
+                assert_eq!(Self::skips(&plan), [(reason, 1.into())]);
+                assert_eq!(plan.skipped_unsupported, 1.into());
             }
             Ok(())
         }
 
-        fn skips(plan: &ProtonPassImportPlan) -> Vec<(Reason, usize)> {
+        fn skips(
+            plan: &ProtonPassImportPlan,
+        ) -> Vec<(Reason, crate::SecretImportUnsupportedRecordCount)> {
             plan.passkey_skips
                 .counts()
-                .map(|skip| (skip.reason, usize::from(skip.count)))
+                .map(|skip| (skip.reason, skip.count))
                 .collect()
         }
     }
@@ -416,7 +418,7 @@ mod tests {
             assert_eq!(passkey.user_display_name, "Alice");
             assert_eq!(u32::from(passkey.signature_count), 0);
             assert!(plan.passkey_skips.is_empty());
-            assert_eq!(usize::from(plan.skipped_unsupported), 0);
+            assert_eq!(plan.skipped_unsupported, 0.into());
         }
         Ok(())
     }
@@ -744,13 +746,13 @@ mod tests {
         assert_eq!(
             UpstreamPasskey::skips(&plan),
             [
-                (Reason::MalformedEntry, 1),
-                (Reason::KeyType(KeyType::Okp), 1),
-                (Reason::PrfState, 2),
+                (Reason::MalformedEntry, 1.into()),
+                (Reason::KeyType(KeyType::Okp), 1.into()),
+                (Reason::PrfState, 2.into()),
             ]
         );
-        assert_eq!(usize::from(plan.passkey_skips.total()), 4);
-        assert_eq!(usize::from(plan.skipped_unsupported), 4);
+        assert_eq!(plan.passkey_skips.total(), 4.into());
+        assert_eq!(plan.skipped_unsupported, 4.into());
         Ok(())
     }
 
@@ -763,14 +765,14 @@ mod tests {
                 UpstreamPasskey::new()?.credential("/key/alg/c").set(json!("ES384"))?.entry()?,
             ]},
         }}]}}}))?;
-        let plan = ProtonPassImportInput::from_bytes(&bytes).plan()?;
+        let plan = ProtonPassImportInput::from(bytes.as_slice()).plan()?;
         let [SecretValue::Login(login), SecretValue::Passkey(_)] = plan.items.as_slice() else {
             anyhow::bail!("expected the login and the supported key")
         };
         assert!(login.notes.contains("otpauth://totp/synthetic"));
         assert_eq!(
             UpstreamPasskey::skips(&plan),
-            [(Reason::Algorithm(Algorithm::Es384), 1)]
+            [(Reason::Algorithm(Algorithm::Es384), 1.into())]
         );
         Ok(())
     }
@@ -779,8 +781,11 @@ mod tests {
     fn malformed_passkey_only_item_is_counted_once() -> anyhow::Result<()> {
         let plan = UpstreamPasskey::plan(&[json!({})])?;
         assert!(plan.items.is_empty());
-        assert_eq!(UpstreamPasskey::skips(&plan), [(Reason::MalformedEntry, 1)]);
-        assert_eq!(usize::from(plan.skipped_unsupported), 1);
+        assert_eq!(
+            UpstreamPasskey::skips(&plan),
+            [(Reason::MalformedEntry, 1.into())]
+        );
+        assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }
 }

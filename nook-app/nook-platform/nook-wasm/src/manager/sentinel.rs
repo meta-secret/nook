@@ -23,6 +23,8 @@ use nook_core::{
     VaultMetaState, VaultType,
 };
 use std::mem;
+mod ceremony;
+pub(in crate::manager) use ceremony::{GenesisCeremony, ShareInvitation, UnlockCeremony};
 mod delivery;
 mod genesis_finalization;
 #[path = "sentinel_policy.rs"]
@@ -34,7 +36,7 @@ pub(crate) use genesis_finalization::PendingSentinelGenesisFinalization;
 
 #[cfg(test)]
 use super::VaultCryptoState;
-use super::{CeremonyState, NookVaultManager, VaultNameState};
+use super::{NookVaultManager, VaultNameState};
 use crate::NookError;
 use crate::conversion::LoadedVault;
 
@@ -90,17 +92,14 @@ impl NookVaultManager {
         let identity = self.unlocked_app_key()?;
         let signing = self.ensure_signing_identity().await?;
         let session = args.start(&identity, &signing)?;
-        self.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
-        self.sentinel_genesis = CeremonyState::Active(session);
+        self.sentinel_genesis = GenesisCeremony::from(session);
         Ok(self.sentinel_genesis_status())
     }
 
     /// Public pairing request rendered as QR/link/paste JSON by the web layer.
     #[wasm_bindgen]
     pub fn sentinel_genesis_request_json(&self) -> Result<String, crate::NookRejection> {
-        let session = self
-            .sentinel_genesis
-            .get("No Sentinel genesis ceremony is active.")?;
+        let session = self.sentinel_genesis.roster()?;
         Ok(serde_json::to_string(session.request())
             .map_err(|error| NookError::Serialization(error.to_string()))?)
     }
@@ -150,7 +149,7 @@ impl NookVaultManager {
             .and_then(CheckedSentinelGenesisResponse::sign)?;
         let response_json = serde_json::to_string(&response)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
-        self.pending_sentinel_genesis_request = CeremonyState::Active(request);
+        self.pending_sentinel_genesis_request = ShareInvitation::from(request);
         Ok(response_json)
     }
 
@@ -166,7 +165,7 @@ impl NookVaultManager {
         .canonical_request()?;
         let request: nook_core::SentinelGenesisRequest = serde_json::from_str(&request_json)
             .map_err(|error| NookError::Serialization(error.to_string()))?;
-        self.pending_sentinel_genesis_request = CeremonyState::Active(request);
+        self.pending_sentinel_genesis_request = ShareInvitation::from(request);
         Ok(())
     }
 
@@ -178,44 +177,33 @@ impl NookVaultManager {
         response_json: &str,
         participant_label: &str,
     ) -> Result<NookSentinelGenesisStatus, crate::NookRejection> {
-        self.sentinel_genesis
-            .get("No Sentinel genesis ceremony is active.")?;
+        self.sentinel_genesis.roster()?;
         let response_json = (nook_core::SentinelGenesisLinkInput {
             input: response_json,
         })
         .canonical_response()?;
-        let session = match mem::replace(&mut self.sentinel_genesis, CeremonyState::Inactive) {
-            CeremonyState::Active(session) => session,
-            CeremonyState::Inactive => {
-                return Err(NookError::invariant("No Sentinel genesis ceremony is active.").into());
-            }
+        let GenesisCeremony::Roster(session) = mem::take(&mut self.sentinel_genesis) else {
+            return Err(NookError::invariant("No Sentinel genesis ceremony is active.").into());
         };
-        let (session, result) = match session.collect_payload(&response_json, participant_label) {
-            Ok(session) => (session, Ok(())),
+        self.sentinel_genesis = match session.collect_payload(&response_json, participant_label) {
+            Ok(session) => GenesisCeremony::from(session),
             Err(rejected) => {
                 let (session, error) = rejected.into_parts();
-                (session, Err(error))
+                self.sentinel_genesis = GenesisCeremony::from(session);
+                return Err(error.into());
             }
         };
-        self.sentinel_genesis_phase = SentinelGenesisPhase::from_session(&session);
-        self.sentinel_genesis = CeremonyState::Active(session);
-        result?;
         Ok(self.sentinel_genesis_status())
     }
 
     #[wasm_bindgen]
     pub fn sentinel_genesis_status(&self) -> NookSentinelGenesisStatus {
-        match &self.sentinel_genesis {
-            CeremonyState::Active(session) => NookSentinelGenesisStatus::from_session(session),
-            CeremonyState::Inactive => {
-                NookSentinelGenesisStatus::from_phase(self.sentinel_genesis_phase)
-            }
-        }
+        NookSentinelGenesisStatus::from(&self.sentinel_genesis)
     }
 
     #[wasm_bindgen(getter, js_name = sentinelGenesisPhase)]
     pub fn sentinel_genesis_phase(&self) -> nook_core::SentinelGenesisPhase {
-        self.sentinel_genesis_phase
+        SentinelGenesisPhase::from(&self.sentinel_genesis)
     }
 
     /// Record browser delivery completion after the host has activated the new
@@ -224,11 +212,12 @@ impl NookVaultManager {
     pub fn complete_sentinel_genesis_delivery(
         &mut self,
     ) -> Result<nook_core::SentinelGenesisPhase, crate::NookRejection> {
-        self.sentinel_genesis_phase = self
-            .sentinel_genesis_phase
+        let phase = self
+            .sentinel_genesis_phase()
             .complete_delivery()
             .map_err(NookError::from)?;
-        Ok(self.sentinel_genesis_phase)
+        self.sentinel_genesis = GenesisCeremony::Complete;
+        Ok(phase)
     }
 
     /// Start a signed, session-bound quorum unlock request. No opened share is
@@ -265,15 +254,13 @@ impl NookVaultManager {
                 .collect(own_response)
                 .map_err(|rejected| rejected.into_parts().1)?;
         }
-        self.sentinel_unlock = CeremonyState::Active(session);
+        self.sentinel_unlock = UnlockCeremony::from(session);
         self.sentinel_unlock_session_status()
     }
 
     #[wasm_bindgen]
     pub fn sentinel_unlock_request_json(&self) -> Result<String, crate::NookRejection> {
-        let session = self
-            .sentinel_unlock
-            .get("No Sentinel unlock ceremony is active.")?;
+        let session = self.sentinel_unlock.session()?;
         Ok(serde_json::to_string(&session.request())
             .map_err(|error| NookError::Serialization(error.to_string()))?)
     }
@@ -354,10 +341,10 @@ impl NookVaultManager {
             .map_err(|error| NookError::Serialization(error.to_string()))?;
         let session = self.take_sentinel_unlock()?;
         self.sentinel_unlock = match session.collect(response) {
-            Ok(session) => CeremonyState::Active(session),
+            Ok(session) => UnlockCeremony::from(session),
             Err(rejected) => {
                 let (session, error) = rejected.into_parts();
-                self.sentinel_unlock = CeremonyState::Active(session);
+                self.sentinel_unlock = UnlockCeremony::from(session);
                 return Err(error.into());
             }
         };
@@ -369,10 +356,10 @@ impl NookVaultManager {
         &self,
     ) -> Result<NookSentinelUnlockSessionStatus, crate::NookRejection> {
         match &self.sentinel_unlock {
-            CeremonyState::Active(session) => {
+            UnlockCeremony::Collecting(session) => {
                 NookSentinelUnlockSessionStatus::from_status(session.status()).map_err(Into::into)
             }
-            CeremonyState::Inactive => Ok(NookSentinelUnlockSessionStatus::inactive()),
+            UnlockCeremony::Inactive => Ok(NookSentinelUnlockSessionStatus::inactive()),
         }
     }
 
@@ -386,10 +373,7 @@ impl NookVaultManager {
         let delivery: nook_core::SentinelGenesisShareDelivery =
             serde_json::from_str(&delivery_json)
                 .map_err(|error| NookError::Serialization(error.to_string()))?;
-        let request = self
-            .pending_sentinel_genesis_request
-            .get("Paste the initiator request in the share section before accepting delivery.")?
-            .clone();
+        let request = self.pending_sentinel_genesis_request.request()?.clone();
         let identity = self.unlocked_app_key()?;
         let record = delivery
             .check(&nook_core::SentinelGenesisDeliveryRecipient {
@@ -413,7 +397,7 @@ impl NookVaultManager {
         .await?;
 
         self.install_accepted_sentinel_delivery(&delivery, &record)?;
-        self.pending_sentinel_genesis_request = CeremonyState::Inactive;
+        self.pending_sentinel_genesis_request = ShareInvitation::Absent;
         Ok(serde_json::to_string(&record)
             .map_err(|error| NookError::Serialization(error.to_string()))?)
     }
@@ -427,7 +411,7 @@ impl NookVaultManager {
         content: &str,
         identity: &nook_core::AppKey,
     ) -> Result<LoadedVault, NookError> {
-        let architecture = VaultFormatDocument::new(content).architecture()?;
+        let architecture = VaultFormatDocument::from(content).architecture()?;
         if architecture.vault_type == VaultType::Sentinel {
             let keys = self
                 .vault
@@ -436,8 +420,8 @@ impl NookVaultManager {
                 .map_err(|_| MultiDeviceError::SentinelCeremonyRequired)?;
             // Session already holds reconstructed keys — hydrate records without
             // resolving auth envelopes.
-            let format = VaultFormatDocument::new(content).detect()?;
-            let stored_records = VaultFormatDocument::new(content).deserialize(format)?;
+
+            let stored_records = VaultFormatDocument::from(content).read_records()?;
             let meta = VaultMetaState::from_stored_records(&stored_records)?;
             return Ok(LoadedVault {
                 meta,
@@ -454,10 +438,9 @@ impl NookVaultManager {
         &mut self,
         content: &str,
     ) -> Result<(), NookError> {
-        let format = VaultFormatDocument::new(content).detect()?;
-        let stored_records = VaultFormatDocument::new(content).deserialize(format)?;
+        let stored_records = VaultFormatDocument::from(content).read_records()?;
         let meta = VaultMetaState::from_stored_records(&stored_records)?;
-        let metadata = VaultContent::new(content).capture_metadata()?;
+        let metadata = VaultContent::from(content).capture_metadata()?;
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;
         let mut architecture = metadata.architecture;
@@ -483,8 +466,6 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     #[cfg(test)]
-    use nook_core::SentinelShareVersion;
-    #[cfg(test)]
     use nook_core::VaultKeys;
     #[cfg(test)]
     use nook_core::VaultNameRef;
@@ -493,40 +474,9 @@ mod tests {
     #[cfg(test)]
     use nook_core::VaultStoreIdentityRef;
     #[cfg(test)]
-    #[cfg(test)]
     use nook_core::VaultVersionWrite;
-    use nook_core::{
-        AgeArmoredCiphertext, AppId, AppKey, DeviceMode, SentinelVaultUnlockState, SigningIdentity,
-        VaultArchitecture,
-    };
+    use nook_core::{AppKey, DeviceMode, VaultArchitecture};
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn genesis_status_exposes_public_roster_without_persisting_a_vault() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
-        let (signing, _) = SigningIdentity::generate()?;
-        let session = nook_core::StartSentinelGenesisArgs {
-            label: "Initiator".to_owned(),
-            participant_count: 3.into(),
-            threshold: 2.into(),
-        }
-        .start(&identity, &signing)?;
-        let mut manager = NookVaultManager::new();
-        manager.sentinel_genesis = CeremonyState::Active(session);
-
-        let mut status = manager.sentinel_genesis_status();
-        assert_eq!(status.phase(), SentinelGenesisPhase::CollectingParticipants);
-        assert_eq!(status.participants().len(), 1);
-        assert!(manager.vault.store_id.is_empty());
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn inactive_genesis_status_is_explicit() {
-        let manager = NookVaultManager::new();
-        let status = manager.sentinel_genesis_status();
-        assert_eq!(status.phase(), SentinelGenesisPhase::Inactive);
-    }
 
     #[wasm_bindgen_test]
     fn invalid_share_version_preserves_ceremony_session() -> anyhow::Result<()> {
@@ -542,128 +492,6 @@ mod tests {
         }
         assert_eq!(manager.vault.store_id, "unchanged");
         assert!(manager.vault.meta.is_empty());
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn architecture_is_inferred_from_share_envelopes_without_hardcoded_threshold()
-    -> anyhow::Result<()> {
-        let mut manager = NookVaultManager::new();
-        for (device_id, share_index) in [("0123456789abcdef", 1), ("fedcba9876543210", 2)] {
-            manager.vault.meta.sentinel_shares.insert(
-                AppId::parse(device_id)?,
-                nook_core::SentinelShareEnvelope {
-                    version: SentinelShareVersion::CURRENT,
-                    threshold: 3.into(),
-                    required_participants: 5.into(),
-                    share_index: share_index.into(),
-                    ciphertext: AgeArmoredCiphertext::from_trusted("encrypted".to_owned()),
-                },
-            );
-        }
-
-        manager.ensure_sentinel_architecture_from_shares()?;
-        let policy = manager.vault.architecture.sentinel.policy()?;
-        assert_eq!(u8::from(policy.threshold), 3);
-        assert_eq!(u8::from(policy.required_participants), 5);
-        assert_eq!(u8::from(policy.ready_participants), 2);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn architecture_rejects_share_policy_above_participant_limit() -> anyhow::Result<()> {
-        let mut manager = NookVaultManager::new();
-        manager.vault.meta.sentinel_shares.insert(
-            AppId::parse("0123456789abcdef")?,
-            nook_core::SentinelShareEnvelope {
-                version: SentinelShareVersion::CURRENT,
-                threshold: 2.into(),
-                required_participants: 17.into(),
-                share_index: 1.into(),
-                ciphertext: AgeArmoredCiphertext::from_trusted("encrypted".to_owned()),
-            },
-        );
-
-        assert!(manager.ensure_sentinel_architecture_from_shares().is_err());
-        assert_eq!(manager.vault.architecture.vault_type, VaultType::Simple);
-        assert_eq!(
-            manager.vault.architecture.sentinel,
-            SentinelConfiguration::Disabled
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn one_local_share_is_openable_before_reconstruction_quorum() -> anyhow::Result<()> {
-        let mut manager = NookVaultManager::new();
-        manager.vault.architecture = VaultArchitecture::sentinel_personal(
-            DeviceMode::Standard,
-            nook_core::SentinelPolicy {
-                threshold: 3.into(),
-                required_participants: 5.into(),
-                ready_participants: 5.into(),
-            },
-        );
-        manager.vault.meta.sentinel_shares.insert(
-            AppId::parse("0123456789abcdef")?,
-            nook_core::SentinelShareEnvelope {
-                version: SentinelShareVersion::CURRENT,
-                threshold: 3.into(),
-                required_participants: 5.into(),
-                share_index: 1.into(),
-                ciphertext: AgeArmoredCiphertext::from_trusted("encrypted".to_owned()),
-            },
-        );
-        assert_eq!(
-            manager.sentinel_unlock_status(),
-            SentinelVaultUnlockState::CeremonyRequired
-        );
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn architecture_rejects_duplicate_or_mismatched_share_metadata() -> anyhow::Result<()> {
-        let duplicate = |second: nook_core::SentinelShareEnvelope| -> anyhow::Result<()> {
-            let mut manager = NookVaultManager::new();
-            manager.vault.meta.sentinel_shares.insert(
-                AppId::parse("0123456789abcdef")?,
-                nook_core::SentinelShareEnvelope {
-                    version: SentinelShareVersion::CURRENT,
-                    threshold: 2.into(),
-                    required_participants: 3.into(),
-                    share_index: 1.into(),
-                    ciphertext: AgeArmoredCiphertext::from_trusted("encrypted".to_owned()),
-                },
-            );
-            manager
-                .vault
-                .meta
-                .sentinel_shares
-                .insert(AppId::parse("fedcba9876543210")?, second);
-            manager.ensure_sentinel_architecture_from_shares()?;
-            Ok(())
-        };
-
-        assert!(
-            duplicate(nook_core::SentinelShareEnvelope {
-                version: SentinelShareVersion::CURRENT,
-                threshold: 2.into(),
-                required_participants: 3.into(),
-                share_index: 1.into(),
-                ciphertext: AgeArmoredCiphertext::from_trusted("encrypted".to_owned()),
-            })
-            .is_err()
-        );
-        assert!(
-            duplicate(nook_core::SentinelShareEnvelope {
-                version: SentinelShareVersion::CURRENT,
-                threshold: 3.into(),
-                required_participants: 3.into(),
-                share_index: 2.into(),
-                ciphertext: AgeArmoredCiphertext::from_trusted("encrypted".to_owned()),
-            })
-            .is_err()
-        );
         Ok(())
     }
 
@@ -780,7 +608,11 @@ mod browser_tests {
         }
         .start(&identity, &signing)?;
         let mut manager = NookVaultManager::new();
-        manager.sentinel_genesis = CeremonyState::Active(session);
+        assert_eq!(
+            manager.sentinel_genesis_status().phase(),
+            SentinelGenesisPhase::Inactive
+        );
+        manager.sentinel_genesis = GenesisCeremony::from(session);
         assert_eq!(
             manager.sentinel_genesis_status().phase(),
             SentinelGenesisPhase::CollectingParticipants
@@ -839,6 +671,16 @@ mod browser_tests {
             SentinelVaultUnlockState::CeremonyRequired
         );
 
+        manager
+            .vault
+            .meta
+            .sentinel_shares
+            .remove(&AppId::parse("fedcba9876543210")?);
+        assert_eq!(manager.vault.meta.sentinel_shares.len(), 1);
+        assert_eq!(
+            manager.sentinel_unlock_status(),
+            SentinelVaultUnlockState::CeremonyRequired
+        );
         manager.vault.meta.sentinel_shares.clear();
         assert_eq!(
             manager.sentinel_unlock_status(),
@@ -868,6 +710,10 @@ mod browser_tests {
         assert!(manager.ensure_sentinel_architecture_from_shares().is_err());
         assert_eq!(manager.vault.architecture.vault_type, VaultType::Simple);
         assert_eq!(
+            manager.vault.architecture.sentinel,
+            SentinelConfiguration::Disabled
+        );
+        assert_eq!(
             manager.sentinel_unlock_status(),
             SentinelVaultUnlockState::CeremonyRequired
         );
@@ -886,10 +732,10 @@ mod browser_tests {
         }
         .start(&identity, &signing)?;
         let mut manager = NookVaultManager::new();
-        manager.sentinel_genesis = CeremonyState::Active(session);
+        manager.sentinel_genesis = GenesisCeremony::from(session);
         assert!(!manager.sentinel_genesis_request_json()?.is_empty());
         assert!(manager.complete_sentinel_genesis_delivery().is_err());
-        manager.sentinel_genesis_phase = SentinelGenesisPhase::DeliveringShares;
+        manager.sentinel_genesis = GenesisCeremony::DeliveringShares;
         assert_eq!(
             manager.complete_sentinel_genesis_delivery()?,
             SentinelGenesisPhase::Complete
@@ -898,6 +744,7 @@ mod browser_tests {
             manager.sentinel_genesis_phase(),
             SentinelGenesisPhase::Complete
         );
+        assert!(manager.sentinel_genesis_request_json().is_err());
         Ok(())
     }
 
@@ -912,7 +759,7 @@ mod browser_tests {
         }
         .start(&identity, &signing)?;
         let mut manager = NookVaultManager::new();
-        manager.sentinel_genesis = CeremonyState::Active(session);
+        manager.sentinel_genesis = GenesisCeremony::from(session);
         assert!(
             manager
                 .add_sentinel_genesis_participant_response("{}", "Participant")

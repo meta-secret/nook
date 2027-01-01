@@ -1,91 +1,50 @@
 use super::{
     AuthenticationAuthenticatorSetupObservation, AuthenticationManualCheckpoint,
-    AuthenticationWorkflowAction, AuthenticationWorkflowEvidence, AuthenticationWorkflowKind,
-    AuthenticationWorkflowMatch, AuthenticationWorkflowSnapshot, AuthenticationWorkflowStage,
+    AuthenticationWorkflowEvidence, AuthenticationWorkflowMatch, AuthenticatorEnrollmentProgress,
 };
-use crate::AuthenticationBackupCodesEvidence;
-use crate::AuthenticationBackupCodesObservation;
-use crate::BackupCodeCandidatePresence;
+use crate::{
+    AuthenticationBackupCodesEvidence, AuthenticationBackupCodesObservation,
+    BackupCodeCandidatePresence,
+};
 
-impl AuthenticationWorkflowEvidence {
-    pub(super) const fn classify_enrollment_workflow(self) -> AuthenticationWorkflowMatch {
-        let observation = self;
-        if matches!(
-            observation.manual_checkpoint_present,
-            AuthenticationManualCheckpoint::Present
-        ) && (matches!(
-            observation.authenticator_setup_hint,
-            AuthenticationAuthenticatorSetupObservation::Present
-        ) || matches!(
-            observation.backup_codes_hint,
-            AuthenticationBackupCodesObservation::Present
-        )) {
-            let enrollment_progress = if matches!(
-                observation.backup_codes_hint,
+pub(super) enum EnrollmentRecognition {
+    Absent,
+    Detected(AuthenticatorEnrollmentProgress),
+}
+
+impl From<&AuthenticationWorkflowEvidence> for EnrollmentRecognition {
+    fn from(evidence: &AuthenticationWorkflowEvidence) -> Self {
+        use AuthenticatorEnrollmentProgress::{Recovery, Setup, Verification};
+        match evidence {
+            page if matches!(
+                page.backup_codes_hint,
                 AuthenticationBackupCodesObservation::Present
-            ) && observation.one_time_code_field_count.is_zero()
+            ) && page.one_time_code_field_count.is_zero() =>
             {
-                super::AuthenticatorEnrollmentProgress::Recovery
-            } else if observation.one_time_code_field_count.is_nonzero() {
-                super::AuthenticatorEnrollmentProgress::Verification
-            } else {
-                super::AuthenticatorEnrollmentProgress::Setup
-            };
-            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
-                super::AuthenticationWorkflowSnapshotDraft {
-                    kind: AuthenticationWorkflowKind::TotpEnrollment,
-                    stage: AuthenticationWorkflowStage::Manual,
-                    action: AuthenticationWorkflowAction::TakeOver,
-                    progress: super::AuthenticationWorkflowProgress::Enrollment(
-                        enrollment_progress,
-                    ),
-                },
-            ));
-        }
-        if matches!(
-            observation.backup_codes_hint,
-            AuthenticationBackupCodesObservation::Present
-        ) && observation.one_time_code_field_count.is_zero()
-        {
-            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
-                super::AuthenticationWorkflowSnapshotDraft {
-                    kind: AuthenticationWorkflowKind::TotpEnrollment,
-                    stage: AuthenticationWorkflowStage::Recovery,
-                    action: AuthenticationWorkflowAction::SaveBackupCodes,
-                    progress: super::AuthenticationWorkflowProgress::Enrollment(
-                        super::AuthenticatorEnrollmentProgress::Recovery,
-                    ),
-                },
-            ));
-        }
-        if matches!(
-            observation.authenticator_setup_hint,
-            AuthenticationAuthenticatorSetupObservation::Present
-        ) {
-            if observation.one_time_code_field_count.is_nonzero() {
-                return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
-                    super::AuthenticationWorkflowSnapshotDraft {
-                        kind: AuthenticationWorkflowKind::TotpEnrollment,
-                        stage: AuthenticationWorkflowStage::Verification,
-                        action: AuthenticationWorkflowAction::FillTotp,
-                        progress: super::AuthenticationWorkflowProgress::Enrollment(
-                            super::AuthenticatorEnrollmentProgress::Verification,
-                        ),
-                    },
-                ));
+                Self::Detected(Recovery)
             }
-            return AuthenticationWorkflowMatch::Matched(AuthenticationWorkflowSnapshot::new(
-                super::AuthenticationWorkflowSnapshotDraft {
-                    kind: AuthenticationWorkflowKind::TotpEnrollment,
-                    stage: AuthenticationWorkflowStage::Setup,
-                    action: AuthenticationWorkflowAction::EnrollAuthenticator,
-                    progress: super::AuthenticationWorkflowProgress::Enrollment(
-                        super::AuthenticatorEnrollmentProgress::Setup,
-                    ),
-                },
-            ));
+            page if matches!(
+                page.authenticator_setup_hint,
+                AuthenticationAuthenticatorSetupObservation::Present
+            ) && page.one_time_code_field_count.is_zero() =>
+            {
+                Self::Detected(Setup)
+            }
+            page if matches!(
+                page.authenticator_setup_hint,
+                AuthenticationAuthenticatorSetupObservation::Present
+            ) || (matches!(
+                page.manual_checkpoint_present,
+                AuthenticationManualCheckpoint::Present
+            ) && matches!(
+                page.backup_codes_hint,
+                AuthenticationBackupCodesObservation::Present
+            )) =>
+            {
+                Self::Detected(Verification)
+            }
+            _ => Self::Absent,
         }
-        AuthenticationWorkflowMatch::NoMatch
     }
 }
 
@@ -130,6 +89,7 @@ impl AuthenticationWorkflowMatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::AuthenticationWorkflowAction;
 
     #[test]
     fn enrollment_fast_path_preserves_recovery_precedence() {

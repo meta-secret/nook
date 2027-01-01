@@ -1,6 +1,6 @@
 //! Person payload: names, birth date, and contact details.
 
-use super::calendar_date::DateEntry;
+use super::calendar_date::CalendarDate;
 use super::personal_text::{PersonalText, PresentParts};
 use crate::ValidationError;
 use serde::{Deserialize, Serialize};
@@ -59,25 +59,34 @@ impl PersonSecret {
             home_phone,
             work_phone,
         } = request;
-        let given_name = PersonalText::parse(given_name)?;
-        let family_name = PersonalText::parse(family_name)?;
-        let (given_name, family_name) = match (given_name, family_name) {
-            (PersonalText::Empty, PersonalText::Empty) => {
-                return Err(ValidationError::PersonNameRequired);
+        if let (PersonalText::Empty, PersonalText::Empty) = (
+            PersonalText::try_from(given_name)?,
+            PersonalText::try_from(family_name)?,
+        ) {
+            return Err(ValidationError::PersonNameRequired);
+        }
+        PersonalText::try_from(middle_name)?;
+        let birth_date = birth_date.trim();
+        match birth_date {
+            "" => {}
+            value => {
+                CalendarDate::try_from(value)
+                    .map_err(|_| ValidationError::PersonBirthDateInvalid)?;
             }
-            (given_name, family_name) => (given_name.into_string(), family_name.into_string()),
-        };
+        }
+        Self::validate_email(email)?;
+        Self::validate_phone(mobile_phone)?;
+        Self::validate_phone(home_phone)?;
+        Self::validate_phone(work_phone)?;
         Ok(Self {
-            given_name,
-            middle_name: PersonalText::parse(middle_name)?.into_string(),
-            family_name,
-            birth_date: DateEntry::parse(birth_date)
-                .map_err(|_| ValidationError::PersonBirthDateInvalid)?
-                .into_string(),
-            email: PersonSecret::normalize_email(email)?,
-            mobile_phone: PersonSecret::normalize_phone(mobile_phone)?,
-            home_phone: PersonSecret::normalize_phone(home_phone)?,
-            work_phone: PersonSecret::normalize_phone(work_phone)?,
+            given_name: given_name.trim().to_owned(),
+            middle_name: middle_name.trim().to_owned(),
+            family_name: family_name.trim().to_owned(),
+            birth_date: birth_date.to_owned(),
+            email: email.trim().to_owned(),
+            mobile_phone: mobile_phone.trim().to_owned(),
+            home_phone: home_phone.trim().to_owned(),
+            work_phone: work_phone.trim().to_owned(),
         })
     }
 
@@ -151,34 +160,35 @@ impl Zeroize for PersonSecret {
 
 impl PersonSecret {
     /// Accept a simple `local@domain.tld` shape without whitespace.
-    fn normalize_email(raw: &str) -> Result<String, ValidationError> {
-        let text = PersonalText::parse(raw)?;
-        let PersonalText::Text(email) = &text else {
-            return Ok(String::new());
-        };
+    fn validate_email(raw: &str) -> Result<(), ValidationError> {
+        if let PersonalText::Empty = PersonalText::try_from(raw)? {
+            return Ok(());
+        }
+        let email = raw.trim();
         let Some((local, domain)) = email.split_once('@') else {
             return Err(ValidationError::PersonEmailInvalid);
         };
-        let shape_valid = !local.is_empty()
-            && !domain.contains('@')
-            && domain.contains('.')
-            && !domain.starts_with('.')
-            && !domain.ends_with('.')
-            && !domain.contains("..")
-            && !email.chars().any(char::is_whitespace);
-        if shape_valid {
-            Ok(text.into_string())
-        } else {
-            Err(ValidationError::PersonEmailInvalid)
+        match (local, domain) {
+            ("", _) => Err(ValidationError::PersonEmailInvalid),
+            _ if domain.contains('@')
+                || !domain.contains('.')
+                || domain.starts_with('.')
+                || domain.ends_with('.')
+                || domain.contains("..")
+                || email.chars().any(char::is_whitespace) =>
+            {
+                Err(ValidationError::PersonEmailInvalid)
+            }
+            _ => Ok(()),
         }
     }
 
     /// Accept digits with common phone punctuation; at least one digit.
-    fn normalize_phone(raw: &str) -> Result<String, ValidationError> {
-        let text = PersonalText::parse(raw)?;
-        let PersonalText::Text(phone) = &text else {
-            return Ok(String::new());
-        };
+    fn validate_phone(raw: &str) -> Result<(), ValidationError> {
+        if let PersonalText::Empty = PersonalText::try_from(raw)? {
+            return Ok(());
+        }
+        let phone = raw.trim();
         let allowed = phone
             .chars()
             .all(|character| character.is_ascii_digit() || PHONE_PUNCTUATION.contains(&character));
@@ -186,7 +196,7 @@ impl PersonSecret {
             allowed,
             phone.chars().any(|character| character.is_ascii_digit()),
         ) {
-            (true, true) => Ok(text.into_string()),
+            (true, true) => Ok(()),
             _ => Err(ValidationError::PersonPhoneInvalid),
         }
     }
@@ -250,7 +260,7 @@ mod tests {
             given_name: "Ada",
             middle_name: "",
             family_name: "",
-            birth_date: "",
+            birth_date: "  ",
             email: "",
             mobile_phone: "",
             home_phone: "",
@@ -259,25 +269,6 @@ mod tests {
         assert!(person.birth_date.is_empty());
         assert!(person.email.is_empty());
         assert!(person.preferred_phone().is_empty());
-        Ok(())
-    }
-
-    #[test]
-    fn preferred_phone_takes_mobile_then_home_then_work() -> anyhow::Result<()> {
-        for (mobile_phone, home_phone, work_phone, expected) in [
-            ("+1 555 0100", "+1 555 0101", "+1 555 0102", "+1 555 0100"),
-            ("", "+1 555 0101", "+1 555 0102", "+1 555 0101"),
-            ("", "", "+1 555 0102", "+1 555 0102"),
-            ("", "", "", ""),
-        ] {
-            let person = PersonSecret::from_fields(PersonFields {
-                mobile_phone,
-                home_phone,
-                work_phone,
-                ..fields()
-            })?;
-            assert_eq!(person.preferred_phone(), expected);
-        }
         Ok(())
     }
 

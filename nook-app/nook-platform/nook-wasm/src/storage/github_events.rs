@@ -7,7 +7,6 @@
 )]
 
 use crate::GitHubStorageClient;
-use crate::GitHubStorageClientFetchGithubVault;
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
 
@@ -20,7 +19,7 @@ use std::path::Path;
 
 use super::checked_event_write::CheckedEventWrite;
 use super::event_store::EventStore;
-use super::github::{GitHubRootDiscovery, GitHubVaultDiscovery};
+use super::github::GitHubContentsResponse;
 use super::remote_event::RemoteEventRead;
 
 mod discovery;
@@ -43,12 +42,12 @@ enum RepositoryDiscovery {
 enum TreeDiscovery {
     Missing,
     EmptyRepository,
-    Loaded(GitTreeResponse),
+    Loaded(Vec<GitTreeEntry>),
 }
 #[derive(Debug, PartialEq, Eq)]
 enum TreeEvent {
     Unrelated,
-    Event(String),
+    Event(EventId),
 }
 
 use serde::Deserialize;
@@ -59,8 +58,6 @@ pub(crate) struct GitHubEventStore<'a> {
     pub(crate) placed: &'a nook_core::PlacedNamespace,
 }
 
-#[cfg(test)]
-const EVENT_LOG_ROOT: &str = "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events";
 const SHA256_BASE64URL_LEN: usize = 43;
 
 impl GitHubEventStore<'_> {
@@ -103,30 +100,7 @@ impl GitHubEventStore<'_> {
 
         let tree: GitTreeResponse = serde_json::from_str(text)
             .map_err(|_| Operation::TreeRead.malformed(AnswerDefect::UnexpectedShape))?;
-        Ok(TreeDiscovery::Loaded(tree.complete()?))
-    }
-
-    fn event_ids_from_tree(entries: &[GitTreeEntry], root: &str) -> Vec<String> {
-        entries
-            .iter()
-            .filter(|entry| entry.entry_type == EntryKind::Blob)
-            .filter_map(
-                |entry| match Self::event_id_from_tree_path(root, &entry.path) {
-                    TreeEvent::Event(id) => Some(id),
-                    TreeEvent::Unrelated => None,
-                },
-            )
-            .collect()
-    }
-
-    fn parsed_event_ids(
-        entries: &[GitTreeEntry],
-        root: &str,
-    ) -> Result<BTreeSet<EventId>, NookError> {
-        Self::event_ids_from_tree(entries, root)
-            .iter()
-            .map(|raw| Ok(EventId::parse(raw)?))
-            .collect()
+        tree.try_into()
     }
 }
 
@@ -143,12 +117,19 @@ struct GitTreeResponse {
     truncated: bool,
 }
 
-impl GitTreeResponse {
-    fn complete(self) -> Result<Self, NookError> {
-        if self.truncated {
-            return Err(Operation::TreeRead.protocol(ProtocolViolation::IncompleteListing));
+impl TryFrom<GitTreeResponse> for TreeDiscovery {
+    type Error = NookError;
+
+    fn try_from(response: GitTreeResponse) -> Result<Self, Self::Error> {
+        match response {
+            GitTreeResponse {
+                truncated: true, ..
+            } => Err(Operation::TreeRead.protocol(ProtocolViolation::IncompleteListing)),
+            GitTreeResponse {
+                truncated: false,
+                tree,
+            } => Ok(Self::Loaded(tree)),
         }
-        Ok(self)
     }
 }
 
@@ -222,13 +203,28 @@ struct GitTreeEntry {
     entry_type: EntryKind,
 }
 
-impl GitHubEventStore<'_> {
-    fn event_id_from_tree_path(root: &str, path: &str) -> TreeEvent {
-        let Some(name) = path
-            .strip_prefix(&format!("{root}/"))
-            .filter(|relative| !relative.contains('/'))
+/// Select only blobs directly under this log. Legacy case-insensitive
+/// YAML extensions are accepted on reads, while writes use canonical paths.
+struct EventDirectory {
+    prefix: String,
+}
+
+impl From<&nook_core::PlacedNamespace> for EventDirectory {
+    fn from(placed: &nook_core::PlacedNamespace) -> Self {
+        Self {
+            prefix: format!("{}/", placed.root()),
+        }
+    }
+}
+
+impl EventDirectory {
+    fn classify(&self, entry: &GitTreeEntry) -> Result<TreeEvent, NookError> {
+        let Some(name) = entry
+            .path
+            .strip_prefix(&self.prefix)
+            .filter(|relative| entry.entry_type == EntryKind::Blob && !relative.contains('/'))
         else {
-            return TreeEvent::Unrelated;
+            return Ok(TreeEvent::Unrelated);
         };
         if let Some(extension) = Path::new(name).extension()
             && extension
@@ -236,13 +232,27 @@ impl GitHubEventStore<'_> {
                 .is_some_and(|name| name.parse::<EventExtension>().is_ok())
             && let Some(stem) = Path::new(name).file_stem()
             && let Some(digest) = stem.to_str()
-            && Self::is_sha256_base64url_digest(digest)
+            && GitHubEventStore::is_sha256_base64url_digest(digest)
         {
-            return TreeEvent::Event(format!("sha256u:{digest}"));
+            return Ok(TreeEvent::Event(EventId::parse(&format!(
+                "sha256u:{digest}"
+            ))?));
         }
-        TreeEvent::Unrelated
+        Ok(TreeEvent::Unrelated)
     }
 
+    fn event_ids(self, entries: &[GitTreeEntry]) -> Result<BTreeSet<EventId>, NookError> {
+        let mut ids = BTreeSet::new();
+        for entry in entries {
+            if let TreeEvent::Event(id) = self.classify(entry)? {
+                ids.insert(id);
+            }
+        }
+        Ok(ids)
+    }
+}
+
+impl GitHubEventStore<'_> {
     /// Every namespace of one kind among the repository's blobs, each in
     /// the keyring folder that files it.
     fn namespaces_from_tree(
@@ -377,34 +387,40 @@ impl GitHubRepository<'_> {
         match GitHubEventStore::github_tree_response(tree_status, &tree_text)? {
             TreeDiscovery::Missing => self.scope.missing_tree(),
             TreeDiscovery::EmptyRepository => Ok(Vec::new()),
-            TreeDiscovery::Loaded(tree) => Ok(tree.tree),
+            TreeDiscovery::Loaded(tree) => Ok(tree),
         }
     }
 }
 
 impl GitHubEventStore<'_> {
     async fn read_github_event(&self, event_id: &EventId) -> Result<RemoteEventRead, NookError> {
-        let repo = self.repo;
+        // Both keyring and vault objects are immutable files within a
+        // placed event directory. A repository root cannot name an event.
         let path = self.placed.event_path(event_id);
-        if let GitHubVaultDiscovery::FileLoaded(file) = GitHubStorageClient::new(self.token)?
-            .fetch_github_vault(GitHubStorageClientFetchGithubVault {
-                repo,
-                path: &path,
-                root: GitHubRootDiscovery::Inspect,
+        let url = GitHubStorageClient::github_cache_bust_url(&format!(
+            "https://api.github.com/repos/{}/contents/{path}",
+            self.repo
+        ));
+        let response = GitHubStorageClient::new(self.token)?
+            .call(GitHubRequest {
+                method: Method::GET,
+                url: &url,
             })
-            .await?
-        {
-            return Ok(RemoteEventRead::Retrieved(file.content.into_bytes().into()));
+            .send()
+            .await
+            .map_err(|error| Operation::FileRead.transport(error))?;
+        GitHubContentsResponse {
+            status: response.status(),
+            text: &Operation::FileRead.response_text(response).await?,
         }
-        Ok(RemoteEventRead::Unavailable)
+        .try_into()
     }
 }
 
 impl EventStore for GitHubEventStore<'_> {
     /// The events in the namespace's folder of the default branch's tree.
     async fn event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
-        let root = self.placed.root();
-        Self::parsed_event_ids(&self.tree_entries().await?, &root)
+        EventDirectory::from(self.placed).event_ids(&self.tree_entries().await?)
     }
 
     /// A contents answer of 404 is an event the namespace does not hold.
@@ -422,116 +438,6 @@ mod tests {
     use super::*;
     use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn tree_path_filter_accepts_only_flat_event_yaml_files() {
-        let digest = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
-        assert_eq!(
-            GitHubEventStore::event_id_from_tree_path(
-                EVENT_LOG_ROOT,
-                &format!("{EVENT_LOG_ROOT}/{digest}.yaml")
-            ),
-            TreeEvent::Event(format!("sha256u:{digest}"))
-        );
-        assert_eq!(
-            GitHubEventStore::event_id_from_tree_path(
-                EVENT_LOG_ROOT,
-                &format!("{EVENT_LOG_ROOT}/aa/{digest}.yaml")
-            ),
-            TreeEvent::Unrelated
-        );
-        assert_eq!(
-            GitHubEventStore::event_id_from_tree_path(
-                EVENT_LOG_ROOT,
-                &format!("{EVENT_LOG_ROOT}/{digest}.json")
-            ),
-            TreeEvent::Unrelated
-        );
-        assert_eq!(
-            GitHubEventStore::event_id_from_tree_path(
-                EVENT_LOG_ROOT,
-                "other/path/ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0.yaml"
-            ),
-            TreeEvent::Unrelated
-        );
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn tree_path_filter_rejects_invalid_digests_and_accepts_case_insensitive_yaml()
-    -> anyhow::Result<()> {
-        let digest = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
-        assert_eq!(
-            GitHubEventStore::event_id_from_tree_path(
-                EVENT_LOG_ROOT,
-                &format!("{EVENT_LOG_ROOT}/{digest}.YaMl")
-            ),
-            TreeEvent::Event(format!("sha256u:{digest}"))
-        );
-        assert_eq!(
-            GitHubEventStore::event_id_from_tree_path(
-                EVENT_LOG_ROOT,
-                &format!(
-                    "{EVENT_LOG_ROOT}/{}!.yaml",
-                    digest
-                        .get(..42)
-                        .ok_or_else(|| anyhow::anyhow!("digest prefix fixture must be present"))?
-                )
-            ),
-            TreeEvent::Unrelated
-        );
-        assert_eq!(
-            GitHubEventStore::event_id_from_tree_path(
-                EVENT_LOG_ROOT,
-                &format!("{EVENT_LOG_ROOT}/{}.yaml.bak", digest)
-            ),
-            TreeEvent::Unrelated
-        );
-        assert!(!GitHubEventStore::is_sha256_base64url_digest("short"));
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn github_tree_response_decodes_entries_and_truncation() -> anyhow::Result<()> {
-        let response: GitTreeResponse = serde_json::from_str(
-            r#"{"truncated":true,"tree":[{"path":"nook-log/v1/events/event.yaml","type":"blob"}]}"#,
-        )?;
-        assert!(response.truncated);
-        assert_eq!(response.tree.len(), 1);
-        let entry = response
-            .tree
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("tree entry fixture must be present"))?;
-        assert_eq!(entry.path, "nook-log/v1/events/event.yaml");
-        assert_eq!(entry.entry_type, EntryKind::Blob);
-        assert!(
-            serde_json::from_str::<GitTreeEntry>(r#"{"path":"event.yaml","type":{"blob":null}}"#)
-                .is_err()
-        );
-        let repo: GitHubRepoResponse = serde_json::from_str(r#"{"default_branch":"main"}"#)?;
-        assert_eq!(repo.default_branch, "main");
-        Ok(())
-    }
 
     #[wasm_bindgen_test]
     #[cfg_attr(
@@ -650,7 +556,18 @@ mod tests {
         else {
             panic!("complete tree response must decode")
         };
-        assert_eq!(tree.tree.len(), 1);
+        let [entry] = tree.as_slice() else {
+            anyhow::bail!("expected a single tree entry")
+        };
+        assert_eq!(entry.path, "event.yaml");
+        assert_eq!(entry.entry_type, EntryKind::Blob);
+        assert!(
+            GitHubEventStore::github_tree_response(
+                StatusCode::OK,
+                r#"{"truncated":false,"tree":[{"path":"event.yaml","type":{"blob":null}}]}"#
+            )
+            .is_err()
+        );
         Ok(())
     }
 
@@ -663,18 +580,29 @@ mod tests {
         )
     )]
     fn event_tree_projection_filters_non_event_entries() -> anyhow::Result<()> {
+        let placed = nook_core::PlacedNamespace::vault(
+            nook_core::KeyringId::parse("idn_abcdefghijk")?,
+            nook_core::StoreId::parse("store_abcdefghijk")?,
+        );
+        let root = placed.root();
         let digest = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
+        let other = "A".repeat(43);
+        let invalid = format!("{}!", "A".repeat(42));
         let entries: Vec<GitTreeEntry> = serde_json::from_str(&format!(
             r#"[
-                {{"path":"{EVENT_LOG_ROOT}/{digest}.yaml","type":"blob"}},
-                {{"path":"{EVENT_LOG_ROOT}/{digest}.yaml","type":"tree"}},
-                {{"path":"{EVENT_LOG_ROOT}/nested/{digest}.yaml","type":"blob"}},
-                {{"path":"other/{digest}.yaml","type":"blob"}}
-            ]"#
+            {{"path":"{root}/{digest}.YaMl","type":"blob"}},
+            {{"path":"{root}/{other}.yaml","type":"tree"}},
+            {{"path":"{root}/nested/{other}.yaml","type":"blob"}},
+            {{"path":"{root}/{other}.json","type":"blob"}},
+            {{"path":"{root}/{other}.yaml.bak","type":"blob"}},
+            {{"path":"{root}/{invalid}.yaml","type":"blob"}},
+            {{"path":"{root}/short.yaml","type":"blob"}},
+            {{"path":"other/{other}.yaml","type":"blob"}}
+        ]"#
         ))?;
         assert_eq!(
-            GitHubEventStore::event_ids_from_tree(&entries, EVENT_LOG_ROOT),
-            vec![format!("sha256u:{digest}")]
+            EventDirectory::from(&placed).event_ids(&entries)?,
+            BTreeSet::from([EventId::parse(&format!("sha256u:{digest}"))?])
         );
         Ok(())
     }
@@ -697,29 +625,28 @@ mod namespace_tests {
         let digest = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
         let store = nook_core::StoreId::parse("store_abcdefghijk")?;
         let keyring = nook_core::KeyringId::parse("idn_abcdefghijk")?;
-        let vault_root = nook_core::PlacedNamespace::vault(keyring.clone(), store).root();
-        let keyring_root = nook_core::PlacedNamespace::keyring_log(keyring.clone()).root();
+        let vault = nook_core::PlacedNamespace::vault(keyring.clone(), store);
+        let log = nook_core::PlacedNamespace::keyring_log(keyring.clone());
+        let vault_root = vault.root();
+        let keyring_root = log.root();
         let entries: Vec<GitTreeEntry> = serde_json::from_str(&format!(
             r#"[
                 {{"path":"{vault_root}/{digest}.yaml","type":"blob"}},
                 {{"path":"{keyring_root}/{digest}.yaml","type":"blob"}}
             ]"#
         ))?;
-        let expected = vec![format!("sha256u:{digest}")];
-        assert_eq!(
-            GitHubEventStore::event_ids_from_tree(&entries, &vault_root),
-            expected
-        );
-        assert_eq!(
-            GitHubEventStore::event_ids_from_tree(&entries, &keyring_root),
-            expected
-        );
+        let expected = BTreeSet::from([EventId::parse(&format!("sha256u:{digest}"))?]);
+        assert_eq!(EventDirectory::from(&vault).event_ids(&entries)?, expected);
+        assert_eq!(EventDirectory::from(&log).event_ids(&entries)?, expected);
         let other_vault = nook_core::PlacedNamespace::vault(
             keyring,
             nook_core::StoreId::parse("store_zyxwvutsrqp")?,
-        )
-        .root();
-        assert!(GitHubEventStore::event_ids_from_tree(&entries, &other_vault).is_empty());
+        );
+        assert!(
+            EventDirectory::from(&other_vault)
+                .event_ids(&entries)?
+                .is_empty()
+        );
         Ok(())
     }
 

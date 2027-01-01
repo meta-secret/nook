@@ -69,7 +69,7 @@ fn local_save_then_fan_out_replicates_to_all_providers() -> anyhow::Result<()> {
     assert_eq!(alpha.blob(), v3);
     assert_eq!(beta.blob(), v3);
     assert_eq!(
-        u64::from(VaultFormatDocument::new(alpha.blob()).version()?),
+        u64::from(VaultFormatDocument::from(alpha.blob()).version()?),
         3
     );
     Ok(())
@@ -86,7 +86,7 @@ fn remote_ahead_adopts_into_local_on_reconcile() -> anyhow::Result<()> {
     assert_eq!(action, VaultSyncAction::AdoptRemote);
     assert_eq!(local.blob(), remote_blob);
     assert_eq!(
-        u64::from(VaultFormatDocument::new(local.blob()).version()?),
+        u64::from(VaultFormatDocument::from(local.blob()).version()?),
         4
     );
     assert_eq!(
@@ -104,10 +104,15 @@ fn same_version_divergence_surfaces_conflict_without_mutating_stores() -> anyhow
     let remote = MemoryVaultStore::with_blob(remote_blob.clone());
 
     let next = VaultSyncPair::new(local, remote).prepare()?.commit();
-    let (local, remote, action) = (next.local, next.remote, next.action);
-    assert_eq!(action, VaultSyncAction::Conflict);
+    assert_eq!(next.action, VaultSyncAction::Conflict);
+    let local = next.local;
+    let remote = next.remote;
     assert_eq!(local.blob(), local_blob);
     assert_eq!(remote.blob(), remote_blob);
+
+    // The user's explicit choice is the first operation that may replace a copy.
+    let resolved = local.keep_remote(&remote);
+    assert_eq!(resolved.blob(), remote_blob);
     Ok(())
 }
 
@@ -131,28 +136,6 @@ fn stale_revision_write_reports_remote_changed_without_overwriting() -> anyhow::
     ));
     let remote = rejected.store;
     assert_eq!(remote.blob(), concurrent_remote_blob);
-    assert_eq!(remote.revision(), StoreRevisionRef::Version("rev-2"));
-    Ok(())
-}
-
-#[test]
-fn stale_revision_write_is_idempotent_when_remote_already_has_same_blob() -> anyhow::Result<()> {
-    let local_save_blob = VaultSyncFixture::sample_yaml(3, "same-save")?;
-    let remote = MemoryVaultStore::with_blob_and_revision(local_save_blob.clone(), "rev-2");
-
-    let result = remote.write_if_revision_matches_or_same_content(
-        &local_save_blob,
-        StoreRevisionRef::Version("rev-1"),
-    )?;
-    let (remote, outcome) = (result.store, result.outcome);
-
-    assert_eq!(
-        outcome,
-        RevisionGuardedWrite::AlreadyPresent {
-            revision: StoreRevision::Version("rev-2".to_owned())
-        }
-    );
-    assert_eq!(remote.blob(), local_save_blob);
     assert_eq!(remote.revision(), StoreRevisionRef::Version("rev-2"));
     Ok(())
 }
@@ -189,18 +172,6 @@ fn resolve_conflict_keep_local_then_fan_out_unifies_providers() -> anyhow::Resul
         remotes.get("other").map(MemoryVaultStore::blob),
         Some(local_blob.as_str())
     );
-    Ok(())
-}
-
-#[test]
-fn resolve_conflict_keep_remote_updates_local() -> anyhow::Result<()> {
-    let local_blob = VaultSyncFixture::sample_yaml(2, "local-edit")?;
-    let remote_blob = VaultSyncFixture::sample_yaml(2, "remote-edit")?;
-    let local = MemoryVaultStore::with_blob(local_blob);
-    let remote = MemoryVaultStore::with_blob(remote_blob.clone());
-
-    let local = local.keep_remote(&remote);
-    assert_eq!(local.blob(), remote_blob);
     Ok(())
 }
 
@@ -249,15 +220,15 @@ fn sequential_fan_out_stops_updating_local_when_remote_is_newer() -> anyhow::Res
         .unwrap_or_else(|| panic!("stale remote must exist"));
     assert_eq!(local.blob(), ahead.blob());
     assert_eq!(
-        u64::from(VaultFormatDocument::new(local.blob()).version()?),
+        u64::from(VaultFormatDocument::from(local.blob()).version()?),
         5
     );
     assert_eq!(
-        u64::from(VaultFormatDocument::new(stale.blob()).version()?),
+        u64::from(VaultFormatDocument::from(stale.blob()).version()?),
         5
     );
     assert_eq!(
-        VaultFormatDocument::new(local.blob()).store_id()?,
+        VaultFormatDocument::from(local.blob()).store_id()?,
         VaultStoreIdentity::Assigned(store_id.to_owned())
     );
     Ok(())

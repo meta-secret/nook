@@ -307,13 +307,10 @@ impl SecretFormFields {
                 key: fields.key.clone(),
                 expires_at: fields.expires_at.clone(),
             }),
-            SecretFormFields::SeedPhrase(fields) => {
-                SeedPhraseSecret::validate_bip39_mnemonic(&fields.seed)?;
-                SecretValue::SeedPhrase(SeedPhraseSecret {
-                    name: fields.name.clone(),
-                    seed: fields.seed.clone(),
-                })
-            }
+            SecretFormFields::SeedPhrase(fields) => SecretValue::try_from(SeedPhraseSecret {
+                name: fields.name.clone(),
+                seed: fields.seed.clone(),
+            })?,
             SecretFormFields::SecureNote(fields) => {
                 if fields.note.trim().is_empty() {
                     return Err(ValidationError::SecretDataRequired.into());
@@ -348,25 +345,7 @@ impl SecretFormFields {
                 })?;
                 return SecretValue::CreditCard(value).to_yaml();
             }
-            SecretFormFields::FileAttachment(fields) => {
-                let title = if fields.title.trim().is_empty() {
-                    fields.file_name.clone()
-                } else {
-                    fields.title.clone()
-                };
-                let value = crate::FileAttachmentSecret {
-                    title,
-                    file_name: fields.file_name.clone(),
-                    mime_type: if fields.mime_type.trim().is_empty() {
-                        "application/octet-stream".to_owned()
-                    } else {
-                        fields.mime_type.clone()
-                    },
-                    size_bytes: fields.size_bytes,
-                    content_base64: fields.content_base64.clone(),
-                };
-                return SecretValue::FileAttachment(value).to_yaml();
-            }
+            SecretFormFields::FileAttachment(fields) => return SecretPayloadYaml::try_from(fields),
             SecretFormFields::Person(form) => {
                 SecretValue::Person(PersonSecret::from_fields(form.fields())?)
             }
@@ -545,11 +524,10 @@ mod tests {
         };
         assert_eq!(value.title, "notes.txt");
         assert_eq!(value.file_name, "notes.txt");
-        assert_eq!(u64::from(value.size_bytes), 12);
+        assert_eq!(value.size_bytes, 12.into());
 
         let record = SecretRecord {
             id: SecretId::from_vault_record("secret_file"),
-            secret_type: SecretType::FileAttachment,
             data: SecretValue::FileAttachment(value),
         };
         let item = record.list_item();

@@ -53,13 +53,13 @@ impl InternationalAccountSecret {
             iban,
             swift_bic,
         } = request;
-        let account_holder = PersonalText::parse(account_holder)?;
-        let bank_name = PersonalText::parse(bank_name)?;
+        PersonalText::try_from(account_holder)?;
+        PersonalText::try_from(bank_name)?;
         let mut iban = InternationalAccountSecret::normalize_iban(iban)?;
         let swift_bic = InternationalAccountSecret::normalize_swift_bic(swift_bic)?;
         Ok(Self {
-            account_holder: account_holder.into_string(),
-            bank_name: bank_name.into_string(),
+            account_holder: account_holder.trim().to_owned(),
+            bank_name: bank_name.trim().to_owned(),
             iban: mem::take(&mut *iban),
             swift_bic,
         })
@@ -84,13 +84,13 @@ impl InternationalAccountSecret {
     /// Trailing IBAN characters for safe list display.
     #[must_use]
     pub fn last4(&self) -> String {
-        SensitiveNumber::new(&self.iban).last4()
+        SensitiveNumber::from(self.iban.as_str()).last4()
     }
 
     /// Masked IBAN for list rows and default detail (`•••• 5432`).
     #[must_use]
     pub fn masked_number(&self) -> String {
-        SensitiveNumber::new(&self.iban).masked()
+        SensitiveNumber::from(self.iban.as_str()).masked()
     }
 
     pub fn zeroize_plaintext(&mut self) {

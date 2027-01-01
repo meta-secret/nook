@@ -1,21 +1,23 @@
 //! Match a verified archive to structural evidence from one physical local copy.
 //! The observer never authenticates a vault or opens a wrapped key.
 mod guidance;
+mod review;
 mod storage;
-use guidance::{ArchiveDestination, CopyCandidates};
+use guidance::GuidanceSources;
 pub use guidance::{
     SimpleCompatibilityCheck, SimpleCompatibilityContext, SimpleCompatibilityGroup,
     SimpleCompatibilityRow, SimpleDirectReader, SimpleLatestReader, SimpleMigrationChoice,
     SimpleMigrationTarget, SimpleReleaseGuidance, SimpleStartupCompatibility,
 };
+use review::{CopyReview, ReaderCatalog};
 pub use storage::{
     KeyringEnvelopeVersion, SimpleKeyringEvidence, SimpleKeyringHeader, SimpleKeyringSchema,
     SimpleKeyringStorage, SimpleLocalContents, SimpleLocalGeneration, SimpleLocalMigration,
     SimpleLocalState, SimpleVaultStorage,
 };
 
-use super::{Catalog, Release, SimpleReleaseCatalog, SimpleReleaseRow};
-use crate::{LOCAL_KEY_STORE_VERSION, VaultGenerationFormat, VaultGenerationLineage};
+use super::Catalog;
+use crate::{LOCAL_KEY_STORE_VERSION, VaultGenerationFormat};
 use nook_app_common::Versioned;
 use nook_auth2::LocalKeyStoreV2;
 use serde::{Deserialize, Serialize};
@@ -59,69 +61,6 @@ pub struct SimpleReleaseCapabilities {
     reader_profile: HeaderProfile,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct PublishedEvidence<'a> {
-    tag: &'a str,
-    commit: &'a str,
-    path: &'a str,
-    source_sha256: &'a str,
-}
-
-#[derive(Deserialize)]
-struct HistoricalReader {
-    tag: String,
-    commit: String,
-    path: String,
-    sources: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HistoricalReaders {
-    vault_capabilities: SimpleReleaseCapabilities,
-    readers: Vec<HistoricalReader>,
-}
-
-impl HistoricalReaders {
-    fn corroborates(&self, entry: &super::Entry, profile: &SimpleReleaseCapabilities) -> bool {
-        let Some(digest) = entry.source_sha256.as_str() else {
-            return false;
-        };
-        if digest.len() != 64
-            || !digest
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
-            return false;
-        }
-        let measured =
-            PublishedEvidence::deserialize(&entry.vault_capability_evidence).is_ok_and(|proof| {
-                proof.tag == entry.tag
-                    && proof.commit == entry.commit
-                    && proof.path == entry.path
-                    && proof.source_sha256 == digest
-            });
-        if !entry.vault_capability_evidence.is_null() && !measured {
-            return false;
-        }
-        // Original binaries predate the embedded capability report. Their measured identity
-        // is pinned independently of the mutable index. Their digests cannot label new tags.
-        if let Some(original) = self
-            .readers
-            .iter()
-            .find(|record| record.tag == entry.tag || record.sources.iter().any(|s| s == digest))
-        {
-            return original.tag == entry.tag
-                && original.commit == entry.commit
-                && original.path == entry.path
-                && original.sources.iter().any(|s| s == digest)
-                && self.vault_capabilities == *profile;
-        }
-        measured
-    }
-}
-
 impl HeaderProfile {
     fn capabilities(self, direct: VaultGenerationFormat) -> SimpleReleaseCapabilities {
         // These are the entry points of the actual browser storage adapter. Adding a new
@@ -144,38 +83,13 @@ impl HeaderProfile {
     }
 }
 
-impl SimpleReleaseCapabilities {
-    #[must_use]
-    pub fn compiled(direct: VaultGenerationFormat) -> Self {
+impl From<VaultGenerationFormat> for SimpleReleaseCapabilities {
+    fn from(direct: VaultGenerationFormat) -> Self {
         const {
             let current = LOCAL_KEY_STORE_VERSION;
             assert!(matches!(current, LocalKeyStoreV2::VERSION));
         };
         HeaderProfile::BrowserKeyringV2.capabilities(direct)
-    }
-
-    fn read(
-        entry: &super::Entry,
-        row: &SimpleReleaseRow,
-        historical: &HistoricalReaders,
-    ) -> Option<Self> {
-        let baseline = Release::parse(&row.tag)?.is_baseline();
-        if baseline && (row.commit != Release::BASELINE_COMMIT || !row.baseline) {
-            return None;
-        }
-        let profile: Self = serde_json::from_value(entry.vault_capabilities.clone()).ok()?;
-        if !historical.corroborates(entry, &profile) {
-            return None;
-        }
-        let target = if row.baseline && entry.vault_format_lineage.is_null() {
-            VaultGenerationFormat::Baseline
-        } else {
-            serde_json::from_value::<VaultGenerationLineage>(entry.vault_format_lineage.clone())
-                .ok()?
-                .verified_target()?
-        };
-        // This model only interprets fully understood reader profiles with known reachable edges.
-        (profile == profile.reader_profile.capabilities(target)).then_some(profile)
     }
 }
 
@@ -197,78 +111,52 @@ impl SimpleLocalGeneration {
             }
         }
     }
+}
 
-    fn visibly_empty(&self) -> bool {
-        matches!(
-            self.state,
-            SimpleLocalState::Missing | SimpleLocalState::Empty | SimpleLocalState::Retired
-        ) && self.contents == SimpleLocalContents::None
-            && self.keyring == SimpleKeyringHeader::Absent
-    }
+struct ObservedCopies {
+    generations: BTreeMap<VaultGenerationFormat, SimpleLocalGeneration>,
+}
 
-    fn classify(
-        &self,
-        reader: Option<&SimpleReleaseCapabilities>,
-        all: &BTreeMap<VaultGenerationFormat, Self>,
-    ) -> SimpleCompatibilityStatus {
-        use SimpleCompatibilityStatus as Status;
-        let Some(reader) = reader else {
-            return Status::Unknown;
+#[derive(Debug, thiserror::Error)]
+enum InventoryFailure {
+    #[error("inventory unavailable")]
+    Unavailable,
+    #[error("duplicate storage generation")]
+    Duplicate,
+}
+
+impl TryFrom<SimpleLocalInventory> for ObservedCopies {
+    type Error = InventoryFailure;
+
+    fn try_from(inventory: SimpleLocalInventory) -> Result<Self, Self::Error> {
+        let SimpleLocalInventory::Observed { generations } = inventory else {
+            return Err(InventoryFailure::Unavailable);
         };
-        if !matches!(
-            self.state,
-            SimpleLocalState::Active | SimpleLocalState::Retained
-        ) {
-            return Status::Unknown;
-        }
-        match self.contents {
-            SimpleLocalContents::Vault => {
-                let SimpleKeyringHeader::Absent = self.keyring else {
-                    return Status::Unknown;
-                };
-            }
-            SimpleLocalContents::Keyring | SimpleLocalContents::VaultAndKeyring => {
-                if let Err(status) = self.keyring.check_reader(self.format, reader) {
-                    return status;
-                }
-            }
-            SimpleLocalContents::Other
-            | SimpleLocalContents::None
-            | SimpleLocalContents::Unknown => return Status::Unknown,
-        }
-        if self.format == reader.direct {
-            return Status::Direct;
-        }
-        if !reader.migration_sources.contains(&self.format) {
-            return Status::Incompatible;
-        }
-        // The reader opens its native destination first. Migration selects the newest live
-        // predecessor, so every intervening namespace must also be demonstrably unused.
-        let lineage = reader.direct.lineage();
-        for format in lineage
-            .formats()
-            .iter()
-            .rev()
-            .take_while(|format| **format != self.format)
-        {
-            let Some(peer) = all.get(format) else {
-                return Status::Unknown;
+        let mut observed = BTreeMap::new();
+        for generation in generations {
+            let None = observed.insert(generation.format, generation) else {
+                return Err(InventoryFailure::Duplicate);
             };
-            match peer.state {
-                SimpleLocalState::Active | SimpleLocalState::Retained => {
-                    return Status::Incompatible;
-                }
-                SimpleLocalState::Retired if peer.visibly_empty() => return Status::Incompatible,
-                SimpleLocalState::Missing | SimpleLocalState::Empty if peer.visibly_empty() => {}
-                _ => return Status::Unknown,
-            }
         }
-        if self.state == SimpleLocalState::Retained
-            || self.migration != SimpleLocalMigration::NoKnownBlocker
-        {
-            return Status::Unknown;
+        Ok(Self {
+            generations: observed,
+        })
+    }
+}
+
+impl ObservedCopies {
+    fn groups(&self, sources: &GuidanceSources<'_>) -> Vec<SimpleCompatibilityGroup> {
+        let mut groups = Vec::new();
+        for generation in self.generations.values().filter(|g| g.has_observation()) {
+            let copy = CopyReview {
+                generation,
+                observed: &self.generations,
+            };
+            groups.push(copy.group(sources));
         }
-        Status::Migration
+        // Stable ordering leaves equally active, independently writable copies distinct.
+        groups.sort_by_key(|group| group.state != SimpleLocalState::Active);
+        groups
     }
 }
 
@@ -284,103 +172,36 @@ impl SimpleCompatibilityReport {
 
     #[must_use]
     pub fn check(check: SimpleCompatibilityCheck<'_>) -> Self {
-        let catalog = serde_json::from_str::<Catalog>(check.catalog_text).ok();
-        let releases = catalog.as_ref().and_then(|c| {
-            let historical: HistoricalReaders =
-                serde_json::from_str(include_str!("historical-readers.json")).ok()?;
-            let SimpleReleaseCatalog::Available { releases, .. } =
-                c.validate(check.context.build())?
-            else {
-                return None;
+        let readers = match serde_json::from_str::<Catalog>(check.catalog_text) {
+            Ok(catalog) => match catalog.validate((&check.context).into()) {
+                Ok(ranked) => ranked.review(&check.context),
+                Err(_) => ReaderCatalog::Unavailable,
+            },
+            Err(_) => ReaderCatalog::Unavailable,
+        };
+        let catalog_available = matches!(readers, ReaderCatalog::Reviewed(_));
+        let Ok(copies) = ObservedCopies::try_from(check.inventory) else {
+            return Self {
+                groups: Vec::new(),
+                inventory_complete: false,
+                catalog_available,
             };
-            let entries: BTreeMap<_, _> = c
-                .releases
-                .iter()
-                .map(|entry| (entry.tag.as_str(), entry))
-                .collect();
-            Some(
-                releases
-                    .into_iter()
-                    .filter(|row| check.context.destination(row) == ArchiveDestination::Candidate)
-                    .map(|row| {
-                        let reader = entries
-                            .get(row.tag.as_str())
-                            .and_then(|e| SimpleReleaseCapabilities::read(e, &row, &historical));
-                        (row, reader)
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        });
-        let mut report = Self {
-            groups: Vec::new(),
-            inventory_complete: false,
-            catalog_available: releases.is_some(),
         };
-        let SimpleLocalInventory::Observed { generations } = check.inventory else {
-            return report;
-        };
-        let mut observed = BTreeMap::new();
-        for g in generations {
-            if observed.insert(g.format, g).is_some() {
-                return report;
-            }
-        }
-        report.inventory_complete = VaultGenerationFormat::known_formats().iter().all(|f| {
-            observed.get(f).is_some_and(|g| {
-                g.state != SimpleLocalState::Unknown
-                    && g.contents != SimpleLocalContents::Unknown
-                    && g.keyring != SimpleKeyringHeader::Unknown
+        let inventory_complete = VaultGenerationFormat::known_formats().iter().all(|format| {
+            copies.generations.get(format).is_some_and(|generation| {
+                generation.state != SimpleLocalState::Unknown
+                    && generation.contents != SimpleLocalContents::Unknown
+                    && generation.keyring != SimpleKeyringHeader::Unknown
             })
         });
-        for generation in observed.values().filter(|g| g.has_observation()) {
-            let rows: Vec<_> = releases
-                .iter()
-                .flatten()
-                .map(|(row, reader)| {
-                    let status = generation.classify(reader.as_ref(), &observed);
-                    SimpleCompatibilityRow {
-                        tag: row.tag.clone(),
-                        commit: row.commit.clone(),
-                        path: row.path.clone(),
-                        migration_target: match (status, reader) {
-                            (SimpleCompatibilityStatus::Migration, Some(reader)) => {
-                                SimpleMigrationTarget::Available {
-                                    version: reader.direct.schema_version().to_string(),
-                                }
-                            }
-                            _ => SimpleMigrationTarget::Unavailable,
-                        },
-                        baseline_reader: row.baseline
-                            && status == SimpleCompatibilityStatus::Direct,
-                        status,
-                    }
-                })
-                .collect();
-            let latest = releases
-                .iter()
-                .flatten()
-                .zip(&rows)
-                .find(|((row, _), _)| row.latest)
-                .map_or(SimpleLatestReader::Unavailable, |(_, release)| {
-                    SimpleLatestReader::Available {
-                        release: release.clone(),
-                    }
-                });
-            let group = report.group(CopyCandidates {
-                rows,
+        Self {
+            groups: copies.groups(&GuidanceSources {
+                readers: &readers,
                 context: &check.context,
-                generation,
-                observed: &observed,
-                latest,
-            });
-            report.groups.push(group);
+            }),
+            inventory_complete,
+            catalog_available,
         }
-        // The initial selection should show an observed active copy before a retained predecessor.
-        // Stable ordering leaves equally active, independently writable copies distinct.
-        report
-            .groups
-            .sort_by_key(|group| group.state != SimpleLocalState::Active);
-        report
     }
 }
 
@@ -426,6 +247,7 @@ impl Default for SimpleCompatibilityKinds {
 mod tests {
     use super::*;
     use crate::VaultGenerationFormatV1::{Baseline, Isolated};
+    use crate::simple_release::Release;
     use SimpleCompatibilityStatus::{Direct, Incompatible, Migration, Unknown};
     use nook_app_common::ObjectVersion;
     use serde_json::{Value, json};
@@ -488,7 +310,7 @@ mod tests {
         let proof = json!({"tag":tag,"commit":commit,"path":path,"sourceSha256":digest});
         let capabilities = match tag {
             "v3.0.1" | "v3.1.0" => HeaderProfile::BrowserKeyringV1.capabilities(format),
-            _ => SimpleReleaseCapabilities::compiled(format),
+            _ => SimpleReleaseCapabilities::from(format),
         };
         json!({"tag":tag,"commit":commit,"path":path,"sourceSha256":digest, "vaultCapabilityEvidence":if original{Value::Null}else{proof},
         "vaultFormatLineage":format.lineage(),"vaultCapabilities":capabilities})
@@ -585,7 +407,7 @@ mod tests {
         assert!(matches!(&group.guidance.migration,
             SimpleMigrationChoice::Archive { release } if release.tag == "v4.1.0"));
 
-        let root = SimpleStartupCompatibility {
+        let root = SimpleCompatibilityReport::from(SimpleStartupCompatibility {
             catalog_text: catalog.clone(),
             inventory: inventory.clone(),
             build_json: serde_json::to_string(&Tagged {
@@ -594,8 +416,7 @@ mod tests {
                 commit: Release::BASELINE_COMMIT,
             })?,
             mount: "/".into(),
-        }
-        .report();
+        });
         let [group] = root.groups.as_slice() else {
             panic!("expected the same copy at the root")
         };
@@ -605,13 +426,12 @@ mod tests {
         ));
 
         // A failed pinned build must be excluded even when its document stamp is absent.
-        let recovery = SimpleStartupCompatibility {
+        let recovery = SimpleCompatibilityReport::from(SimpleStartupCompatibility {
             catalog_text: catalog,
             inventory,
             build_json: String::new(),
             mount: "/releases/v4.1.0/ru/".into(),
-        }
-        .report();
+        });
         let [group] = recovery.groups.as_slice() else {
             panic!("expected the same source copy")
         };
@@ -809,30 +629,28 @@ mod tests {
             statuses(&two, Isolated),
             [Incompatible, Direct, Incompatible]
         );
+        assert!(
+            rows(&two, Baseline)
+                .all(|row| row.migration_target == SimpleMigrationTarget::Unavailable)
+        );
         let one = report(&archives, vec![vault(Baseline), absent(Isolated)]);
         assert_eq!(statuses(&one, Baseline), [Direct, Migration, Direct]);
-    }
-    #[test]
-    fn migration_target_version_is_reported_only_for_a_supported_migration() {
-        let archives = [entry("v3.0.1", Baseline), entry("v4.0.0", Isolated)];
-        let available = report(&archives, vec![vault(Baseline), absent(Isolated)]);
-        let targets: BTreeMap<_, _> = rows(&available, Baseline)
-            .map(|row| (row.tag.as_str(), &row.migration_target))
-            .collect();
+        let [source] = one.groups.as_slice() else {
+            panic!("expected one copy")
+        };
+        let [direct, migrating, original] = source.releases.as_slice() else {
+            panic!("expected all three archives");
+        };
+        assert_eq!(direct.migration_target, SimpleMigrationTarget::Unavailable);
         assert_eq!(
-            targets.get("v3.0.1").copied(),
-            Some(&SimpleMigrationTarget::Unavailable)
+            original.migration_target,
+            SimpleMigrationTarget::Unavailable
         );
         assert_eq!(
-            targets.get("v4.0.0").copied(),
-            Some(&SimpleMigrationTarget::Available {
+            migrating.migration_target,
+            SimpleMigrationTarget::Available {
                 version: "2.0.0".into()
-            })
-        );
-        let occupied = report(&archives, vec![vault(Baseline), vault(Isolated)]);
-        assert!(
-            rows(&occupied, Baseline)
-                .all(|row| row.migration_target == SimpleMigrationTarget::Unavailable)
+            }
         );
     }
 
@@ -912,8 +730,7 @@ mod tests {
             ),
             (
                 "v3.5.0",
-                serde_json::to_value(SimpleReleaseCapabilities::compiled(Isolated))
-                    .unwrap_or_default(),
+                serde_json::to_value(SimpleReleaseCapabilities::from(Isolated)).unwrap_or_default(),
             ),
         ] {
             let mut value = entry(tag, Baseline);
@@ -952,7 +769,7 @@ mod tests {
             (
                 "v3.0.1",
                 "vaultCapabilities",
-                serde_json::to_value(SimpleReleaseCapabilities::compiled(Baseline))?,
+                serde_json::to_value(SimpleReleaseCapabilities::from(Baseline))?,
             ),
             ("v3.0.1", "commit", json!("bb".repeat(20))),
             ("v3.0.1", "sourceSha256", json!("bb".repeat(32))),

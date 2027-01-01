@@ -2,13 +2,12 @@
 //! candidates it describes move together. Neither is evidence of admission.
 
 mod checkpoint;
-use crate::storage::ResumeEvidence;
 pub(crate) use checkpoint::ICloudCheckpoint;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::mem;
 
-use super::diagnostics::{CloudKitRequest, ServerError};
+use super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderAnswer};
 use nook_core::{
@@ -53,11 +52,17 @@ enum DiscoveryState {
     Restored(Box<ZoneIndex>),
 }
 
+#[derive(PartialEq, Eq)]
+enum ICloudCaller {
+    Unidentified,
+    Authenticated(nook_core::Sha256Hex),
+}
+
 struct ZoneIndex {
     target: ICloudSharedTarget,
     location: EventLogLocation,
     since: ZoneHistory,
-    caller: ResumeEvidence<nook_core::Sha256Hex>,
+    caller: ICloudCaller,
     records: BTreeMap<PlacedNamespace, BTreeMap<RecordName, EventId>>,
 }
 
@@ -268,7 +273,7 @@ impl ZoneIndex {
             target: target.clone(),
             location: location.clone(),
             since: ZoneHistory::Full,
-            caller: ResumeEvidence::Cold,
+            caller: ICloudCaller::Unidentified,
             records: BTreeMap::new(),
         }
     }
@@ -334,12 +339,19 @@ impl ZoneIndex {
                 );
             };
 
-            let EventIdentity::Declared(id) = record.event_id() else {
-                return Err(ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape));
+            let id = match record.event_id() {
+                EventIdentity::Declared(id) | EventIdentity::Padded(id) => id,
+                EventIdentity::Missing => {
+                    return Err(
+                        ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape)
+                    );
+                }
+                EventIdentity::Invalid => {
+                    return Err(
+                        ICloudRequest::ChangesFetch.violation(ICloudViolation::EventIdMismatch)
+                    );
+                }
             };
-            let id = EventId::parse(&id).map_err(|_| {
-                ICloudRequest::ChangesFetch.violation(ICloudViolation::EventIdMismatch)
-            })?;
             if record.record_name != ICloudEventStore::icloud_event_record_name(&location, &id) {
                 return Err(
                     ICloudRequest::ChangesFetch.violation(ICloudViolation::RecordNameMismatch)
@@ -398,7 +410,7 @@ impl ICloudLocation<'_> {
                 &self.share,
                 "changes/zone",
             ))
-            .query(&ICloudEventStore::icloud_auth_query(self.token.expose()))
+            .query(&CloudKitQuery::from(self.token))
             .json(&index.request());
         // Do not propagate reqwest's URL (it includes ckWebAuthToken), the
         // opaque change token, or a provider-supplied error body.

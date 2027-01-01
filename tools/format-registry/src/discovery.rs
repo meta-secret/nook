@@ -15,9 +15,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use crate::{DiscoveredType, HistoricalPayload, TypeKind};
+use crate::{CompiledTypes, DiscoveredType};
 use document::{Graph, ShapeKind};
-use serde_json::{Value, json};
+use released::ReleasedGraph;
+use serde_json::Value;
 
 pub use error::DiscoveryError;
 type Result<T> = std::result::Result<T, DiscoveryError>;
@@ -113,23 +114,19 @@ const ROOTS: &[(RootFormat, &str)] = &[
     ),
 ];
 
-impl Graph {
-    fn current_inventory(&self, root: &Path) -> Result<Vec<DiscoveredType>> {
-        self.check_object_version_wire()?;
-        let current = self.check_families()?;
-        let mut roots = Vec::with_capacity(ROOTS.len());
-        for &(format, family) in ROOTS {
-            let payload =
-                current
-                    .get(family)
-                    .ok_or_else(|| DiscoveryError::MissingCurrentPayload {
-                        family: family.to_string(),
-                    })?;
-            roots.push((format.into(), *payload));
-        }
-        inventory(root, self, &roots)
-    }
+#[derive(Clone, Copy)]
+enum Traversal<'a> {
+    DurableRoot(&'a str),
+    SinglePayload(&'a str),
+}
 
+struct Dependency<'a> {
+    scope: Traversal<'a>,
+    from: &'a str,
+    target: &'a str,
+}
+
+impl Graph {
     fn shape(&self, path: &str) -> Result<&document::Shape> {
         self.shapes
             .get(path)
@@ -142,287 +139,185 @@ impl Graph {
                 source: source.clone(),
             })
     }
-    fn closure(&self, start: &str, stop_at_versioned: bool) -> Result<BTreeSet<String>> {
+    fn closure(&self, scope: Traversal<'_>) -> Result<BTreeSet<String>> {
+        let start = match scope {
+            Traversal::DurableRoot(root) | Traversal::SinglePayload(root) => root,
+        };
         let mut seen = BTreeSet::new();
         let mut queue = vec![start.to_owned()];
         while let Some(path) = queue.pop() {
             if !seen.insert(path.to_string()) {
                 continue;
             }
-            if stop_at_versioned && path != start && self.versions.contains_key(&path) {
-                continue;
-            }
-            let shape = self.shape(&path)?;
-            if stop_at_versioned
-                && shape.kind == ShapeKind::Enum
-                && !self.versions.contains_key(&path)
-                && !self.frozen_component((start, &path))
-            {
-                return Err(DiscoveryError::UnregisteredPayloadEnum {
-                    path: path.to_string(),
-                    start: start.to_string(),
-                });
+            let shape = match scope {
+                Traversal::SinglePayload(owner)
+                    if path != owner && self.versions.contains_key(&path) =>
+                {
+                    continue;
+                }
+                Traversal::DurableRoot(_) | Traversal::SinglePayload(_) => self.shape(&path)?,
+            };
+            match scope {
+                Traversal::SinglePayload(owner)
+                    if shape.kind == ShapeKind::Enum
+                        && !self.versions.contains_key(&path)
+                        && !self.frozen_component((owner, &path)) =>
+                {
+                    return Err(DiscoveryError::UnregisteredPayloadEnum {
+                        path,
+                        start: owner.to_owned(),
+                    });
+                }
+                Traversal::DurableRoot(_) | Traversal::SinglePayload(_) => {}
             }
             let conversions = self.conversions.links(&path, &shape.definition["attrs"])?;
             for dependency in shape.links.iter().chain(&conversions) {
-                // Resolve family membership only after every compiler document is loaded.
-                if self.families.contains_key(dependency) {
-                    let family = self.tagged_family(dependency)?;
-                    if !stop_at_versioned {
-                        queue.push(family.current.clone());
-                    }
-                    continue;
-                }
-                if dependency == "nook_app_common::versioned::Current" {
-                    return Err(DiscoveryError::ProjectedAlias {
-                        start: start.to_string(),
-                        path: path.to_string(),
-                    });
-                }
-                if stop_at_versioned && self.versions.contains_key(dependency) {
-                    self.fixed_child((start, &path, dependency))?;
-                }
-                // Rustdoc reports generic arguments separately. These wrappers have no local
-                // implementations of their own and are the only opaque types in today's formats.
-                if !matches!(
-                    dependency.as_str(),
-                    "alloc::string::String"
-                        | "alloc::vec::Vec"
-                        | "alloc::collections::btree::map::BTreeMap"
-                        | "core::option::Option"
-                        | document::OBJECT_VERSION
-                ) {
-                    queue.push(dependency.clone());
-                }
+                queue.extend(self.follow(Dependency {
+                    scope,
+                    from: &path,
+                    target: dependency,
+                })?);
             }
         }
         Ok(seen)
     }
-}
 
-fn inventory(root: &Path, graph: &Graph, roots: &[(&str, &str)]) -> Result<Vec<DiscoveredType>> {
-    let mut families: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for &(family, start) in roots {
-        for path in graph.closure(start, false)? {
-            if graph.shape(&path)?.kind == ShapeKind::Enum
-                && !graph.versions.contains_key(&path)
-                && !graph.frozen_component((start, &path))
-            {
-                return Err(DiscoveryError::UnregisteredDurableEnum {
-                    path: path.to_string(),
-                    family: family.to_string(),
-                    start: start.to_string(),
-                });
-            }
-            if !graph.predates_directory_registration((family, start, &path))? {
-                families.entry(path).or_default().insert(family.into());
-            }
+    fn follow(&self, edge: Dependency<'_>) -> Result<Option<String>> {
+        let Dependency {
+            scope,
+            from,
+            target,
+        } = edge;
+        // Resolve family membership only after every compiler document is loaded.
+        if self.families.contains_key(target) {
+            let family = self.tagged_family(target)?;
+            return Ok(match scope {
+                Traversal::DurableRoot(_) => Some(family.current.clone()),
+                Traversal::SinglePayload(_) => None,
+            });
         }
-    }
-    let mut descriptions = BTreeMap::new();
-    let mut payloads = BTreeMap::new();
-    for (path, declaration) in &graph.versions {
-        let shape = graph.shape(path)?;
-        let type_kind = match shape.kind {
-            ShapeKind::Enum => TypeKind::Enum,
-            ShapeKind::Struct => TypeKind::Struct,
-            ShapeKind::TypeAlias => {
-                return Err(DiscoveryError::PayloadKind {
-                    path: path.to_string(),
-                });
-            }
-        };
-        let mut definitions = BTreeMap::new();
-        for dependency in graph.closure(path, true)? {
-            let archived = graph.archive_path(&dependency);
-            if definitions.contains_key(archived) {
-                return Err(DiscoveryError::AmbiguousPath {
-                    path: archived.to_owned(),
-                });
-            }
-            match graph.versions.get(&dependency) {
-                Some(child) if dependency != *path => {
-                    let id = graph.family(&child.family)?.id;
-                    definitions.insert(archived.to_owned(), json!({"versioned":id.wire_id()}));
-                    continue;
-                }
-                Some(_) | None => {}
-            }
-            let value = if let Some(value) = descriptions.get(&dependency) {
-                value
-            } else {
-                let sh = graph.shape(&dependency)?;
-                let custom = crate::custom::wire(root, archived).map_err(|source| {
-                    DiscoveryError::Codec {
-                        path: dependency.clone(),
-                        source,
-                    }
-                })?;
-                if graph.handwritten.contains(&dependency) && custom.is_none() {
-                    return Err(DiscoveryError::MissingAdapter {
-                        dependency: dependency.to_string(),
-                    });
-                }
-                serde_model::check_hooks(archived, &sh.definition)?;
-                let mut value = serde_model::definition(&sh.definition)?;
-                keyring::archive_members(&dependency, &mut value)?;
-                graph.archive_references(&mut value)?;
-                if let Some(name) = archived.rsplit("::").next() {
-                    value["name"] = name.into();
-                }
-                if let Some(custom) = custom {
-                    value["custom"] = custom;
-                }
-                descriptions.entry(dependency.clone()).or_insert(value)
+        if target == "nook_app_common::versioned::Current" {
+            let start = match scope {
+                Traversal::DurableRoot(root) | Traversal::SinglePayload(root) => root,
             };
-            definitions.insert(archived.to_owned(), value.clone());
+            return Err(DiscoveryError::ProjectedAlias {
+                start: start.to_owned(),
+                path: from.to_owned(),
+            });
         }
-        let archive_path = graph.archive_path(path);
-        let mut wire = json!({"root":archive_path,"definitions":definitions});
-        if let Some(tag) = graph.outer_tag(declaration)? {
-            wire["envelope"] = tag;
-        } else if let Some(namespace) = crate::custom::RecordNamespace(root)
-            .describe((path, declaration.version))
-            .map_err(|source| DiscoveryError::Codec {
-                path: path.clone(),
-                source,
-            })?
+        if let Traversal::SinglePayload(owner) = scope
+            && self.versions.contains_key(target)
         {
-            wire["envelope"] = namespace;
+            self.fixed_child((owner, from, target))?;
         }
-        payloads.insert(
-            path.as_str(),
-            HistoricalPayload {
-                version: declaration.version,
-                archive_path: archive_path.to_owned(),
-                type_kind,
-                wire,
-            },
-        );
-    }
-    let mut types = Vec::new();
-    for (name, family) in &graph.families {
-        let mut members = graph.payloads(name)?;
-        if let Some(scalar) = graph.signed_scalar(name)? {
-            members.insert(0, scalar);
+        // Rustdoc reports generic arguments separately. These wrappers have no local
+        // implementations of their own and are the only opaque types in today's formats.
+        match target {
+            "alloc::string::String"
+            | "alloc::vec::Vec"
+            | "alloc::collections::btree::map::BTreeMap"
+            | "core::option::Option"
+            | document::OBJECT_VERSION => Ok(None),
+            _ => Ok(Some(target.to_owned())),
         }
-        let mut historical = members
-            .iter()
-            .map(|&member| {
-                payloads
-                    .remove(member)
-                    .ok_or_else(|| DiscoveryError::MissingPayload {
-                        member: member.to_string(),
-                    })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let current = historical.pop().ok_or(DiscoveryError::MissingLivePayload)?;
-        // A signed ancestor can still reference V1 while a newly written
-        // projection reaches this same identity through a family enum.
-        let formats = members
-            .iter()
-            .filter_map(|&member| families.get(member))
-            .flatten()
-            .cloned()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        types.push(DiscoveredType {
-            id: family.id,
-            version: current.version,
-            rust_type: family.current.clone(),
-            archive_path: current.archive_path,
-            type_kind: current.type_kind,
-            formats,
-            wire: current.wire,
-            historical,
-        });
     }
-    Ok(types)
+
+    fn add_documents(&mut self, documents: Vec<compiler::Document>) -> Result<()> {
+        for document in documents {
+            let value: Value = serde_json::from_slice(&fs::read(&document.file)?)?;
+            document::add_document(self, (&value, &document.workspace)).map_err(|source| {
+                DiscoveryError::Document {
+                    path: document.file,
+                    source: source.into(),
+                }
+            })?;
+        }
+        Ok(())
+    }
 }
 
-fn extend_graph(graph: &mut Graph, documents: Vec<compiler::Document>) -> Result<()> {
-    for document in documents {
-        let value: Value = serde_json::from_slice(&fs::read(&document.file)?)?;
-        document::add_document(graph, (&value, &document.workspace)).map_err(|source| {
-            DiscoveryError::Document {
-                path: document.file,
-                source: source.into(),
-            }
-        })?;
-    }
-    Ok(())
+struct TargetInventories {
+    web: Vec<DiscoveredType>,
+    native: Vec<DiscoveredType>,
 }
-pub fn discover(root: &Path) -> Result<Vec<DiscoveredType>> {
-    let platform = root
-        .join("nook-app/nook-platform/Cargo.toml")
-        .canonicalize()?;
-    let registry = root
-        .join("tools/format-registry/Cargo.toml")
-        .canonicalize()?;
-    let mut web_graph = Graph::default();
-    extend_graph(
-        &mut web_graph,
-        compiler::documents(
+
+impl CompiledTypes {
+    pub(super) fn discover(root: &Path) -> Result<Self> {
+        let platform = root
+            .join("nook-app/nook-platform/Cargo.toml")
+            .canonicalize()?;
+        let registry = root
+            .join("tools/format-registry/Cargo.toml")
+            .canonicalize()?;
+        let mut web_graph = Graph::default();
+        web_graph.add_documents(compiler::documents(
             &platform,
             Some("nook-wasm"),
             compiler::WEB_TARGET,
             &mut BTreeSet::new(),
             None,
-        )?,
-    )?;
-    let web = web_graph.released_shapes()?.current_inventory(root)?;
-    // Include native participants linked by the registry and ordinary library targets of
-    // every platform workspace member, even a new crate omitted from the aggregate.
-    let host = compiler::host_target()?;
-    let mut native_graph = Graph::default();
-    let mut documented = BTreeSet::new();
-    extend_graph(
-        &mut native_graph,
-        compiler::documents(
+        )?)?;
+        let web = ReleasedGraph::try_from(web_graph)?.current_inventory(root)?;
+        // Include native participants linked by the registry and ordinary library targets of
+        // every platform workspace member, even a new crate omitted from the aggregate.
+        let host = compiler::host_target()?;
+        let mut native_graph = Graph::default();
+        let mut documented = BTreeSet::new();
+        native_graph.add_documents(compiler::documents(
             &registry,
             Some("nook-format-registry"),
             &host,
             &mut documented,
             None,
-        )?,
-    )?;
-    extend_graph(
-        &mut native_graph,
-        compiler::documents(&platform, None, &host, &mut documented, None)?,
-    )?;
-    let native = native_graph.released_shapes()?.current_inventory(root)?;
-    reconcile_targets(web, native)
+        )?)?;
+        native_graph.add_documents(compiler::documents(
+            &platform,
+            None,
+            &host,
+            &mut documented,
+            None,
+        )?)?;
+        let native = ReleasedGraph::try_from(native_graph)?.current_inventory(root)?;
+        Self::try_from(TargetInventories { web, native })
+    }
 }
 
-fn reconcile_targets(
-    web: Vec<DiscoveredType>,
-    native: Vec<DiscoveredType>,
-) -> Result<Vec<DiscoveredType>> {
-    let mut all: BTreeMap<String, DiscoveredType> = BTreeMap::new();
-    for item in web.into_iter().chain(native) {
-        if let Some(first) = all.get(&item.rust_type) {
-            if first.id != item.id
-                || first.version != item.version
-                || first.wire != item.wire
-                || first.historical != item.historical
-                || first.formats != item.formats
-            {
-                return Err(DiscoveryError::TargetMismatch {
-                    rust_type: item.rust_type,
-                });
+impl TryFrom<TargetInventories> for CompiledTypes {
+    type Error = DiscoveryError;
+
+    fn try_from(targets: TargetInventories) -> Result<Self> {
+        let TargetInventories { web, native } = targets;
+        let mut all: BTreeMap<String, DiscoveredType> = BTreeMap::new();
+        for item in web.into_iter().chain(native) {
+            match all.get(&item.rust_type) {
+                Some(first)
+                    if first.id != item.id
+                        || first.version != item.version
+                        || first.wire != item.wire
+                        || first.historical != item.historical
+                        || first.formats != item.formats =>
+                {
+                    return Err(DiscoveryError::TargetMismatch {
+                        rust_type: item.rust_type,
+                    });
+                }
+                Some(_) => {}
+                None => {
+                    all.insert(item.rust_type.clone(), item);
+                }
             }
-        } else {
-            all.insert(item.rust_type.clone(), item);
         }
+        Ok(Self(all.into_values().collect()))
     }
-    Ok(all.into_values().collect())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::released::FixtureRoot;
     use super::*;
+    use crate::TypeKind;
     use nook_app_common::{ObjectId, ObjectVersion};
+    use serde_json::json;
     use std::process::Command;
 
     #[test]
@@ -437,15 +332,15 @@ mod tests {
             formats: vec![],
             wire: json!(wire),
         };
-        let all = reconcile_targets(
-            vec![model("shared", "contract")],
-            vec![model("shared", "contract"), model("nativeOnly", "other")],
-        )?;
+        let CompiledTypes(all) = CompiledTypes::try_from(TargetInventories {
+            web: vec![model("shared", "contract")],
+            native: vec![model("shared", "contract"), model("nativeOnly", "other")],
+        })?;
         assert_eq!(all.len(), 2);
-        let conflict = reconcile_targets(
-            vec![model("shared", "contract")],
-            vec![model("shared", "other")],
-        );
+        let conflict = CompiledTypes::try_from(TargetInventories {
+            web: vec![model("shared", "contract")],
+            native: vec![model("shared", "other")],
+        });
         assert!(
             matches!(conflict, Err(DiscoveryError::TargetMismatch {rust_type}) if rust_type == "shared")
         );
@@ -462,20 +357,22 @@ mod tests {
         Ok(())
     }
 
-    fn compiler_graph(root: &Path, target: &str) -> Result<Graph> {
-        let mut graph = Graph::default();
-        extend_graph(
-            &mut graph,
-            compiler::documents(
+    struct CompilerFixture<'a>(&'a Path);
+
+    impl CompilerFixture<'_> {
+        fn graph(&self, target: &str) -> Result<Graph> {
+            let Self(root) = self;
+            let mut graph = Graph::default();
+            graph.add_documents(compiler::documents(
                 &root.join("Cargo.toml"),
                 Some("nook-wasm"),
                 target,
                 &mut BTreeSet::new(),
                 Some(&root.join("target")),
-            )?,
-        )?;
-        graph.check_families()?;
-        Ok(graph)
+            )?)?;
+            graph.check_families()?;
+            Ok(graph)
+        }
     }
 
     const FIXTURE_COMMON: &str = r#"
@@ -557,8 +454,14 @@ struct Foreign;
         );
         let discover = |text: &str| -> Result<BTreeMap<ObjectId, DiscoveredType>> {
             write(root, "app/src/lib.rs", text)?;
-            let graph = compiler_graph(root, compiler::WEB_TARGET)?;
-            let records = inventory(root, &graph, &[("project", "nook_wasm::ParentV1")])?;
+            let graph = CompilerFixture(root).graph(compiler::WEB_TARGET)?;
+            let records = FixtureRoot {
+                root,
+                graph: &graph,
+                format: "project",
+                payload: "nook_wasm::ParentV1",
+            }
+            .inventory()?;
             Ok(records
                 .into_iter()
                 .map(|record| (record.id, record))
@@ -803,28 +706,26 @@ impl VersionFamily for RootVersions {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let graph = compiler_graph(root, compiler::WEB_TARGET)?;
+        let graph = CompilerFixture(root).graph(compiler::WEB_TARGET)?;
         let found: Vec<_> = graph.versions.keys().map(String::as_str).collect();
         assert_eq!(
             found,
             ["models::PrivateV1", "models::UnusedV1", "nook_wasm::RootV1"]
         );
         assert!(
-            compiler_graph(root, &compiler::host_target()?)?
+            CompilerFixture(root)
+                .graph(&compiler::host_target()?)?
                 .versions
                 .contains_key("models::HostOnlyV1")
         );
         let mut workspace = Graph::default();
-        extend_graph(
-            &mut workspace,
-            compiler::documents(
-                &root.join("Cargo.toml"),
-                None,
-                &compiler::host_target()?,
-                &mut BTreeSet::new(),
-                Some(&root.join("target")),
-            )?,
-        )?;
+        workspace.add_documents(compiler::documents(
+            &root.join("Cargo.toml"),
+            None,
+            &compiler::host_target()?,
+            &mut BTreeSet::new(),
+            Some(&root.join("target")),
+        )?)?;
         assert!(
             workspace
                 .versions
@@ -832,20 +733,32 @@ impl VersionFamily for RootVersions {
         );
         assert!(
             !graph
-                .closure("models::Skipped", false)?
+                .closure(Traversal::DurableRoot("models::Skipped"))?
                 .contains("models::OnlyOnWire")
         );
         assert!(
             graph
-                .closure("models::ReadOnly", false)?
+                .closure(Traversal::DurableRoot("models::ReadOnly"))?
                 .contains("models::OnlyOnWire")
         );
-        let converted = inventory(root, &graph, &[("fixture", "models::Converted")]);
+        let converted = FixtureRoot {
+            root,
+            graph: &graph,
+            format: "fixture",
+            payload: "models::Converted",
+        }
+        .inventory();
         assert!(
             matches!(converted, Err(DiscoveryError::UnregisteredDurableEnum {path,..}) if path == "models::OnlyOnWire")
         );
-        let roots = [("fixture", "nook_wasm::RootV1")];
-        let failure = inventory(root, &graph, &roots);
+        let payload = "nook_wasm::RootV1";
+        let failure = FixtureRoot {
+            root,
+            graph: &graph,
+            format: "fixture",
+            payload,
+        }
+        .inventory();
         assert!(
             matches!(failure, Err(DiscoveryError::UnregisteredDurableEnum{path,..}) if path == "models::UnregisteredV1")
         );
@@ -860,8 +773,14 @@ impl VersionFamily for UnregisteredVersions {{
 }}"#
         );
         write(root, "models/src/lib.rs", &fixed)?;
-        let graph = compiler_graph(root, compiler::WEB_TARGET)?;
-        let baseline = inventory(root, &graph, &roots)?;
+        let graph = CompilerFixture(root).graph(compiler::WEB_TARGET)?;
+        let baseline = FixtureRoot {
+            root,
+            graph: &graph,
+            format: "fixture",
+            payload,
+        }
+        .inventory()?;
         let current = baseline
             .iter()
             .find(|item| item.id == ObjectId::KeyringMountTarget)
@@ -886,11 +805,15 @@ impl VersionFamily for UnregisteredVersions {{
                 "enum UnregisteredV1 { A, B(String) }",
             ),
         )?;
-        let after = by_id(inventory(
-            root,
-            &compiler_graph(root, compiler::WEB_TARGET)?,
-            &roots,
-        )?);
+        let after = by_id(
+            FixtureRoot {
+                root,
+                graph: &CompilerFixture(root).graph(compiler::WEB_TARGET)?,
+                format: "fixture",
+                payload,
+            }
+            .inventory()?,
+        );
         assert_ne!(
             before[&ObjectId::S3KeyPrefix],
             after[&ObjectId::S3KeyPrefix]
@@ -926,14 +849,20 @@ impl From<RootV1> for RootV2 {
 }
 "#;
         write(root, "app/src/lib.rs", two)?;
-        let mut graph = compiler_graph(root, compiler::WEB_TARGET)?;
+        let mut graph = CompilerFixture(root).graph(compiler::WEB_TARGET)?;
         let selected = graph.check_families()?;
         assert_eq!(selected.get("nook_wasm::Root"), Some(&"nook_wasm::RootV2"));
         assert_eq!(
             graph.archive_path("nook_wasm::OtherV1"),
             "nook_wasm::OtherV1"
         );
-        let objects = inventory(root, &graph, &[("fixture", "nook_wasm::RootV2")])?;
+        let objects = FixtureRoot {
+            root,
+            graph: &graph,
+            format: "fixture",
+            payload: "nook_wasm::RootV2",
+        }
+        .inventory()?;
         let root = objects
             .iter()
             .find(|item| item.id == ObjectId::KeyringMountTarget)

@@ -15,6 +15,7 @@
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
+use nook_auth2::CredentialLabel;
 use serde::{Deserialize, Serialize};
 use std::{error, fmt};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -144,7 +145,7 @@ pub enum DeviceAccessKeyringState {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasskeyAccessProfile {
-    pub credential_fingerprint: String,
+    pub credential_fingerprint: CredentialLabel,
     pub nook_name: String,
     pub provider_label: String,
     pub created_at: PasskeyCreatedAtEvidence,
@@ -271,68 +272,100 @@ impl fmt::Display for DeviceAccessProfileRejection {
 }
 impl error::Error for DeviceAccessProfileRejection {}
 
+/// The target credential is either already recorded and matched, or was
+/// initialized for the requested fingerprint. Edits cannot retarget a passkey.
+struct EditablePasskey {
+    version: DeviceAccessProfileVersion,
+    passkey: PasskeyAccessProfile,
+    verified_vaults: Vec<VerifiedVaultAccess>,
+}
+
+enum PasskeyEdit {
+    Name(String),
+    ProviderLabel(String),
+}
+
+impl EditablePasskey {
+    fn apply(mut self, edit: PasskeyEdit) -> DeviceAccessProfile {
+        match edit {
+            PasskeyEdit::Name(name) => self.passkey.nook_name = name,
+            PasskeyEdit::ProviderLabel(label) => self.passkey.provider_label = label,
+        }
+        DeviceAccessProfile {
+            version: self.version,
+            credential: DeviceCredentialProfile::Passkey(self.passkey),
+            verified_vaults: self.verified_vaults,
+        }
+    }
+}
+
 impl DeviceAccessProfileV1 {
+    #[cfg_attr(
+        target_pointer_width = "64",
+        expect(
+            clippy::result_large_err,
+            reason = "rejection returns the original profile unchanged"
+        )
+    )]
+    fn bind_passkey(
+        self,
+        fingerprint: &CredentialLabel,
+    ) -> Result<EditablePasskey, DeviceAccessProfileRejection> {
+        let passkey = match self.credential {
+            DeviceCredentialProfile::Unrecorded => PasskeyAccessProfile {
+                credential_fingerprint: fingerprint.clone(),
+                ..PasskeyAccessProfile::default()
+            },
+            DeviceCredentialProfile::Passkey(passkey)
+                if &passkey.credential_fingerprint == fingerprint =>
+            {
+                passkey
+            }
+            DeviceCredentialProfile::Passkey(_) => {
+                return Err(DeviceAccessProfileRejection {
+                    profile: self,
+                    cause: DeviceAccessProfileTransitionError::CredentialChanged,
+                });
+            }
+        };
+        Ok(EditablePasskey {
+            version: self.version,
+            passkey,
+            verified_vaults: self.verified_vaults,
+        })
+    }
+
     #[allow(clippy::result_large_err)]
     pub fn set_passkey_name(
-        mut self,
-        credential_fingerprint: &str,
+        self,
+        credential_fingerprint: &CredentialLabel,
         name: String,
     ) -> Result<Self, DeviceAccessProfileRejection> {
-        if matches!(&self.credential, DeviceCredentialProfile::Passkey(passkey) if passkey.credential_fingerprint != credential_fingerprint)
-        {
-            return Err(DeviceAccessProfileRejection {
-                profile: self,
-                cause: DeviceAccessProfileTransitionError::CredentialChanged,
-            });
-        }
-        if let DeviceCredentialProfile::Passkey(passkey) = &mut self.credential {
-            passkey.nook_name = name;
-            return Ok(self);
-        }
-        self.credential = DeviceCredentialProfile::Passkey(PasskeyAccessProfile {
-            credential_fingerprint: credential_fingerprint.to_owned(),
-            nook_name: name,
-            ..PasskeyAccessProfile::default()
-        });
-        Ok(self)
+        self.bind_passkey(credential_fingerprint)
+            .map(|passkey| passkey.apply(PasskeyEdit::Name(name)))
     }
 
     #[allow(clippy::result_large_err)]
     pub fn set_passkey_provider_label(
-        mut self,
-        credential_fingerprint: &str,
+        self,
+        credential_fingerprint: &CredentialLabel,
         provider_label: String,
     ) -> Result<Self, DeviceAccessProfileRejection> {
-        if matches!(&self.credential, DeviceCredentialProfile::Passkey(passkey) if passkey.credential_fingerprint != credential_fingerprint)
-        {
-            return Err(DeviceAccessProfileRejection {
-                profile: self,
-                cause: DeviceAccessProfileTransitionError::CredentialChanged,
-            });
-        }
-        if let DeviceCredentialProfile::Passkey(passkey) = &mut self.credential {
-            passkey.provider_label = provider_label;
-            return Ok(self);
-        }
-        self.credential = DeviceCredentialProfile::Passkey(PasskeyAccessProfile {
-            credential_fingerprint: credential_fingerprint.to_owned(),
-            provider_label,
-            ..PasskeyAccessProfile::default()
-        });
-        Ok(self)
+        self.bind_passkey(credential_fingerprint)
+            .map(|passkey| passkey.apply(PasskeyEdit::ProviderLabel(provider_label)))
     }
 
     #[must_use]
     pub fn record_passkey_created(
         mut self,
-        credential_fingerprint: &str,
+        credential_fingerprint: &CredentialLabel,
         nook_name: &str,
         observation: PasskeyBrowserObservation,
         now: IsoTimestamp,
         ceremony: PasskeyCreationCeremony,
     ) -> Self {
         self.credential = DeviceCredentialProfile::Passkey(PasskeyAccessProfile {
-            credential_fingerprint: credential_fingerprint.to_owned(),
+            credential_fingerprint: credential_fingerprint.clone(),
             nook_name: nook_name.trim().to_owned(),
             provider_label: String::new(),
             created_at: PasskeyCreatedAtEvidence::Known {
@@ -354,12 +387,12 @@ impl DeviceAccessProfileV1 {
     #[must_use]
     pub fn record_passkey_used(
         mut self,
-        credential_fingerprint: &str,
+        credential_fingerprint: &CredentialLabel,
         observation: PasskeyBrowserObservation,
         now: IsoTimestamp,
     ) -> Self {
         if let DeviceCredentialProfile::Passkey(mut passkey) = self.credential
-            && passkey.credential_fingerprint == credential_fingerprint
+            && &passkey.credential_fingerprint == credential_fingerprint
         {
             passkey.last_used_at = PasskeyLastUsedAtEvidence::Known { timestamp: now };
             passkey.observation = passkey.observation.merge_usage(observation);
@@ -367,7 +400,7 @@ impl DeviceAccessProfileV1 {
             return self;
         }
         self.credential = DeviceCredentialProfile::Passkey(PasskeyAccessProfile {
-            credential_fingerprint: credential_fingerprint.to_owned(),
+            credential_fingerprint: credential_fingerprint.clone(),
             last_used_at: PasskeyLastUsedAtEvidence::Known { timestamp: now },
             observation,
             ..PasskeyAccessProfile::default()
@@ -458,14 +491,14 @@ mod tests {
     }
 
     #[test]
-    fn selected_vault_grants_a_member_with_both_dek_envelopes() -> anyhow::Result<()> {
+    fn selected_vault_does_not_grant_a_member_after_its_envelopes_are_revoked() -> anyhow::Result<()>
+    {
         let app_key = AppKey::generate()?;
         let store_id = StoreId::generate()?;
         let mut keyring =
             Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let opened_keyring = keyring.generate_vault_dek(store_id.clone())?;
         keyring = opened_keyring.keyring;
-
         assert_eq!(
             KeyringVaultAppGrant {
                 keyring: &keyring,
@@ -475,18 +508,6 @@ mod tests {
             .classify(),
             KeyringVaultAppGrantKind::Granted
         );
-        Ok(())
-    }
-
-    #[test]
-    fn selected_vault_does_not_grant_a_member_after_its_envelopes_are_revoked() -> anyhow::Result<()>
-    {
-        let app_key = AppKey::generate()?;
-        let store_id = StoreId::generate()?;
-        let mut keyring =
-            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
-        let opened_keyring = keyring.generate_vault_dek(store_id.clone())?;
-        keyring = opened_keyring.keyring;
         let vault = keyring
             .vault_deks
             .iter_mut()
@@ -539,10 +560,6 @@ mod tests {
         );
 
         assert_eq!(
-            DeviceAccessProtectionKind::Missing,
-            DeviceAccessProtectionKind::Missing
-        );
-        assert_eq!(
             DeviceAccessProtectionKind::classify(&standard),
             DeviceAccessProtectionKind::PasskeyStandard
         );
@@ -554,18 +571,25 @@ mod tests {
     }
 
     #[test]
-    fn safe_identifiers_are_stable_and_do_not_embed_source_bytes() {
-        let credential = PasskeyAccessProfile::credential_identifier(b"credential bytes");
-        let user = PasskeyAccessProfile::user_handle_identifier(b"user handle");
+    fn safe_identifiers_are_stable_and_do_not_embed_source_bytes() -> anyhow::Result<()> {
+        use nook_auth2::{
+            CredentialFingerprint, UserHandleFingerprint, WebAuthnCredentialId, WebAuthnUserHandle,
+        };
 
+        let credential = WebAuthnCredentialId::try_from(b"credential bytes".to_vec())?;
+        let handle = WebAuthnUserHandle::try_from(b"user handle".to_vec())?;
+        let label = CredentialLabel::from(CredentialFingerprint::from(&credential));
         assert_eq!(
-            credential,
-            PasskeyAccessProfile::credential_identifier(b"credential bytes")
+            serde_json::to_string(&label)?,
+            r#""passkey_5a39daf437736afd""#
         );
-        assert!(credential.starts_with("passkey_"));
-        assert!(user.starts_with("user_"));
-        assert!(!credential.contains("credential"));
-        assert_eq!(credential.len(), "passkey_".len() + 16);
+        assert_eq!(
+            label,
+            CredentialLabel::from(CredentialFingerprint::from(b"credential bytes".as_slice()))
+        );
+        let user = UserHandleFingerprint::from(&handle);
+        assert_eq!(serde_json::to_string(&user)?, r#""user_2a381069f27cda55""#);
+        Ok(())
     }
 
     #[test]
@@ -650,10 +674,16 @@ mod tests {
     fn passkey_name_transition_creates_metadata_for_an_empty_profile() -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
 
-        profile = profile.set_passkey_name("passkey:first", "MacBook passkey".to_owned())?;
+        profile = profile.set_passkey_name(
+            &CredentialLabel::from("passkey:first"),
+            "MacBook passkey".to_owned(),
+        )?;
 
         let passkey = profile.require_passkey()?;
-        assert_eq!(passkey.credential_fingerprint, "passkey:first");
+        assert_eq!(
+            passkey.credential_fingerprint,
+            CredentialLabel::from("passkey:first")
+        );
         assert_eq!(passkey.nook_name, "MacBook passkey");
         Ok(())
     }
@@ -662,16 +692,22 @@ mod tests {
     fn passkey_name_transition_preserves_matching_credential_evidence() -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:first",
+            &CredentialLabel::from("passkey:first"),
             "Old name",
             observation(),
             timestamp("2026-01-01T00:00:00.000Z"),
             PasskeyCreationCeremony::RegistrationAndAssertion,
         );
-        profile = profile.set_passkey_provider_label("passkey:first", "Proton Pass".to_owned())?;
+        profile = profile.set_passkey_provider_label(
+            &CredentialLabel::from("passkey:first"),
+            "Proton Pass".to_owned(),
+        )?;
         let evidence = profile.require_passkey()?.clone();
 
-        profile = profile.set_passkey_name("passkey:first", "New name".to_owned())?;
+        profile = profile.set_passkey_name(
+            &CredentialLabel::from("passkey:first"),
+            "New name".to_owned(),
+        )?;
 
         let renamed = profile.require_passkey()?;
         assert_eq!(renamed.nook_name, "New name");
@@ -683,10 +719,10 @@ mod tests {
     }
 
     #[test]
-    fn passkey_name_transition_rejects_a_changed_credential_without_mutation() {
+    fn metadata_edits_reject_a_changed_credential_without_mutation() {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:first",
+            &CredentialLabel::from("passkey:first"),
             "Original name",
             observation(),
             timestamp("2026-01-01T00:00:00.000Z"),
@@ -694,10 +730,24 @@ mod tests {
         );
         let original = profile.clone();
 
-        let result = profile.set_passkey_name("passkey:other", "Wrong key".to_owned());
+        let result = profile.set_passkey_name(
+            &CredentialLabel::from("passkey:other"),
+            "Wrong key".to_owned(),
+        );
 
         let Err(rejection) = result else {
             panic!("changed credential must reject");
+        };
+        assert_eq!(
+            rejection.cause,
+            DeviceAccessProfileTransitionError::CredentialChanged
+        );
+        assert_eq!(rejection.profile, original);
+        let Err(rejection) = rejection.profile.set_passkey_provider_label(
+            &CredentialLabel::from("passkey:other"),
+            "Bitwarden".to_owned(),
+        ) else {
+            panic!("changed credential must reject the provider edit");
         };
         assert_eq!(
             rejection.cause,
@@ -804,16 +854,19 @@ mod tests {
     {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:first",
+            &CredentialLabel::from("passkey:first"),
             "First credential",
             observation(),
             timestamp("2026-01-01T00:00:00.000Z"),
             PasskeyCreationCeremony::RegistrationOnly,
         );
-        profile = profile.set_passkey_provider_label("passkey:first", "Bitwarden".to_owned())?;
+        profile = profile.set_passkey_provider_label(
+            &CredentialLabel::from("passkey:first"),
+            "Bitwarden".to_owned(),
+        )?;
 
         profile = profile.record_passkey_created(
-            "passkey:replacement",
+            &CredentialLabel::from("passkey:replacement"),
             " Replacement credential ",
             observation(),
             timestamp("2026-02-01T00:00:00.000Z"),
@@ -837,14 +890,14 @@ mod tests {
     -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
         profile = profile.record_passkey_created(
-            "passkey:current",
+            &CredentialLabel::from("passkey:current"),
             "Current credential",
             observation(),
             timestamp("2026-01-01T00:00:00.000Z"),
             PasskeyCreationCeremony::RegistrationOnly,
         );
         profile = profile.record_passkey_used(
-            "passkey:current",
+            &CredentialLabel::from("passkey:current"),
             PasskeyBrowserObservation {
                 backup_state: PasskeyBackupState::BackedUp,
                 browser: PasskeyObservedBrowser::Firefox,
@@ -871,36 +924,12 @@ mod tests {
     }
 
     #[test]
-    fn provider_label_transition_rejects_a_replaced_credential() -> anyhow::Result<()> {
-        let mut profile = DeviceAccessProfile::default();
-        profile = profile.record_passkey_created(
-            "passkey:current",
-            "Current credential",
-            observation(),
-            timestamp("2026-01-01T00:00:00.000Z"),
-            PasskeyCreationCeremony::RegistrationOnly,
-        );
-
-        let Err(rejection) =
-            profile.set_passkey_provider_label("passkey:stale", "Bitwarden".to_owned())
-        else {
-            return Err(anyhow::anyhow!("stale credential must reject"));
-        };
-        assert_eq!(
-            rejection.cause,
-            DeviceAccessProfileTransitionError::CredentialChanged
-        );
-        let profile = rejection.profile;
-        assert!(profile.require_passkey()?.provider_label.is_empty());
-        Ok(())
-    }
-
-    #[test]
     fn verified_access_refreshes_only_the_matching_device_and_vault_pair() -> anyhow::Result<()> {
         let mut profile = DeviceAccessProfile::default();
         let device_a = AppId::parse("0123456789abcdef")?;
         let device_b = AppId::parse("fedcba9876543210")?;
         let store_id = StoreId::parse("store_testtoken11")?;
+        let other_store = StoreId::parse("store_testtoken22")?;
         profile = profile.record_verified_vault_access(
             &device_a,
             &store_id,
@@ -913,17 +942,34 @@ mod tests {
         );
         profile = profile.record_verified_vault_access(
             &device_a,
+            &other_store,
+            timestamp("2026-02-02T00:00:00.000Z"),
+        );
+        profile = profile.record_verified_vault_access(
+            &device_a,
             &store_id,
             timestamp("2026-03-01T00:00:00.000Z"),
         );
 
-        assert_eq!(profile.verified_vaults.len(), 2);
         assert_eq!(
-            profile
-                .verified_vaults
-                .get(1)
-                .map(|vault| &vault.verified_at),
-            Some(&timestamp("2026-03-01T00:00:00.000Z"))
+            profile.verified_vaults,
+            [
+                VerifiedVaultAccess {
+                    device_id: device_b,
+                    store_id: store_id.clone(),
+                    verified_at: timestamp("2026-02-01T00:00:00.000Z"),
+                },
+                VerifiedVaultAccess {
+                    device_id: device_a.clone(),
+                    store_id: other_store,
+                    verified_at: timestamp("2026-02-02T00:00:00.000Z"),
+                },
+                VerifiedVaultAccess {
+                    device_id: device_a,
+                    store_id,
+                    verified_at: timestamp("2026-03-01T00:00:00.000Z"),
+                }
+            ]
         );
         Ok(())
     }

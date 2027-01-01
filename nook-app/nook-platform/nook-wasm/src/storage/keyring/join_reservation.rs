@@ -3,9 +3,10 @@
 
 use super::{KeyringDbWriteKeyringDirectory, MembershipTransaction};
 use crate::{NookDatabase, NookError};
+use nook_auth2::{Keyring, LocalKeyringState};
 use nook_core::{
-    AppId, EventId, KeyringVaultEventId, ListedKeyringLog, ListingKeyring, ListingLocalKeyring,
-    LocalKeyringLog, ProviderKeyringJoin, ProviderKeyringLog,
+    AppId, ApplicantReservation, EventId, KeyringVaultEventId, ListedKeyringLog, ListingKeyring,
+    ListingLocalKeyring, LocalKeyringLog,
 };
 
 pub(crate) enum JoinReservation<'a> {
@@ -13,21 +14,16 @@ pub(crate) enum JoinReservation<'a> {
     ReleaseDenied(&'a EventId),
 }
 
-impl<'a> JoinReservation<'a> {
-    fn observed(row: &'a ListedKeyringLog) -> impl Iterator<Item = Self> {
-        row.request_events.iter().filter_map(|id| match row.log {
-            ProviderKeyringLog::Read {
-                join: ProviderKeyringJoin::Requested | ProviderKeyringJoin::Approved,
-                ..
-            } => Some(Self::Hold(id)),
-            ProviderKeyringLog::Read {
-                join: ProviderKeyringJoin::Denied,
-                ..
-            } => Some(Self::ReleaseDenied(id)),
-            _ => None,
-        })
+impl<'a> From<ApplicantReservation<'a>> for JoinReservation<'a> {
+    fn from(update: ApplicantReservation<'a>) -> Self {
+        match update {
+            ApplicantReservation::Hold(id) => Self::Hold(id),
+            ApplicantReservation::ReleaseDenied(id) => Self::ReleaseDenied(id),
+        }
     }
+}
 
+impl<'a> JoinReservation<'a> {
     pub(crate) async fn reconcile(
         keyring: &ListingKeyring,
         logs: &'a [ListedKeyringLog],
@@ -38,7 +34,11 @@ impl<'a> JoinReservation<'a> {
         if key.local != ListingLocalKeyring::Fresh {
             return Ok(());
         }
-        let updates: Vec<_> = logs.iter().flat_map(Self::observed).collect();
+        let updates: Vec<_> = logs
+            .iter()
+            .flat_map(|row| row.reservations_for(key))
+            .map(Self::from)
+            .collect();
         if !updates.is_empty() {
             Self::publish(&key.app_id, &updates).await?;
         }
@@ -52,25 +52,31 @@ impl<'a> JoinReservation<'a> {
         let current = directory
             .selected()
             .map_err(NookDatabase::map_domain_error)?;
-        if !current.has_app_id(app_id)
-            || !current.is_fresh_local_keyring(LocalKeyringLog::Empty)
-            || !NookDatabase::read_keyring_index(&tx.events, &current.keyring_id)
-                .await?
-                .is_empty()
-        {
-            return Err(NookError::Database(
+        let changed = || {
+            NookError::Database(
                 "The selected applicant changed while checking this request.".to_owned(),
-            ));
+            )
+        };
+        let LocalKeyringState::Provisional(slot) = current.local_state(LocalKeyringLog::Empty)
+        else {
+            return Err(changed());
+        };
+        let mut applicant = slot.applicant(app_id).map_err(|_| changed())?;
+        if !NookDatabase::read_keyring_index(&tx.events, &current.keyring_id)
+            .await?
+            .is_empty()
+        {
+            return Err(changed());
         }
-        let mut record = current.clone();
         for update in updates {
-            match update {
-                Self::Hold(id) => record.reserve_join(&KeyringVaultEventId::parse(id.as_str())?),
+            applicant = match update {
+                Self::Hold(id) => applicant.reserve_join(KeyringVaultEventId::try_from(*id)?),
                 Self::ReleaseDenied(id) => {
-                    record.release_denied_join(&KeyringVaultEventId::parse(id.as_str())?);
+                    applicant.release_denied_join(&KeyringVaultEventId::try_from(*id)?)
                 }
-            }
+            };
         }
+        let record = Keyring::from(applicant);
         if record == *current {
             return tx.finish(Ok(Vec::new())).await;
         }

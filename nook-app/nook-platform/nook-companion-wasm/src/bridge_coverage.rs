@@ -13,8 +13,8 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     use nook_companion_core::VaultHostPolicy;
     use nook_companion_core::{
-        ExtensionEventCount, ExtensionReadySetup, ExtensionReadySetupStatus,
-        ExtensionSyncProviderCount,
+        BackupCodeCandidates, ExtensionEventCount, ExtensionReadySetup, ExtensionReadySetupStatus,
+        ExtensionSyncProviderCount, SimpleVaultBaseUrl,
     };
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -22,15 +22,48 @@ mod tests {
     fn backup_code_and_vault_host_exports_preserve_core_results() -> Result<(), String> {
         assert!(page_has_backup_code_hint("Save your recovery codes"));
         assert!(contains_backup_code_candidate("A1B2-C3D4-E5F6"));
-        assert_eq!(
-            extract_backup_code_candidates("A1B2-C3D4-E5F6".to_owned()),
-            vec!["A1B2-C3D4-E5F6"]
-        );
-        assert_eq!(
-            normalize_simple_vault_base_url("https://simple.nokey.sh/root")
-                .map_err(|error| format!("normalization failed: {error:?}"))?,
-            "https://simple.nokey.sh/root/"
-        );
+        assert!(contains_backup_code_candidate("1234 5678"));
+        assert!(BackupCodeCandidates::DECL.contains("BackupCodeCandidates = string[]"));
+        assert!(SimpleVaultBaseUrl::DECL.contains("SimpleVaultBaseUrl = string"));
+        let page = "A1B2-C3D4-E5F6\n1234 5678\n- AB12-CD34";
+        let root = "https://simple.nokey.sh/root";
+        #[cfg(target_arch = "wasm32")]
+        {
+            let codes = extract_backup_code_candidates(page.to_owned())
+                .map_err(|_| "backup-code export failed")?;
+            let decoded: zeroize::Zeroizing<Vec<String>> =
+                serde_wasm_bindgen::from_value(codes.js_value())
+                    .map_err(|_| "expected an array of backup-code strings")?;
+            assert!(
+                decoded
+                    .as_slice()
+                    .eq(&["A1B2-C3D4-E5F6", "1234 5678", "- AB12-CD34"]),
+                "WASM returned different backup codes or changed their order"
+            );
+            let normalized =
+                normalize_simple_vault_base_url(root).map_err(|_| "normalization failed")?;
+            assert_eq!(normalized.js_value(), "https://simple.nokey.sh/root/");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let codes = BackupCodePageText::from(page).extract_backup_code_candidates();
+            assert!(
+                serde_json::to_value(&codes)
+                    .map_err(|error| error.to_string())?
+                    .eq(&serde_json::json!([
+                        "A1B2-C3D4-E5F6",
+                        "1234 5678",
+                        "- AB12-CD34"
+                    ])),
+                "serialization changed the backup codes or their order"
+            );
+            let normalized =
+                SimpleVaultBaseUrl::try_from(root).map_err(|error| error.to_string())?;
+            assert_eq!(
+                serde_json::to_value(&normalized).map_err(|error| error.to_string())?,
+                "https://simple.nokey.sh/root/"
+            );
+        }
         assert_eq!(
             simple_vault_url("https://simple.nokey.sh/root", "/login")
                 .map_err(|error| format!("url failed: {error:?}"))?,
@@ -100,6 +133,11 @@ mod tests {
             OAuthOriginUnsupportedReason::CloudflarePrPreview
         );
         assert!(!preview.is_supported());
+        let preview_host = "PR-42.NOKEY-SIMPLE.PAGES.DEV";
+        assert!(is_cloudflare_pr_preview_host(preview_host));
+        assert!(!is_cloudflare_pr_preview_host(&format!(
+            "{preview_host}.evil.test"
+        )));
         let unavailable = resolve_oauth_origin_support(BrowserOAuthProvider::GoogleDrive, "", "");
         assert!(unavailable.is_supported());
         assert!(!unavailable.is_unsupported());

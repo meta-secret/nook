@@ -14,7 +14,6 @@ pub(crate) enum SubmittedLoginControlAdmission {
     ForbiddenMethod,
     IncompatibleScope,
     SemanticVeto,
-    Absent,
 }
 
 /// The credential flow a submitted control is expected to advance.

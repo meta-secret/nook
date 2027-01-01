@@ -58,7 +58,7 @@ impl ApprovedKeyringJoin<'_> {
             .entry(local_id)
             .require_protected()?
             .open_signing_seed(self.app_key)?;
-        let signer = SigningIdentity::from_seed_hex_stored(seed.as_str())?;
+        let signer = SigningIdentity::try_from(&seed)?;
         drop(seed);
         let local_log = Self::local_log(events, local_id).await?;
         // A concurrent sync may have brought in a revocation after discovery.

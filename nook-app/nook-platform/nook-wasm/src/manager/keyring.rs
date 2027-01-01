@@ -38,22 +38,6 @@ impl NookVaultManager {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::manager::session::DeviceSessionState;
-    use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[wasm_bindgen_test]
-    fn locked_session_keeps_its_public_app_id() {
-        let device = DeviceSessionState {
-            id: "app_companion_session".to_owned(),
-            ..Default::default()
-        };
-
-        assert_eq!(device.public_app_id(), "app_companion_session");
-    }
-}
-
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;

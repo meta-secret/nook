@@ -521,7 +521,7 @@ pub fn ensure_local_provider_row(
     )
 )]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn read_vault_version(yaml: &str) -> u64 {
-    VaultFormatDocument::new(yaml)
+    VaultFormatDocument::from(yaml)
         .version()
         .map_or(0, Into::into)
 }
@@ -598,32 +598,6 @@ mod projection_tests {
     };
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    #[cfg(target_arch = "wasm32")]
-    #[wasm_bindgen_test]
-    fn vault_policy_helpers_project_intents_and_reject_invalid_content()
-    -> Result<(), crate::NookRejection> {
-        assert!(vault_connect_intent_permits_empty_remote_genesis(
-            "create-new"
-        )?);
-        assert!(vault_connect_intent_permits_empty_remote_genesis(
-            "add-sync-provider"
-        )?);
-        assert!(!vault_connect_intent_permits_empty_remote_genesis(
-            "open-existing"
-        )?);
-        assert!(vault_connect_intent_permits_empty_remote_genesis("unknown").is_err());
-
-        assert_eq!(read_vault_version("not yaml"), 0);
-        assert!(validate_vault_content_for_application("not yaml").is_err());
-        assert!(validate_extension_pairing_vault_type("unknown").is_err());
-        assert!(compare_vault_sync("not yaml", "also not yaml").is_err());
-        assert_eq!(configured_vault_application_name(), "unified-development");
-        assert!(!configured_vault_application_is_simple());
-        assert!(!configured_vault_application_is_sentinel());
-        assert!(configured_vault_application_supports_extension());
-        Ok(())
-    }
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
@@ -771,6 +745,9 @@ mod projection_tests {
         );
         assert!(vault_connect_intent_permits_empty_remote_genesis(
             "create-new"
+        )?);
+        assert!(vault_connect_intent_permits_empty_remote_genesis(
+            "add-sync-provider"
         )?);
         assert!(!vault_connect_intent_permits_empty_remote_genesis(
             "open-existing"

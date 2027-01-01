@@ -94,8 +94,8 @@ pub fn decode_website_login_match_availability(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let crate::WebsiteLoginOptionsAdmission(response) = response;
-    let result = WebsiteLoginOptions::from_wire(response)
-        .and_then(WebsiteLoginOptions::into_match_availability)
+    let result = WebsiteLoginOptions::try_from(response)
+        .and_then(WebsiteLoginMatchAvailability::try_from)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -657,18 +657,21 @@ mod tests {
                     .map_err(WorkflowBridgeFixture::js_error)?;
             assert_eq!(presentation.kind, expected);
         }
-        for activity in [
-            AuthenticationWorkflowActivity::ReadyLogin,
-            AuthenticationWorkflowActivity::FillingLogin,
-            AuthenticationWorkflowActivity::VerifyingLogin,
-            AuthenticationWorkflowActivity::FillingAuthenticator,
-            AuthenticationWorkflowActivity::SaveOffer,
+        for (activity, current, total) in [
+            (AuthenticationWorkflowActivity::ReadyLogin, 1, 3),
+            (AuthenticationWorkflowActivity::FillingLogin, 2, 3),
+            (AuthenticationWorkflowActivity::VerifyingLogin, 3, 3),
+            (AuthenticationWorkflowActivity::FillingAuthenticator, 2, 3),
+            (AuthenticationWorkflowActivity::SaveOffer, 4, 4),
         ] {
             let progress = super::authentication_workflow_activity_progress(activity)?;
             let progress: DisplayProgressProjection =
                 serde_wasm_bindgen::from_value(progress.js_value())
                     .map_err(WorkflowBridgeFixture::js_error)?;
-            assert!(u8::from(progress.current_step) <= u8::from(progress.total_steps));
+            assert_eq!(
+                (progress.current_step, progress.total_steps),
+                (current.into(), total.into())
+            );
         }
         let post = serde_json::json!({"submissionMethod":"post","usernameFieldCount":0,"passwordFieldCount":0})
             .serialize(&Serializer::json_compatible()).map_err(WorkflowBridgeFixture::js_error)?;

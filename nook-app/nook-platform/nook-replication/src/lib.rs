@@ -19,11 +19,11 @@ mod causal_graph;
 mod replica_store;
 
 pub use causal_graph::{
-    CausalEventInsertion, CausalGraph, CausalGraphError, CausalGraphEventCount, CausalInsertStatus,
-    CausalInsertion, CausalQuarantine, CausalQuarantineReason, EventParents,
+    ApplicableHistory, CausalEventInsertion, CausalGraph, CausalGraphError, CausalGraphEventCount,
+    CausalInsertStatus, CausalInsertion, CausalQuarantine, CausalQuarantineReason, EventParents,
 };
 pub use replica_store::{
-    RemoteEventLogClassification, ReplicaDequeue, ReplicaEventBytes, ReplicaEventWrite,
-    ReplicaInsertStatus, ReplicaOutboxRemoval, ReplicaOutboxRemovalResult, ReplicaOutboxWrite,
-    ReplicaStore, ReplicaWrite,
+    ReplicaDequeue, ReplicaEventBytes, ReplicaEventWrite, ReplicaInsertStatus,
+    ReplicaOutboxRemoval, ReplicaOutboxRemovalResult, ReplicaOutboxWrite, ReplicaStore,
+    ReplicaWrite,
 };

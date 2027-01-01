@@ -1,6 +1,6 @@
 //! Published descriptors contain Rust names as well as Serde names. Keep the
-//! exact source paths that changed in the keyring refactor. Other revisions,
-//! modules and unrelated identity concepts retain their compiler paths.
+//! exact source paths that changed in the keyring, Auth2 and event refactors.
+//! Other revisions and modules retain their compiler paths.
 use serde_json::{Value, json};
 
 use super::{DiscoveryError, Result};
@@ -40,8 +40,17 @@ pub(super) fn published_path(path: &str) -> &str {
         "nook_auth2::auth::local_key_store::LocalKeyStoreV2" => {
             "nook_auth2::auth::local_identity_keyring::LocalIdentityKeyringV2"
         }
+        "nook_auth2::wire::keyring::PasskeyObservedPlatform" => {
+            "nook_core::vault::device_access::passkey_observation::PasskeyObservedPlatform"
+        }
         "nook_auth2::wire::metadata::KeyringVaultEventId" => {
             "nook_auth2::wire::metadata::IdentityVaultEventId"
+        }
+        "nook_auth2::wire::provider_names::MemberSealedName" => {
+            "nook_event_log::identity_control::wire::MemberSealedName"
+        }
+        "nook_event_log::event_bytes::GitObjectId" => {
+            "nook_wasm::storage::github_events::discovery::GitSha"
         }
         "nook_event_log::keyring_control::wire::KeyringControlOperationV1" => {
             "nook_event_log::identity_control::wire::IdentityControlOperationV1"
@@ -72,9 +81,6 @@ pub(super) fn published_path(path: &str) -> &str {
         }
         "nook_event_log::keyring_control::wire::MemberDeviceV1" => {
             "nook_event_log::identity_control::wire::MemberDeviceV1"
-        }
-        "nook_event_log::keyring_control::wire::MemberSealedName" => {
-            "nook_event_log::identity_control::wire::MemberSealedName"
         }
         "nook_event_log::keyring_control::wire::MemberVaultDek" => {
             "nook_event_log::identity_control::wire::MemberVaultDek"
@@ -232,8 +238,23 @@ mod tests {
             published_path("nook_event_log::keyring_control::wire::KeyringEventV2"),
             "nook_event_log::identity_control::wire::IdentityEventV2"
         );
+        assert_eq!(
+            published_path("nook_auth2::wire::keyring::PasskeyObservedPlatform"),
+            "nook_core::vault::device_access::passkey_observation::PasskeyObservedPlatform"
+        );
+        assert_eq!(
+            published_path("nook_auth2::wire::provider_names::MemberSealedName"),
+            "nook_event_log::identity_control::wire::MemberSealedName"
+        );
+        assert_eq!(
+            published_path("nook_event_log::event_bytes::GitObjectId"),
+            "nook_wasm::storage::github_events::discovery::GitSha"
+        );
         for path in [
             "nook_event_log::keyring_control::wire::KeyringEventV3",
+            "nook_event_log::keyring_control::wire::MemberSealedName",
+            "nook_auth2::wire::keyring::PasskeyObservedPlatformV2",
+            "nook_auth2::wire::provider_names::MemberSealedNameV2",
             "unrelated::keyring::Keyring",
             "nook_auth2::auth::device_identity::DeviceIdentity",
         ] {

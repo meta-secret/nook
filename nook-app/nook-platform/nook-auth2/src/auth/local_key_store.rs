@@ -12,14 +12,12 @@ use nook_app_common::{
 
 use std::collections::HashSet;
 
-use ed25519_dalek::SigningKey;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgeArmoredCiphertext, AppId, AppKey, DeviceSigningPublicKey, DeviceSigningPublicKeyV1,
-    KeyringId, MultiDeviceError, MultiDeviceResult, SigningSeedHex, WrappedDeviceIdentity,
-    WrappedDeviceIdentityVersions,
+    AgeArmoredCiphertext, AppId, AppKey, DeviceSigningPublicKey, KeyringId, MultiDeviceError,
+    MultiDeviceResult, SigningSeedHex, WrappedDeviceIdentity, WrappedDeviceIdentityVersions,
 };
 
 mod migration;
@@ -79,29 +77,6 @@ impl LocalKeyStoreEntryV2 {
         self
     }
 
-    pub fn protected(
-        keyring_id: KeyringId,
-        app_key: &AppKey,
-        wrapped_app_key: WrappedDeviceIdentity,
-        signing_seed: &str,
-    ) -> MultiDeviceResult<Self> {
-        Self::validate_protection(&wrapped_app_key)?;
-        let signing_public_key = DeviceSigningPublicKey::derive_from_seed(signing_seed)?;
-        let signing_seed_envelope = app_key.seal_utf8(signing_seed)?;
-        let entry = Self {
-            keyring_id,
-            app_id: app_key.app_id().clone(),
-            wrapped_app_key: wrapped_app_key.into(),
-            signing_seed_envelope,
-        };
-        if entry.signing_public_key(app_key)? != signing_public_key {
-            return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "protected signing seed verification failed".to_owned(),
-            ));
-        }
-        Ok(entry)
-    }
-
     #[must_use]
     pub fn keyring_id(&self) -> &KeyringId {
         &self.keyring_id
@@ -120,7 +95,7 @@ impl LocalKeyStoreEntryV2 {
     pub fn open_signing_seed(&self, app_key: &AppKey) -> MultiDeviceResult<SigningSeedHex> {
         self.require_matching_app_key(app_key)?;
         Ok(SigningSeedHex::try_from(
-            app_key.open_utf8(&self.signing_seed_envelope)?.into_inner(),
+            app_key.open_utf8(&self.signing_seed_envelope)?,
         )?)
     }
 
@@ -128,7 +103,9 @@ impl LocalKeyStoreEntryV2 {
         &self,
         app_key: &AppKey,
     ) -> MultiDeviceResult<DeviceSigningPublicKey> {
-        DeviceSigningPublicKey::derive_from_seed(self.open_signing_seed(app_key)?.as_str())
+        Ok(DeviceSigningPublicKey::try_from(
+            &self.open_signing_seed(app_key)?,
+        )?)
     }
 
     pub fn replace_wrapped_app_key(
@@ -160,20 +137,52 @@ impl LocalKeyStoreEntryV2 {
     }
 }
 
-impl DeviceSigningPublicKeyV1 {
-    fn derive_from_seed(signing_seed: &str) -> MultiDeviceResult<Self> {
-        let seed = SigningSeedHex::parse(signing_seed)?;
-        let mut seed_bytes = zeroize::Zeroizing::new([0u8; 32]);
-        hex::decode_to_slice(seed.as_str(), seed_bytes.as_mut_slice()).map_err(|_| {
-            MultiDeviceError::InvalidDeviceIdentity(
-                "event signing seed is not hexadecimal".to_owned(),
-            )
-        })?;
-        Ok(Self::from_trusted(hex::encode(
-            SigningKey::from_bytes(&seed_bytes)
-                .verifying_key()
-                .as_bytes(),
-        )))
+/// A keyring's event signer, prior to local protection.
+pub struct KeyringSigningSeed<'a> {
+    pub app_id: &'a AppId,
+    pub keyring_id: KeyringId,
+    pub seed: &'a SigningSeedHex,
+}
+
+/// The wrapped metadata has passed the same checks as a persisted entry.
+pub struct LocalKeyProtectionRequest<'a> {
+    app_key: &'a AppKey,
+    wrapped_app_key: WrappedDeviceIdentity,
+}
+
+impl AppKey {
+    pub fn prepare_local_protection(
+        &self,
+        wrapped_app_key: WrappedDeviceIdentity,
+    ) -> MultiDeviceResult<LocalKeyProtectionRequest<'_>> {
+        LocalKeyStoreEntryV2::validate_protection(&wrapped_app_key)?;
+        Ok(LocalKeyProtectionRequest {
+            app_key: self,
+            wrapped_app_key,
+        })
+    }
+}
+
+impl LocalKeyProtectionRequest<'_> {
+    pub fn seal(self, signer: KeyringSigningSeed<'_>) -> MultiDeviceResult<LocalKeyStoreEntryV2> {
+        if signer.app_id != self.app_key.app_id() {
+            return Err(MultiDeviceError::InvalidDeviceIdentity(
+                "local key store app id does not match the unlocked app key".to_owned(),
+            ));
+        }
+        let public_key = DeviceSigningPublicKey::try_from(signer.seed)?;
+        let entry = LocalKeyStoreEntryV2 {
+            keyring_id: signer.keyring_id,
+            app_id: self.app_key.app_id().clone(),
+            wrapped_app_key: self.wrapped_app_key.into(),
+            signing_seed_envelope: signer.seed.seal_for(self.app_key)?,
+        };
+        if entry.signing_public_key(self.app_key)? != public_key {
+            return Err(MultiDeviceError::InvalidDeviceIdentity(
+                "protected signing seed verification failed".to_owned(),
+            ));
+        }
+        Ok(entry)
     }
 }
 
@@ -360,7 +369,7 @@ impl LocalKeyStoreV2 {
                     return Err(LocalKeyStoreRejection {
                         key_store: self,
                         cause: MultiDeviceError::KeyringNotFound {
-                            keyring_id: entry.keyring_id().to_string(),
+                            keyring_id: entry.keyring_id().clone(),
                         },
                     });
                 };
@@ -378,7 +387,7 @@ impl LocalKeyStoreV2 {
             self.entries
                 .get(index)
                 .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: entry.keyring_id().to_string(),
+                    keyring_id: entry.keyring_id().clone(),
                 })?;
         if existing.app_id() != entry.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
@@ -393,7 +402,7 @@ impl LocalKeyStoreV2 {
             .iter()
             .position(|entry| entry.keyring_id() == keyring_id)
             .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: keyring_id.to_string(),
+                keyring_id: keyring_id.clone(),
             })
     }
 
@@ -410,7 +419,7 @@ impl LocalKeyStoreV2 {
                 .any(|entry| entry.keyring_id() == replicated_keyring_id)
             {
                 return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: replicated_keyring_id.to_string(),
+                    keyring_id: replicated_keyring_id.clone(),
                 });
             }
             self.entry_index(local_keyring_id)
@@ -424,7 +433,7 @@ impl LocalKeyStoreV2 {
                 None => Err(LocalKeyStoreRejection {
                     key_store: self,
                     cause: MultiDeviceError::KeyringNotFound {
-                        keyring_id: local_keyring_id.to_string(),
+                        keyring_id: local_keyring_id.clone(),
                     },
                 }),
             },
@@ -493,9 +502,15 @@ mod tests {
             let app_key = AppKey::generate()?;
             let keyring_id = KeyringId::generate()?;
             let wrapped = Self::wrap(&app_key)?;
-            let seed = "11".repeat(32);
-            let signing_public_key = DeviceSigningPublicKey::derive_from_seed(&seed)?;
-            let entry = LocalKeyStoreEntryV2::protected(keyring_id, &app_key, wrapped, &seed)?;
+            let seed = SigningSeedHex::try_from("11".repeat(32))?;
+            let signing_public_key = DeviceSigningPublicKey::try_from(&seed)?;
+            let entry = app_key
+                .prepare_local_protection(wrapped)?
+                .seal(KeyringSigningSeed {
+                    app_id: app_key.app_id(),
+                    keyring_id,
+                    seed: &seed,
+                })?;
             Ok(Self {
                 entry,
                 app_key,
@@ -527,25 +542,19 @@ mod tests {
     }
 
     #[test]
-    fn entries_need_a_valid_seed_and_their_own_app_key() -> anyhow::Result<()> {
-        let ProtectedEntryFixture { entry, app_key, .. } = ProtectedEntryFixture::new()?;
+    fn entries_reject_malformed_decrypted_signing_seeds() -> anyhow::Result<()> {
+        let ProtectedEntryFixture {
+            mut entry, app_key, ..
+        } = ProtectedEntryFixture::new()?;
         for seed in [
             String::new(),
             "11".repeat(31),
             "11".repeat(33),
             "zz".repeat(32),
         ] {
-            ProtectedEntryFixture::expect_invalid_seed(LocalKeyStoreEntryV2::protected(
-                entry.keyring_id().clone(),
-                &app_key,
-                entry.wrapped_app_key(),
-                &seed,
-            ))?;
+            entry.signing_seed_envelope = app_key.seal_utf8(&seed)?;
+            ProtectedEntryFixture::expect_invalid_seed(entry.open_signing_seed(&app_key))?;
         }
-        ProtectedEntryFixture::expect_invalid_device_identity(
-            entry.open_signing_seed(&AppKey::generate()?),
-            "local key store app id does not match the unlocked app key",
-        )?;
         Ok(())
     }
 
@@ -558,7 +567,10 @@ mod tests {
         } = ProtectedEntryFixture::new()?;
 
         assert_eq!(entry.signing_public_key(&app_key)?, signing_public_key);
-        assert!(entry.open_signing_seed(&AppKey::generate()?).is_err());
+        ProtectedEntryFixture::expect_invalid_device_identity(
+            entry.open_signing_seed(&AppKey::generate()?),
+            "local key store app id does not match the unlocked app key",
+        )?;
         Ok(())
     }
 
@@ -572,12 +584,13 @@ mod tests {
         let duplicate_keyring = first.clone();
         assert!(LocalKeyStore::from_entries(vec![first.clone(), duplicate_keyring]).is_err());
 
-        let shared_app_key = LocalKeyStoreEntryV2::protected(
-            KeyringId::generate()?,
-            &app_key,
-            first.wrapped_app_key(),
-            &"22".repeat(32),
-        )?;
+        let shared_app_key = app_key
+            .prepare_local_protection(first.wrapped_app_key())?
+            .seal(KeyringSigningSeed {
+                app_id: app_key.app_id(),
+                keyring_id: KeyringId::generate()?,
+                seed: &SigningSeedHex::try_from("22".repeat(32))?,
+            })?;
         assert!(LocalKeyStore::from_entries(vec![first, shared_app_key]).is_err());
         Ok(())
     }
@@ -631,12 +644,14 @@ mod tests {
             anyhow::bail!("expected a derived signer")
         };
         let id = KeyringId::generate()?;
-        let entry = LocalKeyStoreEntryV2::protected(
-            id.clone(),
-            &AppKey::from_secret_str(material.identity_secret())?,
-            material.record().clone(),
-            seed.as_str(),
-        )?;
+        let app_key = AppKey::from_secret_str(material.identity_secret())?;
+        let entry = app_key
+            .prepare_local_protection(material.record().clone())?
+            .seal(KeyringSigningSeed {
+                app_id: app_key.app_id(),
+                keyring_id: id.clone(),
+                seed,
+            })?;
         let wire = serde_json::to_string(&LocalKeyStoreVersions::from(
             LocalKeyStore::empty().insert(entry)?,
         ))?;
@@ -648,13 +663,13 @@ mod tests {
         let key = entry.wrapped_app_key();
         assert!(
             key.unlock_passkey(&crate::PasskeyIdentityUnlock {
-                stored_device_id: entry.app_id().as_str(),
+                stored_device_id: entry.app_id(),
                 prf_output: &crate::WebAuthnPrfOutput::try_from(vec![10; 32])?,
             })
             .is_err()
         );
         let secret = key.unlock_passkey(&crate::PasskeyIdentityUnlock {
-            stored_device_id: entry.app_id().as_str(),
+            stored_device_id: entry.app_id(),
             prf_output: &output,
         })?;
         let app_key = AppKey::from_secret_str(&secret)?;

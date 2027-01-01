@@ -11,7 +11,7 @@ use crate::IdbPutStringRequest;
 use crate::LocalKeyStoreDbLoadForStore;
 #[cfg(test)]
 use crate::storage::indexed_db::StoredStringRecord;
-use crate::storage::{device_access, keyring};
+use crate::storage::keyring;
 #[cfg(test)]
 use crate::{
     KeyringDbEnsureLocalKeyringForAppKey, KeyringDbGenerateVaultDekForKeyring,
@@ -23,14 +23,12 @@ use nook_core::LocalKeyRetirement;
 #[cfg(test)]
 use nook_core::MemberLabelState;
 use nook_core::RecoveryRetirement;
-use nook_core::{AppId, KeyringDirectory, KeyringSelection, LocalKeyStore};
+use nook_core::{KeyringDirectory, KeyringSelection, LocalKeyStore};
 
 pub(super) struct RecoveryState {
     pub(super) directory: nook_core::KeyringDirectory,
     pub(super) key_store: nook_core::LocalKeyStore,
     pub(super) scope: RecoveryScope,
-    pub(super) access_profile_keys: Vec<String>,
-    pub(super) clear_reconciliation: bool,
 }
 
 mod directory;
@@ -42,16 +40,6 @@ pub(super) struct RecoveryPlanning<'a> {
 struct FullRecovery {
     directory: KeyringDirectory,
     key_store: LocalKeyStore,
-}
-struct RecoveryAccessProfile<'a> {
-    app_id: &'a AppId,
-}
-impl RecoveryAccessProfile<'_> {
-    fn key(&self) -> String {
-        let app_id = self.app_id;
-
-        format!("{}:{app_id}", device_access::DEVICE_ACCESS_PROFILE_KEY)
-    }
 }
 impl RecoveryPlanning<'_> {
     fn full(self, input: FullRecovery) -> Result<RecoveryState, NookError> {
@@ -76,13 +64,9 @@ impl RecoveryPlanning<'_> {
             .iter()
             .map(|entry| entry.app_id().clone())
             .collect::<Vec<_>>();
-        let access_profile_keys = app_ids
-            .iter()
-            .map(|app_id| RecoveryAccessProfile { app_id }.key())
-            .collect();
         directory = directory.reset_for_device_recovery(RecoveryRetirement::PreserveRetiredKeys);
-        for app_id in app_ids {
-            directory = directory.retire_app_id(app_id);
+        for app_id in &app_ids {
+            directory = directory.retire_app_id(app_id.clone());
         }
         directory
             .validate()
@@ -90,60 +74,53 @@ impl RecoveryPlanning<'_> {
         Ok(RecoveryState {
             directory,
             key_store: LocalKeyStore::empty(),
-            scope: RecoveryScope::Installation(match target {
-                RecoveryTarget::App(app_id) => RetiredInstallation::App(app_id.clone()),
-                RecoveryTarget::Unspecified => RetiredInstallation::Unattributed,
-            }),
-            access_profile_keys,
-            clear_reconciliation: true,
+            scope: RecoveryScope::Installation {
+                retired: match target {
+                    RecoveryTarget::App(app_id) => RetiredInstallation::App(app_id.clone()),
+                    RecoveryTarget::Unspecified => RetiredInstallation::Unattributed,
+                },
+                profiles: app_ids,
+            },
         })
     }
-    #[expect(
-        clippy::too_many_lines,
-        reason = "recovery preparation keeps one ordered validation and persistence sequence"
-    )]
+    fn target_entry(&self, key_store: &LocalKeyStore) -> Result<KeyringSelection, NookError> {
+        if key_store.entries().is_empty() {
+            return Ok(KeyringSelection::Empty);
+        }
+        let RecoveryTarget::App(expected) = self.target else {
+            return Err(NookError::Database(
+                "Recovery requires the initiating app keyring".to_owned(),
+            ));
+        };
+        key_store
+            .entries()
+            .iter()
+            .find(|entry| entry.app_id() == expected)
+            .map(|entry| KeyringSelection::Selected(entry.keyring_id().clone()))
+            .ok_or_else(|| {
+                NookError::Database("Recovery target changed before confirmation".to_owned())
+            })
+    }
     pub(super) async fn prepare(self) -> Result<RecoveryState, NookError> {
         let store = self.store;
         let target = self.target;
-        let recovered_directory = self.directory().await?;
-        if !recovered_directory.readable {
-            let key_store = NookDatabase::read_persisted_key_store(store).await?;
-            return self.full(FullRecovery {
-                directory: recovered_directory.value,
-                key_store,
-            });
-        }
-        let mut directory = recovered_directory.value;
+        let mut directory = match self.directory().await? {
+            directory::RecoveryDirectory::Readable(directory) => directory,
+            directory::RecoveryDirectory::FullReset(directory) => {
+                let key_store = NookDatabase::read_persisted_key_store(store).await?;
+                return self.full(FullRecovery {
+                    directory,
+                    key_store,
+                });
+            }
+        };
         let mut key_store =
             NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
                 store,
                 directory: &directory,
             })
             .await?;
-        let target_entry = if key_store.entries().is_empty() {
-            KeyringSelection::Empty
-        } else {
-            let RecoveryTarget::App(expected) = target else {
-                return Err(NookError::Database(
-                    "Recovery requires the initiating app keyring".to_owned(),
-                ));
-            };
-            KeyringSelection::Selected(
-                key_store
-                    .entries()
-                    .iter()
-                    .find(|entry| entry.app_id() == expected)
-                    .map(|entry| entry.keyring_id().clone())
-                    .ok_or_else(|| {
-                        NookError::Database(
-                            "Recovery target changed before confirmation".to_owned(),
-                        )
-                    })?,
-            )
-        };
-        let (scope, access_profile_keys) = if let KeyringSelection::Selected(keyring_id) =
-            target_entry
-        {
+        let scope = if let KeyringSelection::Selected(keyring_id) = self.target_entry(&key_store)? {
             let prior_selection = directory.selection().clone();
             let removed = key_store
                 .remove(&keyring_id)
@@ -179,18 +156,10 @@ impl RecoveryPlanning<'_> {
             } else {
                 directory = directory.clear_selection();
             }
-            (
-                RecoveryScope::LocalKeyring(RetiredLocalKeyring {
-                    keyring_id: retired_keyring_id,
-                    app_id: entry.app_id().clone(),
-                }),
-                vec![
-                    RecoveryAccessProfile {
-                        app_id: entry.app_id(),
-                    }
-                    .key(),
-                ],
-            )
+            RecoveryScope::LocalKeyring(RetiredLocalKeyring {
+                keyring_id: retired_keyring_id,
+                app_id: entry.app_id().clone(),
+            })
         } else {
             if let RecoveryTarget::App(_) = target {
                 return Err(NookError::Database(
@@ -200,26 +169,23 @@ impl RecoveryPlanning<'_> {
             directory =
                 directory.reset_for_device_recovery(RecoveryRetirement::PreserveRetiredKeys);
             key_store = LocalKeyStore::empty();
-            (
-                RecoveryScope::Installation(RetiredInstallation::Unattributed),
-                Vec::new(),
-            )
+            RecoveryScope::Installation {
+                retired: RetiredInstallation::Unattributed,
+                profiles: Vec::new(),
+            }
         };
         directory
             .validate()
             .map_err(|error| NookError::Database(error.to_string()))?;
         Ok(RecoveryState {
-            clear_reconciliation: key_store.entries().is_empty(),
             directory,
             key_store,
             scope,
-            access_profile_keys,
         })
     }
 }
 #[cfg(test)]
 mod tests {
-    use crate::storage::keyring::KeyringDirectoryWrite;
     use crate::storage::keyring::SimpleGenesisProgress;
 
     use super::*;
@@ -577,6 +543,26 @@ mod tests {
             })
             .await?;
 
+        let retired_profile = format!(
+            "{}:{}",
+            device_access::DEVICE_ACCESS_PROFILE_KEY,
+            first_key.app_id()
+        );
+        let selected_profile = format!(
+            "{}:{}",
+            device_access::DEVICE_ACCESS_PROFILE_KEY,
+            third_key.app_id()
+        );
+        NookDatabase::idb_put_string(IdbPutStringRequest {
+            key: &retired_profile,
+            value: "retiring-app-profile",
+        })
+        .await?;
+        NookDatabase::idb_put_string(IdbPutStringRequest {
+            key: &selected_profile,
+            value: "selected-app-profile",
+        })
+        .await?;
         let recovery = LocalKeyringRecoveryRequest {
             target: RecoveryTarget::App(first_key.app_id().clone()),
         }
@@ -595,7 +581,16 @@ mod tests {
             .first()
             .ok_or_else(|| NookError::Database("retained keyring must be present".to_owned()))?;
         assert_ne!(first.keyring.keyring_id, retained_keyring.keyring_id);
+        assert_eq!(
+            NookDatabase::idb_get_string(&retired_profile).await?,
+            StoredStringRecord::MissingKey
+        );
+        assert_eq!(
+            NookDatabase::idb_get_string(&selected_profile).await?,
+            StoredStringRecord::Stored("selected-app-profile".to_owned())
+        );
         recovery.complete().await?;
+        NookDatabase::idb_delete_key(&selected_profile).await?;
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await
     }
@@ -747,7 +742,6 @@ mod tests {
                     signing_public_key: DeviceSigningPublicKey::Unavailable,
                     label: MemberLabelState::Unnamed,
                 })
-                .map(KeyringDirectoryWrite::from)
                 .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))
         })
         .await?;

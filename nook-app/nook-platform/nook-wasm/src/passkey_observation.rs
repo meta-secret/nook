@@ -6,6 +6,7 @@ use nook_core::{
     PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyObservedBrowser,
     PasskeyObservedPlatform, PasskeyTransport,
 };
+use std::num::NonZeroU128;
 use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 use web_sys::{
     AuthenticatorAssertionResponse, AuthenticatorAttestationResponse, PublicKeyCredential,
@@ -13,14 +14,12 @@ use web_sys::{
 
 use crate::storage::device_access::PasskeyBrowserObservation;
 
+use super::{AssertionCredential, RegistrationCredential};
+
 pub(crate) struct BrowserPasskeyObservation<'a> {
     credential: &'a PublicKeyCredential,
 }
-impl<'a> BrowserPasskeyObservation<'a> {
-    pub(crate) fn new(credential: &'a PublicKeyCredential) -> Self {
-        Self { credential }
-    }
-}
+
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(extends = PublicKeyCredential, typescript_type = "PublicKeyCredential")]
@@ -46,41 +45,95 @@ extern "C" {
 #[derive(Debug, PartialEq, Eq)]
 enum AuthenticatorDataObservation {
     Unavailable,
-    Observed(Vec<u8>),
+    FlagsOnly(PasskeyBackupState),
+    Attested {
+        backup: PasskeyBackupState,
+        guid: NonZeroU128,
+    },
 }
-impl AuthenticatorDataObservation {
-    fn backup_state(&self) -> PasskeyBackupState {
-        match self {
-            Self::Unavailable => PasskeyBackupState::Unknown,
-            Self::Observed(data) => BrowserPasskeyObservation::backup_state(data),
-        }
-    }
-    fn aaguid(&self) -> AuthenticatorGuidEvidence {
-        match self {
-            Self::Unavailable => AuthenticatorGuidEvidence::NotReported,
-            Self::Observed(data) => BrowserPasskeyObservation::aaguid(data),
-        }
+
+impl From<&ArrayBuffer> for AuthenticatorDataObservation {
+    fn from(buffer: &ArrayBuffer) -> Self {
+        Self::from(Uint8Array::new(buffer).to_vec().as_slice())
     }
 }
+
+impl From<&[u8]> for AuthenticatorDataObservation {
+    fn from(data: &[u8]) -> Self {
+        const FLAGS_INDEX: usize = 32;
+        const BACKUP_FLAGS: u8 = 0x18;
+        const BACKUP_ELIGIBLE: u8 = 0x08;
+        const ATTESTED_DATA: u8 = 0x40;
+        const AAGUID_START: usize = 37;
+
+        let Some(flags) = data.get(FLAGS_INDEX) else {
+            return Self::Unavailable;
+        };
+        let backup = match flags & BACKUP_FLAGS {
+            0 => PasskeyBackupState::NotEligible,
+            BACKUP_ELIGIBLE => PasskeyBackupState::Eligible,
+            _ => PasskeyBackupState::BackedUp,
+        };
+        let Some(bytes) = data
+            .get(AAGUID_START..AAGUID_START + 16)
+            .filter(|_| flags & ATTESTED_DATA != 0)
+        else {
+            return Self::FlagsOnly(backup);
+        };
+        let Ok(bytes) = <[u8; 16]>::try_from(bytes) else {
+            return Self::FlagsOnly(backup);
+        };
+        match NonZeroU128::new(u128::from_be_bytes(bytes)) {
+            Some(guid) => Self::Attested { backup, guid },
+            None => Self::FlagsOnly(backup),
+        }
+    }
+}
+
+impl From<&AuthenticatorDataObservation> for PasskeyBackupState {
+    fn from(observation: &AuthenticatorDataObservation) -> Self {
+        match observation {
+            AuthenticatorDataObservation::Unavailable => Self::Unknown,
+            AuthenticatorDataObservation::FlagsOnly(backup)
+            | AuthenticatorDataObservation::Attested { backup, .. } => *backup,
+        }
+    }
+}
+
+impl From<AuthenticatorDataObservation> for AuthenticatorGuidEvidence {
+    fn from(observation: AuthenticatorDataObservation) -> Self {
+        let AuthenticatorDataObservation::Attested { guid, .. } = observation else {
+            return Self::NotReported;
+        };
+        let mut formatted = String::with_capacity(36);
+        for (index, character) in hex::encode(guid.get().to_be_bytes()).chars().enumerate() {
+            if let 8 | 12 | 16 | 20 = index {
+                formatted.push('-');
+            }
+            formatted.push(character);
+        }
+        Self::Reported(formatted)
+    }
+}
+
 enum RegistrationTransportMethod {
     Unsupported,
     Callable(Function),
 }
 
-impl BrowserPasskeyObservation<'_> {
-    pub(crate) fn observe_registration(&self) -> PasskeyBrowserObservation {
-        let credential = self.credential;
+impl From<&RegistrationCredential> for PasskeyBrowserObservation {
+    fn from(RegistrationCredential(credential): &RegistrationCredential) -> Self {
         let response: AuthenticatorAttestationResponse = credential.response().unchecked_into();
         let authenticator_data = match response.get_authenticator_data() {
-            Ok(buffer) => BrowserPasskeyObservation::authenticator_data(&buffer),
+            Ok(buffer) => AuthenticatorDataObservation::from(&buffer),
             Err(_) => AuthenticatorDataObservation::Unavailable,
         };
         PasskeyBrowserObservation {
-            attachment: BrowserPasskeyObservation::new(credential).attachment(),
+            attachment: BrowserPasskeyObservation { credential }.attachment(),
             transports: BrowserPasskeyObservation::registration_transports(&response),
-            backup_state: authenticator_data.backup_state(),
-            aaguid: authenticator_data.aaguid(),
-            ..Self::client_environment()
+            backup_state: PasskeyBackupState::from(&authenticator_data),
+            aaguid: authenticator_data.into(),
+            ..BrowserPasskeyObservation::client_environment()
         }
     }
 }
@@ -107,18 +160,16 @@ impl BrowserPasskeyObservation<'_> {
     }
 }
 
-impl BrowserPasskeyObservation<'_> {
-    pub(crate) fn observe_assertion(&self) -> PasskeyBrowserObservation {
-        let credential = self.credential;
+impl From<&AssertionCredential> for PasskeyBrowserObservation {
+    fn from(AssertionCredential(credential): &AssertionCredential) -> Self {
         let response: AuthenticatorAssertionResponse = credential.response().unchecked_into();
-        let authenticator_data =
-            BrowserPasskeyObservation::authenticator_data(&response.authenticator_data());
+        let authenticator_data = AuthenticatorDataObservation::from(&response.authenticator_data());
         PasskeyBrowserObservation {
-            attachment: BrowserPasskeyObservation::new(credential).attachment(),
+            attachment: BrowserPasskeyObservation { credential }.attachment(),
             transports: Vec::new(),
-            backup_state: authenticator_data.backup_state(),
+            backup_state: PasskeyBackupState::from(&authenticator_data),
             aaguid: AuthenticatorGuidEvidence::NotReported,
-            ..Self::client_environment()
+            ..BrowserPasskeyObservation::client_environment()
         }
     }
 }
@@ -144,70 +195,11 @@ impl BrowserPasskeyObservation<'_> {
             let Ok(transport) = value.parse::<PasskeyTransport>() else {
                 continue;
             };
-            if !values.contains(&transport) {
-                values.push(transport);
-            }
+            values.push(transport);
         }
-        values.sort();
+        values.sort_unstable();
+        values.dedup();
         values
-    }
-}
-
-impl BrowserPasskeyObservation<'_> {
-    fn authenticator_data(buffer: &ArrayBuffer) -> AuthenticatorDataObservation {
-        let array = Uint8Array::new(buffer);
-        if array.length() == 0 {
-            AuthenticatorDataObservation::Unavailable
-        } else {
-            AuthenticatorDataObservation::Observed(array.to_vec())
-        }
-    }
-}
-
-impl BrowserPasskeyObservation<'_> {
-    fn backup_state(data: &[u8]) -> nook_core::PasskeyBackupState {
-        const FLAGS_INDEX: usize = 32;
-        const BACKUP_ELIGIBLE: u8 = 0x08;
-        const BACKUP_STATE: u8 = 0x10;
-        let Some(flags) = data.get(FLAGS_INDEX).copied() else {
-            return PasskeyBackupState::Unknown;
-        };
-        if flags & BACKUP_STATE != 0 {
-            PasskeyBackupState::BackedUp
-        } else if flags & BACKUP_ELIGIBLE != 0 {
-            PasskeyBackupState::Eligible
-        } else {
-            PasskeyBackupState::NotEligible
-        }
-    }
-}
-
-impl BrowserPasskeyObservation<'_> {
-    fn aaguid(data: &[u8]) -> AuthenticatorGuidEvidence {
-        const FLAGS_INDEX: usize = 32;
-        const ATTESTED_DATA: u8 = 0x40;
-        const AAGUID_START: usize = 37;
-        const AAGUID_END: usize = AAGUID_START + 16;
-        if data
-            .get(FLAGS_INDEX)
-            .is_none_or(|flags| flags & ATTESTED_DATA == 0)
-        {
-            return AuthenticatorGuidEvidence::NotReported;
-        }
-        let Some(bytes) = data.get(AAGUID_START..AAGUID_END) else {
-            return AuthenticatorGuidEvidence::NotReported;
-        };
-        if bytes.iter().all(|byte| *byte == 0) {
-            return AuthenticatorGuidEvidence::NotReported;
-        }
-        let mut formatted = String::with_capacity(36);
-        for (index, character) in hex::encode(bytes).chars().enumerate() {
-            if matches!(index, 8 | 12 | 16 | 20) {
-                formatted.push('-');
-            }
-            formatted.push(character);
-        }
-        AuthenticatorGuidEvidence::Reported(formatted)
     }
 }
 
@@ -282,26 +274,26 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn decodes_backup_flags_without_claiming_provider_identity() -> anyhow::Result<()> {
-        let mut data = vec![0; 53];
+        let mut data = [0; 53];
         *data
             .get_mut(32)
             .ok_or_else(|| anyhow::anyhow!("backup flag byte must be present"))? = 0x08;
         assert_eq!(
-            BrowserPasskeyObservation::backup_state(&data),
+            PasskeyBackupState::from(&AuthenticatorDataObservation::from(data.as_slice())),
             PasskeyBackupState::Eligible
         );
         *data
             .get_mut(32)
             .ok_or_else(|| anyhow::anyhow!("backup flag byte must be present"))? = 0x18;
         assert_eq!(
-            BrowserPasskeyObservation::backup_state(&data),
+            PasskeyBackupState::from(&AuthenticatorDataObservation::from(data.as_slice())),
             PasskeyBackupState::BackedUp
         );
         *data
             .get_mut(32)
             .ok_or_else(|| anyhow::anyhow!("backup flag byte must be present"))? = 0;
         assert_eq!(
-            BrowserPasskeyObservation::backup_state(&data),
+            PasskeyBackupState::from(&AuthenticatorDataObservation::from(data.as_slice())),
             PasskeyBackupState::NotEligible
         );
         Ok(())
@@ -309,20 +301,20 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn formats_only_nonzero_attested_aaguid() -> anyhow::Result<()> {
-        let mut data = vec![0; 53];
+        let mut data = [0; 53];
         *data
             .get_mut(32)
             .ok_or_else(|| anyhow::anyhow!("attested-data flag byte must be present"))? = 0x40;
         assert_eq!(
-            BrowserPasskeyObservation::aaguid(&data),
+            AuthenticatorGuidEvidence::from(AuthenticatorDataObservation::from(data.as_slice())),
             AuthenticatorGuidEvidence::NotReported
         );
         data.get_mut(37..53)
             .ok_or_else(|| anyhow::anyhow!("AAGUID fixture bytes must be present"))?
-            .copy_from_slice(&[1; 16]);
+            .copy_from_slice(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255]);
         assert_eq!(
-            BrowserPasskeyObservation::aaguid(&data),
-            AuthenticatorGuidEvidence::Reported("01010101-0101-0101-0101-010101010101".to_owned())
+            AuthenticatorGuidEvidence::from(AuthenticatorDataObservation::from(data.as_slice())),
+            AuthenticatorGuidEvidence::Reported("00010203-0405-0607-0809-0a0b0c0d0eff".to_owned())
         );
         Ok(())
     }
@@ -410,30 +402,43 @@ mod tests {
     fn authenticator_data_and_aaguid_fail_closed_for_short_or_unattested_data() -> anyhow::Result<()>
     {
         assert_eq!(
-            BrowserPasskeyObservation::authenticator_data(&ArrayBuffer::new(0)),
+            AuthenticatorDataObservation::from(&ArrayBuffer::new(0)),
             AuthenticatorDataObservation::Unavailable
         );
-        let buffer = ArrayBuffer::new(2);
-        Uint8Array::new(&buffer).copy_from(&[1, 2]);
+        let truncated = AuthenticatorDataObservation::from(&ArrayBuffer::new(2));
         assert_eq!(
-            BrowserPasskeyObservation::authenticator_data(&buffer),
-            AuthenticatorDataObservation::Observed(vec![1, 2])
-        );
-
-        assert_eq!(
-            BrowserPasskeyObservation::backup_state(&[]),
+            PasskeyBackupState::from(&truncated),
             PasskeyBackupState::Unknown
         );
         assert_eq!(
-            BrowserPasskeyObservation::aaguid(&[0; 10]),
+            AuthenticatorGuidEvidence::from(truncated),
             AuthenticatorGuidEvidence::NotReported
         );
-        let mut not_attested = vec![0; 53];
-        *not_attested
+
+        let mut data = [1; 53];
+        *data
             .get_mut(32)
-            .ok_or_else(|| anyhow::anyhow!("attestation flag byte must be present"))? = 0x08;
+            .ok_or_else(|| anyhow::anyhow!("missing flags"))? = 0x08;
+        let unattested = AuthenticatorDataObservation::from(data.as_slice());
         assert_eq!(
-            BrowserPasskeyObservation::aaguid(&not_attested),
+            AuthenticatorGuidEvidence::from(unattested),
+            AuthenticatorGuidEvidence::NotReported
+        );
+
+        *data
+            .get_mut(32)
+            .ok_or_else(|| anyhow::anyhow!("missing flags"))? = 0x48;
+        let partial = AuthenticatorDataObservation::from(
+            data.first_chunk::<52>()
+                .ok_or_else(|| anyhow::anyhow!("missing data"))?
+                .as_slice(),
+        );
+        assert_eq!(
+            PasskeyBackupState::from(&partial),
+            PasskeyBackupState::Eligible
+        );
+        assert_eq!(
+            AuthenticatorGuidEvidence::from(partial),
             AuthenticatorGuidEvidence::NotReported
         );
         Ok(())

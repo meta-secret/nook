@@ -14,14 +14,30 @@ pub enum SubmittedLoginSaveTarget {
     Replace { secret_id: nook_auth2::SecretId },
 }
 
-#[derive(Serialize, Deserialize, Tsify)]
+/// Untrusted, one-shot browser ingress. No success or eligibility is implied
+/// by decoding the credentials, target and observation.
+#[derive(Deserialize, Tsify)]
 #[serde(deny_unknown_fields)]
 pub struct SubmittedWebsiteLoginSaveRequest {
-    pub origin: crate::LoginSubmissionPageUrl,
-    pub username: SessionSecretText,
-    pub password: SessionSecretText,
+    #[serde(deserialize_with = "LoginSubmissionPageUrl::deserialize_origin")]
+    #[tsify(type = "LoginSubmissionPageUrl")]
+    pub origin: url::Url,
+    #[serde(deserialize_with = "SubmittedWebsiteLoginSaveRequest::deserialize_protected")]
+    #[tsify(type = "SessionSecretText")]
+    pub username: secrecy::SecretBox<String>,
+    #[serde(deserialize_with = "SubmittedWebsiteLoginSaveRequest::deserialize_protected")]
+    #[tsify(type = "SessionSecretText")]
+    pub password: secrecy::SecretBox<String>,
     pub target: SubmittedLoginSaveTarget,
     pub evidence: crate::LoginSaveOutcomeObservation,
+}
+
+impl SubmittedWebsiteLoginSaveRequest {
+    fn deserialize_protected<'de, D: serde::Deserializer<'de>>(
+        decoder: D,
+    ) -> Result<secrecy::SecretBox<String>, D::Error> {
+        Box::<String>::deserialize(decoder).map(secrecy::SecretBox::new)
+    }
 }
 
 #[derive(Debug, PartialEq, Deserialize, Serialize, Tsify)]
@@ -73,6 +89,8 @@ pub enum LoginSavePlanIngressError {
 impl TryFrom<LoginSavePlanPayloadWire> for LoginSavePlanPayload {
     type Error = LoginSavePlanIngressError;
     fn try_from(wire: LoginSavePlanPayloadWire) -> Result<Self, Self::Error> {
+        use super::SessionSecretPresence::{self, Empty, Populated};
+
         wire.capture.validate()?;
         match (wire.captured_values.len(), wire.capture.fields.len()) {
             (values, fields)
@@ -82,15 +100,15 @@ impl TryFrom<LoginSavePlanPayloadWire> for LoginSavePlanPayload {
         }
         match (
             wire.capture.explicit_candidate,
-            wire.username.as_str().is_empty(),
-            wire.password.as_str().is_empty(),
+            SessionSecretPresence::from(&wire.username),
+            SessionSecretPresence::from(&wire.password),
         ) {
-            (LoginExplicitCandidatePresence::Absent, true, true)
-            | (LoginExplicitCandidatePresence::Present, false, false) => {}
-            (LoginExplicitCandidatePresence::Absent, false, _)
-            | (LoginExplicitCandidatePresence::Absent, true, false)
-            | (LoginExplicitCandidatePresence::Present, true, _)
-            | (LoginExplicitCandidatePresence::Present, false, true) => {
+            (LoginExplicitCandidatePresence::Absent, Empty, Empty)
+            | (LoginExplicitCandidatePresence::Present, Populated, Populated) => {}
+            (LoginExplicitCandidatePresence::Absent, Populated, Empty | Populated)
+            | (LoginExplicitCandidatePresence::Absent, Empty, Populated)
+            | (LoginExplicitCandidatePresence::Present, Empty, Empty | Populated)
+            | (LoginExplicitCandidatePresence::Present, Populated, Empty) => {
                 return Err(LoginSavePlanIngressError::InvalidCandidate);
             }
         }
@@ -292,7 +310,7 @@ mod tests {
     fn secret_text_debug_never_discloses_credentials() -> anyhow::Result<()> {
         let secret: SessionSecretText = serde_json::from_str("\" password \"")?;
         assert_eq!(format!("{secret:?}"), "[REDACTED]");
-        assert_eq!(secret.as_str(), " password ");
+        assert_eq!(serde_json::to_string(&secret)?, r#"" password ""#);
         Ok(())
     }
 
@@ -305,17 +323,13 @@ mod tests {
             anyhow::bail!("plan fixture");
         };
         assert_eq!(
-            payload
-                .captured_values
-                .get(1)
-                .ok_or_else(|| anyhow::anyhow!("password fixture"))?
-                .as_str(),
-            " password "
+            &payload.captured_values,
+            &serde_json::from_str::<Vec<SessionSecretText>>(r#"["user"," password "]"#)?
         );
+
+        let matches = LoginCapturedValueMatches::from(payload.captured_values.as_slice());
         assert!(
-            matches!(payload.capture.clone().classify(&LoginCapturedValueMatches::from_values(
-                &payload.captured_values.iter().map(SessionSecretText::as_str).collect::<Vec<_>>(),
-            ))?, LoginSaveCaptureDecision::SubmittedLogin { username_field_index, password_field_index, baseline }
+            matches!(payload.capture.clone().classify(&matches)?, LoginSaveCaptureDecision::SubmittedLogin { username_field_index, password_field_index, baseline }
             if username_field_index == LoginCapturedFieldIndex::from(Index::ZERO)
                 && password_field_index == LoginCapturedFieldIndex::from(Index::ONE)
                 && baseline.source == LoginSaveCaptureSource::SubmittedLogin)
@@ -376,7 +390,8 @@ mod tests {
             .get_mut(1)
             .ok_or_else(|| anyhow::anyhow!("password fixture"))?
             .autocomplete_tokens = vec!["new-password".to_owned()];
-        let values = LoginCapturedValueMatches::from_values(&["user", "password"]);
+        let values =
+            LoginCapturedValueMatches::from(vec!["user".to_owned(), "password".to_owned()]);
         for candidate in [
             LoginExplicitCandidatePresence::Absent,
             LoginExplicitCandidatePresence::Present,
@@ -410,7 +425,7 @@ mod tests {
         assert!(matches!(
             capture
                 .clone()
-                .classify(&LoginCapturedValueMatches::from_values(&["user"])),
+                .classify(&LoginCapturedValueMatches::from(vec!["user".to_owned()])),
             Err(crate::LoginCaptureError::MismatchedValues)
         ));
         capture.intent.trust = LoginSubmissionTrust::Untrusted;

@@ -1,6 +1,6 @@
 //! Serializable records exchanged by the event-log manager.
 
-use nook_core::VaultEvent;
+use nook_core::{EventId, VaultEvent};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, tsify::Tsify)]
@@ -18,11 +18,42 @@ pub struct EventLogStorageRecord {
     pub event: VaultEvent,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(in crate::manager) struct ExtensionEventLogImportStatus {
-    pub vault_store_id: String,
-    pub event_count: usize,
-    pub heads: Vec<String>,
-    pub access_granted: bool,
+pub(in crate::manager) enum ExtensionEventLogImportStatus {
+    Granted {
+        vault_store_id: nook_core::StoreId,
+        event_count: usize,
+        heads: Vec<EventId>,
+    },
+    Denied {
+        vault_store_id: nook_core::StoreId,
+        event_count: usize,
+    },
+}
+
+impl TryFrom<&ExtensionEventLogImportStatus> for nook_companion_core::ExtensionEventLogProjection {
+    type Error = crate::NookError;
+
+    fn try_from(status: &ExtensionEventLogImportStatus) -> Result<Self, Self::Error> {
+        let (vault_store_id, event_count, heads, access_granted) = match status {
+            ExtensionEventLogImportStatus::Granted {
+                vault_store_id,
+                event_count,
+                heads,
+            } => (vault_store_id, event_count, heads.clone(), true),
+            ExtensionEventLogImportStatus::Denied {
+                vault_store_id,
+                event_count,
+            } => (vault_store_id, event_count, Vec::new(), false),
+        };
+        Ok(Self {
+            vault_store_id: vault_store_id.clone(),
+            event_count: u32::try_from(*event_count)
+                .map_err(|_| {
+                    crate::NookError::invariant("imported event count exceeds the browser contract")
+                })?
+                .into(),
+            heads,
+            access_granted,
+        })
+    }
 }

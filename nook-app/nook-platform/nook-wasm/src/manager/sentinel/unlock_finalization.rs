@@ -1,7 +1,10 @@
 //! Terminal Sentinel completion owns cleanup from reconstruction through access.
 
-use super::super::verified_access::VerifiedVaultAccessFlow;
-use super::super::{CeremonyState, NookVaultManager};
+use super::super::NookVaultManager;
+use super::super::verified_access::AccessProjection;
+use super::UnlockCeremony;
+#[cfg(test)]
+use super::{GenesisCeremony, ShareInvitation};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::EventDbSaveEventBytes;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -26,7 +29,7 @@ impl NookVaultManager {
             Ok(quorum) => quorum,
             Err(rejected) => {
                 let (session, error) = rejected.into_parts();
-                self.sentinel_unlock = CeremonyState::Active(session);
+                self.sentinel_unlock = UnlockCeremony::from(session);
                 return Err(error.into());
             }
         };
@@ -38,12 +41,7 @@ impl NookVaultManager {
 
 impl NookVaultManager {
     pub(super) fn take_sentinel_unlock(&mut self) -> Result<SentinelUnlockSession, NookError> {
-        match mem::replace(&mut self.sentinel_unlock, CeremonyState::Inactive) {
-            CeremonyState::Active(session) => Ok(session),
-            CeremonyState::Inactive => Err(NookError::invariant(
-                "No Sentinel unlock ceremony is active.",
-            )),
-        }
+        SentinelUnlockSession::try_from(mem::take(&mut self.sentinel_unlock))
     }
 }
 
@@ -106,18 +104,19 @@ impl<'a> PendingUnlockCompletion<'a> {
         self.checkpoint
             .before(self.manager, CompletionStep::Persistence)
             .await?;
-        self.manager.persist_projection_cache().await?;
-        #[cfg(test)]
-        self.checkpoint
-            .before(self.manager, CompletionStep::CatalogPurge)
+        let access = self
+            .manager
+            .persist_opened_access(AccessProjection::SentinelUnlock(identity))
             .await?;
         #[cfg(test)]
         self.checkpoint
-            .before(self.manager, CompletionStep::AccessResult)
+            .before(access.as_ref(), CompletionStep::CatalogPurge)
             .await?;
-        VerifiedVaultAccessFlow::SentinelUnlock
-            .complete(Ok(()), identity.app_id(), &self.manager.vault.store_id)
+        #[cfg(test)]
+        self.checkpoint
+            .before(access.as_ref(), CompletionStep::AccessResult)
             .await?;
+        access.record().await;
         self.state = CompletionState::Committed;
         Ok(())
     }
@@ -144,6 +143,7 @@ enum CompletionStep {
 #[cfg(test)]
 enum CompletionCheckpoint {
     Live,
+    #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     FailAt(CompletionStep),
     PendingAt(CompletionStep),
 }
@@ -164,6 +164,7 @@ impl CompletionCheckpoint {
             assert!(!manager.vault.last_synced_content.is_empty());
         }
         match self {
+            #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
             Self::FailAt(target) if *target == step => Err(NookError::Database(
                 "injected Sentinel completion failure".to_owned(),
             )),
@@ -291,19 +292,28 @@ mod tests {
             assert!(manager.vault.last_synced_content.is_empty());
             assert!(!manager.vault.search_catalog.is_ready());
             assert!(manager.vault.search_catalog_store_id.is_empty());
-            assert_eq!(manager.vault.search_catalog_pending_bucket_mask, 0);
-            assert!(matches!(manager.sentinel_unlock, CeremonyState::Inactive));
-            assert!(matches!(manager.sentinel_genesis, CeremonyState::Inactive));
+            assert!(matches!(
+                manager.vault.catalog_changes,
+                crate::manager::search_catalog::CatalogChanges::Clean
+            ));
+            assert!(matches!(manager.sentinel_unlock, UnlockCeremony::Inactive));
+            assert!(matches!(
+                manager.sentinel_genesis,
+                GenesisCeremony::Inactive
+            ));
             assert!(matches!(
                 manager.pending_sentinel_genesis_request,
-                CeremonyState::Inactive
+                ShareInvitation::Absent
             ));
             assert!(!manager.event_log.enabled);
             assert_eq!(
                 manager.event_log.signing_public_key,
                 nook_core::DeviceSigningPublicKey::Unavailable
             );
-            assert!(manager.event_log.key_epoch.is_empty());
+            assert_eq!(
+                manager.event_log.key_epoch,
+                crate::storage::event_db::StoredKeyEpoch::NotRecorded
+            );
             assert!(manager.event_log.heads.is_empty());
             assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
             // The configured provider stays prepared.
@@ -313,25 +323,6 @@ mod tests {
                     == self.identity.secret_string().as_str()
             );
         }
-    }
-
-    #[wasm_bindgen_test]
-    fn abandoned_key_installation_is_reset() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let mut manager = fixture.manager()?;
-        {
-            let completion = PendingUnlockCompletion::new(&mut manager);
-            completion
-                .manager
-                .apply_vault_keys(nook_core::VaultKeys::generate()?)?;
-            assert!(completion.manager.vault.crypto.keys().is_ok());
-        }
-        fixture.assert_reset(&manager);
-        assert_eq!(
-            manager.sentinel_unlock_status(),
-            SentinelVaultUnlockState::AwaitingShares
-        );
-        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -353,28 +344,10 @@ mod tests {
         ));
         drop(future);
         fixture.assert_reset(&manager);
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    fn failure_after_reconstruction_resets_installed_keys() -> anyhow::Result<()> {
-        let fixture = Fixture::new()?;
-        let mut manager = fixture.manager()?;
-        let quorum = fixture
-            .ready_session(&fixture.output.stored_records)?
-            .into_quorum(&fixture.identity)
-            .map_err(|rejected| rejected.into_parts().1)?;
-        let mut completion = PendingUnlockCompletion::new(&mut manager);
-        completion.checkpoint = CompletionCheckpoint::FailAt(CompletionStep::EventLogRead);
-        let mut future = Box::pin(completion.complete(quorum, &fixture.identity));
-        assert!(matches!(
-            future
-                .as_mut()
-                .poll(&mut Context::from_waker(Waker::noop())),
-            Poll::Ready(Err(_))
-        ));
-        drop(future);
-        fixture.assert_reset(&manager);
+        assert_eq!(
+            manager.sentinel_unlock_status(),
+            SentinelVaultUnlockState::AwaitingShares
+        );
         Ok(())
     }
 
@@ -429,7 +402,7 @@ mod tests {
             let mut manager = fixture.manager()?;
             let session = fixture.session(&fixture.output.stored_records)?;
             let request = session.request();
-            manager.sentinel_unlock = CeremonyState::Active(session);
+            manager.sentinel_unlock = UnlockCeremony::from(session);
             assert!(
                 manager
                     .add_sentinel_unlock_response("invalid-json")
@@ -438,7 +411,7 @@ mod tests {
             assert!(manager.finalize_sentinel_unlock().await.is_err());
             let stored = manager
                 .sentinel_unlock
-                .get("retained")
+                .session()
                 .map_err(|error| anyhow::anyhow!("{error:?}"))?;
             assert_eq!(stored.request(), request);
             assert_eq!(stored.status().collected, 0.into());
@@ -451,7 +424,7 @@ mod tests {
             let fixture = Fixture::new()?;
             let mut manager = fixture.manager()?;
             // Valid contributions cannot finalize against an absent original share set.
-            manager.sentinel_unlock = CeremonyState::Active(fixture.ready_session(&[])?);
+            manager.sentinel_unlock = UnlockCeremony::from(fixture.ready_session(&[])?);
             assert!(manager.finalize_sentinel_unlock().await.is_err());
             fixture.assert_reset(&manager);
             Ok(())
@@ -459,6 +432,8 @@ mod tests {
 
         #[wasm_bindgen_test]
         async fn every_asynchronous_failure_resets_and_success_commits() -> anyhow::Result<()> {
+            use crate::storage::device_access::DeviceAccessProfileKey;
+            DeviceAccessProfileKey::clear_companion().await?;
             let fixture = Fixture::new()?;
             for step in [
                 CompletionStep::EventLogRead,
@@ -478,21 +453,21 @@ mod tests {
                     nook_auth2::Sha256Hex::from_bytes(fixture.output.store_id.as_str().as_bytes())
                         .as_str(),
                 )?;
-                let (event, bytes) =
-                    nook_core::AppendEventInput::build(nook_core::AppendEventInput {
-                        store_id: &fixture.output.store_id,
-                        actor_id: &fixture.signer.actor_id()?,
-                        signing_identity: &fixture.signer,
-                        parents: Vec::new(),
-                        key_epoch: &epoch,
-                        created_at: &IsoTimestamp::from_trusted("2026-09-04T00:00:00Z".to_owned()),
-                        operations,
-                    })?;
+                let signed = nook_core::AppendEventInput::build(nook_core::AppendEventInput {
+                    store_id: &fixture.output.store_id,
+                    signing_identity: &fixture.signer,
+                    parents: Vec::new().into(),
+                    key_epoch: &epoch,
+                    created_at: &IsoTimestamp::from_trusted("2026-09-04T00:00:00Z".to_owned()),
+                    operations,
+                })?;
+                let bytes = nook_core::EventStorageBytes::try_from(&signed)?;
+                let event = nook_core::VaultEvent::from(signed);
                 let event_id = event.validate_envelope(&fixture.output.store_id)?;
                 NookDatabase::save_event_bytes(EventDbSaveEventBytes {
                     store_id: fixture.output.store_id.as_str(),
-                    event_id: event_id.as_str(),
-                    bytes: bytes.as_ref(),
+                    event_id: &event_id,
+                    bytes: &bytes,
                 })
                 .await?;
                 let quorum = fixture
@@ -514,11 +489,18 @@ mod tests {
                     mem::discriminant(&error)
                 );
                 fixture.assert_reset(&manager);
+                assert!(
+                    DeviceAccessProfileKey::companion()
+                        .load()
+                        .await?
+                        .verified_vaults
+                        .is_empty()
+                );
                 NookDatabase::clear_local_event_store(fixture.output.store_id.as_str()).await?;
             }
             let mut manager = fixture.manager()?;
             manager.sentinel_unlock =
-                CeremonyState::Active(fixture.ready_session(&fixture.output.stored_records)?);
+                UnlockCeremony::from(fixture.ready_session(&fixture.output.stored_records)?);
             manager
                 .finalize_sentinel_unlock()
                 .await
@@ -527,9 +509,16 @@ mod tests {
             assert!(manager.vault.crypto.is_unlocked());
             assert!(manager.vault.crypto.keys().is_ok());
             assert!(!manager.vault.last_synced_content.is_empty());
-            assert!(matches!(manager.sentinel_unlock, CeremonyState::Inactive));
+            assert!(matches!(manager.sentinel_unlock, UnlockCeremony::Inactive));
             assert!(manager.finalize_sentinel_unlock().await.is_err());
             assert!(manager.vault.crypto.is_unlocked());
+            let profile = DeviceAccessProfileKey::companion().load().await?;
+            let [verified] = profile.verified_vaults.as_slice() else {
+                anyhow::bail!("expected one verified Sentinel vault");
+            };
+            assert_eq!(&verified.device_id, fixture.identity.app_id());
+            assert_eq!(verified.store_id, fixture.output.store_id);
+            DeviceAccessProfileKey::clear_companion().await?;
             manager.reset_vault_session();
             Ok(())
         }

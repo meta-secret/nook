@@ -1,9 +1,8 @@
 use super::AuthenticationPageObservationFactsBatch;
+use super::observation_facts::BoundedFacts;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use zeroize::Zeroizing;
-
-const OBSERVATION_BINDING_VERSION: &str = "nook-auth-observation-v1:";
 
 /// Opaque canonical Rust binding for one ordered, bounded browser observation batch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -15,16 +14,21 @@ pub struct AuthenticationObservationBindingToken(Zeroizing<String>);
 #[error("authentication observation facts cannot be bound")]
 pub struct AuthenticationObservationBindingError;
 
-/// Canonically bind the exact ordered facts Rust will classify.
-impl AuthenticationObservationBindingToken {
-    pub fn bind_authentication_page_observation_facts(
-        facts: &AuthenticationPageObservationFactsBatch,
-    ) -> Result<AuthenticationObservationBindingToken, AuthenticationObservationBindingError> {
-        if !facts.is_valid_binding() {
-            return Err(AuthenticationObservationBindingError);
-        }
+impl TryFrom<&AuthenticationPageObservationFactsBatch> for AuthenticationObservationBindingToken {
+    type Error = AuthenticationObservationBindingError;
+
+    fn try_from(batch: &AuthenticationPageObservationFactsBatch) -> Result<Self, Self::Error> {
+        BoundedFacts::try_from(batch)?.try_into()
+    }
+}
+
+impl TryFrom<BoundedFacts<'_>> for AuthenticationObservationBindingToken {
+    type Error = AuthenticationObservationBindingError;
+
+    fn try_from(facts: BoundedFacts<'_>) -> Result<Self, Self::Error> {
+        const OBSERVATION_BINDING_VERSION: &str = "nook-auth-observation-v1:";
         let canonical = Zeroizing::new(
-            serde_json::to_string(facts).map_err(|_| AuthenticationObservationBindingError)?,
+            serde_json::to_string(&facts).map_err(|_| AuthenticationObservationBindingError)?,
         );
         let mut binding = Zeroizing::new(String::with_capacity(
             OBSERVATION_BINDING_VERSION.len() + canonical.len(),
@@ -42,7 +46,7 @@ impl AuthenticationObservationBindingToken {
         binding: &AuthenticationObservationBindingToken,
         facts: &AuthenticationPageObservationFactsBatch,
     ) -> bool {
-        AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(facts)
+        AuthenticationObservationBindingToken::try_from(facts)
             .is_ok_and(|current| current == *binding)
     }
 }
@@ -81,10 +85,7 @@ mod tests {
     #[test]
     fn binds_only_the_exact_ordered_submission_and_field_facts() -> anyhow::Result<()> {
         let approved = bound_password_observation();
-        let binding =
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &approved,
-            )?;
+        let binding = AuthenticationObservationBindingToken::try_from(&approved)?;
         assert!(AuthenticationObservationBindingToken::authentication_page_observation_facts_match_binding(
             &binding, &approved
         ));
@@ -140,10 +141,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("missing observation"))?;
         observation.authenticator.backup_codes_copy = "CANARY-8675309".to_owned().into();
         assert!(!format!("{facts:?}").contains("CANARY-8675309"));
-        let binding =
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &facts,
-            )?;
+        let binding = AuthenticationObservationBindingToken::try_from(&facts)?;
         assert!(!format!("{binding:?}").contains("CANARY-8675309"));
         let encoded = serde_json::to_string(&binding)?;
         let round_trip: AuthenticationObservationBindingToken = serde_json::from_str(&encoded)?;
@@ -154,7 +152,7 @@ mod tests {
     #[test]
     fn rejects_empty_unbounded_and_incomplete_password_bindings() {
         assert!(
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
+            AuthenticationObservationBindingToken::try_from(
                 &AuthenticationPageObservationFactsBatch {
                     observations: Vec::new(),
                 }
@@ -169,11 +167,6 @@ mod tests {
         incomplete_observation
             .fields
             .actionable_password_field_count = 0.into();
-        assert!(
-            AuthenticationObservationBindingToken::bind_authentication_page_observation_facts(
-                &incomplete
-            )
-            .is_err()
-        );
+        assert!(AuthenticationObservationBindingToken::try_from(&incomplete).is_err());
     }
 }

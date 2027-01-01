@@ -1,21 +1,71 @@
-use super::{AuthenticationPageObservation, AuthenticationPageObservationFacts};
+use super::{
+    AuthenticationManualCheckpoint, AuthenticationPageObservation,
+    AuthenticationPageObservationFacts,
+};
+
+/// Only a bounded input with progression or authenticated fill context contributes
+/// a ranked workflow. The caller retains its position even when it contributes none.
+struct AdmittedWorkflowFacts<'a>(&'a AuthenticationPageObservationFacts);
+
+impl<'a> TryFrom<&'a AuthenticationPageObservationFacts> for AdmittedWorkflowFacts<'a> {
+    type Error = crate::AuthenticationWorkflowSnapshotError;
+
+    fn try_from(facts: &'a AuthenticationPageObservationFacts) -> Result<Self, Self::Error> {
+        match facts {
+            page if !page.is_bounded() => Err(Self::Error::Rejected),
+            page if page.has_progression()
+                || page
+                    .ceremony
+                    .authentication_context
+                    .is_authenticated(page.fields) =>
+            {
+                Ok(Self(page))
+            }
+            _ => Err(Self::Error::NotDetected),
+        }
+    }
+}
+
+impl From<AdmittedWorkflowFacts<'_>> for AuthenticationPageObservation {
+    fn from(AdmittedWorkflowFacts(facts): AdmittedWorkflowFacts<'_>) -> Self {
+        facts.project_fields()
+    }
+}
 
 impl AuthenticationPageObservationFacts {
     /// Fill eligibility does not grant permission to advance or submit the page.
-    pub(super) fn into_workflow_observation(self) -> AuthenticationPageObservation {
-        match self {
-            facts
-                if facts.is_bounded()
-                    && (facts.has_progression()
-                        || facts
-                            .ceremony
-                            .authentication_context
-                            .is_authenticated(facts.fields)) =>
-            {
-                AuthenticationPageObservation::from(facts)
-            }
-            _ => AuthenticationPageObservation::default(),
+    pub(super) fn workflow_observation(&self) -> AuthenticationPageObservation {
+        use crate::AuthenticationWorkflowSnapshotError::{NotDetected, Rejected};
+        match AdmittedWorkflowFacts::try_from(self) {
+            Ok(page) => page.into(),
+            Err(NotDetected | Rejected) => AuthenticationPageObservation::default(),
         }
+    }
+
+    fn project_fields(&self) -> AuthenticationPageObservation {
+        let facts = self;
+        AuthenticationPageObservation {
+            username_field_count: facts.fields.username_field_count,
+            current_password_field_count: facts.fields.current_password_field_count,
+            new_password_field_count: facts.fields.new_password_field_count,
+            generic_password_field_count: facts.fields.generic_password_field_count,
+            one_time_code_field_count: facts.fields.one_time_code_field_count,
+            manual_checkpoint_present: matches!(
+                facts.ceremony.manual_checkpoint,
+                AuthenticationManualCheckpoint::Present
+            ),
+            authenticator_setup_hint: facts.authenticator.authenticator_setup_hint(),
+            backup_codes_hint: facts.authenticator.backup_codes_hint(),
+            passkey_control_present: facts.authenticator.passkey_control_present(facts.fields),
+            matching_passkey_account_count: facts.authenticator.matching_passkey_account_count(),
+        }
+    }
+}
+
+/// Login-save owns the submitted context and verifies controls independently.
+impl From<AuthenticationPageObservationFacts> for AuthenticationPageObservation {
+    fn from(facts: AuthenticationPageObservationFacts) -> Self {
+        facts.project_fields()
     }
 }
 

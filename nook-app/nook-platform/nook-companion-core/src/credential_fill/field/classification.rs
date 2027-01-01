@@ -55,23 +55,29 @@ impl Classification {
             Self::Observed(_) => CredentialFillFieldClassificationOutcome::Observed,
         }
     }
+}
 
+impl Index {
     /// Classify one browser-observed page input for credential-fill planning.
     #[must_use]
-    pub fn from_page_input(field_index: Index, field: &crate::PageInputFieldObservation) -> Self {
-        if field.disabled {
-            return Self::Ignored(field_index.into());
-        }
-        match (field).classify_authentication_input_role() {
+    pub fn classify(self, field: &PageInputFieldObservation) -> Classification {
+        let field_index = self;
+        let editability = match field {
+            PageInputFieldObservation { disabled: true, .. } => {
+                return Classification::Ignored(field_index.into());
+            }
+            PageInputFieldObservation {
+                read_only: true, ..
+            } => Editability::Readonly,
+            PageInputFieldObservation {
+                read_only: false, ..
+            } => Editability::Writable,
+        };
+        match field.classify_authentication_input_role() {
             page_field_classification::AuthenticationInputRole::OneTimeCode(_) => {
                 Observation::from(OneTimeCode::from(field_index)).into()
             }
             page_field_classification::AuthenticationInputRole::Username(_) => {
-                let editability = if field.read_only {
-                    Editability::Readonly
-                } else {
-                    Editability::Writable
-                };
                 Observation::from(Credential {
                     field_index,
                     role: CredentialRole::Username,
@@ -80,7 +86,7 @@ impl Classification {
                 .into()
             }
             page_field_classification::AuthenticationInputRole::NonAuthentication(_) => {
-                Self::Ignored(field_index.into())
+                Classification::Ignored(field_index.into())
             }
             page_field_classification::AuthenticationInputRole::Unrelated(_) => {
                 match field.input_type {
@@ -101,27 +107,30 @@ impl Classification {
                     | PageInputType::Email
                     | PageInputType::Tel
                     | PageInputType::Number
-                    | PageInputType::Other => return Self::Ignored(field_index.into()),
+                    | PageInputType::Other => return Classification::Ignored(field_index.into()),
                 }
-                if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
-                    tokens: &field.autocomplete_tokens,
-                    expected: AutocompleteDetail::NewPassword,
-                }) {
-                    return Observation::from(NewPassword::from(field_index)).into();
-                }
-                let password =
-                    if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
-                        tokens: &field.autocomplete_tokens,
-                        expected: AutocompleteDetail::CurrentPassword,
-                    }) {
+                let password = match field {
+                    input
+                        if PageInputFieldObservation::has_autocomplete_token(
+                            AutocompleteTokenQuery {
+                                tokens: &input.autocomplete_tokens,
+                                expected: AutocompleteDetail::NewPassword,
+                            },
+                        ) =>
+                    {
+                        return Observation::from(NewPassword::from(field_index)).into();
+                    }
+                    input
+                        if PageInputFieldObservation::has_autocomplete_token(
+                            AutocompleteTokenQuery {
+                                tokens: &input.autocomplete_tokens,
+                                expected: AutocompleteDetail::CurrentPassword,
+                            },
+                        ) =>
+                    {
                         Password::Current
-                    } else {
-                        Password::Generic
-                    };
-                let editability = if field.read_only {
-                    Editability::Readonly
-                } else {
-                    Editability::Writable
+                    }
+                    _ => Password::Generic,
                 };
                 Observation::from(Credential {
                     field_index,
@@ -258,10 +267,7 @@ mod tests {
         ];
 
         for (field, expected) in cases {
-            assert_eq!(
-                Classification::from_page_input(Index::ZERO, &field),
-                expected
-            );
+            assert_eq!(Index::ZERO.classify(&field), expected);
             assert_eq!(
                 expected.outcome(),
                 CredentialFillFieldClassificationOutcome::Observed
@@ -273,7 +279,7 @@ mod tests {
     fn nonstandard_password_autocomplete_remains_generic() {
         let field = Fixture::page_input(PageInputType::Password, &["password"], "password");
         assert_eq!(
-            Classification::from_page_input(Index::ZERO, &field),
+            Index::ZERO.classify(&field),
             Observation::from(Credential {
                 field_index: Index::ZERO,
                 role: CredentialRole::Password(Password::Generic),
@@ -289,7 +295,7 @@ mod tests {
             Fixture::page_input(PageInputType::Password, &["current-password"], "password");
         password.read_only = true;
         assert_eq!(
-            Classification::from_page_input(Index::ZERO, &password),
+            Index::ZERO.classify(&password),
             Observation::from(Credential {
                 field_index: Index::ZERO,
                 role: CredentialRole::Password(Password::Current),
@@ -301,7 +307,7 @@ mod tests {
         let mut username = Fixture::page_input(PageInputType::Text, &["username"], "identity");
         username.read_only = true;
         assert_eq!(
-            Classification::from_page_input(Index::ONE, &username),
+            Index::ONE.classify(&username),
             Observation::from(Credential {
                 field_index: Index::ONE,
                 role: CredentialRole::Username,
@@ -317,7 +323,7 @@ mod tests {
         );
         otp.read_only = true;
         assert_eq!(
-            Classification::from_page_input(Index::TWO, &otp),
+            Index::TWO.classify(&otp),
             Observation::from(OneTimeCode::from(Index::TWO)).into()
         );
 
@@ -328,7 +334,7 @@ mod tests {
         );
         new_password.read_only = true;
         assert_eq!(
-            Classification::from_page_input(Index::THREE, &new_password),
+            Index::THREE.classify(&new_password),
             Observation::from(NewPassword::from(Index::THREE)).into()
         );
     }
@@ -338,7 +344,7 @@ mod tests {
         for token in ["current-password", "new-password"] {
             let field = Fixture::page_input(PageInputType::Text, &[token], "search");
             assert_eq!(
-                Classification::from_page_input(Index::ZERO, &field),
+                Index::ZERO.classify(&field),
                 Classification::Ignored(Index::ZERO.into())
             );
         }
@@ -348,7 +354,7 @@ mod tests {
     fn recognizes_revealed_current_password_without_losing_password_semantics() {
         let field = Fixture::page_input(PageInputType::Text, &["current-password"], "Password");
         assert_eq!(
-            Classification::from_page_input(Index::ZERO, &field),
+            Index::ZERO.classify(&field),
             Observation::from(Credential {
                 field_index: Index::ZERO,
                 role: CredentialRole::Password(Password::Current),
@@ -379,7 +385,7 @@ mod tests {
             Fixture::page_input(PageInputType::Password, &[], "card security code"),
             Fixture::page_input(PageInputType::Text, &[], "search"),
         ] {
-            let classification = Classification::from_page_input(Index::ZERO, &field);
+            let classification = Index::ZERO.classify(&field);
             assert_eq!(classification, Classification::Ignored(Index::ZERO.into()));
             assert_eq!(
                 classification.outcome(),

@@ -15,9 +15,7 @@ use crate::secrets::import_support::personal::{
 use crate::secrets::import_support::{
     CsvExportColumn, CsvRecordFields, ImportItemDisposition, ImportSkipReason,
 };
-use crate::{
-    AddressFields, IdentityDocumentFields, IdentityDocumentKind, PersonFields, SecretValue,
-};
+use crate::{AddressFields, IdentityDocumentFields, IdentityDocumentKind, PersonFields};
 use csv::StringRecord;
 
 #[derive(Clone, Copy)]
@@ -44,8 +42,8 @@ impl IdColumns {
         })
     }
 
-    pub(super) fn convert(&self, record: &StringRecord) -> (Vec<SecretValue>, usize) {
-        let fields = CsvRecordFields::new(record);
+    pub(super) fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
+        let fields = CsvRecordFields::from(record);
         let kind = match fields.trimmed(self.kind).to_ascii_lowercase().as_str() {
             "card" | "id_card" | "idcard" => IdentityDocumentKind::NationalId,
             "passport" => IdentityDocumentKind::Passport,
@@ -55,8 +53,7 @@ impl IdColumns {
             "social_security" => IdentityDocumentKind::SocialSecurity,
             "tax_number" => IdentityDocumentKind::TaxId,
             _ => {
-                return ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
-                    .collected();
+                return ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind);
             }
         };
         PersonalImportItem {
@@ -71,7 +68,6 @@ impl IdColumns {
             })],
         }
         .disposition()
-        .collected()
     }
 }
 
@@ -111,8 +107,8 @@ impl PersonalInfoColumns {
         })
     }
 
-    pub(super) fn convert(&self, record: &StringRecord) -> (Vec<SecretValue>, usize) {
-        let fields = CsvRecordFields::new(record);
+    pub(super) fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
+        let fields = CsvRecordFields::from(record);
         let part = match fields.trimmed(self.kind).to_ascii_lowercase().as_str() {
             "name" => PersonalImportPart::person(PersonFields {
                 given_name: &fields.optional(self.first_name),
@@ -135,9 +131,7 @@ impl PersonalInfoColumns {
             }),
             _ => PersonalImportPart::Unsupported,
         };
-        PersonalImportItem { parts: vec![part] }
-            .disposition()
-            .collected()
+        PersonalImportItem { parts: vec![part] }.disposition()
     }
 }
 
@@ -161,8 +155,8 @@ impl BankPaymentColumns {
         }
     }
 
-    pub(super) fn convert(&self, record: &StringRecord) -> (Vec<SecretValue>, usize) {
-        let fields = CsvRecordFields::new(record);
+    pub(super) fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
+        let fields = CsvRecordFields::from(record);
         let account_number = fields.optional(self.account_number);
         let routing_number = fields.optional(self.routing_number);
         let bank_name = fields.optional(self.issuing_bank);
@@ -193,7 +187,6 @@ impl BankPaymentColumns {
             parts: PersonalImportPart::banks(&bank),
         }
         .disposition()
-        .collected()
     }
 }
 
@@ -221,8 +214,8 @@ mod tests {
         }
         .check()?
         .collect()?;
-        assert_eq!(usize::from(plan.source_count), 8);
-        assert_eq!(usize::from(plan.skipped_unsupported), 3);
+        assert_eq!(plan.source_count, 8.into());
+        assert_eq!(plan.skipped_unsupported, 3.into());
         let kinds: Vec<IdentityDocumentKind> = plan
             .items
             .iter()
@@ -266,8 +259,8 @@ mod tests {
         }
         .check()?
         .collect()?;
-        assert_eq!(usize::from(plan.source_count), 4);
-        assert_eq!(usize::from(plan.skipped_unsupported), 2);
+        assert_eq!(plan.source_count, 4.into());
+        assert_eq!(plan.skipped_unsupported, 2.into());
         let [SecretValue::Person(person), SecretValue::Address(address)] = plan.items.as_slice()
         else {
             anyhow::bail!("expected person then address");
@@ -296,8 +289,8 @@ mod tests {
         }
         .check()?
         .collect()?;
-        assert_eq!(usize::from(plan.source_count), 4);
-        assert_eq!(usize::from(plan.skipped_unsupported), 2);
+        assert_eq!(plan.source_count, 4.into());
+        assert_eq!(plan.skipped_unsupported, 2.into());
         let [
             SecretValue::InternationalAccount(international),
             SecretValue::DomesticAccount(domestic),

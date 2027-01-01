@@ -8,8 +8,8 @@ use crate::EventDbQueueOutboxEntry;
 use crate::EventDbSaveKeyEpoch;
 use crate::VaultSnapshotLookup;
 use crate::manager::prepared_provider::S3Pull;
-use crate::storage::ResumeEvidence;
-use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
+use crate::storage::CheckpointDevice;
+use crate::storage::event_db::{RemoteEventUnion, StoredKeyEpoch, VaultEventPersistence};
 use crate::storage::remote_event::RemoteEventRead;
 use nook_core::{
     CheckedRemoteEvent, EventLogNamespaceKind, EventStorageBytes, MultiDeviceError,
@@ -73,6 +73,27 @@ enum PullPurpose {
     KeyringOpen,
 }
 
+/// Only these selections may proceed to provider reads or writes.
+enum AdmittedFolder<'a> {
+    Empty,
+    Single(&'a StoreId),
+}
+
+impl<'a> TryFrom<&'a RemoteEventLogClassification> for AdmittedFolder<'a> {
+    type Error = NookError;
+
+    fn try_from(classification: &'a RemoteEventLogClassification) -> Result<Self, NookError> {
+        match classification {
+            RemoteEventLogClassification::Empty => Ok(Self::Empty),
+            RemoteEventLogClassification::SameStore { store_id } => Ok(Self::Single(store_id)),
+            RemoteEventLogClassification::DifferentStore { .. }
+            | RemoteEventLogClassification::MultipleStores { .. } => Err(NookError::Refusal(
+                nook_core::Refusal::VaultFolderHoldsAnotherVault,
+            )),
+        }
+    }
+}
+
 enum Admission<'a> {
     Ordinary,
     Manifest(&'a BTreeSet<EventId>),
@@ -86,13 +107,12 @@ impl NookVaultManager {
         let ProjectionEpoch::Current(nook_core::KeyEpoch(key_epoch)) = &projection.epoch else {
             return Ok(());
         };
-        let next_epoch = key_epoch.as_str().to_owned();
         NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
             store_id: &self.vault.store_id,
-            epoch: &next_epoch,
+            epoch: key_epoch,
         })
         .await?;
-        self.event_log.key_epoch = next_epoch;
+        self.event_log.key_epoch = StoredKeyEpoch::Recorded(key_epoch.clone());
         Ok(())
     }
 
@@ -119,7 +139,9 @@ impl NookVaultManager {
         let ProjectionEpoch::Current(nook_core::KeyEpoch(key_epoch)) = &projection.epoch else {
             return Ok(());
         };
-        if self.event_log.key_epoch == key_epoch.as_str() && self.vault.crypto.is_unlocked() {
+        if matches!(&self.event_log.key_epoch, StoredKeyEpoch::Recorded(current) if current == key_epoch)
+            && self.vault.crypto.is_unlocked()
+        {
             return Ok(());
         }
         if self.vault.architecture.vault_type == VaultType::Sentinel {
@@ -144,10 +166,9 @@ impl NookVaultManager {
                 return Err(error);
             }
         };
-        let next_epoch = key_epoch.as_str().to_owned();
         if let Err(error) = NookDatabase::save_key_epoch(EventDbSaveKeyEpoch {
             store_id: &self.vault.store_id,
-            epoch: &next_epoch,
+            epoch: key_epoch,
         })
         .await
         {
@@ -155,14 +176,13 @@ impl NookVaultManager {
             return Err(error);
         }
         self.vault.crypto = crypto;
-        self.event_log.key_epoch = next_epoch;
+        self.event_log.key_epoch = StoredKeyEpoch::Recorded(key_epoch.clone());
         Ok(())
     }
 
     pub(super) async fn queue_event_outbox_for_current_provider(
         &mut self,
-        event_id: &EventId,
-        bytes: &[u8],
+        event: super::QueuedVaultEvent<'_>,
     ) -> Result<(), NookError> {
         let provider_id = match (&self.storage.provider, &self.sync_outbox) {
             (PreparedProvider::Remote(remote), _) => remote.cache_ref(),
@@ -173,25 +193,10 @@ impl NookVaultManager {
         .to_owned();
         NookDatabase::queue_outbox_entry(EventDbQueueOutboxEntry {
             provider_id: &provider_id,
-            event_id: event_id.as_str(),
-            bytes,
+            event_id: event.event_id,
+            bytes: event.bytes,
         })
         .await
-    }
-
-    /// Sync goes on only when the vault's folder holds this vault's events.
-    /// Another vault's events there stop it, observably and without repair.
-    fn guard_remote_event_log_classification(
-        classification: &RemoteEventLogClassification,
-    ) -> Result<(), NookError> {
-        match classification {
-            RemoteEventLogClassification::Empty
-            | RemoteEventLogClassification::SameStore { .. } => Ok(()),
-            RemoteEventLogClassification::DifferentStore { .. }
-            | RemoteEventLogClassification::MultipleStores { .. } => Err(NookError::Refusal(
-                nook_core::Refusal::VaultFolderHoldsAnotherVault,
-            )),
-        }
     }
 
     async fn fetch_current_provider_events(
@@ -206,10 +211,7 @@ impl NookVaultManager {
             {
                 events.push((event_id, bytes));
             } else {
-                return Err(EventError::MissingEvent {
-                    event_id: event_id.into_inner(),
-                }
-                .into());
+                return Err(EventError::MissingEvent { event_id }.into());
             }
         }
         Ok(events)
@@ -286,13 +288,13 @@ impl NookVaultManager {
         }
     }
 
-    fn checkpoint_device(&self) -> Result<ResumeEvidence<nook_core::AppKey>, NookError> {
+    fn checkpoint_device(&self) -> Result<CheckpointDevice, NookError> {
         if !self.device.has_private_key()
             || matches!(self.storage.mode(), StorageMode::S3 | StorageMode::Local)
         {
-            return Ok(ResumeEvidence::Cold);
+            return Ok(CheckpointDevice::Unavailable);
         }
-        self.unlocked_app_key().map(ResumeEvidence::Available)
+        self.unlocked_app_key().map(CheckpointDevice::Unlocked)
     }
 
     pub(in crate::manager) async fn discover_provider_event_ids_at(
@@ -412,18 +414,19 @@ impl NookVaultManager {
         self.event_log.checkpoint = PullCheckpoint::default();
         let missing_ids = remote_ids.difference(&local_ids).cloned();
         let fetched = self.fetch_current_provider_events(missing_ids).await?;
-        let classification = RemoteEventBatch::new(&fetched).classify(
+        let classification = RemoteEventBatch::from(fetched.as_slice()).classify(
             RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
         )?;
-        Self::guard_remote_event_log_classification(&classification)?;
-        // Classification already verified every envelope and ruled out mixed stores.
-        // Retain the exact local ID check even though classification trims its input.
-        if let RemoteEventLogClassification::SameStore { store_id } = classification
-            && store_id != self.vault.store_id
-        {
-            return Err(NookError::Refusal(
-                nook_core::Refusal::VaultFolderHoldsAnotherVault,
-            ));
+        // A provider's single vault must also match the exact local spelling.
+        match AdmittedFolder::try_from(&classification)? {
+            AdmittedFolder::Single(store_id)
+                if StoreId::parse(&self.vault.store_id).as_ref() != Ok(store_id) =>
+            {
+                return Err(NookError::Refusal(
+                    nook_core::Refusal::VaultFolderHoldsAnotherVault,
+                ));
+            }
+            AdmittedFolder::Single(_) | AdmittedFolder::Empty => {}
         }
         let admission = if self.storage.mode() == StorageMode::Local {
             Admission::Ordinary
@@ -532,7 +535,7 @@ impl NookVaultManager {
             ));
         }
         for (event_id, bytes) in &events {
-            if !CheckedRemoteEvent::parse(event_id, bytes)?.belongs_to_store(store_id.as_str()) {
+            if CheckedRemoteEvent::parse(event_id, bytes)?.store_id() != store_id {
                 return Err(NookError::Precondition(
                     nook_core::EnginePrecondition::VaultRecordMismatch,
                 ));
@@ -553,8 +556,7 @@ impl NookVaultManager {
             let mut discovered_store_ids = BTreeSet::new();
             let mut fetched = Vec::new();
             for (event_id, bytes) in parsed_records {
-                let store_id = CheckedRemoteEvent::parse(&event_id, &bytes)
-                    .map(CheckedRemoteEvent::into_store_id)?;
+                let store_id = CheckedRemoteEvent::parse(&event_id, &bytes).map(StoreId::from)?;
                 let store_id = store_id.as_str().to_owned();
                 discovered_store_ids.insert(store_id.clone());
                 fetched.push((event_id, bytes, store_id));
@@ -575,17 +577,17 @@ impl NookVaultManager {
                 .map(|(event_id, bytes, _)| (event_id, bytes))
                 .collect();
         } else {
-            let classification = RemoteEventBatch::new(&parsed_records).classify(
+            let classification = RemoteEventBatch::from(parsed_records.as_slice()).classify(
                 RemoteStoreIdentity::Identified(self.vault.store_id.as_str()),
             )?;
-            Self::guard_remote_event_log_classification(&classification)?;
-            for (event_id, bytes) in parsed_records {
-                if !CheckedRemoteEvent::parse(&event_id, &bytes)
-                    .map(|event| event.belongs_to_store(&self.vault.store_id))?
+            // Classification has already verified every signed row.
+            match AdmittedFolder::try_from(&classification)? {
+                AdmittedFolder::Single(store_id)
+                    if StoreId::parse(&self.vault.store_id).as_ref() == Ok(store_id) =>
                 {
-                    continue;
+                    remote_events = parsed_records;
                 }
-                remote_events.push((event_id, bytes));
+                AdmittedFolder::Empty | AdmittedFolder::Single(_) => {}
             }
         }
 
@@ -649,7 +651,7 @@ impl NookVaultManager {
                 ))
             })
             .collect::<Result<Vec<_>, NookError>>()?;
-        RemoteEventWrites::new(&mut writes).order()?;
+        RemoteEventWrites::from(writes.as_mut_slice()).order()?;
         let writes = writes
             .into_iter()
             .map(|(event_id, content)| {

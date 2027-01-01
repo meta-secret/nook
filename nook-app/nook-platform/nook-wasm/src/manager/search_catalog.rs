@@ -10,6 +10,7 @@ use crate::storage::indexed_db::SecretSearchBucketMutation;
 use crate::{NookDatabase, SaveSecretSearchCatalogBucketsRequest};
 use nook_core::{AgeArmoredCiphertext, SearchCatalogBucketPayload, SecretSearchCatalog};
 use secrecy::ExposeSecret;
+use std::num::NonZeroU64;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 pub(super) mod extension_hint;
@@ -54,50 +55,90 @@ impl SearchCatalogRestore {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub(in crate::manager) enum CatalogChanges {
+    #[default]
+    Clean,
+    Pending(PendingCatalogBuckets),
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::manager) struct PendingCatalogBuckets(NonZeroU64);
+
+impl CatalogChanges {
+    pub(in crate::manager) fn record(&mut self, bucket: nook_core::SecretSearchCatalogBucket) {
+        let changed = 1_u64 << u8::from(bucket);
+        let pending = match self {
+            Self::Clean => changed,
+            Self::Pending(buckets) => buckets.0.get() | changed,
+        };
+        if let Some(mask) = NonZeroU64::new(pending) {
+            *self = Self::Pending(PendingCatalogBuckets(mask));
+        }
+    }
+
+    fn acknowledge(&mut self, saved: PendingCatalogBuckets) {
+        if let Self::Pending(pending) = self {
+            *self = match NonZeroU64::new(pending.0.get() & !saved.0.get()) {
+                Some(mask) => Self::Pending(PendingCatalogBuckets(mask)),
+                None => Self::Clean,
+            };
+        }
+    }
+}
+
+struct CatalogWriteSource<'a> {
+    store_id: &'a nook_core::StoreId,
+    catalog: &'a SecretSearchCatalog,
+    crypto: &'a nook_core::VaultCrypto,
+}
+
 struct PreparedSearchCatalogWrite<'a> {
-    store_id: &'a str,
-    pending_mask: u64,
+    store_id: &'a nook_core::StoreId,
+    captured: PendingCatalogBuckets,
     writes: Vec<SecretSearchBucketMutation>,
 }
 
-impl<'a> PreparedSearchCatalogWrite<'a> {
-    fn prepare(
-        store_id: &'a str,
-        catalog: &nook_core::SecretSearchCatalog,
-        crypto: &nook_core::VaultCrypto,
-        pending_mask: u64,
-    ) -> Result<Self, NookError> {
+impl PendingCatalogBuckets {
+    fn prepare<'a>(
+        self,
+        source: &CatalogWriteSource<'a>,
+    ) -> Result<PreparedSearchCatalogWrite<'a>, NookError> {
+        let CatalogWriteSource {
+            store_id,
+            catalog,
+            crypto,
+        } = *source;
         let mut writes = Vec::new();
         for bucket in 0..nook_core::SECRET_SEARCH_CATALOG_BUCKET_COUNT {
-            if pending_mask & (1_u64 << bucket) == 0 {
+            if self.0.get() & (1_u64 << bucket) == 0 {
                 continue;
             }
             let mutation = match catalog.bucket_json(bucket.into())? {
                 SearchCatalogBucketPayload::Json(json) => {
                     let ciphertext = crypto.encrypt_value(json.expose_secret())?;
-                    SecretSearchBucketMutation::Write {
-                        bucket,
-                        ciphertext: ciphertext.as_str().to_owned(),
-                    }
+                    SecretSearchBucketMutation::Write { bucket, ciphertext }
                 }
                 SearchCatalogBucketPayload::Empty => SecretSearchBucketMutation::Delete { bucket },
             };
             writes.push(mutation);
         }
-        Ok(Self {
+        Ok(PreparedSearchCatalogWrite {
             store_id,
-            pending_mask,
+            captured: self,
             writes,
         })
     }
+}
 
-    async fn persist(self, pending_mask: &mut u64) -> Result<(), NookError> {
+impl PreparedSearchCatalogWrite<'_> {
+    async fn persist(self, changes: &mut CatalogChanges) -> Result<(), NookError> {
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
             store_id: self.store_id,
             writes: &self.writes,
         })
         .await?;
-        *pending_mask &= !self.pending_mask;
+        changes.acknowledge(self.captured);
         Ok(())
     }
 }
@@ -138,8 +179,7 @@ impl NookVaultManager {
             )?;
             self.vault.search_catalog_dirty = false;
             for bucket in outcome.changed_buckets() {
-                let bucket = u8::from(bucket);
-                self.vault.search_catalog_pending_bucket_mask |= 1_u64 << bucket;
+                self.vault.catalog_changes.record(bucket);
             }
             tracing::info!(
                 scope = "wasm-search",
@@ -152,16 +192,14 @@ impl NookVaultManager {
             );
         }
 
-        let pending_mask = self.vault.search_catalog_pending_bucket_mask;
-        if pending_mask != 0 {
-            let crypto = self.vault.crypto.get()?;
-            let catalog = self.vault.search_catalog.get()?;
-            let prepared =
-                PreparedSearchCatalogWrite::prepare(&store_id, catalog, crypto, pending_mask)?;
-            if let Err(error) = prepared
-                .persist(&mut self.vault.search_catalog_pending_bucket_mask)
-                .await
-            {
+        if let CatalogChanges::Pending(pending) = self.vault.catalog_changes {
+            let store_id = nook_core::StoreId::parse(&store_id)?;
+            let prepared = pending.prepare(&CatalogWriteSource {
+                store_id: &store_id,
+                crypto: self.vault.crypto.get()?,
+                catalog: self.vault.search_catalog.get()?,
+            })?;
+            if let Err(error) = prepared.persist(&mut self.vault.catalog_changes).await {
                 tracing::warn!(
                     scope = "wasm-search",
                     action = "save-catalog",
@@ -194,38 +232,6 @@ mod tests {
                 crypto: VaultCrypto::new(&key)?,
             })
         }
-
-        fn prepare<'a>(
-            &self,
-            store_id: &'a str,
-            mask: u64,
-        ) -> Result<PreparedSearchCatalogWrite<'a>, NookError> {
-            PreparedSearchCatalogWrite::prepare(store_id, &self.catalog, &self.crypto, mask)
-        }
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test callback"
-        )
-    )]
-    fn preparation_selects_only_pending_empty_bucket_deletions() -> anyhow::Result<()> {
-        let fixture = CatalogFixture::new()?;
-        let prepared = fixture.prepare("store_catalogtest", (1 << 1) | (1 << 3))?;
-        assert_eq!(prepared.store_id, "store_catalogtest");
-        assert_eq!(prepared.pending_mask, (1 << 1) | (1 << 3));
-        assert!(matches!(
-            prepared.writes.as_slice(),
-            [
-                SecretSearchBucketMutation::Delete { bucket: 1 },
-                SecretSearchBucketMutation::Delete { bucket: 3 }
-            ]
-        ));
-        assert!(fixture.prepare("store_catalogtest", 0)?.writes.is_empty());
-        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -267,9 +273,9 @@ mod tests {
     -> anyhow::Result<()> {
         let fixture = CatalogFixture::new()?;
         let store_id = nook_core::StoreId::generate()?;
-        let ciphertext = fixture.crypto.encrypt_value("{}")?.as_str().to_owned();
+        let ciphertext = fixture.crypto.encrypt_value("{}")?;
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id: store_id.as_str(),
+            store_id: &store_id,
             writes: &[
                 SecretSearchBucketMutation::Write {
                     bucket: 1,
@@ -286,19 +292,39 @@ mod tests {
             ],
         })
         .await?;
-        let prepared = fixture.prepare(store_id.as_str(), (1 << 1) | (1 << 3))?;
-        let mut pending = (1 << 1) | (1 << 3) | (1 << 5);
-        prepared.persist(&mut pending).await?;
-        assert_eq!(pending, 1 << 5);
+        let mut changes = CatalogChanges::Clean;
+        changes.record(1.into());
+        changes.record(3.into());
+        let CatalogChanges::Pending(captured) = changes else {
+            anyhow::bail!("dirty buckets are missing");
+        };
+        let prepared = captured.prepare(&CatalogWriteSource {
+            store_id: &store_id,
+            catalog: &fixture.catalog,
+            crypto: &fixture.crypto,
+        })?;
+        changes.record(5.into());
+        prepared.persist(&mut changes).await?;
+        let CatalogChanges::Pending(remaining) = changes else {
+            anyhow::bail!("an unrelated bucket was acknowledged");
+        };
+        let pending = remaining.prepare(&CatalogWriteSource {
+            store_id: &store_id,
+            catalog: &fixture.catalog,
+            crypto: &fixture.crypto,
+        })?;
+        assert!(matches!(
+            pending.writes.as_slice(),
+            [SecretSearchBucketMutation::Delete { bucket: 5 }]
+        ));
         assert_eq!(
-            NookDatabase::load_secret_search_catalog_buckets(store_id.as_str()).await?,
-            vec![(5, ciphertext)]
+            serde_json::to_value(
+                NookDatabase::load_secret_search_catalog_buckets(store_id.as_str()).await?
+            )?,
+            serde_json::json!([[5, ciphertext]])
         );
-        NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id: store_id.as_str(),
-            writes: &[SecretSearchBucketMutation::Delete { bucket: 5 }],
-        })
-        .await?;
+        pending.persist(&mut changes).await?;
+        assert!(matches!(changes, CatalogChanges::Clean));
         Ok(())
     }
 
@@ -318,21 +344,22 @@ mod tests {
         let store_id = nook_core::StoreId::generate()?;
         manager.vault.store_id = store_id.to_string();
         manager.vault.crypto = VaultCryptoState::unlock(keys)?;
-        NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id: store_id.as_str(),
-            writes: &[SecretSearchBucketMutation::Write {
-                bucket: 0,
-                ciphertext: "not-encrypted".to_owned(),
-            }],
+        // Simulate an invalid value left in IndexedDB. Normal writes require ciphertext.
+        NookDatabase::idb_put_string(crate::IdbPutStringRequest {
+            key: &format!("secret_search_v2:{store_id}:00"),
+            value: "not-encrypted",
         })
         .await?;
 
         manager.prepare_secret_search_catalog().await?;
         assert!(manager.vault.search_catalog.is_ready());
-        assert_eq!(manager.vault.search_catalog_pending_bucket_mask, 0);
+        assert!(matches!(
+            manager.vault.catalog_changes,
+            CatalogChanges::Clean
+        ));
 
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
-            store_id: store_id.as_str(),
+            store_id: &store_id,
             writes: &[SecretSearchBucketMutation::Delete { bucket: 0 }],
         })
         .await?;

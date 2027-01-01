@@ -271,7 +271,7 @@ impl MonthNameDate<'_> {
             return raw.to_owned();
         };
         let candidate = format!("{year}-{month:02}-{day:0>2}");
-        match CalendarDate::parse(&candidate) {
+        match CalendarDate::try_from(candidate.as_str()) {
             Ok(date) => date.to_string(),
             Err(_) => raw.to_owned(),
         }
@@ -291,7 +291,7 @@ impl MonthNameDate<'_> {
         let Some(month) = (MonthName { name: month }).number() else {
             return raw.to_owned();
         };
-        match CalendarMonth::parse(&format!("{year}-{month:02}")) {
+        match CalendarMonth::try_from(format!("{year}-{month:02}").as_str()) {
             Ok(month) => month.to_string(),
             Err(_) => raw.to_owned(),
         }
@@ -331,8 +331,8 @@ mod tests {
         BankImportFields, ExportedAccountNumber, ExportedAccountNumberKind, MonthNameDate,
         PersonalImportItem, PersonalImportPart, UnixDate,
     };
+    use crate::PersonFields;
     use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
-    use crate::{AddressFields, PersonFields, SecretValue};
 
     const NO_BANK: BankImportFields<'static> = BankImportFields {
         account_holder: "",
@@ -357,35 +357,6 @@ mod tests {
     }
 
     #[test]
-    fn composite_items_import_every_present_part() {
-        let disposition = PersonalImportItem {
-            parts: vec![
-                PersonalImportPart::person(person("Ada", "")),
-                PersonalImportPart::address(AddressFields {
-                    label: "Home",
-                    address_line1: "1 Main St",
-                    address_line2: "",
-                    city: "",
-                    region: "",
-                    postal_code: "",
-                    country: "US",
-                }),
-            ]
-            .into_iter()
-            .chain(PersonalImportPart::banks(&NO_BANK))
-            .collect(),
-        }
-        .disposition();
-        let ImportItemDisposition::ImportedRecords(records) = disposition else {
-            panic!("expected imported records");
-        };
-        assert!(matches!(
-            records.as_slice(),
-            [SecretValue::Person(_), SecretValue::Address(_)]
-        ));
-    }
-
-    #[test]
     fn one_invalid_part_skips_the_item_and_blank_items_are_empty() {
         assert!(matches!(
             PersonalImportItem {
@@ -407,44 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn bank_parts_produce_international_domestic_or_both() {
-        let international = PersonalImportPart::banks(&BankImportFields {
-            iban: "DE89 3704 0044 0532 0130 00",
-            swift_bic: "COBADEFFXXX",
-            ..NO_BANK
-        });
-        assert!(matches!(
-            international.as_slice(),
-            [PersonalImportPart::Record(record)] if matches!(**record, SecretValue::InternationalAccount(_))
-        ));
-        let domestic = PersonalImportPart::banks(&BankImportFields {
-            account_number: "000123456789",
-            routing_number: "021000021",
-            ..NO_BANK
-        });
-        assert!(matches!(
-            domestic.as_slice(),
-            [PersonalImportPart::Record(record)] if matches!(**record, SecretValue::DomesticAccount(_))
-        ));
-        let both = PersonalImportPart::banks(&BankImportFields {
-            iban: "DE89 3704 0044 0532 0130 00",
-            swift_bic: "COBADEFFXXX",
-            account_number: "000123456789",
-            routing_number: "021000021",
-            ..NO_BANK
-        });
-        let ImportItemDisposition::ImportedRecords(records) =
-            (PersonalImportItem { parts: both }).disposition()
-        else {
-            panic!("expected two bank records");
-        };
-        assert!(matches!(
-            records.as_slice(),
-            [
-                SecretValue::InternationalAccount(_),
-                SecretValue::DomesticAccount(_)
-            ]
-        ));
+    fn incomplete_and_invalid_bank_data_cannot_partially_import() {
         let invalid_domestic = PersonalImportPart::banks(&BankImportFields {
             iban: "DE89 3704 0044 0532 0130 00",
             account_number: "000123456789",

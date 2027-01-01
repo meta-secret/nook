@@ -199,7 +199,7 @@ pub enum PasskeyMemberSigner {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct PasskeyDeviceIdentityMaterial {
-    device_id: String,
+    device_id: crate::AppId,
     identity_secret: DeviceIdentitySecret,
     record: WrappedDeviceIdentity,
     signer: PasskeyMemberSigner,
@@ -218,7 +218,7 @@ impl fmt::Debug for PasskeyDeviceIdentityMaterial {
 
 impl PasskeyDeviceIdentityMaterial {
     #[must_use]
-    pub fn device_id(&self) -> &str {
+    pub fn device_id(&self) -> &crate::AppId {
         &self.device_id
     }
 
@@ -241,12 +241,6 @@ impl PasskeyDeviceIdentityMaterial {
     pub fn into_identity_secret(self) -> DeviceIdentitySecret {
         self.identity_secret
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PasskeyRegistrationResolution {
-    Complete(Box<PasskeyDeviceIdentityMaterial>),
-    NeedsAssertion(PasskeyAssertionRequest),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -278,8 +272,22 @@ mod tests {
         )?;
         assert_eq!(setup.user_handle().as_ref(), &[7u8; 32]);
         assert_eq!(setup.prf_input().as_ref(), &[7u8; 32]);
-        assert!(WebAuthnUserHandle::try_from(Vec::new()).is_err());
-        assert!(WebAuthnPrfInput::try_from(vec![8u8; 31]).is_err());
+        assert!(matches!(
+            WebAuthnCredentialId::try_from(Vec::new()),
+            Err(DeviceKeyProtectionError::CredentialIdEmpty)
+        ));
+        assert!(matches!(
+            WebAuthnUserHandle::try_from(Vec::new()),
+            Err(DeviceKeyProtectionError::UserHandleInvalid)
+        ));
+        assert!(matches!(
+            WebAuthnUserHandle::try_from(vec![8u8; 65]),
+            Err(DeviceKeyProtectionError::UserHandleInvalid)
+        ));
+        assert!(matches!(
+            WebAuthnPrfInput::try_from(vec![8u8; 31]),
+            Err(DeviceKeyProtectionError::PrfInputInvalid)
+        ));
         let oversized = WebAuthnUserHandle::try_from(vec![8u8; 33])?;
         assert!(
             DeviceKeyProtectionSetup::new(oversized, WebAuthnPrfInput::deterministic()).is_err()

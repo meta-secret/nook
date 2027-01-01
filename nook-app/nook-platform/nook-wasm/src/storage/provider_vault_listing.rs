@@ -36,12 +36,13 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 
-use super::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
+use super::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest, EventWriteProvider};
 use super::cloud_floor::CloudFloor;
 use super::drive_events::{DriveDiscovery, DriveEventStore, DrivePublication};
 use super::drive_namespace::{DriveNamespace, ListedNamespaceFolder};
 use super::event_store::EventStore;
 use crate::{NookDatabase, NookError};
+use std::borrow::Cow;
 
 /// The vault namespaces under one Google Drive Nook root.
 pub(crate) struct DriveVaultListing<'a> {
@@ -77,7 +78,7 @@ pub(crate) trait ProviderLocation {
     type Namespace;
 
     /// Names the location in a refused write ("Drive event parse: …").
-    const PROVIDER: &'static str;
+    const PROVIDER: EventWriteProvider;
 
     /// A transport that checks history during metadata discovery can defer
     /// vault downloads until there is an app key to check.
@@ -105,7 +106,7 @@ pub(crate) trait ProviderLocation {
     async fn keyring_log(&self, keyring_id: &KeyringId) -> Result<Self::Namespace, NookError>;
 
     /// Write one checked event into a namespace the location holds.
-    async fn put_event(&self, write: NamespaceWrite<'_, Self::Namespace>) -> Result<(), NookError>;
+    async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError>;
 
     /// Every vault namespace with the vault it holds.
     async fn vaults(&self) -> Result<Vec<ListedVault<Self::Namespace>>, NookError> {
@@ -220,16 +221,15 @@ pub(crate) trait ProviderLocation {
     /// Write one event into a keyring's log the location already holds. A
     /// malformed event is refused before any request.
     async fn put_keyring_event(&self, put: KeyringEventPut<'_>) -> Result<(), NookError> {
-        let location = EventLogLocation::Keyring(put.keyring_id.clone());
-        let event = CheckedEventWrite::parse(CheckedEventWriteRequest {
-            bytes: put.bytes.as_ref(),
+        let namespace = PlacedNamespace::keyring_log(put.keyring_id.clone());
+        let event = CheckedEventWrite::try_from(CheckedEventWriteRequest {
+            bytes: Cow::Borrowed(put.bytes),
             event_id: put.event_id,
-            location: &location,
+            location: namespace.location(),
             provider: Self::PROVIDER,
         })?;
-        let log = self.keyring_log(put.keyring_id).await?;
-        self.put_event(NamespaceWrite {
-            namespace: &log,
+        self.put_event(CheckedKeyringWrite {
+            namespace: &namespace,
             publisher: put.publisher,
             approved: put.approved,
             event,
@@ -383,16 +383,45 @@ pub(crate) struct KeyringEventPut<'a> {
 }
 
 /// One checked event and the namespace it goes into.
-pub(crate) struct NamespaceWrite<'a, N> {
-    pub(crate) publisher: &'a AppId,
-    pub(crate) approved: &'a BTreeSet<EventId>,
-    pub(crate) namespace: &'a N,
+pub(crate) struct CheckedKeyringWrite<'a> {
+    publisher: &'a AppId,
+    approved: &'a BTreeSet<EventId>,
+    namespace: &'a PlacedNamespace,
+    event: CheckedEventWrite<'a>,
+}
+
+impl CheckedKeyringWrite<'_> {
+    pub(super) fn publisher(&self) -> &AppId {
+        self.publisher
+    }
+
+    pub(super) fn approved(&self) -> &BTreeSet<EventId> {
+        self.approved
+    }
+
+    pub(super) fn namespace(&self) -> &PlacedNamespace {
+        self.namespace
+    }
+
+    pub(super) fn event(&self) -> &CheckedEventWrite<'_> {
+        &self.event
+    }
+}
+
+pub(crate) struct DriveVaultWrite<'a> {
     pub(crate) event: CheckedEventWrite<'a>,
+    pub(crate) approved: &'a BTreeSet<EventId>,
+}
+
+struct DriveFolderWrite<'a> {
+    namespace: ListedNamespaceFolder,
+    approved: &'a BTreeSet<EventId>,
+    event: CheckedEventWrite<'a>,
 }
 
 impl ProviderLocation for DriveVaultListing<'_> {
     type Namespace = ListedNamespaceFolder;
-    const PROVIDER: &'static str = "Drive";
+    const PROVIDER: EventWriteProvider = EventWriteProvider::Drive;
     const UNHELD_VAULTS: UnheldVaultRead = UnheldVaultRead::CheckAccess;
 
     async fn namespaces(
@@ -403,7 +432,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
     }
 
     fn placed(folder: &ListedNamespaceFolder) -> &PlacedNamespace {
-        &folder.placed
+        folder.target.placement()
     }
 
     async fn observation(
@@ -419,14 +448,13 @@ impl ProviderLocation for DriveVaultListing<'_> {
     ) -> Result<Vec<LocalEventWrite>, NookError> {
         let events = DriveEventStore {
             token: self.token,
-            parent: folder.folder.clone(),
-            location: folder.placed.location(),
+            target: folder.target.clone(),
         }
         .events()
         .await?;
-        let events = DirectLog::for_storage(&folder.placed, events)?;
+        let events = DirectLog::for_storage(folder.target.placement(), events)?;
         self.admit_events(DirectLog {
-            placed: &folder.placed,
+            placed: folder.target.placement(),
             events: &events,
         })
         .await?;
@@ -442,7 +470,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
             .namespaces(EventLogNamespaceKind::Keyring)
             .await?
             .into_iter()
-            .filter(|folder| folder.placed.keyring() == keyring_id)
+            .filter(|folder| folder.target.placement().keyring() == keyring_id)
             .collect::<Vec<_>>();
         match (folders.pop(), folders.is_empty()) {
             (Some(folder), true) => Ok(folder),
@@ -455,16 +483,24 @@ impl ProviderLocation for DriveVaultListing<'_> {
         }
     }
 
-    async fn put_event(
-        &self,
-        write: NamespaceWrite<'_, ListedNamespaceFolder>,
-    ) -> Result<(), NookError> {
-        let floor = self.floor(&write.namespace.placed);
+    async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
+        let namespace = self.keyring_log(write.namespace.keyring()).await?;
+        self.put_folder(DriveFolderWrite {
+            namespace,
+            approved: write.approved,
+            event: write.event,
+        })
+        .await
+    }
+}
+
+impl DriveVaultListing<'_> {
+    async fn put_folder(&self, write: DriveFolderWrite<'_>) -> Result<(), NookError> {
+        let floor = self.floor(write.namespace.target.placement());
         floor.check(write.approved).await?;
-        DriveEventStore {
+        let confirmed = DriveEventStore {
             token: self.token,
-            parent: write.namespace.folder.clone(),
-            location: write.namespace.placed.location(),
+            target: write.namespace.target,
         }
         .publish_events(DrivePublication {
             events: slice::from_ref(&write.event),
@@ -472,9 +508,7 @@ impl ProviderLocation for DriveVaultListing<'_> {
             discovery: &mut DriveDiscovery::default(),
         })
         .await?;
-        let mut confirmed = write.approved.clone();
-        confirmed.insert(write.event.event_id().clone());
-        floor.published(&confirmed).await
+        confirmed.publish(&floor).await
     }
 }
 
@@ -547,7 +581,8 @@ impl DriveVaultListing<'_> {
                 .await?
                 .into_iter()
                 .filter(|folder| {
-                    *folder.placed.location() == EventLogLocation::Vault(store_id.clone())
+                    *folder.target.placement().location()
+                        == EventLogLocation::Vault(store_id.clone())
                 })
                 .collect::<Vec<_>>();
         match (folders.pop(), folders.is_empty()) {
@@ -565,17 +600,15 @@ impl DriveVaultListing<'_> {
     /// holds.
     pub(crate) async fn put_vault_event(
         &self,
-        event: CheckedEventWrite<'_>,
-        publisher: &AppId,
-        approved: &BTreeSet<EventId>,
+        write: DriveVaultWrite<'_>,
     ) -> Result<(), NookError> {
+        let DriveVaultWrite { event, approved } = write;
         let EventLogLocation::Vault(store_id) = event.location() else {
             return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::InvalidTarget));
         };
         let folder = self.vault_folder(store_id).await?;
-        self.put_event(NamespaceWrite {
-            namespace: &folder,
-            publisher,
+        self.put_folder(DriveFolderWrite {
+            namespace: folder,
             approved,
             event,
         })
@@ -769,14 +802,19 @@ mod tests {
         // The metadata-only listing must reject removal of an admitted ID.
         #[cfg(target_arch = "wasm32")]
         {
+            use crate::storage::drive_namespace::DriveFolderFixture;
             use crate::storage::fetch_stub::{FetchRoute, FetchStub};
             let stub = FetchStub::install(vec![FetchRoute::ok("GET", "files?q=", "{}")])?;
             let missing = listing
                 .observation(ListedVault {
                     store_id: id.clone(),
                     namespace: ListedNamespaceFolder {
-                        placed: placed.clone(),
-                        folder: DriveEventParent::shared_folder_id("vault"),
+                        target: DriveFolderFixture {
+                            root: &listing.root,
+                            placed: &placed,
+                            folder: "vault",
+                        }
+                        .into(),
                         created: serde_json::from_str(r#""2026-10-12T00:00:00Z""#)?,
                     },
                 })
@@ -820,7 +858,7 @@ mod tests {
 
     impl ProviderLocation for RefusingLocation<'_> {
         type Namespace = PlacedNamespace;
-        const PROVIDER: &'static str = "test";
+        const PROVIDER: EventWriteProvider = EventWriteProvider::Test;
 
         async fn namespaces(
             &self,
@@ -848,15 +886,12 @@ mod tests {
             Ok(PlacedNamespace::keyring_log(keyring_id.clone()))
         }
 
-        async fn put_event(
-            &self,
-            write: NamespaceWrite<'_, PlacedNamespace>,
-        ) -> Result<(), NookError> {
+        async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
             assert_eq!(write.namespace.keyring(), self.expected.keyring_id);
             assert_eq!(write.publisher, self.expected.publisher);
             assert_eq!(write.approved, self.expected.approved);
             assert_eq!(write.event.event_id(), self.expected.event_id);
-            assert_eq!(write.event.bytes(), self.expected.bytes.as_ref());
+            assert_eq!(write.event.storage(), self.expected.bytes);
             Err(NookError::Database("head refused".to_owned()))
         }
     }
@@ -898,6 +933,16 @@ mod tests {
         };
         assert_ne!(write.publisher, founder.app_id());
         let location = RefusingLocation { expected: write };
+        let other = KeyringId::generate()?;
+        assert!(matches!(
+            location
+                .put_keyring_event(KeyringEventPut {
+                    keyring_id: &other,
+                    ..write
+                })
+                .await,
+            Err(NookError::CloudInventoryConflict)
+        ));
         assert!(matches!(
             location.put_keyring_event(write).await,
             Err(NookError::Database(message)) if message == "head refused"

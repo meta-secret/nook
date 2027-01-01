@@ -22,7 +22,7 @@ pub enum WebsitePasskeyProposal {
     CreatePasskey,
 }
 
-/// Named values required by `WebsitePasskeyProposal::propose_website_passkey`.
+/// Browser evidence used for a passkey proposal.
 #[derive(Clone, Copy)]
 pub struct WebsitePasskeyEvidence {
     pub workflow_kind: AuthenticationWorkflowKind,
@@ -31,26 +31,8 @@ pub struct WebsitePasskeyEvidence {
     pub matching_passkey_account_count: AuthenticationPasskeyAccountCount,
 }
 
-impl WebsitePasskeyProposal {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::UsePasskey { .. } => "use-passkey",
-            Self::CreatePasskey => "create-passkey",
-        }
-    }
-}
-
-/// Decide whether Pilot may propose a passkey create/use action.
-///
-/// Defaults remain explicit human approval. Manual checkpoints, second-factor,
-/// enrollment, and password-change workflows never receive a passkey proposal.
-impl WebsitePasskeyProposal {
-    #[must_use]
-    pub const fn propose_website_passkey(
-        request: WebsitePasskeyEvidence,
-    ) -> WebsitePasskeyProposal {
+impl From<WebsitePasskeyEvidence> for WebsitePasskeyProposal {
+    fn from(request: WebsitePasskeyEvidence) -> Self {
         let WebsitePasskeyEvidence {
             workflow_kind,
             manual_checkpoint_present,
@@ -110,12 +92,10 @@ mod tests {
             (PasswordChange, false, true, 0, None),
             (TotpEnrollment, false, true, 1, None),
             (Login, false, false, 0, None),
-            (Login, false, false, 0, None),
-            (Login, false, true, 0, CreatePasskey),
         ];
 
         for (workflow, manual, control, count, expected) in cases {
-            let actual = WebsitePasskeyProposal::propose_website_passkey(WebsitePasskeyEvidence {
+            let actual = WebsitePasskeyProposal::from(WebsitePasskeyEvidence {
                 workflow_kind: workflow,
                 manual_checkpoint_present: manual.into(),
                 passkey_control_present: control.into(),

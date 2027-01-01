@@ -9,7 +9,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_core::{EventStorageBytes, KeyringId, LocalEventWrite, ProviderVaultListing, StoreId};
+use nook_core::{
+    AppliedKeyringWrite, EventStorageBytes, KeyringId, LocalEventWrite, ProviderVaultListing,
+    StoreId,
+};
 
 use super::github_events::GitHubRepository;
 use super::icloud::ICloudLocation;
@@ -29,7 +32,24 @@ pub(crate) enum OpenedLocation<'a> {
     LocalFolder(LocalFolderLocation),
 }
 
+impl<'a> From<&'a AppliedKeyringWrite> for KeyringEventPut<'a> {
+    fn from(write: &'a AppliedKeyringWrite) -> Self {
+        Self {
+            keyring_id: write.keyring_id(),
+            publisher: write.publisher(),
+            approved: write.approved(),
+            event_id: write.event_id(),
+            bytes: write.bytes(),
+        }
+    }
+}
+
 impl OpenedLocation<'_> {
+    /// Consume one verified join without accepting a separate target or inventory.
+    pub(crate) async fn publish_join(&self, write: AppliedKeyringWrite) -> Result<(), NookError> {
+        self.put_keyring_event((&write).into()).await
+    }
+
     /// Every keyring log and vault the location holds, read without any key.
     pub(crate) async fn contents(&self) -> Result<SourceContents, NookError> {
         match self {

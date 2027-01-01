@@ -5,11 +5,32 @@ use super::{StoredVaultYamlVersions, VaultFormatError, VaultFormatResult};
 use serde_yaml::{Mapping, Value};
 
 impl VaultFormatDocument<'_> {
-    /// Check the storage envelope of every protected field, even when this
-    /// device has no key with which to decrypt the projection.
+    /// Check the storage envelope even when this device cannot decrypt it.
     pub fn validate_for_storage(&self) -> VaultFormatResult<()> {
-        if self
-            .deserialize_yaml()?
+        Self::check_envelopes(&self.deserialize_yaml()?)
+    }
+
+    /// Bind the physical row to the same admitted projection whose envelopes
+    /// are inspected. A valid projection from another vault cannot migrate.
+    pub(in crate::vault) fn validate_for_store(
+        &self,
+        expected: &crate::StoreId,
+    ) -> VaultFormatResult<()> {
+        let super::Projection::Stored(vault) = self.inspect(super::ProjectionRead::StoreId)? else {
+            return Err(crate::ValidationError::StoreIdInvalid.into());
+        };
+        match &vault.store_id {
+            super::VaultStoreIdentity::Assigned(id) if crate::StoreId::parse(id)? == *expected => {
+                Self::check_envelopes(&vault.records)
+            }
+            super::VaultStoreIdentity::Unassigned | super::VaultStoreIdentity::Assigned(_) => {
+                Err(crate::ValidationError::StoreIdInvalid.into())
+            }
+        }
+    }
+
+    fn check_envelopes(records: &[crate::StoredSecretRecord]) -> VaultFormatResult<()> {
+        if records
             .iter()
             .any(|record| !record.is_protected_for_storage())
         {

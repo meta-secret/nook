@@ -1,39 +1,33 @@
 //! Shared single-line text normalization for personal-data fields.
 
 use crate::ValidationError;
-use std::mem;
 
-/// Trimmed personal-data text: either absent (empty) or present.
-#[derive(Clone, PartialEq, Eq, zeroize::ZeroizeOnDrop)]
+/// Admission distinguishes a blank field from a present, single-line value.
+/// Keep the actual text on the original form until the whole payload is accepted.
 pub(super) enum PersonalText {
     Empty,
-    Text(String),
+    Present,
+}
+
+impl TryFrom<&str> for PersonalText {
+    type Error = ValidationError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        match raw.trim() {
+            "" => Ok(Self::Empty),
+            text if text.chars().any(char::is_control) => {
+                Err(ValidationError::PersonalDataTextInvalid)
+            }
+            _ => Ok(Self::Present),
+        }
+    }
 }
 
 impl PersonalText {
-    /// Trim surrounding whitespace and reject embedded control characters.
-    pub(super) fn parse(raw: &str) -> Result<Self, ValidationError> {
-        let text = raw.trim();
-        match (text.is_empty(), text.chars().any(char::is_control)) {
-            (_, true) => Err(ValidationError::PersonalDataTextInvalid),
-            (true, false) => Ok(Self::Empty),
-            (false, false) => Ok(Self::Text(text.to_owned())),
-        }
-    }
-
-    /// Normalized text, or the empty string for an absent optional field.
-    pub(super) fn into_string(mut self) -> String {
-        match &mut self {
-            Self::Empty => String::new(),
-            Self::Text(text) => mem::take(text),
-        }
-    }
-
-    /// Normalized text for a field that must be present.
-    pub(super) fn require(mut self, missing: ValidationError) -> Result<String, ValidationError> {
-        match &mut self {
+    pub(super) fn require(self, missing: ValidationError) -> Result<(), ValidationError> {
+        match self {
             Self::Empty => Err(missing),
-            Self::Text(text) => Ok(mem::take(text)),
+            Self::Present => Ok(()),
         }
     }
 }
@@ -62,34 +56,13 @@ mod tests {
     use crate::ValidationError;
 
     #[test]
-    fn trims_and_classifies_empty_text() -> anyhow::Result<()> {
-        assert!(PersonalText::parse("  ")? == PersonalText::Empty);
-        assert!(PersonalText::parse(" Ada ")? == PersonalText::Text("Ada".to_owned()));
-        assert_eq!(PersonalText::parse("")?.into_string(), "");
-        Ok(())
-    }
-
-    #[test]
     fn rejects_embedded_control_characters() {
         for raw in ["Ada\nLovelace", "Ada\u{0}", "\u{7}bell", "tab\there"] {
             assert!(matches!(
-                PersonalText::parse(raw),
+                PersonalText::try_from(raw),
                 Err(ValidationError::PersonalDataTextInvalid)
             ));
         }
-    }
-
-    #[test]
-    fn require_reports_the_supplied_missing_error() -> anyhow::Result<()> {
-        assert_eq!(
-            PersonalText::parse(" ")?.require(ValidationError::AddressLine1Required),
-            Err(ValidationError::AddressLine1Required)
-        );
-        assert_eq!(
-            PersonalText::parse(" 1 Main St ")?.require(ValidationError::AddressLine1Required),
-            Ok("1 Main St".to_owned())
-        );
-        Ok(())
     }
 
     #[test]

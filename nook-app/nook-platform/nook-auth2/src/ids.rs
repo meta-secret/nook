@@ -7,8 +7,15 @@
 //! Prefixed vault identifiers (`store_`, `secret_`, `key_`) for typed on-disk ids.
 
 use crate::errors::{MultiDeviceResult, ValidationError, ValidationResult};
+use crate::{AppKey, DeviceIdentitySecret, DeviceKeyProtectionError, DeviceKeyProtectionResult};
+use aes_gcm::{
+    Aes256Gcm,
+    aead::{Aead, AeadInOut, Nonce, Payload},
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::str;
+use zeroize::Zeroizing;
 
 pub const STORE_ID_PREFIX: &str = "store_";
 pub const SECRET_ID_PREFIX: &str = "secret_";
@@ -123,6 +130,78 @@ impl AsRef<str> for AppId {
     }
 }
 
+/// The released passphrase format authenticates both the fixed purpose and
+/// the app ID. Only these two cipher operations can observe that binding.
+pub(crate) struct DevicePassphraseBinding<'a> {
+    cipher: &'a Aes256Gcm,
+    nonce: &'a Nonce<Aes256Gcm>,
+    id: &'a AppId,
+    aad: Vec<u8>,
+}
+
+pub(crate) struct DevicePassphraseEncryption<'a> {
+    pub(crate) cipher: &'a Aes256Gcm,
+    pub(crate) nonce: &'a Nonce<Aes256Gcm>,
+}
+
+impl AppId {
+    pub(crate) fn bind_passphrase<'a>(
+        &'a self,
+        encryption: DevicePassphraseEncryption<'a>,
+    ) -> DevicePassphraseBinding<'a> {
+        const PURPOSE: &[u8] = b"nook/device-identity/v3/word-pin/scrypt-18-8-1/aes-256-gcm\0";
+        let Self(encoded) = self;
+        DevicePassphraseBinding {
+            cipher: encryption.cipher,
+            nonce: encryption.nonce,
+            id: self,
+            aad: [PURPOSE, encoded.as_bytes()].concat(),
+        }
+    }
+}
+
+impl DevicePassphraseEncryption<'_> {
+    pub(crate) fn seal(self, app: &AppKey) -> DeviceKeyProtectionResult<Zeroizing<Vec<u8>>> {
+        app.secret_string()
+            .seal_for_device(app.app_id().bind_passphrase(self))
+    }
+}
+
+impl DevicePassphraseBinding<'_> {
+    pub(crate) fn seal_in_place(
+        self,
+        buffer: &mut Zeroizing<Vec<u8>>,
+    ) -> DeviceKeyProtectionResult<()> {
+        self.cipher
+            .encrypt_in_place(self.nonce, &self.aad, &mut **buffer)
+            .map_err(|_| DeviceKeyProtectionError::Encrypt)
+    }
+
+    pub(crate) fn open(self, ciphertext: &[u8]) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
+        let plaintext = Zeroizing::new(
+            self.cipher
+                .decrypt(
+                    self.nonce,
+                    Payload {
+                        msg: ciphertext,
+                        aad: &self.aad,
+                    },
+                )
+                .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
+        );
+        let text = str::from_utf8(&plaintext)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let secret = DeviceIdentitySecret::parse(text)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let app = AppKey::from_secret_str(&secret)
+            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        if app.app_id() != self.id {
+            return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
+        }
+        Ok(secret)
+    }
+}
+
 /// Vault store identifier (`store_{compact_token}`).
 #[derive(
     Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, tsify::Tsify,
@@ -206,6 +285,13 @@ impl AsRef<str> for StoreId {
 #[serde(try_from = "String")]
 pub struct SecretId(String);
 
+/// Pending join rows occupy the app-id namespace in vault storage.
+impl From<&AppId> for SecretId {
+    fn from(AppId(id): &AppId) -> Self {
+        Self(id.clone())
+    }
+}
+
 impl TryFrom<String> for SecretId {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
@@ -224,8 +310,101 @@ impl TryFrom<String> for SecretId {
     }
 }
 
+/// Strict user-secret identity for a displayed replacement decision.
+/// Metadata rows share the on-disk SecretId type but cannot be selected.
+#[derive(Debug, PartialEq, Eq)]
+pub struct UserSecretId(SecretId);
+
+impl TryFrom<SecretId> for UserSecretId {
+    type Error = ValidationError;
+
+    fn try_from(stored: SecretId) -> ValidationResult<Self> {
+        stored.require_user_row()?;
+        Ok(Self(stored))
+    }
+}
+
+impl TryFrom<&str> for UserSecretId {
+    type Error = ValidationError;
+
+    fn try_from(raw: &str) -> ValidationResult<Self> {
+        SecretId::parse(raw).map(Self)
+    }
+}
+
+impl PartialEq<SecretId> for UserSecretId {
+    fn eq(&self, stored: &SecretId) -> bool {
+        self.0 == *stored
+    }
+}
+
+impl From<UserSecretId> for SecretId {
+    fn from(user: UserSecretId) -> Self {
+        user.0
+    }
+}
+
+/// An event may originate at a text boundary or from an existing typed record.
+/// A stored identifier can name a metadata row. Both variants therefore require admission.
+pub enum SecretMutationId {
+    Submitted(String),
+    Selected(SecretId),
+}
+
+impl From<String> for SecretMutationId {
+    fn from(value: String) -> Self {
+        Self::Submitted(value)
+    }
+}
+
+impl From<SecretId> for SecretMutationId {
+    fn from(id: SecretId) -> Self {
+        Self::Selected(id)
+    }
+}
+
+impl TryFrom<SecretMutationId> for SecretId {
+    type Error = ValidationError;
+
+    fn try_from(input: SecretMutationId) -> ValidationResult<Self> {
+        match input {
+            SecretMutationId::Submitted(raw) => Self::parse(&raw),
+            SecretMutationId::Selected(id) => {
+                id.require_user_row()?;
+                Ok(id)
+            }
+        }
+    }
+}
+
+pub enum SecretLabelMatch {
+    Included,
+    Excluded,
+}
+
 impl SecretId {
+    /// Search only the label. Legacy app and auth-key rows are never searchable.
+    pub fn match_visible_label(&self, folded_query: &str) -> SecretLabelMatch {
+        let Self(label) = self;
+        match label {
+            value if AppId::is_valid(value) || AuthKeyId::is_valid(value) => {
+                SecretLabelMatch::Excluded
+            }
+            value if folded_query.is_empty() || value.to_lowercase().contains(folded_query) => {
+                SecretLabelMatch::Included
+            }
+            _ => SecretLabelMatch::Excluded,
+        }
+    }
+
     pub fn parse(raw: &str) -> ValidationResult<Self> {
+        let stored = Self(raw.to_owned());
+        stored.require_user_row()?;
+        Ok(stored)
+    }
+
+    fn require_user_row(&self) -> ValidationResult<()> {
+        let Self(raw) = self;
         if raw.trim().is_empty() {
             return Err(ValidationError::SecretIdRequired);
         }
@@ -238,7 +417,7 @@ impl SecretId {
         if AppId::parse(token).is_ok() || AuthKeyId::is_valid(raw) {
             return Err(ValidationError::SecretIdReserved);
         }
-        Ok(Self(format!("{SECRET_ID_PREFIX}{token}")))
+        Ok(())
     }
 
     pub fn from_token(token: &CompactToken) -> ValidationResult<Self> {
@@ -460,7 +639,16 @@ mod tests {
             auth.member_record_key(),
             AppId::sentinel_share_record_key(&app),
         ] {
-            assert_eq!(SecretId::try_from(current.clone())?.as_str(), current);
+            let wire = serde_json::Value::String(current);
+            let stored: SecretId = serde_json::from_value(wire.clone())?;
+            assert_eq!(serde_json::to_value(&stored)?, wire);
+            let is_user = stored == secret;
+            let user = UserSecretId::try_from(stored);
+            if is_user {
+                assert_eq!(SecretId::from(user?), secret);
+            } else {
+                assert!(user.is_err());
+            }
         }
         assert!(SecretId::parse("").is_err());
         assert!(SecretId::parse(DEVICE_ID).is_err());

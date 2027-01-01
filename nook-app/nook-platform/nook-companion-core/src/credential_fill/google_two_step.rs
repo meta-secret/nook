@@ -10,7 +10,6 @@ use crate::{
     AuthenticationWorkflowStage,
 };
 use serde::{Deserialize, Serialize};
-use std::mem;
 use tsify::Tsify;
 use url::Url;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -34,16 +33,9 @@ impl TryFrom<String> for GoogleLoginAuthorizationGeneration {
     }
 }
 
-impl From<GoogleLoginAuthorizationGeneration> for String {
-    fn from(value: GoogleLoginAuthorizationGeneration) -> Self {
-        let GoogleLoginAuthorizationGeneration(mut value) = value;
-        mem::take(&mut *value)
-    }
-}
-
 /// Parsed browser URL; origin and route decisions never use text prefixes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 #[tsify(type = "string")]
 pub struct GoogleLoginPageUrl(Url);
 
@@ -66,13 +58,6 @@ impl TryFrom<String> for GoogleLoginPageUrl {
             }
             _ => Err(GoogleLoginContinuationError::InvalidObservation),
         }
-    }
-}
-
-impl From<GoogleLoginPageUrl> for String {
-    fn from(value: GoogleLoginPageUrl) -> Self {
-        let GoogleLoginPageUrl(url) = value;
-        url.into()
     }
 }
 
@@ -801,6 +786,10 @@ mod tests {
             observation,
             selection_authority: GoogleLoginSelectionAuthority::DetectedLogin,
         };
+        assert_eq!(
+            serde_json::to_string(&request.observation.page_url)?,
+            r#""https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn""#
+        );
         let wire = serde_json::to_string(&request)?;
         assert_eq!(
             serde_json::from_str::<GoogleLoginStartRequest>(&wire)?,

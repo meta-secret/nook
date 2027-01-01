@@ -18,7 +18,6 @@ mod event;
 pub(crate) use event::SimpleGenesisEventInput;
 
 use std::{cell::RefCell, rc::Rc};
-use zeroize::Zeroizing;
 
 use serde::{Deserialize, Serialize};
 
@@ -72,15 +71,10 @@ pub(crate) enum PendingSimpleGenesisEvent {
     AwaitingEvent {},
     EventPinned {
         #[serde(rename = "eventYaml")]
-        event_yaml: String,
+        event_yaml: nook_core::EventStorageDocument,
         #[serde(rename = "signingSeedEnvelope")]
         signing_seed_envelope: nook_core::AgeArmoredCiphertext,
     },
-}
-
-pub(crate) struct PinnedSimpleGenesisEvent {
-    pub(crate) event_yaml: String,
-    pub(crate) signing_seed: Zeroizing<String>,
 }
 
 #[derive(Debug)]
@@ -121,7 +115,9 @@ impl PendingSimpleGenesisV1 {
             if !AgeArmoredCiphertext::is_recipient_envelope(signing_seed_envelope.as_str()) {
                 return Err(NookError::invariant("Invalid protected genesis signer"));
             }
-            NookDatabase::checked_vault_event(event_yaml.as_bytes())?;
+            let event = NookDatabase::checked_vault_event(&event_yaml.into())?;
+            self.validate_root(&event.body)?;
+            event.validate_envelope(&self.store_id)?;
         }
         Ok(())
     }
@@ -205,7 +201,6 @@ impl OrdinarySimpleGenesisRequest<'_> {
 }
 #[cfg(test)]
 mod tests {
-    use crate::storage::keyring::KeyringDirectoryWrite;
     use crate::{NookDatabase, StoredStringRecord};
 
     use nook_core::KeyringCreation;
@@ -280,7 +275,7 @@ mod tests {
                 })
                 .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
             directory = resolved_keyring.directory;
-            Ok(KeyringDirectoryWrite::from(directory))
+            Ok(directory)
         })
         .await?;
         let resumed = OrdinarySimpleGenesisRequest {

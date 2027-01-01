@@ -1,12 +1,15 @@
 //! Select the account identifier and new password from one submitted sign-up scope.
 use super::{
-    LoginCapturedFieldIndex, LoginSubmissionDecision, LoginSubmissionEvent, LoginSubmissionField,
-    LoginSubmissionIntent, LoginSubmissionObservation, LoginSubmissionTarget,
+    LoginCapturedFieldIndex, LoginControlWording, LoginSubmissionDecision, LoginSubmissionField,
+    LoginSubmissionIntent, SubmissionTrigger, TrustedSubmission,
 };
 use crate::AutocompleteDetail;
+use crate::SessionSecretText;
 use crate::credential_fill::field::{
-    Credential, CredentialRole, Editability, Index, NewPassword, Observation, Password,
+    Credential, CredentialFieldPosition, CredentialRole, Editability, Index, NewPassword,
+    Observation, Password,
 };
+use crate::extension_session_protocol::SessionSecretPresence;
 use crate::page_field_classification::{SubmittedCredentialIntent, SubmittedLoginControlAdmission};
 use crate::{
     AuthenticationControlText, AuthenticationDetailedAdvanceControlObservation,
@@ -14,7 +17,6 @@ use crate::{
     AuthenticationWorkflowMatch, AuthenticationWorkflowStage, AutocompleteTokenQuery,
     PageInputFieldObservation,
 };
-use zeroize::Zeroizing;
 
 /// Registration wording on the submitted control, form, or route.
 pub(super) const REGISTRATION_WORDS: [&str; 6] = [
@@ -39,35 +41,28 @@ enum LoginCapturedValueGroup {
     Value(usize),
 }
 
-impl LoginCapturedValueMatches {
-    #[must_use]
-    pub fn from_values<V: AsRef<str>>(values: &[V]) -> Self {
+impl From<&[SessionSecretText]> for LoginCapturedValueMatches {
+    fn from(values: &[SessionSecretText]) -> Self {
         let groups = values
             .iter()
             .enumerate()
-            .map(|(position, value)| {
-                let value = value.as_ref();
-                if value.is_empty() {
-                    return LoginCapturedValueGroup::Empty;
-                }
-                LoginCapturedValueGroup::Value(
-                    values
-                        .iter()
-                        .position(|other| other.as_ref() == value)
-                        .unwrap_or(position),
-                )
-            })
+            .map(
+                |(position, value)| match SessionSecretPresence::from(value) {
+                    SessionSecretPresence::Empty => LoginCapturedValueGroup::Empty,
+                    SessionSecretPresence::Populated => LoginCapturedValueGroup::Value(
+                        values
+                            .iter()
+                            .position(|other| other == value)
+                            .unwrap_or(position),
+                    ),
+                },
+            )
             .collect();
         Self { groups }
     }
+}
 
-    /// Derive matches from browser-owned values, then wipe this copy.
-    #[must_use]
-    pub fn from_owned_values(values: Vec<String>) -> Self {
-        let values = Zeroizing::new(values);
-        Self::from_values(values.as_slice())
-    }
-
+impl LoginCapturedValueMatches {
     #[must_use]
     pub(crate) fn len(&self) -> usize {
         self.groups.len()
@@ -75,17 +70,15 @@ impl LoginCapturedValueMatches {
 
     fn same_nonempty_value(&self, left: Index, right: Index) -> bool {
         let group = |index: Index| {
-            usize::try_from(u32::from(index))
-                .ok()
-                .and_then(|position| self.groups.get(position))
-                .copied()
+            self.groups
+                .iter()
+                .zip((0_u32..).map(CredentialFieldPosition::from))
+                .find(|(_, position)| index == Index::from(*position))
+                .map_or(LoginCapturedValueGroup::Empty, |(group, _)| *group)
         };
         matches!(
             (group(left), group(right)),
-            (
-                Some(LoginCapturedValueGroup::Value(left)),
-                Some(LoginCapturedValueGroup::Value(right))
-            ) if left == right
+            (LoginCapturedValueGroup::Value(left), LoginCapturedValueGroup::Value(right)) if left == right
         )
     }
 }
@@ -149,9 +142,13 @@ impl SignupScope<'_> {
             }
         }
         let (password, confirmation) = match passwords.as_slice() {
-            [password] if self.is_new_password(*password) || self.registration_intent() => {
+            [password] if self.is_new_password(*password) => {
                 (*password, SignupConfirmation::Absent)
             }
+            [password] => match self.registration_wording() {
+                LoginControlWording::Present => (*password, SignupConfirmation::Absent),
+                LoginControlWording::Absent => return SignupSelectionMatch::NotSignup,
+            },
             [password, confirmation]
                 if self.values.same_nonempty_value(*password, *confirmation) =>
             {
@@ -175,21 +172,26 @@ impl SignupScope<'_> {
             .any(|observation| *observation == Observation::from(NewPassword::from(index)))
     }
 
-    fn registration_intent(&self) -> bool {
-        let label = String::from(self.intent.control_label.clone());
+    fn registration_wording(&self) -> LoginControlWording {
+        match self.intent.control_label.wording(&REGISTRATION_WORDS) {
+            LoginControlWording::Present => return LoginControlWording::Present,
+            LoginControlWording::Absent => {}
+        }
         let context = &self.intent.context.ceremony.authentication_context;
-        [
-            label.as_str(),
+        match [
             context.form_identity.as_str(),
             context.destination_identity.as_str(),
         ]
-        .iter()
-        .any(|text| {
+        .into_iter()
+        .find(|text| {
             AuthenticationControlText::new(
                 &AuthenticationControlText::new(text).expand_identity_text(),
             )
             .contains_any_word(&REGISTRATION_WORDS)
-        })
+        }) {
+            Some(_) => LoginControlWording::Present,
+            None => LoginControlWording::Absent,
+        }
     }
 
     /// Prefer the sole `autocomplete="username"` field; otherwise the nearest
@@ -219,15 +221,16 @@ impl SignupScope<'_> {
         }
         usernames
             .into_iter()
-            .filter(|index| u32::from(*index) < u32::from(password))
-            .max_by_key(|index| u32::from(*index))
+            .filter(|index| *index < password)
+            .max()
     }
 
     fn has_username_token(&self, index: Index) -> bool {
-        usize::try_from(u32::from(index))
-            .ok()
-            .and_then(|position| self.fields.get(position))
-            .is_some_and(|field| {
+        self.fields
+            .iter()
+            .zip((0_u32..).map(CredentialFieldPosition::from))
+            .find(|(_, position)| index == Index::from(*position))
+            .is_some_and(|(field, _)| {
                 PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
                     tokens: &field.autocomplete_tokens,
                     expected: AutocompleteDetail::Username,
@@ -255,16 +258,16 @@ impl SignupSelection {
     }
 }
 
-impl LoginSubmissionObservation {
+impl TrustedSubmission<'_> {
     /// Capture a sign-up through the same submission intent rules as a login,
     /// with registration wording admitted on the submitting control.
     pub(super) fn classify_signup(
-        &self,
+        self,
         observed: &[Observation],
         selection: SignupSelection,
     ) -> LoginSubmissionDecision {
         let AuthenticationWorkflowMatch::Matched(workflow) =
-            self.intent.classify_signup_workflow(selection)
+            self.intent.details.classify_signup_workflow(selection)
         else {
             return LoginSubmissionDecision::Ignored;
         };
@@ -278,24 +281,10 @@ impl LoginSubmissionObservation {
         else {
             return LoginSubmissionDecision::Ignored;
         };
-        match (self.intent.event, self.intent.target) {
-            (
-                LoginSubmissionEvent::Enter,
-                LoginSubmissionTarget::CredentialField { field_index },
-            ) if selection.includes_target(field_index) => {}
-            (
-                LoginSubmissionEvent::FormSubmit | LoginSubmissionEvent::Click,
-                LoginSubmissionTarget::CredentialScope,
-            ) => {}
-            (
-                LoginSubmissionEvent::FormSubmit
-                | LoginSubmissionEvent::Click
-                | LoginSubmissionEvent::Enter
-                | LoginSubmissionEvent::Other,
-                LoginSubmissionTarget::CredentialScope
-                | LoginSubmissionTarget::CredentialField { .. }
-                | LoginSubmissionTarget::OutsideCredentialScope,
-            ) => return LoginSubmissionDecision::Ignored,
+        if let SubmissionTrigger::Enter(target) = self.intent.trigger
+            && !selection.includes_target(target)
+        {
+            return LoginSubmissionDecision::Ignored;
         }
         LoginSubmissionDecision::Captured {
             username_field_index: LoginCapturedFieldIndex::from(selection.username),
@@ -325,7 +314,8 @@ mod tests {
     use super::*;
     use crate::{
         AuthenticationAdvanceControlObservation, AuthenticationPageObservationFacts,
-        AuthenticationUsernameEvidence, LoginControlLabel, LoginSubmissionTrust,
+        AuthenticationUsernameEvidence, LoginControlLabel, LoginSubmissionEvent,
+        LoginSubmissionObservation, LoginSubmissionTarget, LoginSubmissionTrust,
         OneTimeCodeEntryEvidence, PageControlActionability, PageControlOwnership,
         PageControlSemantics, PageControlSubmissionDestinationSource, PageControlSubmissionMethod,
         PageInputType,
@@ -333,6 +323,11 @@ mod tests {
 
     struct Fixture;
     impl Fixture {
+        fn matches(values: &[&str]) -> LoginCapturedValueMatches {
+            let captured: Vec<_> = values.iter().copied().map(str::to_owned).collect();
+            LoginCapturedValueMatches::from(captured)
+        }
+
         fn input(
             input_type: PageInputType,
             tokens: &[&str],
@@ -384,11 +379,14 @@ mod tests {
             fields: Vec<LoginSubmissionField>,
         ) -> anyhow::Result<LoginSubmissionObservation> {
             let target = match event {
-                LoginSubmissionEvent::Enter => LoginSubmissionTarget::CredentialField {
-                    field_index: LoginCapturedFieldIndex::from(Index::from(
+                LoginSubmissionEvent::Enter => {
+                    let last = CredentialFieldPosition::from(
                         u32::try_from(fields.len())?.saturating_sub(1),
-                    )),
-                },
+                    );
+                    LoginSubmissionTarget::CredentialField {
+                        field_index: LoginCapturedFieldIndex::from(Index::from(last)),
+                    }
+                }
                 LoginSubmissionEvent::FormSubmit
                 | LoginSubmissionEvent::Click
                 | LoginSubmissionEvent::Other => LoginSubmissionTarget::CredentialScope,
@@ -431,19 +429,20 @@ mod tests {
 
     #[test]
     fn value_matches_pair_identical_nonempty_values_without_keeping_them() {
-        let matches =
-            LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pw", "", ""]);
+        let matches = Fixture::matches(&["a@example.test", "pw", "pw", "", ""]);
         assert_eq!(matches.len(), 5);
         assert!(matches.same_nonempty_value(Index::ONE, Index::TWO));
         assert!(!matches.same_nonempty_value(Index::ZERO, Index::ONE));
-        assert!(!matches.same_nonempty_value(Index::THREE, Index::from(4)));
-        assert!(!matches.same_nonempty_value(Index::ONE, Index::from(9)));
+        assert!(
+            !matches.same_nonempty_value(Index::THREE, CredentialFieldPosition::from(4).into())
+        );
+        assert!(!matches.same_nonempty_value(Index::ONE, CredentialFieldPosition::from(9).into()));
         assert!(!format!("{matches:?}").contains("pw"));
     }
 
     #[test]
     fn password_typed_twice_captures_signup_on_submit_click_and_enter() -> anyhow::Result<()> {
-        let values = LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pw"]);
+        let values = Fixture::matches(&["a@example.test", "pw", "pw"]);
         for (event, label) in [
             (LoginSubmissionEvent::FormSubmit, ""),
             (LoginSubmissionEvent::Click, "Create account"),
@@ -463,8 +462,8 @@ mod tests {
     #[test]
     fn mismatched_or_empty_confirmation_and_untrusted_events_are_not_saved() -> anyhow::Result<()> {
         for values in [
-            LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pW"]),
-            LoginCapturedValueMatches::from_values(&["a@example.test", "", ""]),
+            Fixture::matches(&["a@example.test", "pw", "pW"]),
+            Fixture::matches(&["a@example.test", "", ""]),
         ] {
             let observation =
                 Fixture::submission(LoginSubmissionEvent::FormSubmit, "", Fixture::confirmed())?;
@@ -473,7 +472,7 @@ mod tests {
                 LoginSubmissionDecision::Ignored
             );
         }
-        let values = LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pw"]);
+        let values = Fixture::matches(&["a@example.test", "pw", "pw"]);
         let mut observation =
             Fixture::submission(LoginSubmissionEvent::FormSubmit, "", Fixture::confirmed())?;
         observation.intent.trust = LoginSubmissionTrust::Untrusted;
@@ -493,7 +492,7 @@ mod tests {
 
     #[test]
     fn signup_click_keeps_provider_reveal_and_destructive_vetoes() -> anyhow::Result<()> {
-        let values = LoginCapturedValueMatches::from_values(&["a@example.test", "pw", "pw"]);
+        let values = Fixture::matches(&["a@example.test", "pw", "pw"]);
         for label in [
             "Sign up with Google",
             "Show password",
@@ -512,7 +511,7 @@ mod tests {
 
     #[test]
     fn single_password_is_signup_only_with_registration_wording() -> anyhow::Result<()> {
-        let values = LoginCapturedValueMatches::from_values(&["a@example.test", "pw"]);
+        let values = Fixture::matches(&["a@example.test", "pw"]);
         let fields = || vec![Fixture::email(), Fixture::password("Password")];
         assert_eq!(
             Fixture::submission(LoginSubmissionEvent::Click, "Create account", fields())?
@@ -556,7 +555,7 @@ mod tests {
     #[test]
     fn account_identifier_prefers_username_token_then_nearest_preceding_field() -> anyhow::Result<()>
     {
-        let values = LoginCapturedValueMatches::from_values(&["a", "b", "pw", "pw"]);
+        let values = Fixture::matches(&["a", "b", "pw", "pw"]);
         let tokened = vec![
             Fixture::email(),
             Fixture::input(PageInputType::Text, &["username"], "Username"),
@@ -577,7 +576,7 @@ mod tests {
             Fixture::submission(LoginSubmissionEvent::FormSubmit, "", untokened)?.classify(&values),
             Fixture::captured(Index::ONE, Index::TWO)
         );
-        let values = LoginCapturedValueMatches::from_values(&["pw", "pw"]);
+        let values = Fixture::matches(&["pw", "pw"]);
         let passwords_only = vec![Fixture::password("Password"), Fixture::password("Confirm")];
         assert_eq!(
             Fixture::submission(LoginSubmissionEvent::FormSubmit, "", passwords_only)?
@@ -589,7 +588,7 @@ mod tests {
 
     #[test]
     fn current_password_keeps_password_change_out_of_signup_capture() -> anyhow::Result<()> {
-        let values = LoginCapturedValueMatches::from_values(&["a", "old", "pw", "pw"]);
+        let values = Fixture::matches(&["a", "old", "pw", "pw"]);
         let fields = vec![
             Fixture::email(),
             Fixture::input(

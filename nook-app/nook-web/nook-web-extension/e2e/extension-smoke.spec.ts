@@ -5,6 +5,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
   advanceCreateVaultWizardToFinalStep,
+  attachNookLogsForTest,
   connectedSetupState,
   extensionDir,
   getServiceWorker,
@@ -42,6 +43,7 @@ import { unlockExtensionThroughCompanion } from './helpers/paired-vault-companio
 import { ExtensionSessionMessageType } from '../src/offscreen/session-message-dispatch'
 import { ExtensionPairingApprovedMessageType } from '../../nook-web-shared/src/extension/runtime-messages'
 import { waitForVaultInitialized } from '../../nook-web-app/e2e/helpers/settings-auth'
+import { waitForVaultAppMount } from '../../nook-web-app/e2e/helpers/vault-runtime'
 import {
   openKeyringsPage,
   openVaultPage,
@@ -69,34 +71,6 @@ test('sets up the extension device first and sends its public keys to Simple Vau
   const loginServer = await startLoginServer()
   const userDataDir = testInfo.outputPath('chromium-profile')
   const context = await launchExtensionContext(userDataDir)
-
-  // Only the pairing tab is synthetic. The side panel must open the real
-  // application so its engine can initialize and canonicalize the vault URL.
-  const connectUrl = new URL(
-    simple_vault_url(simpleVaultBaseUrl, 'extension-connect'),
-  )
-  await context.route('**/*', (route) => {
-    const url = route.request().url()
-    if (route.request().resourceType() !== 'document') {
-      return route.continue()
-    }
-    if (
-      belongs_to_simple_vault(simpleVaultBaseUrl, url) &&
-      new URL(url).pathname === connectUrl.pathname
-    ) {
-      return route.fulfill({
-        contentType: 'text/html',
-        body: '<!doctype html><html><body><h1>Simple Vault</h1></body></html>',
-      })
-    }
-    if (belongs_to_sentinel_vault(simpleVaultBaseUrl, url)) {
-      return route.fulfill({
-        contentType: 'text/html',
-        body: '<form><input autocomplete="username"><input type="password"></form>',
-      })
-    }
-    return route.continue()
-  })
 
   try {
     const worker = await getServiceWorker(context)
@@ -135,6 +109,26 @@ test('sets up the extension device first and sends its public keys to Simple Vau
 
     await expectCompactExtension(popupPage)
 
+    // The extension opens the pairing tab, so its first navigation needs a
+    // context route. Release it before the side panel launches the real app.
+    const connectUrl = new URL(
+      simple_vault_url(simpleVaultBaseUrl, 'extension-connect'),
+    )
+    const pairingRoute = await context.route(
+      `${connectUrl.href}?**`,
+      (route) => {
+        const response: Parameters<typeof route.fulfill>[0] = {
+          contentType: 'text/html',
+          body: '<!doctype html><html><body><h1>Simple Vault</h1></body></html>',
+        }
+        switch (route.request().resourceType()) {
+          case 'document':
+            return route.fulfill(response)
+          default:
+            return route.continue()
+        }
+      },
+    )
     const openedConnectPage = context.waitForEvent('page', { timeout: 30_000 })
     // The requesting page names its own window; the reply names the tab.
     const pairingReply = await popupPage.evaluate(async () => {
@@ -160,6 +154,7 @@ test('sets up the extension device first and sends its public keys to Simple Vau
     const simplePage = await openedConnectPage
     await expect(simplePage).toHaveURL((url) => {
       return (
+        belongs_to_simple_vault(simpleVaultBaseUrl, url.href) &&
         url.origin === connectUrl.origin &&
         url.pathname === connectUrl.pathname &&
         url.searchParams.get('extension_id') === extensionId &&
@@ -175,6 +170,7 @@ test('sets up the extension device first and sends its public keys to Simple Vau
         !url.searchParams.has('vault_name')
       )
     })
+    await pairingRoute.dispose()
 
     const readCompanionTabs = async () =>
       worker.evaluate(
@@ -361,11 +357,20 @@ test('sets up the extension device first and sends its public keys to Simple Vau
     const openedVault = context.waitForEvent('page')
     await sidePanel.getByTestId('side-panel-open-vault').click()
     const vaultPage = await openedVault
-    // The app canonicalizes its launch URL after the engine mounts.
-    await waitForVaultInitialized(vaultPage)
-    await expect(vaultPage).toHaveURL(
-      simple_vault_url(simpleVaultBaseUrl, 'vault'),
+    await expect(vaultPage).toHaveURL((url) =>
+      belongs_to_simple_vault(simpleVaultBaseUrl, url.href),
     )
+    try {
+      // The page event precedes the dynamic app import. The vault becomes
+      // observable on mount and canonicalizes its URL during initialization.
+      await waitForVaultAppMount(vaultPage)
+      await waitForVaultInitialized(vaultPage)
+      await expect(vaultPage).toHaveURL(
+        simple_vault_url(simpleVaultBaseUrl, 'vault'),
+      )
+    } finally {
+      await attachNookLogsForTest(vaultPage, testInfo)
+    }
     // Opening a page never closes the panel.
     expect(sidePanel.isClosed()).toBe(false)
     await expect(sidePanel.getByTestId('side-panel-alert')).toHaveCount(0)
@@ -464,7 +469,24 @@ test('sets up the extension device first and sends its public keys to Simple Vau
 
     const sentinelPage = await context.newPage()
     const sentinelUrl = e2eSentinelVaultBaseUrl()
+    expect(belongs_to_sentinel_vault(simpleVaultBaseUrl, sentinelUrl)).toBe(
+      true,
+    )
+    const sentinelRoute = await sentinelPage.route(sentinelUrl, (route) => {
+      const response: Parameters<typeof route.fulfill>[0] = {
+        contentType: 'text/html',
+        body: '<form><input autocomplete="username"><input type="password"></form>',
+      }
+      switch (route.request().resourceType()) {
+        case 'document':
+          return route.fulfill(response)
+        default:
+          return route.continue()
+      }
+    })
     await sentinelPage.goto(sentinelUrl)
+    await sentinelRoute.dispose()
+    await expect(sentinelPage.locator('input[type="password"]')).toBeVisible()
     await expect(sentinelPage.locator('#nook-auth-widget')).toHaveCount(0)
 
     // An approval adds the extension to a keyring: one without the

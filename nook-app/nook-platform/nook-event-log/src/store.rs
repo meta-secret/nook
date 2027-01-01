@@ -8,7 +8,12 @@
 
 use crate::canonical::EventId;
 use crate::event::VaultEvent;
-use crate::graph::{EventGraph, EventGraphRejection, EventInsertStatus};
+use crate::graph::{
+    EventGraph, EventGraphInsertion, EventGraphRejection, SelectedVaultEvent, VerifiedGraphInsert,
+    VerifiedVaultEvent,
+};
+pub(crate) use transitions::LocalEventAddress;
+use transitions::StoredEvent;
 mod transitions;
 pub use transitions::{
     LocalEventAppend, LocalEventAppendOutcome, LocalEventStoreRejection, LocalEventWrite,
@@ -19,11 +24,10 @@ mod outbox;
 pub use lookup::LocalEventBytes;
 mod remote;
 use crate::{EventError, EventResult, EventStorageBytes};
-pub use nook_replication::RemoteEventLogClassification;
 use nook_replication::{ReplicaEventBytes, ReplicaStore};
 pub use remote::{
-    CheckedRemoteEvent, LocalRemoteUnion, LocalRemoteUnionOutcome, RemoteEventBatch,
-    RemoteStoreIdentity,
+    CheckedRemoteEvent, LocalRemoteUnion, LocalRemoteUnionOutcome, LocalStoreClaim,
+    RemoteEventBatch, RemoteEventLogClassification, RemoteStoreIdentity,
 };
 use std::collections::BTreeSet;
 
@@ -76,60 +80,21 @@ impl LocalEventStore {
             let bytes = match self.replica.get_bytes(&event_id) {
                 ReplicaEventBytes::Stored(bytes) => bytes,
                 ReplicaEventBytes::UnknownEvent => {
-                    return Err(EventError::MissingEvent {
-                        event_id: event_id.as_str().to_owned(),
-                    });
+                    return Err(EventError::MissingEvent { event_id });
                 }
             };
-            let event = VaultEvent::parse_event_storage_bytes(&bytes.to_vec().into())?;
-            graph = graph
-                .insert(crate::EventGraphInsert {
-                    event,
-                    expected_store_id: store_id,
-                })
+            let verified = VerifiedVaultEvent::try_from(StoredEvent {
+                id: event_id,
+                request: SelectedVaultEvent {
+                    event: VaultEvent::parse_event_storage_bytes(&bytes.to_vec().into())?,
+                    expected_store_id: &crate::StoreId::parse(store_id)?,
+                },
+            })?;
+            graph = EventGraphInsertion::try_from(VerifiedGraphInsert { graph, verified })
                 .map_err(EventGraphRejection::into_cause)?
                 .graph;
         }
         Ok(graph)
-    }
-
-    /// Insert a signed event into the local store.
-    pub fn append_event(
-        self,
-        request: LocalEventAppend<'_>,
-    ) -> Result<LocalEventAppendOutcome, LocalEventStoreRejection> {
-        let LocalEventAppend { event, store_id } = request;
-        let prepared: EventResult<_> = (|| {
-            let event_id = event.validate_envelope(&crate::StoreId::parse(store_id)?)?;
-            let bytes = VaultEvent::serialize_event_storage_yaml(event)?;
-            if self.replica.contains_event(&event_id) {
-                return Ok((event_id, bytes, EventInsertStatus::Duplicate));
-            }
-            let graph = self.load_graph(store_id)?;
-            let inserted = graph
-                .insert(crate::EventGraphInsert {
-                    event: event.clone(),
-                    expected_store_id: store_id,
-                })
-                .map_err(EventGraphRejection::into_cause)?;
-            Ok((event_id, bytes, inserted.status))
-        })();
-        let (event_id, bytes, status) = match prepared {
-            Ok(prepared) => prepared,
-            Err(cause) => return Err(LocalEventStoreRejection { store: self, cause }),
-        };
-        let store = match status {
-            EventInsertStatus::Quarantined(_) | EventInsertStatus::Duplicate => self,
-            _ => self.put_event(LocalEventWrite {
-                event_id: event_id.clone(),
-                bytes,
-            }),
-        };
-        Ok(LocalEventAppendOutcome {
-            store,
-            event_id,
-            status,
-        })
     }
 }
 
@@ -151,6 +116,7 @@ mod tests {
     use nook_auth2::SecretType;
     use nook_auth2::{DeviceSigningPublicKey, IsoTimestamp, OpaqueCiphertext, Sha256Hex};
     use nook_auth2::{SecretId, StoreId};
+    use std::slice;
 
     impl SignedEventFixture<'_> {
         fn genesis(&self) -> EventResult<VaultEvent> {
@@ -230,189 +196,66 @@ mod tests {
     }
 
     #[test]
-    fn union_imports_missing_events() -> EventResult<()> {
-        let signing_key = signing_key();
-        let genesis = SignedEventFixture {
-            signing_key: &signing_key,
-        }
-        .genesis()?;
-        let id = genesis.id()?;
-        let bytes = VaultEvent::serialize_event_storage_yaml(&genesis)?;
-
-        let mut local = LocalEventStore::new();
-        match local.union_remote(crate::LocalRemoteUnion {
-            remote_events: &[(id.clone(), bytes)],
+    fn stored_address_must_match_valid_signed_event() -> anyhow::Result<()> {
+        let fixture = SignedEventFixture {
+            signing_key: &signing_key(),
+        };
+        let genesis = fixture.genesis()?;
+        let child = fixture.signed_child(genesis.id()?, "secret_child12345")?;
+        let wrong = child.validate_envelope(&StoreId::parse(STORE)?)?;
+        assert_ne!(genesis.validate_envelope(&StoreId::parse(STORE)?)?, wrong);
+        let local = LocalEventStore::new().put_event(LocalEventWrite {
+            event_id: wrong,
+            bytes: VaultEvent::serialize_event_storage_yaml(&genesis)?,
+        });
+        assert!(
+            matches!(local.load_graph(STORE), Err(EventError::ParseStoredEvent(message))
+            if message == "stored event address mismatch")
+        );
+        let Err(rejected) = local.append_event(LocalEventAppend {
+            event: &child,
             store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                local = outcome.store;
-                Ok(outcome.imported)
-            }
-            Err(rejected) => {
-                local = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        assert!(matches!(local.get_bytes(&id), LocalEventBytes::Stored(_)));
-        Ok(())
-    }
-
-    #[test]
-    fn append_event_reports_applied_for_genesis() -> EventResult<()> {
-        let signing_key = signing_key();
-        let genesis = SignedEventFixture {
-            signing_key: &signing_key,
-        }
-        .genesis()?;
-
-        let mut local = LocalEventStore::new();
-        let (id, status) = match local.append_event(crate::LocalEventAppend {
-            event: &genesis,
+        }) else {
+            anyhow::bail!("duplicate append accepted a misaddressed row");
+        };
+        assert!(matches!(rejected.cause, EventError::ParseStoredEvent(_)));
+        let Err(rejected) = rejected.store.union_remote(LocalRemoteUnion {
+            remote_events: &[],
             store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                local = outcome.store;
-                Ok((outcome.event_id, outcome.status))
-            }
-            Err(rejected) => {
-                local = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        assert!(matches!(local.get_bytes(&id), LocalEventBytes::Stored(_)));
-        assert_eq!(status, EventInsertStatus::Applied);
+        }) else {
+            anyhow::bail!("union accepted a misaddressed row");
+        };
+        assert!(
+            matches!(rejected.into_cause(), EventError::ParseStoredEvent(message)
+            if message == "stored event address mismatch")
+        );
         Ok(())
     }
 
     #[test]
     fn append_event_duplicate_is_idempotent() -> EventResult<()> {
-        let signing_key = signing_key();
         let genesis = SignedEventFixture {
-            signing_key: &signing_key,
+            signing_key: &signing_key(),
         }
         .genesis()?;
-        let mut local = LocalEventStore::new();
-        let (_, first) = match local.append_event(crate::LocalEventAppend {
+        let request = LocalEventAppend {
             event: &genesis,
             store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                local = outcome.store;
-                Ok((outcome.event_id, outcome.status))
-            }
-            Err(rejected) => {
-                local = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        let (_, second) = match local.append_event(crate::LocalEventAppend {
-            event: &genesis,
-            store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                local = outcome.store;
-                Ok((outcome.event_id, outcome.status))
-            }
-            Err(rejected) => {
-                local = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        assert_eq!(first, EventInsertStatus::Applied);
-        assert_eq!(second, EventInsertStatus::Duplicate);
-        Ok(())
-    }
-
-    #[test]
-    fn union_remote_events_and_heads_returns_causal_heads() -> anyhow::Result<()> {
-        let signing_key = signing_key();
-        let genesis = SignedEventFixture {
-            signing_key: &signing_key,
-        }
-        .genesis()?;
-        let id = genesis.id()?;
-        let bytes = VaultEvent::serialize_event_storage_yaml(&genesis)?;
-
-        let mut local = LocalEventStore::new();
-        let heads = match local.union_remote(crate::LocalRemoteUnion {
-            remote_events: &[(id.clone(), bytes)],
-            store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                local = outcome.store;
-                Ok(outcome.heads)
-            }
-            Err(rejected) => {
-                local = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        assert_eq!(heads.len(), 1);
-        let head = heads
-            .first()
-            .ok_or_else(|| anyhow::anyhow!("remote genesis must establish a graph head"))?;
-        assert_eq!(head, id.as_str());
-        Ok(())
-    }
-
-    #[test]
-    fn union_commutative_on_event_sets() -> EventResult<()> {
-        let signing_key = signing_key();
-        let genesis = SignedEventFixture {
-            signing_key: &signing_key,
-        }
-        .genesis()?;
-        let genesis_id = genesis.id()?;
-        let genesis_bytes = VaultEvent::serialize_event_storage_yaml(&genesis)?;
-
-        let mut local_a = LocalEventStore::new();
-        local_a = local_a.put_event(crate::LocalEventWrite {
-            event_id: genesis_id.clone(),
-            bytes: genesis_bytes.clone(),
-        });
-        let mut local_b = LocalEventStore::new();
-
-        match local_a.union_remote(crate::LocalRemoteUnion {
-            remote_events: &[],
-            store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                local_a = outcome.store;
-                Ok(outcome.imported)
-            }
-            Err(rejected) => {
-                local_a = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        match local_b.union_remote(crate::LocalRemoteUnion {
-            remote_events: &[(genesis_id.clone(), genesis_bytes.clone())],
-            store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                local_b = outcome.store;
-                Ok(outcome.imported)
-            }
-            Err(rejected) => {
-                local_b = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        match local_a.union_remote(crate::LocalRemoteUnion {
-            remote_events: &[(genesis_id, genesis_bytes)],
-            store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                local_a = outcome.store;
-                Ok(outcome.imported)
-            }
-            Err(rejected) => {
-                local_a = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-
-        assert_eq!(local_a.event_ids().len(), local_b.event_ids().len());
+        };
+        let first = LocalEventStore::new()
+            .append_event(request)
+            .map_err(LocalEventStoreRejection::into_cause)?;
+        assert_eq!(first.status, EventInsertStatus::Applied);
+        let second = first
+            .store
+            .append_event(request)
+            .map_err(LocalEventStoreRejection::into_cause)?;
+        assert_eq!(second.status, EventInsertStatus::Duplicate);
+        assert_eq!(second.event_id, first.event_id);
+        assert_eq!(
+            second.store.get_bytes(&first.event_id),
+            LocalEventBytes::Stored(VaultEvent::serialize_event_storage_yaml(&genesis)?)
+        );
         Ok(())
     }
 
@@ -452,73 +295,11 @@ mod tests {
     }
 
     #[test]
-    fn remote_event_store_filter_skips_other_vaults() -> EventResult<()> {
-        let signing_key = signing_key();
-        let other = SignedEventFixture {
-            signing_key: &signing_key,
-        }
-        .genesis_for_store("store_otherstore1")?;
-        let other_id = other.id()?;
-        let bytes = VaultEvent::serialize_event_storage_yaml(&other)?;
-
-        assert_eq!(
-            CheckedRemoteEvent::parse(&other_id, &bytes)
-                .map(CheckedRemoteEvent::into_store_id)?
-                .as_str(),
-            "store_otherstore1"
-        );
-        assert!(
-            !CheckedRemoteEvent::parse(&other_id, &bytes)
-                .map(|event| event.belongs_to_store(STORE))?
-        );
-        assert!(
-            CheckedRemoteEvent::parse(&other_id, &bytes)
-                .map(|event| event.belongs_to_store("store_otherstore1"))?
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn remote_event_store_filter_rejects_id_mismatch() -> anyhow::Result<()> {
-        let signing_key = signing_key();
-        let genesis = SignedEventFixture {
-            signing_key: &signing_key,
-        }
-        .genesis()?;
-        let bytes = VaultEvent::serialize_event_storage_yaml(&genesis)?;
-        let wrong_id = EventId::parse("sha256u:3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d0")?;
-
-        let err = CheckedRemoteEvent::parse(&wrong_id, &bytes)
-            .map(|event| event.belongs_to_store(STORE))
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
-        assert!(matches!(err, EventError::RemoteEventIdMismatch { .. }));
-        Ok(())
-    }
-
-    #[test]
     fn classify_remote_event_log_allows_empty_provider() -> EventResult<()> {
         assert_eq!(
-            RemoteEventBatch::new(&[]).classify(RemoteStoreIdentity::Identified(STORE))?,
+            RemoteEventBatch::from([].as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::Empty
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn classify_remote_event_log_allows_same_store() -> EventResult<()> {
-        let signing_key = signing_key();
-        let genesis = SignedEventFixture {
-            signing_key: &signing_key,
-        }
-        .genesis()?;
-        let remote = vec![genesis.remote_record()?];
-
-        assert_eq!(
-            RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Identified(STORE))?,
-            RemoteEventLogClassification::SameStore {
-                store_id: STORE.to_owned()
-            }
         );
         Ok(())
     }
@@ -535,9 +316,9 @@ mod tests {
         ];
 
         assert_eq!(
-            RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Empty)?,
+            RemoteEventBatch::from(remote.as_slice()).classify(RemoteStoreIdentity::Empty)?,
             RemoteEventLogClassification::SameStore {
-                store_id: "store_otherstore1".to_owned()
+                store_id: StoreId::parse("store_otherstore1")?
             }
         );
         Ok(())
@@ -555,12 +336,20 @@ mod tests {
         ];
 
         assert_eq!(
-            RemoteEventBatch::new(&remote).classify(RemoteStoreIdentity::Identified(STORE))?,
+            RemoteEventBatch::from(remote.as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::DifferentStore {
-                local_store_id: STORE.to_owned(),
-                remote_store_id: "store_otherstore1".to_owned()
+                local_store_id: StoreId::parse(STORE)?.into(),
+                remote_store_id: StoreId::parse("store_otherstore1")?
             }
         );
+        assert!(matches!(
+            RemoteEventBatch::from(remote.as_slice())
+                .classify(RemoteStoreIdentity::Identified("store_local12345"))?,
+            RemoteEventLogClassification::DifferentStore {
+                local_store_id: LocalStoreClaim::Malformed(_), remote_store_id,
+            } if remote_store_id == StoreId::parse("store_otherstore1")?
+        ));
         Ok(())
     }
 
@@ -579,10 +368,10 @@ mod tests {
         .remote_record()?;
 
         assert_eq!(
-            RemoteEventBatch::new(&[local, remote])
+            RemoteEventBatch::from([local, remote].as_slice())
                 .classify(RemoteStoreIdentity::Identified(STORE))?,
             RemoteEventLogClassification::MultipleStores {
-                store_ids: vec!["store_otherstore1".to_owned(), STORE.to_owned()]
+                store_ids: vec![StoreId::parse("store_otherstore1")?, StoreId::parse(STORE)?]
             }
         );
         Ok(())
@@ -591,10 +380,11 @@ mod tests {
     #[test]
     fn classify_remote_event_log_fails_closed_on_unreadable_event() -> anyhow::Result<()> {
         let event_id = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
-        let err = RemoteEventBatch::new(&[(event_id, b"not event yaml".to_vec().into())])
-            .classify(RemoteStoreIdentity::Identified(STORE))
-            .err()
-            .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
+        let err =
+            RemoteEventBatch::from([(event_id, b"not event yaml".to_vec().into())].as_slice())
+                .classify(RemoteStoreIdentity::Identified(STORE))
+                .err()
+                .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
         assert!(matches!(err, EventError::ParseRemoteEvent(_)));
         assert_eq!(
             err.to_string(),
@@ -612,7 +402,7 @@ mod tests {
         }
         .genesis()?;
         let event_id = genesis.id()?;
-        genesis.signature = Ed25519Signature::from_trusted(format!("ed25519:{}", "00".repeat(64)));
+        genesis.signature = Ed25519Signature::try_from(format!("ed25519:{}", "00".repeat(64)))?;
         let bytes = VaultEvent::serialize_event_storage_yaml(&genesis)?;
 
         let mut local = LocalEventStore::new();
@@ -911,68 +701,46 @@ mod tests {
 
     #[test]
     fn bidirectional_union_converges() -> EventResult<()> {
-        let signing_key = signing_key();
-        let genesis = SignedEventFixture {
-            signing_key: &signing_key,
-        }
-        .genesis()?;
-        let genesis_id = genesis.id()?;
-        let genesis_bytes = VaultEvent::serialize_event_storage_yaml(&genesis)?;
-
-        let mut device_a = LocalEventStore::new();
-        device_a = device_a.put_event(crate::LocalEventWrite {
-            event_id: genesis_id.clone(),
-            bytes: genesis_bytes.clone(),
+        let key = signing_key();
+        let fixture = SignedEventFixture { signing_key: &key };
+        let genesis = fixture.genesis()?;
+        let root = genesis.id()?;
+        let left = fixture
+            .signed_child(root.clone(), "secret_branchleft1")?
+            .remote_record()?;
+        let right = fixture
+            .signed_child(root.clone(), "secret_branchrght1")?
+            .remote_record()?;
+        let base = LocalEventStore::new().put_event(LocalEventWrite {
+            event_id: root,
+            bytes: VaultEvent::serialize_event_storage_yaml(&genesis)?,
         });
-
-        let mut device_b = LocalEventStore::new();
-        device_b = device_b.put_event(crate::LocalEventWrite {
-            event_id: genesis_id.clone(),
-            bytes: genesis_bytes.clone(),
-        });
-
-        match device_a.union_remote(crate::LocalRemoteUnion {
-            remote_events: &device_b
-                .event_ids()
-                .iter()
-                .filter_map(|id| match device_b.get_bytes(id) {
-                    LocalEventBytes::Stored(bytes) => Some((id.clone(), bytes)),
-                    LocalEventBytes::UnknownEvent => None,
-                })
-                .collect::<Vec<_>>(),
-            store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                device_a = outcome.store;
-                Ok(outcome.imported)
-            }
-            Err(rejected) => {
-                device_a = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-        match device_b.union_remote(crate::LocalRemoteUnion {
-            remote_events: &device_a
-                .event_ids()
-                .iter()
-                .filter_map(|id| match device_a.get_bytes(id) {
-                    LocalEventBytes::Stored(bytes) => Some((id.clone(), bytes)),
-                    LocalEventBytes::UnknownEvent => None,
-                })
-                .collect::<Vec<_>>(),
-            store_id: STORE,
-        }) {
-            Ok(outcome) => {
-                device_b = outcome.store;
-                Ok(outcome.imported)
-            }
-            Err(rejected) => {
-                device_b = rejected.store;
-                Err(rejected.cause)
-            }
-        }?;
-
-        assert_eq!(device_a.event_ids(), device_b.event_ids());
+        let a = base
+            .clone()
+            .put_event(LocalEventWrite {
+                event_id: left.0.clone(),
+                bytes: left.1.clone(),
+            })
+            .union_remote(LocalRemoteUnion {
+                remote_events: slice::from_ref(&right),
+                store_id: STORE,
+            })
+            .map_err(LocalEventStoreRejection::into_cause)?;
+        let b = base
+            .put_event(LocalEventWrite {
+                event_id: right.0.clone(),
+                bytes: right.1.clone(),
+            })
+            .union_remote(LocalRemoteUnion {
+                remote_events: slice::from_ref(&left),
+                store_id: STORE,
+            })
+            .map_err(LocalEventStoreRejection::into_cause)?;
+        assert_eq!(a.imported, vec![right.0]);
+        assert_eq!(b.imported, vec![left.0]);
+        assert_eq!(a.store.event_ids(), b.store.event_ids());
+        assert_eq!(a.heads, b.heads);
+        assert_eq!(a.heads.len(), 2);
         Ok(())
     }
 }

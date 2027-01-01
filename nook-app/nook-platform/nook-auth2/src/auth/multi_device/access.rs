@@ -1,15 +1,9 @@
-use super::{AppKey, JoinRequest, VaultMetaState, VaultRecordView};
+use super::{AppKey, JoinRequest, VaultMetaState};
 use crate::errors::MultiDeviceResult;
 use crate::{AppId, StoredSecretRecord};
 
 /// Named values required by VaultMetaState::assess_connect_access.
 pub struct AssessConnectAccessRequest<'a> {
-    pub records: &'a [StoredSecretRecord],
-    pub identity: &'a AppKey,
-}
-
-/// Named values required by VaultMetaState::device_is_enrolled.
-pub struct DeviceIsEnrolledRequest<'a> {
     pub records: &'a [StoredSecretRecord],
     pub identity: &'a AppKey,
 }
@@ -54,30 +48,16 @@ impl VaultMetaState {
 }
 
 impl VaultMetaState {
-    pub fn device_is_enrolled(request: DeviceIsEnrolledRequest<'_>) -> MultiDeviceResult<bool> {
-        let DeviceIsEnrolledRequest { records, identity } = request;
-        Ok(
-            VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
-                records: records,
-                identity: identity,
-            })? == ConnectAccessStatus::Ready,
-        )
-    }
-}
-
-impl VaultMetaState {
     pub fn pending_join_for_device(
         request: PendingJoinForDeviceRequest<'_>,
     ) -> MultiDeviceResult<DeviceJoinStatus> {
         let PendingJoinForDeviceRequest { records, device_id } = request;
-        VaultRecordView::new(records)
-            .list_join_requests()
-            .map(
-                |joins| match joins.into_iter().find(|join| join.device_id == *device_id) {
-                    Some(join) => DeviceJoinStatus::Pending(join),
-                    None => DeviceJoinStatus::NotRequested,
-                },
-            )
+        // Replaying successive requests updates the same app's pending row.
+        let mut state = Self::from_stored_records(records)?;
+        Ok(match state.joins.remove(device_id) {
+            Some(join) => DeviceJoinStatus::Pending(join),
+            None => DeviceJoinStatus::NotRequested,
+        })
     }
 }
 
@@ -98,12 +78,6 @@ mod tests {
             members_key: &keys.members_key,
             enrolled_at: EnrollmentFixture::ENROLLED_AT,
         })?;
-        assert!(VaultMetaState::device_is_enrolled(
-            DeviceIsEnrolledRequest {
-                records: &members,
-                identity: &participant
-            }
-        )?);
         assert_eq!(
             VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
                 records: &members,

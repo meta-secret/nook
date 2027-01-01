@@ -211,7 +211,7 @@ impl NookDatabase {
             if directory
                 .keyrings()
                 .iter()
-                .any(|record| &record.keyring_id == keyring_id && record.has_reserved_join())
+                .any(|record| matches!(record.reservations(), nook_auth2::JoinReservations::Pending(reserved) if reserved == keyring_id))
             {
                 return Err(NookError::Database(
                     "The applicant key is reserved for a pending join.".to_owned(),

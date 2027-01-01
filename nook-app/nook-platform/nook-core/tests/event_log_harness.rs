@@ -7,33 +7,26 @@
     clippy::result_large_err
 )]
 
-use nook_auth2::{GenesisMembersRecordsRequest, VaultMember};
 use nook_core::EventPublicationDestination;
-use nook_core::LocalEventBytes;
 use nook_core::RecordTypeDeclarationV1;
-use nook_core::{
-    AgeArmoredCiphertext, SecretFingerprint, Sha256Hex, SymmetricKey, VaultError, VaultFormat,
-    VaultStoreIdentityRef, VaultSyncError, VaultVersionWrite,
-};
+use nook_core::{Database, SecretFingerprint, Sha256Hex, VaultError, VaultSyncError};
+use nook_core::{LocalEventBytes, OpaqueCiphertext};
 
 use nook_core::{
-    AppKey, AuthKeyId, Database, EncryptedSecretPayload, EventId, JoinRequest, LocalEventStore,
-    LoginSecret, MemberLabel, SecretId, SecretType, SecretValue, SigningIdentity, StoreId,
-    VaultCrypto, VaultEventSession, VaultKeys, VaultOperation, VaultProjection,
-    VaultProjectionCache, VaultRecordSet, VaultResult,
+    AppKey, AuthKeyId, EncryptedSecretPayload, EventId, JoinRequest, LocalEventStore, LoginSecret,
+    MemberLabel, SecretId, SecretType, SecretValue, SigningIdentity, StoreId, VaultCrypto,
+    VaultEventSession, VaultKeys, VaultOperation, VaultProjection, VaultResult,
 };
 use std::collections::{BTreeSet, HashMap};
-use std::mem;
+use std::slice;
 
 const TS: &str = "2026-06-28T00:00:00Z";
 
-/// Simulated device with local event store, signing identity, and projection YAML cache.
+/// Simulated device with local event store and signing identity.
 pub struct EventLogDevice {
     pub session: VaultEventSession,
     pub identity: AppKey,
-    pub secrets_key: SymmetricKey,
-    pub members_key: SymmetricKey,
-    pub projection_cache_yaml: String,
+    pub keys: VaultKeys,
     pub crypto: VaultCrypto,
 }
 
@@ -57,7 +50,7 @@ pub struct DeviceFlushed {
 }
 pub struct DeviceJoinRequested {
     pub device: EventLogDevice,
-    pub join: JoinRequest,
+    pub join: PendingJoin,
 }
 pub struct DeviceProvidersFlushed {
     pub device: EventLogDevice,
@@ -71,19 +64,16 @@ impl EventLogDevice {
         let store_id = StoreId::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = VaultEventSession::new(store_id.to_string(), signing);
-        let projection_cache_yaml = genesis_yaml(&keys, &identity, store_id.as_str())?.into_inner();
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut device = Self {
             session,
             identity,
-            secrets_key: keys.secrets_key,
-            members_key: keys.members_key,
-            projection_cache_yaml,
+            keys,
             crypto,
         };
         device = device
             .append_signed(vec![VaultOperation::VaultImported {
-                source_content_hash: Sha256Hex::from_trusted("0".repeat(64)),
+                source_content_hash: Sha256Hex::try_from("0".repeat(64))?,
                 secrets: Vec::new(),
             }])
             .map_err(|rejected| rejected.cause)?
@@ -100,10 +90,8 @@ impl EventLogDevice {
                 peer.session.signing.clone(),
             ),
             identity: AppKey::generate()?,
-            secrets_key: peer.secrets_key.clone(),
-            members_key: peer.members_key.clone(),
-            projection_cache_yaml: peer.projection_cache_yaml.clone(),
-            crypto: VaultCrypto::new(&peer.secrets_key)?,
+            keys: peer.keys.clone(),
+            crypto: VaultCrypto::new(&peer.keys.secrets_key)?,
         })
     }
 
@@ -140,72 +128,14 @@ impl EventLogDevice {
         }])
     }
 
-    /// Append a login secret with identity/version fingerprints (matches WASM `add_secret`).
-    pub fn append_login(
-        self,
-        secret_id: &str,
-        website_url: &str,
-        username: &str,
-        password: &str,
-        notes: &str,
-    ) -> Result<DeviceAppended, DeviceRejection> {
-        let value = SecretValue::Login(LoginSecret {
-            website_url: website_url.to_owned(),
-            username: username.to_owned(),
-            password: password.to_owned(),
-            notes: notes.to_owned(),
-        });
-        let operation: VaultResult<_> = (|| {
-            let identity = value.identity_fingerprint(&self.secrets_key)?;
-            let version = value.fingerprint(&self.secrets_key)?;
-            let ciphertext = self.crypto.encrypt_value(value.to_yaml()?.as_str())?;
-            Ok(VaultOperation::SecretCreated {
-                secret: EncryptedSecretPayload::from_armored(
-                    &SecretId::from_vault_record(secret_id),
-                    SecretType::Login,
-                    ciphertext.as_str(),
-                    identity,
-                    version,
-                ),
-            })
-        })();
-        match operation {
-            Ok(operation) => self.append_signed(vec![operation]),
-            Err(cause) => Err(DeviceRejection {
-                device: self,
-                cause,
-            }),
-        }
-    }
-
-    pub fn decrypt_live_login_passwords(&self) -> VaultResult<BTreeSet<String>> {
-        let graph = self.session.store.load_graph(self.store_id())?;
-        let live = self.project()?.live_secrets(&graph);
-        let mut passwords = BTreeSet::new();
-        for record in live.values() {
-            if record.secret_type != RecordTypeDeclarationV1::Secret(SecretType::Login) {
-                continue;
-            }
-            let plaintext = self
-                .crypto
-                .decrypt_value(&AgeArmoredCiphertext::parse(record.value.as_str())?)?;
-            let value = SecretValue::from_yaml_str(SecretType::Login, plaintext.as_str())?;
-            let SecretValue::Login(mut login) = value else {
-                continue;
-            };
-            passwords.insert(mem::take(&mut login.password));
-        }
-        Ok(passwords)
-    }
-
-    pub fn live_identity_fingerprints(&self) -> VaultResult<Vec<String>> {
+    pub fn live_identity_fingerprints(&self) -> VaultResult<Vec<SecretFingerprint>> {
         let graph = self.session.store.load_graph(self.store_id())?;
         let projection = self.project()?;
         let mut fingerprints = projection
             .secrets
             .iter()
             .filter(|(_, secret)| secret.is_live(&graph))
-            .map(|(_, secret)| secret.identity_fingerprint.as_str().to_owned())
+            .map(|(_, secret)| secret.identity_fingerprint.clone())
             .collect::<Vec<_>>();
         fingerprints.sort();
         Ok(fingerprints)
@@ -295,48 +225,6 @@ impl EventLogDevice {
             })
             .collect()
     }
-
-    pub fn drop_crypto_simulating_sync(mut self) -> Result<Self, DeviceRejection> {
-        let prepared: VaultResult<_> = (|| {
-            let (secrets_key, members_key) =
-                VaultProjectionCache::new(&self.projection_cache_yaml).unlock(&self.identity)?;
-            let crypto = VaultCrypto::new(&secrets_key)?;
-            Ok((secrets_key, members_key, crypto))
-        })();
-        match prepared {
-            Ok((secrets_key, members_key, crypto)) => {
-                self.secrets_key = secrets_key;
-                self.members_key = members_key;
-                self.crypto = crypto;
-                Ok(self)
-            }
-            Err(cause) => Err(DeviceRejection {
-                device: self,
-                cause,
-            }),
-        }
-    }
-}
-
-fn genesis_yaml(
-    keys: &VaultKeys,
-    identity: &AppKey,
-    store_id: &str,
-) -> VaultResult<nook_core::StoredVaultYaml> {
-    let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
-    records.extend(VaultMember::genesis_members_records(
-        GenesisMembersRecordsRequest {
-            identity,
-            members_key: &keys.members_key,
-            enrolled_at: TS,
-        },
-    )?);
-    VaultRecordSet::serialize_yaml_with_store(
-        &records,
-        VaultStoreIdentityRef::Assigned(store_id),
-        VaultVersionWrite::Initial,
-    )
-    .map_err(Into::into)
 }
 
 /// Remote provider bucket keyed by provider id.
@@ -356,6 +244,87 @@ pub fn live_secret_ids(device: &EventLogDevice) -> VaultResult<BTreeSet<String>>
         .keys()
         .cloned()
         .collect())
+}
+
+/// Each expected login remains a complete typed value. Tests compare the
+/// exact record under its id without extracting a set of password strings.
+pub struct LoginFixture<'a> {
+    pub id: &'a str,
+    pub website_url: &'a str,
+    pub username: &'a str,
+    pub password: &'a str,
+    pub notes: &'a str,
+}
+
+impl From<&LoginFixture<'_>> for SecretValue {
+    fn from(input: &LoginFixture<'_>) -> Self {
+        Self::Login(LoginSecret {
+            website_url: input.website_url.to_owned(),
+            username: input.username.to_owned(),
+            password: input.password.to_owned(),
+            notes: input.notes.to_owned(),
+        })
+    }
+}
+
+impl LoginFixture<'_> {
+    fn encrypt(&self, device: &EventLogDevice) -> VaultResult<EncryptedSecretPayload> {
+        let value = SecretValue::from(self);
+        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?)?;
+        Ok(EncryptedSecretPayload {
+            id: SecretId::parse(self.id)?,
+            secret_type: SecretType::Login,
+            ciphertext: OpaqueCiphertext::from(ciphertext),
+            identity_fingerprint: value.identity_fingerprint(&device.keys.secrets_key)?,
+            fingerprint: value.fingerprint(&device.keys.secrets_key)?,
+        })
+    }
+
+    pub fn append_to(&self, device: EventLogDevice) -> VaultResult<EventLogDevice> {
+        let secret = self.encrypt(&device)?;
+        Ok(device
+            .append_signed(vec![VaultOperation::SecretCreated { secret }])?
+            .device)
+    }
+
+    pub fn replace_on(&self, request: LoginReplacement<'_>) -> VaultResult<EventLogDevice> {
+        let old_id = SecretId::parse(request.original.id)?;
+        let new_secret = self.encrypt(&request.device)?;
+        Ok(request
+            .device
+            .append_signed(vec![VaultOperation::SecretReplaced { old_id, new_secret }])?
+            .device)
+    }
+
+    /// Verify the login in the device's current projection.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the replicated record has a different secret type or if its
+    /// decrypted contents differ from this login.
+    pub fn assert_on(&self, device: &EventLogDevice) -> anyhow::Result<()> {
+        let graph = device.session.store.load_graph(device.store_id())?;
+        let records = device.project()?.live_secrets(&graph);
+        let Some(record) = records.get(self.id) else {
+            anyhow::bail!("expected the login record to survive replication");
+        };
+        assert_eq!(
+            record.secret_type,
+            RecordTypeDeclarationV1::Secret(SecretType::Login)
+        );
+        let logins =
+            Database::from_stored_records_with_crypto(slice::from_ref(record), &device.crypto)?;
+        assert!(
+            matches!(logins.list().as_slice(), [row] if row.data == SecretValue::from(self)),
+            "replicated login contents changed"
+        );
+        Ok(())
+    }
+}
+
+pub struct LoginReplacement<'a> {
+    pub device: EventLogDevice,
+    pub original: &'a LoginFixture<'a>,
 }
 
 pub struct ProviderEventCopy<'a> {
@@ -391,72 +360,122 @@ impl ProviderEventCopy<'_> {
     }
 }
 
-pub fn pull_provider_into_device(
-    device: EventLogDevice,
-    providers: &ProviderBuckets,
-    provider: &str,
-) -> Result<EventLogDevice, DeviceRejection> {
-    let Some(bucket) = providers.get(provider) else {
-        return Err(DeviceRejection {
-            device,
-            cause: missing_provider_bucket(provider).into(),
-        });
-    };
-    let events = bucket
-        .event_ids()
-        .into_iter()
-        .filter_map(|id| match bucket.get_bytes(&id) {
-            LocalEventBytes::Stored(bytes) => Some((id, bytes.into())),
-            LocalEventBytes::UnknownEvent => None,
+pub struct ProviderRead<'a> {
+    pub buckets: &'a ProviderBuckets,
+    pub name: &'a str,
+}
+
+impl EventLogDevice {
+    pub fn pull_from(self, source: &ProviderRead<'_>) -> VaultResult<Self> {
+        let bucket = source
+            .buckets
+            .get(source.name)
+            .ok_or_else(|| missing_provider_bucket(source.name))?;
+        let events = bucket
+            .event_ids()
+            .into_iter()
+            .filter_map(|id| match bucket.get_bytes(&id) {
+                LocalEventBytes::Stored(bytes) => Some((id, bytes.into())),
+                LocalEventBytes::UnknownEvent => None,
+            })
+            .collect::<Vec<_>>();
+        self.union_events(&events).map_err(Into::into)
+    }
+}
+
+/// The request exists only after its signed event is appended. A consuming
+/// answer binds both the label and the encryption keys from that request.
+pub struct PendingJoin {
+    request: JoinRequest,
+    label: MemberLabel,
+}
+
+pub struct JoinRejection {
+    pub pending: PendingJoin,
+    pub device: EventLogDevice,
+    pub cause: VaultError,
+}
+
+impl From<JoinRejection> for VaultError {
+    fn from(rejected: JoinRejection) -> Self {
+        rejected.cause
+    }
+}
+
+pub struct JoinApplicant<'a> {
+    pub key: &'a AppKey,
+    pub label: &'a str,
+}
+
+impl EventLogDevice {
+    pub fn request_join(
+        self,
+        applicant: &JoinApplicant<'_>,
+    ) -> Result<DeviceJoinRequested, DeviceRejection> {
+        let request = JoinRequest {
+            device_id: applicant.key.app_id().clone(),
+            public_key: applicant.key.public_key(),
+            signing_public_key: self.session.signing.public_key(),
+            requested_at: TS.to_owned(),
+        };
+        let label = MemberLabel::from(applicant.label.to_owned());
+        let appended = self.append_signed(vec![VaultOperation::JoinRequested {
+            device_id: request.device_id.clone(),
+            encryption_public_key: request.public_key.clone(),
+            signing_public_key: request.signing_public_key.clone(),
+            label: label.clone(),
+        }])?;
+        Ok(DeviceJoinRequested {
+            device: appended.device,
+            join: PendingJoin { request, label },
         })
-        .collect::<Vec<_>>();
-    device.union_events(&events)
+    }
 }
 
-pub fn request_join(
-    device: EventLogDevice,
-    joiner: &AppKey,
-    label: &str,
-) -> Result<DeviceJoinRequested, DeviceRejection> {
-    let signing_public_key = device.session.signing.public_key();
-    let join = JoinRequest {
-        device_id: joiner.app_id().clone(),
-        public_key: joiner.public_key(),
-        signing_public_key: signing_public_key.clone(),
-        requested_at: TS.to_owned(),
-    };
-    let appended = device.append_signed(vec![VaultOperation::JoinRequested {
-        device_id: join.device_id.clone(),
-        encryption_public_key: join.public_key.clone(),
-        signing_public_key,
-        label: MemberLabel::from_trusted(label.to_owned()),
-    }])?;
-    Ok(DeviceJoinRequested {
-        device: appended.device,
-        join,
-    })
-}
-
-pub fn approve_join(
-    device: EventLogDevice,
-    join: &JoinRequest,
-    label: &str,
-) -> Result<EventLogDevice, DeviceRejection> {
-    let prepared: VaultResult<_> = (|| {
+impl PendingJoin {
+    fn approval(&self, device: &EventLogDevice) -> VaultResult<VaultOperation> {
         Ok(VaultOperation::JoinApproved {
-            device_id: join.device_id.clone(),
-            encryption_public_key: join.public_key.clone(),
-            signing_public_key: join.signing_public_key.clone(),
-            label: MemberLabel::from_trusted(label.to_owned()),
-            secrets_key_ciphertext: device.secrets_key.seal_for(&join.public_key)?,
-            members_key_ciphertext: device.members_key.seal_for(&join.public_key)?,
+            device_id: self.request.device_id.clone(),
+            encryption_public_key: self.request.public_key.clone(),
+            signing_public_key: self.request.signing_public_key.clone(),
+            label: self.label.clone(),
+            secrets_key_ciphertext: device.keys.secrets_key.seal_for(&self.request.public_key)?,
+            members_key_ciphertext: device.keys.members_key.seal_for(&self.request.public_key)?,
         })
-    })();
-    let operation = match prepared {
-        Ok(operation) => operation,
-        Err(cause) => return Err(DeviceRejection { device, cause }),
-    };
-    Ok(device.append_signed(vec![operation])?.device)
+    }
+
+    pub fn approve(self, device: EventLogDevice) -> Result<DeviceAppended, JoinRejection> {
+        let operation = match self.approval(&device) {
+            Ok(operation) => operation,
+            Err(cause) => {
+                return Err(JoinRejection {
+                    device,
+                    pending: self,
+                    cause,
+                });
+            }
+        };
+        device
+            .append_signed(vec![operation])
+            .map_err(|rejected| JoinRejection {
+                device: rejected.device,
+                cause: rejected.cause,
+                pending: self,
+            })
+    }
+
+    pub fn deny(self, device: EventLogDevice) -> Result<DeviceAppended, JoinRejection> {
+        let denial = VaultOperation::JoinDenied {
+            device_id: self.request.device_id.clone(),
+        };
+        device
+            .append_signed(vec![denial])
+            .map_err(|rejected| JoinRejection {
+                device: rejected.device,
+                cause: rejected.cause,
+                pending: self,
+            })
+    }
 }
 
 pub fn push_device_outbox(
@@ -488,22 +507,4 @@ pub fn union_device_from_providers(
         }
     }
     device.union_events(&remote)
-}
-
-pub fn sample_stored_vault_yaml(crypto: &VaultCrypto) -> VaultResult<String> {
-    let mut db = Database::new();
-    db.insert(
-        SecretId::from_vault_record("secret_imported000"),
-        SecretValue::ApiKey(nook_core::ApiKeySecret {
-            website_url: "https://example.com".to_owned(),
-            key: "import-value".to_owned(),
-            expires_at: String::new(),
-        }),
-    );
-    let records = db.to_stored_records_with_crypto(crypto)?;
-    Ok(
-        nook_core::VaultRecordSet::serialize(&records, VaultFormat::Yaml)?
-            .as_str()
-            .to_owned(),
-    )
 }

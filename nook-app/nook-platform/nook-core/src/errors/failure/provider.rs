@@ -21,7 +21,9 @@ impl ProviderFailure {
     /// exposing any of the response body.
     pub(super) fn message(self) -> FailureMessage {
         match self.cause {
-            ProviderFailureCause::Answered(answer) => self.request.answer_message(answer.meaning),
+            ProviderFailureCause::Answered(answer) => {
+                self.request.answer_message(StatusMeaning::from(answer))
+            }
             ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape)
             | ProviderFailureCause::Protocol(
                 ProtocolViolation::UnexpectedEvent | ProtocolViolation::EventContentDiverged,
@@ -55,58 +57,35 @@ pub enum ProviderRequest {
 
 impl ProviderRequest {
     fn answer_message(self, meaning: StatusMeaning) -> FailureMessage {
-        match self {
-            Self::GoogleDrive(_) => match meaning {
-                StatusMeaning::Unauthorized => FailureMessage::Own(MessageKey::of(
-                    keys::AuthStorageKey::GoogleDriveSignInExpired,
-                )),
+        match (self, meaning) {
+            (Self::GoogleDrive(_), StatusMeaning::Unauthorized) => FailureMessage::Own(
+                MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired),
+            ),
+            (Self::GitHub(_), StatusMeaning::Unauthorized) => {
+                FailureMessage::Own(MessageKey::of(keys::AuthStorageKey::GithubTokenRejected))
+            }
+            // S3's 403 identifies the rejected key regardless of response body.
+            (Self::S3(_), StatusMeaning::Forbidden) => {
+                FailureMessage::Own(MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied))
+            }
+            (
+                Self::GoogleDrive(_) | Self::GitHub(_) | Self::ICloud(_),
+                StatusMeaning::Forbidden,
+            )
+            | (Self::S3(_) | Self::ICloud(_), StatusMeaning::Unauthorized)
+            | (
+                Self::GoogleDrive(_) | Self::GitHub(_) | Self::ICloud(_) | Self::S3(_),
                 StatusMeaning::Informational
                 | StatusMeaning::UnexpectedSuccess
                 | StatusMeaning::Redirection
-                | StatusMeaning::Forbidden
                 | StatusMeaning::NotFound
                 | StatusMeaning::Conflict
                 | StatusMeaning::PreconditionFailed
                 | StatusMeaning::RateLimited
                 | StatusMeaning::ClientError
                 | StatusMeaning::ServerError
-                | StatusMeaning::NonStandard => FailureMessage::Operation,
-            },
-            Self::GitHub(_) => match meaning {
-                StatusMeaning::Unauthorized => {
-                    FailureMessage::Own(MessageKey::of(keys::AuthStorageKey::GithubTokenRejected))
-                }
-                StatusMeaning::Informational
-                | StatusMeaning::UnexpectedSuccess
-                | StatusMeaning::Redirection
-                | StatusMeaning::Forbidden
-                | StatusMeaning::NotFound
-                | StatusMeaning::Conflict
-                | StatusMeaning::PreconditionFailed
-                | StatusMeaning::RateLimited
-                | StatusMeaning::ClientError
-                | StatusMeaning::ServerError
-                | StatusMeaning::NonStandard => FailureMessage::Operation,
-            },
-            // Every S3 `403` is this key's failure, whatever its body says:
-            // a refused, unknown, or mis-signed key alike.
-            Self::S3(_) => match meaning {
-                StatusMeaning::Forbidden => {
-                    FailureMessage::Own(MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied))
-                }
-                StatusMeaning::Informational
-                | StatusMeaning::UnexpectedSuccess
-                | StatusMeaning::Redirection
-                | StatusMeaning::Unauthorized
-                | StatusMeaning::NotFound
-                | StatusMeaning::Conflict
-                | StatusMeaning::PreconditionFailed
-                | StatusMeaning::RateLimited
-                | StatusMeaning::ClientError
-                | StatusMeaning::ServerError
-                | StatusMeaning::NonStandard => FailureMessage::Operation,
-            },
-            Self::ICloud(_) => FailureMessage::Operation,
+                | StatusMeaning::NonStandard,
+            ) => FailureMessage::Operation,
         }
     }
 }
@@ -215,27 +194,27 @@ pub enum ProviderFailureCause {
 #[tsify(type = "{ status: number; meaning: StatusMeaning }")]
 pub struct ProviderAnswer {
     status: StatusCode,
-    meaning: StatusMeaning,
 }
 
-impl ProviderAnswer {
-    #[must_use]
-    pub const fn status(self) -> StatusCode {
-        self.status
-    }
+#[derive(Debug, thiserror::Error)]
+#[error("S3 request failed with status {}", .0.as_u16())]
+pub(crate) struct RejectedS3Status(StatusCode);
 
-    #[must_use]
-    pub const fn meaning(self) -> StatusMeaning {
-        self.meaning
+impl From<&ProviderAnswer> for RejectedS3Status {
+    fn from(answer: &ProviderAnswer) -> Self {
+        Self(answer.status)
+    }
+}
+
+impl From<ProviderAnswer> for StatusMeaning {
+    fn from(answer: ProviderAnswer) -> Self {
+        Self::from(answer.status)
     }
 }
 
 impl From<StatusCode> for ProviderAnswer {
     fn from(status: StatusCode) -> Self {
-        Self {
-            status,
-            meaning: StatusMeaning::from(status),
-        }
+        Self { status }
     }
 }
 
@@ -250,7 +229,7 @@ impl From<ProviderAnswer> for ProviderAnswerWire {
     fn from(answer: ProviderAnswer) -> Self {
         Self {
             status: answer.status.as_u16(),
-            meaning: answer.meaning,
+            meaning: StatusMeaning::from(answer),
         }
     }
 }
@@ -270,13 +249,10 @@ impl TryFrom<ProviderAnswerWire> for ProviderAnswer {
     type Error = ProviderAnswerMismatch;
 
     fn try_from(wire: ProviderAnswerWire) -> Result<Self, Self::Error> {
-        let answer = StatusCode::from_u16(wire.status)
-            .map(Self::from)
-            .map_err(|_| ProviderAnswerMismatch::InvalidStatus)?;
-        if wire.meaning == answer.meaning {
-            Ok(answer)
-        } else {
-            Err(ProviderAnswerMismatch::MeaningMismatch)
+        match StatusCode::from_u16(wire.status).map(Self::from) {
+            Ok(answer) if wire.meaning == StatusMeaning::from(answer) => Ok(answer),
+            Ok(_) => Err(ProviderAnswerMismatch::MeaningMismatch),
+            Err(_) => Err(ProviderAnswerMismatch::InvalidStatus),
         }
     }
 }
@@ -447,8 +423,7 @@ mod tests {
             (999, StatusMeaning::NonStandard),
         ] {
             let answer = ProviderAnswer::from(StatusCode::from_u16(status)?);
-            assert_eq!(answer.meaning(), meaning, "{status}");
-            assert_eq!(answer.status().as_u16(), status);
+            assert_eq!(StatusMeaning::from(answer), meaning, "{status}");
         }
         Ok(())
     }

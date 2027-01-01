@@ -15,7 +15,7 @@ use super::{
 use nook_i18n::keys;
 
 /// One vault's section with the keyring that orders it.
-pub(super) struct SiteSecretSectionDraft {
+struct SiteSecretSectionDraft {
     keyring: SiteSecretKeyring,
     section: SiteSecretSection,
 }
@@ -27,8 +27,8 @@ struct SiteSecretKeyringSections {
 }
 
 /// Keyrings in order of their first vault in the pairing grants.
-#[derive(Default)]
 pub(super) struct SiteSecretSectionGrouping {
+    need: SitePageNeed,
     keyrings: Vec<SiteSecretKeyringSections>,
 }
 
@@ -61,7 +61,7 @@ impl SiteSecretAccount {
 impl SiteSecretVault {
     /// The vault's section: its keyring and vault labels with the rows the
     /// page needs.
-    pub(super) fn section(self, need: SitePageNeed) -> SiteSecretSectionDraft {
+    fn section(self, need: SitePageNeed) -> SiteSecretSectionDraft {
         let Self {
             vault_store_id,
             vault_name,
@@ -91,17 +91,17 @@ impl SiteSecretVault {
         let section = SiteSecretSection {
             keyring: keyring.name.clone(),
             vault: SiteSecretVaultLabel::from(vault_name),
-            content: SiteSecretSectionContent::of(rows),
+            content: rows.into(),
             vault_store_id,
         };
         SiteSecretSectionDraft { keyring, section }
     }
 }
 
-impl SiteSecretSectionContent {
+impl From<Vec<SiteSecretRow>> for SiteSecretSectionContent {
     /// Rows sorted by kind, then by title, then by account, ignoring case; or
     /// the empty line when the vault has nothing the page needs.
-    fn of(mut rows: Vec<SiteSecretRow>) -> Self {
+    fn from(mut rows: Vec<SiteSecretRow>) -> Self {
         rows.sort_by_cached_key(|row| SiteSecretRowOrder {
             kind: row.kind,
             title: row.title.sort_key(),
@@ -118,10 +118,19 @@ impl SiteSecretSectionContent {
     }
 }
 
+impl From<SitePageNeed> for SiteSecretSectionGrouping {
+    fn from(need: SitePageNeed) -> Self {
+        Self {
+            need,
+            keyrings: Vec::new(),
+        }
+    }
+}
+
 impl SiteSecretSectionGrouping {
     #[must_use]
-    pub(super) fn with_section(mut self, draft: SiteSecretSectionDraft) -> Self {
-        let SiteSecretSectionDraft { keyring, section } = draft;
+    pub(super) fn with_vault(mut self, vault: SiteSecretVault) -> Self {
+        let SiteSecretSectionDraft { keyring, section } = vault.section(self.need);
         match self
             .keyrings
             .iter_mut()
@@ -135,11 +144,12 @@ impl SiteSecretSectionGrouping {
         }
         self
     }
+}
 
-    /// Preserve first-appearance order while keeping each keyring's vaults together.
-    pub(super) fn listing(self, need: SitePageNeed) -> SiteSecretListing {
-        let sections: Vec<SiteSecretSection> = self
-            .keyrings
+impl From<SiteSecretSectionGrouping> for SiteSecretListing {
+    fn from(grouping: SiteSecretSectionGrouping) -> Self {
+        let SiteSecretSectionGrouping { need, keyrings } = grouping;
+        let sections: Vec<SiteSecretSection> = keyrings
             .into_iter()
             .flat_map(|group| group.sections)
             .collect();

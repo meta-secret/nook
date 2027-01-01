@@ -203,13 +203,8 @@ mod tests {
             bundled.mapped_host("Epic Games"),
             AuthenticatorHostResolution::Resolved(WebsiteHost("epicgames.com".to_owned()))
         );
-        Ok(())
-    }
-
-    #[test]
-    fn unknown_issuer_has_no_mapping() -> anyhow::Result<()> {
         assert_eq!(
-            bundled()?.mapped_host("Totally Unknown Service"),
+            bundled.mapped_host("Totally Unknown Service"),
             AuthenticatorHostResolution::UnmappedIssuer
         );
         Ok(())

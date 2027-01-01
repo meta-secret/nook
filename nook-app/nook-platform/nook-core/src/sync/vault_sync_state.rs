@@ -44,27 +44,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sync_states_keep_variant_owned_data() {
-        let last_sync = VaultLastSync::Synced {
-            at_unix_milliseconds: 1_754_041_200_000.into(),
-        };
-        assert!(matches!(
-            last_sync,
-            VaultLastSync::Synced {
-                at_unix_milliseconds
-            } if u64::from(at_unix_milliseconds) == 1_754_041_200_000
-        ));
-
-        let manual_sync = ManualProviderSync::Running {
-            provider_id: "provider-1".to_owned(),
-        };
-        assert!(matches!(
-            manual_sync,
-            ManualProviderSync::Running { provider_id } if provider_id == "provider-1"
-        ));
-    }
-
-    #[test]
     fn sync_timestamp_preserves_scalar_serialization() -> serde_json::Result<()> {
         let timestamp = VaultSyncUnixMilliseconds::from(1_754_041_200_000);
         let encoded = serde_json::to_string(&timestamp)?;

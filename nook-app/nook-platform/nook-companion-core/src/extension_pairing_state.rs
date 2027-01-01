@@ -18,7 +18,7 @@ pub use authority::*;
 pub use default_vault::*;
 pub use imported_event_log::*;
 pub use joined_keyring::*;
-use std::cmp::Ordering;
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 pub use value_types::*;
 
@@ -174,25 +174,9 @@ impl ExtensionPairingRecord {
                 let Some(vault_store_id) = key.strip_prefix(EXTENSION_GRANT_KEY_PREFIX) else {
                     return Err(ExtensionPairingStateError::UnsupportedKey);
                 };
-                if vault_store_id != grant.vault_store_id.as_str()
-                    || grant.device_id.trim().is_empty()
-                    || grant.device_public_key.trim().is_empty()
-                    || grant.device_signing_public_key.trim().is_empty()
-                    || grant.device_label.trim().is_empty()
-                    || grant.vault_name.trim().is_empty()
-                    || grant.keyring_label.trim().is_empty()
-                    || grant.approved_at.validate().is_err()
-                    || grant.scopes.is_empty()
-                    || grant.event_count.is_zero()
-                    || grant.event_log_heads.is_empty()
-                    || grant
-                        .event_log_heads
-                        .iter()
-                        .any(|head| head.trim().is_empty())
-                    || grant.last_local_sync_at.trim().is_empty()
-                {
-                    return Err(ExtensionPairingStateError::InvalidGrant);
-                }
+                let requested = StoreId::try_from(vault_store_id.to_owned())
+                    .map_err(|_| ExtensionPairingStateError::InvalidGrant)?;
+                grant.validate_for_store(&requested)?;
             }
             Self::Setup(setup) => {
                 if key != EXTENSION_SETUP_KEY
@@ -231,9 +215,10 @@ impl ExtensionPairingState {
         }
         Ok(())
     }
+}
 
-    #[must_use]
-    pub fn from_entries(entries: HashMap<String, ExtensionPairingRecord>) -> Self {
+impl From<HashMap<String, ExtensionPairingRecord>> for ExtensionPairingState {
+    fn from(entries: HashMap<String, ExtensionPairingRecord>) -> Self {
         Self {
             entries: entries
                 .into_iter()
@@ -241,111 +226,140 @@ impl ExtensionPairingState {
                 .collect(),
         }
     }
+}
 
-    #[must_use]
-    pub fn to_entries(&self) -> HashMap<String, ExtensionPairingRecord> {
-        self.entries
-            .iter()
-            .map(|entry| (entry.key.clone(), entry.record.clone()))
-            .collect()
-    }
+/// A storage snapshot checked for key uniqueness and record consistency.
+/// It grants no permission to access a vault or reveal a credential.
+#[derive(Debug)]
+pub struct PairingDirectory<'a> {
+    setup: PairingSetupObservation<'a>,
+    grants: Vec<&'a StoredExtensionPairingGrant>,
+    keyrings: Vec<&'a StoredExtensionKeyring>,
+}
 
-    #[must_use]
-    pub fn ordered_grants(&self) -> Vec<StoredExtensionPairingGrant> {
-        let selected = self.ready_setup();
-        let mut grants: Vec<_> = self
-            .entries
-            .iter()
-            .filter_map(|entry| match &entry.record {
-                ExtensionPairingRecord::Grant(grant) => Some(grant.clone()),
-                ExtensionPairingRecord::Setup(_) | ExtensionPairingRecord::Keyring(_) => None,
-            })
-            .collect();
-        grants.sort_by(|left, right| {
-            let left_selected = matches!(&selected, PairingSetupObservation::Ready(setup) if setup.selected_vault_store_id == left.vault_store_id);
-            let right_selected = matches!(&selected, PairingSetupObservation::Ready(setup) if setup.selected_vault_store_id == right.vault_store_id);
-            right_selected
-                .cmp(&left_selected)
-                .then_with(|| {
-                    right
-                        .approved_at
-                        .partial_cmp(&left.approved_at)
-                        .unwrap_or(Ordering::Equal)
-                })
+impl<'a> TryFrom<&'a ExtensionPairingState> for PairingDirectory<'a> {
+    type Error = ExtensionPairingStateError;
+
+    fn try_from(state: &'a ExtensionPairingState) -> Result<Self, Self::Error> {
+        state.validate()?;
+        let mut setup = PairingSetupObservation::NotConfigured;
+        let mut grants = Vec::new();
+        let mut keyrings = Vec::new();
+        for entry in &state.entries {
+            match &entry.record {
+                ExtensionPairingRecord::Setup(record) => {
+                    setup = PairingSetupObservation::Ready(record);
+                }
+                ExtensionPairingRecord::Grant(grant) => grants.push(grant),
+                ExtensionPairingRecord::Keyring(keyring) => keyrings.push(keyring),
+            }
+        }
+        grants.sort_by_key(|grant| GrantPriority {
+            selection: setup.priority(&grant.vault_store_id),
+            approval: Reverse(grant.approved_at),
         });
-        grants
+        keyrings.sort_by_key(|keyring| Reverse(keyring.approved_at));
+        Ok(Self {
+            setup,
+            grants,
+            keyrings,
+        })
+    }
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct GrantPriority {
+    selection: SelectionPriority,
+    approval: Reverse<ExtensionPairingApprovalEpochMilliseconds>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum SelectionPriority {
+    Default,
+    Other,
+}
+
+impl PairingSetupObservation<'_> {
+    fn priority(&self, store_id: &StoreId) -> SelectionPriority {
+        match self {
+            Self::Ready(setup) if &setup.selected_vault_store_id == store_id => {
+                SelectionPriority::Default
+            }
+            Self::Ready(_) | Self::NotConfigured => SelectionPriority::Other,
+        }
+    }
+}
+
+impl PairingDirectory<'_> {
+    #[must_use]
+    pub fn ordered_grants(&self) -> &[&StoredExtensionPairingGrant] {
+        &self.grants
     }
 
     #[must_use]
     pub fn selected_grant(&self) -> SelectedExtensionPairingGrant {
-        match self.ready_setup() {
+        match self.setup {
             PairingSetupObservation::NotConfigured => SelectedExtensionPairingGrant::NotSelected,
-            PairingSetupObservation::Ready(setup) => match self
-                .grant(&setup.selected_vault_store_id)
-            {
-                PairingGrantObservation::NotStored => SelectedExtensionPairingGrant::NotSelected,
-                PairingGrantObservation::Stored(grant) => SelectedExtensionPairingGrant::Selected {
-                    grant: Box::new(grant.clone()),
-                },
-            },
+            PairingSetupObservation::Ready(setup) => {
+                self.grant(&setup.selected_vault_store_id).into()
+            }
         }
     }
 
     #[must_use]
     pub fn first_grant(&self) -> SelectedExtensionPairingGrant {
-        match self.ordered_grants().into_iter().next() {
+        match self.grants.first() {
             Some(grant) => SelectedExtensionPairingGrant::Selected {
-                grant: Box::new(grant),
+                grant: Box::new((*grant).clone()),
             },
             None => SelectedExtensionPairingGrant::NotSelected,
         }
     }
 
     #[must_use]
-    pub fn setup_after_removal(
-        &self,
-        removed_vault_store_id: &StoreId,
-    ) -> ExtensionSetupAfterRemoval {
-        if let PairingSetupObservation::Ready(setup) = self.ready_setup()
-            && &setup.selected_vault_store_id != removed_vault_store_id
-        {
-            return ExtensionSetupAfterRemoval::Ready {
-                setup: setup.clone(),
-            };
+    pub fn setup_after_removal(&self, removed: &StoreId) -> ExtensionSetupAfterRemoval {
+        match self.setup {
+            PairingSetupObservation::Ready(setup) if &setup.selected_vault_store_id != removed => {
+                return ExtensionSetupAfterRemoval::Ready {
+                    setup: setup.clone(),
+                };
+            }
+            PairingSetupObservation::Ready(_) | PairingSetupObservation::NotConfigured => {}
         }
         match self
-            .ordered_grants()
-            .into_iter()
-            .find(|grant| &grant.vault_store_id != removed_vault_store_id)
+            .grants
+            .iter()
+            .copied()
+            .find(|grant| &grant.vault_store_id != removed)
         {
             Some(grant) => ExtensionSetupAfterRemoval::Ready {
-                setup: ExtensionReadySetup::from_grant(&grant),
+                setup: grant.into(),
             },
             None => ExtensionSetupAfterRemoval::NoPairedVault,
         }
     }
 
-    fn ready_setup(&self) -> PairingSetupObservation<'_> {
-        for entry in &self.entries {
-            if let ExtensionPairingRecord::Setup(setup) = &entry.record
-                && entry.key == EXTENSION_SETUP_KEY
-            {
-                return PairingSetupObservation::Ready(setup);
-            }
-        }
-        PairingSetupObservation::NotConfigured
-    }
-
     fn grant(&self, vault_store_id: &StoreId) -> PairingGrantObservation<'_> {
-        let key = StoredExtensionPairingGrant::storage_key_for(vault_store_id);
-        for entry in &self.entries {
-            if let ExtensionPairingRecord::Grant(grant) = &entry.record
-                && entry.key == key
-            {
-                return PairingGrantObservation::Stored(grant);
-            }
+        match self
+            .grants
+            .iter()
+            .copied()
+            .find(|grant| &grant.vault_store_id == vault_store_id)
+        {
+            Some(grant) => PairingGrantObservation::Stored(grant),
+            None => PairingGrantObservation::NotStored,
         }
-        PairingGrantObservation::NotStored
+    }
+}
+
+impl From<PairingGrantObservation<'_>> for SelectedExtensionPairingGrant {
+    fn from(observation: PairingGrantObservation<'_>) -> Self {
+        match observation {
+            PairingGrantObservation::NotStored => Self::NotSelected,
+            PairingGrantObservation::Stored(grant) => Self::Selected {
+                grant: Box::new(grant.clone()),
+            },
+        }
     }
 }
 
@@ -367,81 +381,53 @@ enum PairingSelection {
 }
 
 impl StoredExtensionPairingGrant {
+    fn validate_for_store(&self, requested: &StoreId) -> Result<(), ExtensionPairingStateError> {
+        if &self.vault_store_id != requested {
+            return Err(ExtensionPairingStateError::InvalidGrant);
+        }
+        self.validate_metadata()
+    }
+
+    fn validate_metadata(&self) -> Result<(), ExtensionPairingStateError> {
+        if self.device_id.trim().is_empty()
+            || self.device_public_key.trim().is_empty()
+            || self.device_signing_public_key.trim().is_empty()
+            || self.device_label.trim().is_empty()
+            || self.vault_name.trim().is_empty()
+            || self.keyring_label.trim().is_empty()
+            || self.scopes.is_empty()
+            || self.event_count.is_zero()
+            || self.event_log_heads.is_empty()
+            || self
+                .event_log_heads
+                .iter()
+                .any(|head| head.trim().is_empty())
+            || self.last_local_sync_at.trim().is_empty()
+        {
+            return Err(ExtensionPairingStateError::InvalidGrant);
+        }
+        Ok(())
+    }
+
     #[must_use]
     pub fn storage_key_for(vault_store_id: &StoreId) -> String {
-        format!("{EXTENSION_GRANT_KEY_PREFIX}{}", vault_store_id.as_str())
+        format!("{EXTENSION_GRANT_KEY_PREFIX}{vault_store_id}")
     }
+}
 
-    pub fn validate_json(value: &str) -> Result<(), ExtensionPairingStateError> {
-        Self::decode_json(value).map(|_| ())
-    }
+impl TryFrom<&str> for StoredExtensionPairingGrant {
+    type Error = ExtensionPairingStateError;
 
-    pub fn decode_json(value: &str) -> Result<Self, ExtensionPairingStateError> {
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         let grant = serde_json::from_str::<Self>(value)
             .map_err(|_| ExtensionPairingStateError::InvalidGrant)?;
-        let key = StoredExtensionPairingGrant::storage_key_for(&grant.vault_store_id);
-        ExtensionPairingRecord::Grant(grant.clone()).validate_for_key(&key)?;
+        grant.validate_metadata()?;
         Ok(grant)
     }
 }
 
-impl ExtensionPairingState {
-    pub fn create(
-        input: CreateExtensionPairingStateInput,
-    ) -> Result<ExtensionPairingState, ExtensionPairingStateError> {
-        let grant = StoredExtensionPairingGrant::from_import(
-            input.grant,
-            input.imported,
-            input.observed_at,
-        )?;
-        Ok(ExtensionPairingState::for_grant(
-            &grant,
-            PairingSelection::Select,
-        ))
-    }
-
-    pub fn refresh_grant(
-        input: RefreshExtensionPairingGrantInput,
-    ) -> Result<ExtensionPairingState, ExtensionPairingStateError> {
-        let approval = ExtensionPairingGrantApproval {
-            vault_type: input.grant.vault_type,
-            device_id: input.grant.device_id,
-            device_public_key: input.grant.device_public_key,
-            device_signing_public_key: input.grant.device_signing_public_key,
-            device_label: input.grant.device_label,
-            vault_store_id: input.grant.vault_store_id,
-            vault_name: input.grant.vault_name,
-            keyring_label: input.grant.keyring_label,
-            approved_at: input.grant.approved_at,
-            scopes: input.grant.scopes,
-            sync_provider_count: input.grant.sync_provider_count,
-        };
-        let grant =
-            StoredExtensionPairingGrant::from_import(approval, input.imported, input.observed_at)?;
-        let selection = PairingSelection::from(input.select);
-        Ok(ExtensionPairingState::for_grant(&grant, selection))
-    }
-
-    fn for_grant(
-        grant: &StoredExtensionPairingGrant,
-        selection: PairingSelection,
-    ) -> ExtensionPairingState {
-        let mut entries = vec![ExtensionPairingEntry {
-            key: StoredExtensionPairingGrant::storage_key_for(&grant.vault_store_id),
-            record: ExtensionPairingRecord::Grant(grant.clone()),
-        }];
-        if matches!(selection, PairingSelection::Select) {
-            entries.push(ExtensionPairingEntry {
-                key: EXTENSION_SETUP_KEY.to_owned(),
-                record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from_grant(grant)),
-            });
-        }
-        ExtensionPairingState { entries }
-    }
-}
-
-impl ExtensionReadySetup {
-    fn from_grant(grant: &StoredExtensionPairingGrant) -> ExtensionReadySetup {
+impl From<&StoredExtensionPairingGrant> for ExtensionReadySetup {
+    fn from(grant: &StoredExtensionPairingGrant) -> Self {
         ExtensionReadySetup {
             status: ExtensionReadySetupStatus::Ready,
             device_label: grant.device_label.clone(),
@@ -454,12 +440,12 @@ impl ExtensionReadySetup {
             last_local_sync_at: grant.last_local_sync_at.clone(),
         }
     }
+}
 
-    pub fn validate_json(value: &str) -> Result<(), ExtensionPairingStateError> {
-        Self::decode_json(value).map(|_| ())
-    }
+impl TryFrom<&str> for ExtensionReadySetup {
+    type Error = ExtensionPairingStateError;
 
-    pub fn decode_json(value: &str) -> Result<Self, ExtensionPairingStateError> {
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         let setup = serde_json::from_str::<Self>(value)
             .map_err(|_| ExtensionPairingStateError::InvalidSetup)?;
         ExtensionPairingRecord::Setup(setup.clone()).validate_for_key(EXTENSION_SETUP_KEY)?;
@@ -483,13 +469,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn granted_event_log_evidence_admission_preserves_imported_fields() -> anyhow::Result<()> {
-        let evidence = Fixture::refresh_input(PairingSelection::Select).imported;
-        assert_eq!(evidence.clone().admit()?, evidence);
-        Ok(())
-    }
-
-    #[test]
     fn granted_event_log_evidence_rejects_each_inconsistent_shape() {
         for (event_count, heads) in [
             (0, vec!["event-4".to_owned()]),
@@ -502,9 +481,16 @@ mod tests {
                 ..Fixture::refresh_input(PairingSelection::Select).imported
             };
             assert!(matches!(
-                evidence.admit(),
+                evidence.clone().admit(),
                 Err(ImportedExtensionEventLogError)
             ));
+            assert_eq!(
+                ExtensionPairingState::try_from(RefreshExtensionPairingGrantInput {
+                    imported: evidence,
+                    ..Fixture::refresh_input(PairingSelection::Select)
+                }),
+                Err(ExtensionPairingStateError::InvalidGrant)
+            );
         }
     }
 
@@ -519,19 +505,15 @@ mod tests {
                     ..Fixture::refresh_input(PairingSelection::Select).imported
                 };
                 assert_eq!(evidence.clone().admit()?, evidence);
+                assert_eq!(
+                    ExtensionPairingState::try_from(RefreshExtensionPairingGrantInput {
+                        imported: evidence,
+                        ..Fixture::refresh_input(PairingSelection::Select)
+                    }),
+                    Err(ExtensionPairingStateError::ImportedAccessDenied)
+                );
             }
         }
-        Ok(())
-    }
-
-    #[test]
-    fn validates_grant_against_its_domain_key() -> anyhow::Result<()> {
-        let mut entries = HashMap::new();
-        entries.insert(
-            format!("{EXTENSION_GRANT_KEY_PREFIX}{}", Fixture::store().as_str()),
-            ExtensionPairingRecord::Grant(Fixture::grant()),
-        );
-        ExtensionPairingState::from_entries(entries).validate()?;
         Ok(())
     }
 
@@ -556,9 +538,14 @@ mod tests {
             fields.insert(name.to_owned(), "synthetic-secret".into());
         }
 
-        let state = ExtensionPairingState::from_entries(serde_json::from_value(input)?);
+        let entries: HashMap<String, ExtensionPairingRecord> = serde_json::from_value(input)?;
+        let state = ExtensionPairingState::from(entries);
         state.validate()?;
-        let stored = state.to_entries();
+        let stored: HashMap<_, _> = state
+            .entries
+            .into_iter()
+            .map(|entry| (entry.key, entry.record))
+            .collect();
         assert!(serde_json::to_value(stored)?.eq(&serde_json::to_value(expected)?));
         Ok(())
     }
@@ -605,8 +592,9 @@ mod tests {
             Some(input.grant.keyring_label.as_str())
         );
         assert!(approval.get("identityLabel").is_none());
-        let state = ExtensionPairingState::create(input)?;
+        let state = ExtensionPairingState::try_from(input)?;
         state.validate()?;
+        let state = PairingDirectory::try_from(&state)?;
         assert_eq!(state.selected_grant(), state.first_grant());
         assert_eq!(state.ordered_grants().len(), 1);
         Ok(())
@@ -637,22 +625,40 @@ mod tests {
             observed_at: "2026-07-25T00:00:01.000Z".to_owned(),
         };
 
-        assert_eq!(
-            ExtensionPairingState::create(input),
-            Err(ExtensionPairingStateError::ImportedVaultMismatch)
-        );
+        for imported in [
+            input.imported.clone(),
+            ImportedExtensionEventLog {
+                access_granted: false,
+                ..input.imported.clone()
+            },
+            ImportedExtensionEventLog {
+                heads: Vec::new(),
+                ..input.imported.clone()
+            },
+        ] {
+            assert_eq!(
+                ExtensionPairingState::try_from(CreateExtensionPairingStateInput {
+                    imported,
+                    ..input.clone()
+                }),
+                Err(ExtensionPairingStateError::ImportedVaultMismatch)
+            );
+        }
         Ok(())
     }
 
     #[test]
     fn selected_pairing_grant_refresh_rebuilds_grant_and_setup_metadata() -> anyhow::Result<()> {
-        let state =
-            ExtensionPairingState::refresh_grant(Fixture::refresh_input(PairingSelection::Select))?;
+        let mut input = Fixture::refresh_input(PairingSelection::Select);
+        input.grant.keyring_label = "Work".to_owned();
+        let refresh = ExtensionPairingState::try_from(input)?;
+        let state = PairingDirectory::try_from(&refresh)?;
         let SelectedExtensionPairingGrant::Selected { grant: refreshed } = state.selected_grant()
         else {
             anyhow::bail!("selected refresh must include setup state");
         };
 
+        assert_eq!(refreshed.keyring_label, "Work");
         assert_eq!(refreshed.event_count, ExtensionEventCount::from(4));
         assert_eq!(refreshed.event_log_heads, vec!["event-4"]);
         assert_eq!(refreshed.last_local_sync_at, "2026-07-25T00:00:04.000Z");
@@ -660,15 +666,15 @@ mod tests {
             state.first_grant(),
             SelectedExtensionPairingGrant::Selected { grant: refreshed }
         );
-        state.validate()?;
         Ok(())
     }
 
     #[test]
     fn non_selected_pairing_grant_refresh_updates_only_the_grant() -> anyhow::Result<()> {
-        let state = ExtensionPairingState::refresh_grant(Fixture::refresh_input(
-            PairingSelection::KeepCurrent,
-        ))?;
+        let state =
+            ExtensionPairingState::try_from(Fixture::refresh_input(PairingSelection::KeepCurrent))?;
+        assert_eq!(state.entries.len(), 1);
+        let state = PairingDirectory::try_from(&state)?;
         let SelectedExtensionPairingGrant::Selected { grant: refreshed } = state.first_grant()
         else {
             anyhow::bail!("refresh must include the updated grant");
@@ -681,8 +687,7 @@ mod tests {
             state.selected_grant(),
             SelectedExtensionPairingGrant::NotSelected
         );
-        assert_eq!(state.entries.len(), 1);
-        state.validate()?;
+
         Ok(())
     }
 
@@ -693,7 +698,7 @@ mod tests {
         removed.vault_store_id = Fixture::other_store();
         removed.vault_name = "Removed".to_owned();
         removed.approved_at = Fixture::approved_at("1753488000000")?;
-        let expected = ExtensionReadySetup::from_grant(&selected);
+        let expected = ExtensionReadySetup::from(&selected);
         let state = ExtensionPairingState {
             entries: vec![
                 ExtensionPairingEntry {
@@ -712,7 +717,7 @@ mod tests {
         };
 
         assert_eq!(
-            state.setup_after_removal(&Fixture::other_store()),
+            PairingDirectory::try_from(&state)?.setup_after_removal(&Fixture::other_store()),
             ExtensionSetupAfterRemoval::Ready { setup: expected }
         );
         Ok(())
@@ -734,9 +739,7 @@ mod tests {
             entries: vec![
                 ExtensionPairingEntry {
                     key: EXTENSION_SETUP_KEY.to_owned(),
-                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from_grant(
-                        &selected,
-                    )),
+                    record: ExtensionPairingRecord::Setup(ExtensionReadySetup::from(&selected)),
                 },
                 ExtensionPairingEntry {
                     key: StoredExtensionPairingGrant::storage_key_for(&selected.vault_store_id),
@@ -754,9 +757,9 @@ mod tests {
         };
 
         assert_eq!(
-            state.setup_after_removal(&Fixture::store()),
+            PairingDirectory::try_from(&state)?.setup_after_removal(&Fixture::store()),
             ExtensionSetupAfterRemoval::Ready {
-                setup: ExtensionReadySetup::from_grant(&newer)
+                setup: ExtensionReadySetup::from(&newer)
             }
         );
         Ok(())
@@ -771,73 +774,45 @@ mod tests {
         assert!(fields.remove("identityLabel").is_some());
         assert!(!fields.contains_key("keyringLabel"));
         assert!(serde_json::from_value::<ExtensionPairingGrantApproval>(stored.clone()).is_err());
-        assert!(StoredExtensionPairingGrant::decode_json(&stored.to_string()).is_err());
+        assert!(StoredExtensionPairingGrant::try_from(stored.to_string().as_str()).is_err());
 
         let mut input = Fixture::refresh_input(PairingSelection::Select);
         input.grant.keyring_label = " ".to_owned();
         assert!(
-            StoredExtensionPairingGrant::validate_json(&serde_json::to_string(&input.grant)?)
+            StoredExtensionPairingGrant::try_from(serde_json::to_string(&input.grant)?.as_str())
                 .is_err()
         );
         assert_eq!(
-            ExtensionPairingState::refresh_grant(input),
+            ExtensionPairingState::try_from(input),
             Err(ExtensionPairingStateError::InvalidGrant)
         );
         Ok(())
     }
 
     #[test]
-    fn a_paired_vault_keeps_the_keyring_it_was_approved_under() -> anyhow::Result<()> {
-        let mut input = Fixture::refresh_input(PairingSelection::Select);
-        input.grant.keyring_label = "Work".to_owned();
-
-        let state = ExtensionPairingState::refresh_grant(input)?;
-
+    fn removal_reports_no_setup_when_the_final_grant_is_removed() -> anyhow::Result<()> {
+        let state =
+            ExtensionPairingState::try_from(Fixture::refresh_input(PairingSelection::Select))?;
         assert_eq!(
-            state
-                .ordered_grants()
-                .first()
-                .map(|grant| grant.keyring_label.as_str()),
-            Some("Work")
+            PairingDirectory::try_from(&state)?.setup_after_removal(&Fixture::store()),
+            ExtensionSetupAfterRemoval::NoPairedVault
         );
         Ok(())
     }
 
     #[test]
-    fn removal_reports_no_setup_when_the_final_grant_is_removed() {
-        let selected = Fixture::grant();
-        let state = ExtensionPairingState::for_grant(&selected, PairingSelection::Select);
-
-        assert_eq!(
-            state.setup_after_removal(&Fixture::store()),
-            ExtensionSetupAfterRemoval::NoPairedVault
-        );
-    }
-    #[test]
     fn grant_json_validation_reports_invalid_input() -> anyhow::Result<()> {
         let mut grant = Fixture::grant();
-        StoredExtensionPairingGrant::validate_json(&serde_json::to_string(&grant)?)?;
+        StoredExtensionPairingGrant::try_from(serde_json::to_string(&grant)?.as_str())?;
         for malformed in ["{", "{}"] {
             assert_eq!(
-                StoredExtensionPairingGrant::validate_json(malformed),
+                StoredExtensionPairingGrant::try_from(malformed),
                 Err(ExtensionPairingStateError::InvalidGrant)
             );
         }
         grant.device_id = "  ".to_owned();
         assert_eq!(
-            StoredExtensionPairingGrant::validate_json(&serde_json::to_string(&grant)?),
-            Err(ExtensionPairingStateError::InvalidGrant)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn grant_json_decoder_returns_the_validated_domain_record() -> anyhow::Result<()> {
-        let expected = Fixture::grant();
-        let decoded = StoredExtensionPairingGrant::decode_json(&serde_json::to_string(&expected)?)?;
-        assert_eq!(decoded, expected);
-        assert_eq!(
-            StoredExtensionPairingGrant::decode_json("{}"),
+            StoredExtensionPairingGrant::try_from(serde_json::to_string(&grant)?.as_str()),
             Err(ExtensionPairingStateError::InvalidGrant)
         );
         Ok(())
@@ -849,7 +824,7 @@ mod tests {
         expected.approved_at = Fixture::approved_at("1784937600000")?;
         let canonical_json = serde_json::to_string(&expected)?;
         assert_eq!(
-            StoredExtensionPairingGrant::decode_json(&canonical_json)?,
+            StoredExtensionPairingGrant::try_from(canonical_json.as_str())?,
             expected
         );
 
@@ -859,7 +834,7 @@ mod tests {
         );
         assert_ne!(iso_json, canonical_json);
         assert_eq!(
-            StoredExtensionPairingGrant::decode_json(&iso_json),
+            StoredExtensionPairingGrant::try_from(iso_json.as_str()),
             Err(ExtensionPairingStateError::InvalidGrant)
         );
         Ok(())
@@ -867,29 +842,20 @@ mod tests {
 
     #[test]
     fn setup_json_validation_reports_invalid_input() -> anyhow::Result<()> {
-        let mut setup = ExtensionReadySetup::from_grant(&Fixture::grant());
-        ExtensionReadySetup::validate_json(&serde_json::to_string(&setup)?)?;
+        let mut setup = ExtensionReadySetup::from(&Fixture::grant());
+        assert_eq!(
+            ExtensionReadySetup::try_from(serde_json::to_string(&setup)?.as_str())?,
+            setup
+        );
         for malformed in ["{", "{}"] {
             assert_eq!(
-                ExtensionReadySetup::validate_json(malformed),
+                ExtensionReadySetup::try_from(malformed),
                 Err(ExtensionPairingStateError::InvalidSetup)
             );
         }
         setup.event_count = 0.into();
         assert_eq!(
-            ExtensionReadySetup::validate_json(&serde_json::to_string(&setup)?),
-            Err(ExtensionPairingStateError::InvalidSetup)
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn setup_json_decoder_returns_the_validated_domain_record() -> anyhow::Result<()> {
-        let expected = ExtensionReadySetup::from_grant(&Fixture::grant());
-        let decoded = ExtensionReadySetup::decode_json(&serde_json::to_string(&expected)?)?;
-        assert_eq!(decoded, expected);
-        assert_eq!(
-            ExtensionReadySetup::decode_json("{}"),
+            ExtensionReadySetup::try_from(serde_json::to_string(&setup)?.as_str()),
             Err(ExtensionPairingStateError::InvalidSetup)
         );
         Ok(())

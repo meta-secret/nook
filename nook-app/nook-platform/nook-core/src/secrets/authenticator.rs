@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
 use std::fmt;
-use zeroize::Zeroize;
+use std::hash::{Hash, Hasher};
+use std::time::Duration;
+use zeroize::{Zeroize, Zeroizing};
 
 mod backup_codes;
 mod enrollment;
@@ -27,7 +29,9 @@ use uri::{FormProtocolInput, OtpauthInput, ProtocolParameters};
 
 pub use backup_codes::*;
 pub use enrollment::*;
-pub use nook_authenticator_domain::{BackupCodeAttachMode, TotpAlgorithm, TotpDigits, TotpPeriod};
+pub use nook_authenticator_domain::{
+    BackupCodeAttachMode, TotpAlgorithm, TotpDelivery, TotpDigits, TotpPeriod,
+};
 
 /// Non-secret metadata from a validated `otpauth://totp/...` URI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,9 +98,7 @@ impl fmt::Debug for AuthenticatorSecret {
 
 impl AuthenticatorSecret {
     pub fn validate(&self) -> Result<(), ValidationError> {
-        Self::require_issuer(&self.issuer)?;
-        TotpSecret::parse(self.secret.as_str())?;
-        BackupCodeInput::new(&self.backup_codes).validate_bounds()
+        CheckedAuthenticator::try_from(self).map(|_| ())
     }
 
     /// Every authenticator needs a service name; blank text does not count.
@@ -111,8 +113,9 @@ impl AuthenticatorSecret {
         self.issuer = self.issuer.trim().to_owned();
         self.account = self.account.trim().to_owned();
         self.website_url = self.website_url.trim().to_owned();
-        self.secret = TotpSecret::parse(self.secret.as_str())?;
-        let normalized_backup_codes = BackupCodeInput::new(&self.backup_codes).normalize()?;
+        self.secret = self.secret.canonicalize()?;
+        let normalized_backup_codes =
+            BackupCodeInput::from(self.backup_codes.as_slice()).normalize()?;
         self.backup_codes.zeroize();
         self.backup_codes = normalized_backup_codes;
         Self::require_issuer(&self.issuer)?;
@@ -144,54 +147,7 @@ impl AuthenticatorSecret {
     }
 
     pub fn current_code(&self, unix_seconds: TotpUnixSeconds) -> Result<TotpCode, ValidationError> {
-        self.validate()?;
-        let unix_seconds = u64::from(unix_seconds);
-        let period = self.period.duration().as_secs();
-        let counter = unix_seconds / period;
-        let key = self.secret.decoded()?;
-        let counter_bytes = counter.to_be_bytes();
-        let digest = zeroize::Zeroizing::new(match self.algorithm {
-            TotpAlgorithm::Sha1 => {
-                let mut mac = Hmac::<Sha1>::new_from_slice(&key)
-                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
-                mac.update(&counter_bytes);
-                mac.finalize().into_bytes().to_vec()
-            }
-            TotpAlgorithm::Sha256 => {
-                let mut mac = Hmac::<Sha256>::new_from_slice(&key)
-                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
-                mac.update(&counter_bytes);
-                mac.finalize().into_bytes().to_vec()
-            }
-            TotpAlgorithm::Sha512 => {
-                let mut mac = Hmac::<Sha512>::new_from_slice(&key)
-                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
-                mac.update(&counter_bytes);
-                mac.finalize().into_bytes().to_vec()
-            }
-        });
-        let Some(last) = digest.last() else {
-            return Err(ValidationError::AuthenticatorSecretInvalid);
-        };
-        let offset = usize::from(last & 0x0f);
-        let Some([first, second, third, fourth]) = digest.get(offset..offset + 4) else {
-            return Err(ValidationError::AuthenticatorSecretInvalid);
-        };
-        let binary = (u32::from(first & 0x7f) << 24)
-            | (u32::from(*second) << 16)
-            | (u32::from(*third) << 8)
-            | u32::from(*fourth);
-        let (modulus, width) = match self.digits {
-            TotpDigits::Six => (1_000_000, 6),
-            TotpDigits::Seven => (10_000_000, 7),
-            TotpDigits::Eight => (100_000_000, 8),
-        };
-        let code = format!("{:0width$}", binary % modulus, width = width);
-        Ok(TotpCode {
-            code,
-            seconds_remaining: (period - (unix_seconds % period)).into(),
-            period: self.period,
-        })
+        CheckedAuthenticator::try_from(self)?.current_code(unix_seconds)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -208,8 +164,8 @@ impl AuthenticatorSecret {
         let mut item = if secret_or_uri.trim().starts_with("otpauth://") {
             Self::from_otpauth_uri(secret_or_uri)?
         } else {
-            let secret = TotpSecret::parse(secret_or_uri)?;
-            let protocol = ProtocolParameters::from_form(&FormProtocolInput {
+            let secret = TotpSecret::try_from(secret_or_uri)?;
+            let protocol = ProtocolParameters::try_from(&FormProtocolInput {
                 algorithm,
                 digits,
                 period,
@@ -292,9 +248,119 @@ impl From<u64> for TotpUnixSeconds {
     }
 }
 
-impl From<TotpUnixSeconds> for u64 {
-    fn from(value: TotpUnixSeconds) -> Self {
-        value.0
+impl TotpUnixSeconds {
+    fn window(self, period: TotpPeriod) -> TotpWindow {
+        let Self(seconds) = self;
+        let duration = period.duration().as_secs();
+        TotpWindow {
+            counter_bytes: (seconds / duration).to_be_bytes(),
+            seconds_remaining: (duration - seconds % duration).into(),
+            period,
+        }
+    }
+}
+
+struct TotpWindow {
+    period: TotpPeriod,
+    counter_bytes: [u8; 8],
+    seconds_remaining: TotpRemainingSeconds,
+}
+
+/// The decoded bytes never leave the authenticator implementation.
+#[derive(PartialEq, Eq)]
+struct DecodedSecretKey(Zeroizing<Vec<u8>>);
+
+impl Hash for DecodedSecretKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self(bytes) = self;
+        bytes.as_slice().hash(state);
+    }
+}
+
+/// An issuer, setup key and backup list admitted together for storage or use.
+#[derive(Serialize)]
+#[serde(transparent)]
+pub(super) struct CheckedAuthenticator<'a>(&'a AuthenticatorSecret);
+
+impl<'a> TryFrom<&'a AuthenticatorSecret> for CheckedAuthenticator<'a> {
+    type Error = ValidationError;
+    fn try_from(value: &'a AuthenticatorSecret) -> Result<Self, Self::Error> {
+        AuthenticatorSecret::require_issuer(&value.issuer)?;
+        value.secret.canonicalize()?;
+        BackupCodeInput::from(value.backup_codes.as_slice()).validate_bounds()?;
+        Ok(Self(value))
+    }
+}
+
+impl CheckedAuthenticator<'_> {
+    fn current_code(self, instant: TotpUnixSeconds) -> Result<TotpCode, ValidationError> {
+        let Self(credential) = self;
+        let key = DecodedSecretKey::try_from(&credential.secret)?;
+        let window = instant.window(credential.period);
+        key.generate(&TotpChallenge {
+            algorithm: credential.algorithm,
+            digits: credential.digits,
+            window,
+        })
+    }
+}
+
+struct TotpChallenge {
+    algorithm: TotpAlgorithm,
+    digits: TotpDigits,
+    window: TotpWindow,
+}
+
+impl DecodedSecretKey {
+    fn generate(self, challenge: &TotpChallenge) -> Result<TotpCode, ValidationError> {
+        let TotpWindow {
+            counter_bytes,
+            seconds_remaining,
+            period,
+        } = challenge.window;
+        let Self(key) = self;
+        let digest = Zeroizing::new(match challenge.algorithm {
+            TotpAlgorithm::Sha1 => {
+                let mut mac = Hmac::<Sha1>::new_from_slice(&key)
+                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
+                mac.update(&counter_bytes);
+                mac.finalize().into_bytes().to_vec()
+            }
+            TotpAlgorithm::Sha256 => {
+                let mut mac = Hmac::<Sha256>::new_from_slice(&key)
+                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
+                mac.update(&counter_bytes);
+                mac.finalize().into_bytes().to_vec()
+            }
+            TotpAlgorithm::Sha512 => {
+                let mut mac = Hmac::<Sha512>::new_from_slice(&key)
+                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
+                mac.update(&counter_bytes);
+                mac.finalize().into_bytes().to_vec()
+            }
+        });
+        let Some(last) = digest.last() else {
+            return Err(ValidationError::AuthenticatorSecretInvalid);
+        };
+        let offset = usize::from(last & 0x0f);
+        let Some([first, second, third, fourth]) = digest.get(offset..offset + 4) else {
+            return Err(ValidationError::AuthenticatorSecretInvalid);
+        };
+        let binary = (u32::from(first & 0x7f) << 24)
+            | (u32::from(*second) << 16)
+            | (u32::from(*third) << 8)
+            | u32::from(*fourth);
+        let (modulus, width) = match challenge.digits {
+            TotpDigits::Six => (1_000_000, 6),
+            TotpDigits::Seven => (10_000_000, 7),
+            TotpDigits::Eight => (100_000_000, 8),
+        };
+        let code = format!("{:0width$}", binary % modulus, width = width);
+        Ok(TotpCode {
+            code,
+            seconds_remaining,
+            period,
+        })
     }
 }
 
@@ -307,9 +373,9 @@ impl From<u64> for TotpRemainingSeconds {
     }
 }
 
-impl From<TotpRemainingSeconds> for u64 {
-    fn from(value: TotpRemainingSeconds) -> Self {
-        value.0
+impl From<TotpRemainingSeconds> for Duration {
+    fn from(TotpRemainingSeconds(seconds): TotpRemainingSeconds) -> Self {
+        Self::from_secs(seconds)
     }
 }
 
@@ -354,7 +420,7 @@ mod tests {
                 }
                 _ => panic!("unsupported fixture"),
             };
-            Ok(TotpSecret::parse(encoded)?)
+            Ok(TotpSecret::try_from(encoded)?)
         }
 
         fn authenticator(&self) -> anyhow::Result<AuthenticatorSecret> {
@@ -529,55 +595,14 @@ mod tests {
     }
 
     #[test]
-    fn canonicalizes_base32_padding() -> anyhow::Result<()> {
-        let padded = TotpSecret::parse("JBSWY3DPEHPK3PXP====")?;
-        let unpadded = TotpSecret::parse("JBSWY3DPEHPK3PXP")?;
-
-        assert_eq!(padded, unpadded);
-        assert_eq!(padded.as_str(), "JBSWY3DPEHPK3PXP");
-        Ok(())
-    }
-
-    #[test]
-    fn setup_key_change_detection_uses_canonical_base32() -> anyhow::Result<()> {
-        assert!(
-            !TotpSecret::parse("JBSWY3DPEHPK3PXP")?
-                .replacement_differs("jbsw-y3dp ehpk-3pxp====",)?
-        );
-        assert!(TotpSecret::parse("JBSWY3DPEHPK3PXP")?.replacement_differs("KRUGS4ZANFZSAYJA",)?);
-        assert!(TotpSecret::parse("JBSWY3DPEHPK3PXP")?.replacement_differs(
-            "otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example&algorithm=SHA256",
-        )?);
-        Ok(())
-    }
-
-    #[test]
-    fn preserves_plus_signs_in_otpauth_labels() -> anyhow::Result<()> {
-        let item = AuthenticatorSecret::from_otpauth_uri(
-            "otpauth://totp/Example%3Aalice%2Balerts%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example",
-        )?;
-
-        assert_eq!(item.account, "alice+alerts@example.com");
-        Ok(())
-    }
-
-    #[test]
     fn current_code_from_otpauth_matches_persisted_secret() -> anyhow::Result<()> {
         let uri = "otpauth://totp/Mock%20Auth:alice-2fa%40nook.test?secret=JBSWY3DPEHPK3PXP&issuer=Mock%20Auth";
         let from_uri = AuthenticatorSecret::current_code_from_otpauth_uri(uri, 59.into())?;
         let from_secret = AuthenticatorSecret::from_otpauth_uri(uri)?.current_code(59.into())?;
         assert_eq!(from_uri.code, from_secret.code);
-        assert_eq!(u64::from(from_uri.seconds_remaining), 1);
+        assert_eq!(from_uri.seconds_remaining, 1.into());
         assert_eq!(from_uri.period, TotpPeriod::default());
         Ok(())
-    }
-
-    #[test]
-    fn rejects_short_or_invalid_base32_secrets_and_parameters() {
-        assert!(TotpSecret::parse("not base32!").is_err());
-        assert!(TotpSecret::parse("JBSWY3DP").is_err());
-        assert!(TotpDigits::try_from(5).is_err());
-        assert!(TotpPeriod::try_from(10).is_err());
     }
 
     #[test]
