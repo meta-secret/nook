@@ -11,6 +11,8 @@ use crate::secrets::import_support::csv_reader::OptionalPasswordColumn;
 use csv::StringRecord;
 use std::collections;
 
+#[derive(PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
 enum KeeperOptionalColumn {
     Folder,
     SharedFolder,
@@ -18,10 +20,7 @@ enum KeeperOptionalColumn {
 
 impl KeeperOptionalColumn {
     fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
-        match self {
-            Self::Folder => headers.find(&["folder"]),
-            Self::SharedFolder => headers.find(&["shared folder", "sharedfolder"]),
-        }
+        headers.find_variant(self)
     }
 }
 

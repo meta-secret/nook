@@ -15,7 +15,7 @@ use super::import_support::{CsvExportColumn, CsvHeaders};
 use thiserror::Error;
 
 /// Required headers across the supported Dashlane CSV categories.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString)]
 #[strum(serialize_all = "lowercase")]
 pub enum DashlaneColumn {
     Username,
@@ -28,11 +28,8 @@ pub enum DashlaneColumn {
 impl DashlaneColumn {
     fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
         match self {
-            Self::Username => headers.find(&["username"]),
+            Self::Username | Self::Title | Self::Note | Self::Type => headers.find_variant(self),
             Self::Password => RequiredPasswordHeader::Standard(headers).find(),
-            Self::Title => headers.find(&["title"]),
-            Self::Note => headers.find(&["note"]),
-            Self::Type => headers.find(&["type"]),
         }
     }
 
