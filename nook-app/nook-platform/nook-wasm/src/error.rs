@@ -280,7 +280,10 @@ mod tests {
         ));
         assert!(!format!("{error:?}").contains("private9input"));
         assert!(
-            error.to_string() == "Device-key authorization did not decrypt the device identity."
+            error
+                .to_string()
+                .eq("Device-key authorization did not decrypt the device identity."),
+            "unexpected device protection diagnostic"
         );
         assert_eq!(
             NookFailure::from(&error),
