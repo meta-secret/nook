@@ -60,8 +60,8 @@ pub use event::{
 };
 pub use event_bytes::{
     Base64EventDocument, CanonicalEventBodyBytes, EpochRecoveryDocuments, EventStorageBytes,
-    EventStorageDocument, EventStorageText, GitBlobChecksum, GitObjectId, GitObjectReference,
-    InvalidGitObjectId, MultipartEvent,
+    EventStorageDocument, EventStorageRow, EventStorageText, GitBlobChecksum, GitObjectId,
+    GitObjectReference, InvalidGitObjectId, MultipartEvent,
 };
 pub use fingerprint::{SecretFingerprint, SecretFingerprintError};
 pub use graph::{
