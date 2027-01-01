@@ -135,45 +135,32 @@ impl TryFrom<&StoredSecretRecord> for VaultMetaRecordVersions {
     type Error = MultiDeviceError;
 
     fn try_from(record: &StoredSecretRecord) -> MultiDeviceResult<Self> {
-        let key = record.key.as_str();
+        use crate::ids::VaultMetadataKey;
         if let RecordTypeDeclarationV1::Secret(kind) = record.secret_type {
+            let id = crate::UserSecretId::try_from(record.key.clone())?;
             return Ok(Self::V2(VaultMetaRecordV2::Secret(
-                SecretId::parse(key)?,
+                id.into(),
                 kind,
                 record.value.clone(),
             )));
         }
-        if let Some(id) = key.strip_prefix(SENTINEL_SHARE_RECORD_PREFIX) {
-            return Ok(Self::V2(VaultMetaRecordV2::SentinelShare(
-                AppId::parse(id)?,
-                SentinelShareEnvelope::parse_sentinel_share_envelope(record.value.as_str())?,
-            )));
-        }
-        if let Some(id) = key.strip_prefix(MEMBER_RECORD_PREFIX) {
-            return Ok(Self::V2(VaultMetaRecordV2::Member(
-                AuthKeyId::parse(id)?,
-                record.value.clone(),
-            )));
-        }
-        if AuthKeyId::is_valid(key) {
-            return Ok(Self::V2(VaultMetaRecordV2::Auth(
-                AuthKeyId::parse(key)?,
-                AuthEnvelopes::parse(record.value.as_str())?,
-            )));
-        }
-        if AppId::is_valid(key) {
-            let join = JoinRequest::parse_json(record.value.as_str())?;
-            if join.device_id.as_str() != key {
-                return Err(MultiDeviceError::InvalidMemberId);
+        Ok(Self::V2(match VaultMetadataKey::try_from(&record.key)? {
+            VaultMetadataKey::SentinelShare(id) => VaultMetaRecordV2::SentinelShare(
+                id,
+                SentinelShareEnvelope::try_from(&record.value)?,
+            ),
+            VaultMetadataKey::Member(id) => VaultMetaRecordV2::Member(id, record.value.clone()),
+            VaultMetadataKey::Auth(id) => {
+                VaultMetaRecordV2::Auth(id, AuthEnvelopes::try_from(&record.value)?)
             }
-            return Ok(Self::V2(VaultMetaRecordV2::Join(
-                join.device_id.clone(),
-                join,
-            )));
-        }
-        Err(MultiDeviceError::MissingSecretType {
-            key: key.to_owned(),
-        })
+            VaultMetadataKey::Join(id) => {
+                let join = JoinRequest::try_from(&record.value)?;
+                if join.device_id != id {
+                    return Err(MultiDeviceError::InvalidMemberId);
+                }
+                VaultMetaRecordV2::Join(id, join)
+            }
+        }))
     }
 }
 
@@ -189,7 +176,7 @@ impl TryFrom<VaultMetaRecordV2> for StoredSecretRecord {
                 value: payload,
             },
             VaultMetaRecordV2::Auth(auth_id, envelopes) => Self {
-                key: SecretId::from_vault_record(auth_id.as_str()),
+                key: SecretId::from(auth_id),
                 secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from(
                     serde_json::to_string(&envelopes)
@@ -202,7 +189,7 @@ impl TryFrom<VaultMetaRecordV2> for StoredSecretRecord {
                     return Err(MultiDeviceError::InvalidMemberId);
                 }
                 Self {
-                    key: SecretId::from_vault_record(join.device_id.as_str()),
+                    key: SecretId::from(&join.device_id),
                     secret_type: RecordTypeDeclarationV1::Undeclared,
                     value: StoredRecordPayload::from(
                         serde_json::to_string(&join)
@@ -539,7 +526,16 @@ mod tests {
             anyhow::bail!("expected a join request");
         };
         assert_eq!(request.signing_public_key, signer);
-        assert_eq!(&JoinRequest::parse_json(row.value.as_str())?, request);
+        assert_eq!(&JoinRequest::try_from(&row.value)?, request);
+        let other = AppKey::generate()?;
+        let mismatched = StoredSecretRecord {
+            key: SecretId::from(other.app_id()),
+            ..row.clone()
+        };
+        assert!(matches!(
+            VaultMetaRecord::try_from(&mismatched),
+            Err(MultiDeviceError::InvalidMemberId)
+        ));
         assert_eq!(StoredSecretRecord::try_from(current)?, row);
         Ok(())
     }

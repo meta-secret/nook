@@ -274,7 +274,14 @@ impl IdentityDocumentListItem {
 
     pub(crate) fn search_fields(&self) -> [String; 5] {
         [
-            <&str>::from(self.kind).to_owned(),
+            match self.kind {
+                IdentityDocumentKind::Passport => "passport".to_owned(),
+                IdentityDocumentKind::NationalId => "national-id".to_owned(),
+                IdentityDocumentKind::DriversLicense => "drivers-license".to_owned(),
+                IdentityDocumentKind::SocialSecurity => "social-security".to_owned(),
+                IdentityDocumentKind::TaxId => "tax-id".to_owned(),
+                IdentityDocumentKind::Membership => "membership".to_owned(),
+            },
             self.name_as_printed.clone(),
             self.issuer.clone(),
             self.last4.clone(),

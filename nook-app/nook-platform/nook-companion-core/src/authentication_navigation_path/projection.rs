@@ -3,14 +3,18 @@ use super::AuthenticationNavigationPath;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Tsify)]
+#[serde(try_from = "String")]
 #[tsify(type = "string")]
-pub struct AuthenticationOutcomePathname {
-    segments: Vec<AuthenticationOutcomePathSegment>,
+pub struct AuthenticationOutcomePathname(String);
+
+impl Serialize for AuthenticationOutcomePathname {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(pathname) = self;
+        serializer.serialize_str(pathname)
+    }
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct AuthenticationOutcomePathSegment(String);
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum AuthenticationOutcomePathnameError {
     #[error("pathname exceeds the supported UTF-8 bound")]
@@ -31,22 +35,7 @@ impl TryFrom<String> for AuthenticationOutcomePathname {
         if !value.starts_with('/') || value.contains(['?', '#']) {
             return Err(AuthenticationOutcomePathnameError::NotPathname);
         }
-        Ok(Self {
-            segments: value
-                .split('/')
-                .map(|segment| AuthenticationOutcomePathSegment(segment.to_owned()))
-                .collect(),
-        })
-    }
-}
-impl From<AuthenticationOutcomePathname> for String {
-    fn from(value: AuthenticationOutcomePathname) -> Self {
-        value
-            .segments
-            .into_iter()
-            .map(|segment| segment.0)
-            .collect::<Vec<_>>()
-            .join("/")
+        Ok(Self(value))
     }
 }
 #[derive(Serialize, Deserialize, Tsify)]
@@ -68,6 +57,13 @@ impl From<bool> for AuthenticationNavigationPathObservation {
         }
     }
 }
+impl From<AuthenticationOutcomePathname> for AuthenticationNavigationPathObservation {
+    fn from(AuthenticationOutcomePathname(pathname): AuthenticationOutcomePathname) -> Self {
+        AuthenticationNavigationPath::from(pathname.as_str())
+            .has_authentication_segment()
+            .into()
+    }
+}
 #[derive(Debug, Serialize, Deserialize, Tsify, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AuthenticationNavigationPathProjection {
@@ -75,11 +71,8 @@ pub struct AuthenticationNavigationPathProjection {
 }
 impl From<AuthenticationNavigationPathRequest> for AuthenticationNavigationPathProjection {
     fn from(request: AuthenticationNavigationPathRequest) -> Self {
-        let pathname: String = request.pathname.into();
         Self {
-            observation: AuthenticationNavigationPath::from(pathname.as_str())
-                .has_authentication_segment()
-                .into(),
+            observation: request.pathname.into(),
         }
     }
 }
@@ -98,12 +91,17 @@ mod tests {
                 AuthenticationNavigationPathObservation::Unrelated,
             ),
             ("/", AuthenticationNavigationPathObservation::Unrelated),
+            (
+                "/é//SIGN-IN/",
+                AuthenticationNavigationPathObservation::Authentication,
+            ),
         ] {
             let request = AuthenticationNavigationPathRequest {
                 pathname: pathname.to_owned().try_into()?,
             };
-            let decoded: AuthenticationNavigationPathRequest =
-                serde_json::from_str(&serde_json::to_string(&request)?)?;
+            let encoded = serde_json::to_string(&request)?;
+            assert_eq!(encoded, format!(r#"{{"pathname":"{pathname}"}}"#));
+            let decoded: AuthenticationNavigationPathRequest = serde_json::from_str(&encoded)?;
             assert_eq!(
                 AuthenticationNavigationPathProjection::from(decoded).observation,
                 expected

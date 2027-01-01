@@ -493,7 +493,7 @@ mod tests {
             NookAuthenticationPageObservation::new(1, 1, 0, 0, 0, false, false, false, false, 0);
         assert_eq!(
             authentication_form_observation_priority(&login)?.js_value(),
-            wasm_bindgen::JsValue::from(4)
+            4
         );
         let mut observations = crate::NookAuthenticationPageObservations::new();
         assert!(!authentication_page_observations_are_valid(&observations));

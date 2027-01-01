@@ -148,6 +148,30 @@ impl TryFrom<&StoredRecordPayload> for AgeArmoredCiphertext {
     }
 }
 
+impl TryFrom<&StoredRecordPayload> for crate::SentinelShareEnvelope {
+    type Error = crate::MultiDeviceError;
+
+    fn try_from(StoredRecordPayload(payload): &StoredRecordPayload) -> Result<Self, Self::Error> {
+        Self::parse_sentinel_share_envelope(payload)
+    }
+}
+
+impl TryFrom<&StoredRecordPayload> for crate::AuthEnvelopes {
+    type Error = crate::MultiDeviceError;
+
+    fn try_from(StoredRecordPayload(payload): &StoredRecordPayload) -> Result<Self, Self::Error> {
+        Self::parse(payload)
+    }
+}
+
+impl TryFrom<&StoredRecordPayload> for crate::JoinRequest {
+    type Error = crate::MultiDeviceError;
+
+    fn try_from(StoredRecordPayload(payload): &StoredRecordPayload) -> Result<Self, Self::Error> {
+        Self::parse_json(payload)
+    }
+}
+
 impl StoredRecordPayload {
     #[must_use]
     pub fn as_str(&self) -> &str {

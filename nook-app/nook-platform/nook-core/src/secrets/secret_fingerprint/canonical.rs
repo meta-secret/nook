@@ -151,8 +151,16 @@ impl CanonicalSecretBytes {
                 bytes.append_normalized(&address.country);
             }
             SecretValue::IdentityDocument(document) => {
+                use crate::IdentityDocumentKind;
                 bytes.append("identity-document");
-                bytes.append(document.kind.into());
+                match document.kind {
+                    IdentityDocumentKind::Passport => bytes.append("passport"),
+                    IdentityDocumentKind::NationalId => bytes.append("national-id"),
+                    IdentityDocumentKind::DriversLicense => bytes.append("drivers-license"),
+                    IdentityDocumentKind::SocialSecurity => bytes.append("social-security"),
+                    IdentityDocumentKind::TaxId => bytes.append("tax-id"),
+                    IdentityDocumentKind::Membership => bytes.append("membership"),
+                }
                 bytes.append_normalized(&document.name_as_printed);
                 bytes.append_normalized(&document.issuing_country);
                 bytes.append_normalized(&document.issuer);

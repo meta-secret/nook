@@ -256,15 +256,15 @@ mod tests {
     #[test]
     fn diagnostics_keep_their_public_status_and_reason_spellings() -> anyhow::Result<()> {
         assert_eq!(
-            <&str>::from(VaultKeyAccessDiagnosticStatus::AuthRowMissing),
+            serde_json::to_value(VaultKeyAccessDiagnosticStatus::AuthRowMissing)?,
             "auth_row_missing"
         );
         assert_eq!(
-            <&str>::from(VaultRecordDecryptabilityStatus::DeviceIdentityMismatch),
+            serde_json::to_value(VaultRecordDecryptabilityStatus::DeviceIdentityMismatch)?,
             "device_identity_mismatch"
         );
         assert_eq!(
-            <&str>::from(VaultEpochDiagnosticStatus::OlderEpoch),
+            serde_json::to_value(VaultEpochDiagnosticStatus::OlderEpoch)?,
             "older_epoch"
         );
         let history = VaultEpochHistoryDiagnostic {
