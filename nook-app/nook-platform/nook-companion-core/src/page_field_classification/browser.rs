@@ -363,12 +363,11 @@ mod tests {
     #[test]
     fn idle_labels_cover_normalized_passkey_controls_without_standalone_pass() {
         let terms = IdleAuthenticationTextDependencies::from_classifiers();
-        let labels: Vec<_> = terms
-            .passkey_labels
-            .into_iter()
-            .map(|AuthenticationControlText { value }| value)
-            .collect();
-        assert!(!labels.contains(&"pass"));
+        assert!(
+            !terms
+                .passkey_labels
+                .contains(&AuthenticationControlText::from("pass"))
+        );
         for label in [
             "passKey",
             "PASSKEY",
@@ -385,7 +384,8 @@ mod tests {
                 AuthenticationAdvanceControlObservation::looks_like_passkey_control_label(label)
             );
             let expanded = AuthenticationControlText::from(label).expand_identity_text();
-            assert!(AuthenticationControlText::from(expanded.as_str()).contains_any_word(&labels));
+            AuthenticationControlText::from(expanded.as_str())
+                .assert_contains_label(&terms.passkey_labels);
         }
     }
 
@@ -413,12 +413,8 @@ mod tests {
                 AuthenticationBackupCodesObservation::Present
             );
             let normalized = copy.to_ascii_lowercase();
-            assert!(
-                terms
-                    .recovery_instructions
-                    .iter()
-                    .any(|AuthenticationControlText { value }| normalized.contains(*value))
-            );
+            AuthenticationControlText::from(normalized.as_str())
+                .assert_contains_instruction(&terms.recovery_instructions);
         }
         for copy in [
             "Scan QR with Authenticator",
@@ -436,12 +432,8 @@ mod tests {
                 AuthenticationAuthenticatorSetupObservation::Present
             );
             let normalized = copy.to_ascii_lowercase();
-            assert!(
-                terms
-                    .setup_instructions
-                    .iter()
-                    .any(|AuthenticationControlText { value }| normalized.contains(*value))
-            );
+            AuthenticationControlText::from(normalized.as_str())
+                .assert_contains_instruction(&terms.setup_instructions);
         }
         Ok(())
     }

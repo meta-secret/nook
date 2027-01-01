@@ -1,5 +1,8 @@
 //! Direct browser evidence that filling a one-time code advances the ceremony.
 
+use super::super::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES;
+use super::AuthenticationControlText;
+
 #[derive(strum::EnumString)]
 #[strum(serialize_all = "lowercase", ascii_case_insensitive)]
 enum InputEventAttribute {
@@ -10,57 +13,53 @@ enum InputEventAttribute {
 #[derive(Debug)]
 struct SubmitTokenMismatch;
 
-impl<'a> AuthenticationControlText<'a> {
-    fn strip_token(&self, token: &str) -> Result<&'a str, SubmitTokenMismatch> {
+impl AuthenticationControlText<'_> {
+    fn strip_token(&self, token: &str) -> Result<Self, SubmitTokenMismatch> {
         self.value
             .trim_start()
             .strip_prefix(token)
+            .map(Self::from)
             .ok_or(SubmitTokenMismatch)
     }
-}
-
-impl AuthenticationControlText<'_> {
     fn handler_submits_form(&self) -> bool {
-        let value = self.value;
-        let Ok(value) = AuthenticationControlText::from(value).strip_token("this") else {
+        let Ok(value) = self.strip_token("this") else {
             return false;
         };
-        let Ok(value) = AuthenticationControlText::from(value).strip_token(".") else {
+        let Ok(value) = value.strip_token(".") else {
             return false;
         };
-        let Ok(value) = AuthenticationControlText::from(value).strip_token("form") else {
+        let Ok(value) = value.strip_token("form") else {
             return false;
         };
-        let Ok(value) = AuthenticationControlText::from(value).strip_token(".") else {
+        let Ok(value) = value.strip_token(".") else {
             return false;
         };
-        let Ok(value) = AuthenticationControlText::from(value)
+        let Ok(value) = value
             .strip_token("requestSubmit")
-            .or_else(|_| AuthenticationControlText::from(value).strip_token("submit"))
+            .or_else(|_| value.strip_token("submit"))
         else {
             return false;
         };
-        let Ok(value) = AuthenticationControlText::from(value).strip_token("(") else {
+        let Ok(value) = value.strip_token("(") else {
             return false;
         };
-        let Ok(value) = AuthenticationControlText::from(value).strip_token(")") else {
+        let Ok(remainder) = value.strip_token(")") else {
             return false;
         };
-        let value = value.trim();
-        value.is_empty()
-            || value
+        let trailing = remainder.value.trim();
+        trailing.is_empty()
+            || trailing
                 .strip_prefix(';')
                 .is_some_and(|tail| tail.trim().is_empty())
     }
 }
 
-/// True only when an executable input/change handler directly submits the form.
-use crate::AuthenticationControlText;
 impl AuthenticationControlText<'_> {
+    /// True only when an executable input/change handler directly submits the form.
     #[must_use]
     pub fn looks_like_one_time_code_auto_submit_signal(&self) -> bool {
         let signal = self.value;
-        if signal.len() > super::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES {
+        if signal.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES {
             return false;
         }
         let mut lines = signal
@@ -84,7 +83,6 @@ impl AuthenticationControlText<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES;
     use super::*;
 
     #[test]

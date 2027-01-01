@@ -25,7 +25,6 @@ mod destination_identity;
 mod form_identity;
 mod input_role;
 mod one_time_code_entry;
-mod one_time_code_progression;
 mod passkey;
 pub use one_time_code_entry::{
     OneTimeCodeEntryEvidence, OneTimeCodeEntrySignals, PageInputCharacterLimit, PageInputMaxLength,

@@ -293,6 +293,41 @@ impl From<&AppId> for SecretId {
     }
 }
 
+/// An authentication row uses the owning device's auth key as its exact storage key.
+impl From<AuthKeyId> for SecretId {
+    fn from(AuthKeyId(id): AuthKeyId) -> Self {
+        Self(id)
+    }
+}
+
+/// Only rows without a declared secret type enter metadata classification.
+pub(crate) enum VaultMetadataKey {
+    SentinelShare(AppId),
+    Member(AuthKeyId),
+    Auth(AuthKeyId),
+    Join(AppId),
+}
+
+impl TryFrom<&SecretId> for VaultMetadataKey {
+    type Error = crate::MultiDeviceError;
+
+    fn try_from(SecretId(key): &SecretId) -> MultiDeviceResult<Self> {
+        if let Some(id) = key.strip_prefix(crate::SENTINEL_SHARE_RECORD_PREFIX) {
+            return Ok(Self::SentinelShare(AppId::parse(id)?));
+        }
+        if let Some(id) = key.strip_prefix(crate::MEMBER_RECORD_PREFIX) {
+            return Ok(Self::Member(AuthKeyId::parse(id)?));
+        }
+        if let Ok(id) = AuthKeyId::parse(key) {
+            return Ok(Self::Auth(id));
+        }
+        if let Ok(id) = AppId::parse(key) {
+            return Ok(Self::Join(id));
+        }
+        Err(crate::MultiDeviceError::MissingSecretType { key: key.clone() })
+    }
+}
+
 impl TryFrom<String> for SecretId {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {

@@ -627,15 +627,10 @@ impl AuthenticationRouteIdentity<'_> {
     pub(super) fn password_recovery_evidence(&self) -> AuthenticationPasswordRecoveryEvidence {
         let identity = AuthenticationControlText::from(self.identity).expand_identity_text();
         let text = AuthenticationControlText::from(identity.as_str());
-        if let AuthenticationIdentityPhraseEvidence::Found(phrase) =
+        if let AuthenticationIdentityPhraseEvidence::Found(_) =
             text.identity_phrase_evidence(&["recover", "recovery", "forgot password"])
         {
-            match phrase.value {
-                "recover" | "recovery" | "forgot password" => {
-                    return AuthenticationPasswordRecoveryEvidence::Recovery;
-                }
-                _ => {}
-            }
+            return AuthenticationPasswordRecoveryEvidence::Recovery;
         }
         let AuthenticationIdentityPhraseEvidence::Found(_) =
             text.identity_phrase_evidence(&["reset"])
