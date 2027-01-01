@@ -71,7 +71,7 @@ impl BitwardenIdentity {
         .joined();
         // Bitwarden exports no printed name for its documents.
         let document = |kind, number: &str| {
-            PersonalImportPart::document(IdentityDocumentFields {
+            PersonalImportPart::from(IdentityDocumentFields {
                 kind,
                 number,
                 issuer: "",
@@ -81,9 +81,9 @@ impl BitwardenIdentity {
                 name_as_printed: "",
             })
         };
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: vec![
-                PersonalImportPart::person(PersonFields {
+                PersonalImportPart::from(PersonFields {
                     given_name: &self.first_name,
                     middle_name: &self.middle_name,
                     family_name: &self.last_name,
@@ -93,7 +93,7 @@ impl BitwardenIdentity {
                     home_phone: "",
                     work_phone: "",
                 }),
-                PersonalImportPart::address(AddressFields {
+                PersonalImportPart::from(AddressFields {
                     label: name,
                     address_line1: &self.address1,
                     address_line2: &address_line2,
@@ -106,8 +106,7 @@ impl BitwardenIdentity {
                 document(IdentityDocumentKind::DriversLicense, &self.license_number),
                 PersonalImportPart::identity_ssn_field(&self.ssn),
             ],
-        }
-        .disposition()
+        })
     }
 }
 

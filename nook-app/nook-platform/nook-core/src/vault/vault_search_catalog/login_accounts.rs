@@ -1,7 +1,8 @@
 //! Origin-matched login labels from the authenticated unlocked metadata catalog.
 
 use super::SecretSearchCatalog;
-use crate::{LoginHostMatch, LoginWebsiteHost, SecretId, SecretListItemData, WebsiteHost};
+use crate::secret_view::{SavedWebsiteMatch, SavedWebsiteRequest};
+use crate::{LoginWebsiteHost, SecretId, SecretListItemData, WebsiteHost};
 
 #[derive(Debug, Clone, PartialEq, Eq, derive_more::From)]
 pub struct LoginAccountUsername(String);
@@ -30,34 +31,6 @@ pub struct LoginAccountMetadata {
     pub username: LoginAccountUsername,
     pub website_url: LoginAccountWebsiteUrl,
     pub website_host: WebsiteHost,
-}
-
-/// Whether a saved website belongs to the requesting site, with its display host.
-pub(super) enum SavedWebsiteMatch {
-    Matched(WebsiteHost),
-    Unmatched,
-}
-
-/// One saved website assessed against the requesting site's host.
-pub(super) struct SavedWebsiteRequest<'a> {
-    pub(super) saved: &'a str,
-    pub(super) origin: &'a LoginWebsiteHost,
-}
-
-impl SavedWebsiteRequest<'_> {
-    /// The registrable-domain login policy; unparsable saved websites never match.
-    pub(super) fn assess(&self) -> SavedWebsiteMatch {
-        let Ok(website_host) = WebsiteHost::normalize(self.saved) else {
-            return SavedWebsiteMatch::Unmatched;
-        };
-        let Ok(login_host) = LoginWebsiteHost::try_from(self.saved) else {
-            return SavedWebsiteMatch::Unmatched;
-        };
-        match login_host.matches(self.origin) {
-            LoginHostMatch::Matched => SavedWebsiteMatch::Matched(website_host),
-            LoginHostMatch::Unmatched => SavedWebsiteMatch::Unmatched,
-        }
-    }
 }
 
 impl SecretSearchCatalog {
@@ -188,7 +161,10 @@ mod tests {
             for account in accounts {
                 let saved_url = String::from(account.website_url.clone());
                 assert_eq!(account.secret_id, SecretId::from_vault_record(&saved_url));
-                assert_eq!(account.website_host, WebsiteHost::normalize(&saved_url)?);
+                assert_eq!(
+                    account.website_host,
+                    WebsiteHost::try_from(saved_url.as_str())?
+                );
                 assert_eq!(String::from(account.username), "synthetic-chase-account");
             }
         }
@@ -232,7 +208,7 @@ mod tests {
             String::from(account.website_url.clone()),
             "https://vk.ru/login"
         );
-        assert_eq!(account.website_host, WebsiteHost::normalize("vk.ru")?);
+        assert_eq!(account.website_host, WebsiteHost::try_from("vk.ru")?);
         Ok(())
     }
 
@@ -316,7 +292,10 @@ mod tests {
             String::from(account.website_url.clone()),
             "https://www.microsoft.com/login"
         );
-        assert_eq!(account.website_host.as_str(), "microsoft.com");
+        assert_eq!(
+            account.website_host,
+            WebsiteHost::try_from("microsoft.com")?
+        );
         assert!(
             fixture
                 .catalog

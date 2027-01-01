@@ -58,7 +58,9 @@ impl<'a> TryFrom<&'a [u8]> for OnePasswordArchive<'a> {
             .and_then(BoundedExport::open)
             .map_err(|error| match error {
                 ArchiveError::TooLarge => OnePasswordImportError::ArchiveTooLarge,
-                ArchiveError::Invalid => OnePasswordImportError::archive(error),
+                ArchiveError::Invalid => {
+                    OnePasswordImportError::InvalidArchive("invalid export contents".to_owned())
+                }
             })?;
         Ok(Self { archive })
     }
@@ -107,7 +109,9 @@ impl OnePasswordEntry {
                     Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
                     Self::Data => OnePasswordImportError::ExportDataTooLarge,
                 },
-                EntryError::Invalid => OnePasswordImportError::archive(error),
+                EntryError::Invalid => {
+                    OnePasswordImportError::InvalidArchive("invalid export contents".to_owned())
+                }
             })
     }
 }

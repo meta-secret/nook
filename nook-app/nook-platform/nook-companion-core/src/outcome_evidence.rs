@@ -14,7 +14,7 @@ use crate::{AuthenticationOutcomeElapsedMilliseconds, AuthenticationOutcomeTimeo
 
 /// Default wall-clock budget while waiting for success evidence after submit.
 pub const DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS: AuthenticationOutcomeTimeoutMilliseconds =
-    AuthenticationOutcomeTimeoutMilliseconds::from_raw(8_000);
+    AuthenticationOutcomeTimeoutMilliseconds::DEFAULT_TIMEOUT;
 
 /// Bounded, non-secret observation collected after an authentication act.
 ///
@@ -109,16 +109,6 @@ pub enum AuthenticationOutcomeVerdict {
 }
 
 impl AuthenticationOutcomeVerdict {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sufficient => "sufficient",
-            Self::Insufficient => "insufficient",
-            Self::Conflicting => "conflicting",
-            Self::Timeout => "timeout",
-        }
-    }
-
     /// Durable credential create/replace is allowed only for Sufficient.
     #[must_use]
     pub const fn allows_credential_commit(self) -> bool {
@@ -374,19 +364,41 @@ mod tests {
     }
 
     #[test]
-    fn verdict_names_are_stable() {
-        assert_eq!(
-            AuthenticationOutcomeVerdict::Sufficient.as_str(),
-            "sufficient"
-        );
-        assert_eq!(
-            AuthenticationOutcomeVerdict::Insufficient.as_str(),
-            "insufficient"
-        );
-        assert_eq!(
-            AuthenticationOutcomeVerdict::Conflicting.as_str(),
-            "conflicting"
-        );
-        assert_eq!(AuthenticationOutcomeVerdict::Timeout.as_str(), "timeout");
+    fn verdicts_keep_numeric_decisions_and_reject_text_labels() -> serde_json::Result<()> {
+        for (verdict, label, tag, allowed) in [
+            (
+                AuthenticationOutcomeVerdict::Sufficient,
+                "sufficient",
+                0,
+                true,
+            ),
+            (
+                AuthenticationOutcomeVerdict::Insufficient,
+                "insufficient",
+                1,
+                false,
+            ),
+            (
+                AuthenticationOutcomeVerdict::Conflicting,
+                "conflicting",
+                2,
+                false,
+            ),
+            (AuthenticationOutcomeVerdict::Timeout, "timeout", 3, false),
+        ] {
+            let decision = AuthenticationOutcomeDecision {
+                verdict,
+                allows_credential_commit: verdict.allows_credential_commit(),
+            };
+            let expected = serde_json::json!({"verdict":tag,"allowsCredentialCommit":allowed});
+            assert_eq!(serde_json::to_value(decision)?, expected);
+            assert_eq!(
+                serde_json::from_value::<AuthenticationOutcomeDecision>(expected)?,
+                decision
+            );
+            let text = serde_json::json!({"verdict":label,"allowsCredentialCommit":allowed});
+            assert!(serde_json::from_value::<AuthenticationOutcomeDecision>(text).is_err());
+        }
+        Ok(())
     }
 }

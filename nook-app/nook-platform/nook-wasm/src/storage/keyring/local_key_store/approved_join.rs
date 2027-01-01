@@ -8,7 +8,7 @@ use crate::{KeyringDbWriteKeyringDirectory, NookDatabase, NookError};
 use nook_core::{
     AdoptedKeyringLabel, AppKey, EventStorageBytes, KeyringControlState, KeyringId,
     KeyringInvitationBinding, KeyringJoinCompletion, KeyringJoinCompletionPlan, KeyringPublicName,
-    LocalKeyringLog, ReplicatedKeyringAdoption, ReplicatedKeyringMembership,
+    LocalKeyringLog, MultiDeviceError, ReplicatedKeyringAdoption, ReplicatedKeyringMembership,
     ReplicatedMembershipRequest, SigningIdentity, StoreId,
 };
 use rexie::Store;
@@ -102,10 +102,10 @@ impl ApprovedKeyringJoin<'_> {
                             KeyringPublicName::Unpublished => self.label,
                         },
                     })
-                    .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+                    .map_err(MultiDeviceError::from)?;
                 let key_store = key_store
                     .rebind_keyring(&local_keyring_id, self.keyring_id)
-                    .map_err(|rejected| NookDatabase::map_domain_error(rejected.cause))?;
+                    .map_err(|rejected| rejected.cause)?;
                 (directory, key_store)
             }
         };
@@ -119,7 +119,7 @@ impl ApprovedKeyringJoin<'_> {
                 public_name: &state.public_name,
                 removed_vaults: membership.removed_vaults,
             })
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         let bytes = log.storage_bytes()?;
         NookDatabase::put_keyring_events(
             events,

@@ -125,7 +125,7 @@ impl ReviewedBackupAttachment {
         authenticator.backup_codes = attached;
         let authenticator = authenticator.normalize()?;
         let intended = Zeroizing::new(authenticator.backup_codes.clone());
-        let data = SecretValue::Authenticator(authenticator).to_yaml()?;
+        let data = SecretPayloadYaml::try_from(&SecretValue::Authenticator(authenticator))?;
         Ok(ReviewedAuthenticatorPayload {
             source,
             data,
@@ -251,7 +251,7 @@ impl PlaintextSecretSession<'_> {
         }
 
         let DecodedSecretPayload { original, value } = DecodedSecretPayload::try_from(payload)?;
-        let kind = value.secret_type();
+        let kind = SecretType::from(&value);
         db.remove_and_zeroize(&source);
         db.insert(destination.clone(), value);
         state.secrets.remove(&source);
@@ -301,7 +301,7 @@ impl<'a> EncryptedSecretSession<'a> {
         let OrdinaryEdit { ids, payload } = edit;
         let slot = self.reserve(ids)?;
         let decoded = DecodedSecretPayload::try_from(payload)?;
-        let kind = decoded.value.secret_type();
+        let kind = SecretType::from(&decoded.value);
         drop(decoded.value);
         let encrypted = decoded.original.encrypt(slot.session.crypto)?;
         Ok(PreparedEncryptedSecretReplacement {
@@ -509,20 +509,23 @@ mod tests {
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let old_id = SecretId::from_vault_record("secret_AuThOld0001");
         let new_id = SecretId::from_vault_record("secret_AuThNew0001");
-        let mut authenticator = AuthenticatorSecret::from_otpauth_uri(
+        let mut authenticator = AuthenticatorSecret::try_from(
             "otpauth://totp/Nook:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Nook",
         )?;
         authenticator.backup_codes = vec!["old-code".to_owned()];
         let addition = AdmittedSecretAddition::try_from(SecretAdditionInput {
             id: old_id.clone().into(),
             secret_type: SecretType::Authenticator,
-            data: SecretValue::Authenticator(authenticator).to_yaml()?,
+            data: SecretPayloadYaml::try_from(&SecretValue::Authenticator(authenticator))?,
         })?;
         let original = addition.fingerprint(&keys.secrets_key)?.seal(&crypto)?;
         let mut state = VaultMetaState::default();
         state.secrets.insert(
             original.id.clone(),
-            (original.secret_type, original.to_stored().value),
+            (
+                original.secret_type,
+                crate::StoredSecretRecord::from(&original).value,
+            ),
         );
 
         let intended = ["reviewed-code".to_owned()];
@@ -581,7 +584,10 @@ mod tests {
         state.secrets.remove(&replaced);
         state.secrets.insert(
             new_secret.id.clone(),
-            (new_secret.secret_type, new_secret.to_stored().value),
+            (
+                new_secret.secret_type,
+                crate::StoredSecretRecord::from(&new_secret).value,
+            ),
         );
         let projected = VaultSecretSession::new(&state.secrets, &crypto).decrypt(&new_id)?;
         let SecretValue::Authenticator(projected_authenticator) = projected.data else {
@@ -609,8 +615,10 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             let keys = VaultKeys::generate()?;
             let crypto = VaultCrypto::new(&keys.secrets_key)?;
-            let original = SecretValue::Login(Self::login("original-only")).to_yaml()?;
-            let yaml = SecretValue::Login(Self::login("replacement-only")).to_yaml()?;
+            let original =
+                SecretPayloadYaml::try_from(&SecretValue::Login(Self::login("original-only")))?;
+            let yaml =
+                SecretPayloadYaml::try_from(&SecretValue::Login(Self::login("replacement-only")))?;
             let mut state = VaultMetaState::default();
             for id in [Self::OLD, Self::OTHER] {
                 state.secrets.insert(
@@ -791,8 +799,9 @@ mod tests {
         let mut fixture = ReplacementFixture::new()?;
         let id = SecretId::parse(ReplacementFixture::OLD)?;
         let seal = |uri: &str| -> anyhow::Result<_> {
-            let yaml = SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(uri)?)
-                .to_yaml()?;
+            let yaml = SecretPayloadYaml::try_from(&SecretValue::Authenticator(
+                AuthenticatorSecret::try_from(uri)?,
+            ))?;
             let ciphertext = yaml
                 .decode_as(SecretType::Authenticator)?
                 .original

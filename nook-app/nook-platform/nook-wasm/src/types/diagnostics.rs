@@ -1,7 +1,11 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
 use super::NookError;
+use crate::{TypedBoundaryError, TypedOutput};
+use js_sys::JsString;
 use nook_core::DiagnosticEpoch;
+use tsify::Ts;
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// How far a keyring is protected against loss.
@@ -73,12 +77,12 @@ pub enum NookBrowserExtensionInstallation {
     Installed,
 }
 
-impl NookBrowserExtensionInstallation {
-    pub(crate) const fn to_core(self) -> nook_core::BrowserExtensionInstallation {
-        match self {
-            Self::NotOffered => nook_core::BrowserExtensionInstallation::NotOffered,
-            Self::NotInstalled => nook_core::BrowserExtensionInstallation::NotInstalled,
-            Self::Installed => nook_core::BrowserExtensionInstallation::Installed,
+impl From<NookBrowserExtensionInstallation> for nook_core::BrowserExtensionInstallation {
+    fn from(installation: NookBrowserExtensionInstallation) -> Self {
+        match installation {
+            NookBrowserExtensionInstallation::NotOffered => Self::NotOffered,
+            NookBrowserExtensionInstallation::NotInstalled => Self::NotInstalled,
+            NookBrowserExtensionInstallation::Installed => Self::Installed,
         }
     }
 }
@@ -92,11 +96,11 @@ pub enum NookBrowserExtensionMembership {
     NotJoined,
 }
 
-impl NookBrowserExtensionMembership {
-    pub(crate) const fn to_core(self) -> nook_core::BrowserExtensionMembership {
-        match self {
-            Self::Joined => nook_core::BrowserExtensionMembership::Joined,
-            Self::NotJoined => nook_core::BrowserExtensionMembership::NotJoined,
+impl From<NookBrowserExtensionMembership> for nook_core::BrowserExtensionMembership {
+    fn from(membership: NookBrowserExtensionMembership) -> Self {
+        match membership {
+            NookBrowserExtensionMembership::Joined => Self::Joined,
+            NookBrowserExtensionMembership::NotJoined => Self::NotJoined,
         }
     }
 }
@@ -113,7 +117,7 @@ pub enum NookKeyringProtectionTaskState {
 
 /// One row of the protection checklist, assessed by `nook-core`.
 #[wasm_bindgen]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, derive_more::From)]
 pub struct NookKeyringProtectionStep(nook_core::KeyringProtectionStep);
 
 #[wasm_bindgen]
@@ -148,12 +152,13 @@ impl NookKeyringProtectionStep {
     /// provider beside a kept copy while no second device exists, or `Done`.
     #[wasm_bindgen(getter)]
     pub fn action(&self) -> NookKeyringNextStep {
-        NookKeyringNextStep::from_core(self.0.action)
+        let Self(step) = self;
+        NookKeyringNextStep::from(step.action)
     }
 }
 
-impl NookKeyringNextStep {
-    const fn from_core(step: nook_core::KeyringNextStep) -> Self {
+impl From<nook_core::KeyringNextStep> for NookKeyringNextStep {
+    fn from(step: nook_core::KeyringNextStep) -> Self {
         match step {
             nook_core::KeyringNextStep::AddSyncProvider => Self::AddSyncProvider,
             nook_core::KeyringNextStep::AddCloudProvider => Self::AddCloudProvider,
@@ -167,7 +172,7 @@ impl NookKeyringNextStep {
 
 /// How far the protection checklist has come, counted by `nook-core`.
 #[wasm_bindgen]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, derive_more::From)]
 pub struct NookKeyringProtectionProgress(nook_core::KeyringProtectionProgress);
 
 #[wasm_bindgen]
@@ -201,7 +206,7 @@ impl NookKeyringProtectionProgress {
 
 /// Day-2 health of a keyring, assessed by `nook-core`.
 #[wasm_bindgen]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, derive_more::From)]
 pub struct NookKeyringHealth(nook_core::KeyringHealth);
 
 #[wasm_bindgen]
@@ -213,7 +218,8 @@ impl NookKeyringHealth {
 
     #[wasm_bindgen(getter, js_name = nextStep)]
     pub fn next_step(&self) -> NookKeyringNextStep {
-        NookKeyringNextStep::from_core(self.0.next_step())
+        let Self(health) = self;
+        NookKeyringNextStep::from(health.next_step())
     }
 
     /// Both protection tasks in order, then the browser extension where the
@@ -223,14 +229,15 @@ impl NookKeyringHealth {
         self.0
             .checklist()
             .steps()
-            .map(NookKeyringProtectionStep)
+            .map(NookKeyringProtectionStep::from)
             .collect()
     }
 
     /// Finished checklist rows out of every row, assessed by `nook-core`.
     #[wasm_bindgen(getter)]
     pub fn progress(&self) -> NookKeyringProtectionProgress {
-        NookKeyringProtectionProgress(self.0.checklist().progress())
+        let Self(health) = self;
+        NookKeyringProtectionProgress::from(health.checklist().progress())
     }
 
     /// Every protection task is done.
@@ -255,10 +262,6 @@ impl NookKeyringHealth {
     #[wasm_bindgen(getter)]
     pub fn nudge(&self) -> NookKeyringNudge {
         nook_core::KeyringNudge::from(self.0).into()
-    }
-
-    pub(crate) const fn from_core(health: nook_core::KeyringHealth) -> Self {
-        Self(health)
     }
 }
 
@@ -306,7 +309,13 @@ impl NookVaultEpochHistoryDiagnostic {
 
     #[wasm_bindgen(getter)]
     pub fn reason(&self) -> String {
-        self.reason.as_str().to_owned()
+        use nook_core::EpochRotationReason;
+        match self.reason {
+            EpochRotationReason::Genesis => "genesis".to_owned(),
+            EpochRotationReason::DeviceRevoked => "device-revoked".to_owned(),
+            EpochRotationReason::AccessGrant => "access-grant".to_owned(),
+            EpochRotationReason::ConcurrentVaultMutation => "concurrent-vault-mutation".to_owned(),
+        }
     }
 }
 
@@ -334,23 +343,31 @@ impl NookVaultSecretAccessDiagnostic {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn status(&self) -> String {
-        self.status.as_str().to_owned()
+    pub fn status(
+        &self,
+    ) -> Result<Ts<nook_core::VaultRecordDecryptabilityStatus>, crate::NookRejection> {
+        Ok(self.status.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
-    pub fn epoch_status(&self) -> String {
-        self.epoch_status.as_str().to_owned()
+    pub fn epoch_status(
+        &self,
+    ) -> Result<Ts<nook_core::VaultEpochDiagnosticStatus>, crate::NookRejection> {
+        Ok(self.epoch_status.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = epochId)]
-    pub fn epoch_id(&self) -> Result<String, crate::NookRejection> {
-        NookDiagnosticEpochState::diagnostic_epoch_id(&self.epoch).map_err(Into::into)
+    pub fn epoch_id(&self) -> Result<JsString, crate::NookRejection> {
+        Ok(DiagnosticEpochId::try_from(&self.epoch)?
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = epochState)]
     pub fn epoch_state(&self) -> NookDiagnosticEpochState {
-        NookDiagnosticEpochState::diagnostic_epoch_state(&self.epoch)
+        NookDiagnosticEpochState::from(&self.epoch)
     }
 
     #[wasm_bindgen(getter)]
@@ -382,8 +399,10 @@ impl NookVaultEventAccessDiagnostic {
     }
 
     #[wasm_bindgen(getter, js_name = epochStatus)]
-    pub fn epoch_status(&self) -> String {
-        self.epoch_status.as_str().to_owned()
+    pub fn epoch_status(
+        &self,
+    ) -> Result<Ts<nook_core::VaultEpochDiagnosticStatus>, crate::NookRejection> {
+        Ok(self.epoch_status.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = encryptedPayloads)]
@@ -404,6 +423,75 @@ impl NookVaultEventAccessDiagnostic {
     }
 }
 
+impl From<nook_core::VaultEpochHistoryDiagnostic> for NookVaultEpochHistoryDiagnostic {
+    fn from(entry: nook_core::VaultEpochHistoryDiagnostic) -> Self {
+        Self {
+            epoch_id: entry.epoch_id,
+            started_by: entry.started_by,
+            reason: entry.reason,
+        }
+    }
+}
+
+impl From<nook_core::VaultSecretAccessDiagnostic> for NookVaultSecretAccessDiagnostic {
+    fn from(entry: nook_core::VaultSecretAccessDiagnostic) -> Self {
+        Self {
+            secret_id: entry.secret_id.to_string(),
+            secret_type: entry.secret_type,
+            status: entry.status,
+            epoch_status: entry.epoch_status,
+            epoch: entry.epoch,
+            explanation: entry.explanation,
+        }
+    }
+}
+
+impl From<nook_core::VaultEventPayloadAccessDiagnostic> for NookVaultEventAccessDiagnostic {
+    fn from(entry: nook_core::VaultEventPayloadAccessDiagnostic) -> Self {
+        Self {
+            event_id: entry.event_id,
+            key_epoch: entry.key_epoch,
+            epoch_status: entry.epoch_status,
+            encrypted_payloads: u32::try_from(usize::from(entry.encrypted_payloads))
+                .unwrap_or(u32::MAX),
+            explanation: entry.explanation,
+        }
+    }
+}
+
+impl From<nook_core::VaultAccessDiagnosticsReport> for NookVaultAccessReport {
+    fn from(report: nook_core::VaultAccessDiagnosticsReport) -> Self {
+        Self {
+            device_id: report.key_access.device_id.to_string(),
+            auth_id: report.key_access.auth_id.to_string(),
+            key_status: report.key_access.status,
+            key_explanation: report.key_access.explanation,
+            current_epoch: report.current_epoch,
+            auth_key_ids: report
+                .auth_key_ids
+                .into_iter()
+                .map(|auth_id| auth_id.to_string())
+                .collect(),
+            epoch_history: report
+                .epoch_history
+                .into_iter()
+                .map(NookVaultEpochHistoryDiagnostic::from)
+                .collect(),
+            secrets: report
+                .secrets
+                .into_iter()
+                .map(NookVaultSecretAccessDiagnostic::from)
+                .collect(),
+            events: report
+                .events
+                .into_iter()
+                .map(NookVaultEventAccessDiagnostic::from)
+                .collect(),
+            warnings: report.warnings,
+        }
+    }
+}
+
 #[wasm_bindgen]
 impl NookVaultAccessReport {
     #[wasm_bindgen(getter, js_name = deviceId)]
@@ -417,8 +505,10 @@ impl NookVaultAccessReport {
     }
 
     #[wasm_bindgen(getter, js_name = keyStatus)]
-    pub fn key_status(&self) -> String {
-        self.key_status.as_str().to_owned()
+    pub fn key_status(
+        &self,
+    ) -> Result<Ts<nook_core::VaultKeyAccessDiagnosticStatus>, crate::NookRejection> {
+        Ok(self.key_status.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = keyExplanation)]
@@ -427,13 +517,17 @@ impl NookVaultAccessReport {
     }
 
     #[wasm_bindgen(getter, js_name = currentEpoch)]
-    pub fn current_epoch(&self) -> Result<String, crate::NookRejection> {
-        NookDiagnosticEpochState::diagnostic_epoch_id(&self.current_epoch).map_err(Into::into)
+    pub fn current_epoch(&self) -> Result<JsString, crate::NookRejection> {
+        Ok(DiagnosticEpochId::try_from(&self.current_epoch)?
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = currentEpochState)]
     pub fn current_epoch_state(&self) -> NookDiagnosticEpochState {
-        NookDiagnosticEpochState::diagnostic_epoch_state(&self.current_epoch)
+        NookDiagnosticEpochState::from(&self.current_epoch)
     }
 
     #[wasm_bindgen(getter, js_name = authKeyIds)]
@@ -460,61 +554,10 @@ impl NookVaultAccessReport {
     pub fn warnings(&self) -> Vec<String> {
         self.warnings.clone()
     }
-
-    pub(crate) fn from_core(
-        report: nook_core::VaultAccessDiagnosticsReport,
-    ) -> Result<Self, NookError> {
-        Ok(Self {
-            device_id: report.key_access.device_id.as_str().to_owned(),
-            auth_id: report.key_access.auth_id.as_str().to_owned(),
-            key_status: report.key_access.status,
-            key_explanation: report.key_access.explanation,
-            current_epoch: report.current_epoch,
-            auth_key_ids: report
-                .auth_key_ids
-                .into_iter()
-                .map(|auth_id| auth_id.as_str().to_owned())
-                .collect(),
-            epoch_history: report
-                .epoch_history
-                .into_iter()
-                .map(|entry| NookVaultEpochHistoryDiagnostic {
-                    epoch_id: entry.epoch_id,
-                    started_by: entry.started_by,
-                    reason: entry.reason,
-                })
-                .collect(),
-            secrets: report
-                .secrets
-                .into_iter()
-                .map(|entry| NookVaultSecretAccessDiagnostic {
-                    secret_id: entry.secret_id.as_str().to_owned(),
-                    secret_type: entry.secret_type,
-                    status: entry.status,
-                    epoch_status: entry.epoch_status,
-                    epoch: entry.epoch,
-                    explanation: entry.explanation,
-                })
-                .collect(),
-            events: report
-                .events
-                .into_iter()
-                .map(|entry| NookVaultEventAccessDiagnostic {
-                    event_id: entry.event_id,
-                    key_epoch: entry.key_epoch,
-                    epoch_status: entry.epoch_status,
-                    encrypted_payloads: u32::try_from(usize::from(entry.encrypted_payloads))
-                        .unwrap_or(u32::MAX),
-                    explanation: entry.explanation,
-                })
-                .collect(),
-            warnings: report.warnings,
-        })
-    }
 }
 
-impl NookDiagnosticEpochState {
-    fn diagnostic_epoch_state(epoch: &nook_core::DiagnosticEpoch) -> NookDiagnosticEpochState {
+impl From<&DiagnosticEpoch> for NookDiagnosticEpochState {
+    fn from(epoch: &DiagnosticEpoch) -> Self {
         match epoch {
             DiagnosticEpoch::Unknown => NookDiagnosticEpochState::Unknown,
             DiagnosticEpoch::Known(_) => NookDiagnosticEpochState::Known,
@@ -522,11 +565,20 @@ impl NookDiagnosticEpochState {
     }
 }
 
-impl NookDiagnosticEpochState {
-    fn diagnostic_epoch_id(epoch: &nook_core::DiagnosticEpoch) -> Result<String, crate::NookError> {
+#[derive(serde::Serialize, tsify::Tsify)]
+#[serde(transparent)]
+#[tsify(type = "string")]
+struct DiagnosticEpochId<'a> {
+    value: &'a str,
+}
+
+impl<'a> TryFrom<&'a DiagnosticEpoch> for DiagnosticEpochId<'a> {
+    type Error = NookError;
+
+    fn try_from(epoch: &'a DiagnosticEpoch) -> Result<Self, Self::Error> {
         match epoch {
             DiagnosticEpoch::Unknown => Err(NookError::invariant("diagnostic epoch is unknown")),
-            DiagnosticEpoch::Known(epoch_id) => Ok(epoch_id.clone()),
+            DiagnosticEpoch::Known(value) => Ok(Self { value }),
         }
     }
 }
@@ -541,7 +593,7 @@ mod browser_tests {
     /// Health assessed by nook-core from provider, app and item counts.
     fn assessed(counts: [usize; 4]) -> NookKeyringHealth {
         let [copies, joinable, apps, items] = counts;
-        NookKeyringHealth::from_core(nook_core::KeyringHealth::assess(
+        NookKeyringHealth::from(nook_core::KeyringHealth::assess(
             nook_core::KeyringHealthAssessment {
                 copy_provider_count: copies.into(),
                 device_join_provider_count: joinable.into(),
@@ -601,7 +653,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn diagnostic_projection_getters_cover_known_and_unknown_epochs() {
+    fn diagnostic_projection_getters_cover_known_and_unknown_epochs()
+    -> Result<(), crate::NookRejection> {
         let health = assessed([1, 0, 1, 10]);
         assert_eq!(health.stage(), NookKeyringHealthStage::CopyKept);
         assert_eq!(health.next_step(), NookKeyringNextStep::AddCloudProvider);
@@ -627,8 +680,8 @@ mod browser_tests {
         };
         assert_eq!(secret_unknown.secret_id(), "secret-1");
         assert_eq!(secret_unknown.secret_type(), nook_core::SecretType::Login);
-        assert_eq!(secret_unknown.status(), "unknown_epoch");
-        assert_eq!(secret_unknown.epoch_status(), "unknown_epoch");
+        assert_eq!(secret_unknown.status()?.js_value(), "unknown_epoch");
+        assert_eq!(secret_unknown.epoch_status()?.js_value(), "unknown_epoch");
         assert_eq!(
             secret_unknown.epoch_state(),
             NookDiagnosticEpochState::Unknown
@@ -641,7 +694,7 @@ mod browser_tests {
             ..secret_unknown
         };
         assert_eq!(secret_known.epoch_state(), NookDiagnosticEpochState::Known);
-        assert_eq!(secret_known.epoch_id().unwrap(), "epoch-2");
+        assert_eq!(secret_known.epoch_id()?, "epoch-2");
 
         let event = NookVaultEventAccessDiagnostic {
             event_id: "event-1".into(),
@@ -652,7 +705,7 @@ mod browser_tests {
         };
         assert_eq!(event.event_id(), "event-1");
         assert_eq!(event.key_epoch(), "epoch-2");
-        assert_eq!(event.epoch_status(), "current_epoch");
+        assert_eq!(event.epoch_status()?.js_value(), "current_epoch");
         assert_eq!(event.encrypted_payloads(), 3);
         assert_eq!(event.explanation(), "available");
 
@@ -670,9 +723,9 @@ mod browser_tests {
         };
         assert_eq!(report.device_id(), "device-1");
         assert_eq!(report.auth_id(), "auth-1");
-        assert_eq!(report.key_status(), "enrolled_decryptable");
+        assert_eq!(report.key_status()?.js_value(), "enrolled_decryptable");
         assert_eq!(report.key_explanation(), "authorized");
-        assert_eq!(report.current_epoch().unwrap(), "epoch-2");
+        assert_eq!(report.current_epoch()?, "epoch-2");
         assert_eq!(
             report.current_epoch_state(),
             NookDiagnosticEpochState::Known
@@ -682,5 +735,15 @@ mod browser_tests {
         assert_eq!(report.secrets().len(), 1);
         assert_eq!(report.events().len(), 1);
         assert_eq!(report.warnings(), vec!["warning"]);
+        let unknown = NookVaultAccessReport {
+            current_epoch: DiagnosticEpoch::Unknown,
+            ..report
+        };
+        assert_eq!(
+            unknown.current_epoch_state(),
+            NookDiagnosticEpochState::Unknown
+        );
+        assert!(unknown.current_epoch().is_err());
+        Ok(())
     }
 }

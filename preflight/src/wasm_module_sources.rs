@@ -301,7 +301,7 @@ impl WasmModuleSources<'_> {
 impl WasmModuleSources<'_> {
 fn collect_imported_bindings(node: tree_sitter::Node<'_>, source: &str, mut bindings: HashMap<String, (String, String)>) -> HashMap<String, (String, String)> {
     if node.kind() == "import_statement" {
-        let Some(module) = node.child_by_field_name("source").and_then(|source_node| (JavaScriptLiteral { node: source_node, source }).static_javascript_string().ok())
+        let Some(module) = node.child_by_field_name("source").and_then(|source_node| (JavaScriptLiteral { node: source_node, source }).decode_static_literal().ok())
         else {
             return bindings;
         };
@@ -421,7 +421,7 @@ impl WasmModuleSources<'_> {
 #[rustfmt::skip]
 impl WasmModuleSources<'_> {
 fn collect_export_statement(node: tree_sitter::Node<'_>, source: &str, imported_bindings: &HashMap<String, (String, String)>, mut exports: Vec<ForwardedExport>) -> Vec<ForwardedExport> {
-    let direct_module = node.child_by_field_name("source").and_then(|source_node| (JavaScriptLiteral { node: source_node, source }).static_javascript_string().ok());
+    let direct_module = node.child_by_field_name("source").and_then(|source_node| (JavaScriptLiteral { node: source_node, source }).decode_static_literal().ok());
     let mut saw_specifier = false;
     if node.utf8_text(source.as_bytes()).is_ok_and(|text| text.trim_start().starts_with("export = "))
         && let Some(value) = node.named_child(0)
@@ -837,7 +837,7 @@ impl WasmModuleSources<'_> {
                 node: argument,
                 source,
             })
-            .static_javascript_string()
+            .decode_static_literal()
             {
                 return Ok(module);
             }

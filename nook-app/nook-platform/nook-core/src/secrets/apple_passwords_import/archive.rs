@@ -18,14 +18,11 @@ impl<'a> SafariArchive<'a> {
     fn candidates(mut self) -> Result<SelectedSafariCandidates<'a>, ApplePasswordsImportError> {
         let mut candidates = Vec::new();
         for index in self.archive.indices() {
-            let name = self
-                .archive
-                .name(index)
-                .map_err(ApplePasswordsImportError::archive)?;
+            let name = self.archive.name(index)?;
             let entry = SafariEntryName { name: &name };
             if entry.is_csv() {
                 candidates.push(SafariCsvCandidate {
-                    priority: entry.priority(),
+                    priority: SafariCsvPriority::from(&entry),
                     name,
                     index,
                 });
@@ -66,8 +63,8 @@ impl<'a> SafariArchive<'a> {
             .read(ArchiveEntry::Csv(candidate.index))
             .map_err(|error| match error {
                 EntryError::TooLarge => ApplePasswordsImportError::CsvTooLarge,
-                other @ (EntryError::Invalid | EntryError::Missing(_)) => {
-                    ApplePasswordsImportError::archive(other)
+                EntryError::Invalid | EntryError::Missing(_) => {
+                    ApplePasswordsImportError::InvalidArchive("invalid export contents".to_owned())
                 }
             })?;
         Ok(ReadSafariCandidate { archive: self, csv })
@@ -116,8 +113,10 @@ impl SafariEntryName<'_> {
                 .rsplit_once('.')
                 .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("csv"))
     }
-    fn priority(&self) -> SafariCsvPriority {
-        if self.basename().eq_ignore_ascii_case("passwords.csv") {
+}
+impl From<&SafariEntryName<'_>> for SafariCsvPriority {
+    fn from(entry: &SafariEntryName<'_>) -> Self {
+        if entry.basename().eq_ignore_ascii_case("passwords.csv") {
             SafariCsvPriority::Passwords
         } else {
             SafariCsvPriority::Other
@@ -161,7 +160,10 @@ mod tests {
         for name in ["nested/Passwords.csv", "nested\\PASSWORDS.CSV"] {
             let entry = SafariEntryName { name };
             assert!(entry.is_csv());
-            assert!(matches!(entry.priority(), SafariCsvPriority::Passwords));
+            assert!(matches!(
+                SafariCsvPriority::from(&entry),
+                SafariCsvPriority::Passwords
+            ));
         }
         for name in ["Passwords.csv/", "Passwords.csv\\", "Passwords.csv.txt"] {
             assert!(!(SafariEntryName { name }).is_csv());

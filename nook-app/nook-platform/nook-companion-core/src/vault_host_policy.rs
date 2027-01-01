@@ -6,24 +6,14 @@
 use std::net::Ipv4Addr;
 
 /// Configured vault base URL used for host and manifest policy.
+#[derive(derive_more::From)]
 pub struct VaultHostPolicy<'a> {
     base_url: &'a str,
 }
-impl<'a> VaultHostPolicy<'a> {
-    #[must_use]
-    pub fn new(base_url: &'a str) -> Self {
-        Self { base_url }
-    }
-}
 /// Browser URL or hostname evidence classified without retaining browser capabilities.
+#[derive(derive_more::From)]
 pub struct VaultHostObservation<'a> {
     value: &'a str,
-}
-impl<'a> VaultHostObservation<'a> {
-    #[must_use]
-    pub fn new(value: &'a str) -> Self {
-        Self { value }
-    }
 }
 use crate::browser_tab_target::WebScheme;
 use thiserror::Error;
@@ -172,7 +162,7 @@ impl VaultHostPolicy<'_> {
 impl SimpleVaultBaseUrl {
     fn sentinel_match(&self) -> SentinelVaultMatch {
         if let Some(known) = self.known_deployment() {
-            return known.sentinel_vault_match();
+            return known.into();
         }
         let url = &self.normalized;
         let host = url.host_str().unwrap_or_default();
@@ -270,19 +260,17 @@ pub(crate) enum VaultAppHostname {
 }
 
 /// Named Simple vault deployment that serves this hostname.
-impl VaultHostObservation<'_> {
-    #[must_use]
-    pub fn simple_vault_host(&self) -> SimpleVaultHost {
-        SimpleVaultHost::for_hostname(self.value)
+impl From<VaultHostObservation<'_>> for SimpleVaultHost {
+    fn from(hostname: VaultHostObservation<'_>) -> Self {
+        Self::for_hostname(hostname.value)
     }
 }
 
 /// Named outcome of the Simple and Sentinel hostname predicates.
-impl VaultHostObservation<'_> {
+impl From<VaultHostObservation<'_>> for VaultAppHostname {
     /// A trailing DNS root dot names the same host, as in Chrome match patterns.
-    #[must_use]
-    pub(crate) fn vault_app_hostname(&self) -> VaultAppHostname {
-        let hostname = VaultHostObservation::new(self.value.trim_end_matches('.'));
+    fn from(observation: VaultHostObservation<'_>) -> Self {
+        let hostname = VaultHostObservation::from(observation.value.trim_end_matches('.'));
         match (
             hostname.is_simple_vault_hostname(),
             hostname.is_sentinel_vault_hostname(),
@@ -321,8 +309,8 @@ impl VaultHostObservation<'_> {
         let candidate_url = self.value;
         let url = Url::parse(candidate_url)?;
         let host = url.host_str().unwrap_or_default();
-        if VaultHostObservation::new(host).is_simple_vault_hostname()
-            || VaultHostObservation::new(host).is_sentinel_vault_hostname()
+        if VaultHostObservation::from(host).is_simple_vault_hostname()
+            || VaultHostObservation::from(host).is_sentinel_vault_hostname()
         {
             return Ok(true);
         }
@@ -373,18 +361,18 @@ mod tests {
             serde_json::to_value(SimpleVaultBaseUrl::try_from("https://simple.nokey.sh")?)?,
             "https://simple.nokey.sh/"
         );
-        assert!(VaultHostObservation::new("simple.dev.nokey.sh").is_simple_vault_hostname());
-        assert!(VaultHostObservation::new("sentinel.nokey.sh").is_sentinel_vault_hostname());
+        assert!(VaultHostObservation::from("simple.dev.nokey.sh").is_simple_vault_hostname());
+        assert!(VaultHostObservation::from("sentinel.nokey.sh").is_sentinel_vault_hostname());
         assert_eq!(
-            VaultHostPolicy::new("https://simple.nokey.sh/").matching_sentinel_vault_base_url()?,
+            VaultHostPolicy::from("https://simple.nokey.sh/").matching_sentinel_vault_base_url()?,
             SentinelVaultMatch::MatchingBaseUrl("https://sentinel.nokey.sh/".to_owned())
         );
         assert!(
-            VaultHostPolicy::new("https://simple.nokey.sh/")
+            VaultHostPolicy::from("https://simple.nokey.sh/")
                 .belongs_to_simple_vault("https://simple.nokey.sh/app")?
         );
         assert!(
-            VaultHostObservation::new("https://sentinel.dev.nokey.sh/").is_nook_vault_app_url(
+            VaultHostObservation::from("https://sentinel.dev.nokey.sh/").is_nook_vault_app_url(
                 VaultAppBaseSelection::Configured("https://simple.dev.nokey.sh/")
             )?
         );
@@ -501,7 +489,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                VaultHostObservation::new(case.hostname).vault_app_hostname(),
+                VaultAppHostname::from(VaultHostObservation::from(case.hostname)),
                 case.expected,
                 "{}",
                 case.hostname
@@ -515,20 +503,20 @@ mod tests {
         let base = "https://simple.nokey.sh/";
         let alias_url = "https://simple.meta-secret.io/vault";
         assert!(
-            VaultHostPolicy::new(base)
+            VaultHostPolicy::from(base)
                 .nook_vault_app_exclude_match_patterns()?
                 .contains(&"https://simple.meta-secret.io/*".to_owned())
         );
         assert!(
-            VaultHostObservation::new(alias_url)
+            VaultHostObservation::from(alias_url)
                 .is_nook_vault_app_url(VaultAppBaseSelection::Configured(base))?
         );
         assert!(
-            !VaultHostPolicy::new(base)
+            !VaultHostPolicy::from(base)
                 .belongs_to_simple_vault("https://simple.meta-secret.io/extension-connect")?
         );
         assert_eq!(
-            VaultHostPolicy::new(base).simple_vault_match_pattern()?,
+            VaultHostPolicy::from(base).simple_vault_match_pattern()?,
             "https://simple.nokey.sh/*"
         );
         Ok(())
@@ -536,7 +524,7 @@ mod tests {
 
     #[test]
     fn meta_secret_build_pairs_only_with_its_own_simple_origin() -> anyhow::Result<()> {
-        let policy = VaultHostPolicy::new(KnownSimpleVault::MetaSecret.base_url());
+        let policy = VaultHostPolicy::from(KnownSimpleVault::MetaSecret.base_url());
         assert_eq!(
             policy.simple_vault_match_pattern()?,
             "https://simple.meta-secret.io/*"
@@ -555,7 +543,7 @@ mod tests {
     #[test]
     fn meta_secret_build_excludes_every_nook_vault_host_and_no_meta_secret_sentinel()
     -> anyhow::Result<()> {
-        let exclusions = VaultHostPolicy::new(KnownSimpleVault::MetaSecret.base_url())
+        let exclusions = VaultHostPolicy::from(KnownSimpleVault::MetaSecret.base_url())
             .nook_vault_app_exclude_match_patterns()?;
         for required in [
             "https://simple.nokey.sh/*",
@@ -581,10 +569,10 @@ mod tests {
     fn every_build_excludes_its_own_and_both_production_simple_vaults() -> anyhow::Result<()> {
         for build in KnownSimpleVault::ALL {
             let exclusions =
-                VaultHostPolicy::new(build.base_url()).nook_vault_app_exclude_match_patterns()?;
+                VaultHostPolicy::from(build.base_url()).nook_vault_app_exclude_match_patterns()?;
             for excluded in [build, KnownSimpleVault::Nokey, KnownSimpleVault::MetaSecret] {
                 let pattern =
-                    VaultHostPolicy::new(excluded.base_url()).simple_vault_match_pattern()?;
+                    VaultHostPolicy::from(excluded.base_url()).simple_vault_match_pattern()?;
                 assert!(
                     exclusions.contains(&pattern),
                     "{} build must exclude {pattern}",
@@ -624,7 +612,7 @@ mod tests {
                 sentinel_patterns: &["https://sentinel.nokey.sh/*"],
             },
         ] {
-            let policy = VaultHostPolicy::new(case.target.base_url());
+            let policy = VaultHostPolicy::from(case.target.base_url());
             assert_eq!(
                 policy.matching_sentinel_vault_base_url()?,
                 case.sentinel,
@@ -639,7 +627,7 @@ mod tests {
             );
         }
         assert!(
-            !VaultHostPolicy::new(KnownSimpleVault::MetaSecret.base_url())
+            !VaultHostPolicy::from(KnownSimpleVault::MetaSecret.base_url())
                 .belongs_to_sentinel_vault("https://sentinel.meta-secret.io/")?
         );
         Ok(())
@@ -677,7 +665,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                VaultHostPolicy::new(case.simple).matching_sentinel_vault_base_url()?,
+                VaultHostPolicy::from(case.simple).matching_sentinel_vault_base_url()?,
                 case.sentinel,
                 "{}",
                 case.simple

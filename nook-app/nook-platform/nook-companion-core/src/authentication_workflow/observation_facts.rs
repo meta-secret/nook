@@ -73,12 +73,9 @@ impl AuthenticationPageObservationFacts {
     pub fn authentication_page_observation_facts_is_admissible(&self) -> bool {
         self.is_bounded()
     }
+}
 
-    #[must_use]
-    pub fn form_priority(self) -> AuthenticationFormObservationPriority {
-        self.workflow_observation().form_priority()
-    }
-
+impl AuthenticationPageObservationFacts {
     fn has_progression(&self) -> bool {
         matches!(
             self.detailed_advance_control.evidence(self.fields),
@@ -99,13 +96,9 @@ impl AuthenticationPageObservationFacts {
 }
 
 /// Rank one browser form observation from typed facts before the host applies its bounded scan.
-impl AuthenticationPageObservationFacts {
-    #[must_use]
-    pub fn authentication_page_observation_facts_priority(
-        self,
-    ) -> AuthenticationFormObservationPriority {
-        let facts = self;
-        facts.form_priority()
+impl From<AuthenticationPageObservationFacts> for AuthenticationFormObservationPriority {
+    fn from(facts: AuthenticationPageObservationFacts) -> Self {
+        facts.workflow_observation().into()
     }
 }
 
@@ -128,7 +121,7 @@ pub mod tests {
                 actionable_password_field_count: 1.into(),
                 ..Default::default()
             },
-            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                 AuthenticationAdvanceControlObservation {
                     actionability: PageControlActionability::Actionable,
                     ownership: PageControlOwnership::OwnedForm,
@@ -428,7 +421,7 @@ pub mod tests {
                 one_time_code_field_count: 1.into(),
                 ..Default::default()
             },
-            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                 AuthenticationAdvanceControlObservation {
                     actionability: PageControlActionability::Actionable,
                     ownership: PageControlOwnership::OwnedForm,
@@ -449,20 +442,35 @@ pub mod tests {
             ),
             ..Default::default()
         };
-        let otp_priority = otp.clone().form_priority();
+        let otp_priority = AuthenticationFormObservationPriority::from(otp.clone());
         assert_eq!(
             otp_priority,
             AuthenticationFormObservationPriority::default()
         );
         assert_eq!(
-            u8::from((otp).authentication_page_observation_facts_priority()),
-            1
+            AuthenticationFormObservationPriority::from(otp),
+            AuthenticationFormObservationPriority::UsernameOrPasskeyOnly
         );
-        assert!(password_login().form_priority() > otp_priority);
+        assert!(AuthenticationFormObservationPriority::from(password_login()) > otp_priority);
         assert_eq!(
-            u8::from((password_login()).authentication_page_observation_facts_priority()),
-            4
+            AuthenticationFormObservationPriority::from(password_login()),
+            AuthenticationFormObservationPriority::CurrentPassword
         );
+    }
+
+    #[test]
+    fn unbounded_high_priority_facts_are_isolated_before_form_selection() {
+        let valid_priority = AuthenticationFormObservationPriority::from(password_login());
+        let mut unbounded = password_login();
+        unbounded.fields.one_time_code_field_count =
+            (crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT + 1).into();
+
+        let isolated_priority = AuthenticationFormObservationPriority::from(unbounded);
+        assert_eq!(
+            isolated_priority,
+            AuthenticationFormObservationPriority::default()
+        );
+        assert!(isolated_priority < valid_priority);
     }
 
     #[test]

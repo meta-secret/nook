@@ -4,8 +4,9 @@ use super::NookVaultManager;
 use super::secrets::SecretReplacementInput;
 use crate::{NookError, TypedOutput};
 use nook_core::{
-    AuthenticatorEnrollmentSave, BackupCodeAttachMode, NookReviewedAuthenticatorLabels, SecretId,
-    SecretType, SecretValue, ValidationError,
+    AuthenticatorEnrollmentSave, AuthenticatorSecret, BackupCodeAttachMode,
+    NookReviewedAuthenticatorLabels, SecretId, SecretPayloadYaml, SecretType, SecretValue,
+    ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
@@ -117,10 +118,11 @@ mod wasm_tests {
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;
 
-        let authenticator = AuthenticatorSecret::from_otpauth_uri(
+        let authenticator = AuthenticatorSecret::try_from(
             "otpauth://totp/Nook:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Nook",
         )?;
-        let authenticator_yaml = SecretValue::Authenticator(authenticator).to_yaml()?;
+        let authenticator_yaml =
+            SecretPayloadYaml::try_from(&SecretValue::Authenticator(authenticator))?;
         let original_id = nook_core::SecretId::generate()?.to_string();
         manager
             .persist_authenticator_yaml(original_id.clone(), authenticator_yaml)
@@ -207,18 +209,16 @@ impl NookVaultManager {
     ) -> Result<String, crate::NookRejection> {
         self.ensure_passkey_extension_capability()?;
         self.ensure_vault_crypto_from_cache().await?;
-        let authenticator = AuthenticatorEnrollmentSave {
+        let authenticator = AuthenticatorSecret::try_from(AuthenticatorEnrollmentSave {
             otpauth_uri: uri,
             page_origin,
             labels: NookReviewedAuthenticatorLabels {
                 reviewed_issuer: reviewed_issuer.to_owned(),
                 reviewed_account: reviewed_account.to_owned(),
             },
-        }
-        .authenticator()
+        })
         .map_err(NookError::from)?;
-        let yaml = SecretValue::Authenticator(authenticator)
-            .to_yaml()
+        let yaml = SecretPayloadYaml::try_from(&SecretValue::Authenticator(authenticator))
             .map_err(NookError::from)?;
         let id = nook_core::SecretId::generate()
             .map_err(NookError::from)?

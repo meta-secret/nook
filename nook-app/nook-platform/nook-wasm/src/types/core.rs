@@ -4,8 +4,11 @@ use crate::NookError;
 use crate::TypedOutput;
 use nook_core::{
     ManagerStoreScopeRef, ProviderJoinerIdentity, ProviderSyncRevision, ProviderSyncRevisionRef,
-    SentinelConfiguration, SharedReplication, TotpDigits, VaultArchitecture, VaultType,
+    SentinelConfiguration, SentinelPolicy, SharedReplication, TotpDigits, VaultArchitecture,
+    VaultType,
 };
+use nook_i18n::{CatalogMessage, keys};
+use std::time::Duration;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -53,9 +56,9 @@ impl NookProviderSyncRevision {
     }
 }
 
-impl NookProviderSyncRevision {
-    pub(crate) fn as_core(&self) -> nook_core::ProviderSyncRevisionRef<'_> {
-        match &self.0 {
+impl<'a> From<&'a NookProviderSyncRevision> for ProviderSyncRevisionRef<'a> {
+    fn from(NookProviderSyncRevision(revision): &'a NookProviderSyncRevision) -> Self {
+        match revision {
             ProviderSyncRevision::Unknown => ProviderSyncRevisionRef::Unreported,
             ProviderSyncRevision::Revision(revision) => ProviderSyncRevisionRef::Revision(revision),
         }
@@ -113,9 +116,9 @@ impl NookManagerStoreScope {
     }
 }
 
-impl NookManagerStoreScope {
-    pub(crate) fn as_core(&self) -> nook_core::ManagerStoreScopeRef<'_> {
-        match &self.0 {
+impl<'a> From<&'a NookManagerStoreScope> for ManagerStoreScopeRef<'a> {
+    fn from(NookManagerStoreScope(scope): &'a NookManagerStoreScope) -> Self {
+        match scope {
             ManagerStoreScope::Unscoped => ManagerStoreScopeRef::Unscoped,
             ManagerStoreScope::Scoped(store_id) => ManagerStoreScopeRef::Store(store_id),
         }
@@ -123,7 +126,7 @@ impl NookManagerStoreScope {
 }
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, derive_more::From)]
 pub struct NookVaultArchitecture(nook_core::VaultArchitecture);
 
 #[wasm_bindgen]
@@ -211,7 +214,10 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_threshold(&self) -> Result<u8, crate::NookRejection> {
-        Ok(self.0.sentinel.policy()?.threshold.into())
+        let Self(architecture) = self;
+        Ok(SentinelPolicy::try_from(architecture.sentinel)?
+            .threshold
+            .into())
     }
 
     #[wasm_bindgen(getter, js_name = sentinel_required_participants)]
@@ -223,7 +229,10 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_required_participants(&self) -> Result<u8, crate::NookRejection> {
-        Ok(self.0.sentinel.policy()?.required_participants.into())
+        let Self(architecture) = self;
+        Ok(SentinelPolicy::try_from(architecture.sentinel)?
+            .required_participants
+            .into())
     }
 
     #[wasm_bindgen(getter, js_name = sentinel_ready_participants)]
@@ -235,21 +244,21 @@ impl NookVaultArchitecture {
         )
     )]
     pub fn sentinel_ready_participants(&self) -> Result<u8, crate::NookRejection> {
-        Ok(self.0.sentinel.policy()?.ready_participants.into())
+        let Self(architecture) = self;
+        Ok(SentinelPolicy::try_from(architecture.sentinel)?
+            .ready_participants
+            .into())
     }
 }
 
-impl NookVaultArchitecture {
-    pub(crate) fn from_core(value: nook_core::VaultArchitecture) -> Self {
-        Self(value)
-    }
-
-    pub(crate) fn to_core(&self) -> nook_core::VaultArchitecture {
-        self.0.clone()
+impl<'a> From<&'a NookVaultArchitecture> for &'a VaultArchitecture {
+    fn from(NookVaultArchitecture(architecture): &'a NookVaultArchitecture) -> Self {
+        architecture
     }
 }
 
 #[wasm_bindgen]
+#[derive(derive_more::From)]
 pub struct NookProviderReplicationCapability(nook_core::ProviderReplicationCapability);
 
 #[wasm_bindgen]
@@ -261,10 +270,6 @@ pub enum NookProviderJoinerIdentityState {
 
 #[wasm_bindgen]
 impl NookProviderReplicationCapability {
-    pub(crate) fn from_core(value: nook_core::ProviderReplicationCapability) -> Self {
-        Self(value)
-    }
-
     /// The provider kind the capability belongs to.
     #[wasm_bindgen(getter)]
     pub fn kind(&self) -> Result<tsify::Ts<nook_core::ProviderKind>, crate::NookRejection> {
@@ -274,9 +279,9 @@ impl NookProviderReplicationCapability {
     /// The translation key of the label a provider picker shows for this
     /// capability; Rust chooses it.
     #[wasm_bindgen(getter, js_name = labelKey)]
-    #[must_use]
-    pub fn label_key(&self) -> String {
-        self.0.label_translation_key().as_str().to_owned()
+    pub fn label_key(&self) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
+        let Self(capability) = self;
+        Ok(CatalogMessage::from(keys::ProviderPickerKey::from(capability)).encode()?)
     }
 
     /// Whether the provider replicates vaults of `replication`.
@@ -304,10 +309,13 @@ impl NookProviderReplicationCapability {
 
     #[wasm_bindgen(getter, js_name = sharedJoinerIdentity)]
     pub fn shared_joiner_identity(&self) -> Result<String, crate::NookRejection> {
-        match self.0.shared {
-            SharedReplication::Supported(ProviderJoinerIdentity::Required(kind)) => {
-                Ok(kind.as_str().to_owned())
-            }
+        use nook_core::SharedJoinerIdentityKind;
+
+        let Self(capability) = self;
+        match capability.shared {
+            SharedReplication::Supported(ProviderJoinerIdentity::Required(
+                SharedJoinerIdentityKind::Email,
+            )) => Ok("email".to_owned()),
             SharedReplication::Supported(ProviderJoinerIdentity::NotRequired)
             | SharedReplication::Unsupported => {
                 Err(NookError::invariant("shared joiner identity is not required").into())
@@ -329,7 +337,7 @@ mod tests {
         assert_eq!(unknown.state(), NookProviderSyncRevisionState::Untracked);
         assert!(unknown.value().is_err());
         assert!(matches!(
-            unknown.as_core(),
+            ProviderSyncRevisionRef::from(&unknown),
             ProviderSyncRevisionRef::Unreported
         ));
 
@@ -337,20 +345,23 @@ mod tests {
         assert_eq!(tracked.state(), NookProviderSyncRevisionState::Tracked);
         assert_eq!(tracked.value()?, "r-7");
         assert!(matches!(
-            tracked.as_core(),
+            ProviderSyncRevisionRef::from(&tracked),
             ProviderSyncRevisionRef::Revision("r-7")
         ));
 
         let unscoped = NookManagerStoreScope::unscoped();
         assert_eq!(unscoped.state(), NookManagerStoreScopeState::Unscoped);
         assert!(unscoped.store_id().is_err());
-        assert!(matches!(unscoped.as_core(), ManagerStoreScopeRef::Unscoped));
+        assert!(matches!(
+            ManagerStoreScopeRef::from(&unscoped),
+            ManagerStoreScopeRef::Unscoped
+        ));
 
         let scoped = NookManagerStoreScope::scoped("store-1".into());
         assert_eq!(scoped.state(), NookManagerStoreScopeState::Scoped);
         assert_eq!(scoped.store_id()?, "store-1");
         assert!(matches!(
-            scoped.as_core(),
+            ManagerStoreScopeRef::from(&scoped),
             ManagerStoreScopeRef::Store("store-1")
         ));
         Ok(())
@@ -392,7 +403,10 @@ mod tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use nook_core::{OAuthFilePreset, ProviderKind, ReplicationSupport, ReplicationType};
+    use nook_core::{
+        OAuthFilePreset, ProviderKind, ProviderReplicationCapability, ReplicationSupport,
+        ReplicationType,
+    };
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -400,17 +414,25 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn the_capability_wrapper_names_its_kind_support_and_joiner() -> Result<(), crate::NookRejection>
     {
-        let local = NookProviderReplicationCapability::from_core(
-            ProviderKind::Local.replication_capability(),
-        );
+        let local = NookProviderReplicationCapability::from(ProviderReplicationCapability::from(
+            ProviderKind::Local,
+        ));
         assert_eq!(local.kind()?.to_rust()?, ProviderKind::Local);
+        assert_eq!(
+            local.label_key()?.to_rust()?,
+            CatalogMessage::from(keys::ProviderPickerKey::CapabilityPersonalOnly)
+        );
         assert_eq!(
             local.supports(ReplicationType::Shared),
             ReplicationSupport::Unsupported
         );
         assert!(local.shared_joiner_identity().is_err());
-        let drive = NookProviderReplicationCapability::from_core(
-            ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive).replication_capability(),
+        let drive = NookProviderReplicationCapability::from(ProviderReplicationCapability::from(
+            ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive),
+        ));
+        assert_eq!(
+            drive.label_key()?.to_rust()?,
+            CatalogMessage::from(keys::ProviderPickerKey::CapabilityPersonalShared)
         );
         assert_eq!(
             drive.supports(ReplicationType::Personal),
@@ -440,28 +462,30 @@ pub struct NookOtpauthPreview {
     issuer: String,
     account: String,
     website_url: String,
-    algorithm: String,
+    algorithm: nook_core::TotpAlgorithm,
     digits: u32,
     period: u32,
 }
 
-#[wasm_bindgen]
-impl NookOtpauthPreview {
-    pub(crate) fn from_core(preview: nook_core::OtpauthPreview) -> Self {
+impl From<nook_core::OtpauthPreview> for NookOtpauthPreview {
+    fn from(preview: nook_core::OtpauthPreview) -> Self {
         Self {
             issuer: preview.issuer,
             account: preview.account,
             website_url: preview.website_url,
-            algorithm: preview.algorithm.as_str().to_owned(),
+            algorithm: preview.algorithm,
             digits: match preview.digits {
                 TotpDigits::Six => 6,
                 TotpDigits::Seven => 7,
                 TotpDigits::Eight => 8,
             },
-            period: u32::try_from(preview.period.duration().as_secs()).unwrap_or(u32::MAX),
+            period: u32::try_from(Duration::from(preview.period).as_secs()).unwrap_or(u32::MAX),
         }
     }
+}
 
+#[wasm_bindgen]
+impl NookOtpauthPreview {
     #[wasm_bindgen(getter)]
     pub fn issuer(&self) -> String {
         self.issuer.clone()
@@ -478,8 +502,8 @@ impl NookOtpauthPreview {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn algorithm(&self) -> String {
-        self.algorithm.clone()
+    pub fn algorithm(&self) -> Result<tsify::Ts<nook_core::TotpAlgorithm>, crate::NookRejection> {
+        Ok(self.algorithm.encode()?)
     }
 
     #[wasm_bindgen(getter)]

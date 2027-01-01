@@ -66,22 +66,22 @@ pub enum AuthenticationOutcomeResponse {
 #[error("authentication outcome response is malformed")]
 pub struct AuthenticationOutcomeResponseDecodeError;
 
-impl AuthenticationOutcomeResponse {
-    pub fn decode_authentication_outcome_response(
-        wire: AuthenticationOutcomeResponseWire,
-    ) -> Result<AuthenticationOutcomeResponse, AuthenticationOutcomeResponseDecodeError> {
+impl TryFrom<AuthenticationOutcomeResponseWire> for AuthenticationOutcomeResponse {
+    type Error = AuthenticationOutcomeResponseDecodeError;
+
+    fn try_from(wire: AuthenticationOutcomeResponseWire) -> Result<Self, Self::Error> {
         match wire {
             AuthenticationOutcomeResponseWire::Completed(AuthenticationOutcomeCompletedWire {
                 ok: true,
                 verdict,
-            }) => Ok(AuthenticationOutcomeResponse::Completed {
+            }) => Ok(Self::Completed {
                 kind: AuthenticationOutcomeResponseKind::Completed,
                 verdict,
             }),
             AuthenticationOutcomeResponseWire::Rejected(AuthenticationOutcomeRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(AuthenticationOutcomeResponse::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticationOutcomeResponseKind::Rejected,
                 reason,
             }),
@@ -104,9 +104,7 @@ mod tests {
             r#"{"ok":false,"reason":"outcome-classify-failed"}"#,
         ] {
             let wire = serde_json::from_str::<AuthenticationOutcomeResponseWire>(serialized)?;
-            assert!(
-                AuthenticationOutcomeResponse::decode_authentication_outcome_response(wire).is_ok()
-            );
+            assert!(AuthenticationOutcomeResponse::try_from(wire).is_ok());
         }
         Ok(())
     }
@@ -121,7 +119,7 @@ mod tests {
         ] {
             let decoded = serde_json::from_str::<AuthenticationOutcomeResponseWire>(serialized)
                 .map_err(|_| AuthenticationOutcomeResponseDecodeError)
-                .and_then(AuthenticationOutcomeResponse::decode_authentication_outcome_response);
+                .and_then(AuthenticationOutcomeResponse::try_from);
             assert!(decoded.is_err(), "accepted {serialized}");
         }
     }

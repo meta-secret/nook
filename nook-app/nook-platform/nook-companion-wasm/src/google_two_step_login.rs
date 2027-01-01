@@ -84,28 +84,27 @@ mod tests {
                         username_field_count: 1.into(),
                         ..Default::default()
                     },
-                    detailed_advance_control:
-                        AuthenticationDetailedAdvanceControlObservation::observed(
-                            AuthenticationAdvanceControlObservation {
-                                actionability: PageControlActionability::Actionable,
-                                ownership: PageControlOwnership::LocallyScoped,
-                                semantics: PageControlSemantics::Activation,
-                                authentication_username: AuthenticationUsernameEvidence::Explicit,
-                                password_field_count: 0.into(),
-                                new_password_field_count: 0.into(),
-                                one_time_code_field_count: 0.into(),
-                                semantic_submit_control_count: 0.into(),
-                                source_origin: "https://accounts.google.com".into(),
-                                form_identity: "signin-view".into(),
-                                destination_identity:
-                                    "https://accounts.google.com/v3/signin/identifier".into(),
-                                label: "Next".into(),
-                                machine_identity: "identifierNext =".into(),
-                                submission_method: PageControlSubmissionMethod::Absent,
-                                submission_destination_source:
-                                    PageControlSubmissionDestinationSource::Omitted,
-                            },
-                        ),
+                    detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
+                        AuthenticationAdvanceControlObservation {
+                            actionability: PageControlActionability::Actionable,
+                            ownership: PageControlOwnership::LocallyScoped,
+                            semantics: PageControlSemantics::Activation,
+                            authentication_username: AuthenticationUsernameEvidence::Explicit,
+                            password_field_count: 0.into(),
+                            new_password_field_count: 0.into(),
+                            one_time_code_field_count: 0.into(),
+                            semantic_submit_control_count: 0.into(),
+                            source_origin: "https://accounts.google.com".into(),
+                            form_identity: "signin-view".into(),
+                            destination_identity:
+                                "https://accounts.google.com/v3/signin/identifier".into(),
+                            label: "Next".into(),
+                            machine_identity: "identifierNext =".into(),
+                            submission_method: PageControlSubmissionMethod::Absent,
+                            submission_destination_source:
+                                PageControlSubmissionDestinationSource::Omitted,
+                        },
+                    ),
                     ..Default::default()
                 },
             })

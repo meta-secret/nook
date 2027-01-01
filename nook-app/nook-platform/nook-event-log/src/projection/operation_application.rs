@@ -14,6 +14,7 @@ use crate::canonical::EventId;
 use crate::event::{EncryptedSecretPayload, VaultOperation};
 
 use crate::{EventError, EventResult};
+use nook_auth2::StoredSecretRecord;
 use std::mem;
 
 enum Insertion {
@@ -150,7 +151,7 @@ impl VaultProjection {
     ) -> EventResult<Insertion> {
         if let Some(existing) = self.secrets.get(&secret.id) {
             // Exact reimports are idempotent, including for tombstones.
-            if existing.record == secret.to_stored()
+            if existing.record == StoredSecretRecord::from(secret)
                 && existing.identity_fingerprint == secret.identity_fingerprint
                 && existing.fingerprint == secret.fingerprint
                 && existing.origin == origin
@@ -162,7 +163,7 @@ impl VaultProjection {
         self.secrets.insert(
             secret.id.clone(),
             ProjectedSecret {
-                record: secret.to_stored(),
+                record: StoredSecretRecord::from(secret),
                 identity_fingerprint: secret.identity_fingerprint.clone(),
                 fingerprint: secret.fingerprint.clone(),
                 created_by: event_id.clone(),
@@ -191,7 +192,7 @@ mod tests {
             EncryptedSecretPayload {
                 id: SecretId::from_vault_record(value),
                 secret_type: SecretType::ApiKey,
-                ciphertext: OpaqueCiphertext::from_trusted(format!("cipher-{value}")),
+                ciphertext: OpaqueCiphertext::from(format!("cipher-{value}")),
                 identity_fingerprint: SecretFingerprint::from_trusted(format!("identity-{value}")),
                 fingerprint: SecretFingerprint::from_trusted(format!("version-{value}")),
             }
@@ -336,7 +337,7 @@ mod tests {
         let mut projection = VaultProjection::default();
         let mut replacements = ReplacementHistory::default();
         let event = EventId::projection_fixture()?;
-        let name = |ciphertext: &str| OpaqueCiphertext::from_trusted(ciphertext.to_owned());
+        let name = |ciphertext: &str| OpaqueCiphertext::from(ciphertext.to_owned());
         let checkpoint = |vault_name| VaultOperation::EpochCheckpoint {
             secrets: Vec::new(),
             members_checkpoint_hash: Sha256Hex::from_trusted("deadbeef".repeat(8)),

@@ -2,6 +2,7 @@
 //! candidates it describes move together. Neither is evidence of admission.
 
 mod checkpoint;
+use checkpoint::ICloudCaller;
 pub(crate) use checkpoint::ICloudCheckpoint;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
@@ -17,13 +18,12 @@ use nook_core::{
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 
-use super::ICloudLocation;
 use super::wire::{
     EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone, RecordKind,
 };
 use super::{
     ICLOUD_CONTENT_FIELD, ICLOUD_EVENT_ID_FIELD, ICLOUD_EVENT_RECORD_TYPE, ICLOUD_LOCATION_FIELD,
-    ICloudEventStore,
+    ICloudEventStore, ICloudLocation,
 };
 use crate::NookError;
 use crate::storage::event_store::EventStore;
@@ -50,12 +50,6 @@ enum DiscoveryState {
     Transient,
     Current(Box<ZoneIndex>),
     Restored(Box<ZoneIndex>),
-}
-
-#[derive(PartialEq, Eq)]
-enum ICloudCaller {
-    Unidentified,
-    Authenticated(nook_core::Sha256Hex),
 }
 
 struct ZoneIndex {
@@ -115,7 +109,7 @@ struct ChangesRequest<'a> {
 #[derive(Serialize)]
 struct RequestedZone<'a> {
     #[serde(rename = "zoneID")]
-    zone: ICloudZone,
+    zone: ICloudZone<'a>,
     #[serde(rename = "syncToken", skip_serializing_if = "ZoneHistory::is_full")]
     since: &'a ZoneHistory,
 }
@@ -277,12 +271,14 @@ impl ZoneIndex {
             records: BTreeMap::new(),
         }
     }
+}
 
-    fn request(&self) -> ChangesRequest<'_> {
-        ChangesRequest {
+impl<'a> From<&'a ZoneIndex> for ChangesRequest<'a> {
+    fn from(index: &'a ZoneIndex) -> Self {
+        Self {
             zones: [RequestedZone {
-                zone: ICloudEventStore::icloud_zone_id(&self.target),
-                since: &self.since,
+                zone: ICloudZone::from(&index.target),
+                since: &index.since,
             }],
             desired_keys: [
                 ICLOUD_LOCATION_FIELD,
@@ -293,7 +289,8 @@ impl ZoneIndex {
             results_limit: 200,
         }
     }
-
+}
+impl ZoneIndex {
     fn apply(mut self, page: ZonePage) -> Result<Self, NookError> {
         if !page.zone.matches(&self.target) {
             return Err(ICloudRequest::ChangesFetch.violation(ICloudViolation::ZoneMismatch));
@@ -380,17 +377,20 @@ impl ZoneIndex {
         self.since = ZoneHistory::Since(page.sync_token);
         Ok(self)
     }
+}
+impl TryFrom<&ZoneIndex> for ICloudListing {
+    type Error = NookError;
 
-    fn listing(&self) -> Result<ICloudListing, NookError> {
-        let placement = match &self.location {
+    fn try_from(index: &ZoneIndex) -> Result<Self, Self::Error> {
+        let placement = match &index.location {
             EventLogLocation::Keyring(keyring) => {
-                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring.clone()))
+                VaultPlacement::Filed(PlacedNamespace::from(keyring.clone()))
             }
             EventLogLocation::Vault(store) => {
-                VaultPlacement::of(store, self.records.keys().cloned().collect())?
+                VaultPlacement::of(store, index.records.keys().cloned().collect())?
             }
         };
-        let ids = self
+        let ids = index
             .records
             .values()
             .flat_map(|records| records.values().cloned())
@@ -411,7 +411,7 @@ impl ICloudLocation<'_> {
                 "changes/zone",
             ))
             .query(&CloudKitQuery::from(self.token))
-            .json(&index.request());
+            .json(&ChangesRequest::from(index));
         // Do not propagate reqwest's URL (it includes ckWebAuthToken), the
         // opaque change token, or a provider-supplied error body.
         let operation = ICloudRequest::ChangesFetch;
@@ -446,7 +446,7 @@ impl ICloudLocation<'_> {
     async fn query_listing(&self, location: &EventLogLocation) -> Result<ICloudListing, NookError> {
         let placement = match location {
             EventLogLocation::Keyring(keyring) => {
-                VaultPlacement::Filed(PlacedNamespace::keyring_log(keyring.clone()))
+                VaultPlacement::Filed(PlacedNamespace::from(keyring.clone()))
             }
             EventLogLocation::Vault(store) => VaultPlacement::of(
                 store,
@@ -507,7 +507,7 @@ impl ICloudLocation<'_> {
             }
             index = index.apply(page)?;
             if !more {
-                let listing = index.listing()?;
+                let listing = ICloudListing::try_from(&index)?;
                 discovery.0 = DiscoveryState::Current(Box::new(index));
                 return Ok(listing);
             }
@@ -532,15 +532,15 @@ mod tests {
 
     #[derive(Serialize)]
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
-    struct Answer {
-        zones: [Page; 1],
+    struct Answer<'a> {
+        zones: [Page<'a>; 1],
     }
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
-    struct Page {
+    struct Page<'a> {
         #[serde(rename = "zoneID")]
-        zone: ICloudZone,
+        zone: ICloudZone<'a>,
         sync_token: &'static str,
         more_coming: bool,
         records: Vec<Change>,
@@ -618,33 +618,41 @@ mod tests {
             }
         }
 
-        fn deletion(&self) -> Change {
-            Change::Removed {
-                name: ICloudEventStore::icloud_event_record_name(
-                    &self.vault.cloudkit_tag(),
-                    &self.event,
-                ),
-                deleted: true,
-            }
-        }
-
-        fn page(&self, token: &'static str, records: Vec<Change>) -> Page {
+        fn page(&self, token: &'static str, records: Vec<Change>) -> Page<'_> {
             Page {
-                zone: ICloudEventStore::icloud_zone_id(&self.target),
+                zone: ICloudZone::from(&self.target),
                 sync_token: token,
                 more_coming: false,
                 records,
             }
         }
+    }
 
-        fn decode(page: &Page) -> anyhow::Result<ZonePage> {
-            Ok(serde_json::from_str(&serde_json::to_string(page)?)?)
+    impl TryFrom<&Page<'_>> for ZonePage {
+        type Error = serde_json::Error;
+
+        fn try_from(page: &Page<'_>) -> Result<Self, Self::Error> {
+            serde_json::from_str(&serde_json::to_string(page)?)
         }
+    }
 
-        fn start(&self) -> ZoneIndex {
-            ZoneIndex::start(
-                &self.target,
-                self.vault.location(),
+    impl From<&Fixture> for Change {
+        fn from(fixture: &Fixture) -> Self {
+            Self::Removed {
+                name: ICloudEventStore::icloud_event_record_name(
+                    &fixture.vault.cloudkit_tag(),
+                    &fixture.event,
+                ),
+                deleted: true,
+            }
+        }
+    }
+
+    impl From<&Fixture> for ZoneIndex {
+        fn from(fixture: &Fixture) -> Self {
+            Self::start(
+                &fixture.target,
+                fixture.vault.location(),
                 ICloudDiscovery::default(),
             )
         }
@@ -654,8 +662,8 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn change_history_is_bound_to_its_share_and_log() -> anyhow::Result<()> {
         let f = Fixture::new()?;
-        let index = f.start();
-        let initial = serde_json::to_string(&index.request())?;
+        let index = ZoneIndex::from(&f);
+        let initial = serde_json::to_string(&ChangesRequest::from(&index))?;
         assert!(initial.contains(r#""desiredKeys":["location","event_id","content"]"#));
         assert!(initial.contains(r#""desiredRecordTypes":["NookLogEvent"]"#));
         assert!(
@@ -663,31 +671,41 @@ mod tests {
                 .contains(r#""zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"}}"#)
         );
         assert!(!initial.contains("syncToken"));
-        let keyring = PlacedNamespace::keyring_log(f.vault.keyring().clone());
-        let index = index.apply(Fixture::decode(
+        let keyring = PlacedNamespace::from(f.vault.keyring().clone());
+        let index = index.apply(ZonePage::try_from(
             &f.page("next", vec![f.event(&keyring), f.event(&f.vault)]),
         )?)?;
         let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(index)));
         let index = ZoneIndex::start(&f.target, f.vault.location(), warm);
-        assert!(serde_json::to_string(&index.request())?.contains(r#""syncToken":"next""#));
-        let listing = index.listing()?;
+        assert!(
+            serde_json::to_string(&ChangesRequest::from(&index))?.contains(r#""syncToken":"next""#)
+        );
+        let listing = ICloudListing::try_from(&index)?;
         assert_eq!(listing.placement, VaultPlacement::Filed(f.vault.clone()));
         assert_eq!(listing.ids, BTreeSet::from([f.event.clone()]));
-        let index = index.apply(Fixture::decode(&f.page("later", vec![f.deletion()]))?)?;
-        assert_eq!(index.listing()?.placement, VaultPlacement::Unfiled);
-        assert!(index.listing()?.ids.is_empty());
+        let index = index.apply(ZonePage::try_from(
+            &f.page("later", vec![Change::from(&f)]),
+        )?)?;
+        assert_eq!(
+            ICloudListing::try_from(&index)?.placement,
+            VaultPlacement::Unfiled
+        );
+        assert!(ICloudListing::try_from(&index)?.ids.is_empty());
         let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(index)));
         let index = ZoneIndex::start(&f.target, keyring.location(), warm);
         assert!(index.since.is_full());
-        assert_eq!(index.listing()?.placement, VaultPlacement::Filed(keyring));
+        assert_eq!(
+            ICloudListing::try_from(&index)?.placement,
+            VaultPlacement::Filed(keyring)
+        );
         let mut participant = f.target.clone();
         participant.role = ICloudShareRole::Participant;
         let own_zone: ReturnedZone = serde_json::from_str(r#"{"zoneName":"zone"}"#)?;
         assert!(own_zone.matches(&f.target));
         assert!(!own_zone.matches(&participant));
-        let current = f
-            .start()
-            .apply(Fixture::decode(&f.page("next", vec![f.event(&f.vault)]))?)?;
+        let current = ZoneIndex::from(&f).apply(ZonePage::try_from(
+            &f.page("next", vec![f.event(&f.vault)]),
+        )?)?;
         let warm = ICloudDiscovery(DiscoveryState::Current(Box::new(current)));
         let switched = ZoneIndex::start(&participant, f.vault.location(), warm);
         assert!(switched.since.is_full());
@@ -703,27 +721,31 @@ mod tests {
             KeyringId::parse("idn_zyxwvutsrqp")?,
             StoreId::parse("store_testtoken11")?,
         );
-        let index = f.start().apply(Fixture::decode(
+        let index = ZoneIndex::from(&f).apply(ZonePage::try_from(
             &f.page("next", vec![f.event(&f.vault), f.event(&other)]),
         )?)?;
-        assert!(index.listing().is_err());
+        assert!(ICloudListing::try_from(&index).is_err());
         let mut page = f.page("next", vec![]);
-        page.zone.owner_record_name = "another".to_owned();
-        assert!(f.start().apply(Fixture::decode(&page)?).is_err());
-        assert!(Fixture::decode(&f.page(" ", vec![])).is_err());
+        page.zone.owner_record_name = "another";
+        assert!(
+            ZoneIndex::from(&f)
+                .apply(ZonePage::try_from(&page)?)
+                .is_err()
+        );
+        assert!(ZonePage::try_from(&f.page(" ", vec![])).is_err());
         assert!(serde_json::from_str::<ChangesResponse>(r#"{"zones":[]}"#).is_err());
         assert!(serde_json::from_str::<ChangesResponse>(r#"{"zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"},"syncToken":"next","moreComing":false}]}"#).is_err());
         let mut forged = f.event(&f.vault);
         if let Change::Event { fields, .. } = &mut forged {
             fields.content.value = Fixture::new()?.body;
         }
-        let history = f
-            .start()
-            .apply(Fixture::decode(&f.page("before", vec![f.event(&f.vault)]))?)?;
+        let history = ZoneIndex::from(&f).apply(ZonePage::try_from(
+            &f.page("before", vec![f.event(&f.vault)]),
+        )?)?;
         assert!(
             history
-                .apply(Fixture::decode(
-                    &f.page("after", vec![f.deletion(), forged])
+                .apply(ZonePage::try_from(
+                    &f.page("after", vec![Change::from(&f), forged])
                 )?)
                 .is_err()
         );
@@ -733,8 +755,8 @@ mod tests {
             parent.record_name = "unrelated-root".into();
         }
         assert!(
-            f.start()
-                .apply(Fixture::decode(&f.page("next", vec![foreign]))?)
+            ZoneIndex::from(&f)
+                .apply(ZonePage::try_from(&f.page("next", vec![foreign]))?)
                 .is_err()
         );
         let mut bad = f.event(&f.vault);
@@ -742,20 +764,22 @@ mod tests {
             *name = "unexpected".into();
         }
         assert!(
-            f.start()
-                .apply(Fixture::decode(&f.page("next", vec![bad]))?)
+            ZoneIndex::from(&f)
+                .apply(ZonePage::try_from(&f.page("next", vec![bad]))?)
                 .is_err()
         );
         Ok(())
     }
 
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
-    impl Page {
-        fn route(self) -> anyhow::Result<FetchRoute> {
+    impl TryFrom<Page<'_>> for FetchRoute {
+        type Error = serde_json::Error;
+
+        fn try_from(page: Page<'_>) -> Result<Self, Self::Error> {
             Ok(FetchRoute::ok(
                 "POST",
                 "/changes/zone",
-                &serde_json::to_string(&Answer { zones: [self] })?,
+                &serde_json::to_string(&Answer { zones: [page] })?,
             ))
         }
     }
@@ -771,11 +795,10 @@ mod tests {
     )]
     async fn changes_drain_pages_retain_candidates_apply_deletes_and_expire() -> anyhow::Result<()>
     {
-        use crate::test_fixtures::WasmFixture;
         use std::borrow::Cow;
 
         let f = Fixture::new()?;
-        let token = WasmFixture::secret("web-token")?;
+        let token = ProviderSecretText::try_from("web-token".to_owned())?;
         let cloud = ICloudLocation {
             token: &token,
             share: Cow::Borrowed(&f.target),
@@ -786,18 +809,18 @@ mod tests {
         partial.more_coming = true;
         let stub = FetchStub::install(vec![
             super::super::owner_caller_fixture(),
-            first.route()?,
-            f.page("p2", vec![]).route()?,
-            f.page("p2", vec![]).route()?,
-            f.page("p3", vec![f.deletion()]).route()?,
-            partial.route()?,
+            FetchRoute::try_from(first)?,
+            FetchRoute::try_from(f.page("p2", vec![]))?,
+            FetchRoute::try_from(f.page("p2", vec![]))?,
+            FetchRoute::try_from(f.page("p3", vec![Change::from(&f)]))?,
+            FetchRoute::try_from(partial)?,
             FetchRoute::ok(
                 "POST",
                 "/changes/zone",
                 r#"{"zones":[{"zoneID":{"zoneName":"zone","ownerRecordName":"owner"},"serverErrorCode":"CHANGE_TOKEN_EXPIRED"}]}"#,
             ),
             super::super::owner_caller_fixture(),
-            f.page("new", vec![]).route()?,
+            FetchRoute::try_from(f.page("new", vec![]))?,
             FetchRoute::failing("POST", "/changes/zone", 403),
         ])?;
         let mut discovery = ICloudDiscovery::default();
@@ -879,12 +902,11 @@ mod tests {
         )
     )]
     async fn shared_and_default_zones_stop_on_nonadvancing_pages() -> anyhow::Result<()> {
-        use crate::test_fixtures::WasmFixture;
         use std::borrow::Cow;
 
         let mut f = Fixture::new()?;
         f.target.role = ICloudShareRole::Participant;
-        let token = WasmFixture::secret("test-web-token")?;
+        let token = ProviderSecretText::try_from("test-web-token".to_owned())?;
         let mut discovery = ICloudDiscovery::default();
         let mut repeated = f.page("repeat", Vec::new());
         repeated.more_coming = true;
@@ -896,8 +918,8 @@ mod tests {
                 "/public/users/caller",
                 r#"{"users":[{"userRecordName":"participant"}]}"#,
             ),
-            start.route()?,
-            repeated.route()?,
+            FetchRoute::try_from(start)?,
+            FetchRoute::try_from(repeated)?,
         ])?;
         let cloud = ICloudLocation {
             token: &token,
@@ -927,7 +949,7 @@ mod tests {
             token: &token,
             share: Cow::Borrowed(&target),
         };
-        let keyring = PlacedNamespace::keyring_log(f.vault.keyring().clone());
+        let keyring = PlacedNamespace::from(f.vault.keyring().clone());
         let stub = FetchStub::install(vec![
             FetchRoute::ok(
                 "POST",

@@ -142,7 +142,7 @@ impl GitHubDiscovery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use nook_core::{KeyringId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -156,7 +156,7 @@ mod tests {
     )]
     fn restart_requires_exact_membership_repository_placement_and_a_fresh_probe()
     -> anyhow::Result<()> {
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let repo = GitHubRepository::prepared(&token, "owner/repo");
         let id = EventId::from_sha256_hex(&"ad".repeat(32))?;
         let ids = BTreeSet::from([id.clone()]);

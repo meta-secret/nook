@@ -1,6 +1,8 @@
 //! Drive's answers, decoded by what each request asks for: a field the
 //! request always gets back is required, and documented absence is a named
 //! state.
+use crate::NookError;
+use nook_core::{ProviderInstant, ProviderVaultTime};
 use serde::Deserialize;
 
 /// Boundary conversion: Drive's optional `nextPageToken`, read here as the next page or the end.
@@ -27,13 +29,13 @@ pub(crate) enum DrivePageRequest {
     Continuation(String),
 }
 
-impl DrivePageRequest {
+impl From<PageCompletion> for PageAfter {
     /// The request for the page after one with this completion; the last
     /// page has none.
-    pub(crate) fn after(completion: PageCompletion) -> PageAfter {
+    fn from(completion: PageCompletion) -> Self {
         match completion {
-            PageCompletion::Continue(token) => PageAfter::Next(Self::Continuation(token)),
-            PageCompletion::Complete => PageAfter::Done,
+            PageCompletion::Continue(token) => Self::Next(DrivePageRequest::Continuation(token)),
+            PageCompletion::Complete => Self::Done,
         }
     }
 }
@@ -50,12 +52,14 @@ pub(crate) enum PageAfter {
 #[serde(transparent)]
 pub(crate) struct CreatedTime(String);
 
-impl CreatedTime {
+impl TryFrom<&CreatedTime> for ProviderVaultTime {
+    type Error = NookError;
+
     /// The listed creation time; a value Drive did not format as RFC 3339
     /// fails closed.
-    pub(crate) fn provider_time(&self) -> Result<nook_core::ProviderVaultTime, crate::NookError> {
-        Ok(nook_core::ProviderVaultTime::Reported {
-            at: nook_core::ProviderInstant::parse_rfc3339(&self.0)?,
+    fn try_from(CreatedTime(time): &CreatedTime) -> Result<Self, Self::Error> {
+        Ok(Self::Reported {
+            at: ProviderInstant::parse_rfc3339(time)?,
         })
     }
 }

@@ -10,11 +10,12 @@ enum ExportFieldExclusion {
     EmptyText,
     UnsupportedValue,
 }
-use super::super::import_support::{ImportMetadata, SourceLabelMetadata};
+use super::super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use super::{OnePasswordImportError, OnePasswordImportPlan};
-use crate::CreditCardFields;
-use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
-use crate::{CreditCardSecret, LoginSecret, SecretValue, SecureNoteSecret};
+use crate::secrets::import_support::{
+    ImportItemDisposition, ImportSkipReason, ImportedCardDetails, ImportedCardExpiry,
+};
+use crate::{LoginSecret, SecretValue, SecureNoteSecret};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{iter, mem};
@@ -275,10 +276,14 @@ struct OnePasswordNotes<'a> {
     notes: &'a mut String,
 }
 impl OnePasswordNotes<'_> {
-    fn append(self, metadata: impl IntoIterator<Item = (String, String)>) {
+    fn append(self, metadata: impl IntoIterator<Item = ImportMetadataEntry>) {
         ImportMetadata {
             heading: "1Password",
-            entries: iter::once(("format".to_owned(), "1PUX".to_owned())).chain(metadata),
+            entries: iter::once(ImportMetadataEntry {
+                key: "format".to_owned().into(),
+                value: "1PUX".to_owned().into(),
+            })
+            .chain(metadata),
         }
         .append_to(self.notes);
     }
@@ -302,7 +307,7 @@ struct OnePasswordSections<'a> {
     sections: &'a [OnePasswordSection],
 }
 impl OnePasswordSections<'_> {
-    fn metadata(&self, policy: OnePasswordMetadataPolicy) -> Vec<(String, String)> {
+    fn metadata(&self, policy: OnePasswordMetadataPolicy) -> Vec<ImportMetadataEntry> {
         self.sections
             .iter()
             .flat_map(|section| {
@@ -361,7 +366,10 @@ impl OnePasswordSections<'_> {
                         } else {
                             format!("{section_name}.{field_name}")
                         };
-                        Some((key, value))
+                        Some(ImportMetadataEntry {
+                            key: key.into(),
+                            value: value.into(),
+                        })
                     })
             })
             .collect()
@@ -390,20 +398,29 @@ struct OnePasswordVaultItem<'a> {
     vault_name: &'a str,
 }
 impl OnePasswordVaultItem<'_> {
-    fn metadata(&self, request: &OnePasswordMetadataRequest<'_>) -> Vec<(String, String)> {
+    fn metadata(&self, request: &OnePasswordMetadataRequest<'_>) -> Vec<ImportMetadataEntry> {
         let primary_url = request.primary_url;
         let policy = request.policy;
         let item = &self.item;
         let vault_name = self.vault_name;
         let mut metadata = Vec::new();
         if !vault_name.trim().is_empty() {
-            metadata.push(("vault".to_owned(), vault_name.trim().to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "vault".to_owned().into(),
+                value: vault_name.trim().to_owned().into(),
+            });
         }
         if let OnePasswordState::Archived = item.state {
-            metadata.push(("state".to_owned(), "archived".to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "state".to_owned().into(),
+                value: "archived".to_owned().into(),
+            });
         }
         if !item.overview.tags.is_empty() {
-            metadata.push(("tags".to_owned(), item.overview.tags.join(", ")));
+            metadata.push(ImportMetadataEntry {
+                key: "tags".to_owned().into(),
+                value: item.overview.tags.join(", ").into(),
+            });
         }
         metadata.extend(
             item.overview
@@ -417,7 +434,10 @@ impl OnePasswordVaultItem<'_> {
                     } else {
                         format!("url.{}", entry.label.trim())
                     };
-                    (label, entry.url.trim().to_owned())
+                    ImportMetadataEntry {
+                        key: label.into(),
+                        value: entry.url.trim().to_owned().into(),
+                    }
                 }),
         );
         metadata.extend(
@@ -467,14 +487,6 @@ enum OnePasswordCredential {
     Username,
     Password,
 }
-impl OnePasswordCredential {
-    fn fallback_names(self) -> &'static [&'static str] {
-        match self {
-            Self::Username => &["username", "email"],
-            Self::Password => &["password"],
-        }
-    }
-}
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OnePasswordCredentialSource {
     LoginField(usize),
@@ -483,7 +495,10 @@ enum OnePasswordCredentialSource {
 }
 impl OnePasswordItem {
     fn credential_source(&self, kind: OnePasswordCredential) -> OnePasswordCredentialSource {
-        let fallback_names = kind.fallback_names();
+        let fallback_names: &[&str] = match kind {
+            OnePasswordCredential::Username => &["username", "email"],
+            OnePasswordCredential::Password => &["password"],
+        };
         let index = self
             .details
             .login_fields
@@ -559,13 +574,11 @@ impl OnePasswordVaultItem<'_> {
             primary_url: website_url.as_str(),
             policy: OnePasswordMetadataPolicy::OmitCredentials,
         });
-        if let Ok(title) = (SourceLabelMetadata {
+        if let Ok(title) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "title",
             label: &item.overview.title,
             website_url: website_url.as_str(),
-        })
-        .entry()
-        {
+        }) {
             metadata.insert(0, title);
         }
         let mut notes = mem::take(&mut self.item.details.notes_plain);
@@ -636,7 +649,7 @@ impl OnePasswordVaultItem<'_> {
                 "valid thru",
             ]),
         );
-        let (expiration_month, expiration_year) = OnePasswordExpiry { raw: &expiry }.month_year();
+        let expiration = ImportedCardExpiry::from(OnePasswordExpiry { raw: &expiry });
         let cvv = Zeroizing::new(
             OnePasswordSections {
                 sections: &item.details.sections,
@@ -649,67 +662,73 @@ impl OnePasswordVaultItem<'_> {
         });
         let mut notes = Zeroizing::new(mem::take(&mut self.item.details.notes_plain));
         OnePasswordNotes { notes: &mut notes }.append(metadata);
-        CreditCardSecret::from_fields(CreditCardFields {
+        expiration.import_card(&ImportedCardDetails {
             title: self.item.overview.title.trim(),
             cardholder_name: cardholder.trim(),
             number: number.trim(),
-            expiration_month: expiration_month.trim(),
-            expiration_year: expiration_year.trim(),
             cvv: cvv.trim(),
             notes: &notes,
         })
-        .map_or(
-            ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
-            |card| ImportItemDisposition::Imported(SecretValue::CreditCard(card)),
-        )
     }
 }
-impl OnePasswordVaultItem<'_> {
-    fn item(self) -> ImportItemDisposition {
-        let item = &self.item;
+impl From<OnePasswordVaultItem<'_>> for ImportItemDisposition {
+    fn from(entry: OnePasswordVaultItem<'_>) -> Self {
+        let item = &entry.item;
 
         match item.category_uuid {
             OnePasswordCategory::Login | OnePasswordCategory::Password => {
-                ImportItemDisposition::Imported(self.login())
+                Self::Imported(entry.login())
             }
-            OnePasswordCategory::SecureNote => ImportItemDisposition::Imported(self.secure_note()),
-            OnePasswordCategory::CreditCard => self.credit_card(),
-            OnePasswordCategory::Identity => self.identity(),
-            OnePasswordCategory::Passport => self.passport(),
-            OnePasswordCategory::DriverLicense => self.driver_license(),
-            OnePasswordCategory::BankAccount => self.bank_account(),
-            OnePasswordCategory::SocialSecurity => self.social_security(),
-            OnePasswordCategory::Membership => self.membership(),
-            OnePasswordCategory::Unsupported => {
-                ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
-            }
+            OnePasswordCategory::SecureNote => Self::Imported(entry.secure_note()),
+            OnePasswordCategory::CreditCard => entry.credit_card(),
+            OnePasswordCategory::Identity => entry.identity(),
+            OnePasswordCategory::Passport => entry.passport(),
+            OnePasswordCategory::DriverLicense => entry.driver_license(),
+            OnePasswordCategory::BankAccount => entry.bank_account(),
+            OnePasswordCategory::SocialSecurity => entry.social_security(),
+            OnePasswordCategory::Membership => entry.membership(),
+            OnePasswordCategory::Unsupported => Self::Skipped(ImportSkipReason::UnsupportedKind),
         }
     }
 }
 struct OnePasswordExpiry<'a> {
     raw: &'a str,
 }
-impl OnePasswordExpiry<'_> {
-    fn month_year(&self) -> (String, String) {
-        let digits: String = self.raw.chars().filter(char::is_ascii_digit).collect();
+impl From<OnePasswordExpiry<'_>> for ImportedCardExpiry {
+    fn from(expiry: OnePasswordExpiry<'_>) -> Self {
+        let digits = Zeroizing::new(
+            expiry
+                .raw
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect::<String>(),
+        );
         if digits.len() == 6 {
-            return (
-                digits.chars().skip(4).collect(),
-                digits.chars().take(4).collect(),
-            );
+            return Self {
+                month: digits.chars().skip(4).collect::<String>().into(),
+                year: digits.chars().take(4).collect::<String>().into(),
+            };
         }
-        if let Some((month, year)) = self.raw.split_once(['/', '-']) {
-            return (month.trim().to_owned(), year.trim().to_owned());
+        if let Some((month, year)) = expiry.raw.split_once(['/', '-']) {
+            return Self {
+                month: month.trim().to_owned().into(),
+                year: year.trim().to_owned().into(),
+            };
         }
-        (String::new(), String::new())
+        Self {
+            month: String::new().into(),
+            year: String::new().into(),
+        }
     }
 }
 impl TryFrom<&str> for ExportData {
     type Error = OnePasswordImportError;
-    fn try_from(json: &str) -> Result<Self, OnePasswordImportError> {
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
         serde_json::from_str(json).map_err(|_| OnePasswordImportError::InvalidData)
     }
 }
+
 impl ExportData {
     #[must_use]
     pub(super) fn plan(self) -> OnePasswordImportPlan {
@@ -722,11 +741,10 @@ impl ExportData {
                 source_count += vault.items.len();
                 for item in vault.items {
                     let item = OnePasswordItem::from(item);
-                    skipped_unsupported += OnePasswordVaultItem {
+                    skipped_unsupported += ImportItemDisposition::from(OnePasswordVaultItem {
                         item,
                         vault_name: &vault_name,
-                    }
-                    .item()
+                    })
                     .append(&mut items);
                 }
             }
@@ -741,6 +759,7 @@ impl ExportData {
 
 #[cfg(test)]
 mod tests {
+    use super::ImportedCardExpiry;
     use super::{ExportData, OnePasswordCategory, OnePasswordExpiry, OnePasswordFieldValue};
     use crate::SecretValue;
 
@@ -836,9 +855,12 @@ mod tests {
             (" 12 - 30 ", "12", "30"),
             ("invalid", "", ""),
         ] {
-            assert_eq!(
-                OnePasswordExpiry { raw }.month_year(),
-                (month.to_owned(), year.to_owned())
+            assert!(
+                ImportedCardExpiry::from(OnePasswordExpiry { raw }).eq(&ImportedCardExpiry {
+                    month: month.to_owned().into(),
+                    year: year.to_owned().into()
+                }),
+                "imported card expiry differs"
             );
         }
     }

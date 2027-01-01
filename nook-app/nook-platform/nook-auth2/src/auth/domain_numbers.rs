@@ -123,11 +123,6 @@ impl From<SentinelParticipantCount> for u8 {
         value.0
     }
 }
-impl SentinelParticipantCount {
-    pub(crate) fn try_from_len(value: usize) -> Result<Self, TryFromIntError> {
-        u8::try_from(value).map(Self)
-    }
-}
 impl Display for SentinelParticipantCount {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)

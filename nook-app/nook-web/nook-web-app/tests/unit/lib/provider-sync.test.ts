@@ -83,7 +83,8 @@ function approvedSyncResult(
 }
 
 function providerSyncScenario(authenticated: boolean): ProviderSyncScenario {
-  vi.spyOn(wasmModule, 'read_local_vault_yaml').mockResolvedValue('vault-yaml')
+  // The WASM reader returns an empty string when no local snapshot is stored.
+  vi.spyOn(wasmModule, 'read_local_vault_yaml').mockResolvedValue('')
   const manager = new NookVaultManager()
   const state = VaultStateTestFixture.create()
   const syncResult = approvedSyncResult()
@@ -613,9 +614,7 @@ describe('provider synchronization', () => {
       >[0] = { id: first.id, storeId: first.storeId }
       if (kind === 'local folder')
         state.providers = [ProviderRowFixture.localFolder(folderRequest)]
-      const local = vi
-        .spyOn(manager, 'sync_local_folder_provider_row_js')
-        .mockResolvedValue('old-yaml')
+      const local = vi.spyOn(manager, 'sync_local_folder_provider_row_js')
       const queued = async <Value, Failure = VaultStorageFailure>(
         operation: () =>
           Result<Value, Failure> | Promise<Result<Value, Failure>>,

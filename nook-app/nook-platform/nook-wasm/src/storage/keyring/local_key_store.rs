@@ -180,9 +180,7 @@ impl NookDatabase {
             return Ok(StoredKeyringProtection::Unprotected);
         };
         Ok(match key_store.entry(keyring_id) {
-            LocalKeyProtection::Protected(entry) => {
-                StoredKeyringProtection::protected(entry.clone())
-            }
+            LocalKeyProtection::Protected(entry) => StoredKeyringProtection::from(entry.clone()),
             LocalKeyProtection::Unprotected => StoredKeyringProtection::Unprotected,
         })
     }
@@ -204,7 +202,7 @@ impl NookDatabase {
             .iter()
             .find(|entry| entry.app_id() == app_id)
             .map_or(StoredKeyringProtection::Unprotected, |entry| {
-                StoredKeyringProtection::protected(entry.clone())
+                StoredKeyringProtection::from(entry.clone())
             }),
         )
     }
@@ -252,7 +250,7 @@ impl NookDatabase {
         .iter()
         .find(|entry| entry.app_id() == app_id)
         .map_or(StoredKeyringProtection::Unprotected, |entry| {
-            StoredKeyringProtection::protected(entry.clone())
+            StoredKeyringProtection::from(entry.clone())
         });
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("Local key store load completion error: {error:?}"))
@@ -319,13 +317,12 @@ impl NookDatabase {
         };
         let app_id = key_store
             .entry(&keyring_id)
-            .require_protected()
-            .map_err(NookDatabase::map_domain_error)?
+            .require_protected()?
             .app_id()
             .clone();
         directory = directory
             .select(&keyring_id)
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         NookDatabase::write_keyring_directory(KeyringDbWriteKeyringDirectory {
             store: &store,
             directory: &directory,
@@ -388,7 +385,7 @@ impl NookDatabase {
             .await?
             .is_empty()
         {
-            return Err(NookDatabase::map_domain_error(
+            return Err(NookError::from(
                 MultiDeviceError::AppKeyBelongsToAnotherKeyring {
                     keyring_id: local_keyring_id.clone(),
                 },
@@ -407,10 +404,10 @@ impl NookDatabase {
         };
         let directory = directory
             .adopt_replicated_keyring(&request)
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         let key_store = key_store
             .rebind_keyring(local_keyring_id, replicated_keyring_id)
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.cause))?;
+            .map_err(|rejected| rejected.cause)?;
         NookDatabase::write_keyring_directory(KeyringDbWriteKeyringDirectory {
             store: &store,
             directory: &directory,

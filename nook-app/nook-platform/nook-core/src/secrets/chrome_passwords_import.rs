@@ -15,7 +15,9 @@ use crate::secrets::import_support::csv_reader::{
 use csv::StringRecord;
 use thiserror::Error;
 
-use super::import_support::{CsvHeaders, CsvRecordFields, ImportMetadata, SourceLabelMetadata};
+use super::import_support::{
+    CsvHeaders, CsvRecordFields, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata,
+};
 use crate::SecretValue;
 
 #[derive(Debug, Error)]
@@ -71,13 +73,11 @@ struct BrowserPasswordLabel<'a> {
 }
 impl BrowserPasswordLabel<'_> {
     fn append_to(&self, notes: &mut String) {
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "name",
             label: self.name,
             website_url: self.website_url,
-        })
-        .entry()
-        {
+        }) {
             ImportMetadata {
                 heading: "Browser password manager",
                 entries: [entry],

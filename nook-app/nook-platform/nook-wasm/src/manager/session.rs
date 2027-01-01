@@ -9,7 +9,8 @@ use crate::ConfiguredVaultApplication;
 use nook_core::{
     EventGraph, EventId, SentinelConfiguration, SentinelPolicy, StorageConnection, StorageMode,
     StoreId, StoredSecretRecord, VaultArchitecture, VaultMetaGraphProjection, VaultMetaState,
-    VaultProjection, VaultSessionProjection, VaultType, VaultUserRecordBatch,
+    VaultNameRef, VaultProjection, VaultSessionCrypto, VaultSessionProjection, VaultType,
+    VaultUserRecordBatch,
 };
 
 use crate::storage::event_db::StoredKeyEpoch;
@@ -25,41 +26,37 @@ pub(in crate::manager) struct StorageSession {
     pub(in crate::manager) provider: PreparedProvider,
 }
 
-impl StorageSession {
-    pub(in crate::manager) fn mode(&self) -> StorageMode {
-        self.provider.mode()
+impl From<&StorageSession> for StorageMode {
+    fn from(storage: &StorageSession) -> Self {
+        Self::from(&storage.provider)
     }
 }
 
 pub(in crate::manager) enum VaultCryptoState {
     Locked,
-    Unlocked(UnlockedVault),
+    Unlocked(VaultSessionCrypto),
 }
 
-/// The cryptographic capability and validated keys are installed and dropped together.
-pub(in crate::manager) struct UnlockedVault {
-    crypto: nook_core::VaultCrypto,
-    keys: nook_core::VaultKeys,
+impl TryFrom<nook_core::VaultKeys> for VaultCryptoState {
+    type Error = NookError;
+
+    fn try_from(keys: nook_core::VaultKeys) -> Result<Self, Self::Error> {
+        Ok(Self::Unlocked(VaultSessionCrypto::try_from(keys)?))
+    }
 }
 
 impl VaultCryptoState {
-    pub(in crate::manager) fn unlock(keys: nook_core::VaultKeys) -> Result<Self, NookError> {
-        let crypto = nook_core::VaultCrypto::new(&keys.secrets_key)?;
-        Ok(Self::Unlocked(UnlockedVault { crypto, keys }))
-    }
-
     pub(in crate::manager) fn keys(&self) -> Result<&nook_core::VaultKeys, NookError> {
-        match self {
-            Self::Unlocked(session) => Ok(&session.keys),
-            Self::Locked => Err(NookError::Precondition(
-                nook_core::EnginePrecondition::VaultLocked,
-            )),
-        }
+        Ok(self.session()?.keys())
     }
 
     pub(in crate::manager) fn get(&self) -> Result<&nook_core::VaultCrypto, NookError> {
+        Ok(self.session()?.crypto())
+    }
+
+    pub(in crate::manager) fn session(&self) -> Result<&VaultSessionCrypto, NookError> {
         match self {
-            Self::Unlocked(session) => Ok(&session.crypto),
+            Self::Unlocked(session) => Ok(session),
             Self::Locked => Err(NookError::Precondition(
                 nook_core::EnginePrecondition::VaultLocked,
             )),
@@ -83,6 +80,24 @@ pub(in crate::manager) enum VaultNameState {
 pub enum NookVaultNameState {
     Unnamed,
     Named,
+}
+
+impl From<&VaultNameState> for NookVaultNameState {
+    fn from(state: &VaultNameState) -> Self {
+        match state {
+            VaultNameState::Unnamed => Self::Unnamed,
+            VaultNameState::Named(_) => Self::Named,
+        }
+    }
+}
+
+impl<'a> From<&'a VaultNameState> for VaultNameRef<'a> {
+    fn from(state: &'a VaultNameState) -> Self {
+        match state {
+            VaultNameState::Unnamed => Self::Unnamed,
+            VaultNameState::Named(name) => Self::Named(name),
+        }
+    }
 }
 
 pub(in crate::manager) enum SearchCatalogState {
@@ -188,11 +203,11 @@ pub(in crate::manager) enum SessionCatalogAvailability<'a> {
     Reconcile,
     Ready(&'a nook_core::SecretSearchCatalog),
 }
-impl VaultSessionState {
+impl TryFrom<VaultSessionGraphProjection<'_>> for VaultSessionState {
+    type Error = NookError;
+
     /// Materialize an owned session before publishing it to the retained manager.
-    pub(in crate::manager) fn from_event_graph(
-        input: &VaultSessionGraphProjection<'_>,
-    ) -> Result<Self, NookError> {
+    fn try_from(input: VaultSessionGraphProjection<'_>) -> Result<Self, Self::Error> {
         let projection = VaultProjection::from_graph(input.graph, input.store_id.as_str())?;
         let records: Vec<StoredSecretRecord> =
             projection.live_secrets(input.graph).into_values().collect();
@@ -201,8 +216,8 @@ impl VaultSessionState {
             architecture: input.architecture.clone(),
             ..Self::default()
         };
-        VaultUserRecordBatch::new(records).replace(&mut vault.meta);
-        VaultMetaGraphProjection::new(input.graph)
+        VaultUserRecordBatch::from(records).replace(&mut vault.meta);
+        VaultMetaGraphProjection::from(input.graph)
             .materialize_unlocked(&mut vault.meta, input.members_key)?;
         if let SentinelConfiguration::Enabled(policy) =
             SentinelPolicy::from_share_records(&vault.meta)?
@@ -212,20 +227,20 @@ impl VaultSessionState {
         }
         Ok(vault)
     }
+}
 
-    pub(in crate::manager) fn catalog_availability(&self) -> SessionCatalogAvailability<'_> {
-        if self.store_id.is_empty() {
-            return SessionCatalogAvailability::UnavailableStore;
+impl<'a> From<&'a VaultSessionState> for SessionCatalogAvailability<'a> {
+    fn from(vault: &'a VaultSessionState) -> Self {
+        if vault.store_id.is_empty() {
+            return Self::UnavailableStore;
         }
-        if self.search_catalog_store_id != self.store_id {
-            return SessionCatalogAvailability::Restore;
+        if vault.search_catalog_store_id != vault.store_id {
+            return Self::Restore;
         }
-        match &self.search_catalog {
-            SearchCatalogState::Unavailable => SessionCatalogAvailability::Restore,
-            SearchCatalogState::Ready(_) if self.search_catalog_dirty => {
-                SessionCatalogAvailability::Reconcile
-            }
-            SearchCatalogState::Ready(catalog) => SessionCatalogAvailability::Ready(catalog),
+        match &vault.search_catalog {
+            SearchCatalogState::Unavailable => Self::Restore,
+            SearchCatalogState::Ready(_) if vault.search_catalog_dirty => Self::Reconcile,
+            SearchCatalogState::Ready(catalog) => Self::Ready(catalog),
         }
     }
 }
@@ -422,6 +437,24 @@ mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
 
+    #[wasm_bindgen_test]
+    fn vault_crypto_state_distinguishes_locked_and_unlocked_sessions() -> Result<(), NookError> {
+        let locked = VaultCryptoState::Locked;
+        assert!(!locked.is_unlocked());
+        assert!(matches!(
+            locked.get(),
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::VaultLocked
+            ))
+        ));
+
+        let keys = nook_core::VaultKeys::generate()?;
+        let unlocked = VaultCryptoState::try_from(keys)?;
+        assert!(unlocked.is_unlocked());
+        assert!(unlocked.get().is_ok());
+        Ok(())
+    }
+
     /// Selecting a vault starts a session that reads that vault: the open
     /// vault's keys and name are gone, and a sync no longer needs to choose
     /// among the vaults a provider holds. A malformed id leaves the session.
@@ -461,10 +494,8 @@ mod tests {
         let mut manager = NookVaultManager::new();
         let identity = nook_core::AppKey::generate()?;
         let keys = nook_core::VaultKeys::generate()?;
-        manager.use_unlocked_app_key(
-            &identity,
-            nook_core::SigningIdentity::generate()?.0.public_key(),
-        );
+        let (signer, _) = nook_core::SigningIdentity::generate()?;
+        manager.use_unlocked_app_key(&identity, nook_core::DeviceSigningPublicKey::from(&signer));
         manager.apply_vault_keys(keys)?;
         let store = StoreId::generate()?;
         manager.vault.store_id = store.to_string();
@@ -516,7 +547,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn vault_session_reset_clears_sensitive_and_derived_state() -> anyhow::Result<()> {
         let mut state = VaultSessionState {
-            crypto: VaultCryptoState::unlock(nook_core::VaultKeys::generate()?)?,
+            crypto: VaultCryptoState::try_from(nook_core::VaultKeys::generate()?)?,
             last_synced_content: "content".to_owned(),
             ..VaultSessionState::default()
         };

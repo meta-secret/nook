@@ -32,9 +32,8 @@ pub enum PasskeyKeeperKind {
     SamsungPass,
 }
 
-impl PasskeyKeeperKind {
-    #[must_use]
-    pub fn classify(aaguid: &AuthenticatorGuidEvidence) -> Self {
+impl From<&AuthenticatorGuidEvidence> for PasskeyKeeperKind {
+    fn from(aaguid: &AuthenticatorGuidEvidence) -> Self {
         let AuthenticatorGuidEvidence::Reported(raw) = aaguid else {
             return Self::Unknown;
         };
@@ -61,7 +60,9 @@ impl PasskeyKeeperKind {
             _ => Self::Unknown,
         }
     }
+}
 
+impl PasskeyKeeperKind {
     fn canonical_aaguid(raw: &str) -> Result<String, InvalidAuthenticatorGuid> {
         let compact: String = raw
             .chars()
@@ -89,7 +90,7 @@ mod tests {
     #[test]
     fn apple_passwords_hyphenated_guid_maps() {
         assert_eq!(
-            PasskeyKeeperKind::classify(&AuthenticatorGuidEvidence::Reported(
+            PasskeyKeeperKind::from(&AuthenticatorGuidEvidence::Reported(
                 "FBFC3007-154E-4ECC-8C0B-6E020557D7BD".to_owned()
             )),
             PasskeyKeeperKind::ApplePasswords
@@ -99,7 +100,7 @@ mod tests {
     #[test]
     fn proton_pass_compact_guid_maps() {
         assert_eq!(
-            PasskeyKeeperKind::classify(&AuthenticatorGuidEvidence::Reported(
+            PasskeyKeeperKind::from(&AuthenticatorGuidEvidence::Reported(
                 "50726f746f6e5061737350726f746f6e".to_owned()
             )),
             PasskeyKeeperKind::ProtonPass
@@ -109,7 +110,7 @@ mod tests {
     #[test]
     fn google_password_manager_guid_maps() {
         assert_eq!(
-            PasskeyKeeperKind::classify(&AuthenticatorGuidEvidence::Reported(
+            PasskeyKeeperKind::from(&AuthenticatorGuidEvidence::Reported(
                 "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4".to_owned()
             )),
             PasskeyKeeperKind::GooglePasswordManager
@@ -119,7 +120,7 @@ mod tests {
     #[test]
     fn zero_guid_stays_unknown() {
         assert_eq!(
-            PasskeyKeeperKind::classify(&AuthenticatorGuidEvidence::Reported(
+            PasskeyKeeperKind::from(&AuthenticatorGuidEvidence::Reported(
                 "00000000-0000-0000-0000-000000000000".to_owned()
             )),
             PasskeyKeeperKind::Unknown
@@ -129,7 +130,7 @@ mod tests {
     #[test]
     fn missing_guid_stays_unknown() {
         assert_eq!(
-            PasskeyKeeperKind::classify(&AuthenticatorGuidEvidence::NotReported),
+            PasskeyKeeperKind::from(&AuthenticatorGuidEvidence::NotReported),
             PasskeyKeeperKind::Unknown
         );
     }
@@ -137,7 +138,7 @@ mod tests {
     #[test]
     fn unrecognized_guid_stays_unknown() {
         assert_eq!(
-            PasskeyKeeperKind::classify(&AuthenticatorGuidEvidence::Reported(
+            PasskeyKeeperKind::from(&AuthenticatorGuidEvidence::Reported(
                 "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".to_owned()
             )),
             PasskeyKeeperKind::Unknown

@@ -9,7 +9,7 @@ use super::control_text::AuthenticationIdentityPhraseEvidence;
 use super::form_identity::{AuthenticationRouteDecision, AuthenticationRouteIdentity};
 use super::input_role::{AuthenticationInputRole, CredentialAutocomplete, OneTimeCode, Unrelated};
 use super::{
-    AuthenticationControlText, LoginContextObservation, PageInputFieldObservation, PageInputType,
+    AuthenticationControlText, AuthenticationInput, LoginContextObservation, PageInputType,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -46,7 +46,7 @@ impl LoginContextObservation {
             .path_context
             .split_once(' ')
             .map_or(self.path_context.as_str(), |(pathname, _)| pathname);
-        match AuthenticationRouteIdentity::new(pathname).form_admission() {
+        match AuthenticationRouteIdentity::from(pathname).form_admission() {
             AuthenticationRouteDecision::Eligible => {}
             AuthenticationRouteDecision::Destructive
             | AuthenticationRouteDecision::AccountManagement
@@ -55,8 +55,8 @@ impl LoginContextObservation {
                 return PageSecondFactorRoute::Unrelated;
             }
         }
-        let path = AuthenticationControlText::new(pathname).expand_identity_text();
-        let path = AuthenticationControlText::new(&path);
+        let path = AuthenticationControlText::from(pathname).expand_identity_text();
+        let path = AuthenticationControlText::from(path.as_str());
         match (
             path.contains_any_word(AuthenticationRouteIdentity::AUTHENTICATOR_ENROLLMENT_WORDS),
             path.contains_any_word(PageSecondFactorRoute::ROUTE_WORDS),
@@ -117,15 +117,15 @@ impl From<i32> for PageInputMaxLength {
     }
 }
 
-impl PageInputMaxLength {
-    /// A code fits an absent limit or one within the code length bounds.
-    fn code_length(self) -> CodeEntryShape {
-        match self {
-            Self::Absent
-            | Self::Limited(PageInputCharacterLimit(
+/// A code fits an absent limit or one within the code length bounds.
+impl From<PageInputMaxLength> for CodeEntryShape {
+    fn from(length: PageInputMaxLength) -> Self {
+        match length {
+            PageInputMaxLength::Absent
+            | PageInputMaxLength::Limited(PageInputCharacterLimit(
                 PageInputCharacterLimit::SHORTEST_CODE..=PageInputCharacterLimit::LONGEST_CODE,
-            )) => CodeEntryShape::CodeShaped,
-            Self::Limited(_) => CodeEntryShape::Unshaped,
+            )) => Self::CodeShaped,
+            PageInputMaxLength::Limited(_) => Self::Unshaped,
         }
     }
 }
@@ -209,7 +209,7 @@ impl OneTimeCodeEntrySignals {
                 PageInputPattern::Other,
             ) => Unshaped,
         };
-        match (digit_entry, self.max_length.code_length()) {
+        match (digit_entry, CodeEntryShape::from(self.max_length)) {
             (CodeShaped, CodeShaped) => CodeShaped,
             (CodeShaped, Unshaped) | (Unshaped, CodeShaped | Unshaped) => Unshaped,
         }
@@ -218,7 +218,7 @@ impl OneTimeCodeEntrySignals {
     /// Whether the identity names a code, excluding codes that are not one-time codes.
     fn code_identity(identity: &str) -> CodeEntryShape {
         use AuthenticationIdentityPhraseEvidence::{Absent, Found};
-        let text = AuthenticationControlText::new(identity);
+        let text = AuthenticationControlText::from(identity);
         match (
             text.identity_phrase_evidence(Self::NON_CODE_IDENTITY_WORDS),
             text.identity_phrase_evidence(Self::CODE_IDENTITY_WORDS),
@@ -229,14 +229,15 @@ impl OneTimeCodeEntrySignals {
     }
 }
 
-impl PageInputFieldObservation {
+impl AuthenticationInput<'_> {
     /// Classify a field without one-time-code words from route and entry-shape evidence.
     pub(super) fn one_time_code_entry_role(&self, identity: &str) -> AuthenticationInputRole {
         use CodeEntryShape::{CodeShaped, Unshaped};
-        let OneTimeCodeEntryEvidence::Observed(signals) = self.one_time_code_entry else {
+        let OneTimeCodeEntryEvidence::Observed(signals) = self.observation.one_time_code_entry
+        else {
             return AuthenticationInputRole::Unrelated(Unrelated);
         };
-        match (self.input_type, self.credential_autocomplete()) {
+        match (self.input_type, self.observation.credential_autocomplete()) {
             (
                 PageInputType::Text | PageInputType::Tel | PageInputType::Number,
                 CredentialAutocomplete::Undeclared,
@@ -247,7 +248,7 @@ impl PageInputFieldObservation {
             }
         }
         let shape = match signals.second_factor_route {
-            PageSecondFactorRoute::SecondFactor => signals.max_length.code_length(),
+            PageSecondFactorRoute::SecondFactor => signals.max_length.into(),
             PageSecondFactorRoute::Unrelated => match (
                 signals.code_entry_shape(self.input_type),
                 OneTimeCodeEntrySignals::code_identity(identity),
@@ -265,7 +266,7 @@ impl PageInputFieldObservation {
 
 #[cfg(test)]
 mod tests {
-    use super::super::PageLoginContext;
+    use super::super::{PageInputFieldObservation, PageLoginContext};
     use super::*;
 
     struct Fixture;

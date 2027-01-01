@@ -108,8 +108,7 @@ pub enum SetupKeyTextClassification {
 impl VisibleSetupKeyText {
     #[must_use]
     pub fn classify(&self) -> SetupKeyTextClassification {
-        let Self(text) = self;
-        let key_text = UnlabeledKeyText::from_visible(text.trim());
+        let key_text = UnlabeledKeyText::from(self);
         match KeyGroups::scan(key_text.text()) {
             GroupScan::Base32(groups) => groups.classify(key_text.text()),
             GroupScan::NotBase32 => SetupKeyTextClassification::NotSetupKey,
@@ -122,8 +121,9 @@ struct UnlabeledKeyText<'a> {
     text: &'a str,
 }
 
-impl<'a> UnlabeledKeyText<'a> {
-    fn from_visible(text: &'a str) -> Self {
+impl<'a> From<&'a VisibleSetupKeyText> for UnlabeledKeyText<'a> {
+    fn from(VisibleSetupKeyText(text): &'a VisibleSetupKeyText) -> Self {
+        let text = text.trim();
         let text = match text.split_once(':') {
             Some((label, key)) => match label.len() {
                 0..=MAX_LABEL_BYTES => key.trim(),
@@ -133,7 +133,9 @@ impl<'a> UnlabeledKeyText<'a> {
         };
         Self { text }
     }
+}
 
+impl<'a> UnlabeledKeyText<'a> {
     const fn text(&self) -> &'a str {
         self.text
     }

@@ -1,23 +1,17 @@
 //! Borrowed authentication text and its lexical matching vocabulary.
-#[derive(serde::Serialize)]
+mod one_time_code_progression;
+
+#[derive(serde::Serialize, derive_more::From, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct AuthenticationControlText<'a> {
     value: &'a str,
 }
 
 /// The requested identity phrase found by lexical whole-word matching.
+#[derive(PartialEq, Eq)]
 pub(super) enum AuthenticationIdentityPhraseEvidence<'a> {
     Found(AuthenticationControlText<'a>),
     Absent,
-}
-impl<'a> AuthenticationControlText<'a> {
-    pub(super) fn as_str(&self) -> &'a str {
-        self.value
-    }
-    #[must_use]
-    pub fn new(value: &'a str) -> Self {
-        Self { value }
-    }
 }
 impl AuthenticationControlText<'_> {
     pub(super) fn identity_phrase_evidence<'a>(
@@ -28,9 +22,9 @@ impl AuthenticationControlText<'_> {
             .iter()
             .find(|phrase| self.contains_word_phrase(phrase))
         {
-            Some(phrase) => {
-                AuthenticationIdentityPhraseEvidence::Found(AuthenticationControlText::new(phrase))
-            }
+            Some(phrase) => AuthenticationIdentityPhraseEvidence::Found(
+                AuthenticationControlText::from(*phrase),
+            ),
             None => AuthenticationIdentityPhraseEvidence::Absent,
         }
     }
@@ -62,10 +56,7 @@ impl AuthenticationControlText<'_> {
             .to_ascii_lowercase()
     }
     pub(crate) fn contains_any_word(&self, needles: &[&str]) -> bool {
-        let haystack = self.value;
-        needles
-            .iter()
-            .any(|needle| AuthenticationControlText::new(haystack).contains_word_phrase(needle))
+        self.identity_phrase_evidence(needles) != AuthenticationIdentityPhraseEvidence::Absent
     }
     pub(crate) fn contains_word_phrase(&self, phrase: &str) -> bool {
         let haystack = self.value;
@@ -91,5 +82,27 @@ impl AuthenticationControlText<'_> {
     }
     const fn is_word_byte(byte: u8) -> bool {
         byte.is_ascii_alphanumeric() || byte == b'_'
+    }
+}
+
+#[cfg(test)]
+impl AuthenticationControlText<'_> {
+    pub(super) fn assert_contains_label(&self, labels: &[AuthenticationControlText<'_>]) {
+        assert!(
+            labels
+                .iter()
+                .any(|label| self.contains_word_phrase(label.value))
+        );
+    }
+
+    pub(super) fn assert_contains_instruction(
+        &self,
+        instructions: &[AuthenticationControlText<'_>],
+    ) {
+        assert!(
+            instructions
+                .iter()
+                .any(|instruction| self.value.contains(instruction.value))
+        );
     }
 }

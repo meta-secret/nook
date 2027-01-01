@@ -111,7 +111,7 @@ impl VaultOpeningDevice<'_> {
         if roster.revoked.contains(self.app_key.app_id()) || graph.is_empty() {
             return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
         }
-        let authorization = EventGraphDeviceAccess::new(graph).active_envelopes(
+        let authorization = EventGraphDeviceAccess::from(graph).active_envelopes(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: self.app_key.app_id(),
                 expected_public_key: &self.app_key.public_key(),
@@ -233,11 +233,10 @@ impl NookVaultManager {
         let events = location.listed_vault_events(&store_id).await?;
         let mut candidate = Self::new();
         candidate.application = self.application;
-        let signing_key = LocalKeyringSigner { app_key: &app_key }
+        let signer = LocalKeyringSigner { app_key: &app_key }
             .load_protected()
-            .await?
-            .identity()
-            .public_key();
+            .await?;
+        let signing_key = DeviceSigningPublicKey::from(signer.identity());
         candidate.use_unlocked_app_key(&app_key, signing_key.clone());
         let device = VaultOpeningDevice {
             app_key: &app_key,
@@ -323,7 +322,7 @@ impl NookVaultManager {
                 enrollment,
                 page,
             },
-        ) = VaultEventPersistence::new(&store_id)
+        ) = VaultEventPersistence::from(store_id.as_str())
             .union_for_vault_open(RemoteEventUnion { events }, |graph| {
                 let projection = VaultProjection::from_graph(graph, &store_id)?;
                 let direct = device.device_grant(graph)?;
@@ -348,7 +347,7 @@ impl NookVaultManager {
                 {
                     return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
                 }
-                let page = NookSecretPage::from_core(self.query_secret_page(
+                let page = NookSecretPage::try_from(self.query_secret_page(
                     "",
                     SecretTypeFilter::All,
                     0,

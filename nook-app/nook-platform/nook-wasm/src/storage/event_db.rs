@@ -32,14 +32,14 @@ const STORE_EVENTS: &str = "events";
 pub(super) const STORE_PROJECTIONS: &str = "projections";
 const STORE_OUTBOX: &str = "outbox";
 
-/// Named values required by `NookDatabase::event_key`.
+/// An event row in one local vault.
 #[derive(Clone, Copy)]
 pub(crate) struct EventDbEventKey<'a> {
     pub(crate) store_id: &'a str,
     pub(crate) event_id: &'a str,
 }
 
-/// Named values required by `NookDatabase::outbox_key`.
+/// An outbox row for one provider and event.
 #[derive(Clone, Copy)]
 pub(crate) struct EventDbOutboxKey<'a> {
     pub(crate) provider_id: &'a str,
@@ -145,10 +145,47 @@ pub(crate) enum StoredKeyEpoch {
     Recorded(EventId),
 }
 
-impl NookDatabase {
-    fn event_key(request: EventDbEventKey<'_>) -> String {
+struct VaultEventRow<'a> {
+    key: String,
+    event_id: &'a str,
+}
+
+impl<'a> From<EventDbEventKey<'a>> for VaultEventRow<'a> {
+    fn from(request: EventDbEventKey<'a>) -> Self {
         let EventDbEventKey { store_id, event_id } = request;
-        format!("event:{store_id}:{event_id}")
+        Self {
+            key: format!("event:{store_id}:{event_id}"),
+            event_id,
+        }
+    }
+}
+
+impl VaultEventRow<'_> {
+    async fn read(&self) -> Result<StoredStringRecord, NookError> {
+        NookDatabase::store_get(EventDbStoreGet {
+            store_name: STORE_EVENTS,
+            key: &self.key,
+        })
+        .await
+    }
+
+    #[cfg(test)]
+    async fn install_fixture(&self, value: EventDbValue<'_>) -> Result<(), NookError> {
+        NookDatabase::store_put(EventDbStorePut {
+            store_name: STORE_EVENTS,
+            key: &self.key,
+            value,
+        })
+        .await
+    }
+
+    #[cfg(test)]
+    async fn remove_fixture(&self) -> Result<(), NookError> {
+        NookDatabase::store_delete(EventDbStoreDelete {
+            store_name: STORE_EVENTS,
+            key: &self.key,
+        })
+        .await
     }
 }
 
@@ -175,7 +212,9 @@ impl NookDatabase {
 }
 
 impl NookDatabase {
-    async fn store_get(request: EventDbStoreGet<'_>) -> Result<StoredStringRecord, NookError> {
+    pub(super) async fn store_get(
+        request: EventDbStoreGet<'_>,
+    ) -> Result<StoredStringRecord, NookError> {
         let EventDbStoreGet { store_name, key } = request;
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
@@ -281,11 +320,9 @@ impl NookDatabase {
         request: EventDbRemoveEventFixture<'_>,
     ) -> Result<(), NookError> {
         let EventDbRemoveEventFixture { store_id, event_id } = request;
-        NookDatabase::store_delete(EventDbStoreDelete {
-            store_name: STORE_EVENTS,
-            key: &NookDatabase::event_key(EventDbEventKey { store_id, event_id }),
-        })
-        .await
+        VaultEventRow::from(EventDbEventKey { store_id, event_id })
+            .remove_fixture()
+            .await
     }
 }
 
@@ -411,16 +448,11 @@ impl NookDatabase {
                 .map_err(|e| NookError::Serialization(e.to_string()))?;
             IndexedEvents::validate_physical_ids(&ids)?;
             for raw_id in ids {
-                let key = NookDatabase::event_key(EventDbEventKey {
+                let key = VaultEventRow::from(EventDbEventKey {
                     store_id,
                     event_id: &raw_id,
                 });
-                if let StoredStringRecord::Stored(bytes) =
-                    NookDatabase::store_get(EventDbStoreGet {
-                        store_name: STORE_EVENTS,
-                        key: &key,
-                    })
-                    .await?
+                if let StoredStringRecord::Stored(bytes) = key.read().await?
                     && let Ok(event_id) = EventId::parse(&raw_id)
                 {
                     local.push(nook_core::LocalEventWrite {
@@ -607,14 +639,11 @@ mod tests {
             value: EventDbValue::Text("[\"not-an-event-id\"]"),
         })
         .await?;
-        NookDatabase::store_put(EventDbStorePut {
-            store_name: STORE_EVENTS,
-            key: &NookDatabase::event_key(EventDbEventKey {
-                store_id,
-                event_id: "not-an-event-id",
-            }),
-            value: EventDbValue::Text("event bytes"),
+        VaultEventRow::from(EventDbEventKey {
+            store_id,
+            event_id: "not-an-event-id",
         })
+        .install_fixture(EventDbValue::Text("event bytes"))
         .await?;
 
         let result = NookDatabase::load_local_event_store_strict(store_id).await;
@@ -633,13 +662,10 @@ mod tests {
     async fn transactional_loader_rejects_unindexed_event_row() -> Result<(), NookError> {
         let store_id = "unindexed-event-test";
         let event_id = "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo";
-        let row_key = NookDatabase::event_key(EventDbEventKey { store_id, event_id });
-        NookDatabase::store_put(EventDbStorePut {
-            store_name: STORE_EVENTS,
-            key: &row_key,
-            value: EventDbValue::Text("event bytes"),
-        })
-        .await?;
+        let row_key = VaultEventRow::from(EventDbEventKey { store_id, event_id });
+        row_key
+            .install_fixture(EventDbValue::Text("event bytes"))
+            .await?;
 
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
@@ -657,11 +683,7 @@ mod tests {
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("Test transaction completion error: {error:?}"))
         })?;
-        NookDatabase::store_delete(EventDbStoreDelete {
-            store_name: STORE_EVENTS,
-            key: &row_key,
-        })
-        .await?;
+        row_key.remove_fixture().await?;
 
         let Err(error) = result else {
             return Err(NookError::Database(
@@ -675,17 +697,14 @@ mod tests {
     #[wasm_bindgen_test]
     async fn cleanup_removes_orphan_rows_even_with_malformed_index() -> Result<(), NookError> {
         let store_id = "malformed-cleanup-test";
-        let row_key = NookDatabase::event_key(EventDbEventKey {
+        let row_key = VaultEventRow::from(EventDbEventKey {
             store_id,
             event_id: "orphan",
         });
         let index_key = format!("event_index:{store_id}");
-        NookDatabase::store_put(EventDbStorePut {
-            store_name: STORE_EVENTS,
-            key: &row_key,
-            value: EventDbValue::Text("event bytes"),
-        })
-        .await?;
+        row_key
+            .install_fixture(EventDbValue::Text("event bytes"))
+            .await?;
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_EVENTS,
             key: &index_key,
@@ -696,11 +715,7 @@ mod tests {
         NookDatabase::clear_local_event_store(store_id).await?;
 
         assert!(matches!(
-            NookDatabase::store_get(EventDbStoreGet {
-                store_name: STORE_EVENTS,
-                key: &row_key
-            })
-            .await?,
+            row_key.read().await?,
             StoredStringRecord::MissingKey
         ));
         assert!(matches!(
@@ -768,7 +783,7 @@ mod tests {
         })?;
         let event_bytes = nook_core::EventStorageBytes::try_from(&signed)?;
         let index_key = format!("event_index:{store_id}");
-        let row_key = NookDatabase::event_key(EventDbEventKey {
+        let row_key = VaultEventRow::from(EventDbEventKey {
             store_id: store_id.as_str(),
             event_id: indexed_id,
         });
@@ -781,15 +796,12 @@ mod tests {
             ),
         })
         .await?;
-        NookDatabase::store_put(EventDbStorePut {
-            store_name: STORE_EVENTS,
-            key: &row_key,
-            value: EventDbValue::Text(
+        row_key
+            .install_fixture(EventDbValue::Text(
                 &String::from_utf8(event_bytes.into())
                     .map_err(|error| NookError::Serialization(error.to_string()))?,
-            ),
-        })
-        .await?;
+            ))
+            .await?;
 
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
@@ -807,11 +819,7 @@ mod tests {
         transaction.done().await.map_err(|error| {
             NookError::IndexedDb(format!("Test transaction completion error: {error:?}"))
         })?;
-        NookDatabase::store_delete(EventDbStoreDelete {
-            store_name: STORE_EVENTS,
-            key: &row_key,
-        })
-        .await?;
+        row_key.remove_fixture().await?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_EVENTS,
             key: &index_key,

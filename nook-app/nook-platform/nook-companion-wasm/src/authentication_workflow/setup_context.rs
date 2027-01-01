@@ -41,9 +41,7 @@ impl AuthenticationAuthenticatorSetupRequest {
     pub fn classify_authentication_authenticator_setup_observation(
         &self,
     ) -> Result<tsify::Ts<AuthenticationAuthenticatorSetupObservation>, wasm_bindgen::JsError> {
-        let result = {
-            AuthenticationAuthenticatorSetupObservation::classify_authentication_authenticator_setup_observation(&self.evidence)
-        };
+        let result = { AuthenticationAuthenticatorSetupObservation::from(&self.evidence) };
         Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
     }
 }
@@ -59,7 +57,7 @@ mod tests {
             AuthenticationQrMediaObservation::Present,
         )?;
         assert_eq!(
-            AuthenticationAuthenticatorSetupObservation::classify_authentication_authenticator_setup_observation(&request.evidence),
+            AuthenticationAuthenticatorSetupObservation::from(&request.evidence),
             AuthenticationAuthenticatorSetupObservation::Present
         );
         let request = AuthenticationAuthenticatorSetupRequest::new(
@@ -67,7 +65,7 @@ mod tests {
             AuthenticationQrMediaObservation::Absent,
         )?;
         assert_eq!(
-            AuthenticationAuthenticatorSetupObservation::classify_authentication_authenticator_setup_observation(&request.evidence),
+            AuthenticationAuthenticatorSetupObservation::from(&request.evidence),
             AuthenticationAuthenticatorSetupObservation::Absent
         );
         Ok(())

@@ -89,7 +89,7 @@ impl TryFrom<LoginPickerOpenResponseWire> for LoginPickerOpenResponse {
                 ok,
                 request_id,
                 expires_at,
-            }) if ok && !request_id.trim().is_empty() => Ok(LoginPickerOpenResponse::Ready {
+            }) if ok && !request_id.trim().is_empty() => Ok(Self::Ready {
                 kind: LoginPickerOpenResponseKind::Ready,
                 request_id,
                 expires_at,
@@ -97,19 +97,19 @@ impl TryFrom<LoginPickerOpenResponseWire> for LoginPickerOpenResponse {
             LoginPickerOpenResponseWire::Available(LoginPickerOpenAvailableWire::Locked { ok })
                 if ok =>
             {
-                Ok(LoginPickerOpenResponse::Locked {
+                Ok(Self::Locked {
                     kind: LoginPickerOpenResponseKind::Locked,
                 })
             }
             LoginPickerOpenResponseWire::Available(LoginPickerOpenAvailableWire::Unavailable {
                 ok,
-            }) if ok => Ok(LoginPickerOpenResponse::Unavailable {
+            }) if ok => Ok(Self::Unavailable {
                 kind: LoginPickerOpenResponseKind::Unavailable,
             }),
             LoginPickerOpenResponseWire::Failed(LoginPickerOpenFailedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(LoginPickerOpenResponse::Failed {
+            }) if !reason.trim().is_empty() => Ok(Self::Failed {
                 kind: LoginPickerOpenResponseKind::Failed,
             }),
             LoginPickerOpenResponseWire::Available(_)

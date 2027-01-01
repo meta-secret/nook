@@ -2007,6 +2007,7 @@ dependencies = [
  "age",
  "base64 0.23.1",
  "bech32",
+ "derive_more",
  "ed25519-dalek",
  "flate2",
  "getrandom",
@@ -2126,6 +2127,7 @@ version = "1.0.0"
 dependencies = [
  "automerge",
  "base64 0.23.1",
+ "derive_more",
  "ed25519-dalek",
  "getrandom",
  "hex",
@@ -2151,6 +2153,7 @@ name = "nook-format-registry"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "heck",
  "hex",
  "nook-app-common",
  "nook-auth2",

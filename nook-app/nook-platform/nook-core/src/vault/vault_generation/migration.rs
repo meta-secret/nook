@@ -133,11 +133,11 @@ mod tests {
     #[test]
     fn only_the_published_forward_edge_can_stage_a_generation() -> anyhow::Result<()> {
         let plan = Format::Baseline.migration_to(Format::Isolated)?;
-        let stores = VaultGenerationStore::ALL
+        let stores: super::super::ScannedStores = VaultGenerationStore::ALL
             .into_iter()
             .map(|store| (store, Vec::new()))
             .collect();
-        let empty = Image::from_stores(stores)?;
+        let empty = Image::try_from(stores)?;
         let verified = plan.execute(&empty)?;
         assert_eq!(verified.source(), Format::Baseline);
         assert_eq!(verified.destination(), Format::Isolated);

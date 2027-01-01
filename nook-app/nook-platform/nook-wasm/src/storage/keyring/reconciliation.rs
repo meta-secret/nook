@@ -8,7 +8,7 @@ use super::super::indexed_db;
 use crate::NookError;
 use crate::StoredStringRecord;
 use crate::{IndexedDbUpdate, NookDatabase};
-use indexed_db::{StringUpdateGuard, StringUpdateResult};
+use indexed_db::{AtomicStringWrite, StringUpdateGuard, StringUpdateResult};
 use nook_core::{AgeArmoredCiphertext, KeyringVaultEventId, StoreId};
 use rexie::TransactionMode;
 mod progress;
@@ -56,11 +56,11 @@ mod fixture {
         bytes: EventStorageBytes,
     }
 
-    impl SignedEvent {
-        fn append(&self) -> EventAppend<'_> {
-            EventAppend {
-                event: &self.event,
-                bytes: self.bytes.clone(),
+    impl<'a> From<&'a SignedEvent> for EventAppend<'a> {
+        fn from(signed: &'a SignedEvent) -> Self {
+            Self {
+                event: &signed.event,
+                bytes: signed.bytes.clone(),
             }
         }
     }
@@ -114,7 +114,7 @@ mod fixture {
                 )?;
                 events.push((branch.event.id()?, branch.bytes.as_ref().to_vec()));
             }
-            VaultEventPersistence::new((&self.store_id).into())
+            VaultEventPersistence::from(&self.store_id)
                 .union_remote(RemoteEventUnion { events: &events })
                 .await?;
             Ok(())
@@ -137,15 +137,15 @@ mod fixture {
                     VaultOperation::JoinApproved {
                         device_id: self.app_key.app_id().clone(),
                         encryption_public_key: self.app_key.public_key(),
-                        signing_public_key: self.signer.public_key(),
+                        signing_public_key: (&self.signer).into(),
                         label: MemberLabel::from("Owner".to_owned()),
                         secrets_key_ciphertext: keys.secrets_key.seal_for(&recipient)?,
                         members_key_ciphertext: keys.members_key.seal_for(&recipient)?,
                     },
                 ],
             })?;
-            VaultEventPersistence::new((&self.store_id).into())
-                .append(root.append())
+            VaultEventPersistence::from(&self.store_id)
+                .append((&root).into())
                 .await?;
             Ok(SignedFrontier {
                 key_epoch,
@@ -179,20 +179,16 @@ mod fixture {
                     rotated_meta_records: EpochMetadataState::from(vec![grant]),
                 }],
             })?;
-            VaultEventPersistence::new((&self.store_id).into())
+            VaultEventPersistence::from(&self.store_id)
                 .append_epoch_pair(EpochPairAppend {
-                    trigger: trigger.append(),
-                    checkpoint: checkpoint.append(),
+                    trigger: (&trigger).into(),
+                    checkpoint: (&checkpoint).into(),
                 })
                 .await?;
             Ok(SignedFrontier {
                 key_epoch,
                 checkpoint: checkpoint.event.id()?,
             })
-        }
-
-        pub(super) fn journal(&self) -> KeyringReconciliationStore<'_> {
-            KeyringReconciliationStore::new(&self.store_id)
         }
 
         pub(super) fn reconciliation<'a>(
@@ -210,7 +206,7 @@ mod fixture {
         pub(super) async fn committed_rotation(&self) -> Result<SignedFrontier, NookError> {
             let previous = self.genesis().await?;
             self.reconciliation(&previous).reconcile().await?;
-            let journal = self.journal();
+            let journal = KeyringReconciliationStore::from(&self.store_id);
             journal
                 .mark(ReconciliationIntent {
                     previous_key_epoch: &KeyringVaultEventId::try_from(&previous.key_epoch)?,
@@ -228,7 +224,9 @@ mod fixture {
         }
 
         pub(super) async fn marker(&self) -> Result<StoredStringRecord, NookError> {
-            NookDatabase::idb_get_string(&self.journal().key()).await
+            KeyringReconciliationStore::from(&self.store_id)
+                .read_marker()
+                .await
         }
 
         pub(super) async fn assert_bound(
@@ -268,6 +266,16 @@ pub(crate) enum PendingKeyringRotation {
 
 pub(crate) struct KeyringReconciliationStore<'a> {
     store_id: &'a StoreId,
+    key: String,
+}
+
+impl<'a> From<&'a StoreId> for KeyringReconciliationStore<'a> {
+    fn from(store_id: &'a StoreId) -> Self {
+        Self {
+            store_id,
+            key: format!("{PENDING_KEYRING_RECONCILIATION_PREFIX}{store_id}"),
+        }
+    }
 }
 pub(crate) struct ReconciliationIntent<'a> {
     pub(crate) previous_key_epoch: &'a KeyringVaultEventId,
@@ -285,24 +293,26 @@ pub(crate) struct EpochCommittedReconciliation<'a> {
     key_epoch: KeyringVaultEventId,
 }
 impl<'a> KeyringReconciliationStore<'a> {
-    #[must_use]
-    pub(crate) fn new(store_id: &'a StoreId) -> Self {
-        Self { store_id }
+    async fn read_marker(&self) -> Result<StoredStringRecord, NookError> {
+        NookDatabase::idb_get_string(&self.key).await
     }
+
+    #[cfg(test)]
+    fn assert_key(&self, expected: &str) {
+        assert_eq!(self.key, expected);
+        assert!(Self::matches_key(&self.key));
+    }
+
     #[must_use]
     pub(in crate::storage) fn matches_key(key: &str) -> bool {
         key.starts_with(PENDING_KEYRING_RECONCILIATION_PREFIX)
     }
     pub(in crate::storage) fn validate_transfer(key: &str, raw: &str) -> Result<(), NookError> {
-        let pending = PendingKeyringReconciliation::decode(raw)?;
-        if KeyringReconciliationStore::new(&pending.store_id).key() != key {
+        let pending = PendingKeyringReconciliation::try_from(raw)?;
+        if KeyringReconciliationStore::from(&pending.store_id).key != key {
             return Err(NookError::invariant("Unrecognized reconciliation journal"));
         }
         pending.validate_for_storage()
-    }
-    fn key(&self) -> String {
-        let store_id = self.store_id;
-        format!("{PENDING_KEYRING_RECONCILIATION_PREFIX}{store_id}")
     }
     pub(crate) async fn mark(&self, input: ReconciliationIntent<'_>) -> Result<(), NookError> {
         let store_id = self.store_id;
@@ -318,14 +328,14 @@ impl<'a> KeyringReconciliationStore<'a> {
             previous_checkpoint: previous_checkpoint.clone(),
             progress: PendingKeyringReconciliationProgress::Prepared { plan_envelope },
         };
-        let disposition = NookDatabase::idb_update_string(IndexedDbUpdate {
-            key: &KeyringReconciliationStore::new(store_id).key(),
+        let disposition = AtomicStringWrite::update(IndexedDbUpdate {
+            key: &self.key,
             guard: StringUpdateGuard::Unconditional,
             update: move |raw| match raw {
-                StoredStringRecord::MissingKey => proposed.encode(),
+                StoredStringRecord::MissingKey => AtomicStringWrite::try_from(&proposed),
                 StoredStringRecord::Stored(raw) => {
-                    if PendingKeyringReconciliation::decode(&raw)? == proposed {
-                        Ok(raw)
+                    if PendingKeyringReconciliation::try_from(raw.as_str())? == proposed {
+                        Ok(AtomicStringWrite::from(raw))
                     } else {
                         Err(NookError::IndexedDb(
                             "Another security epoch rotation is already pending.".to_owned(),
@@ -345,12 +355,10 @@ impl<'a> KeyringReconciliationStore<'a> {
     pub(crate) async fn load(&self) -> Result<PendingKeyringRotation, NookError> {
         let store_id = self.store_id;
 
-        let StoredStringRecord::Stored(raw) =
-            NookDatabase::idb_get_string(&KeyringReconciliationStore::new(store_id).key()).await?
-        else {
+        let StoredStringRecord::Stored(raw) = self.read_marker().await? else {
             return Ok(PendingKeyringRotation::Complete);
         };
-        let pending = PendingKeyringReconciliation::decode(&raw)?;
+        let pending = PendingKeyringReconciliation::try_from(raw.as_str())?;
         if pending.store_id != *store_id {
             return Err(NookError::IndexedDb(
                 "Keyring reconciliation marker names another vault.".to_owned(),
@@ -379,7 +387,7 @@ impl<'a> KeyringReconciliationStore<'a> {
         let store_id = self.store_id;
 
         self.delete_if(|raw| {
-            let pending = PendingKeyringReconciliation::decode(raw)?;
+            let pending = PendingKeyringReconciliation::try_from(raw)?;
             Ok(pending.store_id == *store_id
                 && matches!(
                     pending.progress,
@@ -393,8 +401,6 @@ impl<'a> KeyringReconciliationStore<'a> {
     where
         F: FnOnce(&str) -> Result<bool, NookError>,
     {
-        let store_id = self.store_id;
-
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
@@ -404,8 +410,7 @@ impl<'a> KeyringReconciliationStore<'a> {
         let store = transaction.store("vault").map_err(|error| {
             NookError::IndexedDb(format!("Reconciliation cleanup store error: {error:?}"))
         })?;
-        let key = KeyringReconciliationStore::new(store_id).key();
-        let id = serde_wasm_bindgen::to_value(&key).map_err(|error| {
+        let id = serde_wasm_bindgen::to_value(&self.key).map_err(|error| {
             NookError::IndexedDb(format!("Reconciliation cleanup key error: {error:?}"))
         })?;
         let current = store.get(id.clone()).await.map_err(|error| {
@@ -433,11 +438,14 @@ impl<'a> KeyringReconciliationStore<'a> {
     }
     async fn update(&self, update: ReconciliationUpdate) -> Result<(), NookError> {
         let store_id = self.store_id;
-        let stage = update.stage();
+        let stage = match &update {
+            ReconciliationUpdate::Epoch { .. } => "epoch",
+            ReconciliationUpdate::Checkpoint { .. } => "checkpoint",
+        };
 
         let expected_store_id = store_id.clone();
-        let disposition = NookDatabase::idb_update_string(IndexedDbUpdate {
-            key: &KeyringReconciliationStore::new(store_id).key(),
+        let disposition = AtomicStringWrite::update(IndexedDbUpdate {
+            key: &self.key,
             guard: StringUpdateGuard::Unconditional,
             update: move |raw| {
                 let raw = match raw {
@@ -448,13 +456,13 @@ impl<'a> KeyringReconciliationStore<'a> {
                         ));
                     }
                 };
-                let pending = PendingKeyringReconciliation::decode(&raw)?;
+                let pending = PendingKeyringReconciliation::try_from(raw.as_str())?;
                 if pending.store_id != expected_store_id {
                     return Err(NookError::IndexedDb(
                         "Keyring reconciliation marker names another vault.".to_owned(),
                     ));
                 }
-                update.apply(pending)?.encode()
+                AtomicStringWrite::try_from(&update.apply(pending)?)
             },
         })
         .await?;
@@ -474,7 +482,7 @@ impl<'a> KeyringReconciliationStore<'a> {
         })
         .await?;
         Ok(EpochCommittedReconciliation {
-            store: Self::new(self.store_id),
+            store: Self::from(self.store_id),
             key_epoch: key_epoch.clone(),
         })
     }
@@ -498,7 +506,7 @@ impl EpochCommittedReconciliation<'_> {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod browser_tests {
     use super::fixture::SignedVault;
-    use super::{PendingKeyringRotation, ReconciliationIntent};
+    use super::{KeyringReconciliationStore, PendingKeyringRotation, ReconciliationIntent};
     use crate::{NookDatabase, NookError, StoredStringRecord};
     use nook_core::{EnginePrecondition, KeyringVaultEventId};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -542,7 +550,7 @@ mod browser_tests {
     async fn abort_only_removes_the_matching_prepared_rotation() -> Result<(), NookError> {
         let vault = SignedVault::new().await?;
         let root = vault.genesis().await?;
-        let journal = vault.journal();
+        let journal = KeyringReconciliationStore::from(&vault.store_id);
         let first_plan = vault.app_key.seal_utf8("first")?;
         let previous_key_epoch = KeyringVaultEventId::try_from(&root.key_epoch)?;
         let previous_checkpoint = KeyringVaultEventId::try_from(&root.checkpoint)?;
@@ -594,7 +602,7 @@ mod browser_tests {
         let previous_epoch = KeyringVaultEventId::try_from(&previous.key_epoch)?;
         let key_epoch = KeyringVaultEventId::try_from(&next.key_epoch)?;
         let plan_envelope = vault.app_key.seal_utf8("rotation-plan")?;
-        let journal = vault.journal();
+        let journal = KeyringReconciliationStore::from(&vault.store_id);
         journal
             .mark(ReconciliationIntent {
                 previous_key_epoch: &previous_epoch,

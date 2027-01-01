@@ -13,10 +13,14 @@ impl MemberLabelState {
     pub fn is_unnamed(&self) -> bool {
         matches!(self, Self::Unnamed)
     }
-    pub fn into_display_text(self) -> String {
-        match self {
-            Self::Named(label) => label,
-            Self::Unnamed => String::new(),
+}
+
+/// The browser exposes an unnamed roster entry as an empty display label.
+impl From<MemberLabelState> for crate::MemberLabel {
+    fn from(label: MemberLabelState) -> Self {
+        match label {
+            MemberLabelState::Named(label) => Self::from(label),
+            MemberLabelState::Unnamed => Self::from(String::new()),
         }
     }
 }
@@ -26,6 +30,19 @@ mod tests {
     use super::*;
     use crate::multi_device_api::{AppKey, MemberEntry};
     use crate::{DeviceSigningPublicKey, KeyringMember};
+
+    #[test]
+    fn only_an_empty_event_label_is_unnamed() {
+        use crate::MemberLabel;
+        assert_eq!(
+            MemberLabelState::from(MemberLabel::from(String::new())),
+            MemberLabelState::Unnamed
+        );
+        assert_eq!(
+            MemberLabelState::from(MemberLabel::from(" ".to_owned())),
+            MemberLabelState::Named(" ".to_owned())
+        );
+    }
 
     #[test]
     fn named_label_roundtrips_as_a_wire_string() -> anyhow::Result<()> {
@@ -62,7 +79,10 @@ mod tests {
             roster_member
         );
         assert!(!label.is_unnamed());
-        assert_eq!(label.into_display_text(), "Laptop");
+        assert_eq!(
+            crate::MemberLabel::from(label),
+            crate::MemberLabel::from("Laptop".to_owned())
+        );
         Ok(())
     }
 
@@ -109,7 +129,10 @@ mod tests {
             MemberLabelState::Unnamed
         );
         assert!(label.is_unnamed());
-        assert!(label.into_display_text().is_empty());
+        assert_eq!(
+            crate::MemberLabel::from(label),
+            crate::MemberLabel::from(String::new())
+        );
         Ok(())
     }
 }

@@ -11,9 +11,11 @@ pub struct NookPageInputFieldObservation {
     inner: nook_companion_core::PageInputFieldObservation,
 }
 
-impl NookPageInputFieldObservation {
-    pub(crate) const fn as_core(&self) -> &nook_companion_core::PageInputFieldObservation {
-        &self.inner
+impl<'a> From<&'a NookPageInputFieldObservation>
+    for &'a nook_companion_core::PageInputFieldObservation
+{
+    fn from(observation: &'a NookPageInputFieldObservation) -> Self {
+        &observation.inner
     }
 }
 
@@ -112,7 +114,7 @@ mod tests {
             r"\d{6}".to_owned(),
         );
         assert_eq!(
-            field.as_core().one_time_code_entry,
+            <&nook_companion_core::PageInputFieldObservation>::from(&field).one_time_code_entry,
             OneTimeCodeEntryEvidence::Observed(OneTimeCodeEntrySignals {
                 second_factor_route: PageSecondFactorRoute::SecondFactor,
                 input_mode: PageInputMode::Numeric,

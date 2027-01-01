@@ -8,12 +8,12 @@ use super::{
     PENDING_SIMPLE_GENESIS_KEY, PendingSimpleGenesis, PendingSimpleGenesisEvent,
     PendingSimpleGenesisV1,
 };
+use crate::IndexedDbUpdate;
 use crate::StoredStringRecord;
 use crate::storage::keyring::CheckedKeyringSigningMaterial;
 use crate::storage::keyring::local_key_store::GenesisOwner;
-use crate::{IndexedDbUpdate, NookDatabase};
 use crate::{NookError, storage::indexed_db};
-use indexed_db::{StringUpdateGuard, StringUpdateResult};
+use indexed_db::{AtomicStringWrite, StringUpdateGuard, StringUpdateResult};
 use nook_core::{
     AgeArmoredCiphertext, AppKey, DeviceSigningPublicKey, EventStorageBytes, EventStorageDocument,
     SigningIdentity, SigningSeedHex, VaultEvent, VaultEventBody, VaultOperation,
@@ -34,7 +34,7 @@ impl PinnedSimpleGenesisEvent {
         self,
         protected: &SigningIdentity,
     ) -> Result<EventStorageBytes, NookError> {
-        if self.signing_public_key != protected.public_key() {
+        if self.signing_public_key != DeviceSigningPublicKey::from(protected) {
             return Err(NookError::Database(
                 "Genesis signer does not match this identity.".to_owned(),
             ));
@@ -113,7 +113,7 @@ impl PreparedSimpleGenesisEvent<'_> {
                 "Pending Simple genesis marker changed during event creation.".to_owned(),
             ));
         }
-        let signing_public_key = self.signer.public_key();
+        let signing_public_key = DeviceSigningPublicKey::from(self.signer);
         let wrong_signer =
             || NookError::Database("Genesis event belongs to another signer.".to_owned());
         let event = match &current.event_state {
@@ -167,7 +167,7 @@ impl PreparedSimpleGenesisEvent<'_> {
         let mut selected = Err(NookError::IndexedDb(
             "Pending Simple genesis event produced no result.".to_owned(),
         ));
-        let disposition = NookDatabase::idb_update_string(IndexedDbUpdate {
+        let disposition = AtomicStringWrite::update(IndexedDbUpdate {
             key: PENDING_SIMPLE_GENESIS_KEY,
             guard: StringUpdateGuard::Unconditional,
             update: |raw| {
@@ -176,11 +176,11 @@ impl PreparedSimpleGenesisEvent<'_> {
                         "Pending Simple genesis marker disappeared.".to_owned(),
                     ));
                 };
-                let mut current = PendingSimpleGenesis::decode(&raw)?;
-                let signing_public_key = self.signer.public_key();
+                let mut current = PendingSimpleGenesis::try_from(raw.as_str())?;
+                let signing_public_key = DeviceSigningPublicKey::from(self.signer);
                 let event = self.select(&mut current)?;
                 // Encoding validates the selected root, signer, signature and ciphertext.
-                let encoded = current.encode()?;
+                let encoded = AtomicStringWrite::try_from(&current)?;
                 selected = Ok(PinnedSimpleGenesisEvent {
                     event,
                     signing_public_key,
@@ -200,7 +200,8 @@ impl PreparedSimpleGenesisEvent<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        NookError, PendingSimpleGenesis, PendingSimpleGenesisEvent, SimpleGenesisEventInput,
+        AtomicStringWrite, NookError, PendingSimpleGenesis, PendingSimpleGenesisEvent,
+        SimpleGenesisEventInput,
     };
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::keyring;
@@ -245,7 +246,7 @@ mod tests {
                 .event
                 .body;
             body.actor_id = signer.identity().actor_id()?;
-            body.actor_signing_public_key = signer.identity().public_key();
+            body.actor_signing_public_key = signer.identity().into();
             body.store_id = pending.store_id.clone();
             body.created_at = pending.created_at.clone();
             Ok(Self {
@@ -255,13 +256,17 @@ mod tests {
                 signer,
             })
         }
-        fn input(&self) -> SimpleGenesisEventInput<'_> {
-            SimpleGenesisEventInput {
-                app_key: &self.app_key,
-                body: self.body.clone(),
-                signer: &self.signer,
+    }
+    impl<'a> From<&'a PinningFixture> for SimpleGenesisEventInput<'a> {
+        fn from(fixture: &'a PinningFixture) -> Self {
+            Self {
+                app_key: &fixture.app_key,
+                body: fixture.body.clone(),
+                signer: &fixture.signer,
             }
         }
+    }
+    impl PinningFixture {
         async fn marker(&self) -> Result<String, NookError> {
             match NookDatabase::idb_get_string(super::PENDING_SIMPLE_GENESIS_KEY).await? {
                 StoredStringRecord::Stored(value) => Ok(value),
@@ -304,12 +309,12 @@ mod tests {
         assert!(matches!(
             fixture.pending.prepare_event(SimpleGenesisEventInput {
                 app_key: &other_app,
-                ..fixture.input()
+                ..SimpleGenesisEventInput::from(&fixture)
             }),
             Err(NookError::Database(message)) if message == "Genesis event belongs to another signer."
         ));
         assert!(matches!(
-            different_keyring.prepare_event(fixture.input()),
+            different_keyring.prepare_event(SimpleGenesisEventInput::from(&fixture)),
             Err(NookError::Database(message)) if message == "Genesis event belongs to another signer."
         ));
         assert_eq!(fixture.marker().await?, original);
@@ -319,17 +324,15 @@ mod tests {
                 value: &original,
             })
             .await?;
-            let prepared = fixture.pending.prepare_event(fixture.input())?;
-            let replacement = replacement.encode()?;
-            NookDatabase::idb_put_string(IdbPutStringRequest {
-                key: super::PENDING_SIMPLE_GENESIS_KEY,
-                value: &replacement,
-            })
-            .await?;
+            let prepared = fixture.pending.prepare_event((&fixture).into())?;
+            let replacement = AtomicStringWrite::try_from(&replacement)?;
+            replacement
+                .install_fixture(super::PENDING_SIMPLE_GENESIS_KEY)
+                .await?;
             assert!(
                 matches!(prepared.persist().await, Err(NookError::IndexedDb(message)) if message == "Pending Simple genesis marker changed during event creation.")
             );
-            assert_eq!(fixture.marker().await?, replacement);
+            replacement.assert_wire(&fixture.marker().await?);
         }
         NookDatabase::clear_vault_db().await
     }
@@ -346,15 +349,18 @@ mod tests {
         NookDatabase::clear_vault_db().await?;
         let fixture = PinningFixture::new().await?;
         let original = fixture.marker().await?;
-        let mut proposal = fixture.input();
+        let mut proposal = SimpleGenesisEventInput::from(&fixture);
         proposal.body.store_id = nook_core::StoreId::generate()?;
         assert!(matches!(
             fixture.pending.pin_event(proposal).await,
             Err(NookError::Database(message)) if message == "Genesis event does not match the pending vault root."
         ));
         assert_eq!(fixture.marker().await?, original);
-        fixture.pending.pin_event(fixture.input()).await?;
-        let mut replay = PendingSimpleGenesis::decode(&fixture.marker().await?)?;
+        fixture
+            .pending
+            .pin_event(SimpleGenesisEventInput::from(&fixture))
+            .await?;
+        let mut replay = PendingSimpleGenesis::try_from(fixture.marker().await?.as_str())?;
         // The signature is valid, but its root now belongs to a different creation attempt.
         replay.created_at = IsoTimestamp::parse("2000-01-01T00:00:00Z")?;
         let encoded = serde_json::to_string(&replay)?;
@@ -364,7 +370,7 @@ mod tests {
         })
         .await?;
         assert!(matches!(
-            replay.pin_event(fixture.input()).await,
+            replay.pin_event(SimpleGenesisEventInput::from(&fixture)).await,
             Err(NookError::Database(message)) if message == "Genesis event does not match the pending vault root."
         ));
         assert_eq!(fixture.marker().await?, encoded);
@@ -386,34 +392,34 @@ mod tests {
         let fixture = PinningFixture::new().await?;
         let original = fixture.marker().await?;
         {
-            let _prepared = fixture.pending.prepare_event(fixture.input())?;
+            let _prepared = fixture.pending.prepare_event((&fixture).into())?;
         }
         assert_eq!(fixture.marker().await?, original);
         {
-            let _unpolled = fixture.pending.prepare_event(fixture.input())?.persist();
+            let _unpolled = fixture.pending.prepare_event((&fixture).into())?.persist();
         }
         assert_eq!(fixture.marker().await?, original);
         let pinned = fixture
             .pending
-            .prepare_event(fixture.input())?
+            .prepare_event((&fixture).into())?
             .persist()
             .await?;
         let event = VaultEvent::parse_event_storage_bytes(&pinned.event)?;
         assert_eq!(event.body, fixture.body);
         assert_eq!(
             pinned.signing_public_key,
-            fixture.signer.identity().public_key()
+            nook_core::DeviceSigningPublicKey::from(fixture.signer.identity())
         );
         let stored = fixture.marker().await?;
         let PendingSimpleGenesisEvent::EventPinned { event_yaml, .. } =
-            PendingSimpleGenesis::decode(&stored)?.event_state
+            PendingSimpleGenesis::try_from(stored.as_str())?.event_state
         else {
             return Err(NookError::invariant("Expected a pinned genesis event"));
         };
         assert_eq!(EventStorageBytes::from(&event_yaml), pinned.event);
         assert!(stored.contains("signingSeedEnvelope"));
         assert!(!stored.contains("signingSeed\""));
-        let mut different = fixture.input();
+        let mut different = SimpleGenesisEventInput::from(&fixture);
         different.body.created_at = IsoTimestamp::parse("2000-01-01T00:00:00Z")?;
         let resumed = fixture.pending.pin_event(different).await?;
         assert_eq!(resumed.event, pinned.event);

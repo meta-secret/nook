@@ -8,6 +8,7 @@ mod approval;
 use super::NookVaultManager;
 use crate::BrowserTimestamp;
 use crate::NookError;
+use crate::conversion::ExtensionApplicant;
 use crate::{NookJoinRequest, NookVaultMember};
 use approval::{ApprovalSession, JoinApproval};
 use nook_core::{
@@ -46,8 +47,7 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         let identity = self.device_identity()?;
         let signing = self.ensure_signing_identity().await?;
-        let signing_pk =
-            DeviceSigningPublicKey::from_trusted(hex::encode(signing.verifying_key().as_bytes()));
+        let signing_pk = DeviceSigningPublicKey::from(&signing);
         let record =
             nook_core::JoinRequestIssuance::with_signing_key(&identity, &requested_at, &signing_pk)
                 .issue()?;
@@ -56,7 +56,7 @@ impl NookVaultManager {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key().clone(),
             signing_public_key: signing_pk,
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
         }])
         .await?;
         Ok(())
@@ -96,15 +96,14 @@ impl NookVaultManager {
         self.application
             .validate_extension_approval(self.vault.architecture.vault_type)?;
         let session = ApprovalSession::try_from(self)?;
-        let join = nook_core::JoinRequest {
+        let applicant = ExtensionApplicant {
             device_id: AppId::parse(&join_device_id)?,
             public_key: DevicePublicKey::try_from(join_public_key)?,
             signing_public_key: DeviceSigningPublicKey::parse(&join_signing_public_key)?,
-            requested_at: BrowserTimestamp::now().into_iso_string(),
         };
         session
             .stage(JoinApproval::Extension {
-                join,
+                join: BrowserTimestamp::now().stamp_join(applicant),
                 label: MemberLabel::from(label),
             })
             .await?
@@ -135,7 +134,7 @@ impl NookVaultManager {
             return Err(NookError::Database("Join request not found.".to_owned()).into());
         }
         let updated = nook_core::JoinRequestDenial::new(&records, &join_device).apply();
-        self.vault.meta = VaultMetaState::from_stored_records(&updated)?;
+        self.vault.meta = VaultMetaState::try_from(updated.as_slice())?;
         self.persist_vault_change(vec![VaultOperation::JoinDenied {
             device_id: join_device,
         }])
@@ -318,11 +317,11 @@ mod browser_tests {
             .rename_vault_member(owner_auth_id.clone(), "Work laptop".to_owned())
             .await
             .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        assert!(
-            WasmFixture::js(manager.list_vault_members())?
-                .iter()
-                .any(|member| member.auth_id() == owner_auth_id && member.label() == "Work laptop")
-        );
+        let renamed = WasmFixture::js(manager.list_vault_members())?
+            .into_iter()
+            .find(|member| member.auth_id() == owner_auth_id)
+            .ok_or_else(|| anyhow::anyhow!("renamed owner is missing from roster"))?;
+        assert_eq!(WasmFixture::js(renamed.label())?.js_value(), "Work laptop");
 
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
@@ -355,7 +354,10 @@ mod browser_tests {
             .into_iter()
             .find(|member| member.device_id() == joiner.app_id().to_string())
             .ok_or_else(|| anyhow::anyhow!("approved extension is missing from roster"))?;
-        assert_eq!(extension_member.label(), "Browser extension");
+        assert_eq!(
+            WasmFixture::js(extension_member.label())?.js_value(),
+            "Browser extension"
+        );
         assert!(
             WasmFixture::js(manager.list_vault_members())?
                 .into_iter()
@@ -402,7 +404,7 @@ mod browser_tests {
             .append_vault_operations(vec![VaultOperation::JoinRequested {
                 device_id: device_id.clone(),
                 encryption_public_key: app_key.public_key(),
-                signing_public_key: signer.public_key(),
+                signing_public_key: (&signer).into(),
                 label: MemberLabel::from("Replacement".to_owned()),
             }])
             .await?;
@@ -440,7 +442,7 @@ mod browser_tests {
             join: JoinRequest {
                 device_id: candidate.app_id().clone(),
                 public_key: candidate.public_key(),
-                signing_public_key: signer.public_key(),
+                signing_public_key: signer.into(),
                 requested_at: "2026-09-07T00:03:00Z".to_owned(),
             },
             label: MemberLabel::from("Extension".to_owned()),
@@ -478,7 +480,10 @@ mod browser_tests {
             .enrolled_devices
             .get(candidate.app_id())
             .ok_or_else(|| anyhow::anyhow!("committed extension is missing"))?;
-        assert_eq!(installed.signing_public_key, first.public_key());
+        assert_eq!(
+            installed.signing_public_key,
+            nook_core::DeviceSigningPublicKey::from(&first)
+        );
         WasmFixture::js(owner.delete_local_browser_data().await)?;
         Ok(())
     }
@@ -501,10 +506,11 @@ mod browser_tests {
             },
         );
         let candidate = nook_core::AppKey::generate()?;
+        let (candidate_signer, _) = nook_core::SigningIdentity::generate()?;
         let request = nook_core::JoinRequestIssuance::with_signing_key(
             &candidate,
             "2026-09-07T00:01:00Z",
-            &nook_core::SigningIdentity::generate()?.0.public_key(),
+            &nook_core::DeviceSigningPublicKey::from(&candidate_signer),
         )
         .issue()?;
         manager.vault.meta.apply_record(&request)?;

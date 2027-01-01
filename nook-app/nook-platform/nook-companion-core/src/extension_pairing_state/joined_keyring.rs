@@ -103,7 +103,7 @@ impl TryFrom<StoredExtensionKeyring> for ExtensionPairingState {
     fn try_from(keyring: StoredExtensionKeyring) -> Result<Self, Self::Error> {
         let key = StoredExtensionKeyring::storage_key_for(&keyring.keyring_id);
         keyring.validate_for_key(&key)?;
-        Ok(ExtensionPairingState {
+        Ok(Self {
             entries: vec![super::ExtensionPairingEntry {
                 key,
                 record: ExtensionPairingRecord::Keyring(keyring),

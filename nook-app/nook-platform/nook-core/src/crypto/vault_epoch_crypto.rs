@@ -74,8 +74,8 @@ impl<'a> SecretEpochReencryption<'a> {
                 id: record.key.clone(),
                 secret_type,
                 ciphertext: OpaqueCiphertext::from(ciphertext),
-                identity_fingerprint,
-                fingerprint,
+                identity_fingerprint: identity_fingerprint.into(),
+                fingerprint: fingerprint.into(),
             });
         }
         Ok(out)
@@ -199,7 +199,7 @@ impl VaultKeyRotation<'_> {
             name,
             revoked,
         } = self;
-        let users = VaultRecordView::new(records).user_records()?;
+        let users = VaultRecordView::from(records).user_records()?;
         let keys = VaultKeys::generate()?;
         old_keys.require_replacement(&keys)?;
         let secrets =
@@ -308,7 +308,7 @@ mod tests {
     use crate::{
         ApiKeySecret, AppKey, GenesisMembersRecordsRequest, IsoTimestamp, JoinRequestApproval,
         JoinRequestIssuance, PendingJoinForDeviceRequest, RevokeVaultMemberRequest, SecretId,
-        SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest,
+        SecretPayloadYaml, SecretValue, VaultMetaOperationApplier, VaultMetaOperationRequest,
     };
 
     #[test]
@@ -377,7 +377,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: self.store.clone(),
                     actor_id: self.signer.actor_id()?,
-                    actor_signing_public_key: self.signer.public_key(),
+                    actor_signing_public_key: (&self.signer).into(),
                     parents: vec![parent.clone()],
                     key_epoch: parent,
                     created_at: IsoTimestamp::parse("2026-06-28T00:02:00Z")?,
@@ -395,16 +395,13 @@ mod tests {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_testtoken10"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from(
-                VaultCrypto::new(old_key)?.encrypt_value(
-                    SecretValue::ApiKey(ApiKeySecret {
-                        website_url: "https://example.com".to_owned(),
-                        key: "hunter2".to_owned(),
-                        expires_at: String::new(),
-                    })
-                    .to_yaml()?,
-                )?,
-            ),
+            value: StoredRecordPayload::from(VaultCrypto::new(old_key)?.encrypt_value(
+                SecretPayloadYaml::try_from(&SecretValue::ApiKey(ApiKeySecret {
+                    website_url: "https://example.com".to_owned(),
+                    key: "hunter2".to_owned(),
+                    expires_at: String::new(),
+                }))?,
+            )?),
         };
         let original = AgeArmoredCiphertext::try_from(&record.value)?;
         let expected = VaultCrypto::new(old_key)?.decrypt_value(&original)?;
@@ -518,7 +515,7 @@ mod tests {
                 JoinRequestIssuance::with_signing_key(
                     &joiner,
                     "2026-06-28T00:01:00Z",
-                    &signing.public_key(),
+                    &crate::DeviceSigningPublicKey::from(&signing),
                 )
                 .issue()?,
             );
@@ -531,7 +528,7 @@ mod tests {
                     return Err(io::Error::other("join request must exist").into());
                 }
             };
-            let mut state = VaultMetaState::from_stored_records(&records)?;
+            let mut state = VaultMetaState::try_from(records.as_slice())?;
             state.approve_pending_join(JoinRequestApproval {
                 keys: &old_keys,
                 approver: &owner,
@@ -581,7 +578,7 @@ mod tests {
                 anyhow::bail!("missing signed checkpoint");
             };
             let rows = rotated_meta_records.records();
-            let view = VaultRecordView::new(rows);
+            let view = VaultRecordView::from(rows);
             assert_eq!(rows.len(), 2);
             assert_eq!(view.secrets_key(&self.owner)?, keys.secrets_key);
             assert_eq!(view.members_key(&self.owner)?, keys.members_key);
@@ -676,7 +673,7 @@ mod tests {
         };
         let mut encrypted_members = Vec::new();
         for record in rotated_meta_records.records() {
-            if let VaultMetaRecord::Member(..) = record.classify()? {
+            if let VaultMetaRecord::Member(..) = VaultMetaRecord::try_from(record)? {
                 encrypted_members.push(record);
             }
         }
@@ -685,10 +682,10 @@ mod tests {
             *members_checkpoint_hash,
             Sha256Hex::from_bytes(&serde_json::to_vec(&encrypted_members)?)
         );
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
         let old_grants = state.auth.clone();
         let requested_at = IsoTimestamp::parse("2026-06-28T00:02:00Z")?;
-        VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+        VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
             operation: &checkpoint,
             requested_at: &requested_at,
         })?;
@@ -697,11 +694,11 @@ mod tests {
         let replayed = state.to_stored_records();
         for identity in [&owner, &joiner] {
             assert_eq!(
-                VaultRecordView::new(&replayed).secrets_key(identity)?,
+                VaultRecordView::from(replayed.as_slice()).secrets_key(identity)?,
                 new_keys.secrets_key
             );
             assert_eq!(
-                VaultRecordView::new(&replayed).members_key(identity)?,
+                VaultRecordView::from(replayed.as_slice()).members_key(identity)?,
                 new_keys.members_key
             );
         }

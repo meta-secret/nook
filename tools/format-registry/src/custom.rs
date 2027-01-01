@@ -1,11 +1,15 @@
 //! Manual storage codecs do not have Serde tags to reflect. Inspect the
 //! owning writer's exhaustive match to obtain the physical wire names. An
 //! unrecognized writer expression requires an explicit new adapter.
+mod generation;
+
 use std::{collections::BTreeMap, fs, path::Path};
 
+use generation::{GenerationState, StaticCodec};
 use nook_app_common::ObjectVersion;
+use quote::ToTokens;
 use serde_json::{Value, json};
-use syn::{Arm, Expr, ExprMatch, Item, Lit, Pat, Stmt, Type, visit::Visit};
+use syn::{Arm, Expr, ExprMatch, Item, Lit, Pat, Stmt, Type, parse_quote, visit::Visit};
 use thiserror::Error;
 
 type Result<T> = std::result::Result<T, CodecError>;
@@ -42,6 +46,8 @@ pub enum CodecError {
     MissingCodec { owner: String, method: String },
     #[error("missing physical database name")]
     MissingDatabaseName,
+    #[error("unsupported static string codec for {owner}")]
+    UnsupportedStaticNames { owner: &'static str },
     #[error("missing state variant")]
     MissingStateVariant,
     #[error("expected YAML section insertion")]
@@ -80,8 +86,6 @@ pub enum CodecError {
     InvalidStateEncoding,
     #[error("unsupported state constructor")]
     UnsupportedStateConstructor,
-    #[error("expected string literal")]
-    ExpectedStringLiteral,
     #[error("unknown retained digest framing")]
     UnknownDigestFraming,
     #[error("unrecognized generation state writer")]
@@ -115,6 +119,7 @@ pub enum CodecError {
 }
 
 const STORAGE: &str = "nook-wasm/src/storage/generation.rs";
+const STATE: &str = "nook-wasm/src/storage/generation/state.rs";
 const GENERATION: &str = "nook-core/src/vault/vault_generation.rs";
 const YAML: &str = "nook-core/src/vault/vault_format/vault_yaml.rs";
 const ARCH: &str = "nook-core/src/vault/vault_architecture.rs";
@@ -178,21 +183,25 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
     match rust_type {
         "nook_core::vault::vault_generation::VaultGenerationStore" => {
             let stores = read(GENERATION)?;
-            let entries = writer(&stores, "VaultGenerationStoreV1", "as_str", "Self")?;
-            Ok(Some(
-                json!({"indexedDbObjectStores": literal_names(entries)?}),
-            ))
+            let entries = StaticCodec::VaultGenerationStoreV1.read(&stores)?;
+            entries.verify_stores(&read(STORAGE)?)?;
+            Ok(Some(json!({"indexedDbObjectStores": entries})))
         }
         "nook_core::vault::vault_generation::VaultGenerationFormat" => {
             let storage = read(STORAGE)?;
-            let names = literal_names(writer(&storage, "GenerationDatabase", "name", "Self")?)?;
+            let database = Codec {
+                file: &storage,
+                target: parse_quote!(GenerationConnection<'static>),
+                method: Method::From(parse_quote!(GenerationDatabase)),
+            };
+            let names = literal_names(database.writer("GenerationDatabase")?)?;
             let mut formats = BTreeMap::new();
-            for arm in writer(
-                &storage,
-                "GenerationDatabase",
-                "for_format",
-                "VaultGenerationFormat",
-            )? {
+            let format = Codec {
+                file: &storage,
+                target: parse_quote!(GenerationDatabase),
+                method: Method::From(parse_quote!(nook_core::VaultGenerationFormatV1)),
+            };
+            for arm in format.writer("VaultGenerationFormat")? {
                 let name = path_tail(&arm.body)
                     .and_then(|key| names.get(&key))
                     .ok_or(CodecError::MissingDatabaseName)?;
@@ -204,16 +213,12 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         }
         "nook_wasm::storage::generation::GenerationStateV2" => {
             let storage = read(STORAGE)?;
-            let mut variants = BTreeMap::<String, Vec<Value>>::new();
-            for arm in writer(&storage, "GenerationStateV2", "stored", "Self")? {
-                let name = variant_names(&arm.pat)?
-                    .pop()
-                    .ok_or(CodecError::MissingStateVariant)?;
-                variants
-                    .entry(name)
-                    .or_default()
-                    .push(state_value(&arm.body)?);
+            let state = read(STATE)?;
+            let variants = GenerationState {
+                storage: &storage,
+                state: &state,
             }
+            .control_values()?;
             Ok(Some(json!({"indexedDbControlValues":variants,
                 "objectStore": string_constant(&storage, "CONTROL")?, "recordKey": string_constant(&storage, "STATE")?
             })))
@@ -221,12 +226,12 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
         "nook_core::vault::vault_generation::VaultGenerationValue" => {
             let storage = read(STORAGE)?;
             let mut variants = BTreeMap::new();
-            for arm in writer(
-                &storage,
-                "SimpleGeneration",
-                "write_candidate",
-                "VaultGenerationValue",
-            )? {
+            let candidate = Codec {
+                file: &storage,
+                target: parse_quote!(SimpleGeneration),
+                method: Method::Inherent("write_candidate"),
+            };
+            for arm in candidate.writer("VaultGenerationValue")? {
                 let wire = clone_shape(&arm.body)?;
                 for name in variant_names(&arm.pat)? {
                     variants.insert(name, wire);
@@ -238,7 +243,12 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
             let yaml = read(YAML)?;
             let names = serialized_fields(&yaml, "StoredVaultYamlV2")?;
             let mut sections = BTreeMap::new();
-            for arm in writer(&yaml, "StoredVaultYamlV2", "try_from", "VaultMetaRecord")? {
+            let records = Codec {
+                file: &yaml,
+                target: parse_quote!(StoredVaultYamlV2),
+                method: Method::TryFrom(parse_quote!(&[StoredSecretRecord])),
+            };
+            for arm in records.writer("VaultMetaRecord")? {
                 let Expr::MethodCall(push) = single_expression(&arm.body)? else {
                     return Err(CodecError::YamlSectionInsertion);
                 };
@@ -269,12 +279,16 @@ pub(crate) fn wire(root: &Path, rust_type: &str) -> Result<Option<Value>> {
                 .ok_or(CodecError::MissingType)?;
             let source = read(if name == "DeviceModeV2" { MODE } else { ARCH })?;
             let mut spellings = BTreeMap::new();
-            for arm in matches_in(&source, name, "parse")?
-                .first()
-                .ok_or(CodecError::MissingScalarReader)?
-                .arms
-                .iter()
-            {
+            let codec = Codec {
+                file: &source,
+                target: syn::parse_str(name)?,
+                method: Method::TryFrom(parse_quote!(&str)),
+            };
+            let readers = codec.matches_in()?;
+            let [reader] = readers.as_slice() else {
+                return Err(CodecError::MissingScalarReader);
+            };
+            for arm in &reader.arms {
                 let Expr::Call(ok) = &*arm.body else {
                     return Err(CodecError::InvalidScalarReader);
                 };
@@ -359,33 +373,6 @@ fn literal_names(arms: &[Arm]) -> Result<BTreeMap<String, String>> {
     Ok(names)
 }
 
-fn state_value(body: &Expr) -> Result<Value> {
-    if path_tail(body).as_deref() == Some("None") {
-        return Ok(json!({"type":"absent"}));
-    }
-    let Expr::Call(call) = body else {
-        return Err(CodecError::InvalidStateEncoding);
-    };
-    if path_tail(&call.func).as_deref() != Some("Some") {
-        return Err(CodecError::UnsupportedStateConstructor);
-    }
-    match call.args.first() {
-        Some(Expr::MethodCall(method)) if method.method == "to_owned" => Ok(
-            json!({"type":"string","literal":literal(&method.receiver).ok_or(CodecError::ExpectedStringLiteral)?}),
-        ),
-        Some(Expr::Macro(mac)) if mac.mac.path.is_ident("format") => {
-            let template: syn::LitStr = syn::parse2(mac.mac.tokens.clone())?;
-            let prefix = template
-                .value()
-                .strip_suffix("{seal}")
-                .ok_or(CodecError::UnknownDigestFraming)?
-                .to_owned();
-            Ok(json!({"type":"string","prefix":prefix,"payload":"Sha256Hex"}))
-        }
-        _ => Err(CodecError::UnknownStateWriter),
-    }
-}
-
 fn clone_shape(body: &Expr) -> Result<&'static str> {
     let Expr::MethodCall(into) = body else {
         return Err(CodecError::MissingCloneConversion);
@@ -448,26 +435,6 @@ fn clone_shape(body: &Expr) -> Result<&'static str> {
     }
 }
 
-fn writer<'a>(file: &'a syn::File, ty: &str, function: &str, enum_path: &str) -> Result<&'a [Arm]> {
-    matches_in(file, ty, function)?
-        .into_iter()
-        .find(|m| {
-            m.arms.iter().all(|a| {
-                pat_paths(&a.pat).iter().all(|p| {
-                    p.segments
-                        .first()
-                        .is_some_and(|segment| segment.ident == enum_path)
-                }) && !pat_paths(&a.pat).is_empty()
-            })
-        })
-        .map(|m| m.arms.as_slice())
-        .ok_or_else(|| CodecError::MissingWriter {
-            enum_path: enum_path.into(),
-            ty: ty.into(),
-            function: function.into(),
-        })
-}
-
 #[derive(Default)]
 struct Matches<'a>(Vec<&'a ExprMatch>);
 
@@ -478,33 +445,83 @@ impl<'a> Visit<'a> for Matches<'a> {
     }
 }
 
-fn matches_in<'a>(file: &'a syn::File, owner: &str, method: &str) -> Result<Vec<&'a ExprMatch>> {
-    let mut found = Matches::default();
-    for item in &file.items {
-        let Item::Impl(item) = item else {
-            continue;
+/// Match the receiver and the complete trait path to exclude unrelated overloads.
+struct Codec<'a> {
+    file: &'a syn::File,
+    target: Type,
+    method: Method,
+}
+
+enum Method {
+    Inherent(&'static str),
+    From(Type),
+    TryFrom(Type),
+}
+
+impl<'a> Codec<'a> {
+    fn function(&self) -> Result<&'a syn::ImplItemFn> {
+        let (contract, method): (Option<syn::Path>, _) = match &self.method {
+            Method::Inherent(name) => (None, *name),
+            Method::From(source) => (Some(parse_quote!(From<#source>)), "from"),
+            Method::TryFrom(source) => (Some(parse_quote!(TryFrom<#source>)), "try_from"),
         };
-        let Type::Path(ty) = &*item.self_ty else {
-            continue;
-        };
-        if !ty.path.is_ident(owner) {
-            continue;
-        }
-        for member in &item.items {
-            if let syn::ImplItem::Fn(f) = member
-                && f.sig.ident == method
-            {
-                found.visit_block(&f.block);
-            }
+        let mut bodies = self
+            .file
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Impl(item)
+                    if *item.self_ty == self.target
+                        && item.trait_.as_ref().map(|(_, path, _)| path) == contract.as_ref() =>
+                {
+                    Some(&item.items)
+                }
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|member| match member {
+                syn::ImplItem::Fn(function) if function.sig.ident == method => Some(function),
+                _ => None,
+            });
+        match (bodies.next(), bodies.next()) {
+            (Some(body), None) => Ok(body),
+            (None, _) => Err(CodecError::MissingCodec {
+                owner: self.target.to_token_stream().to_string(),
+                method: method.into(),
+            }),
+            (Some(_), Some(_)) => Err(CodecError::AmbiguousWriterBody),
         }
     }
-    if found.0.is_empty() {
-        Err(CodecError::MissingCodec {
-            owner: owner.into(),
-            method: method.into(),
-        })
-    } else {
-        Ok(found.0)
+
+    fn matches_in(&self) -> Result<Vec<&'a ExprMatch>> {
+        let mut matches = Matches::default();
+        matches.visit_block(&self.function()?.block);
+        let Matches(patterns) = matches;
+        Ok(patterns)
+    }
+
+    fn writer(&self, enum_path: &str) -> Result<&'a [Arm]> {
+        let mut writers = self.matches_in()?.into_iter().filter(|candidate| {
+            !candidate.arms.is_empty()
+                && candidate.arms.iter().all(|arm| {
+                    let paths = pat_paths(&arm.pat);
+                    !paths.is_empty()
+                        && paths.iter().all(|path| {
+                            path.segments
+                                .first()
+                                .is_some_and(|segment| segment.ident == enum_path)
+                        })
+                })
+        });
+        match (writers.next(), writers.next()) {
+            (Some(found), None) => Ok(&found.arms),
+            (None, _) => Err(CodecError::MissingWriter {
+                enum_path: enum_path.into(),
+                ty: self.target.to_token_stream().to_string(),
+                function: self.function()?.sig.ident.to_string(),
+            }),
+            (Some(_), Some(_)) => Err(CodecError::AmbiguousWriterBody),
+        }
     }
 }
 
@@ -652,20 +669,34 @@ mod tests {
         let scratch = tempdir()?;
         let target = scratch.path().join(path);
         fs::create_dir_all(target.parent().ok_or(CodecError::MissingFixtureDirectory)?)?;
+        let state_path = Path::new("nook-app/nook-platform").join(STATE);
+        let control = fs::read_to_string(root.join(&state_path))?;
+        let state_target = scratch.path().join(state_path);
+        fs::create_dir_all(
+            state_target
+                .parent()
+                .ok_or(CodecError::MissingFixtureDirectory)?,
+        )?;
         let state = "nook_wasm::storage::generation::GenerationStateV2";
         let format = "nook_core::vault::vault_generation::VaultGenerationFormat";
         let value = "nook_core::vault::vault_generation::VaultGenerationValue";
-        let writer = source
-            .replace(
-                "Some(\"staged\".to_owned())",
-                "Some(\"pending\".to_owned())",
-            )
-            .replace(
-                "\"nook_simple_generation_2\"",
-                "\"renamed_physical_database\"",
-            );
+        let writer = source.replace(
+            "\"nook_simple_generation_2\"",
+            "\"renamed_physical_database\"",
+        );
         fs::write(&target, &writer)?;
+        fs::write(
+            &state_target,
+            control
+                .replace("    Staged,", "    Pending,")
+                .replace("Marker::Staged", "Marker::Pending")
+                .replace("\"staged\"", "\"pending\""),
+        )?;
         let changed = wire(scratch.path(), state)?.ok_or(CodecError::UnknownStateWriter)?;
+        assert_eq!(
+            changed["indexedDbControlValues"]["Empty"],
+            json!([{"type":"absent"}])
+        );
         assert_eq!(
             changed["indexedDbControlValues"]["Retained"],
             json!([{"type":"string","prefix":"retained:","payload":"Sha256Hex"}])
@@ -679,6 +710,27 @@ mod tests {
             changed["indexedDbNamespaces"]["Isolated"],
             "renamed_physical_database"
         );
+        assert_eq!(changed["indexedDbNamespaces"]["Baseline"], "nook_db");
+        fs::write(
+            &state_target,
+            control.replace("retained:{seal}", "{seal}:retained"),
+        )?;
+        assert!(matches!(
+            wire(scratch.path(), state),
+            Err(CodecError::UnknownDigestFraming)
+        ));
+        fs::write(&state_target, &control)?;
+        fs::write(
+            &target,
+            writer.replace(
+                "None => Ok(GenerationState::Empty)",
+                "None => Ok(GenerationState::Staged)",
+            ),
+        )?;
+        assert!(matches!(
+            wire(scratch.path(), state),
+            Err(CodecError::InvalidStateEncoding)
+        ));
         fs::write(
             &target,
             writer.replace(
@@ -687,6 +739,93 @@ mod tests {
             ),
         )?;
         assert!(wire(scratch.path(), value).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn physical_object_stores_follow_only_supported_strum_rules() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = Path::new("nook-app/nook-platform").join(GENERATION);
+        let source = fs::read_to_string(root.join(&path))?;
+        let scratch = tempdir()?;
+        let target = scratch.path().join(path);
+        fs::create_dir_all(target.parent().ok_or(CodecError::MissingFixtureDirectory)?)?;
+        let stores = "nook_core::vault::vault_generation::VaultGenerationStore";
+        let current = wire(&root, stores)?.ok_or(CodecError::MissingDatabaseName)?;
+        assert_eq!(
+            current["indexedDbObjectStores"]["ProviderReceipts"],
+            "provider_receipts"
+        );
+        let storage = Path::new("nook-app/nook-platform").join(STORAGE);
+        let opened = fs::read_to_string(root.join(&storage))?;
+        let connection = scratch.path().join(storage);
+        fs::create_dir_all(
+            connection
+                .parent()
+                .ok_or(CodecError::MissingFixtureDirectory)?,
+        )?;
+        fs::write(
+            &connection,
+            opened.replace("provider_receipts", "providerreceipts"),
+        )?;
+        fs::write(&target, source.replace("\"snake_case\"", "\"lowercase\""))?;
+        let changed = wire(scratch.path(), stores)?.ok_or(CodecError::MissingDatabaseName)?;
+        assert_eq!(
+            changed["indexedDbObjectStores"]["ProviderReceipts"],
+            "providerreceipts"
+        );
+        fs::write(&target, &source)?;
+        assert!(matches!(
+            wire(scratch.path(), stores),
+            Err(CodecError::UnsupportedStaticNames { .. })
+        ));
+        fs::write(&connection, opened)?;
+        for invalid in [
+            source.replace("\"snake_case\"", "\"camelCase\""),
+            source.replace("strum::EnumString", "strum::IntoStaticStr"),
+            source.replace(
+                "    ProviderReceipts,",
+                "    #[strum(serialize = \"different\")] ProviderReceipts,",
+            ),
+        ] {
+            fs::write(&target, invalid)?;
+            assert!(matches!(
+                wire(scratch.path(), stores),
+                Err(CodecError::UnsupportedStaticNames { .. })
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn scalar_codec_requires_the_exact_borrowed_conversion() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = Path::new("nook-app/nook-platform").join(ARCH);
+        let source = fs::read_to_string(root.join(&path))?;
+        let scratch = tempdir()?;
+        let target = scratch.path().join(path);
+        fs::create_dir_all(target.parent().ok_or(CodecError::MissingFixtureDirectory)?)?;
+        let vault = "nook_core::vault::vault_architecture::VaultTypeV2";
+        fs::write(
+            &target,
+            source.replace(
+                "\"simple\" => Ok(Self::Simple)",
+                "\"changed\" => Ok(Self::Simple)",
+            ),
+        )?;
+        let changed = wire(scratch.path(), vault)?.ok_or(CodecError::MissingScalarReader)?;
+        assert_eq!(changed["acceptedStrings"]["Simple"], json!(["changed"]));
+        fs::write(
+            &target,
+            source.replace(
+                "TryFrom<&str> for VaultTypeV2",
+                "TryFrom<&String> for VaultTypeV2",
+            ),
+        )?;
+        assert!(matches!(
+            wire(scratch.path(), vault),
+            Err(CodecError::MissingCodec { .. })
+        ));
         Ok(())
     }
 

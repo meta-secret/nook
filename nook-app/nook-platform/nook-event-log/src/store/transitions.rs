@@ -2,8 +2,7 @@
 use super::{LocalEventBytes, LocalEventStore};
 use crate::SignedVaultEvent;
 use crate::graph::{
-    EventGraphInsertion, EventGraphRejection, SelectedVaultEvent, VerifiedGraphInsert,
-    VerifiedVaultEvent,
+    EventGraphInsertion, SelectedVaultEvent, VerifiedGraphInsert, VerifiedVaultEvent,
 };
 use crate::{
     EventError, EventId, EventInsertStatus, EventResult, EventStorageBytes, StoreId, VaultEvent,
@@ -50,10 +49,9 @@ pub struct LocalEventStoreRejection {
     #[source]
     pub cause: EventError,
 }
-impl LocalEventStoreRejection {
-    #[must_use]
-    pub fn into_cause(self) -> EventError {
-        self.cause
+impl From<LocalEventStoreRejection> for EventError {
+    fn from(rejected: LocalEventStoreRejection) -> Self {
+        rejected.cause
     }
 }
 
@@ -157,7 +155,7 @@ impl LocalEventStore {
             graph: self.load_graph(store_id)?,
             verified,
         })
-        .map_err(EventGraphRejection::into_cause)?;
+        .map_err(EventError::from)?;
         Ok(match inserted.status {
             EventInsertStatus::Applied => {
                 AppendDecision::Applied(LocalEventWrite { event_id, bytes })

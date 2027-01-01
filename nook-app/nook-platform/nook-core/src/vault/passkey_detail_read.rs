@@ -69,7 +69,7 @@ impl PasskeyDetailRead<'_> {
         };
         Ok(ResolvedPasskeyDetails {
             current_record_id: record.record.key.clone(),
-            details: passkey.details().map_err(VaultError::from)?,
+            details: PasskeyDetails::try_from(passkey).map_err(VaultError::from)?,
         })
     }
 
@@ -284,7 +284,7 @@ mod tests {
             let mut value = SecretValue::Passkey(self.credential.clone());
             let identity = value.identity_fingerprint(&self.keys.secrets_key)?;
             let fingerprint = value.fingerprint(&self.keys.secrets_key)?;
-            let mut yaml = value.to_yaml()?;
+            let mut yaml = SecretPayloadYaml::try_from(&value)?;
             let encrypted = self.crypto.encrypt_value(yaml.as_str())?;
             yaml.zeroize_plaintext();
             value.zeroize_plaintext();
@@ -292,8 +292,8 @@ mod tests {
                 id,
                 SecretType::Passkey,
                 encrypted.as_str(),
-                identity,
-                fingerprint,
+                identity.into(),
+                fingerprint.into(),
             ))
         }
 
@@ -303,7 +303,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: self.store_id.clone(),
                     actor_id: self.signing.actor_id()?,
-                    actor_signing_public_key: self.signing.public_key(),
+                    actor_signing_public_key: (&self.signing).into(),
                     parents: request.parents,
                     created_at: IsoTimestamp::parse("2026-10-21T00:00:00Z")?,
                     key_epoch: self.epoch.clone(),
@@ -319,7 +319,7 @@ mod tests {
                     event: imported,
                     expected_store_id: self.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(crate::EventError::from)?
                 .graph;
             Ok(())
         }
@@ -449,8 +449,7 @@ mod tests {
             .get_mut(&fixture.original_id)
             .ok_or_else(|| anyhow::anyhow!("missing original"))?
             .record
-            .value =
-            StoredRecordPayload::from_trusted("obsolete ciphertext must not be read".to_owned());
+            .value = StoredRecordPayload::from("obsolete ciphertext must not be read".to_owned());
         let details = super::PasskeyDetailRead {
             projection: &projection,
             graph: &fixture.graph,

@@ -41,10 +41,12 @@ struct GitHubUserResponse {
     node_id: String,
 }
 
-impl GitHubApiResponses {
-    pub(super) fn github_username_response(
+impl TryFrom<GitHubStorageClientGithubUsernameResponse<'_>> for GitHubOwner {
+    type Error = NookError;
+
+    fn try_from(
         request: GitHubStorageClientGithubUsernameResponse<'_>,
-    ) -> Result<GitHubOwner, NookError> {
+    ) -> Result<Self, Self::Error> {
         let GitHubStorageClientGithubUsernameResponse { status, text } = request;
         match status {
             success if success.is_success() => {}
@@ -81,10 +83,12 @@ impl GitHubApiResponses {
             other => Err(Operation::RepositoryCreate.answered(other)),
         }
     }
+}
 
-    pub(super) fn github_repo_check_result(
-        status: StatusCode,
-    ) -> Result<RepositoryLookup, NookError> {
+impl TryFrom<StatusCode> for RepositoryLookup {
+    type Error = NookError;
+
+    fn try_from(status: StatusCode) -> Result<Self, Self::Error> {
         match status {
             StatusCode::NOT_FOUND => Ok(RepositoryLookup::Missing),
             success if success.is_success() => Ok(RepositoryLookup::Exists),
@@ -129,7 +133,7 @@ mod tests {
                 login: "nook_company".into(),
                 node_id: node_id.into(),
             };
-            Ok(GitHubApiResponses::github_username_response(
+            Ok(GitHubOwner::try_from(
                 GitHubStorageClientGithubUsernameResponse {
                     status: StatusCode::OK,
                     text: &serde_json::to_string(&user)?,
@@ -144,12 +148,10 @@ mod tests {
     #[wasm_bindgen_test]
     fn github_username_response_covers_auth_statuses_and_payloads() -> anyhow::Result<()> {
         for status in [StatusCode::UNAUTHORIZED, StatusCode::BAD_GATEWAY] {
-            let Err(rejection) = GitHubApiResponses::github_username_response(
-                GitHubStorageClientGithubUsernameResponse {
-                    status,
-                    text: "private account data",
-                },
-            ) else {
+            let Err(rejection) = GitHubOwner::try_from(GitHubStorageClientGithubUsernameResponse {
+                status,
+                text: "private account data",
+            }) else {
                 anyhow::bail!("expected a rejected user request")
             };
             assert_eq!(
@@ -162,21 +164,17 @@ mod tests {
             assert!(!rejection.to_string().contains("private account data"));
         }
         assert_eq!(
-            GitHubApiResponses::github_username_response(
-                GitHubStorageClientGithubUsernameResponse {
-                    status: StatusCode::OK,
-                    text: r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#
-                }
-            )?
+            GitHubOwner::try_from(GitHubStorageClientGithubUsernameResponse {
+                status: StatusCode::OK,
+                text: r#"{"login":"nook","node_id":"MDQ6VXNlcjE="}"#
+            })?
             .login,
             "nook"
         );
-        let Err(malformed) = GitHubApiResponses::github_username_response(
-            GitHubStorageClientGithubUsernameResponse {
-                status: StatusCode::OK,
-                text: "not-json",
-            },
-        ) else {
+        let Err(malformed) = GitHubOwner::try_from(GitHubStorageClientGithubUsernameResponse {
+            status: StatusCode::OK,
+            text: "not-json",
+        }) else {
             anyhow::bail!("malformed user JSON must fail closed");
         };
         assert!(matches!(
@@ -209,15 +207,14 @@ mod tests {
     #[wasm_bindgen_test]
     fn github_repo_check_result_distinguishes_existing_missing_and_failure() -> anyhow::Result<()> {
         assert_eq!(
-            GitHubApiResponses::github_repo_check_result(StatusCode::OK)?,
+            RepositoryLookup::try_from(StatusCode::OK)?,
             RepositoryLookup::Exists
         );
         assert_eq!(
-            GitHubApiResponses::github_repo_check_result(StatusCode::NOT_FOUND)?,
+            RepositoryLookup::try_from(StatusCode::NOT_FOUND)?,
             RepositoryLookup::Missing
         );
-        let Err(rejection) = GitHubApiResponses::github_repo_check_result(StatusCode::FORBIDDEN)
-        else {
+        let Err(rejection) = RepositoryLookup::try_from(StatusCode::FORBIDDEN) else {
             anyhow::bail!("expected a rejected request")
         };
         assert_eq!(

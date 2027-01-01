@@ -333,7 +333,7 @@ impl PairingDirectory<'_> {
             .find(|grant| &grant.vault_store_id != removed)
         {
             Some(grant) => ExtensionSetupAfterRemoval::Ready {
-                setup: grant.into(),
+                setup: ExtensionReadySetup::from(grant),
             },
             None => ExtensionSetupAfterRemoval::NoPairedVault,
         }
@@ -541,12 +541,10 @@ mod tests {
         let entries: HashMap<String, ExtensionPairingRecord> = serde_json::from_value(input)?;
         let state = ExtensionPairingState::from(entries);
         state.validate()?;
-        let stored: HashMap<_, _> = state
-            .entries
-            .into_iter()
-            .map(|entry| (entry.key, entry.record))
-            .collect();
-        assert!(serde_json::to_value(stored)?.eq(&serde_json::to_value(expected)?));
+        assert_eq!(
+            serde_json::to_value(&state)?,
+            serde_json::to_value(ExtensionPairingState::from(expected))?
+        );
         Ok(())
     }
 

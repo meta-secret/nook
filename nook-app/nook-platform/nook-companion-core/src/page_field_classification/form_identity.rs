@@ -15,6 +15,7 @@ use super::{AuthenticationUsernameEvidence, PASSKEY_OR_PLATFORM_AUTHENTICATOR_WO
 use crate::AuthenticationAdvanceControlObservation;
 use crate::AuthenticationControlText;
 /// Borrowed route or form evidence; predicates do not confer authorization.
+#[derive(derive_more::From)]
 pub(super) struct AuthenticationRouteIdentity<'a> {
     identity: &'a str,
 }
@@ -63,12 +64,6 @@ impl AuthenticationRouteIdentity<'_> {
     }
 }
 
-impl<'a> AuthenticationRouteIdentity<'a> {
-    pub(super) fn new(identity: &'a str) -> Self {
-        Self { identity }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum CredentialDestination {
     Authentication,
@@ -96,8 +91,10 @@ pub(super) struct OneTimeCodeContext<'a> {
 impl AuthenticationRouteIdentity<'_> {
     pub(super) fn indicates_authentication(&self) -> bool {
         let identity = self.identity;
-        AuthenticationControlText::new(
-            &AuthenticationControlText::new(identity).expand_identity_text(),
+        AuthenticationControlText::from(
+            AuthenticationControlText::from(identity)
+                .expand_identity_text()
+                .as_str(),
         )
         .contains_any_word(&[
             "login",
@@ -111,8 +108,8 @@ impl AuthenticationRouteIdentity<'_> {
     }
     pub(super) fn indicates_login(&self) -> bool {
         let identity = self.identity;
-        let identity = AuthenticationControlText::new(identity).expand_identity_text();
-        AuthenticationControlText::new(&identity)
+        let identity = AuthenticationControlText::from(identity).expand_identity_text();
+        AuthenticationControlText::from(identity.as_str())
             .contains_any_word(&["login", "log in", "signin", "sign in"])
     }
     fn normalized(&self) -> String {
@@ -127,7 +124,7 @@ impl AuthenticationRouteIdentity<'_> {
     }
     pub(super) fn indicates_oauth_authorization(&self) -> bool {
         let destination_identity = self.identity;
-        let route = AuthenticationRouteIdentity::new(destination_identity).normalized();
+        let route = AuthenticationRouteIdentity::from(destination_identity).normalized();
         if matches!(route.as_str(), "/oauth2/authorize" | "/oauth/authorize")
             || route.ends_with("/oauth2/authorize")
             || route.ends_with("/oauth/authorize")
@@ -153,17 +150,21 @@ impl AuthenticationRouteIdentity<'_> {
         let destination_identity = self.identity;
         let allow_generic_oauth_authorization =
             matches!(authorization, OAuthAuthorization::Allowed);
-        AuthenticationControlIdentity::new(destination_identity).route_names_provider()
-            || AuthenticationControlText::new(
-                &AuthenticationControlText::new(destination_identity).expand_identity_text(),
+        AuthenticationControlIdentity::from(destination_identity).route_names_provider()
+            || AuthenticationControlText::from(
+                AuthenticationControlText::from(destination_identity)
+                    .expand_identity_text()
+                    .as_str(),
             )
             .contains_any_word(&["passkey", "saml", "sso"])
-            || (AuthenticationControlText::new(
-                &AuthenticationControlText::new(destination_identity).expand_identity_text(),
+            || (AuthenticationControlText::from(
+                AuthenticationControlText::from(destination_identity)
+                    .expand_identity_text()
+                    .as_str(),
             )
             .contains_any_word(&["oauth"])
                 && !(allow_generic_oauth_authorization
-                    && AuthenticationRouteIdentity::new(destination_identity)
+                    && AuthenticationRouteIdentity::from(destination_identity)
                         .indicates_oauth_authorization()))
     }
     fn without_oauth_form_post_metadata(&self) -> String {
@@ -171,7 +172,7 @@ impl AuthenticationRouteIdentity<'_> {
         let Some((path, query)) = destination_identity.split_once('?') else {
             return destination_identity.to_owned();
         };
-        if !AuthenticationRouteIdentity::new(path).indicates_oauth_authorization() {
+        if !AuthenticationRouteIdentity::from(path).indicates_oauth_authorization() {
             return destination_identity.to_owned();
         }
         let remaining_query = query
@@ -180,8 +181,8 @@ impl AuthenticationRouteIdentity<'_> {
                 let Some((key, value)) = component.split_once('=') else {
                     return true;
                 };
-                AuthenticationControlText::new(key).expand_identity_text() != "response mode"
-                    || AuthenticationControlText::new(value).expand_identity_text() != "form post"
+                AuthenticationControlText::from(key).expand_identity_text() != "response mode"
+                    || AuthenticationControlText::from(value).expand_identity_text() != "form post"
             })
             .collect::<Vec<_>>()
             .join("&");
@@ -201,7 +202,7 @@ impl AuthenticationRouteIdentity<'_> {
             .filter(|component| {
                 let key = component.split_once('=').map_or(*component, |(key, _)| key);
                 !matches!(
-                    AuthenticationControlText::new(key)
+                    AuthenticationControlText::from(key)
                         .expand_identity_text()
                         .as_str(),
                     "next" | "return" | "return to" | "redirect" | "redirect uri" | "continue"
@@ -219,28 +220,27 @@ impl AuthenticationRouteIdentity<'_> {
         let destination_identity = self.identity;
         let password_update_destination =
             matches!(policy.credential, CredentialDestination::PasswordUpdate);
-        let content_identity = AuthenticationRouteIdentity::new(
-            &AuthenticationRouteIdentity::new(destination_identity)
-                .without_oauth_form_post_metadata(),
+        let content_identity = AuthenticationRouteIdentity::from(
+            AuthenticationRouteIdentity::from(destination_identity)
+                .without_oauth_form_post_metadata()
+                .as_str(),
         )
         .without_navigation_metadata();
-        AuthenticationRouteIdentity::new(destination_identity).has_disallowed_route_action()
-            || AuthenticationRouteIdentity::new(
-                destination_identity
+        AuthenticationRouteIdentity::from(destination_identity).has_disallowed_route_action()
+            || AuthenticationRouteIdentity::from(destination_identity
                     .split_once('#')
-                    .map_or("", |(_, value)| value),
-            )
+                    .map_or("", |(_, value)| value))
             .indicates_alternate_provider(policy.provider)
             || (AuthenticationAdvanceControlObservation::looks_like_non_authentication_submit_control_label(&content_identity)
                 && !password_update_destination
-                && !AuthenticationRouteIdentity::new(destination_identity)
+                && !AuthenticationRouteIdentity::from(destination_identity)
                     .indicates_safe_post_login())
-            || AuthenticationRouteIdentity::new(&content_identity)
+            || AuthenticationRouteIdentity::from(content_identity.as_str())
                 .indicates_alternate_provider(policy.provider)
     }
     fn names_passkey_enrollment_or_management(&self) -> bool {
         let identity = self.identity;
-        AuthenticationControlText::new(identity).contains_any_word(&[
+        AuthenticationControlText::from(identity).contains_any_word(&[
             "create",
             "enable",
             "enroll",
@@ -257,64 +257,67 @@ impl AuthenticationRouteIdentity<'_> {
     }
     fn names_passkey_authentication(&self) -> bool {
         let destination_identity = self.identity;
-        let identity = AuthenticationControlText::new(destination_identity).expand_identity_text();
-        AuthenticationControlText::new(&identity)
+        let identity = AuthenticationControlText::from(destination_identity).expand_identity_text();
+        AuthenticationControlText::from(identity.as_str())
             .contains_any_word(PASSKEY_OR_PLATFORM_AUTHENTICATOR_WORDS)
-            && AuthenticationRouteIdentity::new(&identity).indicates_authentication()
-            && !AuthenticationRouteIdentity::new(&identity).names_passkey_enrollment_or_management()
-            && !AuthenticationControlIdentity::new(destination_identity).names_registered_provider()
+            && AuthenticationRouteIdentity::from(identity.as_str()).indicates_authentication()
+            && !AuthenticationRouteIdentity::from(identity.as_str())
+                .names_passkey_enrollment_or_management()
+            && !AuthenticationControlIdentity::from(destination_identity)
+                .names_registered_provider()
     }
     pub(super) fn has_disallowed_passkey_action_or_provider(&self) -> bool {
         let destination_identity = self.identity;
-        let content_identity = AuthenticationRouteIdentity::new(
-            &AuthenticationRouteIdentity::new(destination_identity)
-                .without_oauth_form_post_metadata(),
+        let content_identity = AuthenticationRouteIdentity::from(
+            AuthenticationRouteIdentity::from(destination_identity)
+                .without_oauth_form_post_metadata()
+                .as_str(),
         )
         .without_navigation_metadata();
         let passkey_authentication_route =
-            AuthenticationRouteIdentity::new(&content_identity).names_passkey_authentication();
+            AuthenticationRouteIdentity::from(content_identity.as_str())
+                .names_passkey_authentication();
         let content_identity_text =
-            AuthenticationControlText::new(&content_identity).expand_identity_text();
-        let passkey_enrollment_route = AuthenticationControlText::new(&content_identity_text)
-            .contains_any_word(PASSKEY_OR_PLATFORM_AUTHENTICATOR_WORDS)
-            && AuthenticationRouteIdentity::new(&content_identity_text)
-                .names_passkey_enrollment_or_management();
+            AuthenticationControlText::from(content_identity.as_str()).expand_identity_text();
+        let passkey_enrollment_route =
+            AuthenticationControlText::from(content_identity_text.as_str())
+                .contains_any_word(PASSKEY_OR_PLATFORM_AUTHENTICATOR_WORDS)
+                && AuthenticationRouteIdentity::from(content_identity_text.as_str())
+                    .names_passkey_enrollment_or_management();
         passkey_enrollment_route
-            || AuthenticationRouteIdentity::new(destination_identity).has_disallowed_route_action()
-            || AuthenticationRouteIdentity::new(
-                destination_identity
+            || AuthenticationRouteIdentity::from(destination_identity).has_disallowed_route_action()
+            || AuthenticationRouteIdentity::from(destination_identity
                     .split_once('#')
-                    .map_or("", |(_, value)| value),
-            )
+                    .map_or("", |(_, value)| value))
             .indicates_alternate_provider(OAuthAuthorization::Disallowed)
             || (AuthenticationAdvanceControlObservation::looks_like_non_authentication_submit_control_label(&content_identity)
-                && !AuthenticationRouteIdentity::new(destination_identity)
+                && !AuthenticationRouteIdentity::from(destination_identity)
                     .indicates_safe_post_login()
                 && !passkey_authentication_route)
-            || (AuthenticationRouteIdentity::new(&content_identity)
+            || (AuthenticationRouteIdentity::from(content_identity.as_str())
                 .indicates_alternate_provider(OAuthAuthorization::Disallowed)
                 && !passkey_authentication_route)
     }
     pub(super) fn has_control_veto(&self) -> bool {
         self.has_signup_control_veto()
-            || AuthenticationControlIdentity::new(self.identity).is_registration()
+            || AuthenticationControlIdentity::from(self.identity).is_registration()
     }
     /// Sign-up submission expects registration wording, so only the remaining vetoes apply.
     pub(super) fn has_signup_control_veto(&self) -> bool {
         let identity = self.identity;
-        AuthenticationRouteIdentity::new(identity).has_disallowed_action_or_provider(
+        AuthenticationRouteIdentity::from(identity).has_disallowed_action_or_provider(
             DestinationPolicy {
                 credential: CredentialDestination::Authentication,
                 provider: OAuthAuthorization::Disallowed,
             },
-        ) || AuthenticationControlIdentity::new(identity).is_password_recovery()
-            || AuthenticationControlIdentity::new(identity).is_auxiliary()
+        ) || AuthenticationControlIdentity::from(identity).is_password_recovery()
+            || AuthenticationControlIdentity::from(identity).is_auxiliary()
     }
     pub(super) fn indicates_one_time_code_authentication(&self) -> bool {
         let identity = self.identity;
-        let identity = AuthenticationControlText::new(identity).expand_identity_text();
-        AuthenticationRouteIdentity::new(&identity).indicates_authentication()
-            || AuthenticationControlText::new(&identity).contains_any_word(&[
+        let identity = AuthenticationControlText::from(identity).expand_identity_text();
+        AuthenticationRouteIdentity::from(identity.as_str()).indicates_authentication()
+            || AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
                 "otp",
                 "totp",
                 "2 fa",
@@ -346,8 +349,8 @@ impl AuthenticationRouteIdentity<'_> {
     ];
     pub(super) fn indicates_authenticator_enrollment(&self) -> bool {
         let identity = self.identity;
-        let identity = AuthenticationControlText::new(identity).expand_identity_text();
-        AuthenticationControlText::new(&identity).contains_any_word(&[
+        let identity = AuthenticationControlText::from(identity).expand_identity_text();
+        AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
             "otp",
             "totp",
             "2 fa",
@@ -356,7 +359,7 @@ impl AuthenticationRouteIdentity<'_> {
             "two factor",
             "one time code",
             "authenticator",
-        ]) && AuthenticationControlText::new(&identity)
+        ]) && AuthenticationControlText::from(identity.as_str())
             .contains_any_word(Self::AUTHENTICATOR_ENROLLMENT_WORDS)
     }
 }
@@ -372,7 +375,7 @@ impl OneTimeCodeContext<'_> {
         if [form_identity, destination_identity, label]
             .into_iter()
             .any(|identity| {
-                AuthenticationRouteIdentity::new(identity).indicates_authenticator_enrollment()
+                AuthenticationRouteIdentity::from(identity).indicates_authenticator_enrollment()
             })
         {
             return false;
@@ -383,7 +386,7 @@ impl OneTimeCodeContext<'_> {
         ) || [form_identity, destination_identity, label]
             .into_iter()
             .any(|identity| {
-                AuthenticationRouteIdentity::new(identity).indicates_one_time_code_authentication()
+                AuthenticationRouteIdentity::from(identity).indicates_one_time_code_authentication()
             })
     }
 }
@@ -391,63 +394,64 @@ impl OneTimeCodeContext<'_> {
 impl AuthenticationRouteIdentity<'_> {
     pub(super) fn has_safe_login_identity(&self) -> bool {
         let destination_identity = self.identity;
-        AuthenticationRouteIdentity::new(destination_identity).indicates_login()
-            && !AuthenticationRouteIdentity::new(destination_identity)
+        AuthenticationRouteIdentity::from(destination_identity).indicates_login()
+            && !AuthenticationRouteIdentity::from(destination_identity)
                 .indicates_non_authentication()
-            && !AuthenticationRouteIdentity::new(destination_identity).has_control_veto()
+            && !AuthenticationRouteIdentity::from(destination_identity).has_control_veto()
     }
     pub(super) fn indicates_destructive_action(&self) -> bool {
         let form_identity = self.identity;
-        let identity = AuthenticationControlText::new(form_identity).expand_identity_text();
-        let changes_account_detail = AuthenticationControlText::new(&identity)
+        let identity = AuthenticationControlText::from(form_identity).expand_identity_text();
+        let changes_account_detail = AuthenticationControlText::from(identity.as_str())
             .contains_any_word(&["change", "update", "edit", "save"])
-            && (AuthenticationControlText::new(&identity).contains_any_word(&[
+            && (AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
                 "email",
                 "username",
                 "user name",
                 "phone",
                 "profile",
-            ]) || (AuthenticationControlText::new(&identity)
+            ]) || (AuthenticationControlText::from(identity.as_str())
                 .contains_any_word(&["account detail", "details"])
-                && !AuthenticationControlText::new(&identity).contains_any_word(&[
+                && !AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
                     "password",
                     "credential",
                     "credentials",
                 ])));
-        let transaction_action = AuthenticationControlText::new(&identity).contains_any_word(&[
-            "pay",
-            "payment",
-            "checkout",
-            "purchase",
-            "buy",
-            "place order",
-            "confirm order",
-            "cart",
-            "transfer",
-            "wire",
-            "withdraw",
-            "withdrawal",
-            "deposit",
-            "send money",
-            "financial transaction",
-            "authorize transaction",
-            "transaction authorization",
-        ]) || (AuthenticationControlText::new(&identity)
-            .contains_any_word(&["authorize", "confirm", "submit"])
-            && (AuthenticationControlText::new(&identity).contains_any_word(&[
-                "transaction",
-                "transactions",
+        let transaction_action =
+            AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
+                "pay",
                 "payment",
-                "payments",
-            ]) || AuthenticationControlText::new(&identity)
-                .contains_any_word(&["order", "orders"])));
-        let locks_account_or_session = AuthenticationControlText::new(&identity)
+                "checkout",
+                "purchase",
+                "buy",
+                "place order",
+                "confirm order",
+                "cart",
+                "transfer",
+                "wire",
+                "withdraw",
+                "withdrawal",
+                "deposit",
+                "send money",
+                "financial transaction",
+                "authorize transaction",
+                "transaction authorization",
+            ]) || (AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
+                "authorize",
+                "confirm",
+                "submit",
+            ]) && (AuthenticationControlText::from(identity.as_str())
+                .contains_any_word(&["transaction", "transactions", "payment", "payments"])
+                || AuthenticationControlText::from(identity.as_str())
+                    .contains_any_word(&["order", "orders"])));
+        let locks_account_or_session = AuthenticationControlText::from(identity.as_str())
             .contains_any_word(&["lock", "freeze", "close"])
-            && AuthenticationControlText::new(&identity).contains_any_word(&["account", "session"]);
+            && AuthenticationControlText::from(identity.as_str())
+                .contains_any_word(&["account", "session"]);
         changes_account_detail
             || transaction_action
             || locks_account_or_session
-            || AuthenticationControlText::new(&identity).contains_any_word(&[
+            || AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
                 "delete",
                 "remove",
                 "deactivate",
@@ -484,8 +488,12 @@ const NON_AUTHENTICATION_ACCOUNT_WORDS: &[&str] = &[
 impl AuthenticationRouteIdentity<'_> {
     pub(super) fn indicates_account_management(&self) -> bool {
         let form = self.identity;
-        AuthenticationControlText::new(&AuthenticationControlText::new(form).expand_identity_text())
-            .contains_any_word(NON_AUTHENTICATION_ACCOUNT_WORDS)
+        AuthenticationControlText::from(
+            AuthenticationControlText::from(form)
+                .expand_identity_text()
+                .as_str(),
+        )
+        .contains_any_word(NON_AUTHENTICATION_ACCOUNT_WORDS)
     }
     pub(super) fn indicates_non_authentication(&self) -> bool {
         matches!(
@@ -506,8 +514,8 @@ impl AuthenticationRouteIdentity<'_> {
         if let AuthenticationPasswordRecoveryEvidence::Recovery = self.reset_route_evidence() {
             return AuthenticationRouteDecision::Unrelated;
         }
-        let identity = AuthenticationControlText::new(self.identity).expand_identity_text();
-        let text = AuthenticationControlText::new(&identity);
+        let identity = AuthenticationControlText::from(self.identity).expand_identity_text();
+        let text = AuthenticationControlText::from(identity.as_str());
         if let AuthenticationIdentityPhraseEvidence::Found(_) =
             text.identity_phrase_evidence(&["register", "registration", "signup", "sign up"])
         {
@@ -556,7 +564,7 @@ impl AuthenticationRouteIdentity<'_> {
     fn indicates_safe_post_login(&self) -> bool {
         let destination_identity = self.identity;
         matches!(
-            AuthenticationRouteIdentity::new(destination_identity)
+            AuthenticationRouteIdentity::from(destination_identity)
                 .normalized()
                 .as_str(),
             "/auth/post-login" | "/authentication/post-login"
@@ -564,44 +572,49 @@ impl AuthenticationRouteIdentity<'_> {
     }
     fn has_disallowed_route_action(&self) -> bool {
         let destination_identity = self.identity;
-        let path_identity = AuthenticationControlText::new(
+        let path_identity = AuthenticationControlText::from(
             destination_identity
                 .split(['?', '#'])
                 .next()
                 .unwrap_or_default(),
         )
         .expand_identity_text();
-        AuthenticationControlText::new(&path_identity)
+        AuthenticationControlText::from(path_identity.as_str())
             .contains_any_word(&["cancel", "back", "help", "profile", "payment"])
-            || AuthenticationControlText::new(&path_identity).contains_any_word(&[
+            || AuthenticationControlText::from(path_identity.as_str()).contains_any_word(&[
                 "billing",
                 "subscribe",
                 "search",
                 "publish",
             ])
-            || (AuthenticationControlText::new(&path_identity).contains_any_word(&["post"])
-                && !AuthenticationRouteIdentity::new(destination_identity)
+            || (AuthenticationControlText::from(path_identity.as_str())
+                .contains_any_word(&["post"])
+                && !AuthenticationRouteIdentity::from(destination_identity)
                     .indicates_safe_post_login())
-            || AuthenticationControlText::new(&path_identity).contains_any_word(&["learn more"])
+            || AuthenticationControlText::from(path_identity.as_str())
+                .contains_any_word(&["learn more"])
     }
     pub(super) fn indicates_password_update(&self) -> bool {
         let destination_identity = self.identity;
-        let identity = AuthenticationControlText::new(destination_identity).expand_identity_text();
+        let identity = AuthenticationControlText::from(destination_identity).expand_identity_text();
         (AuthenticationAdvanceControlObservation::looks_like_password_update_submit_control_label(
             destination_identity,
-        ) || (AuthenticationControlText::new(&identity)
+        ) || (AuthenticationControlText::from(identity.as_str())
             .contains_any_word(&["credential", "credentials"])
-            && AuthenticationControlText::new(&identity)
+            && AuthenticationControlText::from(identity.as_str())
                 .contains_any_word(&["save", "update", "change", "set", "reset"])))
-            && !AuthenticationRouteIdentity::new(destination_identity)
+            && !AuthenticationRouteIdentity::from(destination_identity)
                 .indicates_destructive_action()
-            && !AuthenticationRouteIdentity::new(destination_identity).has_disallowed_route_action()
+            && !AuthenticationRouteIdentity::from(destination_identity)
+                .has_disallowed_route_action()
     }
     pub(super) fn indicates_registration(&self) -> bool {
         let destination_identity = self.identity;
         !destination_identity.trim().is_empty()
-            && AuthenticationControlText::new(
-                &AuthenticationControlText::new(destination_identity).expand_identity_text(),
+            && AuthenticationControlText::from(
+                AuthenticationControlText::from(destination_identity)
+                    .expand_identity_text()
+                    .as_str(),
             )
             .contains_any_word(&["register", "registration", "signup", "sign up"])
     }
@@ -612,17 +625,12 @@ impl AuthenticationRouteIdentity<'_> {
         )
     }
     pub(super) fn password_recovery_evidence(&self) -> AuthenticationPasswordRecoveryEvidence {
-        let identity = AuthenticationControlText::new(self.identity).expand_identity_text();
-        let text = AuthenticationControlText::new(&identity);
-        if let AuthenticationIdentityPhraseEvidence::Found(phrase) =
+        let identity = AuthenticationControlText::from(self.identity).expand_identity_text();
+        let text = AuthenticationControlText::from(identity.as_str());
+        if let AuthenticationIdentityPhraseEvidence::Found(_) =
             text.identity_phrase_evidence(&["recover", "recovery", "forgot password"])
         {
-            match phrase.as_str() {
-                "recover" | "recovery" | "forgot password" => {
-                    return AuthenticationPasswordRecoveryEvidence::Recovery;
-                }
-                _ => {}
-            }
+            return AuthenticationPasswordRecoveryEvidence::Recovery;
         }
         let AuthenticationIdentityPhraseEvidence::Found(_) =
             text.identity_phrase_evidence(&["reset"])
@@ -645,7 +653,7 @@ mod tests {
 
     #[test]
     fn css_reset_identity_does_not_veto_authentication() {
-        let identity = AuthenticationRouteIdentity::new("reset_base__abc flex_column knox-reset");
+        let identity = AuthenticationRouteIdentity::from("reset_base__abc flex_column knox-reset");
         assert!(!identity.indicates_non_authentication());
         for recovery in [
             "reset-password",
@@ -654,7 +662,7 @@ mod tests {
             "/auth/reset/",
         ] {
             assert!(
-                AuthenticationRouteIdentity::new(recovery).indicates_non_authentication(),
+                AuthenticationRouteIdentity::from(recovery).indicates_non_authentication(),
                 "{recovery}"
             );
         }
@@ -681,7 +689,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                AuthenticationRouteIdentity::new(raw).without_oauth_form_post_metadata(),
+                AuthenticationRouteIdentity::from(raw).without_oauth_form_post_metadata(),
                 expected
             );
         }
@@ -697,7 +705,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                AuthenticationRouteIdentity::new(raw).without_navigation_metadata(),
+                AuthenticationRouteIdentity::from(raw).without_navigation_metadata(),
                 expected
             );
         }
@@ -716,7 +724,7 @@ mod tests {
             ("/login#provider=unknown", true),
         ] {
             assert_eq!(
-                AuthenticationRouteIdentity::new(route).has_disallowed_action_or_provider(
+                AuthenticationRouteIdentity::from(route).has_disallowed_action_or_provider(
                     DestinationPolicy {
                         credential: CredentialDestination::Authentication,
                         provider: OAuthAuthorization::Allowed,
@@ -727,7 +735,7 @@ mod tests {
             );
         }
         assert!(
-            AuthenticationRouteIdentity::new("/oauth2/authorize")
+            AuthenticationRouteIdentity::from("/oauth2/authorize")
                 .has_disallowed_action_or_provider(DestinationPolicy {
                     credential: CredentialDestination::Authentication,
                     provider: OAuthAuthorization::Disallowed,
@@ -741,7 +749,7 @@ mod tests {
             "/oauth2/v1/authorize/continue",
         ] {
             assert!(
-                AuthenticationRouteIdentity::new(route).has_disallowed_action_or_provider(
+                AuthenticationRouteIdentity::from(route).has_disallowed_action_or_provider(
                     DestinationPolicy {
                         credential: CredentialDestination::Authentication,
                         provider: OAuthAuthorization::Allowed,
@@ -761,7 +769,8 @@ mod tests {
             ("/auth/passkey/login?provider=google", true),
         ] {
             assert_eq!(
-                AuthenticationRouteIdentity::new(route).has_disallowed_passkey_action_or_provider(),
+                AuthenticationRouteIdentity::from(route)
+                    .has_disallowed_passkey_action_or_provider(),
                 expected,
                 "{route}"
             );
@@ -852,10 +861,10 @@ mod tests {
     #[test]
     fn unconditional_vetoes_cover_account_detail_transaction_and_termination_actions() {
         for identity in "/auth/change-email|Update username|Edit phone|Save profile|Change account details|Pay now|/checkout/confirm|Purchase|Place order|Transfer funds|Wire funds|Withdraw|Withdrawal|Deposit|Send money|Financial transaction|Authorize transaction|Transaction authorization|/transactions/123/authorize|/payments/123/confirm|/orders/123/confirm|/auth/logoff|Log off|signoff|Sign off|Lock account|Freeze session".split('|') {
-            assert!(AuthenticationRouteIdentity::new(identity).indicates_destructive_action());
+            assert!(AuthenticationRouteIdentity::from(identity).indicates_destructive_action());
         }
         for identity in "Change password|Update credentials|/account/details/change-password|/account/details/update-credentials|Sign in|signin|login|log in|lock password field|freeze animation".split('|') {
-            assert!(!AuthenticationRouteIdentity::new(identity).indicates_destructive_action());
+            assert!(!AuthenticationRouteIdentity::from(identity).indicates_destructive_action());
         }
     }
 }

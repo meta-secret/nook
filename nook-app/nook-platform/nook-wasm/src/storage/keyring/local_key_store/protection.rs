@@ -24,8 +24,8 @@ use crate::storage::keyring::{
 use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
 use nook_core::{
-    AppKey, KeyringDirectory, KeyringId, LocalKeyProtection, LocalKeyStore, SigningSeedHex,
-    WrappedDeviceIdentity,
+    AppKey, KeyringDirectory, KeyringId, LocalKeyProtection, LocalKeyStore, MultiDeviceError,
+    SigningSeedHex, WrappedDeviceIdentity,
 };
 use nook_core::{DirectoryMemberSigningUpdate, KeyringCreation, KeyringMemberSigningUpdate};
 use rexie::Store;
@@ -124,25 +124,19 @@ impl NewKeyringScope<'_> {
         } = proposal;
         // A second tab may finish setup while the authenticator is open.
         match self {
-            Self::BesideApplicant(applicant) => {
-                match publication
-                    .directory
-                    .selected()
-                    .map_err(NookDatabase::map_domain_error)?
-                {
-                    selected
-                        if selected.has_app_id(applicant)
-                            && !matches!(
-                                selected.reservations(),
-                                nook_auth2::JoinReservations::Clear
-                            ) => {}
-                    _ => {
-                        return Err(NookError::Database(
-                            "The pending applicant changed during setup.".to_owned(),
-                        ));
-                    }
+            Self::BesideApplicant(applicant) => match publication.directory.selected()? {
+                selected
+                    if selected.has_app_id(applicant)
+                        && !matches!(
+                            selected.reservations(),
+                            nook_auth2::JoinReservations::Clear
+                        ) => {}
+                _ => {
+                    return Err(NookError::Database(
+                        "The pending applicant changed during setup.".to_owned(),
+                    ));
                 }
-            }
+            },
             Self::FirstDevice
                 if !publication.directory.keyrings().is_empty()
                     || !key_store.entries().is_empty() =>
@@ -160,7 +154,7 @@ impl NewKeyringScope<'_> {
                 app_key: publication.app_key,
                 member_label: MemberLabelState::Unnamed,
             })
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         publication.directory = created.directory;
         Ok(SelectedProtection {
             publication,
@@ -261,7 +255,7 @@ impl<'a> SelectedProtection<'a> {
                     signing_public_key: &signing_public_key,
                 },
             })
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         NookDatabase::validate_key_store_directory_binding(
             LocalKeyStoreDbValidateDirectoryBinding {
                 key_store: &key_store,
@@ -347,7 +341,7 @@ mod tests {
             ),
             NookError,
         > {
-            let app_key = AppKey::generate().map_err(NookDatabase::map_domain_error)?;
+            let app_key = AppKey::generate()?;
             let wrapped = NookDatabase::passkey_fixture(&app_key)?;
             let saved = NookDatabase::save_new_protected_local_keyring(
                 KeyringDbSaveNewProtectedLocalKeyring {

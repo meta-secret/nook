@@ -18,6 +18,15 @@ pub struct EventLogStorageRecord {
     pub event: VaultEvent,
 }
 
+impl From<EventLogStorageRecord> for ExternalEventLogRecord {
+    fn from(record: EventLogStorageRecord) -> Self {
+        Self {
+            event_id: record.event_id,
+            event: record.event,
+        }
+    }
+}
+
 pub(in crate::manager) enum ExtensionEventLogImportStatus {
     Granted {
         vault_store_id: nook_core::StoreId,

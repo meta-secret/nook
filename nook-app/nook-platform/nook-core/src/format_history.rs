@@ -77,8 +77,10 @@ pub enum FormatHistoryError {
 
 pub struct FormatHistory(Vec<FormatChange>);
 
-impl FormatHistory {
-    pub fn read(source: &str) -> Result<Self, FormatHistoryError> {
+impl TryFrom<&str> for FormatHistory {
+    type Error = FormatHistoryError;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         let entries: Vec<FormatChange> = serde_json::from_str(source)?;
         if entries.is_empty() {
             return Err(FormatHistoryError::Order);
@@ -101,7 +103,9 @@ impl FormatHistory {
         }
         Ok(Self(entries))
     }
+}
 
+impl FormatHistory {
     /// All recorded changes in the tracked source.
     #[must_use]
     pub fn entries(&self) -> &[FormatChange] {
@@ -149,7 +153,7 @@ mod tests {
     #[test]
     fn reports_include_every_entry_through_the_compiled_version() -> anyhow::Result<()> {
         let source = ["3.1.0", "3.0.1", "3.0.0", "2.0.0"].map(note);
-        let history = FormatHistory::read(&serde_json::to_string(&source)?)?;
+        let history = FormatHistory::try_from(serde_json::to_string(&source)?.as_str())?;
         assert_eq!(history.entries().len(), 4);
         let current = Version::new(3, 1, 0);
         assert_eq!(
@@ -176,7 +180,7 @@ mod tests {
             vec!["1.0.0+a", "1.0.0+b"],
         ] {
             let entries: Vec<_> = versions.into_iter().map(note).collect();
-            assert!(FormatHistory::read(&serde_json::to_string(&entries)?).is_err());
+            assert!(FormatHistory::try_from(serde_json::to_string(&entries)?.as_str()).is_err());
         }
         for invalid in [
             json!({"version":"1.0.0","summary":" ","enumChanges":[]}),
@@ -184,7 +188,7 @@ mod tests {
             json!({"version":"1.0.0","summary":"changed","enumChanges":[{"operation":"observed","enumType":"VaultOperation","variants":[],"behavior":"retained"}]}),
         ] {
             let entries = [note("4.0.0"), note("3.0.0"), note("2.0.0"), invalid];
-            assert!(FormatHistory::read(&serde_json::to_string(&entries)?).is_err());
+            assert!(FormatHistory::try_from(serde_json::to_string(&entries)?.as_str()).is_err());
         }
         Ok(())
     }

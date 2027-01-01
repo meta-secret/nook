@@ -71,12 +71,11 @@ impl VersionFamily for RecoveryStrengthVersions {
     }
 }
 
-impl RecoveryStrengthV1 {
-    #[must_use]
-    pub fn word_count(self) -> RecoveryWordCount {
-        match self {
-            Self::Standard => RecoveryWordCount::STANDARD,
-            Self::High => RecoveryWordCount::HIGH,
+impl From<RecoveryStrengthV1> for RecoveryWordCount {
+    fn from(strength: RecoveryStrengthV1) -> Self {
+        match strength {
+            RecoveryStrengthV1::Standard => Self::STANDARD,
+            RecoveryStrengthV1::High => Self::HIGH,
         }
     }
 }
@@ -131,7 +130,7 @@ impl fmt::Debug for RecoveryPhrase {
 impl RecoveryPhrase {
     /// Draw every word uniformly from the list.
     pub fn generate(strength: RecoveryStrength) -> Result<Self, RecoveryPassphraseError> {
-        let count = strength.word_count().len();
+        let count = RecoveryWordCount::from(strength).len();
         let mut words = Zeroizing::new(Vec::with_capacity(count));
         for _ in 0..count {
             words.push(RecoveryWord::generate()?);
@@ -148,7 +147,7 @@ impl RecoveryPhrase {
     ) -> Result<Self, RecoveryPassphraseError> {
         Ok(Self {
             strength,
-            words: typed.words_of_count(strength.word_count())?,
+            words: typed.words_of_count(RecoveryWordCount::from(strength))?,
         })
     }
 

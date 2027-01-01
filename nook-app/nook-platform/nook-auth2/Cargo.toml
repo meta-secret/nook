@@ -10,6 +10,7 @@ repository.workspace = true
 mock-passkey = []
 
 [dependencies]
+derive_more = { version = "2.1.1", default-features = false, features = ["from"] }
 scrypt = { version = "0.12.0", default-features = false }
 secrecy.workspace = true
 semver.workspace = true

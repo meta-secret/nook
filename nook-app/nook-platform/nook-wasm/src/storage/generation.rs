@@ -1,6 +1,6 @@
 //! Upgrade the Simple app's local storage layout without mutating signed events,
 //! wrapped keys or existing browser vault rows. The v3.0.1 build reads its native layout.
-use super::NookDatabase;
+use super::{GenerationConnection, NookDatabase};
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
 use nook_app_common::{Current, ObjectVersion, Versioned};
@@ -9,7 +9,7 @@ use nook_core::{
     VerifiedVaultGeneration,
 };
 use rexie::{Transaction, TransactionMode};
-use state::GenerationStateVersions;
+use state::{GenerationControlRow, GenerationStateVersions};
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 
@@ -29,6 +29,13 @@ const STATE: &str = "state";
 const SOURCE_DATABASE: &str = "source_database";
 // Reserved projection metadata. Historical readers address their own named projection keys.
 const COMMITTED_LOCATOR: &str = "simple_generation_2_committed_image_sha256";
+pub(super) const PRODUCT_STORES: [&str; 5] = [
+    "vault",
+    "events",
+    "projections",
+    "provider_receipts",
+    "outbox",
+];
 const ALL_STORES: [&str; 6] = [
     "vault",
     "events",
@@ -46,36 +53,38 @@ pub(super) enum GenerationDatabase {
     IsolatedV2,
 }
 
-impl GenerationDatabase {
-    pub(super) fn for_format(format: VaultGenerationFormat) -> Self {
+impl From<nook_core::VaultGenerationFormatV1> for GenerationDatabase {
+    fn from(format: VaultGenerationFormat) -> Self {
         match format {
             VaultGenerationFormat::Baseline => Self::BaselineInspection,
             VaultGenerationFormat::Isolated => Self::IsolatedV2,
         }
     }
+}
 
+impl GenerationDatabase {
     fn locator_key(self) -> Result<&'static str, NookError> {
         match self {
             Self::Baseline | Self::BaselineInspection => Err(SimpleGeneration::failure()),
             Self::IsolatedV2 => Ok(COMMITTED_LOCATOR),
         }
     }
-
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Baseline | Self::BaselineInspection => "nook_db",
-            Self::IsolatedV2 => "nook_simple_generation_2",
-        }
+}
+impl From<GenerationDatabase> for GenerationConnection<'static> {
+    fn from(database: GenerationDatabase) -> Self {
+        let name = match database {
+            GenerationDatabase::Baseline | GenerationDatabase::BaselineInspection => "nook_db",
+            GenerationDatabase::IsolatedV2 => "nook_simple_generation_2",
+        };
+        Self { database, name }
     }
 }
 
-#[derive(PartialEq, Eq, strum::EnumString)]
-#[strum(serialize_all = "lowercase")]
+#[derive(PartialEq, Eq)]
 pub(crate) enum GenerationStateV2 {
     Empty,
     Staged,
     Active,
-    #[strum(disabled)]
     Retained(nook_core::Sha256Hex),
     Retired,
 }
@@ -85,19 +94,6 @@ pub(crate) type GenerationState = Current<GenerationStateVersions>;
 impl Versioned for GenerationStateV2 {
     type Family = GenerationStateVersions;
     const VERSION: ObjectVersion = ObjectVersion::new(2);
-}
-
-impl GenerationStateV2 {
-    /// Existing `IndexedDB` rows store plain strings. An empty generation has no row.
-    fn stored(&self) -> Option<String> {
-        match self {
-            Self::Empty => None,
-            Self::Staged => Some("staged".to_owned()),
-            Self::Active => Some("active".to_owned()),
-            Self::Retained(seal) => Some(format!("retained:{seal}")),
-            Self::Retired => Some("retired".to_owned()),
-        }
-    }
 }
 
 enum MigrationChoice {
@@ -145,7 +141,9 @@ impl SimpleGeneration {
             .map_err(Self::database_error)?;
         match value {
             None => Ok(GenerationState::Empty),
-            Some(value) => GenerationState::decode(&value.as_string().ok_or_else(Self::failure)?),
+            Some(value) => {
+                GenerationState::try_from(value.as_string().ok_or_else(Self::failure)?.as_str())
+            }
         }
     }
 
@@ -172,10 +170,9 @@ impl SimpleGeneration {
     }
 
     pub(super) async fn open_active() -> Result<NookDatabase, NookError> {
-        let database = NookDatabase::open_named_database(GenerationDatabase::for_format(
-            Self::native_format(),
-        ))
-        .await?;
+        let database = GenerationConnection::from(GenerationDatabase::from(Self::native_format()))
+            .open()
+            .await?;
         if !matches!(
             Self::durable_state(&database).await?,
             GenerationState::Active | GenerationState::Retained(_)
@@ -188,10 +185,12 @@ impl SimpleGeneration {
     }
 
     async fn baseline_reader() -> Result<NookDatabase, NookError> {
-        let db = NookDatabase::open_named_database(GenerationDatabase::BaselineInspection).await?;
+        let db = GenerationConnection::from(GenerationDatabase::BaselineInspection)
+            .open()
+            .await?;
         let mut names = db.store_names();
         names.sort_unstable();
-        let mut expected = VaultGenerationStore::ALL.map(VaultGenerationStore::as_str);
+        let mut expected = PRODUCT_STORES;
         expected.sort_unstable();
         if names != expected || db.version().map_err(Self::database_error)? > 2 {
             return Err(Self::failure());
@@ -221,10 +220,9 @@ impl SimpleGeneration {
     async fn open_or_migrate(
         choice: MigrationChoice,
     ) -> Result<SimpleVaultMigrationStatus, NookError> {
-        let target = NookDatabase::open_named_database(GenerationDatabase::for_format(
-            Self::native_format(),
-        ))
-        .await?;
+        let target = GenerationConnection::from(GenerationDatabase::from(Self::native_format()))
+            .open()
+            .await?;
         let state = Self::durable_state(&target).await?;
         let destination = match state {
             GenerationState::Active | GenerationState::Retained(_) => {
@@ -267,10 +265,7 @@ impl SimpleGeneration {
 
     async fn snapshot(database: &NookDatabase) -> Result<VaultGenerationImage, NookError> {
         let transaction = database
-            .transaction(
-                &VaultGenerationStore::ALL.map(VaultGenerationStore::as_str),
-                TransactionMode::ReadOnly,
-            )
+            .transaction(&PRODUCT_STORES, TransactionMode::ReadOnly)
             .map_err(Self::database_error)?;
         let image = Self::read(&transaction).await?;
         Self::finish(transaction).await?;
@@ -279,23 +274,24 @@ impl SimpleGeneration {
 
     async fn read(transaction: &Transaction) -> Result<VaultGenerationImage, NookError> {
         let mut stores = BTreeMap::new();
-        for store in VaultGenerationStore::ALL {
-            let records = transaction
-                .store(store.as_str())
-                .map_err(Self::database_error)?;
+        for name in PRODUCT_STORES {
+            let kind = name
+                .parse::<VaultGenerationStore>()
+                .map_err(|_| Self::failure())?;
+            let records = transaction.store(name).map_err(Self::database_error)?;
             let keys = records
                 .get_all_keys(None, None)
                 .await
                 .map_err(Self::database_error)?;
-            let keys = Self::migration_keys(store, &keys.into_iter().collect())?;
+            let keys = Self::migration_keys(kind, &keys.into_iter().collect())?;
             let values = records
                 .get_all(None, None)
                 .await
                 .map_err(Self::database_error)?;
             let rows = Self::decode_rows(keys, &values.into_iter().collect())?;
-            stores.insert(store, rows);
+            stores.insert(kind, rows);
         }
-        VaultGenerationImage::from_stores(stores).map_err(|_| Self::failure())
+        VaultGenerationImage::try_from(stores).map_err(|_| Self::failure())
     }
 
     fn decode_rows(
@@ -355,7 +351,7 @@ impl SimpleGeneration {
         verified: &VerifiedVaultGeneration<'_>,
     ) -> Result<(), NookError> {
         let image = verified.candidate();
-        let source_database = GenerationDatabase::for_format(verified.source()).name();
+        let source = GenerationConnection::from(GenerationDatabase::from(verified.source()));
         Self::validate_image(image)?;
         match Self::state(tx).await? {
             GenerationState::Active | GenerationState::Retained(_) | GenerationState::Retired => {
@@ -364,10 +360,13 @@ impl SimpleGeneration {
             GenerationState::Staged => Self::validate_image(&Self::read(tx).await?)?,
             GenerationState::Empty => Self::require_empty(tx).await?,
         }
-        for name in VaultGenerationStore::ALL {
-            let store = tx.store(name.as_str()).map_err(Self::database_error)?;
+        for name in PRODUCT_STORES {
+            let kind = name
+                .parse::<VaultGenerationStore>()
+                .map_err(|_| Self::failure())?;
+            let store = tx.store(name).map_err(Self::database_error)?;
             store.clear().await.map_err(Self::database_error)?;
-            for (key, row) in image.rows(name) {
+            for (key, row) in image.rows(kind) {
                 let value = match row {
                     VaultGenerationValue::Text(text) => JsString::from(text.as_str()).into(),
                     VaultGenerationValue::Bytes(bytes) => Uint8Array::from(bytes.as_slice()).into(),
@@ -383,14 +382,7 @@ impl SimpleGeneration {
                     .map_err(Self::database_error)?;
             }
         }
-        tx.store(CONTROL)
-            .map_err(Self::database_error)?
-            .put(
-                &JsString::from(source_database),
-                Some(&JsString::from(SOURCE_DATABASE)),
-            )
-            .await
-            .map_err(Self::database_error)?;
+        source.record_source(tx).await?;
         Self::set_state(tx, &GenerationState::Staged).await
     }
 
@@ -398,17 +390,9 @@ impl SimpleGeneration {
         transaction: &Transaction,
         state: &GenerationState,
     ) -> Result<(), NookError> {
-        let stored = state.stored().ok_or_else(Self::failure)?;
-        transaction
-            .store(CONTROL)
-            .map_err(Self::database_error)?
-            .put(
-                &JsString::from(stored.as_str()),
-                Some(&JsString::from(STATE)),
-            )
+        GenerationControlRow::try_from(state)?
+            .write(transaction)
             .await
-            .map_err(Self::database_error)?;
-        Ok(())
     }
 
     async fn finish_write(tx: Transaction, result: Result<(), NookError>) -> Result<(), NookError> {
@@ -449,7 +433,8 @@ impl SimpleGeneration {
         for &format in history.formats() {
             if format != VaultGenerationFormat::Baseline && format != Self::native_format() {
                 older.push(
-                    NookDatabase::open_named_database(GenerationDatabase::for_format(format))
+                    GenerationConnection::from(GenerationDatabase::from(format))
+                        .open()
                         .await?,
                 );
             }
@@ -504,16 +489,20 @@ impl SimpleGeneration {
         let names = history
             .formats()
             .iter()
-            .map(|format| GenerationDatabase::for_format(*format).name());
+            .copied()
+            .map(GenerationDatabase::from)
+            .map(GenerationConnection::from);
         Self::delete_all(names).await
     }
 
-    async fn delete_all<'a>(names: impl Iterator<Item = &'a str>) -> Result<(), NookError> {
+    async fn delete_all<'a>(
+        names: impl Iterator<Item = GenerationConnection<'a>>,
+    ) -> Result<(), NookError> {
         // Explicit erase must also work when a stored layout is too old or
         // damaged to open. Attempt every known name, including staged copies.
         let mut failed = false;
         for name in names {
-            if rexie::Rexie::delete(name).await.is_err() {
+            if name.delete().await.is_err() {
                 failed = true;
             }
         }
@@ -858,7 +847,13 @@ pub(super) mod browser_tests {
         BrowserFixture::retain(&retired).await?;
         let names = [baseline.name(), staged.name(), retired.name()];
         retirement::GenerationRetirement::exclusive(&names[2]).await?;
-        SimpleGeneration::delete_all(names.iter().map(String::as_str)).await?;
+        SimpleGeneration::delete_all(
+            names
+                .iter()
+                .map(String::as_str)
+                .map(GenerationConnection::from),
+        )
+        .await?;
         for name in &names {
             let fresh = Rexie::builder(name).version(1).build().await?;
             assert!(fresh.store_names().is_empty());
@@ -884,7 +879,7 @@ pub(super) mod browser_tests {
                 ),
             ],
         );
-        let image = VaultGenerationImage::from_stores(stores)?;
+        let image = VaultGenerationImage::try_from(stores)?;
         assert!(SimpleGeneration::durable_state(&db).await? == GenerationState::Empty);
         let source = BrowserFixture::database().await?;
         BrowserFixture::route()?
@@ -895,11 +890,8 @@ pub(super) mod browser_tests {
             })
             .await?;
         image.verify(&SimpleGeneration::snapshot(&db).await?)?;
-        let tx = db.transaction(
-            &[VaultGenerationStore::ProviderReceipts.as_str()],
-            TransactionMode::ReadOnly,
-        )?;
-        let store = tx.store(VaultGenerationStore::ProviderReceipts.as_str())?;
+        let tx = db.transaction(&["provider_receipts"], TransactionMode::ReadOnly)?;
+        let store = tx.store("provider_receipts")?;
         for (key, kind) in [
             ("text", "string"),
             ("bytes", "Uint8Array"),

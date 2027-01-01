@@ -13,7 +13,9 @@ use nook_core::VaultSecretSession;
 
 use crate::{NookError, NookPasskeyAccount, NookPasskeyAssertion, NookPasskeyRegistration};
 use js_sys::Object;
-use nook_core::{PasskeyAuthenticatorError, SecretType, SecretValue, VaultOperation};
+use nook_core::{
+    PasskeyAuthenticatorError, SecretPayloadYaml, SecretType, SecretValue, VaultOperation,
+};
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
@@ -98,7 +100,7 @@ mod tests {
         let rejection =
             crate::NookRejection::from(PasskeyAuthenticatorError::RandomnessUnavailable);
         assert_eq!(
-            rejection.failure(),
+            nook_core::NookFailure::from(&rejection),
             nook_core::NookFailure::Refusal(nook_core::Refusal::Passkey(
                 nook_core::PasskeyRefusal::RandomnessUnavailable
             ))
@@ -109,7 +111,7 @@ mod tests {
     fn passkey_crypto_round_trip_decrypts_only_passkey_records() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let mut manager = NookVaultManager::new();
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
 
         let request: nook_core::PasskeyRegistrationRequest =
             serde_json::from_value(serde_json::json!({
@@ -129,12 +131,15 @@ mod tests {
             .map_err(|error| anyhow::anyhow!("generate failed: {error:?}"))?;
         let id = SecretId::generate()?;
         let encrypted = manager.encrypt_passkey_secret(&id, &registration.credential)?;
-        manager.vault.meta.apply_record(&encrypted.to_stored())?;
+        manager
+            .vault
+            .meta
+            .apply_record(&nook_core::StoredSecretRecord::from(encrypted))?;
         manager.vault.meta.secrets.insert(
             SecretId::generate()?,
             (
                 SecretType::SecureNote,
-                StoredRecordPayload::from_trusted("not decrypted".to_owned()),
+                StoredRecordPayload::from("not decrypted".to_owned()),
             ),
         );
 
@@ -280,7 +285,7 @@ impl NookVaultManager {
         let secrets_key = &self.vault.crypto.keys()?.secrets_key;
         let identity_fingerprint = value.identity_fingerprint(secrets_key)?;
         let fingerprint = value.fingerprint(secrets_key)?;
-        let mut yaml = value.to_yaml()?;
+        let mut yaml = SecretPayloadYaml::try_from(&value)?;
         let ciphertext = self.vault.crypto.get()?.encrypt_value(yaml.as_str())?;
         yaml.zeroize_plaintext();
         value.zeroize_plaintext();
@@ -288,8 +293,8 @@ impl NookVaultManager {
             id,
             SecretType::Passkey,
             ciphertext.as_str(),
-            identity_fingerprint,
-            fingerprint,
+            identity_fingerprint.into(),
+            fingerprint.into(),
         ))
     }
 }

@@ -12,7 +12,7 @@ use std::mem;
 
 use nook_core::{
     ActiveVaultScope, AppId, AppKeyMembership, AuthProvidersSnapshot, KeyringControlState,
-    KeyringId, ProviderCredentialRejection, StorageProvider,
+    KeyringId, MultiDeviceError, StorageProvider,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -23,7 +23,7 @@ use crate::storage::auth_providers::{
     PresealedProviderMerge, PresealedProviderSnapshotPublication,
 };
 use crate::storage::keyring::StoredKeyringProtection;
-use crate::{AuthProviderDatabase, NookDatabase};
+use crate::{AuthProviderDatabase, NookDatabase, NookError};
 
 /// The keyring's remote providers sealed to one of its apps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -60,7 +60,7 @@ impl NookVaultManager {
         let membership = NookDatabase::load_keyring_directory()
             .await?
             .keyring_for_app_key(&app_key)
-            .map_err(NookDatabase::map_domain_error)?;
+            .map_err(NookError::from)?;
         let mut apps = Vec::new();
         if let AppKeyMembership::Enrolled(keyring_id) = membership {
             let log = NookDatabase::load_keyring_log(&keyring_id).await?;
@@ -69,7 +69,7 @@ impl NookVaultManager {
                 let shares = AuthProviderDatabase::load_auth_providers(&app_key)
                     .await?
                     .shares_for_keyring_apps(&state, app_key.app_id())
-                    .map_err(ProviderCredentialRejection::into_cause)?;
+                    .map_err(MultiDeviceError::from)?;
                 apps = shares
                     .into_iter()
                     .map(|share| NookAppProviderShare {
@@ -112,15 +112,15 @@ impl NookVaultManager {
                 providers: mem::take(&mut share.providers),
                 active_vault_store_id: ActiveVaultScope::Unselected,
             };
-            let saved = PresealedProviderSnapshotPublication {
+            let provider_count = snapshot.providers.len();
+            PresealedProviderSnapshotPublication {
                 app_id: &app_id,
-                snapshot: &snapshot,
+                snapshot,
                 merge: PresealedProviderMerge::KeyringProviders,
             }
-            .save()
-            .await;
-            saved?;
-            taken += snapshot.providers.len();
+            .save_import()
+            .await?;
+            taken += provider_count;
         }
         Ok(u32::try_from(taken).map_err(|_| crate::TypedBoundaryError::Output)?)
     }
@@ -141,7 +141,7 @@ impl NookVaultManager {
         let entry = key_store
             .entry(&keyring_id)
             .require_protected()
-            .map_err(NookDatabase::map_domain_error)?;
+            .map_err(NookError::from)?;
         let public_key = NookDatabase::load_keyring_directory()
             .await?
             .keyrings()
@@ -159,10 +159,10 @@ impl NookVaultManager {
             })?;
         let sealed = snapshot
             .seal_credentials_for(&public_key)
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         PresealedProviderSnapshotPublication {
             app_id: entry.app_id(),
-            snapshot: &sealed,
+            snapshot: sealed,
             merge: PresealedProviderMerge::KeyringProviders,
         }
         .save()
@@ -176,7 +176,9 @@ mod browser_tests {
     use super::*;
     use crate::storage::auth_providers::ProviderSnapshotPublication;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{AppKey, ProviderVaultScope, SigningIdentity, StoredProvider};
+    use nook_core::{
+        AppKey, ProviderSecretText, ProviderVaultScope, SigningIdentity, StoredProvider,
+    };
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -194,13 +196,12 @@ mod browser_tests {
         )
     }
 
-    /// The text of the one credential the row at `index` holds.
-    fn token(rows: &[StorageProvider], index: usize) -> anyhow::Result<String> {
+    fn token(rows: &[StorageProvider], index: usize) -> anyhow::Result<&ProviderSecretText> {
         let row = rows
             .get(index)
             .ok_or_else(|| anyhow::anyhow!("expected a row at {index}"))?;
         match row.provider.secrets().as_slice() {
-            [secret] => Ok(secret.expose().to_owned()),
+            [secret] => Ok(*secret),
             other => anyhow::bail!("expected one credential, found {}", other.len()),
         }
     }
@@ -246,12 +247,13 @@ mod browser_tests {
 
         WasmFixture::js(manager.ensure_keyring_control_log().await)?;
         let extension = AppKey::generate()?;
+        let (signer, _) = SigningIdentity::generate()?;
         WasmFixture::js(
             manager
                 .add_keyring_member(
                     extension.app_id().to_string(),
                     String::from(extension.public_key()),
-                    SigningIdentity::generate()?.0.public_key().to_string(),
+                    nook_core::DeviceSigningPublicKey::from(&signer).to_string(),
                     "Nook Extension".to_owned(),
                 )
                 .await,
@@ -262,14 +264,16 @@ mod browser_tests {
         let share = &shared.apps[0];
         assert_eq!(share.app_id, extension.app_id().as_str());
         assert_eq!(share.providers.len(), 1);
-        assert_ne!(token(&share.providers, 0)?, "github_pat_11SHARE");
+        let expected = ProviderSecretText::try_from("github_pat_11SHARE".to_owned())?;
+        assert_ne!(token(&share.providers, 0)?, &expected);
         let opened = AuthProvidersSnapshot {
             providers: share.providers.clone(),
             active_vault_store_id: ActiveVaultScope::Unselected,
         }
         .open_credentials(&extension)
-        .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(token(&opened.providers, 0)?, "github_pat_11SHARE");
+        .map_err(MultiDeviceError::from)?;
+        let opened = AuthProvidersSnapshot::from(opened);
+        assert_eq!(token(&opened.providers, 0)?, &expected);
         WasmFixture::js(manager.delete_local_browser_data().await)?;
         Ok(())
     }
@@ -291,8 +295,8 @@ mod browser_tests {
                 active_vault_store_id: ActiveVaultScope::Unselected,
             }
             .seal_credentials_for(&key.public_key())
-            .map(|sealed| sealed.providers)
-            .map_err(ProviderCredentialRejection::into_cause)
+            .map(|sealed| AuthProvidersSnapshot::from(sealed).providers)
+            .map_err(MultiDeviceError::from)
         };
         let handed = NookKeyringProviderShares {
             apps: vec![
@@ -321,7 +325,10 @@ mod browser_tests {
         let stored = AuthProviderDatabase::load_auth_providers(&held).await?;
         let ids: Vec<&str> = stored.providers.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(ids, vec!["local", "added"]);
-        assert_eq!(token(&stored.providers, 1)?, "github_pat_added");
+        assert_eq!(
+            token(&stored.providers, 1)?,
+            &ProviderSecretText::try_from("github_pat_added".to_owned())?
+        );
         assert!(
             AuthProviderDatabase::load_auth_providers(&other)
                 .await?

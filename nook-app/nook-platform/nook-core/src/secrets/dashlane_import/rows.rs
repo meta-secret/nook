@@ -6,8 +6,8 @@
 //! CSV schema admission and conversion bound to the original reader.
 mod personal;
 use super::super::import_support::{
-    CsvHeaders, CsvRecordFields, ImportItemDisposition, ImportMetadata, ImportSkipReason,
-    SourceLabelMetadata,
+    CsvHeaders, CsvRecordFields, ImportItemDisposition, ImportMetadata, ImportMetadataEntry,
+    ImportSkipReason, SourceLabelMetadata,
 };
 use super::{DashlaneImportError, DashlaneImportPlan};
 use crate::CreditCardFields;
@@ -94,17 +94,17 @@ impl CsvSchema for DashlaneColumns {
         };
         let columns = match kind {
             DashlaneCsvKind::Credentials => {
-                DashlaneColumns::Credentials(CredentialColumns::from_headers(&headers)?)
+                DashlaneColumns::Credentials(CredentialColumns::try_from(&headers)?)
             }
             DashlaneCsvKind::SecureNotes => {
-                DashlaneColumns::SecureNotes(SecureNoteColumns::from_headers(&headers)?)
+                DashlaneColumns::SecureNotes(SecureNoteColumns::try_from(&headers)?)
             }
             DashlaneCsvKind::Payments => {
-                DashlaneColumns::Payments(PaymentColumns::from_headers(&headers)?)
+                DashlaneColumns::Payments(PaymentColumns::try_from(&headers)?)
             }
-            DashlaneCsvKind::Ids => DashlaneColumns::Ids(IdColumns::from_headers(&headers)?),
+            DashlaneCsvKind::Ids => DashlaneColumns::Ids(IdColumns::try_from(&headers)?),
             DashlaneCsvKind::PersonalInfo => {
-                DashlaneColumns::PersonalInfo(PersonalInfoColumns::from_headers(&headers)?)
+                DashlaneColumns::PersonalInfo(PersonalInfoColumns::try_from(&headers)?)
             }
         };
 
@@ -182,8 +182,9 @@ struct PaymentColumns {
     bank: BankPaymentColumns,
 }
 
-impl CredentialColumns {
-    fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
+impl TryFrom<&CsvHeaders> for CredentialColumns {
+    type Error = DashlaneImportError;
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(CredentialColumns {
             username: headers
                 .find(&["username"])
@@ -200,6 +201,8 @@ impl CredentialColumns {
             otp_url: headers.find(&["otpUrl", "otp_url"]),
         })
     }
+}
+impl CredentialColumns {
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, DashlaneImportError> {
         let csv_fields = CsvRecordFields::from(record);
         let title = Zeroizing::new(csv_fields.optional(self.title));
@@ -220,24 +223,28 @@ impl CredentialColumns {
         let otp_url = Zeroizing::new(csv_fields.optional(self.otp_url));
 
         let mut metadata = Vec::new();
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "title",
             label: &title,
             website_url: &fields.website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push(entry);
         }
         // ImportMetadata drops empty values and wipes each consumed value.
-        metadata.push(("category".to_owned(), category.trim().to_owned()));
+        metadata.push(ImportMetadataEntry {
+            key: "category".to_owned().into(),
+            value: category.trim().to_owned().into(),
+        });
         for (key, alternate) in [
             ("username2", username2.trim()),
             ("username3", username3.trim()),
         ] {
             match alternate {
                 repeated if repeated == fields.username.trim() => (),
-                username => metadata.push((key.to_owned(), username.to_owned())),
+                username => metadata.push(ImportMetadataEntry {
+                    key: key.to_owned().into(),
+                    value: username.to_owned().into(),
+                }),
             }
         }
         DashlaneNotes {
@@ -252,7 +259,7 @@ impl CredentialColumns {
         let otp = match otp_value {
             "" => ExportedOtp::Absent,
             uri if uri.starts_with("otpauth://") => {
-                ExportedOtp::try_from(AuthenticatorSecret::from_otpauth_uri(uri))?
+                ExportedOtp::try_from(AuthenticatorSecret::try_from(uri))?
             }
             secret => ExportedOtp::try_from(AuthenticatorSecret::from_form_fields(
                 &title,
@@ -270,8 +277,9 @@ impl CredentialColumns {
             .map_err(Into::into)
     }
 }
-impl SecureNoteColumns {
-    fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
+impl TryFrom<&CsvHeaders> for SecureNoteColumns {
+    type Error = DashlaneImportError;
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(SecureNoteColumns {
             title: headers
                 .find(&["title"])
@@ -281,6 +289,8 @@ impl SecureNoteColumns {
                 .required(DashlaneImportError::MissingColumn("note"))?,
         })
     }
+}
+impl SecureNoteColumns {
     fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
         match record.get(self.title).unwrap_or_default().trim() {
             "" => ImportItemDisposition::Skipped(ImportSkipReason::IncompletePayload),
@@ -300,8 +310,9 @@ enum DashlanePaymentKind {
     Bank,
 }
 
-impl PaymentColumns {
-    fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
+impl TryFrom<&CsvHeaders> for PaymentColumns {
+    type Error = DashlaneImportError;
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(PaymentColumns {
             kind: headers
                 .find(&["type"])
@@ -312,9 +323,11 @@ impl PaymentColumns {
             code: headers.find(&["code", "cvv"]),
             expiration_month: headers.find(&["expiration_month", "expiration month"]),
             expiration_year: headers.find(&["expiration_year", "expiration year"]),
-            bank: BankPaymentColumns::from_headers(headers),
+            bank: BankPaymentColumns::from(headers),
         })
     }
+}
+impl PaymentColumns {
     fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
         let kind = record.get(self.kind).unwrap_or_default().trim();
         match kind.parse::<DashlanePaymentKind>() {
@@ -336,7 +349,7 @@ impl PaymentColumns {
             "" => account_name,
             holder => holder,
         };
-        match CreditCardSecret::from_fields(CreditCardFields {
+        match CreditCardSecret::try_from(CreditCardFields {
             title,
             cardholder_name,
             number: field(self.cc_number),
@@ -349,7 +362,10 @@ impl PaymentColumns {
                 DashlaneNotes {
                     notes: &mut card.notes,
                 }
-                .append([("type".to_owned(), kind.to_owned())]);
+                .append([ImportMetadataEntry {
+                    key: "type".to_owned().into(),
+                    value: kind.to_owned().into(),
+                }]);
                 ImportItemDisposition::Imported(SecretValue::CreditCard(card))
             }
             Err(_) => ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
@@ -360,7 +376,7 @@ struct DashlaneNotes<'a> {
     notes: &'a mut String,
 }
 impl DashlaneNotes<'_> {
-    fn append(self, metadata: impl IntoIterator<Item = (String, String)>) {
+    fn append(self, metadata: impl IntoIterator<Item = ImportMetadataEntry>) {
         ImportMetadata {
             heading: "Dashlane",
             entries: metadata,

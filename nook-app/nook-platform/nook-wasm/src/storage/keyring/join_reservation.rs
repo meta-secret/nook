@@ -6,7 +6,7 @@ use crate::{NookDatabase, NookError};
 use nook_auth2::{Keyring, LocalKeyringState};
 use nook_core::{
     AppId, ApplicantReservation, EventId, KeyringVaultEventId, ListedKeyringLog, ListingKeyring,
-    ListingLocalKeyring, LocalKeyringLog,
+    ListingLocalKeyring, LocalKeyringLog, MultiDeviceError,
 };
 
 pub(crate) enum JoinReservation<'a> {
@@ -49,9 +49,7 @@ impl<'a> JoinReservation<'a> {
         let db = NookDatabase::open_nook_database().await?;
         let tx = MembershipTransaction::new(&db)?;
         let directory = NookDatabase::load_directory_for_write(&tx.vault).await?;
-        let current = directory
-            .selected()
-            .map_err(NookDatabase::map_domain_error)?;
+        let current = directory.selected()?;
         let changed = || {
             NookError::Database(
                 "The selected applicant changed while checking this request.".to_owned(),
@@ -82,7 +80,7 @@ impl<'a> JoinReservation<'a> {
         }
         let directory = directory
             .replace_selected(record)
-            .map_err(|e| NookDatabase::map_domain_error(e.into_cause()))?;
+            .map_err(MultiDeviceError::from)?;
         let write = NookDatabase::write_keyring_directory(KeyringDbWriteKeyringDirectory {
             store: &tx.vault,
             directory: &directory,

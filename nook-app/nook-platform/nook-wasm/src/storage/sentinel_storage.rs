@@ -72,13 +72,6 @@ impl NookDatabase {
     }
 }
 
-/// Named values required by `NookDatabase::sentinel_genesis_share_key`.
-#[derive(Clone, Copy)]
-pub(crate) struct SentinelDbSentinelGenesisShareKey<'a> {
-    pub(crate) store_id: &'a str,
-    pub(crate) device_id: &'a str,
-}
-
 /// Named values required by `NookDatabase::save_sentinel_genesis_share_delivery`.
 pub(crate) struct SentinelDbSaveSentinelGenesisShareDelivery<'a> {
     pub(crate) store_id: &'a str,
@@ -90,16 +83,6 @@ pub(crate) struct SentinelDbSaveSentinelGenesisShareDelivery<'a> {
 pub(crate) struct SentinelDbLoadSentinelGenesisShareDelivery<'a> {
     pub(crate) store_id: &'a str,
     pub(crate) device_id: &'a str,
-}
-
-impl NookDatabase {
-    fn sentinel_genesis_share_key(request: SentinelDbSentinelGenesisShareKey<'_>) -> String {
-        let SentinelDbSentinelGenesisShareKey {
-            store_id,
-            device_id,
-        } = request;
-        format!("sentinel_genesis_share:{store_id}:{device_id}")
-    }
 }
 
 /// Persist an already verified, recipient-bound Sentinel share delivery.
@@ -173,11 +156,9 @@ impl AdmittedSentinelDelivery {
         for entry in &catalog {
             entry.validate_for_storage()?;
         }
-        let delivery_key = serde_wasm_bindgen::to_value(&NookDatabase::sentinel_genesis_share_key(
-            SentinelDbSentinelGenesisShareKey {
-                store_id: &admitted.store_id,
-                device_id: &admitted.device_id,
-            },
+        let delivery_key = serde_wasm_bindgen::to_value(&format!(
+            "sentinel_genesis_share:{}:{}",
+            admitted.store_id, admitted.device_id
         ))
         .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
         let delivery_value = serde_wasm_bindgen::to_value(&admitted.delivery_json)
@@ -217,11 +198,8 @@ impl NookDatabase {
             return Ok(StoredSentinelShareDelivery::NotDelivered);
         }
         Ok(
-            match NookDatabase::idb_get_string(&NookDatabase::sentinel_genesis_share_key(
-                SentinelDbSentinelGenesisShareKey {
-                    store_id,
-                    device_id,
-                },
+            match NookDatabase::idb_get_string(&format!(
+                "sentinel_genesis_share:{store_id}:{device_id}"
             ))
             .await?
             {

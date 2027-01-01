@@ -282,7 +282,7 @@ mod fetch_tests {
     use super::super::GitHubRepository;
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use nook_core::{EventLogNamespaceKind, KeyringId, PlacedNamespace, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -340,7 +340,7 @@ mod fetch_tests {
         ]);
         let stub = FetchStub::install(routes)?;
         GitHubEventStore {
-            token: &WasmFixture::secret("pat")?,
+            token: &ProviderSecretText::try_from("pat".to_owned())?,
             repo: "owner/repo",
             placed: &location,
         }
@@ -362,7 +362,7 @@ mod fetch_tests {
     )]
     async fn empty_truncated_or_failed_namespaces_write_nothing() -> anyhow::Result<()> {
         let location = location()?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let store = GitHubEventStore {
             token: &token,
             repo: "owner/repo",
@@ -404,7 +404,7 @@ mod fetch_tests {
             ),
             FetchRoute::ok("GET", REPO, r#"{"default_branch":"main"}"#),
         ])?;
-        let token = WasmFixture::secret("pat")?;
+        let token = ProviderSecretText::try_from("pat".to_owned())?;
         let repository = GitHubRepository::prepared(&token, "owner/repo");
         let placed = repository.namespaces(EventLogNamespaceKind::Vault).await?;
         assert_eq!(

@@ -67,11 +67,10 @@ impl From<ExtensionConsentPhase> for ConsentState {
     }
 }
 
-impl ExtensionConsentObservation {
-    #[must_use]
-    pub fn approval_availability(self) -> ExtensionConsentApprovalAvailability {
-        match ConsentState::from(self.phase) {
-            ConsentState::Pending(attempt) => attempt.availability(self.vault),
+impl From<ExtensionConsentObservation> for ExtensionConsentApprovalAvailability {
+    fn from(observation: ExtensionConsentObservation) -> Self {
+        match ConsentState::from(observation.phase) {
+            ConsentState::Pending(attempt) => attempt.availability(observation.vault),
             ConsentState::Authorizing => {
                 ExtensionConsentApprovalAvailability::AuthorizationInProgress
             }
@@ -249,7 +248,10 @@ mod tests {
             ];
 
             for (observation, expected) in cases {
-                assert_eq!(observation.approval_availability(), expected);
+                assert_eq!(
+                    ExtensionConsentApprovalAvailability::from(observation),
+                    expected
+                );
             }
         }
 

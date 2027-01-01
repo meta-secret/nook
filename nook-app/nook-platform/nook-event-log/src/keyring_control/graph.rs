@@ -113,19 +113,20 @@ pub(super) struct EffectiveMember {
     pub(super) role: MemberRole,
 }
 
-impl KeyringControlLog {
-    /// A local ancestor cannot make a partial remote keyring history complete.
-    pub fn validate_manifest(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
-        ManifestClosure(&self.causal).validate(ids)
-    }
-
-    #[must_use]
-    pub fn new(keyring_id: KeyringId) -> Self {
+impl From<KeyringId> for KeyringControlLog {
+    fn from(keyring_id: KeyringId) -> Self {
         Self {
             keyring_id,
             events: BTreeMap::new(),
             causal: CausalGraph::new(),
         }
+    }
+}
+
+impl KeyringControlLog {
+    /// A local ancestor cannot make a partial remote keyring history complete.
+    pub fn validate_manifest(&self, ids: &BTreeSet<EventId>) -> EventResult<()> {
+        ManifestClosure(&self.causal).validate(ids)
     }
 
     #[must_use]

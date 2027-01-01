@@ -1,6 +1,7 @@
 //! Chrome loads named messages from _locales before a content script needs WASM.
+use crate::catalogs::Catalogs;
 use crate::catalogs::{Bundle, Entry, Lookup, Message};
-use crate::render::{HEADER, pascal_case};
+use crate::render::HEADER;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -66,7 +67,7 @@ impl ChromeName {
     fn write_binding(&self, source: &mut String) -> std::fmt::Result {
         use std::fmt::Write;
         let Self { identifier: name } = self;
-        writeln!(source, "  {}: '{name}',", pascal_case(name))
+        writeln!(source, "  {}: '{name}',", Catalogs::pascal_case(name))
     }
 
     fn locked() -> Self {

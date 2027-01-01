@@ -30,7 +30,7 @@ impl IdleAuthenticationTextDependencies {
             passkey_labels: super::PASSKEY_OR_PLATFORM_AUTHENTICATOR_WORDS
                 .iter()
                 .copied()
-                .map(AuthenticationControlText::new)
+                .map(AuthenticationControlText::from)
                 .collect(),
             recovery_instructions: RecoveryCodeSubject::plural_phrases().collect(),
             setup_instructions:
@@ -109,16 +109,17 @@ pub struct BrowserPageInput {
     pattern: String,
 }
 
-impl BrowserPageInput {
-    #[must_use]
-    pub fn classify(self) -> PageInputClassification {
+impl From<BrowserPageInput> for PageInputClassification {
+    fn from(input: BrowserPageInput) -> Self {
         let context = PageInputContext {
-            login_context: self.login_context,
-            second_factor_route: self.second_factor_route,
+            login_context: input.login_context,
+            second_factor_route: input.second_factor_route,
         };
-        self.classify_in(&context)
+        input.classify_in(&context)
     }
+}
 
+impl BrowserPageInput {
     fn classify_in(self, context: &PageInputContext) -> PageInputClassification {
         let field = PageInputFieldObservation {
             input_type: PageInputType::parse(&self.input_type),
@@ -165,14 +166,13 @@ pub struct PageInputFieldRequest {
     login_context_observation: LoginContextObservation,
 }
 
-impl PageInputFieldRequest {
-    #[must_use]
-    pub fn classify(self) -> IndexedPageInputClassification {
-        let context = PageInputContext::from(&self.login_context_observation);
-        IndexedPageInputClassification {
-            index: self.index,
+impl From<PageInputFieldRequest> for IndexedPageInputClassification {
+    fn from(request: PageInputFieldRequest) -> Self {
+        let context = PageInputContext::from(&request.login_context_observation);
+        Self {
+            index: request.index,
             login_context: context.login_context,
-            field: self.observation.classify_in(&context),
+            field: request.observation.classify_in(&context),
         }
     }
 }
@@ -210,7 +210,8 @@ impl PageInputLabel {
     pub fn matches(&self) -> bool {
         match self.kind {
             PageInputLabelKind::AuthenticationContainerIdentity => matches!(
-                AuthenticationControlText::new(&self.value).authentication_container_identity(),
+                AuthenticationControlText::from(self.value.as_str())
+                    .authentication_container_identity(),
                 AuthenticationContainerIdentity::Authentication
             ),
             PageInputLabelKind::LoginAdvance => {
@@ -234,7 +235,7 @@ impl PageInputLabel {
                 )
             }
             PageInputLabelKind::OneTimeCodeAutoSubmitSignal => {
-                AuthenticationControlText::new(&self.value)
+                AuthenticationControlText::from(self.value.as_str())
                     .looks_like_one_time_code_auto_submit_signal()
             }
         }
@@ -275,26 +276,25 @@ pub struct PageInputsClassification {
     labels: Vec<ClassifiedPageInputLabel>,
 }
 
-impl PageInputsObservation {
-    #[must_use]
-    pub fn classify(self) -> PageInputsClassification {
-        let fields: Vec<_> = self
+impl From<PageInputsObservation> for PageInputsClassification {
+    fn from(page: PageInputsObservation) -> Self {
+        let fields: Vec<_> = page
             .fields
             .into_iter()
-            .map(PageInputFieldRequest::classify)
+            .map(IndexedPageInputClassification::from)
             .collect();
         let evidence: Vec<_> = fields
             .iter()
             .map(|result| result.field.authentication_username_evidence)
             .collect();
-        PageInputsClassification {
+        Self {
             fields,
             strongest_authentication_username_evidence:
                 AuthenticationUsernameEvidence::strongest_authentication_username_evidence(
                     &evidence,
                 ),
             username_evidence_by_strength: AuthenticationUsernameEvidence::BY_STRENGTH.to_vec(),
-            labels: self
+            labels: page
                 .labels
                 .into_iter()
                 .map(ClassifiedPageInputLabel::from)
@@ -363,12 +363,11 @@ mod tests {
     #[test]
     fn idle_labels_cover_normalized_passkey_controls_without_standalone_pass() {
         let terms = IdleAuthenticationTextDependencies::from_classifiers();
-        let labels: Vec<_> = terms
-            .passkey_labels
-            .iter()
-            .map(AuthenticationControlText::as_str)
-            .collect();
-        assert!(!labels.contains(&"pass"));
+        assert!(
+            !terms
+                .passkey_labels
+                .contains(&AuthenticationControlText::from("pass"))
+        );
         for label in [
             "passKey",
             "PASSKEY",
@@ -384,8 +383,9 @@ mod tests {
             assert!(
                 AuthenticationAdvanceControlObservation::looks_like_passkey_control_label(label)
             );
-            let expanded = AuthenticationControlText::new(label).expand_identity_text();
-            assert!(AuthenticationControlText::new(&expanded).contains_any_word(&labels));
+            let expanded = AuthenticationControlText::from(label).expand_identity_text();
+            AuthenticationControlText::from(expanded.as_str())
+                .assert_contains_label(&terms.passkey_labels);
         }
     }
 
@@ -409,16 +409,12 @@ mod tests {
                 candidate_presence: BackupCodeCandidatePresence::Absent,
             };
             assert_eq!(
-                AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(recovery),
+                AuthenticationBackupCodesObservation::from(recovery),
                 AuthenticationBackupCodesObservation::Present
             );
             let normalized = copy.to_ascii_lowercase();
-            assert!(
-                terms
-                    .recovery_instructions
-                    .iter()
-                    .any(|term| normalized.contains(term.as_str()))
-            );
+            AuthenticationControlText::from(normalized.as_str())
+                .assert_contains_instruction(&terms.recovery_instructions);
         }
         for copy in [
             "Scan QR with Authenticator",
@@ -432,16 +428,12 @@ mod tests {
                 qr_media: AuthenticationQrMediaObservation::Present,
             };
             assert_eq!(
-                AuthenticationAuthenticatorSetupObservation::classify_authentication_authenticator_setup_observation(&setup),
+                AuthenticationAuthenticatorSetupObservation::from(&setup),
                 AuthenticationAuthenticatorSetupObservation::Present
             );
             let normalized = copy.to_ascii_lowercase();
-            assert!(
-                terms
-                    .setup_instructions
-                    .iter()
-                    .any(|term| normalized.contains(term.as_str()))
-            );
+            AuthenticationControlText::from(normalized.as_str())
+                .assert_contains_instruction(&terms.setup_instructions);
         }
         Ok(())
     }
@@ -450,12 +442,10 @@ mod tests {
     fn page_fields_override_standalone_context_and_preserve_host_identity_and_order()
     -> serde_json::Result<()> {
         assert_eq!(
-            PageFixture::email()
-                .classify()
-                .authentication_username_evidence,
+            PageInputClassification::from(PageFixture::email()).authentication_username_evidence,
             AuthenticationUsernameEvidence::StandardsBasedEmail
         );
-        assert!(!PageFixture::otp().classify().looks_like_one_time_code_field);
+        assert!(!PageInputClassification::from(PageFixture::otp()).looks_like_one_time_code_field);
 
         let login = LoginContextObservation {
             ancestor_identities: vec!["panel".into(), "login-form".into()],
@@ -484,7 +474,7 @@ mod tests {
             ],
             labels: vec![],
         };
-        let result = page.classify();
+        let result = PageInputsClassification::from(page);
         assert_eq!(
             serde_json::to_value(result.fields)?,
             json!([
@@ -530,7 +520,7 @@ mod tests {
             .collect();
         let page: PageInputsObservation =
             serde_json::from_value(json!({"fields": [], "labels": labels}))?;
-        let result = page.classify();
+        let result = PageInputsClassification::from(page);
         assert!(result.fields.is_empty());
         assert_eq!(
             result.strongest_authentication_username_evidence,
@@ -557,7 +547,7 @@ mod tests {
             second_factor_route: serde_json::from_value(json!(1))?,
             ..PageFixture::otp()
         };
-        assert!(field.classify().looks_like_one_time_code_field);
+        assert!(PageInputClassification::from(field).looks_like_one_time_code_field);
         assert!(serde_json::from_value::<BrowserSecondFactorRoute>(json!(2)).is_err());
         assert!(
             serde_json::from_value::<PageInputLabel>(json!({"kind":"unknown","value":""})).is_err()

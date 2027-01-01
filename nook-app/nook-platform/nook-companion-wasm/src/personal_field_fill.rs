@@ -24,9 +24,11 @@ pub use nook_companion_core::{PersonalFieldGroup, PersonalFieldKind};
 pub fn classify_companion_personal_field(
     field: &NookPageInputFieldObservation,
 ) -> Result<tsify::Ts<PersonalFieldClassification>, wasm_bindgen::JsError> {
-    PersonalFieldClassification::from(field.as_core())
-        .into_ts()
-        .map_err(Into::into)
+    PersonalFieldClassification::from(<&nook_companion_core::PageInputFieldObservation>::from(
+        field,
+    ))
+    .into_ts()
+    .map_err(Into::into)
 }
 
 /// Observed inputs of the focused field's form scope, added in document order.
@@ -35,6 +37,12 @@ pub fn classify_companion_personal_field(
 #[wasm_bindgen]
 pub struct PersonalFillScopeObservations {
     inner: PersonalFillScope,
+}
+
+impl<'a> From<&'a PersonalFillScopeObservations> for &'a PersonalFillScope {
+    fn from(observations: &'a PersonalFillScopeObservations) -> Self {
+        &observations.inner
+    }
 }
 
 #[wasm_bindgen]
@@ -50,14 +58,20 @@ impl PersonalFillScopeObservations {
     #[must_use]
     pub fn add_field(self, field: &NookPageInputFieldObservation) -> Self {
         Self {
-            inner: self.inner.with_field(field.as_core()),
+            inner: self
+                .inner
+                .with_field(<&nook_companion_core::PageInputFieldObservation>::from(
+                    field,
+                )),
         }
     }
 
     #[must_use]
     pub fn add_focused_field(self, field: &NookPageInputFieldObservation) -> Self {
         Self {
-            inner: self.inner.with_focused_field(field.as_core()),
+            inner: self.inner.with_focused_field(
+                <&nook_companion_core::PageInputFieldObservation>::from(field),
+            ),
         }
     }
 }
@@ -79,10 +93,13 @@ impl Default for PersonalFillScopeObservations {
 pub fn plan_companion_personal_fill(
     scope: &PersonalFillScopeObservations,
 ) -> Result<tsify::Ts<PersonalFillOpportunity>, wasm_bindgen::JsError> {
-    scope.inner.plan().into_ts().map_err(Into::into)
+    <&PersonalFillScope>::from(scope)
+        .plan()
+        .into_ts()
+        .map_err(Into::into)
 }
 
-#[cfg(all(test, target_arch = "wasm32"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use nook_companion_core::credential_fill::field;
@@ -97,17 +114,18 @@ mod tests {
         identity_text: &'a str,
     }
 
-    impl ObservationFixture<'_> {
-        fn observation(&self) -> NookPageInputFieldObservation {
-            NookPageInputFieldObservation::new(
-                self.input_type,
+    impl From<ObservationFixture<'_>> for NookPageInputFieldObservation {
+        fn from(fixture: ObservationFixture<'_>) -> Self {
+            Self::new(
+                fixture.input_type,
                 false,
                 false,
-                self.tokens
+                fixture
+                    .tokens
                     .iter()
                     .map(|token| (*token).to_owned())
                     .collect(),
-                self.identity_text.to_owned(),
+                fixture.identity_text.to_owned(),
                 false,
                 PageSecondFactorRoute::Unrelated,
                 String::new(),
@@ -118,24 +136,21 @@ mod tests {
     }
 
     fn address_scope() -> PersonalFillScopeObservations {
-        let line1 = ObservationFixture {
+        let line1 = NookPageInputFieldObservation::from(ObservationFixture {
             input_type: PageInputType::Text,
             tokens: &["shipping", "address-line1"],
             identity_text: "Address",
-        }
-        .observation();
-        let city = ObservationFixture {
+        });
+        let city = NookPageInputFieldObservation::from(ObservationFixture {
             input_type: PageInputType::Text,
             tokens: &[],
             identity_text: "City",
-        }
-        .observation();
-        let password = ObservationFixture {
+        });
+        let password = NookPageInputFieldObservation::from(ObservationFixture {
             input_type: PageInputType::Password,
             tokens: &["new-password"],
             identity_text: "Password",
-        }
-        .observation();
+        });
         PersonalFillScopeObservations::new()
             .add_focused_field(&line1)
             .add_field(&password)
@@ -158,17 +173,30 @@ mod tests {
         })
     }
 
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn scope_builder_borrows_observations_and_preserves_document_order() {
+        let scope = address_scope();
+        assert_eq!(<&PersonalFillScope>::from(&scope).plan(), address_plan());
+        assert_eq!(
+            <&PersonalFillScope>::from(&PersonalFillScopeObservations::default()).plan(),
+            PersonalFillOpportunity::Unavailable(PersonalFillUnavailability::FocusedFieldMissing)
+        );
+    }
+
+    #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn exports_return_typed_structural_results() -> Result<(), wasm_bindgen::JsError> {
-        let email = ObservationFixture {
+        let email = NookPageInputFieldObservation::from(ObservationFixture {
             input_type: PageInputType::Email,
             tokens: &["email"],
             identity_text: "Email",
-        }
-        .observation();
+        });
         assert_eq!(
             classify_companion_personal_field(&email)?.to_rust()?,
-            PersonalFieldClassification::from(email.as_core())
+            PersonalFieldClassification::from(
+                <&nook_companion_core::PageInputFieldObservation>::from(&email)
+            )
         );
         let PersonalFieldClassification::Classified(classified) =
             classify_companion_personal_field(&email)?.to_rust()?

@@ -41,7 +41,7 @@ pub struct NookLoginAccount {
     secret_id: String,
     username: String,
     website_url: String,
-    website_host: String,
+    pub(crate) website_host: nook_core::WebsiteHost,
 }
 
 #[wasm_bindgen]
@@ -86,6 +86,7 @@ impl NookAuthenticationPageObservation {
 }
 
 #[wasm_bindgen]
+#[derive(Debug, PartialEq, Eq)]
 pub struct NookAuthenticationPageObservations(Vec<nook_core::AuthenticationPageObservation>);
 
 #[wasm_bindgen]
@@ -97,23 +98,40 @@ impl NookAuthenticationPageObservations {
     }
 
     pub fn add(&mut self, observation: &NookAuthenticationPageObservation) {
-        self.0.push(observation.to_core());
+        let Self(observations) = self;
+        observations.push(observation.into());
     }
 }
 
-impl NookAuthenticationPageObservations {
-    pub(crate) fn as_core(&self) -> &[nook_core::AuthenticationPageObservation] {
-        &self.0
-    }
-}
-
-impl NookAuthenticationPageObservation {
-    pub(crate) const fn to_core(&self) -> nook_core::AuthenticationPageObservation {
-        self.0
+impl From<&NookAuthenticationPageObservations> for NookAuthenticationWorkflowMatch {
+    fn from(
+        NookAuthenticationPageObservations(observations): &NookAuthenticationPageObservations,
+    ) -> Self {
+        Self::from(
+            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(observations),
+        )
     }
 }
 
 #[wasm_bindgen]
+#[must_use]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_page_observations_are_valid(
+    observations: &NookAuthenticationPageObservations,
+) -> bool {
+    let NookAuthenticationPageObservations(batch) = observations;
+    nook_core::AuthenticationPageObservation::authentication_page_observations_are_valid(batch)
+}
+
+impl From<&NookAuthenticationPageObservation> for nook_core::AuthenticationPageObservation {
+    fn from(
+        NookAuthenticationPageObservation(observation): &NookAuthenticationPageObservation,
+    ) -> Self {
+        *observation
+    }
+}
+
+#[wasm_bindgen]
+#[derive(derive_more::From)]
 pub struct NookAuthenticationWorkflowSnapshot(nook_core::AuthenticationWorkflowSnapshot);
 
 #[wasm_bindgen]
@@ -125,13 +143,8 @@ pub enum NookAuthenticationWorkflowMatchState {
 }
 
 #[wasm_bindgen]
+#[derive(derive_more::From)]
 pub struct NookAuthenticationWorkflowMatch(nook_core::AuthenticationWorkflowMatch);
-
-impl NookAuthenticationWorkflowMatch {
-    pub(crate) const fn from_core(value: nook_core::AuthenticationWorkflowMatch) -> Self {
-        Self(value)
-    }
-}
 
 #[wasm_bindgen]
 impl NookAuthenticationWorkflowMatch {
@@ -156,7 +169,7 @@ impl NookAuthenticationWorkflowMatch {
             )
             .into()),
             AuthenticationWorkflowMatch::Matched(snapshot) => {
-                Ok(NookAuthenticationWorkflowSnapshot::from_core(snapshot))
+                Ok(NookAuthenticationWorkflowSnapshot::from(snapshot))
             }
         }
     }
@@ -195,21 +208,21 @@ impl NookAuthenticationOutcomeObservation {
             elapsed_ms: elapsed_ms.into(),
         })
     }
-
-    pub(crate) const fn to_core(&self) -> nook_core::AuthenticationOutcomeObservation {
-        self.0
+}
+impl From<&NookAuthenticationOutcomeObservation> for nook_core::AuthenticationOutcomeObservation {
+    fn from(
+        NookAuthenticationOutcomeObservation(observation): &NookAuthenticationOutcomeObservation,
+    ) -> Self {
+        *observation
     }
 }
 
 #[wasm_bindgen]
+#[derive(derive_more::From)]
 pub struct NookAuthenticationOutcomeVerdict(nook_core::AuthenticationOutcomeVerdict);
 
 #[wasm_bindgen]
 impl NookAuthenticationOutcomeVerdict {
-    pub(crate) const fn from_core(value: nook_core::AuthenticationOutcomeVerdict) -> Self {
-        Self(value)
-    }
-
     #[wasm_bindgen(getter)]
     pub fn verdict(&self) -> nook_core::AuthenticationOutcomeVerdict {
         self.0
@@ -223,18 +236,23 @@ impl NookAuthenticationOutcomeVerdict {
 
 #[wasm_bindgen]
 impl NookAuthenticationWorkflowSnapshot {
-    pub(crate) const fn from_core(value: nook_core::AuthenticationWorkflowSnapshot) -> Self {
-        Self(value)
-    }
-
     #[wasm_bindgen(getter)]
     pub fn kind(&self) -> nook_core::AuthenticationWorkflowKind {
         self.0.kind
     }
 
     #[wasm_bindgen(getter, js_name = kindName)]
-    pub fn kind_name(&self) -> String {
-        self.0.kind.as_str().to_owned()
+    pub fn kind_name(&self) -> js_sys::JsString {
+        use nook_core::AuthenticationWorkflowKind;
+        let Self(snapshot) = self;
+        match snapshot.kind {
+            AuthenticationWorkflowKind::Login => "login".into(),
+            AuthenticationWorkflowKind::Signup => "signup".into(),
+            AuthenticationWorkflowKind::PasswordChange => "password-change".into(),
+            AuthenticationWorkflowKind::TotpChallenge => "totp-challenge".into(),
+            AuthenticationWorkflowKind::TotpEnrollment => "totp-enrollment".into(),
+            AuthenticationWorkflowKind::Manual => "manual".into(),
+        }
     }
 
     #[wasm_bindgen(getter)]
@@ -243,8 +261,17 @@ impl NookAuthenticationWorkflowSnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = stageName)]
-    pub fn stage_name(&self) -> String {
-        self.0.stage.as_str().to_owned()
+    pub fn stage_name(&self) -> js_sys::JsString {
+        use nook_core::AuthenticationWorkflowStage;
+        let Self(snapshot) = self;
+        match snapshot.stage {
+            AuthenticationWorkflowStage::Credentials => "credentials".into(),
+            AuthenticationWorkflowStage::SecondFactor => "second-factor".into(),
+            AuthenticationWorkflowStage::Verification => "verification".into(),
+            AuthenticationWorkflowStage::Setup => "setup".into(),
+            AuthenticationWorkflowStage::Recovery => "recovery".into(),
+            AuthenticationWorkflowStage::Manual => "manual".into(),
+        }
     }
 
     #[wasm_bindgen(getter)]
@@ -253,8 +280,19 @@ impl NookAuthenticationWorkflowSnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = actionName)]
-    pub fn action_name(&self) -> String {
-        self.0.action.as_str().to_owned()
+    pub fn action_name(&self) -> js_sys::JsString {
+        use nook_core::AuthenticationWorkflowAction;
+        let Self(snapshot) = self;
+        match snapshot.action {
+            AuthenticationWorkflowAction::ContinueWithNook => "continue-with-nook".into(),
+            AuthenticationWorkflowAction::GeneratePassword => "generate-password".into(),
+            AuthenticationWorkflowAction::FillTotp => "fill-totp".into(),
+            AuthenticationWorkflowAction::EnrollAuthenticator => "enroll-authenticator".into(),
+            AuthenticationWorkflowAction::UsePasskey => "use-passkey".into(),
+            AuthenticationWorkflowAction::CreatePasskey => "create-passkey".into(),
+            AuthenticationWorkflowAction::TakeOver => "take-over".into(),
+            AuthenticationWorkflowAction::SaveBackupCodes => "save-backup-codes".into(),
+        }
     }
 
     #[wasm_bindgen(getter, js_name = currentStep)]
@@ -303,7 +341,7 @@ impl From<nook_core::LoginAccountMetadata> for NookLoginAccount {
             secret_id: projection.secret_id.to_string(),
             username: projection.username.into(),
             website_url: projection.website_url.into(),
-            website_host: projection.website_host.into_string(),
+            website_host: projection.website_host,
         }
     }
 }
@@ -326,8 +364,8 @@ impl NookLoginAccount {
     }
 
     #[wasm_bindgen(getter, js_name = websiteHost)]
-    pub fn website_host(&self) -> String {
-        self.website_host.clone()
+    pub fn website_host(&self) -> Result<tsify::Ts<nook_core::WebsiteHost>, crate::NookRejection> {
+        Ok(self.website_host.encode()?)
     }
 }
 
@@ -377,9 +415,8 @@ enum WebsiteLoginSaveTarget {
     ExistingSecret(String),
 }
 
-#[wasm_bindgen]
-impl NookWebsiteLoginSavePlan {
-    pub(crate) fn from_decision(decision: nook_core::WebsiteLoginSaveDecision) -> Self {
+impl From<WebsiteLoginSaveDecision> for NookWebsiteLoginSavePlan {
+    fn from(decision: WebsiteLoginSaveDecision) -> Self {
         match decision {
             WebsiteLoginSaveDecision::Create => Self {
                 decision: NookWebsiteLoginSaveDecision::Create,
@@ -399,7 +436,10 @@ impl NookWebsiteLoginSavePlan {
             },
         }
     }
+}
 
+#[wasm_bindgen]
+impl NookWebsiteLoginSavePlan {
     #[wasm_bindgen(getter)]
     pub fn decision(&self) -> NookWebsiteLoginSaveDecision {
         self.decision
@@ -457,13 +497,13 @@ mod tests {
 mod browser_tests {
     use super::*;
     use nook_core::SecretId;
-    use nook_core::WebsiteLoginSaveDecision;
     use nook_core::{
         AuthenticationApprovalRequirement, AuthenticationOutcomeVerdict,
         AuthenticationSavedLoginCapability, AuthenticationWorkflowAction,
         AuthenticationWorkflowKind, AuthenticationWorkflowMatch, AuthenticationWorkflowSnapshot,
         AuthenticationWorkflowStage, WebsiteHost,
     };
+    use nook_core::{AuthenticationOutcomeObservation, WebsiteLoginSaveDecision};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -475,11 +515,16 @@ mod browser_tests {
             NookAuthenticationPageObservation::new(1, 1, 0, 0, 1, false, true, false, true, 2);
         let mut observations = NookAuthenticationPageObservations::new();
         observations.add(&observation);
-        assert_eq!(observations.as_core().len(), 1);
+        assert_eq!(
+            observations,
+            NookAuthenticationPageObservations(vec![
+                nook_core::AuthenticationPageObservation::from(&observation)
+            ])
+        );
 
         let outcome =
             NookAuthenticationOutcomeObservation::new(true, false, true, false, true, false, 120);
-        assert!(outcome.to_core().navigated_away_from_auth_path);
+        assert!(AuthenticationOutcomeObservation::from(&outcome).navigated_away_from_auth_path);
 
         let snapshot = AuthenticationWorkflowSnapshot {
             kind: AuthenticationWorkflowKind::Login,
@@ -491,9 +536,8 @@ mod browser_tests {
             saved_login_capability: AuthenticationSavedLoginCapability::FillSavedLogin,
             observation_index: 1u32.into(),
         };
-        let matched = NookAuthenticationWorkflowMatch::from_core(
-            AuthenticationWorkflowMatch::Matched(snapshot),
-        );
+        let matched =
+            NookAuthenticationWorkflowMatch::from(AuthenticationWorkflowMatch::Matched(snapshot));
         assert_eq!(
             matched.state(),
             NookAuthenticationWorkflowMatchState::Matched
@@ -520,15 +564,13 @@ mod browser_tests {
         );
         assert_eq!(snapshot.observation_index()?.to_rust()?, 1.into());
 
-        let no_match =
-            NookAuthenticationWorkflowMatch::from_core(AuthenticationWorkflowMatch::NoMatch);
+        let no_match = NookAuthenticationWorkflowMatch::from(AuthenticationWorkflowMatch::NoMatch);
         assert_eq!(
             no_match.state(),
             NookAuthenticationWorkflowMatchState::NoMatch
         );
         assert!(no_match.snapshot().is_err());
-        let rejected =
-            NookAuthenticationWorkflowMatch::from_core(AuthenticationWorkflowMatch::Rejected);
+        let rejected = NookAuthenticationWorkflowMatch::from(AuthenticationWorkflowMatch::Rejected);
         assert_eq!(
             rejected.state(),
             NookAuthenticationWorkflowMatchState::Rejected
@@ -541,7 +583,7 @@ mod browser_tests {
             (AuthenticationOutcomeVerdict::Conflicting, false),
             (AuthenticationOutcomeVerdict::Timeout, false),
         ] {
-            let projected = NookAuthenticationOutcomeVerdict::from_core(verdict);
+            let projected = NookAuthenticationOutcomeVerdict::from(verdict);
             assert_eq!(projected.verdict(), verdict);
             assert_eq!(projected.allows_credential_commit(), allows);
         }
@@ -555,12 +597,15 @@ mod browser_tests {
             secret_id: id.clone(),
             website_url: "https://login.example.test/path".to_owned().into(),
             username: "alice".to_owned().into(),
-            website_host: WebsiteHost::normalize("https://login.example.test/path")?,
+            website_host: WebsiteHost::try_from("https://login.example.test/path")?,
         });
         assert_eq!(account.secret_id(), "secret_hhhhhhhhhhh");
         assert_eq!(account.username(), "alice");
         assert_eq!(account.website_url(), "https://login.example.test/path");
-        assert_eq!(account.website_host(), "login.example.test");
+        assert_eq!(
+            crate::test_fixtures::WasmFixture::js(account.website_host())?.js_value(),
+            "login.example.test"
+        );
 
         let credential = NookLoginFillCredential::new("alice".into(), "secret".into());
         let expected_fill = credential.username() == "alice" && credential.password() == "secret";
@@ -595,7 +640,7 @@ mod browser_tests {
                 true,
             ),
         ] {
-            let plan = NookWebsiteLoginSavePlan::from_decision(decision);
+            let plan = NookWebsiteLoginSavePlan::from(decision);
             assert_eq!(plan.decision(), expected);
             assert_eq!(plan.secret_id().is_ok(), has_id);
         }

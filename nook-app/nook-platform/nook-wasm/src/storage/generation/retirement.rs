@@ -1,7 +1,8 @@
 //! Retiring a working generation requires a versionchange transaction. It
 //! closes old open handles and orders their last writes before our inspection.
 use super::{
-    CONTROL, GenerationState, STATE, SimpleGeneration, VaultGenerationImage, VaultGenerationStore,
+    CONTROL, GenerationState, PRODUCT_STORES, STATE, SimpleGeneration, VaultGenerationImage,
+    VaultGenerationStore, state::GenerationControlRow,
 };
 use crate::NookError;
 use idb::{Event, Factory, Query, Request};
@@ -11,7 +12,7 @@ use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 pub(super) struct GenerationRetirement;
 
 impl GenerationRetirement {
-    fn error(_: idb::Error) -> NookError {
+    pub(super) fn error(_: idb::Error) -> NookError {
         NookError::IndexedDb("Could not retire the vault generation".into())
     }
 
@@ -85,7 +86,7 @@ impl GenerationRetirement {
         let raw = state
             .and_then(|s| s.as_string())
             .ok_or_else(SimpleGeneration::failure)?;
-        match GenerationState::decode(&raw)? {
+        match GenerationState::try_from(raw.as_str())? {
             GenerationState::Retired => Ok(()),
             GenerationState::Active
             | GenerationState::Staged
@@ -104,28 +105,31 @@ impl GenerationRetirement {
         let state = state
             .and_then(|value| value.as_string())
             .ok_or_else(SimpleGeneration::failure)?;
-        let GenerationState::Retained(seal) = GenerationState::decode(&state)? else {
+        let GenerationState::Retained(seal) = GenerationState::try_from(state.as_str())? else {
             return Err(SimpleGeneration::failure());
         };
         let mut stores = BTreeMap::new();
-        for name in VaultGenerationStore::ALL {
-            let store = tx.object_store(name.as_str()).map_err(Self::error)?;
+        for name in PRODUCT_STORES {
+            let kind = name
+                .parse::<VaultGenerationStore>()
+                .map_err(|_| SimpleGeneration::failure())?;
+            let store = tx.object_store(name).map_err(Self::error)?;
             let keys = store
                 .get_all_keys(None, None)
                 .map_err(Self::error)?
                 .await
                 .map_err(Self::error)?;
-            let keys = SimpleGeneration::migration_keys(name, &keys.into_iter().collect())?;
+            let keys = SimpleGeneration::migration_keys(kind, &keys.into_iter().collect())?;
             let values = store
                 .get_all(None, None)
                 .map_err(Self::error)?
                 .await
                 .map_err(Self::error)?;
             let rows = SimpleGeneration::decode_rows(keys, &values.into_iter().collect())?;
-            stores.insert(name, rows);
+            stores.insert(kind, rows);
         }
         let image =
-            VaultGenerationImage::from_stores(stores).map_err(|_| SimpleGeneration::failure())?;
+            VaultGenerationImage::try_from(stores).map_err(|_| SimpleGeneration::failure())?;
         SimpleGeneration::validate_image(&image)?;
         if image.fingerprint() != seal {
             // A pinned release changed the retained copy after cutover. Keep
@@ -135,20 +139,11 @@ impl GenerationRetirement {
         // Removing the product stores additionally prevents an old already-
         // running app from reacquiring a handle that can write after retirement.
         let db = tx.database();
-        for name in VaultGenerationStore::ALL {
-            db.delete_object_store(name.as_str()).map_err(Self::error)?;
+        for name in PRODUCT_STORES {
+            db.delete_object_store(name).map_err(Self::error)?;
         }
-        let retired = GenerationState::Retired
-            .stored()
-            .ok_or_else(SimpleGeneration::failure)?;
-        control
-            .put(
-                &JsString::from(retired.as_str()),
-                Some(&JsString::from(STATE)),
-            )
-            .map_err(Self::error)?
+        GenerationControlRow::try_from(&GenerationState::Retired)?
+            .write_upgrade(&control)
             .await
-            .map_err(Self::error)?;
-        Ok(())
     }
 }

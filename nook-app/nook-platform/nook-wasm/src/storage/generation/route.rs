@@ -1,14 +1,51 @@
 //! Select the persisted source and execute its physical migration path under
 //! the caller's browser Web Lock. Only the final candidate is ever staged.
 use super::{
-    ALL_STORES, CONTROL, GenerationDatabase, GenerationState, JsCast, JsString, MigrationChoice,
-    NookDatabase, NookError, SOURCE_DATABASE, SimpleGeneration, SimpleVaultMigrationStatus,
-    TransactionMode, VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore,
+    ALL_STORES, CONTROL, GenerationConnection, GenerationDatabase, GenerationState, JsCast,
+    JsString, MigrationChoice, NookDatabase, NookError, SOURCE_DATABASE, SimpleGeneration,
+    SimpleVaultMigrationStatus, Transaction, TransactionMode, VaultGenerationFormat,
+    VaultGenerationImage,
 };
 use nook_core::{VaultGenerationFormatV1, VaultGenerationMigrationError, VaultMigrationPlan};
 
 mod cutover;
 pub(super) use cutover::GenerationCopy;
+
+impl GenerationConnection<'_> {
+    pub(super) async fn record_source(self, tx: &Transaction) -> Result<(), NookError> {
+        tx.store(CONTROL)
+            .map_err(SimpleGeneration::database_error)?
+            .put(
+                &JsString::from(self.name),
+                Some(&JsString::from(SOURCE_DATABASE)),
+            )
+            .await
+            .map_err(SimpleGeneration::database_error)?;
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+impl<'a> From<&'a str> for GenerationConnection<'a> {
+    fn from(name: &'a str) -> Self {
+        Self {
+            database: GenerationDatabase::BaselineInspection,
+            name,
+        }
+    }
+}
+
+impl PartialEq<JsString> for GenerationConnection<'_> {
+    fn eq(&self, other: &JsString) -> bool {
+        other == self.name
+    }
+}
+
+impl PartialEq<str> for GenerationConnection<'_> {
+    fn eq(&self, other: &str) -> bool {
+        self.name == other
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SourceLayout {
@@ -77,7 +114,7 @@ impl GenerationRoute {
             plan: source
                 .migration_to(target)
                 .map_err(|_| SimpleGeneration::failure())?,
-            locator_key: GenerationDatabase::for_format(target).locator_key()?,
+            locator_key: GenerationDatabase::from(target).locator_key()?,
             layout: source.into(),
         })
     }
@@ -100,8 +137,9 @@ impl GenerationRoute {
             if format == VaultGenerationFormat::Baseline {
                 return Ok((format, SimpleGeneration::baseline_reader().await?));
             }
-            let db =
-                NookDatabase::open_named_database(GenerationDatabase::for_format(format)).await?;
+            let db = GenerationConnection::from(GenerationDatabase::from(format))
+                .open()
+                .await?;
             match SimpleGeneration::durable_state(&db).await? {
                 GenerationState::Active | GenerationState::Retained(_) => return Ok((format, db)),
                 GenerationState::Staged
@@ -136,7 +174,8 @@ impl GenerationRoute {
             let source = match origin {
                 VaultGenerationFormat::Baseline => SimpleGeneration::baseline_reader().await?,
                 VaultGenerationFormat::Isolated => {
-                    NookDatabase::open_named_database(GenerationDatabase::for_format(origin))
+                    GenerationConnection::from(GenerationDatabase::from(origin))
+                        .open()
                         .await?
                 }
             };
@@ -175,7 +214,7 @@ impl GenerationRoute {
             VaultGenerationFormat::Isolated,
         ]
         .into_iter()
-        .find(|format| GenerationDatabase::for_format(*format).name() == name)
+        .find(|format| GenerationConnection::from(GenerationDatabase::from(*format)) == *name)
         .ok_or_else(SimpleGeneration::failure)
     }
 
@@ -286,7 +325,7 @@ impl GenerationRoute {
             .map_err(|_| SimpleGeneration::failure())?;
         match &converted {
             candidate
-                if GenerationDatabase::for_format(candidate.destination()).locator_key()?
+                if GenerationDatabase::from(candidate.destination()).locator_key()?
                     == self.locator_key =>
             {
                 self.layout.require_origin(candidate.source())?;
@@ -307,7 +346,9 @@ impl GenerationRoute {
 mod tests {
     use super::*;
     use crate::storage::generation::browser_tests::BrowserFixture;
-    use nook_core::{VaultGenerationMigrationError as Error, VaultGenerationValue};
+    use nook_core::{
+        VaultGenerationMigrationError as Error, VaultGenerationStore, VaultGenerationValue,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct Fixture;
@@ -486,7 +527,7 @@ mod tests {
             })
             .map_err(|rejection| rejection.cause)?;
         let setup = DeviceKeyProtectionSetup::generate()?;
-        let wrapped = DeviceIdentityProtection::new(&app.secret_string()).with_passkey(
+        let wrapped = DeviceIdentityProtection::from(&app.secret_string()).with_passkey(
             &PasskeyProtectionInput {
                 credential_id: &WebAuthnCredentialId::try_from(vec![7; 32])?,
                 user_handle: setup.user_handle(),

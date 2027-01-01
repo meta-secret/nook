@@ -82,7 +82,7 @@ impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLi
 /// ```
 /// use nook_companion_core::{AccountPickerAuthorizationLifecycle, CleanupEvidence,
 ///     CleanupTransitionOutcome};
-/// let active = AccountPickerAuthorizationLifecycle::new("opening".to_owned());
+/// let active = AccountPickerAuthorizationLifecycle::from("opening".to_owned());
 /// let started = active.begin_cleanup("cleanup".to_owned());
 /// assert_eq!(CleanupTransitionOutcome::from(&started), CleanupTransitionOutcome::Started);
 /// let cleaning = AccountPickerAuthorizationLifecycle::from(started);
@@ -95,7 +95,7 @@ impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLi
 ///
 /// ```compile_fail,E0382
 /// use nook_companion_core::AccountPickerAuthorizationLifecycle;
-/// let active = AccountPickerAuthorizationLifecycle::new("opening".to_owned());
+/// let active = AccountPickerAuthorizationLifecycle::from("opening".to_owned());
 /// let started = active.begin_cleanup("cleanup".to_owned());
 /// active.is_current("opening");
 /// ```
@@ -108,7 +108,7 @@ impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLi
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/account_picker_authorization/state.rs"));
 /// # }
 /// use state::{ActiveAuthorization, CleanupEvidence, CleanupCompletion};
-/// let active = ActiveAuthorization::new("opening".to_owned());
+/// let active = ActiveAuthorization::from("opening".to_owned());
 /// let cleaning = active.begin_cleanup("cleanup".to_owned());
 /// let completed = cleaning.complete_cleanup("cleanup", CleanupEvidence::Partial);
 /// assert!(matches!(completed, CleanupCompletion::Activated(active)
@@ -122,7 +122,7 @@ impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLi
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/account_picker_authorization/state.rs"));
 /// # }
 /// use state::{ActiveAuthorization, CleanupEvidence};
-/// let cleaning = ActiveAuthorization::new("opening".to_owned())
+/// let cleaning = ActiveAuthorization::from("opening".to_owned())
 ///     .begin_cleanup("cleanup".to_owned());
 /// let completed = cleaning.complete_cleanup("cleanup", CleanupEvidence::Partial);
 /// cleaning.complete_cleanup("cleanup", CleanupEvidence::Partial);
@@ -135,7 +135,7 @@ impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLi
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/account_picker_authorization/state.rs"));
 /// # }
 /// use state::{ActiveAuthorization, CleanupEvidence};
-/// let active = ActiveAuthorization::new("opening".to_owned());
+/// let active = ActiveAuthorization::from("opening".to_owned());
 /// active.complete_cleanup("opening", CleanupEvidence::Partial);
 /// ```
 ///
@@ -146,7 +146,7 @@ impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLi
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/account_picker_authorization/state.rs"));
 /// # }
 /// use state::{ActiveAuthorization};
-/// let cleaning = ActiveAuthorization::new("opening".to_owned())
+/// let cleaning = ActiveAuthorization::from("opening".to_owned())
 ///     .begin_cleanup("cleanup".to_owned());
 /// cleaning.is_current("cleanup");
 /// ```
@@ -158,7 +158,7 @@ impl From<AccountPickerAuthorizationTransition> for AccountPickerAuthorizationLi
 /// # include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/account_picker_authorization/state.rs"));
 /// # }
 /// use state::{ActiveAuthorization};
-/// let cleaning = ActiveAuthorization::new("opening".to_owned())
+/// let cleaning = ActiveAuthorization::from("opening".to_owned())
 ///     .begin_cleanup("cleanup".to_owned());
 /// let forged = state::CleaningAuthorization {
 ///     epoch: "another-epoch".to_owned(),
@@ -169,14 +169,15 @@ pub struct AccountPickerAuthorizationLifecycle {
     phase: AccountPickerAuthorizationPhase,
 }
 
-impl AccountPickerAuthorizationLifecycle {
-    #[must_use]
-    pub fn new(epoch: String) -> Self {
+impl From<String> for AccountPickerAuthorizationLifecycle {
+    fn from(epoch: String) -> Self {
         Self {
-            phase: AccountPickerAuthorizationPhase::Active(ActiveAuthorization::new(epoch)),
+            phase: AccountPickerAuthorizationPhase::Active(ActiveAuthorization::from(epoch)),
         }
     }
+}
 
+impl AccountPickerAuthorizationLifecycle {
     #[must_use]
     pub fn snapshot(&self) -> String {
         match &self.phase {
@@ -264,7 +265,7 @@ mod tests {
             expected: CleanupTransitionOutcome,
         ) -> AccountPickerAuthorizationLifecycle {
             assert_eq!(CleanupTransitionOutcome::from(&transition), expected);
-            transition.into()
+            AccountPickerAuthorizationLifecycle::from(transition)
         }
 
         fn started(
@@ -299,7 +300,7 @@ mod tests {
 
     #[test]
     fn overlapping_cleanup_stays_invalid_until_every_attempt_finishes() {
-        let state = AccountPickerAuthorizationLifecycle::new("opening".into());
+        let state = AccountPickerAuthorizationLifecycle::from("opening".to_owned());
         let state = Fixture::started(state, "lock-1");
         let cleanup = state.snapshot();
         let state = Fixture::started(state, "ignored");
@@ -341,7 +342,7 @@ mod tests {
 
     #[test]
     fn active_phase_rejects_cleanup_completion_and_release() {
-        let state = AccountPickerAuthorizationLifecycle::new("opening".into());
+        let state = AccountPickerAuthorizationLifecycle::from("opening".to_owned());
         let state = Fixture::completed(
             state,
             "opening",
@@ -360,7 +361,7 @@ mod tests {
 
     #[test]
     fn stale_epochs_cannot_finish_or_release_current_cleanup() {
-        let state = AccountPickerAuthorizationLifecycle::new("opening".into());
+        let state = AccountPickerAuthorizationLifecycle::from("opening".to_owned());
         let state = Fixture::started(state, "cleanup");
         let epoch = state.snapshot();
         assert!(!state.is_current(&epoch));
@@ -395,7 +396,7 @@ mod tests {
 
     #[test]
     fn release_at_zero_preserves_the_full_cleanup_requirement() {
-        let state = AccountPickerAuthorizationLifecycle::new("opening".into());
+        let state = AccountPickerAuthorizationLifecycle::from("opening".to_owned());
         let state = Fixture::started(state, "cleanup");
         let epoch = state.snapshot();
         let state = Fixture::released(state, &epoch);
@@ -438,7 +439,7 @@ mod tests {
 
     #[test]
     fn full_evidence_at_zero_does_not_reactivate_without_a_cleanup_attempt() {
-        let state = AccountPickerAuthorizationLifecycle::new("opening".into());
+        let state = AccountPickerAuthorizationLifecycle::from("opening".to_owned());
         let state = Fixture::started(state, "cleanup");
         let epoch = state.snapshot();
         let state = Fixture::released(state, &epoch);
@@ -469,7 +470,7 @@ mod tests {
 
     #[test]
     fn completion_rechecks_overlap_after_the_advisory_final_query() {
-        let state = AccountPickerAuthorizationLifecycle::new("opening".into());
+        let state = AccountPickerAuthorizationLifecycle::from("opening".to_owned());
         let state = Fixture::started(state, "cleanup");
         let epoch = state.snapshot();
         assert!(state.is_final_cleanup(&epoch, CleanupEvidence::Partial));

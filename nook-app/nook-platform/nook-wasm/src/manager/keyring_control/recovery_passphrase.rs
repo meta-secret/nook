@@ -83,9 +83,11 @@ pub enum NookRecoveryWordsCheck {
     WrongWords,
 }
 
-impl NookRecoveryWordsCheck {
+impl TryFrom<RecoveryPassphraseError> for NookRecoveryWordsCheck {
+    type Error = NookError;
+
     /// The check a refusal of typed words reports, or the error it is.
-    fn of(error: RecoveryPassphraseError) -> Result<Self, NookError> {
+    fn try_from(error: RecoveryPassphraseError) -> Result<Self, Self::Error> {
         match error {
             RecoveryPassphraseError::Empty => Ok(Self::Empty),
             RecoveryPassphraseError::UnknownWords(unknown) => Ok(Self::UnknownWords {
@@ -102,11 +104,15 @@ impl NookRecoveryWordsCheck {
             | RecoveryPassphraseError::Random(_) => Err(VaultError::from(error).into()),
         }
     }
+}
+
+impl TryFrom<VaultError> for NookRecoveryWordsCheck {
+    type Error = NookError;
 
     /// A recovery that failed: a refusal of the typed words, or the error.
-    fn of_vault(error: VaultError) -> Result<Self, NookError> {
+    fn try_from(error: VaultError) -> Result<Self, Self::Error> {
         match error {
-            VaultError::RecoveryPassphrase(refusal) => Self::of(refusal),
+            VaultError::RecoveryPassphrase(refusal) => Self::try_from(refusal),
             other => Err(other.into()),
         }
     }
@@ -140,7 +146,7 @@ impl NookVaultManager {
                 nook_core::EnginePrecondition::KeyringLogMissing,
             ));
         }
-        let log = KeyringControlLog::new(keyring_id.clone())
+        let log = KeyringControlLog::from(keyring_id.clone())
             .union_storage_bytes(&events)
             .map_err(|rejection| rejection.cause)?;
         Ok((log, events))
@@ -204,7 +210,7 @@ impl NookVaultManager {
             RecoveryConfirmation::Confirmed(confirmed) => confirmed,
             RecoveryConfirmation::Retry { pending, refusal } => {
                 self.recovery_passphrase = RecoveryEnrollment::from(pending);
-                return Ok(NookRecoveryWordsCheck::of(refusal)?.encode()?);
+                return Ok(NookRecoveryWordsCheck::try_from(refusal)?.encode()?);
             }
         };
         drop(typed);
@@ -269,7 +275,9 @@ impl NookVaultManager {
         let keyring_id = KeyringId::parse(&keyring_id)?;
         let (log, _) = self.keyring_log_at(&source, &keyring_id).await?;
         let passphrases = NookRecoveryPassphrases {
-            passphrases: KeyringRecoveryPassphraseView::list(&KeyringControlState::project(&log)?),
+            passphrases: KeyringRecoveryPassphraseView::select(
+                KeyringControlState::project(&log)?.members,
+            ),
         };
         Ok(passphrases.encode()?)
     }
@@ -305,7 +313,7 @@ impl NookVaultManager {
                 invited: &keyring_id,
                 local_log,
             })
-            .map_err(NookDatabase::map_domain_error)?;
+            .map_err(NookError::from)?;
         if binding == KeyringInvitationBinding::AlreadyBound {
             return Err(
                 NookError::Precondition(nook_core::EnginePrecondition::AlreadyEnrolled).into(),
@@ -315,7 +323,7 @@ impl NookVaultManager {
         let device_signer = self.ensure_signing_identity().await?;
         let member = MemberKeyPublication {
             app_key: &app_key,
-            signing_public_key: device_signer.public_key(),
+            signing_public_key: (&device_signer).into(),
         }
         .load()
         .await?;
@@ -330,7 +338,7 @@ impl NookVaultManager {
         .approval()
         {
             Ok(recovered) => recovered,
-            Err(refusal) => return Ok(NookRecoveryWordsCheck::of_vault(refusal)?.encode()?),
+            Err(refusal) => return Ok(NookRecoveryWordsCheck::try_from(refusal)?.encode()?),
         };
         drop(typed);
         let location = self.keyring_source(&source).await?;
@@ -359,7 +367,7 @@ impl NookVaultManager {
                 keyring_id: &keyring_id,
                 app_key: &app_key,
                 events: &events,
-                label: nook_core::AdoptedKeyringLabel::from(&recovered),
+                label: (&recovered).into(),
             })
             .await?
         {
@@ -369,5 +377,34 @@ impl NookVaultManager {
                     .into(),
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn typed_word_refusals_stay_distinct_from_recovery_failures() -> Result<(), NookError> {
+        assert_eq!(
+            NookRecoveryWordsCheck::try_from(RecoveryPassphraseError::Empty)?,
+            NookRecoveryWordsCheck::Empty
+        );
+        assert_eq!(
+            NookRecoveryWordsCheck::try_from(VaultError::RecoveryPassphrase(
+                RecoveryPassphraseError::NotTheShownWords,
+            ))?,
+            NookRecoveryWordsCheck::WrongWords
+        );
+        assert!(matches!(
+            NookRecoveryWordsCheck::try_from(RecoveryPassphraseError::LabelRequired),
+            Err(NookError::Vault(VaultError::RecoveryPassphrase(
+                RecoveryPassphraseError::LabelRequired
+            )))
+        ));
+        Ok(())
     }
 }

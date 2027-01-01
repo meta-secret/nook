@@ -5,7 +5,10 @@
 )]
 //! The V2 inventory carries only canonical one-event Automerge additions.
 //! The independent placement claim remains V1.
-use super::{Address, DigestKey, EventId, ManifestChange, ManifestHead, S3RequestFailure};
+use super::{
+    Address, DigestKey, EventId, ManifestChange, ManifestHead, S3HeadMarker, S3HeadPayload,
+    S3RequestFailure, S3Response, S3Segment, S3SegmentEntry, S3SegmentWrite,
+};
 use nook_event_log::{ManifestAddition, ManifestPlacement, ManifestPublisher};
 use serde::{Deserialize, Serialize};
 
@@ -65,4 +68,69 @@ pub(super) struct SegmentWire {
     pub event: EventId,
     pub previous: Previous,
     pub change: String,
+}
+
+impl S3Response {
+    pub(super) fn check_pointer(self, marker: &S3HeadMarker) -> Result<Pointer, S3RequestFailure> {
+        self.require_success()?;
+        S3HeadPayload::Marker.check_chunk(&[], &self.body)?;
+        let wire: Pointer =
+            serde_json::from_slice(&self.body).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        if marker.is_missing()
+            || wire.placement != marker.address.placement
+            || wire.publisher != marker.address.publisher
+            || self.body
+                != serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(wire)
+    }
+
+    pub(super) fn read_segment(
+        self,
+        segment: &S3Segment,
+    ) -> Result<S3SegmentEntry, S3RequestFailure> {
+        self.require_success()?;
+        segment.decode_cached(&self.body)
+    }
+
+    pub(super) fn verify_segment(self, pending: &S3SegmentWrite) -> Result<(), S3RequestFailure> {
+        self.require_success()?;
+        (self.body == pending.body)
+            .then_some(())
+            .ok_or(S3RequestFailure::MalformedResponse)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        MAX_LIST_BYTES, MAX_MARKER_BYTES, S3HeadBody, S3HeadPayload, S3RequestFailure,
+        S3SegmentSize,
+    };
+    use bytes::Bytes;
+
+    #[test]
+    fn response_budget_includes_prior_chunks_and_accepts_the_exact_limit() -> anyhow::Result<()> {
+        let bound = u32::try_from(MAX_MARKER_BYTES)?;
+        assert!(S3SegmentSize::from(0).check().is_err());
+        S3SegmentSize::from(bound).check()?;
+        assert!(S3SegmentSize::from(bound + 1).check().is_err());
+        for (payload, limit) in [
+            (S3HeadPayload::Listing, MAX_LIST_BYTES),
+            (S3HeadPayload::Marker, MAX_MARKER_BYTES),
+            (S3HeadPayload::Segment, MAX_MARKER_BYTES),
+        ] {
+            let chunk = Bytes::from_static(b"x");
+            let full = S3HeadBody::from(payload)
+                .with_chunk(&Bytes::from(vec![0; limit - 1]))?
+                .with_chunk(&chunk)?;
+            assert!(matches!(
+                full.with_chunk(&chunk),
+                Err(S3RequestFailure::MalformedResponse)
+            ));
+        }
+        Ok(())
+    }
 }

@@ -5,31 +5,26 @@ pub struct JavaScriptLiteral<'scan> {
 use std::str::Chars;
 
 impl JavaScriptLiteral<'_> {
-    pub fn static_javascript_string(self) -> Result<String, JavaScriptLiteralFailure> {
+    /// Parse a source span as a static string, rejecting interpolation before decoding escapes.
+    pub(super) fn decode_static_literal(self) -> Result<String, JavaScriptLiteralFailure> {
         let Self { node, source } = self;
-        if node.kind() == "template_string" && self.contains_template_substitution() {
-            return Err(JavaScriptLiteralFailure::DynamicTemplate);
+        match node.kind() {
+            "template_string" if self.contains_template_substitution() => {
+                return Err(JavaScriptLiteralFailure::DynamicTemplate);
+            }
+            _ => {}
         }
         let literal = node
             .utf8_text(source.as_bytes())
             .map_err(|_| JavaScriptLiteralFailure::InvalidSource)?;
-        let delimiter = literal
-            .chars()
-            .next()
-            .ok_or(JavaScriptLiteralFailure::InvalidDelimiter)?;
-        if literal
-            .chars()
-            .last()
-            .ok_or(JavaScriptLiteralFailure::InvalidDelimiter)?
-            != delimiter
-            || !matches!(delimiter, '\'' | '"' | '`')
-        {
-            return Err(JavaScriptLiteralFailure::InvalidDelimiter);
-        }
-        if delimiter == '"' {
-            return serde_json::from_str(literal)
-                .map_err(|_| JavaScriptLiteralFailure::InvalidEscape);
-        }
+        let delimiter = match literal.chars().next() {
+            Some('"') if literal.ends_with('"') => {
+                return serde_json::from_str(literal)
+                    .map_err(|_| JavaScriptLiteralFailure::InvalidEscape);
+            }
+            Some(quote @ ('\'' | '`')) if literal.ends_with(quote) => quote,
+            _ => return Err(JavaScriptLiteralFailure::InvalidDelimiter),
+        };
         let inner = literal
             .strip_prefix(delimiter)
             .and_then(|value| value.strip_suffix(delimiter))
@@ -45,7 +40,7 @@ impl JavaScriptLiteral<'_> {
             .utf8_text(source.as_bytes())
             .map_err(|_| JavaScriptLiteralFailure::InvalidSource)?;
         if matches!(node.kind(), "string" | "template_string") {
-            (JavaScriptLiteral { node, source }).static_javascript_string()
+            self.decode_static_literal()
         } else {
             JavaScriptLiteral::decode_javascript_escapes(text)
         }
@@ -191,6 +186,32 @@ pub enum JavaScriptLiteralFailure {
 #[cfg(test)]
 mod tests {
     use super::{JavaScriptLiteral, JavaScriptLiteralFailure};
+    use anyhow::Context;
+
+    #[test]
+    fn static_literals_decode_escapes_and_reject_template_expressions() -> anyhow::Result<()> {
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
+        let source = r#""a\u002db"; 'c\x2dd'; `e-f`; `g-${name}`;"#;
+        let tree = parser.parse(source, None).context("literal source")?;
+        let mut cursor = tree.walk();
+        let mut statements = tree.root_node().named_children(&mut cursor);
+        for expected in ["a-b", "c-d", "e-f"] {
+            let expression = statements.next().context("static expression")?;
+            let node = expression.named_child(0).context("static literal")?;
+            assert!(matches!(
+                JavaScriptLiteral { node, source }.decode_static_literal(),
+                Ok(value) if value == expected
+            ));
+        }
+        let expression = statements.next().context("dynamic expression")?;
+        let node = expression.named_child(0).context("dynamic literal")?;
+        assert!(matches!(
+            JavaScriptLiteral { node, source }.decode_static_literal(),
+            Err(JavaScriptLiteralFailure::DynamicTemplate)
+        ));
+        Ok(())
+    }
 
     #[test]
     fn unicode_and_truncated_escapes_keep_their_distinct_admission_results() {

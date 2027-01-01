@@ -2,10 +2,12 @@
 use crate::AuthProvidersSnapshot;
 use serde_json::Value;
 
-impl AuthProvidersSnapshot {
+impl TryFrom<Value> for AuthProvidersSnapshot {
+    type Error = serde_json::Error;
+
     /// Decode a stored snapshot. Nothing stored yet is an empty snapshot;
     /// anything else must be the current tagged wire shape.
-    pub fn from_storage(raw: Value) -> serde_json::Result<Self> {
+    fn try_from(raw: Value) -> Result<Self, Self::Error> {
         match raw {
             Value::Null => Ok(Self::default()),
             raw => serde_json::from_value(raw),
@@ -22,7 +24,7 @@ mod tests {
     #[test]
     fn nothing_stored_is_an_empty_snapshot() -> anyhow::Result<()> {
         assert_eq!(
-            AuthProvidersSnapshot::from_storage(Value::Null)?,
+            AuthProvidersSnapshot::try_from(Value::Null)?,
             AuthProvidersSnapshot::default()
         );
         Ok(())
@@ -38,7 +40,7 @@ mod tests {
             active_vault_store_id: ActiveVaultScope::StoreId(" vault ".to_owned()),
         };
         assert_eq!(
-            AuthProvidersSnapshot::from_storage(serde_json::to_value(&snapshot)?)?,
+            AuthProvidersSnapshot::try_from(serde_json::to_value(&snapshot)?)?,
             snapshot
         );
         for raw in [
@@ -47,7 +49,7 @@ mod tests {
             json!({"providers": false}),
             json!(17),
         ] {
-            assert!(AuthProvidersSnapshot::from_storage(raw).is_err());
+            assert!(AuthProvidersSnapshot::try_from(raw).is_err());
         }
         Ok(())
     }

@@ -242,6 +242,21 @@ pub mod field {
         use super::*;
 
         #[test]
+        fn variant_payloads_preserve_their_field_index() {
+            for observation in [
+                Observation::from(Credential {
+                    field_index: Index::ONE,
+                    role: CredentialRole::Username,
+                    editability: Editability::Writable,
+                }),
+                Observation::from(NewPassword::from(Index::ONE)),
+                Observation::from(OneTimeCode::from(Index::ONE)),
+            ] {
+                assert_eq!(Index::from(observation), Index::ONE);
+            }
+        }
+
+        #[test]
         fn serialization_preserves_source_names_and_payload_boundaries() -> anyhow::Result<()> {
             let count = Count::from(CredentialFieldCount::from(64));
             assert_eq!(serde_json::to_string(&count)?, r#"{"value":64}"#);

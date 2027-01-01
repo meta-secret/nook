@@ -153,7 +153,7 @@ impl NookVaultManager {
         }
         let store_id = self.vault.store_id.clone();
         if matches!(
-            self.vault.catalog_availability(),
+            SessionCatalogAvailability::from(&self.vault),
             SessionCatalogAvailability::Restore
         ) {
             let vault_key = &self.vault.crypto.keys()?.secrets_key;
@@ -343,7 +343,7 @@ mod tests {
         let keys = nook_core::VaultKeys::generate()?;
         let store_id = nook_core::StoreId::generate()?;
         manager.vault.store_id = store_id.to_string();
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
         // Simulate an invalid value left in IndexedDB. Normal writes require ciphertext.
         NookDatabase::idb_put_string(crate::IdbPutStringRequest {
             key: &format!("secret_search_v2:{store_id}:00"),

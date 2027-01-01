@@ -1,8 +1,10 @@
 //! Thin WASM exports for portable auth-companion heuristics and host policy.
 
-use crate::{NookAuthenticationPageObservation, NookAuthenticationPageObservations, TypedOutput};
+pub use crate::types::authentication_page_observations_are_valid;
+use crate::{NookAuthenticationPageObservation, TypedOutput};
 use nook_companion_core::{
-    AuthenticationAdvanceControlObservation, BrowserOAuthLocation, BrowserOAuthLocationEvidence,
+    AuthenticationAdvanceControlObservation, AuthenticationFormObservationPriority,
+    BrowserOAuthLocation, BrowserOAuthLocationEvidence,
 };
 use nook_companion_core::{
     BackupCodeCandidates, SentinelVaultMatch, SimpleVaultBaseUrl, VaultAppBaseSelection,
@@ -93,7 +95,7 @@ impl NookPageInputFieldObservation {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn expand_identity_text(value: &str) -> String {
-    AuthenticationControlText::new(value).expand_identity_text()
+    AuthenticationControlText::from(value).expand_identity_text()
 }
 
 #[wasm_bindgen]
@@ -166,30 +168,10 @@ impl NookLoginContextObservation {
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[cfg_attr(
-    dylint_lib = "nook_domain_api",
-    expect(
-        raw_numeric_public_api,
-        reason = "FFI boundary: projects the authentication-form ranking as a JavaScript Number scalar"
-    )
-)]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_form_observation_priority(
     observation: &NookAuthenticationPageObservation,
-) -> u8 {
-    (observation.to_core())
-        .authentication_form_observation_priority()
-        .into()
-}
-
-#[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_page_observations_are_valid(
-    observations: &NookAuthenticationPageObservations,
-) -> bool {
-    AuthenticationPageObservation::authentication_page_observations_are_valid(
-        observations.as_core(),
-    )
+) -> Result<Ts<AuthenticationFormObservationPriority>, crate::NookRejection> {
+    Ok(AuthenticationFormObservationPriority::from(AuthenticationPageObservation::from(observation)).encode()?)
 }
 
 #[wasm_bindgen]
@@ -285,19 +267,19 @@ pub fn normalize_simple_vault_base_url(
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_url(base_url: &str, path: &str) -> Result<String, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).simple_vault_url(path)?)
+    Ok(VaultHostPolicy::from(base_url).simple_vault_url(path)?)
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_match_pattern(base_url: &str) -> Result<String, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).simple_vault_match_pattern()?)
+    Ok(VaultHostPolicy::from(base_url).simple_vault_match_pattern()?)
 }
 
 /// Matching Sentinel base URL for `base_url`, or an empty string when none matches.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn matching_sentinel_vault_base_url(base_url: &str) -> Result<String, crate::NookRejection> {
     Ok(
-        match VaultHostPolicy::new(base_url).matching_sentinel_vault_base_url()? {
+        match VaultHostPolicy::from(base_url).matching_sentinel_vault_base_url()? {
             SentinelVaultMatch::UnsupportedHost => String::new(),
             SentinelVaultMatch::MatchingBaseUrl(url) => url,
         },
@@ -306,13 +288,13 @@ pub fn normalize_simple_vault_base_url(
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn sentinel_vault_match_patterns(base_url: &str) -> Result<Vec<String>, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).sentinel_vault_match_patterns()?)
+    Ok(VaultHostPolicy::from(base_url).sentinel_vault_match_patterns()?)
 }
 
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn is_simple_vault_hostname(hostname: &str) -> bool {
-    VaultHostObservation::new(hostname).is_simple_vault_hostname()
+    VaultHostObservation::from(hostname).is_simple_vault_hostname()
 }
 
 /// Deployment metadata file of the extension package a Simple vault page
@@ -320,9 +302,8 @@ pub fn normalize_simple_vault_base_url(
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_host_extension_metadata_file_name(hostname: &str) -> String {
-    VaultHostObservation::new(hostname)
-        .simple_vault_host()
-        .extension_metadata_file_name().to_string()
+    nook_companion_core::ExtensionMetadataFileName::from(nook_companion_core::SimpleVaultHost::from(VaultHostObservation::from(hostname)))
+        .to_string()
 }
 
 /// Origin that hosts the extension package a Simple vault page served on
@@ -330,22 +311,20 @@ pub fn normalize_simple_vault_base_url(
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn simple_vault_host_extension_package_host(hostname: &str) -> nook_companion_core::ExtensionPackageHost {
-    VaultHostObservation::new(hostname)
-        .simple_vault_host()
-        .package_host()
+    nook_companion_core::SimpleVaultHost::from(VaultHostObservation::from(hostname)).into()
 }
 
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn is_sentinel_vault_hostname(hostname: &str) -> bool {
-    VaultHostObservation::new(hostname).is_sentinel_vault_hostname()
+    VaultHostObservation::from(hostname).is_sentinel_vault_hostname()
 }
 
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn nook_vault_app_exclude_match_patterns(
     base_url: &str,
 ) -> Result<Vec<String>, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).nook_vault_app_exclude_match_patterns()?)
+    Ok(VaultHostPolicy::from(base_url).nook_vault_app_exclude_match_patterns()?)
 }
 
 /// `base_url` may be empty when no configured vault base is available.
@@ -359,7 +338,7 @@ pub fn normalize_simple_vault_base_url(
     } else {
         VaultAppBaseSelection::Configured(base_url)
     };
-    Ok(VaultHostObservation::new(candidate_url).is_nook_vault_app_url(base_url)?)
+    Ok(VaultHostObservation::from(candidate_url).is_nook_vault_app_url(base_url)?)
 }
 
 #[wasm_bindgen]
@@ -367,7 +346,7 @@ pub fn normalize_simple_vault_base_url(
     base_url: &str,
     candidate_url: &str,
 ) -> Result<bool, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).belongs_to_simple_vault(candidate_url)?)
+    Ok(VaultHostPolicy::from(base_url).belongs_to_simple_vault(candidate_url)?)
 }
 
 #[wasm_bindgen]
@@ -375,7 +354,7 @@ pub fn normalize_simple_vault_base_url(
     base_url: &str,
     candidate_url: &str,
 ) -> Result<bool, crate::NookRejection> {
-    Ok(VaultHostPolicy::new(base_url).belongs_to_sentinel_vault(candidate_url)?)
+    Ok(VaultHostPolicy::from(base_url).belongs_to_sentinel_vault(candidate_url)?)
 }
 
 #[cfg(test)]
@@ -471,8 +450,8 @@ mod tests {
         assert!(supported.is_supported());
         assert!(!supported.is_unsupported());
 
-        assert!(VaultHostObservation::new("simple.dev.nokey.sh").is_simple_vault_hostname());
-        assert!(VaultHostObservation::new("sentinel.nokey.sh").is_sentinel_vault_hostname());
+        assert!(VaultHostObservation::from("simple.dev.nokey.sh").is_simple_vault_hostname());
+        assert!(VaultHostObservation::from("sentinel.nokey.sh").is_sentinel_vault_hostname());
         match normalize_simple_vault_base_url("https://simple.nokey.sh") {
             Ok(normalized) => assert_eq!(normalized.js_value(), "https://simple.nokey.sh/"),
             Err(error) => panic!("normalize failed: {error:?}"),
@@ -480,7 +459,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn page_form_wasm_exports_match_core_policy() {
+    fn page_form_wasm_exports_match_core_policy() -> Result<(), crate::NookRejection> {
         let otp = NookPageInputFieldObservation::new(
             PageInputType::Text,
             false,
@@ -512,10 +491,15 @@ mod tests {
 
         let login =
             NookAuthenticationPageObservation::new(1, 1, 0, 0, 0, false, false, false, false, 0);
-        assert_eq!(authentication_form_observation_priority(&login), 4);
-        let mut observations = NookAuthenticationPageObservations::new();
+        assert_eq!(
+            authentication_form_observation_priority(&login)?.js_value(),
+            4
+        );
+        let mut observations = crate::NookAuthenticationPageObservations::new();
+        assert!(!authentication_page_observations_are_valid(&observations));
         observations.add(&login);
         assert!(authentication_page_observations_are_valid(&observations));
+        Ok(())
     }
 }
 

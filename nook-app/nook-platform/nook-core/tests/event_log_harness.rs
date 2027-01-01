@@ -9,7 +9,9 @@
 
 use nook_core::EventPublicationDestination;
 use nook_core::RecordTypeDeclarationV1;
-use nook_core::{Database, SecretFingerprint, Sha256Hex, VaultError, VaultSyncError};
+use nook_core::{
+    Database, SecretFingerprint, SecretPayloadYaml, Sha256Hex, VaultError, VaultSyncError,
+};
 use nook_core::{LocalEventBytes, OpaqueCiphertext};
 
 use nook_core::{
@@ -270,13 +272,15 @@ impl From<&LoginFixture<'_>> for SecretValue {
 impl LoginFixture<'_> {
     fn encrypt(&self, device: &EventLogDevice) -> VaultResult<EncryptedSecretPayload> {
         let value = SecretValue::from(self);
-        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?)?;
+        let ciphertext = device
+            .crypto
+            .encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         Ok(EncryptedSecretPayload {
             id: SecretId::parse(self.id)?,
             secret_type: SecretType::Login,
             ciphertext: OpaqueCiphertext::from(ciphertext),
-            identity_fingerprint: value.identity_fingerprint(&device.keys.secrets_key)?,
-            fingerprint: value.fingerprint(&device.keys.secrets_key)?,
+            identity_fingerprint: value.identity_fingerprint(&device.keys.secrets_key)?.into(),
+            fingerprint: value.fingerprint(&device.keys.secrets_key)?.into(),
         })
     }
 
@@ -415,7 +419,7 @@ impl EventLogDevice {
         let request = JoinRequest {
             device_id: applicant.key.app_id().clone(),
             public_key: applicant.key.public_key(),
-            signing_public_key: self.session.signing.public_key(),
+            signing_public_key: (&self.session.signing).into(),
             requested_at: TS.to_owned(),
         };
         let label = MemberLabel::from(applicant.label.to_owned());

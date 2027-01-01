@@ -16,32 +16,32 @@ pub struct ProviderFailure {
     pub cause: ProviderFailureCause,
 }
 
-impl ProviderFailure {
+impl From<ProviderFailure> for FailureMessage {
     /// Name a rejected credential or an unverifiable Drive event without
     /// exposing any of the response body.
-    pub(super) fn message(self) -> FailureMessage {
-        match self.cause {
+    fn from(failure: ProviderFailure) -> Self {
+        match failure.cause {
             ProviderFailureCause::Answered(answer) => {
-                self.request.answer_message(StatusMeaning::from(answer))
+                failure.request.answer_message(StatusMeaning::from(answer))
             }
             ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape)
             | ProviderFailureCause::Protocol(
                 ProtocolViolation::UnexpectedEvent | ProtocolViolation::EventContentDiverged,
-            ) if self.request == ProviderRequest::GoogleDrive(DriveRequest::EventRead) => {
-                FailureMessage::Own(MessageKey::of(
+            ) if failure.request == ProviderRequest::GoogleDrive(DriveRequest::EventRead) => {
+                Self::Own(MessageKey::from(
                     keys::ProviderSetupKey::GoogleEventUnverified,
                 ))
             }
             ProviderFailureCause::Signing(_)
             | ProviderFailureCause::Transport(_)
             | ProviderFailureCause::MalformedAnswer(_)
-            | ProviderFailureCause::Protocol(_) => FailureMessage::Operation,
+            | ProviderFailureCause::Protocol(_) => Self::Operation,
         }
     }
 }
 
 /// The provider and the request site that failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify, derive_more::From)]
 #[serde(
     tag = "kind",
     content = "detail",
@@ -59,14 +59,14 @@ impl ProviderRequest {
     fn answer_message(self, meaning: StatusMeaning) -> FailureMessage {
         match (self, meaning) {
             (Self::GoogleDrive(_), StatusMeaning::Unauthorized) => FailureMessage::Own(
-                MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired),
+                MessageKey::from(keys::AuthStorageKey::GoogleDriveSignInExpired),
             ),
             (Self::GitHub(_), StatusMeaning::Unauthorized) => {
-                FailureMessage::Own(MessageKey::of(keys::AuthStorageKey::GithubTokenRejected))
+                FailureMessage::Own(MessageKey::from(keys::AuthStorageKey::GithubTokenRejected))
             }
             // S3's 403 identifies the rejected key regardless of response body.
             (Self::S3(_), StatusMeaning::Forbidden) => {
-                FailureMessage::Own(MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied))
+                FailureMessage::Own(MessageKey::from(keys::ErrorsKey::S3KeyAccessDenied))
             }
             (
                 Self::GoogleDrive(_) | Self::GitHub(_) | Self::ICloud(_),

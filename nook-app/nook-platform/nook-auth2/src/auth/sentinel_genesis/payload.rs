@@ -25,13 +25,17 @@ impl From<SentinelAnnouncementKind> for SentinelPayloadClassification {
     }
 }
 
-impl SentinelPayloadHeader {
-    pub(super) fn parse(payload: &str) -> MultiDeviceResult<Self> {
+impl TryFrom<&str> for SentinelPayloadHeader {
+    type Error = MultiDeviceError;
+
+    fn try_from(payload: &str) -> MultiDeviceResult<Self> {
         serde_json::from_str(payload).map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
     }
+}
 
-    pub(super) fn classification(self) -> SentinelPayloadClassification {
-        self.kind
+impl From<SentinelPayloadHeader> for SentinelPayloadClassification {
+    fn from(header: SentinelPayloadHeader) -> Self {
+        header.kind
     }
 }
 
@@ -52,11 +56,13 @@ mod tests {
     #[test]
     fn only_an_absent_discriminator_can_indicate_a_participant_response() -> anyhow::Result<()> {
         assert!(matches!(
-            SentinelPayloadHeader::parse(r#"{}"#)?.classification(),
+            SentinelPayloadClassification::from(SentinelPayloadHeader::try_from(r#"{}"#)?),
             SentinelPayloadClassification::ParticipantResponseCandidate
         ));
         assert!(matches!(
-            SentinelPayloadHeader::parse(r#"{"kind":"publicKeyAnnouncement"}"#)?.classification(),
+            SentinelPayloadClassification::from(SentinelPayloadHeader::try_from(
+                r#"{"kind":"publicKeyAnnouncement"}"#
+            )?),
             SentinelPayloadClassification::PublicKeyAnnouncement
         ));
         for payload in [
@@ -68,7 +74,7 @@ mod tests {
             r#"{"kind":{}}"#,
             "null",
         ] {
-            assert!(SentinelPayloadHeader::parse(payload).is_err());
+            assert!(SentinelPayloadHeader::try_from(payload).is_err());
         }
         Ok(())
     }

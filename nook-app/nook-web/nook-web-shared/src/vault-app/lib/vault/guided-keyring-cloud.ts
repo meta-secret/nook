@@ -3,10 +3,9 @@ import {
   bind_google_drive_folder,
   apply_provider_save_policy,
   new_provider_save_setup,
-  find_duplicate_sync_provider,
   NookProviderSaveOutcomeState,
+  type GuidedInviteSnapshot,
   type ProviderSaveRequest,
-  type AuthProvidersSnapshot,
   existing_google_drive_vault_folder_id,
   type NookRemoteSource,
   type ProviderDraft,
@@ -110,55 +109,32 @@ export async function saveCurrentKeyringCloud({
     };
     const outcome = apply_provider_save_policy(request);
     try {
-      if (outcome.state === NookProviderSaveOutcomeState.Incomplete)
-        return err(new ProviderDraftIncompleteFailure(outcome.gap));
-      const row = outcome.snapshot.providers.find(
-        (provider) => provider.id === request.newProviderId,
-      );
-      if (!row) return err(changed());
-      let mountId = row.id;
-      const saved = await vault.updateStoredProviders(({ snapshot }) => {
-        if (!current()) return err(changed());
-        const existing = find_duplicate_sync_provider(snapshot, row);
-        if (existing.state === "duplicate") {
-          mountId = existing.provider.id;
-          // Let Rust merge a refreshed OAuth authorization into the saved row;
-          // service-owned keys, siblings, and the selected vault remain intact.
-          const merge: ProviderSaveRequest = {
-            ...request,
-            snapshot: {
-              providers: [existing.provider],
-              activeVaultStoreId: unselectedVaultScope(),
-            },
-            duplicates: "keepExisting",
-          };
-          const merged = apply_provider_save_policy(merge);
-          try {
-            const updated = merged.snapshot.providers.find(
-              (provider) => provider.id === mountId,
-            );
-            if (!updated) return err(changed());
-            const updatedSnapshot: AuthProvidersSnapshot = {
-              ...snapshot,
-              providers: snapshot.providers.map((provider) =>
-                provider.id === mountId ? updated : provider,
-              ),
-            };
-            return ok(updatedSnapshot);
-          } finally {
-            merged.free();
-          }
-        }
-        const addedSnapshot: AuthProvidersSnapshot = {
-          ...snapshot,
-          providers: [...snapshot.providers, row],
-        };
-        return ok(addedSnapshot);
-      });
-      return saved.map(() => mountId);
+      switch (outcome.state) {
+        case NookProviderSaveOutcomeState.Incomplete:
+          return err(new ProviderDraftIncompleteFailure(outcome.gap));
+        case NookProviderSaveOutcomeState.Duplicate:
+          return err(
+            new VaultStorageFailure(VaultStorageFailureKind.DuplicateProvider),
+          );
+        case NookProviderSaveOutcomeState.Saved:
+          break;
+      }
     } finally {
       outcome.free();
     }
+    let mount_id: GuidedInviteSnapshot["mount_id"];
+    const saved = await vault.updateStoredProviders(({ snapshot }) => {
+      if (!current()) return err(changed());
+      const merge: ProviderSaveRequest = {
+        ...request,
+        snapshot,
+        duplicates: "keepExisting",
+      };
+      const invite = apply_provider_save_policy(merge).into_invite();
+      mount_id = invite.mount_id;
+      return ok(invite.snapshot);
+    });
+    return saved.map(() => mount_id);
   } catch (failure) {
     return err(new NativeVaultStorageFailure(failure));
   }

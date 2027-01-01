@@ -116,7 +116,7 @@ impl LoginSaveIntent {
     }
 
     fn encode(form: LoginSecretForm) -> Result<SecretPayloadYaml, NookError> {
-        SecretFormFields::build_secret_yaml_from_form(&SecretFormFields::Login(form))
+        SecretPayloadYaml::try_from(&SecretFormFields::Login(form))
             .map_err(|error| NookError::Database(error.to_string()))
     }
 }

@@ -25,9 +25,16 @@ use transaction::{
     AppendKind, EventString, EventTransaction, PersistedEventIds, TransactionEvents,
 };
 /// Vault scope only. Admission and commit remain private to each operation.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, derive_more::From)]
 pub(crate) struct VaultEventPersistence<'a> {
     store_id: &'a str,
+}
+impl<'a> From<&'a nook_core::StoreId> for VaultEventPersistence<'a> {
+    fn from(store_id: &'a nook_core::StoreId) -> Self {
+        Self {
+            store_id: store_id.into(),
+        }
+    }
 }
 struct AdmittedEventRow {
     event_id: EventId,
@@ -67,10 +74,6 @@ struct PreparedRemoteUnion<'a> {
     graph: EventGraph,
 }
 impl<'a> VaultEventPersistence<'a> {
-    #[must_use]
-    pub(crate) fn new(store_id: &'a str) -> Self {
-        Self { store_id }
-    }
     fn event_key(&self, event_id: &str) -> String {
         format!("event:{}:{event_id}", self.store_id)
     }
@@ -225,19 +228,22 @@ mod browser {
         bytes: Vec<u8>,
     }
 
-    impl StoredEvent {
-        fn new(event: VaultEvent) -> anyhow::Result<Self> {
+    impl TryFrom<nook_core::VaultEventV2> for StoredEvent {
+        type Error = nook_core::EventError;
+        fn try_from(event: VaultEvent) -> Result<Self, Self::Error> {
             let bytes = VaultEvent::serialize_event_storage_yaml(&event)?.into();
             Ok(Self { event, bytes })
         }
-
-        fn append(&self) -> EventAppend<'_> {
-            EventAppend {
-                event: &self.event,
-                bytes: self.bytes.clone().into(),
+    }
+    impl<'a> From<&'a StoredEvent> for EventAppend<'a> {
+        fn from(stored: &'a StoredEvent) -> Self {
+            Self {
+                event: &stored.event,
+                bytes: stored.bytes.clone().into(),
             }
         }
-
+    }
+    impl StoredEvent {
         fn remote(&self) -> anyhow::Result<(EventId, Vec<u8>)> {
             Ok((self.event.id()?, self.bytes.clone()))
         }
@@ -267,7 +273,7 @@ mod browser {
         fn signed(signing: &SigningIdentity) -> anyhow::Result<Self> {
             let store_id = nook_core::StoreId::generate()?;
             let created_at = IsoTimestamp::parse("2026-08-14T00:00:00Z")?;
-            let genesis = StoredEvent::new(VaultEvent::build_genesis_import_event(
+            let genesis = StoredEvent::try_from(VaultEvent::build_genesis_import_event(
                 GenesisImportRequest {
                     store_id: &store_id,
                     actor_id: &signing.actor_id()?,
@@ -282,12 +288,12 @@ mod browser {
                     signing_key: signing.signing_key(),
                 },
             )?)?;
-            let trigger = StoredEvent::new(VaultEvent::sign(
+            let trigger = StoredEvent::try_from(VaultEvent::sign(
                 VaultEventBody {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signing.actor_id()?,
-                    actor_signing_public_key: signing.public_key(),
+                    actor_signing_public_key: signing.into(),
                     parents: vec![genesis.event.id()?],
                     created_at: created_at.clone(),
                     key_epoch: genesis.event.id()?,
@@ -297,12 +303,12 @@ mod browser {
                 },
                 signing.signing_key(),
             )?)?;
-            let checkpoint = StoredEvent::new(VaultEvent::sign(
+            let checkpoint = StoredEvent::try_from(VaultEvent::sign(
                 VaultEventBody {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signing.actor_id()?,
-                    actor_signing_public_key: signing.public_key(),
+                    actor_signing_public_key: signing.into(),
                     parents: vec![trigger.event.id()?],
                     created_at,
                     key_epoch: trigger.event.id()?,
@@ -322,20 +328,18 @@ mod browser {
                 checkpoint,
             })
         }
-
-        fn persistence(&self) -> VaultEventPersistence<'_> {
-            VaultEventPersistence::new(self.store_id.as_str())
-        }
-
-        fn pair(&self) -> EpochPairAppend<'_> {
-            EpochPairAppend {
-                trigger: self.trigger.append(),
-                checkpoint: self.checkpoint.append(),
+    }
+    impl<'a> From<&'a EventFixture> for EpochPairAppend<'a> {
+        fn from(fixture: &'a EventFixture) -> Self {
+            Self {
+                trigger: (&fixture.trigger).into(),
+                checkpoint: (&fixture.checkpoint).into(),
             }
         }
-
+    }
+    impl EventFixture {
         async fn snapshot(&self) -> anyhow::Result<EventSnapshot> {
-            let vault = self.persistence();
+            let vault = VaultEventPersistence::from(&self.store_id);
             let transaction = EventTransaction::begin(AppendKind::Single).await?;
             let index = EventString {
                 store: &transaction.events,
@@ -371,7 +375,7 @@ mod browser {
             let transaction = EventTransaction::begin(AppendKind::Single).await?;
             EventString {
                 store: &transaction.events,
-                key: &self.persistence().index_key(),
+                key: &VaultEventPersistence::from(&self.store_id).index_key(),
                 context: "Test index",
             }
             .put(&serde_json::to_string(&ids)?)
@@ -436,15 +440,15 @@ mod browser {
     )]
     async fn unauthorized_actor_rejection_preserves_the_committed_frontier() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
-        vault.append(fixture.genesis.append()).await?;
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        vault.append((&fixture.genesis).into()).await?;
         let before = fixture.snapshot().await?;
         let (outsider, _) = SigningIdentity::generate()?;
         let mut body = fixture.trigger.event.body.clone();
         body.actor_id = outsider.actor_id()?;
-        body.actor_signing_public_key = outsider.public_key();
-        let unauthorized = StoredEvent::new(VaultEvent::sign(body, outsider.signing_key())?)?;
-        match vault.append(unauthorized.append()).await {
+        body.actor_signing_public_key = (&outsider).into();
+        let unauthorized = StoredEvent::try_from(VaultEvent::sign(body, outsider.signing_key())?)?;
+        match vault.append((&unauthorized).into()).await {
             Err(NookError::Database(message)) => {
                 assert_eq!(
                     message,
@@ -483,10 +487,10 @@ mod browser {
     async fn prepared_pair_drop_preserves_genesis_and_writes_neither_successor()
     -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
-        vault.append(fixture.genesis.append()).await?;
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        vault.append((&fixture.genesis).into()).await?;
         let before = fixture.snapshot().await?;
-        let prepared = vault.prepare_pair(fixture.pair()).await?;
+        let prepared = vault.prepare_pair((&fixture).into()).await?;
         assert_eq!(prepared.graph.heads(), vec![fixture.checkpoint.event.id()?]);
         drop(prepared);
         assert_eq!(fixture.snapshot().await?, before);
@@ -503,9 +507,9 @@ mod browser {
     )]
     async fn append_and_duplicate_keep_exact_bytes_index_and_heads() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
+        let vault = VaultEventPersistence::from(&fixture.store_id);
         let expected = vec![fixture.genesis.event.id()?];
-        assert_eq!(vault.append(fixture.genesis.append()).await?, expected);
+        assert_eq!(vault.append((&fixture.genesis).into()).await?, expected);
         let snapshot = fixture.snapshot().await?;
         assert_eq!(
             snapshot.index,
@@ -523,8 +527,27 @@ mod browser {
                 StoredStringRecord::MissingKey
             ]
         );
-        assert_eq!(vault.append(fixture.genesis.append()).await?, expected);
+        assert_eq!(vault.append((&fixture.genesis).into()).await?, expected);
         assert_eq!(fixture.snapshot().await?, snapshot);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
+    async fn prepared_append_drop_leaves_all_rows_absent() -> anyhow::Result<()> {
+        let fixture = EventFixture::new()?;
+        let prepared = VaultEventPersistence::from(&fixture.store_id)
+            .prepare_append((&fixture.genesis).into())
+            .await?;
+        assert_eq!(prepared.graph.heads(), vec![fixture.genesis.event.id()?]);
+        drop(prepared);
+        fixture.snapshot().await?.assert_empty();
         Ok(())
     }
 
@@ -538,16 +561,16 @@ mod browser {
     )]
     async fn epoch_pair_commit_and_duplicate_keep_both_rows() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
-        vault.append(fixture.genesis.append()).await?;
-        let prepared = vault.prepare_pair(fixture.pair()).await?;
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        vault.append((&fixture.genesis).into()).await?;
+        let prepared = vault.prepare_pair((&fixture).into()).await?;
         assert_eq!(
             prepared.commit().await?,
             vec![fixture.checkpoint.event.id()?]
         );
         let snapshot = fixture.snapshot().await?;
         snapshot.assert_committed(&fixture)?;
-        vault.append_epoch_pair(fixture.pair()).await?;
+        vault.append_epoch_pair((&fixture).into()).await?;
         assert_eq!(fixture.snapshot().await?, snapshot);
         Ok(())
     }
@@ -562,17 +585,17 @@ mod browser {
     )]
     async fn pair_accepts_existing_trigger_at_its_exact_frontier() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
-        vault.append(fixture.genesis.append()).await?;
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        vault.append((&fixture.genesis).into()).await?;
         assert_eq!(
-            vault.append(fixture.trigger.append()).await?,
+            vault.append((&fixture.trigger).into()).await?,
             vec![fixture.trigger.event.id()?]
         );
         let before = fixture.snapshot().await?;
         assert!(matches!(before.rows[1], StoredStringRecord::Stored(_)));
         assert!(matches!(before.rows[2], StoredStringRecord::MissingKey));
         assert_eq!(
-            vault.append_epoch_pair(fixture.pair()).await?,
+            vault.append_epoch_pair((&fixture).into()).await?,
             vec![fixture.checkpoint.event.id()?]
         );
         fixture.snapshot().await?.assert_committed(&fixture)?;
@@ -590,10 +613,10 @@ mod browser {
     async fn late_event_index_error_aborts_accepted_body_index_and_head_writes()
     -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
-        vault.append(fixture.genesis.append()).await?;
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        vault.append((&fixture.genesis).into()).await?;
         let before = fixture.snapshot().await?;
-        let prepared = vault.prepare_pair(fixture.pair()).await?;
+        let prepared = vault.prepare_pair((&fixture).into()).await?;
         let transaction = prepared.transaction;
         let AdmittedEventRows::EpochPair([trigger, _]) = prepared.entries else {
             anyhow::bail!("expected admitted security pair");
@@ -649,12 +672,12 @@ mod browser {
         let mut fixture = EventFixture::signed(&signing)?;
         let mut body = fixture.checkpoint.event.body.clone();
         body.operations = vec![VaultOperation::VaultCleared];
-        fixture.checkpoint = StoredEvent::new(signing.sign_event(body)?)?;
-        let vault = fixture.persistence();
-        vault.append(fixture.genesis.append()).await?;
+        fixture.checkpoint = StoredEvent::try_from(signing.sign_event(body)?)?;
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        vault.append((&fixture.genesis).into()).await?;
         let before = fixture.snapshot().await?;
         assert!(matches!(
-            vault.append_epoch_pair(fixture.pair()).await,
+            vault.append_epoch_pair((&fixture).into()).await,
             Err(NookError::Database(message)) if message == "Security epoch checkpoint does not directly commit its trigger."
         ));
         assert_eq!(fixture.snapshot().await?, before);
@@ -671,11 +694,10 @@ mod browser {
     )]
     async fn pair_linkage_rejection_precedes_frontier_and_preserves_rows() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let result = fixture
-            .persistence()
+        let result = VaultEventPersistence::from(&fixture.store_id)
             .append_epoch_pair(EpochPairAppend {
-                trigger: fixture.trigger.append(),
-                checkpoint: fixture.genesis.append(),
+                trigger: (&fixture.trigger).into(),
+                checkpoint: (&fixture.genesis).into(),
             })
             .await;
         match result {
@@ -699,8 +721,8 @@ mod browser {
     )]
     async fn stale_frontier_and_invalid_bytes_do_not_write_first_row() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
-        match vault.append(fixture.trigger.append()).await {
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        match vault.append((&fixture.trigger).into()).await {
             Err(NookError::Database(message)) => {
                 assert_eq!(message, "Vault changed before the event could commit.");
             }
@@ -732,7 +754,7 @@ mod browser {
     async fn remote_union_inventory_pages_require_every_indexed_body_and_no_orphans()
     -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
+        let vault = VaultEventPersistence::from(&fixture.store_id);
         let mut ids = Vec::new();
         let transaction = EventTransaction::begin(AppendKind::Single).await?;
         for ordinal in 0..65 {
@@ -779,7 +801,7 @@ mod browser {
     async fn union_rejects_a_padded_physical_id_without_retiring_its_only_body()
     -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
+        let vault = VaultEventPersistence::from(&fixture.store_id);
         let padded = format!(" {}", fixture.genesis.event.id()?);
         let row_key = vault.event_key(&padded);
         let document = str::from_utf8(&fixture.genesis.bytes)?;
@@ -823,12 +845,12 @@ mod browser {
     )]
     async fn remote_union_repairs_an_indexed_event_with_a_missing_body() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
+        let vault = VaultEventPersistence::from(&fixture.store_id);
         let id = fixture.genesis.event.id()?;
         fixture
             .seed_index(IndexFixture::Events(slice::from_ref(&id)))
             .await?;
-        assert!(vault.inventory().await?.available().is_empty());
+        assert!(vault.inventory().await?.bodies.is_empty());
         let remote = [fixture.genesis.remote()?];
         vault
             .union_remote(RemoteEventUnion { events: &remote })
@@ -858,7 +880,7 @@ mod browser {
     )]
     async fn remote_union_commit_matches_pair_persistence_and_duplicate() -> anyhow::Result<()> {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
+        let vault = VaultEventPersistence::from(&fixture.store_id);
         let remote = vec![
             fixture.checkpoint.remote()?,
             fixture.genesis.remote()?,
@@ -872,7 +894,7 @@ mod browser {
                 .await
                 .is_err()
         );
-        assert!(vault.inventory().await?.available().is_empty());
+        assert!(vault.inventory().await?.bodies.is_empty());
         ids.insert(fixture.trigger.event.id()?);
         let (heads, local) = vault
             .union_manifest(RemoteEventUnion { events: &remote }, &ids)
@@ -907,8 +929,8 @@ mod browser {
     async fn prepared_union_drop_and_malformed_union_preserve_existing_rows() -> anyhow::Result<()>
     {
         let fixture = EventFixture::new()?;
-        let vault = fixture.persistence();
-        vault.append(fixture.genesis.append()).await?;
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        vault.append((&fixture.genesis).into()).await?;
         let before = fixture.snapshot().await?;
         let remote = vec![fixture.trigger.remote()?, fixture.checkpoint.remote()?];
         let prepared = vault
@@ -947,8 +969,8 @@ mod browser {
         fixture
             .seed_index(IndexFixture::MissingAndMalformed(&missing, MALFORMED))
             .await?;
-        let vault = fixture.persistence();
-        vault.append(fixture.genesis.append()).await?;
+        let vault = VaultEventPersistence::from(&fixture.store_id);
+        vault.append((&fixture.genesis).into()).await?;
         let mut ids = [missing, fixture.genesis.event.id()?];
         ids.sort();
         let [first, second] = ids;

@@ -241,6 +241,7 @@ impl Zeroize for FileAttachmentSecret {
 mod tests {
     use super::super::{SecretType, SecretValue};
     use super::*;
+    use crate::SecretPayloadYaml;
 
     fn file_attachment() -> FileAttachmentSecret {
         let content = b"hello vault file";
@@ -256,7 +257,7 @@ mod tests {
     #[test]
     fn file_attachment_payload_round_trips_as_yaml() -> anyhow::Result<()> {
         let value = SecretValue::FileAttachment(file_attachment());
-        let yaml = value.to_yaml()?;
+        let yaml = SecretPayloadYaml::try_from(&value)?;
         let decoded = SecretValue::from_yaml(SecretType::FileAttachment, &yaml)?;
         assert_eq!(decoded, value);
         assert!(yaml.as_str().contains("fileName: recovery.pdf"));
@@ -286,13 +287,17 @@ mod tests {
     fn malformed_and_empty_content_cannot_be_serialized() {
         let mut malformed = file_attachment();
         malformed.content_base64 = "abc!".to_owned();
-        assert!(matches!(SecretValue::FileAttachment(malformed).to_yaml(),
-            Err(SecretPayloadError::InvalidFileAttachment { reason }) if reason == "content is not valid standard base64"));
+        assert!(
+            matches!(SecretPayloadYaml::try_from(&SecretValue::FileAttachment(malformed)),
+            Err(SecretPayloadError::InvalidFileAttachment { reason }) if reason == "content is not valid standard base64")
+        );
         let mut empty = file_attachment();
         empty.content_base64.clear();
         empty.size_bytes = 0.into();
-        assert!(matches!(SecretValue::FileAttachment(empty).to_yaml(),
-            Err(SecretPayloadError::InvalidFileAttachment { reason }) if reason == "file content is empty"));
+        assert!(
+            matches!(SecretPayloadYaml::try_from(&SecretValue::FileAttachment(empty)),
+            Err(SecretPayloadError::InvalidFileAttachment { reason }) if reason == "file content is empty")
+        );
     }
 
     #[test]

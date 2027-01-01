@@ -5,7 +5,7 @@
 )]
 //! Original CSV reader and admitted columns consume ordered conversion.
 use super::super::import_support::{
-    CsvHeaders, CsvRecordFields, ImportMetadata, SourceLabelMetadata,
+    CsvHeaders, CsvRecordFields, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata,
 };
 use super::{ApplePasswordsImportError, ApplePasswordsImportPlan};
 use crate::AuthenticatorSecret;
@@ -118,13 +118,11 @@ struct ApplePasswordTitle<'a> {
 }
 impl ApplePasswordTitle<'_> {
     fn append_to(&self, notes: &mut String) {
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "title",
             label: self.title,
             website_url: self.website_url,
-        })
-        .entry()
-        {
+        }) {
             ImportMetadata {
                 heading: "Apple Passwords",
                 entries: [entry],
@@ -163,7 +161,7 @@ impl CsvSchema for ApplePasswordColumns {
 
         let otp = match otp_auth.as_str() {
             "" => ExportedOtp::Absent,
-            uri => ExportedOtp::try_from(AuthenticatorSecret::from_otpauth_uri(uri))?,
+            uri => ExportedOtp::try_from(AuthenticatorSecret::try_from(uri))?,
         };
         CsvCredential { fields, password }
             .with_otp(otp)

@@ -4,6 +4,7 @@ use super::checkpoint::{CheckpointAction, Origin, Receipt};
 use super::{PreparedRemote, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeRevision;
+pub(in crate::manager) use crate::storage::cloud_floor::ProviderFloorRef;
 use crate::storage::cloud_floor::{CloudFloor, CloudGuard};
 use crate::storage::icloud::ICloudLocation;
 use nook_core::{
@@ -13,19 +14,17 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
-impl PreparedRemote {
-    pub(in crate::manager) fn floor_ref(&self) -> Result<String, NookError> {
-        match &self.provider {
-            RemoteProvider::Github(github) => Ok(format!(
-                "github:{}:",
-                github.repository.as_str().to_ascii_lowercase()
-            )),
-            RemoteProvider::ICloud(icloud) => ICloudLocation {
+impl TryFrom<&PreparedRemote> for ProviderFloorRef {
+    type Error = NookError;
+
+    fn try_from(remote: &PreparedRemote) -> Result<Self, Self::Error> {
+        match &remote.provider {
+            RemoteProvider::Github(github) => Ok(Self::from(&github.repository)),
+            RemoteProvider::ICloud(icloud) => Self::try_from(&ICloudLocation {
                 token: &icloud.token,
                 share: Cow::Borrowed(&icloud.share),
-            }
-            .floor_ref(),
-            RemoteProvider::GoogleDrive(_) => Ok(self.cache_ref().as_str().to_owned()),
+            }),
+            RemoteProvider::GoogleDrive(drive) => Ok(Self::from(&drive.root)),
             RemoteProvider::S3(_) => Err(NookError::Database("S3 uses publisher tips.".to_owned())),
         }
     }
@@ -33,7 +32,7 @@ impl PreparedRemote {
 
 #[derive(Default)]
 pub(super) struct NativeInventories {
-    logs: BTreeMap<(String, EventLogLocation), NativeLog>,
+    logs: BTreeMap<(ProviderFloorRef, EventLogLocation), NativeLog>,
 }
 
 #[derive(Default)]
@@ -82,18 +81,22 @@ enum FloorState {
 
 #[derive(Clone, Copy)]
 pub(super) struct NativeScope<'a> {
-    pub(super) target: &'a str,
+    pub(super) target: &'a ProviderFloorRef,
     pub(super) placed: &'a PlacedNamespace,
 }
 
 impl NativeInventories {
-    pub(super) fn log(&mut self, target: &str, location: &EventLogLocation) -> &mut NativeLog {
+    pub(super) fn log(
+        &mut self,
+        target: &ProviderFloorRef,
+        location: &EventLogLocation,
+    ) -> &mut NativeLog {
         self.logs
-            .entry((target.to_owned(), location.clone()))
+            .entry((target.clone(), location.clone()))
             .or_default()
     }
 
-    pub(super) fn retire(&mut self, target: String, location: &EventLogLocation) {
+    pub(super) fn retire(&mut self, target: ProviderFloorRef, location: &EventLogLocation) {
         self.logs.remove(&(target, location.clone()));
     }
 }
@@ -110,7 +113,7 @@ impl NativeLog {
 
     pub(super) async fn unfiled(
         &mut self,
-        target: &str,
+        target: &ProviderFloorRef,
         location: &EventLogLocation,
     ) -> Result<(), NookError> {
         self.observation = mem::take(&mut self.observation).abandon();
@@ -134,7 +137,7 @@ impl NativeLog {
     ) -> Result<(), NookError> {
         if self.admitted.require_empty().is_err() {
             self.admitted.observe(CloudInventoryUpdate {
-                scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
+                scope: &Sha256Hex::from(scope.target),
                 placement: scope.placed,
                 ids,
             })?;
@@ -180,7 +183,7 @@ impl NativeLog {
     ) -> Result<BTreeSet<EventId>, NookError> {
         self.observation = mem::take(&mut self.observation).abandon();
         let next = self.admitted.observe(CloudInventoryUpdate {
-            scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
+            scope: &Sha256Hex::from(scope.target),
             placement: scope.placed,
             ids,
         })?;
@@ -255,7 +258,7 @@ impl NativeLog {
             staged
         };
         Ok(base.append(CloudInventoryUpdate {
-            scope: &Sha256Hex::from_bytes(scope.target.as_bytes()),
+            scope: &Sha256Hex::from(scope.target),
             placement: scope.placed,
             ids: batch,
         })?)
@@ -301,7 +304,7 @@ mod tests {
     -> anyhow::Result<()> {
         let placed = PlacedNamespace::vault(KeyringId::generate()?, StoreId::generate()?);
         let scope = NativeScope {
-            target: "github:owner/test:",
+            target: &ProviderFloorRef::github("owner/test"),
             placed: &placed,
         };
         let ids = BTreeSet::from([EventId::from_sha256_hex(&"42".repeat(32))?]);

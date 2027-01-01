@@ -41,15 +41,15 @@ pub use draft::{
     GoogleDriveFolder, GoogleDriveFolderBinding, GoogleDriveSignIn, GoogleDriveSignInRequest,
     ICloudAccess, ICloudDraft, ICloudShare, ICloudShareBinding, ICloudSignIn, ICloudSignInRequest,
     LocalFolderDraft, OAuthFileDraft, ProviderCredentialReadiness, ProviderDraft, ProviderDraftGap,
-    ProviderDraftMismatch, S3Draft,
+    ProviderDraftMismatch, ProviderSetup, S3Draft,
 };
 pub use enrollment::{
     EnrollmentAudience, EnrollmentCredentialChoice, ProviderEnrollmentRequest,
     SharedEnrollmentAudience, SharedGrantProviderSelection,
 };
 pub use keyring_mounts::{
-    DeviceJoinReach, KeyringMountCapability, KeyringVaultReach, ProviderReplicationTarget,
-    ProviderRowLookup, ProviderVaultPlacement,
+    DeviceJoinReach, GuidedInviteSnapshot, KeyringMountCapability, KeyringVaultReach,
+    ProviderReplicationTarget, ProviderRowNotFound, ProviderVaultPlacement,
 };
 pub use keyring_providers::AppProviderShare;
 pub use persistence::*;
@@ -76,6 +76,7 @@ pub use storage_args::{
     DraftStorageConnection, ProviderLabelLabels, ProviderStorageDetailLabels,
     StagedStorageConnection, StorageConnection,
 };
+pub use sync_metadata::{ProviderSyncMetadata, ProviderSyncTimestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(tag = "state", rename_all = "kebab-case")]
@@ -90,9 +91,9 @@ pub enum ProviderSyncCheckpoint {
     NeverSynced,
     Synced {
         version: ProviderSyncedVaultVersion,
-        synced_at: String,
+        synced_at: ProviderSyncTimestamp,
         revision: ProviderSyncRevision,
-        common_content_hash: String,
+        common_content_hash: crate::StoredCheckpointText,
     },
 }
 
@@ -143,6 +144,12 @@ pub struct AuthProvidersSnapshot {
     pub active_vault_store_id: ActiveVaultScope,
 }
 
+impl From<&StorageProvider> for ProviderKind {
+    fn from(row: &StorageProvider) -> Self {
+        Self::from(&row.provider)
+    }
+}
+
 impl StorageProvider {
     /// A new row of `provider` that has never synced, labeled as its provider
     /// labels itself.
@@ -161,11 +168,6 @@ impl StorageProvider {
             created_at,
             provider,
         }
-    }
-
-    #[must_use]
-    pub const fn kind(&self) -> ProviderKind {
-        self.provider.kind()
     }
 
     /// The same row with each credential replaced by what `transition` makes
@@ -257,7 +259,7 @@ mod tests {
                 },
             })
         );
-        assert_eq!(github.kind(), ProviderKind::Github);
+        assert_eq!(ProviderKind::from(&github), ProviderKind::Github);
         Ok(())
     }
 

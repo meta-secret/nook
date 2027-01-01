@@ -9,7 +9,7 @@ use crate::{
     StoredRecordPayload, StoredSecretRecord, SymmetricKey, VaultCrypto,
 };
 
-/// Named values required by VaultMember::member_from_identity.
+/// Identity and enrollment date for the original member of a vault.
 pub struct MemberFromIdentityRequest<'a> {
     pub identity: &'a AppKey,
     pub enrolled_at: &'a str,
@@ -61,14 +61,13 @@ pub struct RevokeVaultMemberRequest<'a> {
     pub auth_id: &'a AuthKeyId,
 }
 
-impl VaultMember {
-    #[must_use]
-    pub fn member_from_identity(request: MemberFromIdentityRequest<'_>) -> VaultMember {
+impl From<MemberFromIdentityRequest<'_>> for VaultMember {
+    fn from(request: MemberFromIdentityRequest<'_>) -> Self {
         let MemberFromIdentityRequest {
             identity,
             enrolled_at,
         } = request;
-        VaultMember {
+        Self {
             auth_id: identity.auth_id(),
             device_id: identity.app_id().to_owned(),
             public_key: identity.public_key(),
@@ -194,7 +193,10 @@ impl VaultMember {
         } = request;
         let mut roster = Vec::new();
         for record in records {
-            if !matches!((record).classify()?, VaultMetaRecord::Member(..)) {
+            if !matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::Member(..)
+            ) {
                 continue;
             }
             let entry = MemberEntry::decrypt_member_entry(DecryptMemberEntryRequest {
@@ -242,12 +244,10 @@ impl VaultMember {
             enrolled_at,
         } = request;
         VaultMember::build_members_records(BuildMembersRecordsRequest {
-            roster: vec![VaultMember::member_from_identity(
-                MemberFromIdentityRequest {
-                    identity: identity,
-                    enrolled_at: enrolled_at,
-                },
-            )],
+            roster: vec![VaultMember::from(MemberFromIdentityRequest {
+                identity: identity,
+                enrolled_at: enrolled_at,
+            })],
             members_key: members_key,
         })
     }
@@ -263,7 +263,10 @@ impl VaultMember {
         } = request;
         let mut replacement = Vec::with_capacity(records.len() + member_records.len());
         for record in records.iter() {
-            if !matches!((record).classify()?, VaultMetaRecord::Member(..)) {
+            if !matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::Member(..)
+            ) {
                 replacement.push(record.clone());
             }
         }
@@ -423,7 +426,7 @@ mod tests {
             MemberLabelState::Named("Travel iPad".to_owned())
         );
         assert_eq!(
-            VaultRecordView::new(&records).members_key(&joiner)?,
+            VaultRecordView::from(records.as_slice()).members_key(&joiner)?,
             keys.members_key
         );
 
@@ -454,11 +457,10 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
         let joiner = AppKey::generate()?;
-        let user_secret = LoginRecord {
+        let user_secret = StoredSecretRecord::from(LoginRecord {
             id: "secret_note001abcd",
             value: "encrypted-user-secret",
-        }
-        .stored();
+        });
         records.push(
             JoinRequestIssuance::with_signing_key(
                 &joiner,
@@ -489,9 +491,13 @@ mod tests {
             auth_id: &joiner.auth_id(),
         })?;
 
-        assert!(VaultRecordView::new(&revoked).secrets_key(&joiner).is_err());
+        assert!(
+            VaultRecordView::from(revoked.as_slice())
+                .secrets_key(&joiner)
+                .is_err()
+        );
         assert_eq!(
-            VaultRecordView::new(&revoked).secrets_key(&genesis)?,
+            VaultRecordView::from(revoked.as_slice()).secrets_key(&genesis)?,
             keys.secrets_key
         );
         assert!(revoked.iter().any(|record| record == &user_secret));

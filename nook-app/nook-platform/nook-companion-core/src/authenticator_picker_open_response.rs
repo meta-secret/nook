@@ -110,26 +110,24 @@ impl TryFrom<AuthenticatorPickerOpenResponseWire> for AuthenticatorPickerOpenRes
                     request_id,
                     expires_at,
                 },
-            ) if !request_id.trim().is_empty() && expires_at.is_finite() => {
-                Ok(AuthenticatorPickerOpenResponse::Ready {
-                    kind: AuthenticatorPickerOpenResponseKind::Ready,
-                    request_id,
-                    expires_at,
-                })
-            }
+            ) if !request_id.trim().is_empty() && expires_at.is_finite() => Ok(Self::Ready {
+                kind: AuthenticatorPickerOpenResponseKind::Ready,
+                request_id,
+                expires_at,
+            }),
             AuthenticatorPickerOpenResponseWire::Available(
                 AuthenticatorPickerOpenAvailableWire::Locked { ok: true },
-            ) => Ok(AuthenticatorPickerOpenResponse::Locked {
+            ) => Ok(Self::Locked {
                 kind: AuthenticatorPickerOpenResponseKind::Locked,
             }),
             AuthenticatorPickerOpenResponseWire::Available(
                 AuthenticatorPickerOpenAvailableWire::Unavailable { ok: true },
-            ) => Ok(AuthenticatorPickerOpenResponse::Unavailable {
+            ) => Ok(Self::Unavailable {
                 kind: AuthenticatorPickerOpenResponseKind::Unavailable,
             }),
             AuthenticatorPickerOpenResponseWire::Rejected(
                 AuthenticatorPickerOpenRejectedWire { ok: false, reason },
-            ) if !reason.trim().is_empty() => Ok(AuthenticatorPickerOpenResponse::Rejected {
+            ) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorPickerOpenResponseKind::Rejected,
                 reason,
             }),

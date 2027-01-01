@@ -50,10 +50,6 @@ mod tests {
     const LIST: &str = r#"{"type":"nook:extension-session-list-personal-records","payload":{"vaultStoreId":"vault","deviceId":"device","devicePublicKey":"public","deviceSigningPublicKey":"signing","group":"Address","queue":{"kind":"message-default"}}}"#;
     const REVEAL: &str = r#"{"type":"nook:extension-session-reveal-personal-fill","payload":{"vaultStoreId":"vault","deviceId":"device","devicePublicKey":"public","deviceSigningPublicKey":"signing","secretId":"secret","group":"Person","kinds":["GivenName","FamilyName","Email"],"queue":{"kind":"message-default"}}}"#;
 
-    fn validation(serialized: &str) -> ExtensionSessionRequestValidation {
-        ExtensionSessionRequestValidation::validate_extension_session_request_json(serialized)
-    }
-
     #[test]
     fn personal_requests_round_trip_their_group_and_kinds() -> anyhow::Result<()> {
         for serialized in [LIST, REVEAL] {
@@ -83,11 +79,11 @@ mod tests {
     #[test]
     fn personal_requests_require_their_grant_group_and_known_vocabulary() {
         assert_eq!(
-            validation(LIST),
+            ExtensionSessionRequestValidation::from(LIST),
             ExtensionSessionRequestValidation::Accepted
         );
         assert_eq!(
-            validation(REVEAL),
+            ExtensionSessionRequestValidation::from(REVEAL),
             ExtensionSessionRequestValidation::Accepted
         );
         for rejected in [
@@ -99,7 +95,7 @@ mod tests {
             REVEAL.replace(r#""queue""#, r#""origin":"https://example.com","queue""#),
         ] {
             assert_eq!(
-                validation(&rejected),
+                ExtensionSessionRequestValidation::from(rejected.as_str()),
                 ExtensionSessionRequestValidation::Rejected,
                 "{rejected} should be rejected"
             );
@@ -110,7 +106,7 @@ mod tests {
     fn personal_fill_kinds_pass_through_for_the_projection_to_deduplicate() -> anyhow::Result<()> {
         let repeated = REVEAL.replace(r#""FamilyName""#, r#""GivenName""#);
         assert_eq!(
-            validation(&repeated),
+            ExtensionSessionRequestValidation::from(repeated.as_str()),
             ExtensionSessionRequestValidation::Accepted
         );
         let ExtensionSessionRequest::RevealPersonalFill(payload) = serde_json::from_str(&repeated)?

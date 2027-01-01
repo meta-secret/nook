@@ -8,8 +8,9 @@ use super::{
 use crate::NookError;
 use nook_core::WebAuthnPrfInput;
 use passkey_types::webauthn::{
-    AttestationConveyancePreference, CredentialRequestOptions as PasskeyRequestOptions,
-    PublicKeyCredentialRequestOptions, UserVerificationRequirement,
+    AttestationConveyancePreference, AuthenticationExtensionsClientInputs,
+    CredentialRequestOptions as PasskeyRequestOptions, PublicKeyCredentialRequestOptions,
+    UserVerificationRequirement,
 };
 use wasm_bindgen::JsCast;
 
@@ -49,7 +50,7 @@ impl BrowserPasskeyClient {
             public_key: PublicKeyCredentialRequestOptions {
                 challenge: BrowserPasskeyClient::random_challenge()?.to_vec().into(),
                 timeout: None,
-                rp_id: match BrowserPasskeyClient::relying_party(rp_id) {
+                rp_id: match RelyingPartySelection::from(rp_id) {
                     RelyingPartySelection::BrowserOrigin => None,
                     RelyingPartySelection::Explicit(id) => Some(id),
                 },
@@ -58,7 +59,7 @@ impl BrowserPasskeyClient {
                 hints: None,
                 attestation: AttestationConveyancePreference::None,
                 attestation_formats: None,
-                extensions: Some(BrowserPasskeyClient::prf_extension(
+                extensions: Some(AuthenticationExtensionsClientInputs::from(
                     BrowserPasskeyPrfExtension {
                         prf_input,
                         credential_id: PrfCredentialSelection::Discoverable,

@@ -1,5 +1,5 @@
 //! Metadata and required reads come from the same complete Drive listing.
-use super::{CreatedTime, DriveEventStore, EventStore, ListedDriveEvent, ListedEventRead};
+use super::{DriveEventStore, EventStore, ListedDriveEvent, ListedEventRead};
 use crate::NookError;
 use crate::storage::cloud_floor::CloudFloor;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -26,7 +26,7 @@ impl DriveVaultEventListing {
         floor.check(&events.keys().cloned().collect()).await?;
         events
             .into_values()
-            .map(CreatedTime::provider_time)
+            .map(ProviderVaultTime::try_from)
             .collect()
     }
 

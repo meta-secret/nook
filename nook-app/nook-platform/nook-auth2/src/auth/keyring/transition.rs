@@ -9,9 +9,9 @@ pub struct KeyringRejection {
     #[source]
     pub cause: MultiDeviceError,
 }
-impl KeyringRejection {
-    pub fn into_cause(self) -> MultiDeviceError {
-        self.cause
+impl From<KeyringRejection> for MultiDeviceError {
+    fn from(rejected: KeyringRejection) -> Self {
+        rejected.cause
     }
 }
 

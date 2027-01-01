@@ -53,10 +53,11 @@ mod wire;
 pub use s3_key_prefix::{S3KeyPrefix, S3KeyPrefixPath, S3KeyPrefixV1, S3KeyPrefixVersions};
 
 pub use auth::device_key_protection::{
-    AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, CredentialFingerprint, CredentialHint,
-    CredentialLabel, CredentialLabelPresence, DeviceCipher, DeviceIdentityProtection,
-    DeviceKeyProtectionSetup, DeviceKeyProtectionVersion, DevicePassphraseDisplay,
-    DevicePassphraseEntry, DevicePassphraseUnlock, GeneratedDevicePassphrase,
+    AwaitingPasskeyAssertion, BrowserCredentialId, BrowserPrfInput, BrowserUserHandle,
+    ConfirmedDevicePassphrase, CredentialFingerprint, CredentialHint, CredentialLabel,
+    CredentialLabelPresence, DeviceCipher, DeviceIdentityProtection, DeviceKeyProtectionSetup,
+    DeviceKeyProtectionVersion, DevicePassphraseDisplay, DevicePassphraseEntry,
+    DevicePassphraseUnlock, DeviceProtectionMode, GeneratedDevicePassphrase,
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyIdentityUnlock, PasskeyKdf,
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,
@@ -165,12 +166,13 @@ pub use records::{
     StoredSecretRecord,
 };
 pub use wire::{
-    AgeArmoredCiphertext, BlankKeyringName, CloudKitWebAuthToken, CredentialGeneration,
-    DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey, DeviceSigningPublicKey,
-    DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, DriveEnrollmentHint,
-    EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId, MemberLabel, MemberSealedName,
-    OpaqueCiphertext, PasskeyObservedPlatform, ProjectedVaultName, ProviderDisplayName,
-    ProviderSecretText, SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
+    AgeArmoredCiphertext, ArmoredRecordSize, BlankKeyringName, CloudKitWebAuthToken,
+    CredentialGeneration, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
+    DriveEnrollmentHint, EpochRecoverySeal, GithubPat, GithubPatMask, IsoTimestamp,
+    KeyringVaultEventId, MemberLabel, MemberSealedName, OpaqueCiphertext, PasskeyObservedPlatform,
+    ProjectedVaultName, ProviderDisplayName, ProviderPrincipal, ProviderSecretText,
+    ProviderTargetKey, SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
 };
 
 pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;

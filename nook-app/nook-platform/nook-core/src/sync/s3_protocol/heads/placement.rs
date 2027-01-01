@@ -7,8 +7,8 @@
 //! Race the first writer on one immutable key, independent of filing keyring.
 //! This record establishes a path, never authority to read or publish an event.
 use bytes::Bytes;
-use http::Request;
 use http::header::{IF_MATCH, IF_NONE_MATCH};
+use http::{Request, StatusCode};
 use quick_xml::de;
 use serde::{Deserialize, Serialize};
 
@@ -87,20 +87,60 @@ struct Entry {
     tag: String,
 }
 
-impl S3HeadNamespace<'_> {
-    #[must_use]
-    pub fn placement(self) -> S3Placement {
-        match self.placed.location() {
+impl S3Response {
+    fn resolve_placement(self, store: &StoreId) -> Result<VaultPlacement, S3RequestFailure> {
+        if self.status == StatusCode::NOT_FOUND {
+            return Ok(VaultPlacement::Unfiled);
+        }
+        self.require_success()?;
+        S3HeadPayload::Marker.check_chunk(&[], &self.body)?;
+        let record: Record =
+            serde_json::from_slice(&self.body).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        if record.store != *store
+            || self.body
+                != serde_json::to_vec(&record).map_err(|_| S3RequestFailure::MalformedResponse)?
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(VaultPlacement::Filed(PlacedNamespace::vault(
+            record.keyring,
+            record.store,
+        )))
+    }
+}
+
+impl TryFrom<S3Response> for Listing {
+    type Error = S3RequestFailure;
+
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        response.require_success()?;
+        S3HeadPayload::Listing.check_chunk(&[], &response.body)?;
+        de::from_reader(response.body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)
+    }
+}
+
+impl From<S3HeadNamespace<'_>> for S3Placement {
+    fn from(namespace: S3HeadNamespace<'_>) -> Self {
+        match namespace.placed.location() {
             EventLogLocation::Keyring(_) => S3Placement::Keyring,
             EventLogLocation::Vault(store) => S3Placement::Vault(S3PlacementClaim {
-                provider: Address::provider(self.connection),
-                key: S3PlacementClaim::key(self.connection, store),
+                provider: Address::provider(namespace.connection),
+                key: S3PlacementClaim::key(namespace.connection, store),
                 record: Record {
                     version: Version::V1,
                     store: store.clone(),
-                    keyring: self.placed.keyring().clone(),
+                    keyring: namespace.placed.keyring().clone(),
                 },
             }),
+        }
+    }
+}
+
+impl From<&S3PlacementClaim> for S3ListObjects {
+    fn from(claim: &S3PlacementClaim) -> Self {
+        S3ListObjects {
+            prefix: claim.key.clone(),
+            page: S3ListPage::First,
         }
     }
 }
@@ -134,23 +174,7 @@ impl S3PlacementClaim {
         store: &StoreId,
         response: S3Response,
     ) -> Result<VaultPlacement, S3RequestFailure> {
-        if response.status.as_u16() == 404 {
-            return Ok(VaultPlacement::Unfiled);
-        }
-        let body = response.successful_body()?;
-        S3HeadPayload::Marker.check_chunk(&[], &body)?;
-        let record: Record =
-            serde_json::from_slice(&body).map_err(|_| S3RequestFailure::MalformedResponse)?;
-        if record.store != *store
-            || serde_json::to_vec(&record).map_err(|_| S3RequestFailure::MalformedResponse)?
-                != body.as_ref()
-        {
-            return Err(S3RequestFailure::MalformedResponse);
-        }
-        Ok(VaultPlacement::Filed(PlacedNamespace::vault(
-            record.keyring,
-            record.store,
-        )))
+        response.resolve_placement(store)
     }
 
     pub fn create(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
@@ -175,19 +199,8 @@ impl S3PlacementClaim {
         }
     }
 
-    #[must_use]
-    pub fn listing(&self) -> S3ListObjects {
-        S3ListObjects {
-            prefix: self.key.clone(),
-            page: S3ListPage::First,
-        }
-    }
-
     pub fn removal(self, response: S3Response) -> Result<S3PlacementRemoval, S3RequestFailure> {
-        let body = response.successful_body()?;
-        S3HeadPayload::Listing.check_chunk(&[], &body)?;
-        let mut listing: Listing =
-            de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        let mut listing = Listing::try_from(response)?;
         if listing.truncated || listing.entries.len() > 1 {
             return Err(S3RequestFailure::MalformedResponse);
         }
@@ -274,6 +287,15 @@ mod tests {
         store: StoreId,
         placement: PlacedNamespace,
     }
+    impl<'a> From<&'a Fixture> for S3RequestSigner<'a> {
+        fn from(fixture: &'a Fixture) -> Self {
+            Self {
+                connection: &fixture.connection,
+                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
+            }
+        }
+    }
+
     impl Fixture {
         fn new(keyring: &str) -> anyhow::Result<Self> {
             let store = StoreId::parse("store_abcdefghijk")?;
@@ -289,23 +311,16 @@ mod tests {
                 connection: &self.connection,
                 placed: &self.placement,
             };
-            match namespace.placement() {
+            match S3Placement::from(namespace) {
                 S3Placement::Vault(claim) => Ok(claim),
                 S3Placement::Keyring => anyhow::bail!("missing vault claim"),
-            }
-        }
-
-        fn signer(&self) -> S3RequestSigner<'_> {
-            S3RequestSigner {
-                connection: &self.connection,
-                time: UNIX_EPOCH + Duration::from_secs(1_793_484_445),
             }
         }
 
         fn stored(&self) -> anyhow::Result<S3Response> {
             Ok(S3Response {
                 status: StatusCode::OK,
-                body: self.claim()?.create(self.signer())?.into_body(),
+                body: self.claim()?.create(self.into())?.into_body(),
             })
         }
 
@@ -320,8 +335,8 @@ mod tests {
         fn answer(&self, response: S3Response) -> anyhow::Result<S3PlacementAnswer<'_>> {
             use std::task::{Context, Poll, Waker};
 
-            let read = self.removal()?.read(self.signer())?;
-            let uri = self.claim()?.create(self.signer())?.uri().clone();
+            let read = self.removal()?.read(self.into())?;
+            let uri = self.claim()?.create(self.into())?.uri().clone();
             let received = read.receive(async move |request| {
                 assert_eq!(request.method(), http::Method::GET);
                 assert_eq!(request.uri(), &uri);
@@ -340,7 +355,7 @@ mod tests {
 
         fn removal(&self) -> anyhow::Result<S3PlacementDelete> {
             let claim = self.claim()?;
-            let listing = Self::listing(&claim.listing().prefix);
+            let listing = Self::listing(&S3ListObjects::from(&claim).prefix);
             match claim.removal(listing)? {
                 S3PlacementRemoval::Absent => anyhow::bail!("missing claim"),
                 S3PlacementRemoval::Present(delete) => Ok(delete),
@@ -353,7 +368,7 @@ mod tests {
     -> anyhow::Result<()> {
         let winner = Fixture::new("idn_abcdefghijk")?;
         let competing = Fixture::new("idn_lmnopqrstuv")?;
-        let create = winner.claim()?.create(winner.signer())?;
+        let create = winner.claim()?.create((&winner).into())?;
         // The provider claim has a fixed byte representation across client releases.
         assert_eq!(
             create.body().as_ref(),
@@ -361,7 +376,7 @@ mod tests {
         );
         assert_eq!(
             create.uri(),
-            competing.claim()?.create(competing.signer())?.uri()
+            competing.claim()?.create((&competing).into())?.uri()
         );
         assert!(
             create
@@ -374,7 +389,7 @@ mod tests {
             Some(&HeaderValue::from_static("*"))
         );
         assert_eq!(
-            S3PlacementClaim::lookup(winner.signer(), &winner.store)?.uri(),
+            S3PlacementClaim::lookup((&winner).into(), &winner.store)?.uri(),
             create.uri()
         );
         assert_eq!(
@@ -410,7 +425,7 @@ mod tests {
         let other = Fixture::new("idn_lmnopqrstuv")?;
         let delete =
             S3VerifiedPlacementDelete::try_from(owner.answer(owner.stored()?)?)?.delete()?;
-        assert_eq!(delete.uri(), owner.claim()?.create(owner.signer())?.uri());
+        assert_eq!(delete.uri(), owner.claim()?.create((&owner).into())?.uri());
         assert_eq!(delete.method(), http::Method::DELETE);
         assert_eq!(
             delete.headers().get(IF_MATCH),
@@ -430,7 +445,7 @@ mod tests {
         assert!(matches!(
             owner.removal()?.read(S3RequestSigner {
                 connection: &foreign,
-                ..owner.signer()
+                ..S3RequestSigner::from(&owner)
             }),
             Err(S3SigningError::Unsignable)
         ));

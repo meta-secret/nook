@@ -15,11 +15,13 @@ mod key;
 pub mod keys;
 mod language_preference;
 mod locale_option;
+mod message;
 pub mod release_routes;
 
 pub use i18n::{AppLocaleError, CatalogApplication, SupportedAppLocale};
 pub use key::TranslationKey;
 pub use language_preference::AppLocale;
+pub use message::{CatalogMessage, UnknownMessageKey};
 
 pub use i18n::{
     BundledLookupRequest, LookupTranslationRequest, TranslateFromCatalogRequest, TranslateRequest,

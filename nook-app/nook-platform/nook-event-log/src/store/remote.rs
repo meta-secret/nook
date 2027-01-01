@@ -8,7 +8,7 @@ use super::LocalEventStore;
 use super::transitions::StoredEvent;
 use crate::graph::{SelectedVaultEvent, VerifiedGraphInsert, VerifiedVaultEvent};
 use crate::{EventError, EventId, EventResult, EventStorageBytes, StoreId, VaultEvent};
-use crate::{EventGraph, EventGraphInsertion, EventGraphRejection, LocalEventBytes};
+use crate::{EventGraph, EventGraphInsertion, LocalEventBytes};
 use nook_auth2::ValidationKind;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
@@ -49,6 +49,12 @@ pub struct CheckedRemoteEvent {
     event: VaultEvent,
 }
 
+impl From<CheckedRemoteEvent> for StoreId {
+    fn from(checked: CheckedRemoteEvent) -> Self {
+        checked.event.body.store_id
+    }
+}
+
 impl CheckedRemoteEvent {
     pub fn parse(event_id: &EventId, bytes: &EventStorageBytes) -> EventResult<Self> {
         let AddressedRemoteEvent { event, .. } = AddressedRemoteEvent::try_from(RemoteRecord {
@@ -67,12 +73,6 @@ impl CheckedRemoteEvent {
     #[must_use]
     pub fn parents(&self) -> &[EventId] {
         &self.event.body.parents
-    }
-}
-
-impl From<CheckedRemoteEvent> for StoreId {
-    fn from(checked: CheckedRemoteEvent) -> Self {
-        checked.event.body.store_id
     }
 }
 
@@ -123,13 +123,9 @@ pub enum RemoteEventLogClassification {
 }
 
 /// Borrowed provider records; classification validates every envelope before reporting scope.
+#[derive(derive_more::From)]
 pub struct RemoteEventBatch<'a> {
     events: &'a [(EventId, EventStorageBytes)],
-}
-impl<'a> From<&'a [(EventId, EventStorageBytes)]> for RemoteEventBatch<'a> {
-    fn from(events: &'a [(EventId, EventStorageBytes)]) -> Self {
-        Self { events }
-    }
 }
 
 impl RemoteEventBatch<'_> {
@@ -257,7 +253,7 @@ impl<'a> UnionHistory<'a> {
             };
             self.events.insert(id, verified.clone());
             graph = EventGraphInsertion::try_from(VerifiedGraphInsert { graph, verified })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph;
         }
         self.graph = graph;
@@ -271,7 +267,7 @@ impl<'a> UnionHistory<'a> {
                 graph,
                 verified: verified.clone(),
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
         }
         Ok(graph)
@@ -389,8 +385,8 @@ impl LocalEventStore {
 mod tests {
     use super::*;
     use crate::{
-        Ed25519Signature, GenesisImportPayload, GenesisImportRequest, IsoTimestamp,
-        LocalEventStoreRejection, Sha256Hex, test_support,
+        Ed25519Signature, GenesisImportPayload, GenesisImportRequest, IsoTimestamp, Sha256Hex,
+        test_support,
     };
 
     const STORE: &str = "store_testtoken11";
@@ -498,7 +494,7 @@ mod tests {
                 remote_events: &records,
                 store_id: STORE,
             })
-            .map_err(LocalEventStoreRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert_eq!(admitted.imported, vec![record.0.clone()]);
         assert_eq!(admitted.heads, vec![record.0.clone()]);
         assert_eq!(

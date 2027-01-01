@@ -7,6 +7,7 @@
 )]
 
 use super::proton_pass_import::{CountedPasskeyReport, PasskeyReportTemplate};
+use crate::{CreditCardFields, CreditCardSecret, SecretValue};
 use csv::StringRecord;
 
 pub(crate) mod archive;
@@ -34,8 +35,18 @@ impl SecretImportSourceRecordCount {
 }
 
 /// Number of unsupported source records skipped while preparing a secret import.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, derive_more::From)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, derive_more::From, tsify::Tsify,
+)]
+#[tsify(type = "number")]
 pub struct SecretImportUnsupportedRecordCount(usize);
+
+impl serde::Serialize for SecretImportUnsupportedRecordCount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(count) = self;
+        serializer.serialize_u32(u32::try_from(*count).unwrap_or(u32::MAX))
+    }
+}
 
 impl SecretImportUnsupportedRecordCount {
     pub(super) fn fill_report(
@@ -56,6 +67,69 @@ impl SecretImportUnsupportedRecordCount {
 impl From<SecretImportUnsupportedRecordCount> for usize {
     fn from(value: SecretImportUnsupportedRecordCount) -> Self {
         value.0
+    }
+}
+
+/// Number of records committed in this import.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, derive_more::From, tsify::Tsify)]
+#[tsify(type = "number")]
+pub struct ImportedRecordCount(usize);
+
+impl serde::Serialize for ImportedRecordCount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(count) = self;
+        serializer.serialize_u32(u32::try_from(*count).unwrap_or(u32::MAX))
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, derive_more::From, tsify::Tsify)]
+#[tsify(type = "number")]
+pub struct SecretImportDuplicateCount(usize);
+
+impl serde::Serialize for SecretImportDuplicateCount {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Self(count) = self;
+        serializer.serialize_u32(u32::try_from(*count).unwrap_or(u32::MAX))
+    }
+}
+
+impl SecretImportDuplicateCount {
+    #[must_use]
+    pub(super) fn including_duplicate(self) -> Self {
+        let Self(count) = self;
+        Self(count + 1)
+    }
+}
+
+/// Aggregate results for one completed import.
+pub struct SecretImportCounts {
+    pub imported: ImportedRecordCount,
+    pub skipped_unsupported: SecretImportUnsupportedRecordCount,
+    pub skipped_duplicates: SecretImportDuplicateCount,
+}
+
+/// Static source labels for one completed import.
+pub struct SecretImportLogContext {
+    pub action: &'static str,
+    pub source: &'static str,
+}
+
+impl SecretImportCounts {
+    /// Emit only the source labels and aggregate counts, after the commit.
+    pub fn log_completion(&self, context: &SecretImportLogContext) {
+        let ImportedRecordCount(imported) = self.imported;
+        let SecretImportUnsupportedRecordCount(skipped_unsupported) = self.skipped_unsupported;
+        let SecretImportDuplicateCount(skipped_duplicates) = self.skipped_duplicates;
+        tracing::info!(
+            target: "nook_wasm::manager::secrets::secret_import",
+            scope = "wasm-secrets",
+            action = context.action,
+            import_source = context.source,
+            imported = imported,
+            skipped_unsupported = skipped_unsupported,
+            skipped_duplicates = skipped_duplicates,
+            "Secret import completed"
+        );
     }
 }
 
@@ -135,22 +209,47 @@ impl CsvRecordFields<'_> {
     }
 }
 
-pub(crate) struct ImportMetadata<'a, I> {
-    pub(crate) heading: &'a str,
-    pub(crate) entries: I,
+#[derive(derive_more::From, zeroize::ZeroizeOnDrop)]
+pub(super) struct ImportMetadataKey(String);
+
+#[derive(derive_more::From, zeroize::ZeroizeOnDrop)]
+pub(super) struct ImportMetadataValue(String);
+
+/// An ordered note entry. Both the key and value can come from secret fields.
+pub(super) struct ImportMetadataEntry {
+    pub(super) key: ImportMetadataKey,
+    pub(super) value: ImportMetadataValue,
+}
+
+impl ImportMetadataEntry {
+    fn has_content(&self) -> bool {
+        let ImportMetadataValue(value) = &self.value;
+        !value.trim().is_empty()
+    }
+
+    fn append_to(&self, notes: &mut String) {
+        let ImportMetadataKey(key) = &self.key;
+        let ImportMetadataValue(value) = &self.value;
+        notes.push_str("\n- ");
+        notes.push_str(key);
+        notes.push_str(": ");
+        notes.push_str(value);
+    }
+}
+
+pub(super) struct ImportMetadata<'a, I> {
+    pub(super) heading: &'a str,
+    pub(super) entries: I,
 }
 impl<I> ImportMetadata<'_, I>
 where
-    I: IntoIterator<Item = (String, String)>,
+    I: IntoIterator<Item = ImportMetadataEntry>,
 {
-    pub(crate) fn append_to(self, notes: &mut String) {
+    pub(super) fn append_to(self, notes: &mut String) {
         let mut entries = self
             .entries
             .into_iter()
-            .filter_map(|(key, value)| {
-                let value = zeroize::Zeroizing::new(value);
-                (!value.trim().is_empty()).then_some((zeroize::Zeroizing::new(key), value))
-            })
+            .filter(ImportMetadataEntry::has_content)
             .peekable();
         if entries.peek().is_none() {
             return;
@@ -160,11 +259,8 @@ where
         }
         notes.push_str("## ");
         notes.push_str(self.heading);
-        for (key, value) in entries {
-            notes.push_str("\n- ");
-            notes.push_str(&key);
-            notes.push_str(": ");
-            notes.push_str(&value);
+        for entry in entries {
+            entry.append_to(notes);
         }
     }
 }
@@ -180,23 +276,30 @@ pub(crate) struct SourceLabelMetadata<'a> {
     pub(crate) label: &'a str,
     pub(crate) website_url: &'a str,
 }
-impl SourceLabelMetadata<'_> {
-    pub(crate) fn entry(&self) -> Result<(String, String), SourceLabelExclusion> {
-        let label = self.label.trim();
-        let website_url = self.website_url.trim();
+impl TryFrom<SourceLabelMetadata<'_>> for ImportMetadataEntry {
+    type Error = SourceLabelExclusion;
+
+    fn try_from(source: SourceLabelMetadata<'_>) -> Result<Self, Self::Error> {
+        let label = source.label.trim();
+        let website_url = source.website_url.trim();
         if label.is_empty() {
             Err(SourceLabelExclusion::EmptyLabel)
         } else if label == website_url {
             Err(SourceLabelExclusion::DuplicatesUrl)
         } else {
-            Ok((self.key.to_owned(), label.to_owned()))
+            Ok(Self {
+                key: source.key.to_owned().into(),
+                value: label.to_owned().into(),
+            })
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CsvHeader, ImportMetadata, SourceLabelExclusion, SourceLabelMetadata};
+    use super::{
+        CsvHeader, ImportMetadata, ImportMetadataEntry, SourceLabelExclusion, SourceLabelMetadata,
+    };
 
     #[test]
     fn normalization_preserves_the_existing_order_and_ascii_rules() {
@@ -217,9 +320,18 @@ mod tests {
         ImportMetadata {
             heading: " Provider ",
             entries: [
-                ("omit".to_owned(), " \t\n".to_owned()),
-                (" first ".to_owned(), " value \nsecond ".to_owned()),
-                ("second".to_owned(), "two".to_owned()),
+                ImportMetadataEntry {
+                    key: "omit".to_owned().into(),
+                    value: " \t\n".to_owned().into(),
+                },
+                ImportMetadataEntry {
+                    key: " first ".to_owned().into(),
+                    value: " value \nsecond ".to_owned().into(),
+                },
+                ImportMetadataEntry {
+                    key: "second".to_owned().into(),
+                    value: "two".to_owned().into(),
+                },
             ],
         }
         .append_to(&mut notes);
@@ -235,7 +347,10 @@ mod tests {
             let mut notes = original.to_owned();
             ImportMetadata {
                 heading: "Unused",
-                entries: [("key".to_owned(), " \r\n".to_owned())],
+                entries: [ImportMetadataEntry {
+                    key: "key".to_owned().into(),
+                    value: " \r\n".to_owned().into(),
+                }],
             }
             .append_to(&mut notes);
             assert_eq!(notes, original);
@@ -249,8 +364,14 @@ mod tests {
             ImportMetadata {
                 heading: "Provider",
                 entries: [
-                    ("key".to_owned(), "one".to_owned()),
-                    ("key".to_owned(), "two".to_owned()),
+                    ImportMetadataEntry {
+                        key: "key".to_owned().into(),
+                        value: "one".to_owned().into(),
+                    },
+                    ImportMetadataEntry {
+                        key: "key".to_owned().into(),
+                        value: "two".to_owned().into(),
+                    },
                 ],
             }
             .append_to(&mut notes);
@@ -262,34 +383,75 @@ mod tests {
     }
 
     #[test]
-    fn source_label_comparison_is_trimmed_but_case_and_key_are_exact() {
-        assert_eq!(
-            (SourceLabelMetadata {
-                key: " title ",
-                label: " EXAMPLE ",
-                website_url: "example",
-            })
-            .entry(),
-            Ok((" title ".to_owned(), "EXAMPLE".to_owned()))
-        );
-        assert_eq!(
-            (SourceLabelMetadata {
+    fn source_label_comparison_is_trimmed_but_case_and_key_are_exact() -> anyhow::Result<()> {
+        let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
+            key: " title ",
+            label: " EXAMPLE ",
+            website_url: "example",
+        }) else {
+            anyhow::bail!("distinct label should be preserved");
+        };
+        let mut notes = String::new();
+        entry.append_to(&mut notes);
+        assert_eq!(notes, "\n-  title : EXAMPLE");
+        assert!(matches!(
+            ImportMetadataEntry::try_from(SourceLabelMetadata {
                 key: "title",
                 label: " example ",
                 website_url: " example\n",
-            })
-            .entry(),
+            }),
             Err(SourceLabelExclusion::DuplicatesUrl)
-        );
-        assert_eq!(
-            SourceLabelMetadata {
+        ));
+        assert!(matches!(
+            ImportMetadataEntry::try_from(SourceLabelMetadata {
                 key: "title",
                 label: "   ",
                 website_url: "example"
-            }
-            .entry(),
+            }),
             Err(SourceLabelExclusion::EmptyLabel)
-        );
+        ));
+        Ok(())
+    }
+}
+
+#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
+pub(super) struct ImportedCardMonth(String);
+
+#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
+pub(super) struct ImportedCardYear(String);
+
+/// The two expiry components stay together until card validation consumes them.
+#[derive(PartialEq, Eq)]
+pub(super) struct ImportedCardExpiry {
+    pub(super) month: ImportedCardMonth,
+    pub(super) year: ImportedCardYear,
+}
+
+pub(super) struct ImportedCardDetails<'a> {
+    pub(super) title: &'a str,
+    pub(super) cardholder_name: &'a str,
+    pub(super) number: &'a str,
+    pub(super) cvv: &'a str,
+    pub(super) notes: &'a str,
+}
+
+impl ImportedCardExpiry {
+    pub(super) fn import_card(self, details: &ImportedCardDetails<'_>) -> ImportItemDisposition {
+        let ImportedCardMonth(month) = &self.month;
+        let ImportedCardYear(year) = &self.year;
+        CreditCardSecret::try_from(CreditCardFields {
+            title: details.title,
+            cardholder_name: details.cardholder_name,
+            number: details.number,
+            expiration_month: month.trim(),
+            expiration_year: year.trim(),
+            cvv: details.cvv,
+            notes: details.notes,
+        })
+        .map_or(
+            ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
+            |card| ImportItemDisposition::Imported(SecretValue::CreditCard(card)),
+        )
     }
 }
 

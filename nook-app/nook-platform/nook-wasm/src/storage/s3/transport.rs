@@ -7,8 +7,8 @@ use futures_util::{
 };
 use gloo_timers::future::TimeoutFuture;
 use nook_core::{
-    AnswerDefect, S3HeadPayload, S3HttpRequest, S3Request, S3RequestFailure, S3Response,
-    S3SigningError,
+    AnswerDefect, S3HeadBody, S3HeadPayload, S3HttpRequest, S3Request, S3RequestFailure,
+    S3Response, S3SigningError,
 };
 use reqwest::{Client, Request, Response};
 
@@ -98,8 +98,8 @@ impl SignedRequest {
             .run(async {
                 let response = self.execute().await?;
                 let status = response.status();
-                let mut body = payload.body();
-                if let 200..=299 = status.as_u16() {
+                let mut body = S3HeadBody::from(payload);
+                if status.is_success() {
                     let mut stream = response.bytes_stream();
                     while let Some(chunk) = stream
                         .try_next()
@@ -109,10 +109,7 @@ impl SignedRequest {
                         body = body.with_chunk(&chunk).at(operation)?;
                     }
                 }
-                Ok(S3Response {
-                    status,
-                    body: body.into(),
-                })
+                Ok(body.finish(status))
             })
             .await
     }
@@ -134,6 +131,7 @@ mod tests {
     use super::*;
     use nook_core::{
         NookFailure, ProviderAnswer, ProviderFailure, ProviderFailureCause, ProviderRequest,
+        S3ObjectWrite,
     };
     use reqwest::StatusCode;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -151,7 +149,7 @@ mod tests {
             status: StatusCode::FORBIDDEN,
             body: Vec::new().into(),
         };
-        let Err(error) = reply.into_object_write().at(S3Request::SegmentWrite) else {
+        let Err(error) = S3ObjectWrite::try_from(reply).at(S3Request::SegmentWrite) else {
             anyhow::bail!("denied upload was accepted");
         };
         assert_eq!(

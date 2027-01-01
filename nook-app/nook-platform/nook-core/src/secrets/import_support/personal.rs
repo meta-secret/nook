@@ -24,24 +24,26 @@ pub(crate) enum PersonalImportPart {
     Unsupported,
 }
 
-impl PersonalImportPart {
+impl From<PersonFields<'_>> for PersonalImportPart {
     /// A person needs a given, middle, or family name; contact details alone
     /// do not form a person record.
-    pub(crate) fn person(fields: PersonFields<'_>) -> Self {
+    fn from(fields: PersonFields<'_>) -> Self {
         if [fields.given_name, fields.middle_name, fields.family_name]
             .iter()
             .all(|name| name.trim().is_empty())
         {
             return Self::Absent;
         }
-        PersonSecret::from_fields(fields).map_or(Self::Invalid, |person| {
+        PersonSecret::try_from(fields).map_or(Self::Invalid, |person| {
             Self::Record(Box::new(SecretValue::Person(person)))
         })
     }
+}
 
+impl From<AddressFields<'_>> for PersonalImportPart {
     /// An address needs a street, city, or postal code; a region or country
     /// alone does not form an address record.
-    pub(crate) fn address(fields: AddressFields<'_>) -> Self {
+    fn from(fields: AddressFields<'_>) -> Self {
         if [
             fields.address_line1,
             fields.address_line2,
@@ -53,21 +55,25 @@ impl PersonalImportPart {
         {
             return Self::Absent;
         }
-        AddressSecret::from_fields(fields).map_or(Self::Invalid, |address| {
+        AddressSecret::try_from(fields).map_or(Self::Invalid, |address| {
             Self::Record(Box::new(SecretValue::Address(address)))
         })
     }
+}
 
+impl From<IdentityDocumentFields<'_>> for PersonalImportPart {
     /// A document needs its number.
-    pub(crate) fn document(fields: IdentityDocumentFields<'_>) -> Self {
+    fn from(fields: IdentityDocumentFields<'_>) -> Self {
         if fields.number.trim().is_empty() {
             return Self::Absent;
         }
-        IdentityDocumentSecret::from_fields(fields).map_or(Self::Invalid, |document| {
+        IdentityDocumentSecret::try_from(fields).map_or(Self::Invalid, |document| {
             Self::Record(Box::new(SecretValue::IdentityDocument(document)))
         })
     }
+}
 
+impl PersonalImportPart {
     /// A free-form "SSN" field of an identity (Bitwarden, Proton Pass) may hold
     /// an ITIN or a non-US national number. Only a valid US Social Security
     /// number becomes a document; any other value is unsupported rather than
@@ -77,7 +83,7 @@ impl PersonalImportPart {
         if number.trim().is_empty() {
             return Self::Absent;
         }
-        match IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        match IdentityDocumentSecret::try_from(IdentityDocumentFields {
             kind: IdentityDocumentKind::SocialSecurity,
             number,
             issuer: "",
@@ -108,7 +114,7 @@ impl PersonalImportPart {
         let mut parts = Vec::new();
         if present(iban) {
             parts.push(
-                InternationalAccountSecret::from_fields(InternationalAccountFields {
+                InternationalAccountSecret::try_from(InternationalAccountFields {
                     account_holder,
                     bank_name,
                     iban,
@@ -121,7 +127,7 @@ impl PersonalImportPart {
         }
         if present(account_number) && present(routing_number) {
             parts.push(
-                DomesticAccountSecret::from_fields(DomesticAccountFields {
+                DomesticAccountSecret::try_from(DomesticAccountFields {
                     account_holder,
                     bank_name,
                     account_number,
@@ -172,16 +178,16 @@ pub(crate) enum ExportedAccountNumberKind<'a> {
     Domestic(&'a str),
 }
 
-impl<'a> ExportedAccountNumber<'a> {
-    pub(crate) fn kind(&self) -> ExportedAccountNumberKind<'a> {
-        let mut leading = self.raw.trim().chars();
+impl<'a> From<ExportedAccountNumber<'a>> for ExportedAccountNumberKind<'a> {
+    fn from(number: ExportedAccountNumber<'a>) -> Self {
+        let mut leading = number.raw.trim().chars();
         match (leading.next(), leading.next()) {
             (Some(first), Some(second))
                 if first.is_ascii_alphabetic() && second.is_ascii_alphabetic() =>
             {
-                ExportedAccountNumberKind::Iban(self.raw)
+                Self::Iban(number.raw)
             }
-            _ => ExportedAccountNumberKind::Domestic(self.raw),
+            _ => Self::Domestic(number.raw),
         }
     }
 }
@@ -191,14 +197,14 @@ pub(crate) struct PersonalImportItem {
     pub(crate) parts: Vec<PersonalImportPart>,
 }
 
-impl PersonalImportItem {
+impl From<PersonalImportItem> for ImportItemDisposition {
     /// Imports every produced record, or skips the whole item when a present
     /// part is invalid, nothing fits a supported type, or nothing is present.
-    pub(crate) fn disposition(self) -> ImportItemDisposition {
+    fn from(item: PersonalImportItem) -> Self {
         let mut records = Vec::new();
         let mut unsupported = false;
         let mut invalid = false;
-        for part in self.parts {
+        for part in item.parts {
             match part {
                 PersonalImportPart::Absent => {}
                 PersonalImportPart::Record(record) => records.push(*record),
@@ -210,12 +216,12 @@ impl PersonalImportItem {
             for record in &mut records {
                 record.zeroize_plaintext();
             }
-            return ImportItemDisposition::Skipped(ImportSkipReason::InvalidPersonalData);
+            return Self::Skipped(ImportSkipReason::InvalidPersonalData);
         }
         match (records.is_empty(), unsupported) {
-            (false, _) => ImportItemDisposition::ImportedRecords(records),
-            (true, true) => ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind),
-            (true, false) => ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord),
+            (false, _) => Self::ImportedRecords(records),
+            (true, true) => Self::Skipped(ImportSkipReason::UnsupportedKind),
+            (true, false) => Self::Skipped(ImportSkipReason::EmptyRecord),
         }
     }
 }
@@ -331,8 +337,8 @@ mod tests {
         BankImportFields, ExportedAccountNumber, ExportedAccountNumberKind, MonthNameDate,
         PersonalImportItem, PersonalImportPart, UnixDate,
     };
-    use crate::PersonFields;
     use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
+    use crate::{AddressFields, PersonFields, SecretValue};
 
     const NO_BANK: BankImportFields<'static> = BankImportFields {
         account_holder: "",
@@ -357,23 +363,90 @@ mod tests {
     }
 
     #[test]
+    fn composite_items_import_every_present_part() {
+        let disposition = ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![
+                PersonalImportPart::from(person("Ada", "")),
+                PersonalImportPart::from(AddressFields {
+                    label: "Home",
+                    address_line1: "1 Main St",
+                    address_line2: "",
+                    city: "",
+                    region: "",
+                    postal_code: "",
+                    country: "US",
+                }),
+            ]
+            .into_iter()
+            .chain(PersonalImportPart::banks(&NO_BANK))
+            .collect(),
+        });
+        let ImportItemDisposition::ImportedRecords(records) = disposition else {
+            panic!("expected imported records");
+        };
+        assert!(matches!(
+            records.as_slice(),
+            [SecretValue::Person(_), SecretValue::Address(_)]
+        ));
+    }
+
+    #[test]
     fn one_invalid_part_skips_the_item_and_blank_items_are_empty() {
         assert!(matches!(
-            PersonalImportItem {
+            ImportItemDisposition::from(PersonalImportItem {
                 parts: vec![
-                    PersonalImportPart::person(person("Ada", "")),
-                    PersonalImportPart::person(person("Ada", "1815-02-30")),
+                    PersonalImportPart::from(person("Ada", "")),
+                    PersonalImportPart::from(person("Ada", "1815-02-30")),
                 ],
-            }
-            .disposition(),
+            }),
             ImportItemDisposition::Skipped(ImportSkipReason::InvalidPersonalData)
         ));
         assert!(matches!(
-            PersonalImportItem {
-                parts: vec![PersonalImportPart::person(person("", ""))],
-            }
-            .disposition(),
+            ImportItemDisposition::from(PersonalImportItem {
+                parts: vec![PersonalImportPart::from(person("", ""))],
+            }),
             ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord)
+        ));
+    }
+
+    #[test]
+    fn bank_parts_produce_international_domestic_or_both() {
+        let international = PersonalImportPart::banks(&BankImportFields {
+            iban: "DE89 3704 0044 0532 0130 00",
+            swift_bic: "COBADEFFXXX",
+            ..NO_BANK
+        });
+        assert!(matches!(
+            international.as_slice(),
+            [PersonalImportPart::Record(record)] if matches!(**record, SecretValue::InternationalAccount(_))
+        ));
+        let domestic = PersonalImportPart::banks(&BankImportFields {
+            account_number: "000123456789",
+            routing_number: "021000021",
+            ..NO_BANK
+        });
+        assert!(matches!(
+            domestic.as_slice(),
+            [PersonalImportPart::Record(record)] if matches!(**record, SecretValue::DomesticAccount(_))
+        ));
+        let both = PersonalImportPart::banks(&BankImportFields {
+            iban: "DE89 3704 0044 0532 0130 00",
+            swift_bic: "COBADEFFXXX",
+            account_number: "000123456789",
+            routing_number: "021000021",
+            ..NO_BANK
+        });
+        let ImportItemDisposition::ImportedRecords(records) =
+            ImportItemDisposition::from(PersonalImportItem { parts: both })
+        else {
+            panic!("expected two bank records");
+        };
+        assert!(matches!(
+            records.as_slice(),
+            [
+                SecretValue::InternationalAccount(_),
+                SecretValue::DomesticAccount(_)
+            ]
         ));
     }
 
@@ -386,10 +459,9 @@ mod tests {
             ..NO_BANK
         });
         assert!(matches!(
-            (PersonalImportItem {
+            ImportItemDisposition::from(PersonalImportItem {
                 parts: invalid_domestic
-            })
-            .disposition(),
+            }),
             ImportItemDisposition::Skipped(ImportSkipReason::InvalidPersonalData)
         ));
         assert!(matches!(
@@ -417,11 +489,11 @@ mod tests {
     #[test]
     fn exported_account_numbers_with_country_letters_are_ibans() {
         assert!(matches!(
-            (ExportedAccountNumber { raw: " gb82 west" }).kind(),
+            ExportedAccountNumberKind::from(ExportedAccountNumber { raw: " gb82 west" }),
             ExportedAccountNumberKind::Iban(_)
         ));
         assert!(matches!(
-            (ExportedAccountNumber { raw: "000123" }).kind(),
+            ExportedAccountNumberKind::from(ExportedAccountNumber { raw: "000123" }),
             ExportedAccountNumberKind::Domestic(_)
         ));
     }

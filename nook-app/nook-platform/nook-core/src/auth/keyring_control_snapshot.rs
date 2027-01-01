@@ -7,10 +7,11 @@
 
 use std::iter;
 
-use nook_auth2::{KeyringId, RecoveryStrength};
+use nook_auth2::{AppId, KeyringId, MemberLabel, RecoveryStrength};
 use nook_event_log::{
     KeyringControlMember, KeyringControlState, KeyringJoinRequest, KeyringMemberApprover,
-    KeyringMountTarget, KeyringProviderMount, KeyringVaultDekLookup, MemberDevice,
+    KeyringMemberKind, KeyringMountTarget, KeyringProviderMount, KeyringVaultDekLookup,
+    MemberDevice,
 };
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -101,23 +102,29 @@ impl From<&KeyringMemberApprover> for KeyringMemberApprovalView {
 #[serde(rename_all = "camelCase")]
 pub struct KeyringRecoveryPassphraseView {
     /// The recovery member's id, which removing it names.
-    pub id: String,
-    pub label: String,
+    #[tsify(type = "string")]
+    pub id: AppId,
+    #[tsify(type = "string")]
+    pub label: MemberLabel,
     pub strength: RecoveryStrength,
 }
 
 impl KeyringRecoveryPassphraseView {
-    /// Every recovery passphrase on the keyring.
+    /// Select only recovery members, preserving the signed labels and roster order.
     #[must_use]
-    pub fn list(state: &KeyringControlState) -> Vec<Self> {
-        state
-            .recovery_members()
-            .map(|(member, recovery)| Self {
-                id: member.keys.app_id.as_str().to_owned(),
-                label: member.keys.label.as_str().to_owned(),
-                strength: recovery.strength,
-            })
-            .collect()
+    pub fn select(members: Vec<KeyringControlMember>) -> Vec<Self> {
+        let mut passphrases = Vec::new();
+        for member in members {
+            match member.kind {
+                KeyringMemberKind::App { .. } => {}
+                KeyringMemberKind::Recovery(recovery) => passphrases.push(Self {
+                    id: member.keys.app_id,
+                    label: member.keys.label,
+                    strength: recovery.strength,
+                }),
+            }
+        }
+        passphrases
     }
 }
 
@@ -250,7 +257,7 @@ impl KeyringMountView {
             provider,
             target,
             connected_here: providers.iter().any(|provider| {
-                provider.keyring_mount_capability()
+                KeyringMountCapability::from(provider)
                     == KeyringMountCapability::Mountable(mount.target.clone())
             }),
         }
@@ -373,7 +380,9 @@ impl KeyringControlSnapshot {
                 .iter()
                 .map(|mount| KeyringMountView::from_mount(mount, providers))
                 .collect(),
-            recovery_passphrases: KeyringRecoveryPassphraseView::list(state),
+            recovery_passphrases: KeyringRecoveryPassphraseView::select(
+                KeyringControlState::from(verified).members,
+            ),
         })
     }
 }
@@ -382,10 +391,33 @@ impl KeyringControlSnapshot {
 mod tests {
     use std::slice;
 
-    use super::{KeyringMountProvider, KeyringMountView};
-    use crate::{
-        KeyringProviderMount, ProviderMountId, S3Connection, StorageProvider, StoredProvider,
+    use super::{
+        AppId, KeyringMountProvider, KeyringMountView, KeyringRecoveryPassphraseView, MemberLabel,
+        RecoveryStrength,
     };
+    use crate::{
+        KeyringMountTarget, KeyringProviderMount, ProviderMountId, S3Connection, StorageProvider,
+        StoredProvider,
+    };
+
+    #[test]
+    fn recovery_passphrase_wire_preserves_id_label_and_strength() -> anyhow::Result<()> {
+        let view = KeyringRecoveryPassphraseView {
+            id: AppId::parse("0123456789abcdef")?,
+            label: MemberLabel::from(" Paper in the safe ".to_owned()),
+            strength: RecoveryStrength::High,
+        };
+        let encoded = serde_json::to_string(&view)?;
+        assert_eq!(
+            encoded,
+            r#"{"id":"0123456789abcdef","label":" Paper in the safe ","strength":"high"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<KeyringRecoveryPassphraseView>(&encoded)?,
+            view
+        );
+        Ok(())
+    }
 
     #[test]
     fn an_s3_mount_shows_its_location_and_whether_this_app_connects_it() -> anyhow::Result<()> {
@@ -393,7 +425,7 @@ mod tests {
         let mount = KeyringProviderMount {
             mount_id: ProviderMountId::generate()?,
             label: "S3 · nook-dev/e2e/run-1".to_owned(),
-            target: config.mount_target(),
+            target: KeyringMountTarget::from(&config),
         };
         let mut row = StorageProvider::fixture("s3", StoredProvider::S3(config));
         let view = KeyringMountView::from_mount(&mount, slice::from_ref(&row));

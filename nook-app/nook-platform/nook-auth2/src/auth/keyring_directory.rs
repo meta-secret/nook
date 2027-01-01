@@ -527,7 +527,7 @@ mod tests {
             let directory = KeyringDirectory::from_records(vec![keyring], selected)?;
             let stored = serde_json::to_string(&directory)?;
             let read = KeyringDirectoryV1::decode(&stored)?;
-            let current = read.into_validated()?;
+            let current = KeyringDirectory::try_from(read)?;
             let [owner] = current.selected()?.members.as_slice() else {
                 anyhow::bail!("a single owner should survive the directory round trip");
             };
@@ -547,7 +547,9 @@ mod tests {
             ..KeyringDirectory::empty()
         };
         assert!(matches!(
-            KeyringDirectoryV1::decode(&serde_json::to_string(&invalid)?)?.into_validated(),
+            KeyringDirectory::try_from(KeyringDirectoryV1::decode(&serde_json::to_string(
+                &invalid
+            )?)?),
             Err(MultiDeviceError::DuplicateKeyring { .. })
         ));
         let duplicate = record.clone();

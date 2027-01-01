@@ -88,18 +88,13 @@ mod test_fixtures {
         /// The secret access key of the S3 test connection.
         pub(crate) const S3_SECRET: &'static str = "TEST-ONLY-device-a-secret-not-real";
 
-        /// A test-only credential text.
-        pub(crate) fn secret(text: &str) -> Result<ProviderSecretText, ValidationError> {
-            ProviderSecretText::try_from(text.to_owned())
-        }
-
         /// A GitHub connection with a test-only token.
         pub(crate) fn github_connection(
             token: &str,
             repo: &str,
         ) -> Result<StorageConnection, ValidationError> {
             Ok(StorageConnection::Github {
-                token: Self::secret(token)?,
+                token: ProviderSecretText::try_from(token.to_owned())?,
                 repo: repo.to_owned(),
             })
         }
@@ -116,7 +111,7 @@ mod test_fixtures {
                 "2026-01-01T00:00:00Z".to_owned(),
                 StoredProvider::Github(GithubProvider {
                     repository: StoredGithubRepository::Repository(repository.to_owned()),
-                    token: Self::secret(token)?,
+                    token: ProviderSecretText::try_from(token.to_owned())?,
                 }),
             ))
         }
@@ -180,6 +175,7 @@ pub use manager::{
     NookStoredCompanionPairingActivationCandidate, NookVaultManager, NookVaultNameState,
     NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver,
 };
+use nook_i18n::{CatalogMessage, keys};
 pub use storage::indexed_db::DeviceProtectionDeviceModeState;
 pub use storage::local_folder::NookLocalFolderConfig;
 pub use types::{
@@ -278,18 +274,40 @@ pub fn companion_pairing_provider_manifest_digest(
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn sentinel_genesis_phase_translation_key(phase: nook_core::SentinelGenesisPhase) -> String {
-    phase.translation_key().as_str().to_owned()
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn sentinel_genesis_phase_translation_key(
+    phase: nook_core::SentinelGenesisPhase,
+) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
+    Ok(CatalogMessage::from(keys::LoginKey::from(phase)).encode()?)
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
-    use nook_core::SentinelGenesisPhase;
+    use nook_core::{SentinelGenesisPhase, StoreId};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
+
+    #[wasm_bindgen_test]
+    fn typed_vault_keyring_exports_are_available_at_the_crate_boundary()
+    -> Result<(), crate::NookRejection> {
+        let store_id = NookStoreId::try_from(&StoreId::before_genesis_placeholder())?;
+        assert_eq!(
+            crate::TypedInput::decode(&store_id.value())?,
+            StoreId::before_genesis_placeholder()
+        );
+        assert_eq!(
+            NookStoreIdPresence::try_from("")
+                .map_err(NookError::from)?
+                .state(),
+            NookStoreIdPresenceState::Absent,
+        );
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     fn extension_scopes_and_sentinel_translation_are_typed() -> Result<(), crate::NookRejection> {
@@ -320,8 +338,8 @@ mod browser_tests {
         assert!(!is_extension_connect_scope("unknown"));
         let phase = SentinelGenesisPhase::Inactive;
         assert_eq!(
-            sentinel_genesis_phase_translation_key(phase),
-            phase.translation_key().as_str()
+            sentinel_genesis_phase_translation_key(phase)?.decode()?,
+            CatalogMessage::from(keys::LoginKey::SentinelGenesisPhaseInactive)
         );
         Ok(())
     }
@@ -356,9 +374,7 @@ pub(crate) use conversion::BrowserTimestamp;
 pub use types::TypedBoundaryError;
 pub(crate) use types::{TypedInput, TypedOutput};
 
-pub(crate) use conversion::{
-    LoadedVaultUnlockRequest, SyncResultSessionRequest, VaultMemberProjectionRequest,
-};
+pub(crate) use conversion::LoadedVaultUnlockRequest;
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use storage::event_db::EventDbRemoveEventFixture;

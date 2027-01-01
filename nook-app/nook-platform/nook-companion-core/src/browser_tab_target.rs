@@ -81,14 +81,14 @@ pub struct WebTabOrigin(String);
 #[serde(transparent)]
 pub struct WebTabDisplayHost(String);
 
-impl BrowserTabUrlObservation {
-    /// Classifies the tab. An absent or malformed URL is never a website target.
-    #[must_use]
-    pub fn classify(self) -> BrowserTabTarget {
-        match self {
-            Self::Unavailable {} => BrowserTabTarget::NonWeb,
-            Self::Observed { url } => WebTabAddress::try_from(url)
-                .map_or(BrowserTabTarget::NonWeb, BrowserTabTarget::from),
+/// Classifies the tab. An absent or malformed URL is never a website target.
+impl From<BrowserTabUrlObservation> for BrowserTabTarget {
+    fn from(observation: BrowserTabUrlObservation) -> Self {
+        match observation {
+            BrowserTabUrlObservation::Unavailable {} => Self::NonWeb,
+            BrowserTabUrlObservation::Observed { url } => {
+                WebTabAddress::try_from(url).map_or(Self::NonWeb, Self::from)
+            }
         }
     }
 }
@@ -123,7 +123,7 @@ impl TryFrom<BrowserTabUrl> for WebTabAddress {
 
 impl From<WebTabAddress> for BrowserTabTarget {
     fn from(address: WebTabAddress) -> Self {
-        match VaultHostObservation::new(&address.host).vault_app_hostname() {
+        match VaultAppHostname::from(VaultHostObservation::from(address.host.as_str())) {
             VaultAppHostname::Simple | VaultAppHostname::Sentinel => Self::NookVaultApp,
             VaultAppHostname::Unrelated => Self::Web(WebTabTarget {
                 origin: address.origin,
@@ -146,10 +146,9 @@ mod tests {
     impl WebTabCase {
         fn assert_classified(self) {
             assert_eq!(
-                BrowserTabUrlObservation::Observed {
+                BrowserTabTarget::from(BrowserTabUrlObservation::Observed {
                     url: BrowserTabUrl::from(self.url.to_owned()),
-                }
-                .classify(),
+                }),
                 BrowserTabTarget::Web(WebTabTarget {
                     origin: WebTabOrigin(self.origin.to_owned()),
                     display_host: WebTabDisplayHost(self.display_host.to_owned()),
@@ -168,10 +167,9 @@ mod tests {
     impl TabKindCase {
         fn assert_classified(self) {
             assert_eq!(
-                BrowserTabUrlObservation::Observed {
+                BrowserTabTarget::from(BrowserTabUrlObservation::Observed {
                     url: BrowserTabUrl::from(self.url.to_owned()),
-                }
-                .classify(),
+                }),
                 self.expected,
                 "{}",
                 self.url
@@ -204,12 +202,11 @@ mod tests {
 
     #[test]
     fn web_targets_strip_userinfo_path_query_and_fragment() -> anyhow::Result<()> {
-        let target = BrowserTabUrlObservation::Observed {
+        let target = BrowserTabTarget::from(BrowserTabUrlObservation::Observed {
             url: BrowserTabUrl::from(
                 "https://alice:hunter2@example.com/reset?token=abc123#step".to_owned(),
             ),
-        }
-        .classify();
+        });
         assert_eq!(
             target,
             BrowserTabTarget::Web(WebTabTarget {
@@ -346,7 +343,7 @@ mod tests {
             .assert_classified();
         }
         assert_eq!(
-            BrowserTabUrlObservation::Unavailable {}.classify(),
+            BrowserTabTarget::from(BrowserTabUrlObservation::Unavailable {}),
             BrowserTabTarget::NonWeb
         );
     }
@@ -408,10 +405,9 @@ mod tests {
 
     #[test]
     fn target_wire_names_the_kind_and_carries_only_origin_and_display_host() -> anyhow::Result<()> {
-        let web = BrowserTabUrlObservation::Observed {
+        let web = BrowserTabTarget::from(BrowserTabUrlObservation::Observed {
             url: BrowserTabUrl::from("https://example.com:8443/login".to_owned()),
-        }
-        .classify();
+        });
         assert_eq!(
             serde_json::to_value(&web)?,
             serde_json::json!({
@@ -438,7 +434,7 @@ mod tests {
             "url": "https://example.com/login",
         }))?;
         assert_eq!(
-            observed.classify(),
+            BrowserTabTarget::from(observed),
             BrowserTabTarget::Web(WebTabTarget {
                 origin: WebTabOrigin("https://example.com".to_owned()),
                 display_host: WebTabDisplayHost("example.com".to_owned()),
@@ -446,7 +442,10 @@ mod tests {
         );
         let unavailable: BrowserTabUrlObservation =
             serde_json::from_value(serde_json::json!({ "kind": "Unavailable" }))?;
-        assert_eq!(unavailable.classify(), BrowserTabTarget::NonWeb);
+        assert_eq!(
+            BrowserTabTarget::from(unavailable),
+            BrowserTabTarget::NonWeb
+        );
         assert_eq!(
             serde_json::to_value(BrowserTabUrlObservation::Unavailable {})?,
             serde_json::json!({ "kind": "Unavailable" })

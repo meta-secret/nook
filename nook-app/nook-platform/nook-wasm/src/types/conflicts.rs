@@ -1,7 +1,7 @@
 use super::NookError;
 use crate::{TypedBoundaryError, TypedOutput};
 use js_sys::JsString;
-use nook_core::{EventId, SecretId, SecretReplacementConflict};
+use nook_core::{EventError, EventId, ObservedHeads, SecretId, SecretReplacementConflict};
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -48,7 +48,7 @@ impl NookReplacementCandidate {
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct NookReplacementConflict {
-    heads: Vec<EventId>,
+    heads: ObservedHeads,
     conflict: SecretReplacementConflict,
     old_secret_id: JsString,
     candidates: Vec<NookReplacementCandidate>,
@@ -90,12 +90,8 @@ impl NookReplacementConflict {
 }
 
 impl NookReplacementConflict {
-    pub(crate) fn heads(&self) -> &[EventId] {
-        &self.heads
-    }
-
-    pub(crate) fn into_heads(self) -> Vec<EventId> {
-        self.heads
+    pub(crate) fn verify_parents(&self, parents: &[EventId]) -> Result<(), EventError> {
+        self.heads.verify_publication(parents)
     }
 
     pub(crate) fn displayed_choices(&self) -> &SecretReplacementConflict {
@@ -106,6 +102,7 @@ impl NookReplacementConflict {
         heads: &[EventId],
         conflicts: BTreeMap<SecretId, SecretReplacementConflict>,
     ) -> Result<Vec<Self>, NookError> {
+        let heads = ObservedHeads::from(heads.to_vec());
         conflicts
             .into_values()
             .map(|conflict| {
@@ -121,7 +118,7 @@ impl NookReplacementConflict {
                     .map(NookReplacementCandidate::try_from)
                     .collect::<Result<_, _>>()?;
                 Ok(Self {
-                    heads: heads.to_vec(),
+                    heads: heads.clone(),
                     conflict,
                     old_secret_id,
                     candidates,
@@ -131,18 +128,27 @@ impl NookReplacementConflict {
     }
 }
 
+#[derive(Clone)]
+enum SecurityConflictReasons {
+    Rotations(Vec<nook_core::EpochRotationReason>),
+    Display(Vec<String>),
+}
+
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct NookSecurityConflict {
     events: Vec<String>,
-    reasons: Vec<String>,
+    reasons: SecurityConflictReasons,
 }
 
 #[wasm_bindgen]
 impl NookSecurityConflict {
     #[wasm_bindgen]
     pub fn from_display_parts(events: Vec<String>, reasons: Vec<String>) -> Self {
-        Self { events, reasons }
+        Self {
+            events,
+            reasons: SecurityConflictReasons::Display(reasons),
+        }
     }
 
     #[wasm_bindgen(getter)]
@@ -152,31 +158,39 @@ impl NookSecurityConflict {
 
     #[wasm_bindgen(getter)]
     pub fn reasons(&self) -> Vec<String> {
-        self.reasons.clone()
+        use nook_core::EpochRotationReason;
+        match &self.reasons {
+            SecurityConflictReasons::Display(labels) => labels.clone(),
+            SecurityConflictReasons::Rotations(rotations) => {
+                let mut labels = Vec::with_capacity(rotations.len());
+                for rotation in rotations {
+                    match rotation {
+                        EpochRotationReason::Genesis => labels.push("genesis".to_owned()),
+                        EpochRotationReason::DeviceRevoked => {
+                            labels.push("device-revoked".to_owned());
+                        }
+                        EpochRotationReason::AccessGrant => labels.push("access-grant".to_owned()),
+                        EpochRotationReason::ConcurrentVaultMutation => {
+                            labels.push("concurrent-vault-mutation".to_owned());
+                        }
+                    }
+                }
+                labels
+            }
+        }
     }
 }
 
-impl NookSecurityConflict {
-    pub(crate) fn security_conflicts_to_vec(
-        conflicts: Vec<nook_core::SecurityConflict>,
-    ) -> Result<Vec<NookSecurityConflict>, NookError> {
-        conflicts
-            .into_iter()
-            .map(|conflict| {
-                Ok(NookSecurityConflict {
-                    events: conflict
-                        .events
-                        .into_iter()
-                        .map(|event| event.as_str().to_owned())
-                        .collect(),
-                    reasons: conflict
-                        .reasons
-                        .into_iter()
-                        .map(|reason| reason.as_str().to_owned())
-                        .collect(),
-                })
-            })
-            .collect()
+impl From<nook_core::SecurityConflict> for NookSecurityConflict {
+    fn from(conflict: nook_core::SecurityConflict) -> Self {
+        Self {
+            events: conflict
+                .events
+                .into_iter()
+                .map(|event| event.to_string())
+                .collect(),
+            reasons: SecurityConflictReasons::Rotations(conflict.reasons),
+        }
     }
 }
 
@@ -224,6 +238,24 @@ mod projection_conflict_tests {
         }
         assert_eq!(candidates[0].secret_id(), projected[0]);
         assert_eq!(candidates[1].secret_id(), projected[1]);
+        Ok(())
+    }
+
+    #[test]
+    fn security_conflict_preserves_event_and_rotation_order() -> anyhow::Result<()> {
+        use nook_core::EpochRotationReason;
+        let first = format!("sha256u:{}", "A".repeat(43));
+        let second = format!("sha256u:B{}", "A".repeat(42));
+        let conflict = NookSecurityConflict::from(nook_core::SecurityConflict {
+            events: vec![EventId::parse(&first)?, EventId::parse(&second)?],
+            reasons: vec![
+                EpochRotationReason::DeviceRevoked,
+                EpochRotationReason::AccessGrant,
+            ],
+        });
+
+        assert_eq!(conflict.events(), vec![first, second]);
+        assert_eq!(conflict.reasons(), vec!["device-revoked", "access-grant"]);
         Ok(())
     }
 

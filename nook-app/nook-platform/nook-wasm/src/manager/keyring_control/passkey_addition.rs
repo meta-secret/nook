@@ -94,8 +94,9 @@ impl NookVaultManager {
             .await?;
         if selection == AddedKeyringSelection::InUse {
             self.reset_vault_session();
-            let signing = nook_core::SigningIdentity::try_from(&passkey.signer)?;
-            self.use_unlocked_app_key(&passkey.app_key, signing.public_key());
+            let signing_key = nook_core::DeviceSigningPublicKey::try_from(&passkey.signer)
+                .map_err(nook_core::EventError::from)?;
+            self.use_unlocked_app_key(&passkey.app_key, signing_key);
             self.device.authentication = DeviceAuthentication::Passkey;
             self.device.ceremony_rp = passkey.ceremony_rp;
         }
@@ -115,8 +116,8 @@ mod browser_tests {
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         AppKey, DeviceKeyProtectionSetup, PasskeyDeviceIdentityMaterial, PasskeyMemberSigner,
-        PasskeyRecoveryInput, PasskeyRecoveryRequest, SigningIdentity, WebAuthnCredentialId,
-        WebAuthnPrfOutput, WebAuthnUserHandle,
+        PasskeyRecoveryInput, PasskeyRecoveryRequest, WebAuthnCredentialId, WebAuthnPrfOutput,
+        WebAuthnUserHandle,
     };
     use wasm_bindgen_test::*;
 
@@ -155,7 +156,7 @@ mod browser_tests {
                 &nook_core::WebAuthnCredentialId::try_from(CREDENTIAL_ID.to_vec())?,
             )
             .into(),
-            app_key: AppKey::from_secret_str(material.identity_secret())?,
+            app_key: AppKey::try_from(material.identity_secret())?,
             record: material.record().clone(),
             signer: signer.clone(),
         };
@@ -227,12 +228,12 @@ mod browser_tests {
         )?;
         WasmFixture::js(manager.ensure_keyring_control_log().await)?;
         let material = recovered(&setup)?;
-        let PasskeyMemberSigner::Derived(signer) = material.signer().clone() else {
+        let PasskeyMemberSigner::Derived(signer) = material.signer() else {
             anyhow::bail!("a passkey-derived app key derives its signer");
         };
-        let derived = SigningIdentity::try_from(&signer)?.public_key();
+        let derived = nook_core::DeviceSigningPublicKey::try_from(signer)?;
         assert_eq!(
-            manager.ensure_signing_identity().await?.public_key(),
+            nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?),
             derived
         );
         let family = NookDatabase::load_keyring_directory()
@@ -292,7 +293,7 @@ mod browser_tests {
                 WasmFixture::js(manager.unlock_device_identity(PRF_OUTPUT.to_vec()).await)?;
             }
             assert_eq!(
-                manager.ensure_signing_identity().await?.public_key(),
+                nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?),
                 derived
             );
             assert_eq!(

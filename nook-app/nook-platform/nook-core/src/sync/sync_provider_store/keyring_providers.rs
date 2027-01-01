@@ -13,6 +13,7 @@
 use nook_auth2::AppId;
 use nook_event_log::KeyringControlState;
 
+use crate::errors::MultiDeviceResult;
 use crate::{
     ActiveVaultScope, AuthProvidersSnapshot, ProviderCredentialRejection, StorageProvider,
     StoredProvider,
@@ -47,15 +48,18 @@ impl AuthProvidersSnapshot {
             .iter()
             .filter(|member| &member.keys.app_id != own)
             .map(|member| {
-                let sealed = remote
-                    .clone()
-                    .seal_credentials_for(&member.keys.encryption_public_key)?;
+                let sealed =
+                    remote.sealed_credentials_projection(&member.keys.encryption_public_key)?;
                 Ok(AppProviderShare {
                     app_id: member.keys.app_id.clone(),
-                    providers: sealed.providers,
+                    providers: AuthProvidersSnapshot::from(sealed).providers,
                 })
             })
-            .collect()
+            .collect::<MultiDeviceResult<_>>()
+            .map_err(|cause| ProviderCredentialRejection {
+                snapshot: remote,
+                cause,
+            })
     }
 
     /// Take the keyring's remote providers another of its apps handed over.
@@ -86,11 +90,12 @@ impl AuthProvidersSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::errors::MultiDeviceError;
     use crate::{
         AppKey, EventId, GithubProvider, KeyringControlMember, KeyringId, KeyringMemberApprover,
-        KeyringMemberKeys, KeyringMemberKind, MemberDevice, MemberLabel, SigningIdentity,
+        KeyringMemberKeys, KeyringMemberKind, MemberDevice, MemberLabel, ProviderSecretText,
+        SigningIdentity,
     };
-    use std::slice;
 
     fn row(id: &str, provider: StoredProvider) -> StorageProvider {
         StorageProvider {
@@ -124,12 +129,10 @@ mod tests {
             .collect()
     }
 
-    /// The texts of every credential the rows hold.
-    fn secrets(providers: &[StorageProvider]) -> Vec<String> {
+    fn secrets(providers: &[StorageProvider]) -> Vec<&ProviderSecretText> {
         providers
             .iter()
             .flat_map(|provider| provider.provider.secrets())
-            .map(|secret| secret.expose().to_owned())
             .collect()
     }
 
@@ -138,12 +141,13 @@ mod tests {
         let members = apps
             .iter()
             .map(|app| {
+                let (signer, _) = SigningIdentity::generate()?;
                 Ok(KeyringControlMember {
                     keys: KeyringMemberKeys {
                         app_id: app.app_id().clone(),
                         encryption_public_key: app.public_key(),
-                        signing_public_key: SigningIdentity::generate()?.0.public_key(),
-                        label: MemberLabel::from_trusted("app".to_owned()),
+                        signing_public_key: (&signer).into(),
+                        label: MemberLabel::from("app".to_owned()),
                     },
                     approved_in: EventId::parse(&format!("sha256u:{}A", "a".repeat(42)))?,
                     kind: KeyringMemberKind::App {
@@ -181,17 +185,19 @@ mod tests {
 
         let shares = providers
             .shares_for_keyring_apps(&state, web.app_id())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
 
         let recipients: Vec<&AppId> = shares.iter().map(|share| &share.app_id).collect();
         assert_eq!(recipients, vec![extension.app_id(), phone.app_id()]);
+        let expected = secrets(&providers.providers);
         for (share, app) in shares.iter().zip([&extension, &phone]) {
             assert_eq!(ids(&share.providers), vec!["github"]);
-            assert_ne!(secrets(&share.providers), vec!["github_pat_11KEYRING"]);
+            assert_ne!(secrets(&share.providers), expected);
             let opened = snapshot(share.providers.clone())
                 .open_credentials(app)
-                .map_err(ProviderCredentialRejection::into_cause)?;
-            assert_eq!(secrets(&opened.providers), vec!["github_pat_11KEYRING"]);
+                .map_err(MultiDeviceError::from)?;
+            let opened = AuthProvidersSnapshot::from(opened);
+            assert_eq!(secrets(&opened.providers), expected);
         }
         // Another app's copy does not open with this key.
         let phone_copy = shares
@@ -215,7 +221,7 @@ mod tests {
 
         let shares = providers
             .shares_for_keyring_apps(&state, web.app_id())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
 
         let [share] = shares.as_slice() else {
             anyhow::bail!("the extension gets exactly one share");
@@ -224,8 +230,8 @@ mod tests {
         assert_ne!(share.providers, vec![s3.clone()]);
         let opened = snapshot(share.providers.clone())
             .open_credentials(&extension)
-            .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(opened.providers, vec![s3]);
+            .map_err(MultiDeviceError::from)?;
+        assert_eq!(AuthProvidersSnapshot::from(opened).providers, vec![s3]);
         Ok(())
     }
 
@@ -237,7 +243,7 @@ mod tests {
 
         let shares = providers
             .shares_for_keyring_apps(&state, web.app_id())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
 
         assert!(shares.is_empty());
         Ok(())
@@ -259,13 +265,7 @@ mod tests {
         let taken = held.replace_keyring_providers(&incoming);
 
         assert_eq!(ids(&taken.providers), vec!["local", "github", "drive"]);
-        assert_eq!(
-            taken
-                .providers
-                .get(1)
-                .map(|provider| secrets(slice::from_ref(provider))),
-            Some(vec!["new".to_owned()])
-        );
+        assert_eq!(taken.providers.get(1), incoming.get(1));
         assert_eq!(taken.active_vault_store_id, held.active_vault_store_id);
         Ok(())
     }

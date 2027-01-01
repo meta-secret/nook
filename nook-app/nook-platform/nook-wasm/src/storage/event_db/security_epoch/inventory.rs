@@ -38,12 +38,6 @@ impl InventoryCoverage {
     }
 }
 
-impl LocalInventory {
-    pub(crate) fn available(&self) -> BTreeSet<EventId> {
-        self.bodies.keys().cloned().collect()
-    }
-}
-
 impl VaultEventPersistence<'_> {
     fn body_range(&self, after: &str) -> Result<KeyRange, NookError> {
         let start = self.event_key("");

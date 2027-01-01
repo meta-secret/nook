@@ -3,7 +3,7 @@
 mod restore;
 use super::S3Pull;
 use super::checkpoint::CheckpointAction;
-use super::cloud::{NativeInventories, NativeScope};
+use super::cloud::{NativeInventories, NativeScope, ProviderFloorRef};
 use super::{PreparedGoogleDrive, PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::CheckpointDevice;
@@ -11,7 +11,7 @@ use crate::storage::checked_event_write::CheckedEventWrite;
 use crate::storage::drive_events::{DriveDiscovery, DriveEventStore, DriveProbe, DrivePublication};
 use crate::storage::event_store::{EventStore, RemoteEventStore};
 use crate::storage::github_events::{
-    GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication, GitHubRepository,
+    GitHubDiscovery, GitHubDiscoveryRequest, GitHubListing, GitHubPublication,
 };
 use crate::storage::icloud::{
     ICloudDiscovery, ICloudDiscoveryRequest, ICloudListing, ICloudLocation, ICloudPublication,
@@ -84,7 +84,7 @@ impl TryFrom<&RemoteProvider> for InventoryCursor {
 impl LogInventories {
     fn scoped(&mut self, remote: &PreparedRemote) -> Result<&mut InventoryCursor, NookError> {
         let generation = CredentialGeneration::try_from(&remote.provider)?;
-        let scope = match self.feeds.entry(remote.cache_ref()) {
+        let scope = match self.feeds.entry(ProviderCacheRef::from(remote)) {
             Entry::Occupied(entry) => {
                 let scope = entry.into_mut();
                 if scope.generation != generation {
@@ -106,7 +106,7 @@ impl LogInventories {
     fn current(&self, remote: &PreparedRemote) -> Result<&InventoryCursor, NookError> {
         let generation = CredentialGeneration::try_from(&remote.provider)?;
         self.feeds
-            .get(&remote.cache_ref())
+            .get(&ProviderCacheRef::from(remote))
             .filter(|entry| entry.generation == generation)
             .map(|entry| &entry.cursor)
             .ok_or(NookError::CloudInventoryConflict)
@@ -201,13 +201,14 @@ impl PreparedRemote {
         let log = inventories.logs.entry(location.clone()).or_default();
         let (placement, ids) = match (&self.provider, log.scoped(self)?) {
             (RemoteProvider::Github(github), InventoryCursor::Github(discovery)) => {
-                let listing: GitHubListing =
-                    GitHubRepository::prepared(&github.token, github.repository.as_str())
-                        .discover(GitHubDiscoveryRequest {
-                            location,
-                            discovery,
-                        })
-                        .await?;
+                let listing: GitHubListing = github
+                    .repository
+                    .open(&github.token)
+                    .discover(GitHubDiscoveryRequest {
+                        location,
+                        discovery,
+                    })
+                    .await?;
                 (listing.placement, listing.ids)
             }
             (RemoteProvider::ICloud(icloud), InventoryCursor::ICloud(discovery)) => {
@@ -229,7 +230,7 @@ impl PreparedRemote {
             }
             _ => return Err(NookError::CloudInventoryConflict),
         };
-        let target = self.floor_ref()?;
+        let target = ProviderFloorRef::try_from(self)?;
         let state = inventories.native.log(&target, location);
         match placement {
             VaultPlacement::Filed(placed) => {
@@ -258,7 +259,7 @@ impl PreparedRemote {
     ) -> Result<BTreeSet<EventId>, NookError> {
         let location = request.location;
         let inventories = request.inventories;
-        let provider = self.cache_ref();
+        let provider = ProviderCacheRef::from(self);
         let inventory = inventories.s3.inventory(provider.clone(), location);
         let storage = S3Storage { connection };
         // The authenticated claim may be consumed once by this operation's
@@ -307,7 +308,7 @@ impl ProviderInventories {
             placed,
             ids,
         } = request;
-        let target = remote.floor_ref()?;
+        let target = ProviderFloorRef::try_from(remote)?;
         let action = match &device {
             CheckpointDevice::Unavailable => CheckpointAction::FloorOnly,
             CheckpointDevice::Unlocked(device) => {
@@ -334,7 +335,11 @@ impl ProviderInventories {
             .await
     }
 
-    pub(in crate::manager) fn retire(&mut self, target: String, location: &EventLogLocation) {
+    pub(in crate::manager) fn retire(
+        &mut self,
+        target: ProviderFloorRef,
+        location: &EventLogLocation,
+    ) {
         self.native.retire(target, location);
         self.invalidate(location);
     }
@@ -350,7 +355,7 @@ impl ProviderInventories {
             approved,
             events,
         } = request;
-        let target = remote.floor_ref()?;
+        let target = ProviderFloorRef::try_from(remote)?;
         let slot = self.native.log(&target, placed.location());
         let batch = events
             .iter()

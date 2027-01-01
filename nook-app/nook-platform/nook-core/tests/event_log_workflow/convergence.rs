@@ -113,7 +113,7 @@ fn epoch_rotation_decrypts_under_new_key() -> VaultResult<()> {
             user_records: &user_records,
             ..rotation.request(&new_keys)
         })
-        .map_err(nook_core::VaultEventSessionRejection::into_cause)?;
+        .map_err(nook_core::VaultError::from)?;
     assert_ne!(rotated.keys.secrets_key, device.keys.secrets_key);
     assert_eq!(rotated.keys, &new_keys);
     device.session = rotated.session;

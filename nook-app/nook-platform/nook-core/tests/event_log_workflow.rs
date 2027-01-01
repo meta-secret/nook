@@ -3,8 +3,8 @@
 use nook_core::EventPublicationDestination;
 use nook_core::LocalEventBytes;
 use nook_core::{
-    AppId, LocalEventStore, ObservedHeads, SigningIdentity, SymmetricKey, VaultCrypto, VaultError,
-    VaultEventSession, VaultKeys,
+    AppId, LocalEventStore, ObservedHeads, SecretPayloadYaml, SigningIdentity, SymmetricKey,
+    VaultCrypto, VaultError, VaultEventSession, VaultKeys,
 };
 
 use std::slice;
@@ -32,7 +32,7 @@ impl EventLogDevice {
         let public_key = member.public_key();
         let approval = VaultOperation::JoinApproved {
             device_id: member.app_id().clone(),
-            signing_public_key: signing.public_key(),
+            signing_public_key: (&signing).into(),
             label: nook_core::MemberLabel::from("Peer".to_owned()),
             secrets_key_ciphertext: self.keys.secrets_key.seal_for(&public_key)?,
             members_key_ciphertext: self.keys.members_key.seal_for(&public_key)?,
@@ -235,7 +235,7 @@ fn rotation_grants_both_new_keys_only_to_surviving_members() -> VaultResult<()> 
     let rotated = device
         .session
         .rotate_security_epoch(rotation.request(&fresh))
-        .map_err(nook_core::VaultEventSessionRejection::into_cause)?;
+        .map_err(nook_core::VaultError::from)?;
     let graph = rotated
         .session
         .store
@@ -256,7 +256,7 @@ fn rotation_grants_both_new_keys_only_to_surviving_members() -> VaultResult<()> 
     else {
         panic!("authorized rotation must publish its grant checkpoint");
     };
-    let view = nook_core::VaultRecordView::new(records);
+    let view = nook_core::VaultRecordView::from(records);
     assert_eq!(view.secrets_key(&survivor)?, fresh.secrets_key);
     assert_eq!(view.members_key(&survivor)?, fresh.members_key);
     assert!(matches!(
@@ -275,7 +275,7 @@ fn authenticated_rotation_retry_reuses_both_signed_events() -> VaultResult<()> {
     let first = device
         .session
         .rotate_security_epoch(rotation.request(&fresh))
-        .map_err(nook_core::VaultEventSessionRejection::into_cause)?
+        .map_err(nook_core::VaultError::from)?
         .session;
     // A genuine signature under a different event address cannot satisfy the retry.
     let heads = first.store.load_graph(&first.store_id)?.heads();
@@ -308,7 +308,7 @@ fn authenticated_rotation_retry_reuses_both_signed_events() -> VaultResult<()> {
     retry.store.clone_from(&first.store);
     let replayed = retry
         .rotate_security_epoch(rotation.request(&fresh))
-        .map_err(nook_core::VaultEventSessionRejection::into_cause)?
+        .map_err(nook_core::VaultError::from)?
         .session;
     assert_eq!(first.store.event_ids().len(), 3);
     assert_eq!(replayed.store.event_ids(), first.store.event_ids());
@@ -464,14 +464,16 @@ impl SecureNoteFixture<'_> {
         });
         let identity_fingerprint = value.identity_fingerprint(&device.keys.secrets_key)?;
         let fingerprint = value.fingerprint(&device.keys.secrets_key)?;
-        let ciphertext = device.crypto.encrypt_value(value.to_yaml()?)?;
+        let ciphertext = device
+            .crypto
+            .encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         let operation = VaultOperation::SecretCreated {
             secret: EncryptedSecretPayload {
                 id: SecretId::parse(secret_id)?,
                 secret_type: SecretType::SecureNote,
                 ciphertext: OpaqueCiphertext::from(ciphertext),
-                identity_fingerprint,
-                fingerprint,
+                identity_fingerprint: identity_fingerprint.into(),
+                fingerprint: fingerprint.into(),
             },
         };
         Ok(device.append_signed(vec![operation])?.device)

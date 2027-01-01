@@ -6,7 +6,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::secret_view::WebsiteHost;
+use super::secret_view::{CatalogWebsiteHost, WebsiteHost};
 
 use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
@@ -27,7 +27,7 @@ pub enum AuthenticatorIssuerHostsError {
 /// (`OpenAI` / `openai` → `openai`) so WASM and native share one lookup table.
 #[derive(Debug)]
 pub struct AuthenticatorIssuerHosts {
-    by_issuer: HashMap<String, String>,
+    by_issuer: HashMap<String, WebsiteHost>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub enum AuthenticatorHostResolution {
 impl AuthenticatorWebsiteHostRequest<'_> {
     #[must_use]
     pub(crate) fn explicit_or_domain_host(&self) -> AuthenticatorHostResolution {
-        if let Ok(from_url) = WebsiteHost::normalize(self.website_url) {
+        if let Ok(from_url) = WebsiteHost::try_from(self.website_url) {
             return AuthenticatorHostResolution::Resolved(from_url);
         }
 
@@ -52,7 +52,7 @@ impl AuthenticatorWebsiteHostRequest<'_> {
         if issuer.is_empty() || !(issuer.contains("://") || issuer.contains('.')) {
             return AuthenticatorHostResolution::UnmappedIssuer;
         }
-        match WebsiteHost::normalize(issuer) {
+        match WebsiteHost::try_from(issuer) {
             Ok(host) => AuthenticatorHostResolution::Resolved(host),
             Err(_) => AuthenticatorHostResolution::UnmappedIssuer,
         }
@@ -77,15 +77,13 @@ impl<'de> Deserialize<'de> for AuthenticatorIssuerHosts {
                 let mut by_issuer = HashMap::with_capacity(map.size_hint().unwrap_or(0));
                 while let Some((issuer, host)) = map.next_entry::<String, String>()? {
                     let key = AuthenticatorIssuerHosts::normalize_lookup_key(&issuer);
-                    let host = host.trim().to_owned();
                     if key.is_empty() {
                         return Err(de::Error::custom("issuer key must not be empty"));
                     }
-                    if host.is_empty() {
-                        return Err(de::Error::custom(format!(
-                            "host for issuer `{key}` must not be empty"
-                        )));
-                    }
+                    let host = WebsiteHost::try_from(CatalogWebsiteHost::from(host.as_str()))
+                        .map_err(|_| {
+                            de::Error::custom(format!("host for issuer `{key}` must not be empty"))
+                        })?;
                     by_issuer.insert(key, host);
                 }
                 Ok(AuthenticatorIssuerHosts { by_issuer })
@@ -135,7 +133,7 @@ impl AuthenticatorIssuerHosts {
             return AuthenticatorHostResolution::UnmappedIssuer;
         }
         match self.by_issuer.get(&key) {
-            Some(host) => AuthenticatorHostResolution::Resolved(WebsiteHost(host.clone())),
+            Some(host) => AuthenticatorHostResolution::Resolved(host.clone()),
             None => AuthenticatorHostResolution::UnmappedIssuer,
         }
     }
@@ -169,12 +167,12 @@ mod tests {
         let hosts: AuthenticatorIssuerHosts =
             serde_json::from_str(r#"{ "OpenAI": "openai.com", "Epic Games": "epicgames.com" }"#)?;
         assert_eq!(
-            hosts.by_issuer.get("openai").map(String::as_str),
-            Some("openai.com")
+            hosts.by_issuer.get("openai"),
+            Some(&WebsiteHost::try_from("openai.com")?)
         );
         assert_eq!(
-            hosts.by_issuer.get("epicgames").map(String::as_str),
-            Some("epicgames.com")
+            hosts.by_issuer.get("epicgames"),
+            Some(&WebsiteHost::try_from("epicgames.com")?)
         );
 
         assert!(
@@ -189,19 +187,19 @@ mod tests {
         let bundled = bundled()?;
         assert_eq!(
             bundled.mapped_host("OpenAI"),
-            AuthenticatorHostResolution::Resolved(WebsiteHost("openai.com".to_owned()))
+            AuthenticatorHostResolution::Resolved(WebsiteHost::try_from("openai.com")?)
         );
         assert_eq!(
             bundled.mapped_host("GitHub"),
-            AuthenticatorHostResolution::Resolved(WebsiteHost("github.com".to_owned()))
+            AuthenticatorHostResolution::Resolved(WebsiteHost::try_from("github.com")?)
         );
         assert_eq!(
             bundled.mapped_host("Namecheap"),
-            AuthenticatorHostResolution::Resolved(WebsiteHost("namecheap.com".to_owned()))
+            AuthenticatorHostResolution::Resolved(WebsiteHost::try_from("namecheap.com")?)
         );
         assert_eq!(
             bundled.mapped_host("Epic Games"),
-            AuthenticatorHostResolution::Resolved(WebsiteHost("epicgames.com".to_owned()))
+            AuthenticatorHostResolution::Resolved(WebsiteHost::try_from("epicgames.com")?)
         );
         assert_eq!(
             bundled.mapped_host("Totally Unknown Service"),
@@ -218,7 +216,7 @@ mod tests {
                 website_url: "https://www.openai.com/account",
                 issuer: "GitHub",
             }),
-            AuthenticatorHostResolution::Resolved(WebsiteHost("openai.com".to_owned()))
+            AuthenticatorHostResolution::Resolved(WebsiteHost::try_from("openai.com")?)
         );
         Ok(())
     }
@@ -231,14 +229,14 @@ mod tests {
                 website_url: "",
                 issuer: "https://github.com",
             }),
-            AuthenticatorHostResolution::Resolved(WebsiteHost("github.com".to_owned()))
+            AuthenticatorHostResolution::Resolved(WebsiteHost::try_from("github.com")?)
         );
         assert_eq!(
             bundled.resolve_website_host(AuthenticatorWebsiteHostRequest {
                 website_url: "",
                 issuer: "OpenAI",
             }),
-            AuthenticatorHostResolution::Resolved(WebsiteHost("openai.com".to_owned()))
+            AuthenticatorHostResolution::Resolved(WebsiteHost::try_from("openai.com")?)
         );
         Ok(())
     }

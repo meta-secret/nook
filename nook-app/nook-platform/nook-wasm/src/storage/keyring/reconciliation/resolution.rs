@@ -17,8 +17,8 @@ use crate::storage::keyring::{
 };
 use crate::{NookDatabase, NookError};
 use nook_core::{
-    AppKey, EnginePrecondition, EventId, KeyringDirectory, KeyringVaultEventId, StoreId,
-    VaultReconciliation, VaultReconciliationCommit, VaultReconciliationRequest,
+    AppKey, EnginePrecondition, EventId, KeyringDirectory, KeyringVaultEventId, MultiDeviceError,
+    StoreId, VaultReconciliation, VaultReconciliationCommit, VaultReconciliationRequest,
     VerifiedVaultReconciliation,
 };
 
@@ -122,7 +122,9 @@ impl<'a> ConnectedVaultReconciliation<'a> {
                 store_id: row_key,
             })
             .await?;
-        let journal = self.read_journal(&transaction).await?;
+        let journal = KeyringReconciliationStore::from(self.store_id)
+            .read_journal(&transaction)
+            .await?;
         let graph = events.load_graph(row_key)?;
         let heads = graph.heads();
         let checkpoint = match heads.as_slice() {
@@ -174,7 +176,7 @@ impl<'a> ConnectedVaultReconciliation<'a> {
             VaultReconciliation::Verified(proof) => {
                 proof
                     .import_into_directory(current)
-                    .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?
+                    .map_err(MultiDeviceError::from)?
                     .directory
             }
         };
@@ -187,21 +189,23 @@ impl<'a> ConnectedVaultReconciliation<'a> {
             },
         ))
     }
+}
 
+impl KeyringReconciliationStore<'_> {
     async fn read_journal(
         &self,
         transaction: &MembershipTransaction,
     ) -> Result<ReconciliationJournal, NookError> {
         let stored = NookDatabase::read_string_record(ReadStringRecordRequest {
             store: &transaction.vault,
-            key: &KeyringReconciliationStore::new(self.store_id).key(),
+            key: &self.key,
             context: "Keyring reconciliation",
         })
         .await?;
         let StoredStringRecord::Stored(marker) = stored else {
             return Ok(ReconciliationJournal::Absent);
         };
-        let pending = PendingKeyringReconciliation::decode(&marker)?;
+        let pending = PendingKeyringReconciliation::try_from(marker.as_str())?;
         if pending.store_id != *self.store_id {
             return Err(NookError::IndexedDb(
                 "Keyring reconciliation marker names another vault.".to_owned(),
@@ -225,7 +229,9 @@ impl<'a> ConnectedVaultReconciliation<'a> {
             checkpoint,
         })
     }
+}
 
+impl<'a> ConnectedVaultReconciliation<'a> {
     fn select_marker(
         &self,
         journal: ReconciliationJournal,
@@ -279,7 +285,7 @@ impl<'a> ResolvedKeyringPersistence<'a> {
 impl PersistedKeyringReconciliation<'_> {
     async fn complete(self) -> Result<(), NookError> {
         if let ReconciliationCleanup::ConsumeExact { store_id, marker } = self.cleanup {
-            KeyringReconciliationStore::new(store_id)
+            KeyringReconciliationStore::from(store_id)
                 .clear_consumed(&marker)
                 .await?;
         }
@@ -290,7 +296,10 @@ impl PersistedKeyringReconciliation<'_> {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod browser_tests {
     use super::super::fixture::{SignedFrontier, SignedVault};
-    use super::super::{PendingKeyringReconciliation, PendingKeyringReconciliationProgress};
+    use super::super::{
+        AtomicStringWrite, KeyringReconciliationStore, PendingKeyringReconciliation,
+        PendingKeyringReconciliationProgress,
+    };
     use super::{Checkpoint, ReconciliationAdmission, ResolvedKeyringPersistence};
     use crate::storage::keyring::KEYRING_DIRECTORY_KEY;
     use crate::{IdbPutStringRequest, NookDatabase, NookError, StoredStringRecord};
@@ -339,12 +348,24 @@ mod browser_tests {
             Ok(())
         }
 
-        async fn replace_marker(&self, marker: &str) -> Result<(), NookError> {
-            NookDatabase::idb_put_string(IdbPutStringRequest {
-                key: &self.vault.journal().key(),
-                value: marker,
-            })
-            .await
+        async fn replace_marker(&self, marker: &AtomicStringWrite) -> Result<(), NookError> {
+            KeyringReconciliationStore::from(&self.vault.store_id)
+                .install_fixture(marker)
+                .await
+        }
+
+        async fn assert_written(&self, expected: &AtomicStringWrite) -> Result<(), NookError> {
+            let StoredStringRecord::Stored(actual) = self.vault.marker().await? else {
+                return Err(NookError::invariant("expected the replacement journal"));
+            };
+            expected.assert_wire(&actual);
+            Ok(())
+        }
+    }
+
+    impl KeyringReconciliationStore<'_> {
+        async fn install_fixture(&self, marker: &AtomicStringWrite) -> Result<(), NookError> {
+            marker.install_fixture(&self.key).await
         }
     }
 
@@ -380,9 +401,9 @@ mod browser_tests {
     async fn invalid_journal_or_directory_preserves_both_records() -> Result<(), NookError> {
         let fixture = PersistenceFixture::install().await?;
         let before = NookDatabase::idb_get_string(KEYRING_DIRECTORY_KEY).await?;
-        let mut forged = PendingKeyringReconciliation::decode(&fixture.marker)?;
+        let mut forged = PendingKeyringReconciliation::try_from(fixture.marker.as_str())?;
         forged.previous_checkpoint = KeyringVaultEventId::try_from(&fixture.committed.checkpoint)?;
-        let forged = forged.encode()?;
+        let forged = AtomicStringWrite::try_from(&forged)?;
         fixture.replace_marker(&forged).await?;
         assert!(
             fixture
@@ -392,15 +413,14 @@ mod browser_tests {
                 .await
                 .is_err()
         );
-        assert_eq!(
-            fixture.vault.marker().await?,
-            StoredStringRecord::Stored(forged)
-        );
+        fixture.assert_written(&forged).await?;
         assert_eq!(
             NookDatabase::idb_get_string(KEYRING_DIRECTORY_KEY).await?,
             before
         );
-        fixture.replace_marker(&fixture.marker).await?;
+        fixture
+            .replace_marker(&AtomicStringWrite::from(fixture.marker.clone()))
+            .await?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: KEYRING_DIRECTORY_KEY,
             value: "{malformed",
@@ -475,13 +495,10 @@ mod browser_tests {
                 plan_envelope: fixture.vault.app_key.seal_utf8("successor")?,
             },
         };
-        let successor_raw = successor.encode()?;
+        let successor_raw = AtomicStringWrite::try_from(&successor)?;
         fixture.replace_marker(&successor_raw).await?;
         persisted.complete().await?;
-        assert_eq!(
-            fixture.vault.marker().await?,
-            StoredStringRecord::Stored(successor_raw)
-        );
+        fixture.assert_written(&successor_raw).await?;
         NookDatabase::clear_vault_db().await
     }
 
@@ -498,8 +515,7 @@ mod browser_tests {
         let vault = SignedVault::new().await?;
         let stale = vault.genesis().await?;
         let current = vault.rotate(&stale).await?;
-        let persistence =
-            crate::storage::event_db::VaultEventPersistence::new((&vault.store_id).into());
+        let persistence = crate::storage::event_db::VaultEventPersistence::from(&vault.store_id);
         assert!(
             persistence
                 .strict_epoch_heads(&stale.key_epoch)

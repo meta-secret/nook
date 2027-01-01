@@ -248,10 +248,10 @@ mod tests {
             let [vault] = invite.vaults.as_mut_slice() else {
                 anyhow::bail!("the fixture invite opens one vault");
             };
-            vault.secrets_key = SymmetricKey::parse(Self::TEST_SECRETS_KEY)?;
-            vault.members_key = SymmetricKey::parse(Self::TEST_MEMBERS_KEY)?;
+            vault.keys.secrets_key = SymmetricKey::parse(Self::TEST_SECRETS_KEY)?;
+            vault.keys.members_key = SymmetricKey::parse(Self::TEST_MEMBERS_KEY)?;
             Ok(Self {
-                providers: EnrollmentProviders::single(EnrollmentProvider::from(
+                providers: EnrollmentProviders::from(EnrollmentProvider::from(
                     PersonalEnrollmentProvider::github(
                         GithubEnrollmentToken::Included {
                             pat: ProviderSecretText::try_from(
@@ -286,7 +286,7 @@ mod tests {
         let mut input = EnrollmentIssueInput::github_fixture()?;
         input.entry_id = " ".to_owned();
         input.keyring.label = "\n".to_owned();
-        input.providers = EnrollmentProviders::single(EnrollmentProvider::from(
+        input.providers = EnrollmentProviders::from(EnrollmentProvider::from(
             PersonalEnrollmentProvider::github(
                 GithubEnrollmentToken::Included {
                     pat: ProviderSecretText::try_from("github_pat_11AAAAbbbbCCCC".to_owned())?,
@@ -313,7 +313,7 @@ mod tests {
             entry_label: "",
         }
         .expect_rejection(&EnrollmentError::MalformedGithubProvider)?;
-        input.providers = EnrollmentProviders::single(EnrollmentProvider::from(
+        input.providers = EnrollmentProviders::from(EnrollmentProvider::from(
             PersonalEnrollmentProvider::local(),
         ));
         EnrollmentIssuance {
@@ -331,7 +331,7 @@ mod tests {
     fn checked_issuance_trims_only_the_existing_fields_and_keeps_wire_parameters()
     -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::from(
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
                 PersonalEnrollmentProvider::github(
                     GithubEnrollmentToken::Included {
                         pat: ProviderSecretText::try_from(" token ".to_owned())?,
@@ -408,7 +408,7 @@ mod tests {
     {
         let secret = "TEST-ONLY-device-a-secret-not-real";
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::from(
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
                 PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                     location: S3EnrollmentLocation {
                         endpoint: "http://127.0.0.1:8333".to_owned(),
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn personal_oauth_file_provider_roundtrips_inside_encrypted_payload() -> anyhow::Result<()> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(EnrollmentProvider::from(
+            providers: EnrollmentProviders::from(EnrollmentProvider::from(
                 PersonalEnrollmentProvider::from(OAuthFileEnrollment::GoogleDrive {
                     access_token: ProviderSecretText::try_from("ya29.secret".to_owned())?,
                     expires_at: IsoTimestamp::parse("2026-07-09T00:00:00Z")?,

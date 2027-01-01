@@ -74,7 +74,7 @@ impl NookVaultManager {
         let signing = self.ensure_signing_identity().await?;
         request.validate_identity(ExtensionUnlockedIdentity {
             identity: &identity,
-            signing_public_key: &signing.public_key(),
+            signing_public_key: &nook_core::DeviceSigningPublicKey::from(&signing),
         })?;
         let store = NookDatabase::load_local_event_store(request.store_id.as_str()).await?;
         let graph = store.load_graph(request.store_id.as_str())?;
@@ -97,7 +97,7 @@ impl NookVaultManager {
             identity,
             graph,
         } = input;
-        let envelopes = match EventGraphDeviceAccess::new(graph).active_envelopes(
+        let envelopes = match EventGraphDeviceAccess::from(graph).active_envelopes(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: &request.app_id,
                 expected_public_key: &request.encryption_public_key,
@@ -129,13 +129,13 @@ impl NookVaultManager {
         };
         let secrets_key = identity.decrypt_envelope(&envelopes.secrets_key)?;
         let members_key = identity.decrypt_envelope(&envelopes.members_key)?;
-        let mut vault = VaultSessionState::from_event_graph(&VaultSessionGraphProjection {
+        let mut vault = VaultSessionState::try_from(VaultSessionGraphProjection {
             graph,
             members_key: &members_key,
             store_id: &request.store_id,
             architecture: &self.vault.architecture,
         })?;
-        vault.crypto = VaultCryptoState::unlock(nook_core::VaultKeys {
+        vault.crypto = VaultCryptoState::try_from(nook_core::VaultKeys {
             secrets_key,
             members_key,
         })?;
@@ -206,7 +206,7 @@ mod tests {
     use crate::manager::{SearchCatalogState, VaultCryptoState};
     use nook_core::{
         AppKey, CanonicalEventBodyBytes, DeviceMode, EncryptedSecretPayload, EpochMetadataState,
-        EventGraph, EventGraphInsert, EventGraphRejection, EventId, IsoTimestamp, MemberLabel,
+        EventError, EventGraph, EventGraphInsert, EventId, IsoTimestamp, MemberLabel,
         SecretFingerprint, SecretId, SecretSearchCatalog, SecretType, Sha256Hex, SigningIdentity,
         StoreId, VaultApplication, VaultArchitecture, VaultCrypto, VaultEvent, VaultEventBody,
         VaultEventSchemaVersion, VaultKeys, VaultOperation, VaultSessionProjection,
@@ -253,7 +253,7 @@ mod tests {
                     store_id,
                     app_id: identity.app_id().clone(),
                     encryption_public_key: identity.public_key(),
-                    signing_public_key: signing.public_key(),
+                    signing_public_key: (&signing).into(),
                 },
                 identity,
                 graph: EventGraph::new(),
@@ -284,8 +284,8 @@ mod tests {
                     VaultOperation::JoinApproved {
                         device_id: fixture.identity.app_id().clone(),
                         encryption_public_key: fixture.identity.public_key(),
-                        signing_public_key: fixture.signing.public_key(),
-                        label: MemberLabel::from_trusted("Extension".to_owned()),
+                        signing_public_key: (&fixture.signing).into(),
+                        label: MemberLabel::from("Extension".to_owned()),
                         secrets_key_ciphertext,
                         members_key_ciphertext: keys
                             .members_key
@@ -299,7 +299,7 @@ mod tests {
                     event: root,
                     expected_store_id: fixture.grant.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph;
             Ok(fixture)
         }
@@ -310,7 +310,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: self.grant.store_id.clone(),
                     actor_id: self.signing.actor_id()?,
-                    actor_signing_public_key: self.signing.public_key(),
+                    actor_signing_public_key: (&self.signing).into(),
                     parents: request.parents,
                     created_at: IsoTimestamp::parse("2026-10-07T00:00:00Z")?,
                     key_epoch: request.key_epoch,
@@ -324,14 +324,6 @@ mod tests {
             let mut manager = NookVaultManager::new();
             manager.device.identity_private_key = self.identity.secret_string().into_inner().into();
             manager
-        }
-
-        fn request(&self) -> ExtensionVaultProjectionRequest<'_> {
-            ExtensionVaultProjectionRequest {
-                grant: &self.grant,
-                identity: &self.identity,
-                graph: &self.graph,
-            }
         }
 
         #[must_use = "retain the revoked durable graph fixture"]
@@ -361,10 +353,20 @@ mod tests {
                         event,
                         expected_store_id: self.grant.store_id.as_str(),
                     })
-                    .map_err(EventGraphRejection::into_cause)?
+                    .map_err(EventError::from)?
                     .graph;
             }
             Ok(self)
+        }
+    }
+
+    impl<'a> From<&'a ExtensionProjectionFixture> for ExtensionVaultProjectionRequest<'a> {
+        fn from(fixture: &'a ExtensionProjectionFixture) -> Self {
+            Self {
+                grant: &fixture.grant,
+                identity: &fixture.identity,
+                graph: &fixture.graph,
+            }
         }
     }
 
@@ -375,13 +377,13 @@ mod tests {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         fixture.grant.validate_identity(ExtensionUnlockedIdentity {
             identity: &fixture.identity,
-            signing_public_key: &fixture.signing.public_key(),
+            signing_public_key: &nook_core::DeviceSigningPublicKey::from(&fixture.signing),
         })?;
         let (other_signing, _) = SigningIdentity::generate()?;
         assert!(matches!(
             fixture.grant.validate_identity(ExtensionUnlockedIdentity {
                 identity: &fixture.identity,
-                signing_public_key: &other_signing.public_key(),
+                signing_public_key: &nook_core::DeviceSigningPublicKey::from(&other_signing),
             }),
             Err(NookError::Precondition(
                 nook_core::EnginePrecondition::ExtensionGrantMismatch
@@ -391,7 +393,7 @@ mod tests {
         assert!(matches!(
             fixture.grant.validate_identity(ExtensionUnlockedIdentity {
                 identity: &other_identity,
-                signing_public_key: &fixture.signing.public_key(),
+                signing_public_key: &nook_core::DeviceSigningPublicKey::from(&fixture.signing),
             }),
             Err(NookError::Precondition(
                 nook_core::EnginePrecondition::ExtensionGrantMismatch
@@ -405,18 +407,18 @@ mod tests {
     fn repeated_1300_item_projection_retains_warm_catalog_and_ciphertexts() -> anyhow::Result<()> {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         let mut manager = fixture.manager();
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         manager.vault.search_catalog = SearchCatalogState::Ready(SecretSearchCatalog::default());
         manager.vault.search_catalog_dirty = false;
         for _ in 0..20 {
-            manager.hydrate_extension_vault_projection(fixture.request())?;
+            manager.hydrate_extension_vault_projection((&fixture).into())?;
             assert!(manager.vault.search_catalog.is_ready());
             assert!(!manager.vault.search_catalog_dirty);
             assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         }
         manager.vault.crypto = VaultCryptoState::Locked;
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         assert!(matches!(
             manager.vault.crypto,
             VaultCryptoState::Unlocked(_)
@@ -431,7 +433,7 @@ mod tests {
     fn a_failed_projection_refresh_leaves_the_loaded_session_intact() -> anyhow::Result<()> {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         let mut manager = fixture.manager();
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         manager.vault.search_catalog_dirty = false;
 
         // A replacement graph would clear the encrypted rows. Missing member
@@ -463,7 +465,7 @@ mod tests {
         ));
 
         // Reopening the original graph must hydrate it again.
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         assert_eq!(manager.vault.meta.secrets.len(), 1_300);
         Ok(())
     }
@@ -473,11 +475,11 @@ mod tests {
     fn fresh_revocation_blocks_an_already_hydrated_projection() -> anyhow::Result<()> {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         let mut manager = fixture.manager();
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         let fixture = fixture.revoke()?;
         assert!(
             manager
-                .hydrate_extension_vault_projection(fixture.request())
+                .hydrate_extension_vault_projection((&fixture).into())
                 .is_err()
         );
         Ok(())
@@ -488,19 +490,19 @@ mod tests {
     fn clear_keys_reset_and_identity_lock_end_projection_reuse() -> anyhow::Result<()> {
         let fixture = ExtensionProjectionFixture::new(FixtureEnvelopeKey::Generated)?;
         let mut manager = fixture.manager();
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         manager.clear_vault_keys();
         assert!(matches!(
             manager.vault.projection,
             VaultSessionProjection::Unhydrated
         ));
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         manager.reset_vault_session();
         assert!(matches!(
             manager.vault.projection,
             VaultSessionProjection::Unhydrated
         ));
-        manager.hydrate_extension_vault_projection(fixture.request())?;
+        manager.hydrate_extension_vault_projection((&fixture).into())?;
         manager.lock_device_identity();
         assert!(matches!(
             manager.vault.projection,
@@ -508,7 +510,7 @@ mod tests {
         ));
         assert!(
             manager
-                .hydrate_extension_vault_projection(fixture.request())
+                .hydrate_extension_vault_projection((&fixture).into())
                 .is_err()
         );
         Ok(())
@@ -522,7 +524,7 @@ mod tests {
         manager.vault.store_id = "prior vault".to_owned();
         manager.vault.search_catalog_dirty = false;
         assert!(matches!(
-            manager.hydrate_extension_vault_projection(fixture.request()),
+            manager.hydrate_extension_vault_projection((&fixture).into()),
             Err(NookError::MultiDevice(_))
         ));
         assert_eq!(manager.vault.store_id, "prior vault");

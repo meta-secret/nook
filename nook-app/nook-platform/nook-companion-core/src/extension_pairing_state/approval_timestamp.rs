@@ -39,6 +39,20 @@ impl TryFrom<f64> for ExtensionPairingApprovalEpochMilliseconds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cmp::Ordering;
+
+    #[test]
+    fn approval_timestamp_has_total_equality_and_ordering() -> anyhow::Result<()> {
+        let earlier = ExtensionPairingApprovalEpochMilliseconds::try_from(1_784_937_600_000.0)?;
+        let same = ExtensionPairingApprovalEpochMilliseconds::try_from(1_784_937_600_000.0)?;
+        let later = ExtensionPairingApprovalEpochMilliseconds::try_from(1_784_937_600_001.0)?;
+
+        assert_eq!(earlier, same);
+        assert_eq!(earlier.cmp(&same), Ordering::Equal);
+        assert_eq!(earlier.cmp(&later), Ordering::Less);
+        assert_eq!(later.cmp(&earlier), Ordering::Greater);
+        Ok(())
+    }
 
     #[test]
     fn approval_timestamp_preserves_numeric_wire_with_exact_integer_precision() -> anyhow::Result<()>

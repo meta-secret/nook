@@ -1,12 +1,8 @@
+#[derive(derive_more::From)]
 pub struct SourceRepository<'a> {
     root: &'a Path,
 }
-impl<'a> SourceRepository<'a> {
-    #[must_use]
-    pub fn new(root: &'a Path) -> Self {
-        Self { root }
-    }
-}
+use crate::wasm_web_sources::NEXT_WASM_PACKAGE;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -35,7 +31,7 @@ const EXCLUDED_REPOSITORY_PREFIXES: &[&str] = &[
     "nook-app/nook-web/nook-web-shared/src/generated",
     "nook-app/nook-web/nook-web-shared/src/extension/nook-companion-wasm",
     "nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm",
-    crate::wasm_web_sources::NEXT_WASM_PACKAGE,
+    NEXT_WASM_PACKAGE,
 ];
 
 #[derive(Debug, Eq, PartialEq)]
@@ -125,8 +121,7 @@ impl SourceRepository<'_> {
                 continue;
             }
 
-            let SourceLimit::Governed(limit) = SourceRepository::source_line_limit(relative_path)
-            else {
+            let SourceLimit::Governed(limit) = SourceLimit::from(relative_path) else {
                 continue;
             };
             let source = fs::read_to_string(&path)?;
@@ -174,7 +169,8 @@ impl SourceRepository<'_> {
             }
 
             let source = fs::read_to_string(&path)?;
-            let syntax = syn::parse_file(&source).map_err(SourceRepository::invalid_rust_source)?;
+            let syntax = syn::parse_file(&source)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
             SourceRepository::collect_external_unit_test_modules(
                 crate::source_size::UnitTestModuleTraversal {
                     root,
@@ -335,12 +331,15 @@ impl SourceRepository<'_> {
 
 impl SourceRepository<'_> {
     fn external_module_path(module_directory: &Path, module: &ItemMod) -> PathBuf {
-        if let Some(path) = module.attrs.iter().find_map(|attribute| {
-            match SourceRepository::path_attribute(attribute) {
-                ModulePathAttribute::Declared(path) => Some(path),
-                ModulePathAttribute::Other | ModulePathAttribute::Malformed => None,
-            }
-        }) {
+        if let Some(path) =
+            module
+                .attrs
+                .iter()
+                .find_map(|attribute| match ModulePathAttribute::from(attribute) {
+                    ModulePathAttribute::Declared(path) => Some(path),
+                    ModulePathAttribute::Other | ModulePathAttribute::Malformed => None,
+                })
+        {
             return module_directory.join(path);
         }
 
@@ -354,37 +353,30 @@ impl SourceRepository<'_> {
     }
 }
 
-impl SourceRepository<'_> {
-    fn path_attribute(attribute: &Attribute) -> ModulePathAttribute {
-        if !attribute.path().is_ident("path") {
-            return ModulePathAttribute::Other;
-        }
-        let Meta::NameValue(name_value) = &attribute.meta else {
-            return ModulePathAttribute::Malformed;
+impl From<&Attribute> for ModulePathAttribute {
+    fn from(attribute: &Attribute) -> Self {
+        let name_value = match &attribute.meta {
+            meta if !meta.path().is_ident("path") => return Self::Other,
+            Meta::NameValue(value) => value,
+            Meta::Path(_) | Meta::List(_) => return Self::Malformed,
         };
         let Expr::Lit(expression) = &name_value.value else {
-            return ModulePathAttribute::Malformed;
+            return Self::Malformed;
         };
         let Lit::Str(path) = &expression.lit else {
-            return ModulePathAttribute::Malformed;
+            return Self::Malformed;
         };
-        ModulePathAttribute::Declared(path.value())
+        Self::Declared(path.value())
     }
 }
 
-impl SourceRepository<'_> {
-    fn invalid_rust_source(error: syn::Error) -> io::Error {
-        io::Error::new(io::ErrorKind::InvalidData, error)
-    }
-}
-
-impl SourceRepository<'_> {
-    fn source_line_limit(path: &Path) -> SourceLimit {
+impl From<&Path> for SourceLimit {
+    fn from(path: &Path) -> Self {
         match path.extension().and_then(|extension| extension.to_str()) {
             Some(extension) if SOURCE_EXTENSIONS.contains(&extension) => {
-                SourceLimit::Governed(AUTHORED_SOURCE_LINE_LIMIT)
+                Self::Governed(AUTHORED_SOURCE_LINE_LIMIT)
             }
-            _ => SourceLimit::Excluded,
+            _ => Self::Excluded,
         }
     }
 }
@@ -427,8 +419,8 @@ impl SourceRepository<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AUTHORED_SOURCE_LINE_LIMIT, ExternalUnitTestModuleViolation, SourceRepository,
-        SourceSizeViolation,
+        AUTHORED_SOURCE_LINE_LIMIT, ExternalUnitTestModuleViolation, NEXT_WASM_PACKAGE,
+        SourceRepository, SourceSizeViolation,
     };
     use std::path::PathBuf;
 
@@ -458,7 +450,7 @@ mod tests {
         )?;
 
         assert_eq!(
-            SourceRepository::new(root).source_size_violations()?,
+            SourceRepository::from(root).source_size_violations()?,
             vec![
                 SourceSizeViolation {
                     path: PathBuf::from("over-limit.html"),
@@ -513,7 +505,7 @@ mod tests {
         )?;
 
         assert_eq!(
-            SourceRepository::new(root).source_size_violations()?,
+            SourceRepository::from(root).source_size_violations()?,
             vec![SourceSizeViolation {
                 path: PathBuf::from("src/coverage/owned.ts"),
                 lines: AUTHORED_SOURCE_LINE_LIMIT + 1,
@@ -544,12 +536,12 @@ mod tests {
         )?;
 
         assert!(
-            SourceRepository::new(root)
+            SourceRepository::from(root)
                 .source_size_violations()?
                 .is_empty()
         );
         assert!(
-            SourceRepository::new(root)
+            SourceRepository::from(root)
                 .external_rust_unit_test_modules()?
                 .is_empty()
         );
@@ -565,7 +557,7 @@ mod tests {
         let generated_roots = [
             "nook-app/nook-web/nook-web-shared/src/extension/nook-companion-wasm",
             "nook-app/nook-web/nook-web-shared/src/vault-app/lib/nook-wasm",
-            crate::wasm_web_sources::NEXT_WASM_PACKAGE,
+            NEXT_WASM_PACKAGE,
         ];
         for generated_root in generated_roots {
             fs::create_dir_all(root.join(generated_root))?;
@@ -587,7 +579,7 @@ mod tests {
         }
 
         assert_eq!(
-            SourceRepository::new(root).source_size_violations()?,
+            SourceRepository::from(root).source_size_violations()?,
             authored
                 .into_iter()
                 .map(|path| SourceSizeViolation {
@@ -655,7 +647,7 @@ mod tests {
         )?;
 
         assert_eq!(
-            SourceRepository::new(root).external_rust_unit_test_modules()?,
+            SourceRepository::from(root).external_rust_unit_test_modules()?,
             vec![
                 ExternalUnitTestModuleViolation {
                     path: PathBuf::from("crate/src/external.rs"),

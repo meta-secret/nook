@@ -160,7 +160,7 @@ mod tests {
     use crate::storage::drive_namespace::DriveFolderFixture;
     use crate::storage::event_db::EventDbSaveEventBytes;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use nook_core::{
         DriveEventParent, Ed25519Signature, EventLogLocation, KeyringId, PlacedNamespace, StoreId,
         VaultEvent,
@@ -226,7 +226,7 @@ mod tests {
         let fixture = EventFixture::new()?;
         let store_id = StoreId::parse("store_testtoken11")?;
         let location = EventLogLocation::Vault(store_id.clone());
-        let token = WasmFixture::secret("drive-test")?;
+        let token = ProviderSecretText::try_from("drive-test".to_owned())?;
         let store = DriveEventStore {
             token: &token,
             target: DriveFolderFixture {

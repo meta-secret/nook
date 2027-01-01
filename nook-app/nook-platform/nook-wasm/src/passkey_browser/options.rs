@@ -70,6 +70,18 @@ pub(crate) struct BrowserPasskeyRequestOptions<'a> {
     pub(crate) prf_input: &'a [u8],
 }
 
+pub(crate) struct RegistrationOptions<'a> {
+    pub(crate) rp_id: &'a str,
+    pub(crate) rp_name: &'a str,
+    pub(crate) passkey_label: &'a str,
+    pub(crate) setup: &'a DeviceKeyProtectionSetup,
+}
+
+pub(crate) struct AssertionOptions<'a> {
+    pub(crate) rp_id: &'a str,
+    pub(crate) request: &'a PasskeyAssertionRequest,
+}
+
 /// Named values required by `BrowserPasskeyClient::set_uint8_array_field`.
 #[derive(Clone, Copy)]
 pub(crate) struct BrowserPasskeySetUint8ArrayField<'a> {
@@ -110,7 +122,7 @@ enum RelyingPartySelection {
     BrowserOrigin,
     Explicit(String),
 }
-/// Named values required by `BrowserPasskeyClient::prf_extension`.
+/// PRF extension fields requested for the browser ceremony.
 pub(crate) struct BrowserPasskeyPrfExtension<'a> {
     pub(crate) prf_input: &'a [u8],
     pub(crate) credential_id: PrfCredentialSelection<'a>,
@@ -132,6 +144,25 @@ impl BrowserPasskeyClient {
         let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec()).map_err(NookError::from)?;
         let setup =
             DeviceKeyProtectionSetup::new(user_handle, prf_input).map_err(NookError::from)?;
+        BrowserCredentialCreationOptions::try_from(RegistrationOptions {
+            rp_id,
+            rp_name,
+            passkey_label,
+            setup: &setup,
+        })
+    }
+}
+
+impl TryFrom<RegistrationOptions<'_>> for BrowserCredentialCreationOptions {
+    type Error = NookError;
+
+    fn try_from(options: RegistrationOptions<'_>) -> Result<Self, Self::Error> {
+        let RegistrationOptions {
+            rp_id,
+            rp_name,
+            passkey_label,
+            setup,
+        } = options;
         let passkey_label = BrowserPasskeyClient::passkey_label_with_passkey_handle(
             BrowserPasskeyPasskeyLabelWithPasskeyHandle {
                 passkey_label,
@@ -169,6 +200,18 @@ impl BrowserPasskeyClient {
             WebAuthnCredentialId::try_from(credential_id.to_vec()).map_err(NookError::from)?;
         let prf_input = WebAuthnPrfInput::try_from(prf_input.to_vec()).map_err(NookError::from)?;
         let request = PasskeyAssertionRequest::new(credential_id, prf_input);
+        BrowserCredentialRequestOptions::try_from(AssertionOptions {
+            rp_id,
+            request: &request,
+        })
+    }
+}
+
+impl TryFrom<AssertionOptions<'_>> for BrowserCredentialRequestOptions {
+    type Error = NookError;
+
+    fn try_from(options: AssertionOptions<'_>) -> Result<Self, Self::Error> {
+        let AssertionOptions { rp_id, request } = options;
         let options =
             BrowserPasskeyClient::request_options_struct(BrowserPasskeyRequestOptionsStruct {
                 rp_id,
@@ -349,7 +392,7 @@ impl BrowserPasskeyClient {
         Ok(PasskeyCreationOptions {
             public_key: PublicKeyCredentialCreationOptions {
                 rp: PublicKeyCredentialRpEntity {
-                    id: match BrowserPasskeyClient::relying_party(rp_id) {
+                    id: match RelyingPartySelection::from(rp_id) {
                         RelyingPartySelection::BrowserOrigin => None,
                         RelyingPartySelection::Explicit(id) => Some(id),
                     },
@@ -382,7 +425,7 @@ impl BrowserPasskeyClient {
                 hints: None,
                 attestation: AttestationConveyancePreference::None,
                 attestation_formats: None,
-                extensions: Some(BrowserPasskeyClient::prf_extension(
+                extensions: Some(AuthenticationExtensionsClientInputs::from(
                     BrowserPasskeyPrfExtension {
                         prf_input,
                         credential_id: PrfCredentialSelection::Discoverable,
@@ -408,7 +451,7 @@ impl BrowserPasskeyClient {
         let Ok(_) = protocol.parse::<super::WebProtocol>() else {
             return CreationRpId::Unrecorded;
         };
-        let id = match Self::relying_party(rp_id) {
+        let id = match RelyingPartySelection::from(rp_id) {
             RelyingPartySelection::BrowserOrigin => location.hostname(),
             RelyingPartySelection::Explicit(id) => Ok(id.to_ascii_lowercase()),
         };
@@ -420,13 +463,13 @@ impl BrowserPasskeyClient {
             Err(_) => CreationRpId::Unrecorded,
         }
     }
+}
 
-    fn relying_party(rp_id: &str) -> RelyingPartySelection {
-        let rp_id = rp_id.trim();
-        if rp_id.is_empty() {
-            RelyingPartySelection::BrowserOrigin
-        } else {
-            RelyingPartySelection::Explicit(rp_id.to_owned())
+impl From<&str> for RelyingPartySelection {
+    fn from(rp_id: &str) -> Self {
+        match rp_id.trim() {
+            "" => Self::BrowserOrigin,
+            id => Self::Explicit(id.to_owned()),
         }
     }
 }
@@ -501,7 +544,7 @@ impl BrowserPasskeyClient {
             public_key: PublicKeyCredentialRequestOptions {
                 challenge: BrowserPasskeyClient::random_challenge()?.to_vec().into(),
                 timeout: None,
-                rp_id: match BrowserPasskeyClient::relying_party(rp_id) {
+                rp_id: match RelyingPartySelection::from(rp_id) {
                     RelyingPartySelection::BrowserOrigin => None,
                     RelyingPartySelection::Explicit(id) => Some(id),
                 },
@@ -510,7 +553,7 @@ impl BrowserPasskeyClient {
                 hints: None,
                 attestation: AttestationConveyancePreference::None,
                 attestation_formats: None,
-                extensions: Some(BrowserPasskeyClient::prf_extension(
+                extensions: Some(AuthenticationExtensionsClientInputs::from(
                     BrowserPasskeyPrfExtension {
                         prf_input,
                         credential_id: PrfCredentialSelection::Identified(credential_id),
@@ -521,10 +564,8 @@ impl BrowserPasskeyClient {
     }
 }
 
-impl BrowserPasskeyClient {
-    fn prf_extension(
-        request: BrowserPasskeyPrfExtension<'_>,
-    ) -> AuthenticationExtensionsClientInputs {
+impl From<BrowserPasskeyPrfExtension<'_>> for AuthenticationExtensionsClientInputs {
+    fn from(request: BrowserPasskeyPrfExtension<'_>) -> Self {
         let BrowserPasskeyPrfExtension {
             prf_input,
             credential_id,
@@ -536,10 +577,7 @@ impl BrowserPasskeyClient {
         let prf = match credential_id {
             PrfCredentialSelection::Identified(id) => AuthenticationExtensionsPrfInputs {
                 eval: None,
-                eval_by_credential: Some(HashMap::from([(
-                    BrowserPasskeyClient::base64_url(id),
-                    values,
-                )])),
+                eval_by_credential: Some(HashMap::from([(String::from(Bytes::from(id)), values)])),
             },
             PrfCredentialSelection::Discoverable => AuthenticationExtensionsPrfInputs {
                 eval: Some(values),
@@ -561,12 +599,6 @@ impl BrowserPasskeyClient {
             NookError::invariant(&format!("Failed to generate passkey challenge: {error}"))
         })?;
         Ok(challenge)
-    }
-}
-
-impl BrowserPasskeyClient {
-    fn base64_url(bytes: &[u8]) -> String {
-        String::from(Bytes::from(bytes))
     }
 }
 
@@ -718,7 +750,7 @@ mod tests {
             })?;
         let options = through_json(&value)?;
         let public_key = options.public_key;
-        let key = BrowserPasskeyClient::base64_url(&credential_id);
+        let key = String::from(Bytes::from(credential_id.as_slice()));
 
         assert_eq!(public_key.rp_id.as_deref(), Some("localhost"));
         let allowed_credentials = public_key
@@ -818,12 +850,43 @@ mod wasm_tests {
         let eval_by_credential = get(&prf, "evalByCredential")?;
         let keyed_eval = get(
             &eval_by_credential,
-            &BrowserPasskeyClient::base64_url(&credential_id),
+            &String::from(Bytes::from(credential_id.as_slice())),
         )?;
 
         assert_uint8_array(&get(&public_key, "challenge")?, 32);
         assert_uint8_array(&get(&first_credential, "id")?, 32);
         assert_uint8_array(&get(&keyed_eval, "first")?, 32);
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn typed_passkey_options_preserve_registration_and_assertion_bytes()
+    -> Result<(), crate::NookRejection> {
+        let setup = crate::NookPasskeySetup::from(DeviceKeyProtectionSetup::new(
+            WebAuthnUserHandle::try_from(vec![8; 32])?,
+            WebAuthnPrfInput::try_from(vec![9; 32])?,
+        )?);
+        let registration = setup.creation_options("localhost", "Nook")?;
+        let key = get(&registration, "publicKey")?;
+        let user_id = get(&get(&key, "user")?, "id")?;
+        let prf = get(&get(&key, "extensions")?, "prf")?;
+        let input = get(&get(&prf, "eval")?, "first")?;
+        assert_eq!(Uint8Array::new(&user_id).to_vec(), [8; 32]);
+        assert_eq!(Uint8Array::new(&input).to_vec(), [9; 32]);
+
+        let unlock = crate::NookPasskeyUnlockOptions::from(PasskeyAssertionRequest::new(
+            WebAuthnCredentialId::try_from(vec![1, 2, 3])?,
+            WebAuthnPrfInput::try_from(vec![7; 32])?,
+        ));
+        let assertion = unlock.request_options("localhost")?;
+        let key = get(&assertion, "publicKey")?;
+        let credentials = get(&key, "allowCredentials")?;
+        let id = get(&get(&credentials, "0")?, "id")?;
+        let prf = get(&get(&key, "extensions")?, "prf")?;
+        let keyed = get(&get(&prf, "evalByCredential")?, "AQID")?;
+        let input = get(&keyed, "first")?;
+        assert_eq!(Uint8Array::new(&id).to_vec(), [1, 2, 3]);
+        assert_eq!(Uint8Array::new(&input).to_vec(), [7; 32]);
         Ok(())
     }
 

@@ -79,16 +79,10 @@ impl VersionFamily for VaultTypeVersions {
     }
 }
 
-impl VaultTypeV2 {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Simple => "simple",
-            Self::Sentinel => "sentinel",
-        }
-    }
+impl TryFrom<&str> for VaultTypeV2 {
+    type Error = ValidationError;
 
-    pub fn parse(value: &str) -> ValidationResult<Self> {
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value {
             "simple" => Ok(Self::Simple),
             "sentinel" => Ok(Self::Sentinel),
@@ -102,7 +96,7 @@ impl VaultTypeV2 {
 impl TryFrom<String> for VaultTypeV2 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value)
+        Self::try_from(value.as_str())
     }
 }
 
@@ -156,20 +150,14 @@ impl VersionFamily for ReplicationTypeVersions {
 impl TryFrom<String> for ReplicationTypeV2 {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value)
+        Self::try_from(value.as_str())
     }
 }
 
-impl ReplicationTypeV2 {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Personal => "personal",
-            Self::Shared => "shared",
-        }
-    }
+impl TryFrom<&str> for ReplicationTypeV2 {
+    type Error = ValidationError;
 
-    pub fn parse(value: &str) -> ValidationResult<Self> {
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value {
             "personal" => Ok(Self::Personal),
             "shared" => Ok(Self::Shared),
@@ -190,12 +178,11 @@ pub enum OnboardingType {
     SharedProviderGrant,
 }
 
-impl OnboardingType {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::PersonalCredentialTransfer => "personal-credential-transfer",
-            Self::SharedProviderGrant => "shared-provider-grant",
+impl From<ReplicationType> for OnboardingType {
+    fn from(replication: ReplicationType) -> Self {
+        match replication {
+            ReplicationType::Personal => Self::PersonalCredentialTransfer,
+            ReplicationType::Shared => Self::SharedProviderGrant,
         }
     }
 }
@@ -251,11 +238,13 @@ impl VersionFamily for SentinelConfigurationVersions {
     }
 }
 
-impl SentinelConfigurationV1 {
-    pub fn policy(self) -> ValidationResult<SentinelPolicy> {
-        match self {
-            Self::Enabled(policy) => Ok(policy),
-            Self::Disabled => Err(ValidationError::InvalidSentinelPolicy),
+impl TryFrom<SentinelConfigurationV1> for SentinelPolicy {
+    type Error = ValidationError;
+
+    fn try_from(configuration: SentinelConfigurationV1) -> Result<Self, Self::Error> {
+        match configuration {
+            SentinelConfigurationV1::Enabled(policy) => Ok(policy),
+            SentinelConfigurationV1::Disabled => Err(ValidationError::InvalidSentinelPolicy),
         }
     }
 }
@@ -362,30 +351,12 @@ impl VaultArchitecture {
     }
 
     #[must_use]
-    pub fn simple_personal(device_mode: DeviceMode) -> Self {
-        Self {
-            device_mode,
-            vault_type: VaultType::Simple,
-            replication_type: ReplicationType::Personal,
-            sentinel: SentinelConfiguration::Disabled,
-        }
-    }
-
-    #[must_use]
     pub fn sentinel_personal(device_mode: DeviceMode, policy: SentinelPolicy) -> Self {
         Self {
             device_mode,
             vault_type: VaultType::Sentinel,
             replication_type: ReplicationType::Personal,
             sentinel: SentinelConfiguration::Enabled(policy),
-        }
-    }
-
-    #[must_use]
-    pub fn onboarding_type(&self) -> OnboardingType {
-        match self.replication_type {
-            ReplicationType::Personal => OnboardingType::PersonalCredentialTransfer,
-            ReplicationType::Shared => OnboardingType::SharedProviderGrant,
         }
     }
 }
@@ -403,14 +374,14 @@ mod tests {
 
     #[test]
     fn empty_architecture_modes_cannot_select_security_defaults() {
-        assert!(DeviceMode::parse("").is_err());
-        assert!(VaultType::parse("").is_err());
-        assert!(ReplicationType::parse("").is_err());
+        assert!(DeviceMode::try_from("").is_err());
+        assert!(VaultType::try_from("").is_err());
+        assert!(ReplicationType::try_from("").is_err());
     }
 
     #[test]
     fn architecture_requires_explicit_modes_and_sentinel_state() -> anyhow::Result<()> {
-        let architecture = VaultArchitecture::simple_personal(DeviceMode::Standard);
+        let architecture = VaultArchitecture::default();
         let encoded = serde_json::to_value(&architecture)?;
         for field in ["device_mode", "vault_type", "replication_type", "sentinel"] {
             let mut missing = encoded.clone();
@@ -435,7 +406,7 @@ mod tests {
         assert_eq!(simple.device_mode, DeviceMode::AntiHacker);
         assert_eq!(simple.replication_type, ReplicationType::Shared);
         assert_eq!(
-            simple.onboarding_type(),
+            OnboardingType::from(simple.replication_type),
             OnboardingType::SharedProviderGrant
         );
         assert_eq!(simple.sentinel, SentinelConfiguration::Disabled);
@@ -484,7 +455,7 @@ mod tests {
         assert_eq!(architecture.replication_type, ReplicationType::Personal);
         assert!(architecture.can_create_secret());
         assert_eq!(
-            architecture.onboarding_type(),
+            OnboardingType::from(architecture.replication_type),
             OnboardingType::PersonalCredentialTransfer
         );
         architecture.validate()?;
@@ -596,8 +567,7 @@ mod tests {
         let Some(second_share) = duplicate_index.get_mut(1) else {
             anyhow::bail!("sentinel fixture must contain two shares");
         };
-        second_share.value =
-            StoredRecordPayload::from_trusted(serde_json::to_string(&second_envelope)?);
+        second_share.value = StoredRecordPayload::from(serde_json::to_string(&second_envelope)?);
         assert_eq!(
             architecture.validate_records(&duplicate_index),
             Err(ValidationError::InvalidSentinelShareSet)
@@ -627,7 +597,7 @@ mod tests {
         let malformed = StoredSecretRecord {
             key: SecretId::from_vault_record("sentinel_share:0123456789abcdef"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted("not-a-share-envelope".to_owned()),
+            value: StoredRecordPayload::from("not-a-share-envelope".to_owned()),
         };
         let sentinel = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,

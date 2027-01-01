@@ -259,15 +259,10 @@ impl From<&VaultEventV2> for PublicationOrder {
 /// records.clear();
 /// let _ = writes.order();
 /// ```
+#[derive(derive_more::From)]
 pub struct RemoteEventWrites<'a> {
     events: &'a mut [(EventId, EventStorageBytes)],
 }
-impl<'a> From<&'a mut [(EventId, EventStorageBytes)]> for RemoteEventWrites<'a> {
-    fn from(events: &'a mut [(EventId, EventStorageBytes)]) -> Self {
-        Self { events }
-    }
-}
-
 /// Index ties by source position to retain the order of duplicate deliveries.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct WritePosition<'a> {
@@ -346,9 +341,7 @@ mod tests {
         GenesisImportRequest, IsoTimestamp, Sha256Hex, SigningIdentity, StoreId, VaultEventBody,
         VaultEventSchemaVersion,
     };
-    use crate::{
-        LocalEventBytes, LocalEventStore, LocalEventStoreRejection, LocalRemoteUnion, test_support,
-    };
+    use crate::{LocalEventBytes, LocalEventStore, LocalRemoteUnion, test_support};
     use ed25519_dalek::SigningKey;
 
     const STORE: &str = "store_testtoken11";
@@ -552,7 +545,7 @@ mod tests {
                 remote_events: slice::from_ref(&trigger),
                 store_id: STORE,
             })
-            .map_err(LocalEventStoreRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert!(deferred.imported.is_empty());
         let visible = deferred
             .store
@@ -560,7 +553,7 @@ mod tests {
                 remote_events: &[trigger.clone(), checkpoint.clone()],
                 store_id: STORE,
             })
-            .map_err(LocalEventStoreRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert_eq!(visible.imported, vec![trigger.0, checkpoint.0]);
         Ok(())
     }
@@ -610,7 +603,7 @@ mod tests {
                 remote_events: &remote,
                 store_id: STORE,
             })
-            .map_err(LocalEventStoreRejection::into_cause)?;
+            .map_err(EventError::from)?;
 
         assert!(!visible.imported.contains(&trigger.0));
         Ok(())
@@ -640,7 +633,7 @@ mod tests {
                     remote_events: &remote,
                     store_id: STORE
                 })
-                .map_err(LocalEventStoreRejection::into_cause)?
+                .map_err(EventError::from)?
                 .imported
                 .is_empty()
         );

@@ -227,9 +227,9 @@ impl LastPassTypedNote {
             separator: ", ",
         }
         .joined();
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: vec![
-                PersonalImportPart::person(PersonFields {
+                PersonalImportPart::from(PersonFields {
                     given_name: self.field("first name"),
                     middle_name: self.field("middle name"),
                     family_name: self.field("last name"),
@@ -241,7 +241,7 @@ impl LastPassTypedNote {
                     home_phone: &self.phone("evening phone"),
                     work_phone: "",
                 }),
-                PersonalImportPart::address(AddressFields {
+                PersonalImportPart::from(AddressFields {
                     label: name,
                     address_line1: self.field("address 1"),
                     address_line2: &address_line2,
@@ -251,12 +251,11 @@ impl LastPassTypedNote {
                     country: self.field("country"),
                 }),
             ],
-        }
-        .disposition()
+        })
     }
 
     fn bank_account(&self) -> ImportItemDisposition {
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: PersonalImportPart::banks(&BankImportFields {
                 account_holder: "",
                 bank_name: self.field("bank name"),
@@ -265,13 +264,12 @@ impl LastPassTypedNote {
                 account_number: self.field("account number"),
                 routing_number: self.field("routing number"),
             }),
-        }
-        .disposition()
+        })
     }
 
     fn document(&self, kind: IdentityDocumentKind) -> ImportItemDisposition {
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind,
                 number: self.field("number"),
                 issuer: self.field("issuing authority"),
@@ -280,13 +278,12 @@ impl LastPassTypedNote {
                 expiry_date: &self.document_date("expiration date"),
                 name_as_printed: self.field("name"),
             })],
-        }
-        .disposition()
+        })
     }
 
     fn social_security(&self) -> ImportItemDisposition {
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::SocialSecurity,
                 number: self.field("number"),
                 issuer: "",
@@ -295,14 +292,13 @@ impl LastPassTypedNote {
                 expiry_date: "",
                 name_as_printed: self.field("name"),
             })],
-        }
-        .disposition()
+        })
     }
 
     /// The membership start date is its issue date.
     fn membership(&self) -> ImportItemDisposition {
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Membership,
                 number: self.field("membership number"),
                 issuer: self.field("organization"),
@@ -311,8 +307,7 @@ impl LastPassTypedNote {
                 expiry_date: &self.document_date("expiration date"),
                 name_as_printed: self.field("member name"),
             })],
-        }
-        .disposition()
+        })
     }
 
     /// Card expiry is `Month,Year` (`January,2030`).
@@ -326,7 +321,7 @@ impl LastPassTypedNote {
             ),
             None => (String::new(), String::new()),
         };
-        CreditCardSecret::from_fields(CreditCardFields {
+        CreditCardSecret::try_from(CreditCardFields {
             title: name,
             cardholder_name: self.field("name on card"),
             number: self.field("number"),

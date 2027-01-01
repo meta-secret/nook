@@ -195,14 +195,14 @@ impl<'a> TryFrom<RecoveryPassphraseUse<'a>> for VerifiedRecovery<'a> {
         let secret = recovery.sealed_secret.unseal(&phrase)?;
         let signer = SigningIdentity::try_from(secret.signing_seed())?;
         if secret.app_key().app_id() != &member.keys.app_id
-            || signer.public_key() != member.keys.signing_public_key
+            || crate::DeviceSigningPublicKey::from(&signer) != member.keys.signing_public_key
         {
             return Err(RecoveryPassphraseError::Unreadable(
                 "the sealed keys are not this recovery passphrase's".to_owned(),
             )
             .into());
         }
-        let public_key = match request.device_signer.public_key() {
+        let public_key = match crate::DeviceSigningPublicKey::from(request.device_signer) {
             key if key == request.member.signing_public_key => key,
             _ => {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
@@ -360,7 +360,7 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
+                signing_public_key: (&self.signer).into(),
                 label: MemberLabel::from(label.to_owned()),
             }
         }
@@ -383,7 +383,7 @@ mod tests {
             let laptop = Device::new()?;
             let at = IsoTimestamp::parse("2026-11-05T00:00:00Z")?;
             let keyring_id = KeyringId::generate()?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: laptop.keys("Laptop"),
@@ -466,17 +466,17 @@ mod tests {
                     .map(|(_, bytes)| bytes)
                     .collect(),
             };
-            Ok(KeyringControlLog::new(events.keyring_id)
+            Ok(KeyringControlLog::from(events.keyring_id)
                 .union_storage_bytes(&events.events)
                 .map_err(|rejection| rejection.cause)?)
         }
 
         fn passphrase_id(&self, label: &str) -> anyhow::Result<AppId> {
-            KeyringRecoveryPassphraseView::list(&self.state()?)
+            let expected = MemberLabel::from(label.to_owned());
+            KeyringRecoveryPassphraseView::select(self.state()?.members)
                 .into_iter()
-                .find(|listed| listed.label == label)
-                .map(|listed| AppId::parse(&listed.id))
-                .transpose()?
+                .find(|listed| listed.label == expected)
+                .map(|listed| listed.id)
                 .ok_or_else(|| anyhow::anyhow!("the keyring lists {label}"))
         }
     }
@@ -544,11 +544,14 @@ mod tests {
             adder: &keyring.laptop.app,
         });
         let keyring = keyring.append(write.operations?)?;
-        let listed = KeyringRecoveryPassphraseView::list(&keyring.state()?);
+        let listed = KeyringRecoveryPassphraseView::select(keyring.state()?.members);
         let [passphrase] = listed.as_slice() else {
             anyhow::bail!("the keyring lists one passphrase");
         };
-        assert_eq!(passphrase.label, "Paper in the safe");
+        assert_eq!(
+            passphrase.label,
+            MemberLabel::from("Paper in the safe".to_owned())
+        );
         assert_eq!(passphrase.strength, RecoveryStrength::High);
         // The log holds neither the words nor the recovery keys in the clear.
         for (_, bytes) in keyring.log.storage_bytes()? {
@@ -801,7 +804,7 @@ mod tests {
         ));
         let other = Device::new()?;
         let mut substituted = keyring.laptop.keys("Laptop");
-        substituted.signing_public_key = other.signer.public_key();
+        substituted.signing_public_key = (&other.signer).into();
         let mismatch = RecoveryPassphraseUse {
             log: &provider_log,
             recovery: &recovery,
@@ -842,8 +845,6 @@ mod tests {
         let remove = keyring.state()?.revocation_operation(&recovery)?;
         let mut keyring = keyring.append(vec![remove])?;
         let state = keyring.state()?;
-        assert_eq!(KeyringRecoveryPassphraseView::list(&state).len(), 1);
-
         // Each vault is due to rotate: the removed passphrase still knows the
         // DEK of its current epoch, though it is on no vault roster.
         let vaults = state.vaults.clone();
@@ -878,6 +879,13 @@ mod tests {
                 VaultHolderRotation::NotDue
             );
         }
+        let remaining = KeyringRecoveryPassphraseView::select(state.members);
+        assert!(
+            remaining
+                .into_iter()
+                .map(|view| view.label)
+                .eq([MemberLabel::from("Desk drawer".to_owned())])
+        );
         // The passphrase left holds every rotated DEK; the removed one holds
         // none and approves no device.
         let state = keyring.state()?;

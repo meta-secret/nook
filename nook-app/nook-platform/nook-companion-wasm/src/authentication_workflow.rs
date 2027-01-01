@@ -38,10 +38,7 @@ pub fn decode_authentication_workflow_snapshot_response(
         .to_rust()
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
-    let result =
-        AuthenticationWorkflowSnapshotResponse::decode_authentication_workflow_snapshot_response(
-            response,
-        )
+    let result = AuthenticationWorkflowSnapshotResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -62,10 +59,7 @@ pub fn decode_authentication_workflow_runtime_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticationWorkflowRoutingAdmission(response) = response;
-    let result =
-        AuthenticationWorkflowRoutingResponse::decode_authentication_workflow_routing_response(
-            response,
-        )
+    let result = AuthenticationWorkflowRoutingResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -165,7 +159,7 @@ pub fn authentication_workflow_pilot_presentation_capability(
 candidate_present: bool) -> Result<tsify::Ts<nook_companion_core::AuthenticationBackupCodesObservation>, wasm_bindgen::JsError> {
 
 let result = {
-    AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
+    AuthenticationBackupCodesObservation::from(
         AuthenticationBackupCodesEvidence {
             text,
             // Translate the existing browser ABI into semantic core evidence.
@@ -772,7 +766,7 @@ pub fn project_password_workflow_activity(
     let evidence = evidence
         .to_rust()
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
-    let result = { evidence.project() };
+    let result = nook_companion_core::PasswordWorkflowActivityPresentation::from(evidence);
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 #[wasm_bindgen]
@@ -783,7 +777,7 @@ pub fn project_password_workflow_activity(
 pub fn authentication_workflow_activity_progress(
     activity: nook_companion_core::AuthenticationWorkflowActivity,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationDisplayProgress>, wasm_bindgen::JsError> {
-    let result = { activity.progress() };
+    let result = nook_companion_core::AuthenticationDisplayProgress::from(activity);
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 #[wasm_bindgen]

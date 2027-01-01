@@ -9,7 +9,7 @@
 //! copies only titles, accounts, and hosts.
 
 use super::SecretSearchCatalog;
-use super::login_accounts::{SavedWebsiteMatch, SavedWebsiteRequest};
+use crate::secret_view::{SavedWebsiteMatch, SavedWebsiteRequest};
 use crate::{
     AuthenticatorGroupKeyRequest, AuthenticatorHostResolution, AuthenticatorIssuerHostsError,
     LoginWebsiteHost, PasskeyOrigin, SecretListItem, SecretListItemData, WebsiteHost,
@@ -160,9 +160,9 @@ impl SiteSecretCandidate<'_> {
             SavedWebsiteMatch::Matched(host) => SiteSecretMatch::Matched(SiteSecretItem {
                 kind: secret.kind,
                 secret_id: self.item.id.clone(),
-                title: SiteSecretTitle::from(host.as_str().to_owned()),
+                title: SiteSecretTitle::from(host.clone()),
                 account: SiteSecretAccount::from(secret.account.trim().to_owned()),
-                saved_host: SiteSecretSavedHost::from(host.into_string()),
+                saved_host: SiteSecretSavedHost::from(host),
             }),
             SavedWebsiteMatch::Unmatched => SiteSecretMatch::Unmatched,
         }
@@ -178,7 +178,7 @@ struct SiteAuthenticatorRow<'a> {
 
 /// The saved fields of an authenticator row needed for its display.
 struct SiteAuthenticator<'a> {
-    host: &'a WebsiteHost,
+    host: WebsiteHost,
     issuer: &'a str,
     account: &'a str,
 }
@@ -203,9 +203,9 @@ impl SiteSecretCandidate<'_> {
         let AuthenticatorHostResolution::Resolved(resolved) = request.website_host()? else {
             return Ok(SiteSecretMatch::Unmatched);
         };
-        Ok(match self.saved_host(resolved.as_str()) {
-            SavedWebsiteMatch::Matched(host) => self.authenticator_item(&SiteAuthenticator {
-                host: &host,
+        Ok(match resolved.match_login_origin(&self.origin.host) {
+            SavedWebsiteMatch::Matched(host) => self.authenticator_item(SiteAuthenticator {
+                host,
                 issuer: row.issuer,
                 account: row.account,
             }),
@@ -213,19 +213,16 @@ impl SiteSecretCandidate<'_> {
         })
     }
 
-    fn authenticator_item(&self, authenticator: &SiteAuthenticator<'_>) -> SiteSecretMatch {
+    fn authenticator_item(&self, authenticator: SiteAuthenticator<'_>) -> SiteSecretMatch {
         SiteSecretMatch::Matched(SiteSecretItem {
             kind: SiteSecretKind::Authenticator,
             secret_id: self.item.id.clone(),
-            title: SiteSecretTitle::from(
-                SiteSecretText {
-                    preferred: authenticator.issuer,
-                    fallback: authenticator.host.as_str(),
-                }
-                .chosen(),
-            ),
+            title: match authenticator.issuer.trim() {
+                "" => SiteSecretTitle::from(authenticator.host.clone()),
+                issuer => SiteSecretTitle::from(issuer.to_owned()),
+            },
             account: SiteSecretAccount::from(authenticator.account.trim().to_owned()),
-            saved_host: SiteSecretSavedHost::from(authenticator.host.as_str().to_owned()),
+            saved_host: SiteSecretSavedHost::from(authenticator.host),
         })
     }
 
@@ -238,7 +235,7 @@ impl SiteSecretCandidate<'_> {
         let Ok(()) = usable else {
             return SiteSecretMatch::Unmatched;
         };
-        let Ok(host) = WebsiteHost::normalize(passkey.rp_id) else {
+        let Ok(host) = WebsiteHost::try_from(passkey.rp_id) else {
             return SiteSecretMatch::Unmatched;
         };
         SiteSecretMatch::Matched(SiteSecretItem {
@@ -258,7 +255,7 @@ impl SiteSecretCandidate<'_> {
                 }
                 .chosen(),
             ),
-            saved_host: SiteSecretSavedHost::from(host.into_string()),
+            saved_host: SiteSecretSavedHost::from(host),
         })
     }
 }
@@ -271,8 +268,8 @@ mod tests {
     };
     use crate::{
         ApiKeySecret, AuthenticatorBackupCodeCount, AuthenticatorSecret, LoginSecret, SecretId,
-        SecretType, SecretValue, StoredRecordPayload, SymmetricKey, TotpAlgorithm, TotpDigits,
-        TotpPeriod, TotpSecret, VaultCrypto, VaultKeys,
+        SecretPayloadYaml, SecretType, SecretValue, StoredRecordPayload, SymmetricKey,
+        TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret, VaultCrypto, VaultKeys,
     };
     use std::collections::HashMap;
 
@@ -337,26 +334,26 @@ mod tests {
         },
     }
 
-    impl RowSpec {
-        fn data(&self) -> SecretListItemData {
-            match *self {
-                Self::Login { url, user } => SecretListItemData::Login {
+    impl From<RowSpec> for SecretListItemData {
+        fn from(row: RowSpec) -> Self {
+            match row {
+                RowSpec::Login { url, user } => Self::Login {
                     website_url: url.to_owned(),
                     username: user.to_owned(),
                 },
-                Self::Totp { issuer, url } => SecretListItemData::Authenticator {
+                RowSpec::Totp { issuer, url } => Self::Authenticator {
                     issuer: issuer.to_owned(),
                     account: "bynull".to_owned(),
                     website_url: url.to_owned(),
                     backup_code_count: AuthenticatorBackupCodeCount::from(2),
                 },
-                Self::Passkey { rp_id, rp_name } => SecretListItemData::Passkey {
+                RowSpec::Passkey { rp_id, rp_name } => Self::Passkey {
                     rp_id: rp_id.to_owned(),
                     rp_name: rp_name.to_owned(),
                     user_name: "bynull".to_owned(),
                     user_display_name: "By Null".to_owned(),
                 },
-                Self::ApiKey { url } => SecretListItemData::ApiKey {
+                RowSpec::ApiKey { url } => Self::ApiKey {
                     website_url: url.to_owned(),
                     expires_at: String::new(),
                 },
@@ -370,50 +367,44 @@ mod tests {
             vec![
                 CatalogRow {
                     id: "secret_login000000",
-                    data: RowSpec::Login {
+                    data: SecretListItemData::from(RowSpec::Login {
                         url: "https://www.namecheap.com/myaccount/login/",
                         user: "bynull",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_totp_issuer",
-                    data: RowSpec::Totp {
+                    data: SecretListItemData::from(RowSpec::Totp {
                         issuer: "Namecheap",
                         url: "",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_totp_url000",
-                    data: RowSpec::Totp {
+                    data: SecretListItemData::from(RowSpec::Totp {
                         issuer: "",
                         url: "https://ap.www.namecheap.com/",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_passkey0000",
-                    data: RowSpec::Passkey {
+                    data: SecretListItemData::from(RowSpec::Passkey {
                         rp_id: "namecheap.com",
                         rp_name: "Namecheap",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_passkey_sub",
-                    data: RowSpec::Passkey {
+                    data: SecretListItemData::from(RowSpec::Passkey {
                         rp_id: "login.namecheap.com",
                         rp_name: "Namecheap login",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_api_key0000",
-                    data: RowSpec::ApiKey {
+                    data: SecretListItemData::from(RowSpec::ApiKey {
                         url: "https://api.namecheap.com/xml.response",
-                    }
-                    .data(),
+                    }),
                 },
             ]
         }
@@ -423,42 +414,37 @@ mod tests {
             vec![
                 CatalogRow {
                     id: "secret_git_login01",
-                    data: RowSpec::Login {
+                    data: SecretListItemData::from(RowSpec::Login {
                         url: "https://github.com/login",
                         user: "octo",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_github_totp",
-                    data: RowSpec::Totp {
+                    data: SecretListItemData::from(RowSpec::Totp {
                         issuer: "GitHub",
                         url: "",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_unmap_totp1",
-                    data: RowSpec::Totp {
+                    data: SecretListItemData::from(RowSpec::Totp {
                         issuer: "Some Private Brand",
                         url: "",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_git_passkey",
-                    data: RowSpec::Passkey {
+                    data: SecretListItemData::from(RowSpec::Passkey {
                         rp_id: "github.com",
                         rp_name: "GitHub",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_git_api_key",
-                    data: RowSpec::ApiKey {
+                    data: SecretListItemData::from(RowSpec::ApiKey {
                         url: "https://api.github.com",
-                    }
-                    .data(),
+                    }),
                 },
                 CatalogRow {
                     id: "secret_note0000000",
@@ -498,14 +484,14 @@ mod tests {
         host: &'static str,
     }
 
-    impl Expected {
-        fn item(&self) -> SiteSecretItem {
-            SiteSecretItem {
-                kind: self.kind,
-                secret_id: SecretId::from_vault_record(self.id),
-                title: SiteSecretTitle::from(self.title.to_owned()),
-                account: SiteSecretAccount::from(self.account.to_owned()),
-                saved_host: SiteSecretSavedHost::from(self.host.to_owned()),
+    impl From<Expected> for SiteSecretItem {
+        fn from(expected: Expected) -> Self {
+            Self {
+                kind: expected.kind,
+                secret_id: SecretId::from_vault_record(expected.id),
+                title: SiteSecretTitle::from(expected.title.to_owned()),
+                account: SiteSecretAccount::from(expected.account.to_owned()),
+                saved_host: SiteSecretSavedHost::from(expected.host.to_owned()),
             }
         }
     }
@@ -515,46 +501,41 @@ mod tests {
         let mut items = SiteCatalogFixture::namecheap()?.matches("https://www.namecheap.com")?;
         items.sort_by(|left, right| left.secret_id.cmp(&right.secret_id));
         let mut wanted = vec![
-            Expected {
+            SiteSecretItem::from(Expected {
                 kind: SiteSecretKind::Login,
                 id: "secret_login000000",
                 title: "namecheap.com",
                 account: "bynull",
                 host: "namecheap.com",
-            }
-            .item(),
-            Expected {
+            }),
+            SiteSecretItem::from(Expected {
                 kind: SiteSecretKind::Authenticator,
                 id: "secret_totp_issuer",
                 title: "Namecheap",
                 account: "bynull",
                 host: "namecheap.com",
-            }
-            .item(),
-            Expected {
+            }),
+            SiteSecretItem::from(Expected {
                 kind: SiteSecretKind::Authenticator,
                 id: "secret_totp_url000",
                 title: "ap.www.namecheap.com",
                 account: "bynull",
                 host: "ap.www.namecheap.com",
-            }
-            .item(),
-            Expected {
+            }),
+            SiteSecretItem::from(Expected {
                 kind: SiteSecretKind::Passkey,
                 id: "secret_passkey0000",
                 title: "Namecheap",
                 account: "bynull",
                 host: "namecheap.com",
-            }
-            .item(),
-            Expected {
+            }),
+            SiteSecretItem::from(Expected {
                 kind: SiteSecretKind::ApiKey,
                 id: "secret_api_key0000",
                 title: "api.namecheap.com",
                 account: "",
                 host: "api.namecheap.com",
-            }
-            .item(),
+            }),
         ];
         wanted.sort_by(|left, right| left.secret_id.cmp(&right.secret_id));
         assert_eq!(items, wanted);
@@ -618,11 +599,10 @@ mod tests {
             },
             CatalogRow {
                 id: "secret_totp0000000",
-                data: RowSpec::Totp {
+                data: SecretListItemData::from(RowSpec::Totp {
                     issuer: "  ",
                     url: "https://namecheap.com",
-                }
-                .data(),
+                }),
             },
         ])?;
         let mut items = fixture.matches("https://www.namecheap.com")?;
@@ -630,22 +610,20 @@ mod tests {
         assert_eq!(
             items,
             [
-                Expected {
+                SiteSecretItem::from(Expected {
                     kind: SiteSecretKind::Passkey,
                     id: "secret_passkey0000",
                     title: "namecheap.com",
                     account: "By Null",
                     host: "namecheap.com"
-                }
-                .item(),
-                Expected {
+                }),
+                SiteSecretItem::from(Expected {
                     kind: SiteSecretKind::Authenticator,
                     id: "secret_totp0000000",
                     title: "namecheap.com",
                     account: "bynull",
                     host: "namecheap.com"
-                }
-                .item(),
+                }),
             ]
         );
         Ok(())
@@ -680,10 +658,13 @@ mod tests {
         ];
         let mut stored = HashMap::new();
         for (index, value) in records.iter().enumerate() {
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(value)?)?;
             stored.insert(
                 SecretId::from_vault_record(&format!("secret_record{index:05}")),
-                (value.secret_type(), StoredRecordPayload::from(ciphertext)),
+                (
+                    SecretType::from(value),
+                    StoredRecordPayload::from(ciphertext),
+                ),
             );
         }
         let mut catalog = SecretSearchCatalog::default();

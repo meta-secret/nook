@@ -1,4 +1,7 @@
-use crate::TypedInput;
+use crate::{TypedInput, TypedOutput};
+use nook_core::{ProviderSetupHeading, StorageMode};
+use nook_i18n::CatalogMessage;
+use nook_i18n::keys::ToastsKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -16,7 +19,14 @@ pub fn wasm_storage_mode_for_provider(
     kind: &tsify::Ts<nook_core::ProviderKind>,
 ) -> Result<String, crate::NookRejection> {
     let kind = kind.decode()?;
-    Ok(kind.storage_mode().as_str().to_owned())
+    Ok(match StorageMode::from(kind) {
+        StorageMode::Local => "local",
+        StorageMode::Github => "github",
+        StorageMode::GoogleDrive => "google-drive",
+        StorageMode::ICloud => "icloud",
+        StorageMode::S3 => "s3",
+    }
+    .to_owned())
 }
 
 /// The label a row of `kind` takes from a detail: a folder name, a
@@ -54,13 +64,37 @@ pub fn provider_default_label_without_detail(
 )]
 pub fn provider_connected_toast_key(
     kind: &tsify::Ts<nook_core::ProviderKind>,
-) -> Result<String, crate::NookRejection> {
+) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
     let kind = kind.decode()?;
-    Ok(kind.connected_toast_key().as_str().to_owned())
+    Ok(CatalogMessage::from(ToastsKey::from(kind)).encode()?)
 }
 
-/// The name a setup heading gives a provider; this browser's own store takes
-/// the host's words for it.
+/// Setup headings use catalog messages except for the host's own browser key.
+#[derive(serde::Serialize, tsify::Tsify)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq, serde::Deserialize))]
+#[serde(transparent)]
+#[tsify(type = "string")]
+pub struct ProviderSetupTitle(Heading);
+
+#[derive(serde::Serialize)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq, serde::Deserialize))]
+#[serde(untagged)]
+enum Heading {
+    Catalog(CatalogMessage),
+    ThisBrowser(String),
+}
+
+impl From<nook_core::ProviderSetupNameRequest> for ProviderSetupTitle {
+    fn from(request: nook_core::ProviderSetupNameRequest) -> Self {
+        Self(match ProviderSetupHeading::from(request.kind) {
+            ProviderSetupHeading::ThisBrowser => Heading::ThisBrowser(request.this_browser_key),
+            ProviderSetupHeading::Storage(key) => Heading::Catalog(CatalogMessage::from(key)),
+            ProviderSetupHeading::Picker(key) => Heading::Catalog(CatalogMessage::from(key)),
+        })
+    }
+}
+
+/// The translation key the host displays above provider setup.
 #[wasm_bindgen]
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -68,9 +102,8 @@ pub fn provider_connected_toast_key(
 )]
 pub fn provider_setup_name_key(
     request: &tsify::Ts<nook_core::ProviderSetupNameRequest>,
-) -> Result<String, crate::NookRejection> {
-    let request = request.decode()?;
-    Ok(request.translation_key().to_owned())
+) -> Result<tsify::Ts<ProviderSetupTitle>, crate::NookRejection> {
+    Ok(ProviderSetupTitle::from(request.decode()?).encode()?)
 }
 
 #[cfg(test)]
@@ -108,8 +141,8 @@ mod tests {
     fn the_connect_toast_and_setup_name_come_from_the_kind() -> Result<(), crate::NookRejection> {
         let icloud = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::ICloud))?;
         assert_eq!(
-            provider_connected_toast_key(&icloud)?,
-            keys::ToastsKey::GoogleDriveConnected.as_str()
+            provider_connected_toast_key(&icloud)?.decode()?,
+            CatalogMessage::from(ToastsKey::GoogleDriveConnected)
         );
         let name = |kind| {
             Tsify::into_ts(&ProviderSetupNameRequest {
@@ -118,12 +151,15 @@ mod tests {
             })
         };
         assert_eq!(
-            provider_setup_name_key(&name(ProviderKind::OauthFile(OAuthFilePreset::ICloud))?)?,
-            keys::ProviderPickerKey::Icloud.as_str()
+            provider_setup_name_key(&name(ProviderKind::OauthFile(OAuthFilePreset::ICloud))?)?
+                .decode()?,
+            ProviderSetupTitle(Heading::Catalog(CatalogMessage::from(
+                keys::ProviderPickerKey::Icloud
+            )))
         );
         assert_eq!(
-            provider_setup_name_key(&name(ProviderKind::Local)?)?,
-            "host.this_browser"
+            provider_setup_name_key(&name(ProviderKind::Local)?)?.decode()?,
+            ProviderSetupTitle(Heading::ThisBrowser("host.this_browser".to_owned()))
         );
         Ok(())
     }

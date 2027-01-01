@@ -20,8 +20,7 @@ impl From<VaultEncryptedPayloadCount> for usize {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultKeyAccessDiagnosticStatus {
     EnrolledDecryptable,
@@ -33,15 +32,7 @@ pub enum VaultKeyAccessDiagnosticStatus {
     CorruptCiphertext,
 }
 
-impl VaultKeyAccessDiagnosticStatus {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultRecordDecryptabilityStatus {
     Decryptable,
@@ -54,28 +45,13 @@ pub enum VaultRecordDecryptabilityStatus {
     CorruptCiphertext,
 }
 
-impl VaultRecordDecryptabilityStatus {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, strum::IntoStaticStr)]
-#[strum(serialize_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, tsify::Tsify)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultEpochDiagnosticStatus {
     CurrentEpoch,
     OlderEpoch,
     UnknownEpoch,
     UnsupportedEpoch,
-}
-
-impl VaultEpochDiagnosticStatus {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,10 +147,8 @@ impl VaultKeyAccessDiagnosticStatus {
     }
 }
 
-impl VaultKeyAccessDiagnosticStatus {
-    pub(super) fn record_status(self) -> VaultRecordDecryptabilityStatus {
-        let status = self;
-
+impl From<VaultKeyAccessDiagnosticStatus> for VaultRecordDecryptabilityStatus {
+    fn from(status: VaultKeyAccessDiagnosticStatus) -> Self {
         match status {
             VaultKeyAccessDiagnosticStatus::EnrolledDecryptable => {
                 VaultRecordDecryptabilityStatus::Decryptable
@@ -255,10 +229,8 @@ impl VaultEpochDiagnosticStatus {
     }
 }
 
-impl ProjectionDiagnosticInput<'_> {
-    pub(super) fn epoch_history(self) -> Vec<VaultEpochHistoryDiagnostic> {
-        let projection = self;
-
+impl From<ProjectionDiagnosticInput<'_>> for Vec<VaultEpochHistoryDiagnostic> {
+    fn from(projection: ProjectionDiagnosticInput<'_>) -> Self {
         match projection {
             ProjectionDiagnosticInput::Unavailable => Vec::new(),
             ProjectionDiagnosticInput::Available(projection) => projection
@@ -281,15 +253,15 @@ mod tests {
     #[test]
     fn diagnostics_keep_their_public_status_and_reason_spellings() -> anyhow::Result<()> {
         assert_eq!(
-            VaultKeyAccessDiagnosticStatus::AuthRowMissing.as_str(),
+            serde_json::to_value(VaultKeyAccessDiagnosticStatus::AuthRowMissing)?,
             "auth_row_missing"
         );
         assert_eq!(
-            VaultRecordDecryptabilityStatus::DeviceIdentityMismatch.as_str(),
+            serde_json::to_value(VaultRecordDecryptabilityStatus::DeviceIdentityMismatch)?,
             "device_identity_mismatch"
         );
         assert_eq!(
-            VaultEpochDiagnosticStatus::OlderEpoch.as_str(),
+            serde_json::to_value(VaultEpochDiagnosticStatus::OlderEpoch)?,
             "older_epoch"
         );
         let history = VaultEpochHistoryDiagnostic {

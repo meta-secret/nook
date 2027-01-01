@@ -22,9 +22,8 @@ impl From<u32> for AuthenticationOutcomeElapsedMilliseconds {
 pub struct AuthenticationOutcomeTimeoutMilliseconds(u32);
 
 impl AuthenticationOutcomeTimeoutMilliseconds {
-    pub(crate) const fn from_raw(value: u32) -> Self {
-        Self(value)
-    }
+    pub(crate) const STABILITY_DELAY: Self = Self(750);
+    pub(crate) const DEFAULT_TIMEOUT: Self = Self(8_000);
 }
 
 impl From<u32> for AuthenticationOutcomeTimeoutMilliseconds {

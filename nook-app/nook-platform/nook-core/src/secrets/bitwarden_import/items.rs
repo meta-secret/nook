@@ -6,7 +6,7 @@
 //! Bitwarden plaintext items, nullable text and ordered metadata conversion.
 mod identity;
 mod passkeys;
-use super::super::import_support::{ImportMetadata, SourceLabelMetadata};
+use super::super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use super::{BitwardenImportError, BitwardenImportPlan};
 use crate::CreditCardFields;
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
@@ -235,7 +235,8 @@ pub(super) struct BitwardenItems {
 }
 impl TryFrom<&str> for BitwardenItems {
     type Error = BitwardenImportError;
-    fn try_from(json: &str) -> Result<Self, BitwardenImportError> {
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
         let wire: BitwardenItemsWire =
             serde_json::from_str(json).map_err(|_| BitwardenImportError::InvalidJson)?;
         Ok(Self {
@@ -248,6 +249,7 @@ impl TryFrom<&str> for BitwardenItems {
         })
     }
 }
+
 impl BitwardenItems {
     #[must_use]
     pub(super) fn plan(self) -> BitwardenImportPlan {
@@ -342,27 +344,24 @@ impl BitwardenLoginRecord {
         }
 
         let mut metadata = Vec::new();
-        if let Ok(name) = (SourceLabelMetadata {
+        if let Ok(name) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "name",
             label: &description.name,
             website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push(name);
         }
-        metadata.push(("totp".to_owned(), mem::take(&mut *login.totp)));
-        metadata.extend(
-            sites
-                .enumerate()
-                .map(|(index, uri)| (format!("uri[{}]", index + 2), uri.to_owned())),
-        );
-        metadata.extend(
-            BitwardenFields {
-                fields: description.fields,
-            }
-            .metadata(),
-        );
+        metadata.push(ImportMetadataEntry {
+            key: "totp".to_owned().into(),
+            value: mem::take(&mut *login.totp).into(),
+        });
+        metadata.extend(sites.enumerate().map(|(index, uri)| ImportMetadataEntry {
+            key: format!("uri[{}]", index + 2).into(),
+            value: uri.to_owned().into(),
+        }));
+        metadata.extend(Vec::from(BitwardenFields {
+            fields: description.fields,
+        }));
         let mut login = LoginSecret {
             website_url: website_url.to_owned(),
             username: mem::take(&mut *login.username),
@@ -381,12 +380,9 @@ impl BitwardenDescription {
         BitwardenNotes {
             notes: &mut self.notes,
         }
-        .append(
-            BitwardenFields {
-                fields: self.fields,
-            }
-            .metadata(),
-        );
+        .append(Vec::from(BitwardenFields {
+            fields: self.fields,
+        }));
         SecretValue::SecureNote(SecureNoteSecret {
             title: self.name.trim().to_owned(),
             note: mem::take(&mut *self.notes),
@@ -394,15 +390,20 @@ impl BitwardenDescription {
     }
     fn card(self, mut card: BitwardenCard) -> ImportItemDisposition {
         let mut notes = self.notes;
-        let mut metadata = BitwardenFields {
+        let mut metadata = Vec::from(BitwardenFields {
             fields: self.fields,
-        }
-        .metadata();
+        });
         if !card.brand.trim().is_empty() {
-            metadata.insert(0, ("brand".to_owned(), mem::take(&mut *card.brand)));
+            metadata.insert(
+                0,
+                ImportMetadataEntry {
+                    key: "brand".to_owned().into(),
+                    value: mem::take(&mut *card.brand).into(),
+                },
+            );
         }
         BitwardenNotes { notes: &mut notes }.append(metadata);
-        CreditCardSecret::from_fields(CreditCardFields {
+        CreditCardSecret::try_from(CreditCardFields {
             title: self.name.trim(),
             cardholder_name: card.cardholder_name.trim(),
             number: card.number.trim(),
@@ -421,9 +422,10 @@ impl BitwardenDescription {
 struct BitwardenFields {
     fields: Vec<BitwardenField>,
 }
-impl BitwardenFields {
-    fn metadata(self) -> Vec<(String, String)> {
-        self.fields
+impl From<BitwardenFields> for Vec<ImportMetadataEntry> {
+    fn from(input: BitwardenFields) -> Self {
+        input
+            .fields
             .into_iter()
             .enumerate()
             .map(|(index, mut field)| {
@@ -433,7 +435,10 @@ impl BitwardenFields {
                 } else {
                     format!("field.{name}")
                 };
-                (key, mem::take(&mut *field.value))
+                ImportMetadataEntry {
+                    key: key.into(),
+                    value: mem::take(&mut *field.value).into(),
+                }
             })
             .collect()
     }
@@ -442,7 +447,7 @@ struct BitwardenNotes<'a> {
     notes: &'a mut String,
 }
 impl BitwardenNotes<'_> {
-    fn append(self, metadata: impl IntoIterator<Item = (String, String)>) {
+    fn append(self, metadata: impl IntoIterator<Item = ImportMetadataEntry>) {
         ImportMetadata {
             heading: "Bitwarden",
             entries: metadata,
@@ -468,6 +473,20 @@ mod tests {
                 format!(r#"{{"items":[{{"type":1,"login":{{"password":{malformed}}}}}]}}"#);
             assert!(BitwardenItems::try_from(export.as_str()).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn login_conversion_keeps_credential_bytes_and_trimmed_url() -> anyhow::Result<()> {
+        let json = r#"{"items":[{"type":1,"name":"Title","login":{"username":"  alice  ","password":"  sécret 🔑  ","uris":[{"uri":"  https://example.com  "}]}}]}"#;
+        let plan = BitwardenItems::try_from(json)?.plan();
+        let [SecretValue::Login(login)] = plan.items.as_slice() else {
+            anyhow::bail!("expected one login")
+        };
+        assert_eq!(login.username, "  alice  ");
+        assert_eq!(login.password, "  sécret 🔑  ");
+        assert_eq!(login.website_url, "https://example.com");
+        assert_eq!(login.notes, "## Bitwarden\n- name: Title");
         Ok(())
     }
 }

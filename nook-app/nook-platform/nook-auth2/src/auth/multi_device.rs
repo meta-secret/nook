@@ -89,7 +89,7 @@ mod fixtures {
                     return Err(io::Error::other("pending join fixture must exist").into());
                 }
             };
-            let mut state = VaultMetaState::from_stored_records(&records)?;
+            let mut state = VaultMetaState::try_from(records.as_slice())?;
             state.approve_pending_join(JoinRequestApproval {
                 keys: self.keys,
                 approver,
@@ -103,12 +103,12 @@ mod fixtures {
         pub(super) id: &'a str,
         pub(super) value: &'a str,
     }
-    impl LoginRecord<'_> {
-        pub(super) fn stored(self) -> StoredSecretRecord {
-            StoredSecretRecord {
-                key: SecretId::from_vault_record(self.id),
+    impl From<LoginRecord<'_>> for StoredSecretRecord {
+        fn from(login: LoginRecord<'_>) -> Self {
+            Self {
+                key: SecretId::from_vault_record(login.id),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
-                value: StoredRecordPayload::from_trusted(self.value.to_owned()),
+                value: login.value.to_owned().into(),
             }
         }
     }
@@ -127,7 +127,7 @@ mod tests {
     fn second_device_join_request_and_approval_roundtrips_key_access() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let owner = VaultRecordView::new(&records);
+        let owner = VaultRecordView::from(records.as_slice());
         assert_eq!(owner.secrets_key(&genesis)?, keys.secrets_key);
         assert_eq!(owner.members_key(&genesis)?, keys.members_key);
 
@@ -148,11 +148,11 @@ mod tests {
         })?;
 
         assert_eq!(
-            VaultRecordView::new(&records).secrets_key(&joiner)?,
+            VaultRecordView::from(records.as_slice()).secrets_key(&joiner)?,
             keys.secrets_key
         );
         assert_eq!(
-            VaultRecordView::new(&records).members_key(&joiner)?,
+            VaultRecordView::from(records.as_slice()).members_key(&joiner)?,
             keys.members_key
         );
         assert!(matches!(
@@ -196,16 +196,15 @@ mod tests {
             &DeviceSigningPublicKey::from_trusted("a".repeat(64)),
         )
         .issue()?;
-        let user_secret = LoginRecord {
+        let user_secret = StoredSecretRecord::from(LoginRecord {
             id: "secret_login001abc",
             value: "encrypted-user-secret",
-        }
-        .stored();
+        });
         records.push(join_record.clone());
         records.push(sentinel_record.clone());
         records.push(user_secret.clone());
 
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
         assert_eq!(state.secrets.len(), 1);
         assert_eq!(state.auth.len(), 1);
         assert_eq!(state.joins.len(), 1);
@@ -222,9 +221,9 @@ mod tests {
         );
 
         let flattened = state.to_stored_records();
-        assert_eq!(VaultMetaState::from_stored_records(&flattened)?, state);
+        assert_eq!(VaultMetaState::try_from(flattened.as_slice())?, state);
         assert_eq!(
-            VaultRecordView::new(&flattened).user_records()?,
+            VaultRecordView::from(flattened.as_slice()).user_records()?,
             vec![user_secret.clone()]
         );
 
@@ -236,15 +235,15 @@ mod tests {
         assert!(state.is_empty());
 
         assert!(matches!(
-            (&user_secret).classify()?,
+            VaultMetaRecord::try_from(&user_secret)?,
             VaultMetaRecord::Secret(_, SecretType::Login, _)
         ));
         assert!(matches!(
-            (&join_record).classify()?,
+            VaultMetaRecord::try_from(&join_record)?,
             VaultMetaRecord::Join(_, _)
         ));
         assert!(matches!(
-            (&sentinel_record).classify()?,
+            VaultMetaRecord::try_from(&sentinel_record)?,
             VaultMetaRecord::SentinelShare(_, _)
         ));
 
@@ -258,10 +257,10 @@ mod tests {
             serde_json::to_value(SentinelShareVersion::CURRENT)?
         );
         *version = serde_json::json!(1);
-        invalid_sentinel.value = StoredRecordPayload::from_trusted(serde_json::to_string(&share)?);
+        invalid_sentinel.value = StoredRecordPayload::from(serde_json::to_string(&share)?);
         let before = state.clone();
         assert!(matches!(
-            (&invalid_sentinel).classify(),
+            VaultMetaRecord::try_from(&invalid_sentinel),
             Err(MultiDeviceError::SentinelShareJson(_))
         ));
         assert!(matches!(
@@ -270,7 +269,7 @@ mod tests {
         ));
         assert_eq!(state, before);
         assert!(matches!(
-            VaultMetaState::from_stored_records(&[invalid_sentinel]),
+            VaultMetaState::try_from([invalid_sentinel].as_slice()),
             Err(MultiDeviceError::SentinelShareJson(_))
         ));
         Ok(())
@@ -280,13 +279,10 @@ mod tests {
     fn merge_remote_join_records_replaces_only_pending_join_bucket() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        records.push(
-            LoginRecord {
-                id: "secret_api001abcde",
-                value: "encrypted-user-secret",
-            }
-            .stored(),
-        );
+        records.push(StoredSecretRecord::from(LoginRecord {
+            id: "secret_api001abcde",
+            value: "encrypted-user-secret",
+        }));
 
         let stale_joiner = AppKey::generate()?;
         records.push(
@@ -297,7 +293,7 @@ mod tests {
             )
             .issue()?,
         );
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
 
         let fresh_joiner = AppKey::generate()?;
         let fresh_records = vec![
@@ -319,7 +315,7 @@ mod tests {
             vec![fresh_joiner.app_id()]
         );
         assert_eq!(
-            VaultRecordView::new(&state.to_stored_records()).secrets_key(&genesis)?,
+            VaultRecordView::from(state.to_stored_records().as_slice()).secrets_key(&genesis)?,
             keys.secrets_key
         );
         Ok(())
@@ -348,7 +344,7 @@ mod tests {
             }
         };
 
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
         assert!(matches!(
             state.approve_pending_join(JoinRequestApproval {
                 keys: &keys,
@@ -366,7 +362,7 @@ mod tests {
                 enrolled_at: EnrollmentFixture::ENROLLED_AT,
             },
         )?);
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
         assert!(matches!(
             state.approve_pending_join(JoinRequestApproval {
                 keys: &keys,

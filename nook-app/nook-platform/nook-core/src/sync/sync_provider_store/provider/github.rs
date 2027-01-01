@@ -5,12 +5,13 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 //! A repository of the token's GitHub account.
 
+use nook_auth2::ProviderPrincipal;
 use nook_event_log::KeyringMountTarget;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
 use crate::{
-    DEFAULT_GITHUB_REPO_NAME, GithubPat, ProviderSecretText, ProviderTargetKey, StorageConnection,
+    DEFAULT_GITHUB_REPO_NAME, ProviderSecretText, ProviderTargetKey, StorageConnection,
     StoredGithubRepository,
 };
 
@@ -42,42 +43,39 @@ impl StoredGithubRepository {
     }
 }
 
+impl From<&GithubProvider> for ProviderTargetKey {
+    /// One repository of one token is one target; repository names compare
+    /// without case.
+    fn from(github: &GithubProvider) -> Self {
+        ProviderPrincipal::Github(&github.token).at(format!(
+            "github:{}",
+            github.repository.name().to_lowercase()
+        ))
+    }
+}
+
+impl From<&GithubProvider> for nook_event_log::KeyringMountTargetV1 {
+    fn from(github: &GithubProvider) -> Self {
+        KeyringMountTarget::Github {
+            repository: github.repository.name().to_owned(),
+        }
+    }
+}
+
+impl From<GithubProvider> for StorageConnection {
+    fn from(github: GithubProvider) -> Self {
+        StorageConnection::Github {
+            token: github.token,
+            repo: github.repository.name().to_owned(),
+        }
+    }
+}
+
 impl GithubProvider {
     /// The detail line: the repository and a hint of its token.
     #[must_use]
     pub fn storage_detail(&self) -> String {
-        format!(
-            "{} · {}",
-            self.repository.name(),
-            GithubPat::hint(&self.token)
-        )
-    }
-
-    /// One repository of one token is one target; repository names compare
-    /// without case.
-    #[must_use]
-    pub fn target_key(&self) -> ProviderTargetKey {
-        format!(
-            "github:{}:{}",
-            self.repository.name().to_lowercase(),
-            self.token.expose().trim()
-        )
-        .into()
-    }
-
-    #[must_use]
-    pub fn mount_target(&self) -> KeyringMountTarget {
-        KeyringMountTarget::Github {
-            repository: self.repository.name().to_owned(),
-        }
-    }
-
-    #[must_use]
-    pub fn storage_connection(&self) -> StorageConnection {
-        StorageConnection::Github {
-            token: self.token.clone(),
-            repo: self.repository.name().to_owned(),
-        }
+        self.token.github_storage_detail(self.repository.name())
     }
 
     pub(crate) fn transition_secrets<E>(
@@ -95,7 +93,8 @@ impl GithubProvider {
 mod tests {
     use super::GithubProvider;
     use crate::{
-        KeyringMountTarget, ProviderSecretText, StorageConnection, StoredGithubRepository,
+        KeyringMountTarget, ProviderSecretText, ProviderTargetKey, StorageConnection,
+        StoredGithubRepository,
     };
 
     impl GithubProvider {
@@ -113,18 +112,21 @@ mod tests {
         assert_eq!(named.repository.label(), "GitHub · Team-Vault");
         assert_eq!(named.storage_detail(), "Team-Vault · github_pat_11A…");
         assert_eq!(
-            named.mount_target(),
+            KeyringMountTarget::from(&named),
             KeyringMountTarget::Github {
                 repository: "Team-Vault".to_owned()
             }
         );
         assert_eq!(
-            named.target_key(),
-            GithubProvider::fixture("team-vault", "github_pat_11AAAAAAAAAAAAAA")?.target_key()
+            ProviderTargetKey::from(&named),
+            ProviderTargetKey::from(&GithubProvider::fixture(
+                "team-vault",
+                "github_pat_11AAAAAAAAAAAAAA"
+            )?)
         );
         assert_ne!(
-            named.target_key(),
-            GithubProvider::fixture("team-vault", "ghp_other")?.target_key()
+            ProviderTargetKey::from(&named),
+            ProviderTargetKey::from(&GithubProvider::fixture("team-vault", "ghp_other")?)
         );
         for default in [
             StoredGithubRepository::DefaultRepository,
@@ -134,10 +136,13 @@ mod tests {
             assert_eq!(default.label(), "GitHub");
             assert_eq!(default.name(), "nook");
         }
-        let StorageConnection::Github { token, repo } = named.storage_connection() else {
+        let StorageConnection::Github { token, repo } = StorageConnection::from(named) else {
             anyhow::bail!("a GitHub row connects to GitHub");
         };
-        assert_eq!(token.expose(), "github_pat_11AAAAAAAAAAAAAA");
+        assert_eq!(
+            token,
+            ProviderSecretText::try_from("github_pat_11AAAAAAAAAAAAAA".to_owned())?
+        );
         assert_eq!(repo, "Team-Vault");
         Ok(())
     }

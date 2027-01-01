@@ -108,7 +108,7 @@ impl CheckedSentinelUnlockRequest {
         {
             return Err(MultiDeviceError::InvalidSentinelUnlockPayload);
         }
-        let participant_signing_public_key = DeviceSigningPublicKey::from_signing_key(signing_key);
+        let participant_signing_public_key = DeviceSigningPublicKey::from(signing_key);
         let contribution = SentinelUnlockContribution {
             version: UNLOCK_VERSION,
             session_id: request.session_id.clone(),

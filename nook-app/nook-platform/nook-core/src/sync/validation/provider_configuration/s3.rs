@@ -13,6 +13,8 @@
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
+use nook_event_log::S3MountTarget;
+use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use url::{Host, Url};
@@ -20,8 +22,8 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{
-    ProviderSecretText, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, S3KeyPrefix,
-    ValidationKind,
+    MessageKey, ProviderSecretText, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
+    S3KeyPrefix, ValidationKind,
 };
 
 /// One device's validated connection: where the objects live, the key it
@@ -149,7 +151,7 @@ pub enum S3DraftField {
 pub struct S3DraftFieldError {
     pub field: S3DraftField,
     pub failure: ValidationKind,
-    pub error_key: String,
+    pub error_key: MessageKey,
 }
 
 /// What validating the whole form found.
@@ -173,7 +175,7 @@ impl S3DraftField {
         S3DraftFieldError {
             field: self,
             failure,
-            error_key: failure.translation_key().to_string(),
+            error_key: keys::ErrorsKey::from(failure).into(),
         }
     }
 
@@ -214,6 +216,18 @@ impl S3ConnectionDraft {
     }
 }
 
+impl TryFrom<&S3KeyDraft> for S3AccessKey {
+    type Error = ValidationError;
+
+    /// The validated key id and secret, the id first.
+    fn try_from(draft: &S3KeyDraft) -> Result<Self, Self::Error> {
+        Ok(Self {
+            access_key_id: S3Connection::parse_access_key_id(&draft.access_key_id)?,
+            secret_access_key: S3Connection::parse_secret_access_key(&draft.secret_access_key)?,
+        })
+    }
+}
+
 impl S3KeyDraft {
     /// Each wrong field of the key, once, in form order.
     pub(crate) fn field_errors(&self) -> Vec<S3DraftFieldError> {
@@ -231,14 +245,6 @@ impl S3KeyDraft {
             fields
         })
     }
-
-    /// The validated key id and secret, the id first.
-    pub(crate) fn parse(&self) -> ValidationResult<(String, ProviderSecretText)> {
-        Ok((
-            S3Connection::parse_access_key_id(&self.access_key_id)?,
-            S3Connection::parse_secret_access_key(&self.secret_access_key)?,
-        ))
-    }
 }
 
 impl S3Location {
@@ -246,8 +252,11 @@ impl S3Location {
     /// form is: a valid key yields the connection the new row is saved with.
     #[must_use]
     pub fn with_key(self, key: &S3KeyDraft) -> S3DraftValidation {
-        match key.parse() {
-            Ok((access_key_id, secret_access_key)) => S3DraftValidation::Valid {
+        match S3AccessKey::try_from(key) {
+            Ok(S3AccessKey {
+                access_key_id,
+                secret_access_key,
+            }) => S3DraftValidation::Valid {
                 configuration: self.connection(access_key_id, secret_access_key),
             },
             Err(_) => S3DraftValidation::Invalid {
@@ -451,7 +460,7 @@ impl S3Connection {
     /// record formats it. Duplicate detection and the local cache key use it.
     #[must_use]
     pub fn location_identity(&self) -> String {
-        self.mount_location().location_identity()
+        S3MountTarget::from(self).location_identity()
     }
 }
 
@@ -463,6 +472,7 @@ mod tests {
     };
     use crate::errors::ValidationError;
     use crate::{S3KeyPrefix, ValidationKind};
+    use nook_i18n::keys;
     use serde_json::json;
 
     const SECRET: &str = "TEST-ONLY-device-a-secret-not-real";
@@ -655,7 +665,7 @@ mod tests {
         let field = |field, error: ValidationError| S3DraftFieldError {
             field,
             failure: ValidationKind::from(&error),
-            error_key: error.to_string(),
+            error_key: keys::ErrorsKey::from(&error).into(),
         };
         assert_eq!(
             invalid,
@@ -690,8 +700,7 @@ mod tests {
 
     #[test]
     fn a_location_takes_a_key_typed_for_it_and_names_each_wrong_field() -> anyhow::Result<()> {
-        let connection = S3Connection::fixture()?;
-        let location = connection.location();
+        let location = S3Location::from(S3Connection::fixture()?);
         assert_eq!(location.label(), "S3 · nook-dev/e2e/run-1");
         let wire = serde_json::to_value(&location)?;
         assert!(!wire.to_string().contains(SECRET));
@@ -704,7 +713,7 @@ mod tests {
         assert_eq!(
             location.clone().with_key(&typed),
             S3DraftValidation::Valid {
-                configuration: connection
+                configuration: S3Connection::fixture()?
             }
         );
         let blank = S3KeyDraft {
@@ -719,12 +728,16 @@ mod tests {
                     S3DraftFieldError {
                         field: S3DraftField::AccessKeyId,
                         failure: ValidationKind::S3AccessKeyIdRequired,
-                        error_key: ValidationError::S3AccessKeyIdRequired.to_string(),
+                        error_key: keys::ErrorsKey::from(&ValidationError::S3AccessKeyIdRequired)
+                            .into(),
                     },
                     S3DraftFieldError {
                         field: S3DraftField::SecretAccessKey,
                         failure: ValidationKind::S3SecretAccessKeyRequired,
-                        error_key: ValidationError::S3SecretAccessKeyRequired.to_string(),
+                        error_key: keys::ErrorsKey::from(
+                            &ValidationError::S3SecretAccessKeyRequired
+                        )
+                        .into(),
                     },
                 ]
             }

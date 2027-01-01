@@ -127,7 +127,7 @@ impl VaultAccessDiagnosticRequest<'_> {
         if let Some(row) = records
             .iter()
             .find(|row| row.key.as_str() == identity.app_id().as_str())
-            && matches!(row.classify()?, VaultMetaRecord::Join(..))
+            && matches!(VaultMetaRecord::try_from(row)?, VaultMetaRecord::Join(..))
         {
             return Ok(VaultKeyAccessDiagnosticStatus::JoinPending);
         }
@@ -149,8 +149,12 @@ impl VaultAccessDiagnosticRequest<'_> {
         if AuthEnvelopes::parse(auth_record.value.as_str()).is_err() {
             return Ok(VaultKeyAccessDiagnosticStatus::CorruptCiphertext);
         }
-        if VaultRecordView::new(records).secrets_key(identity).is_err()
-            || VaultRecordView::new(records).members_key(identity).is_err()
+        if VaultRecordView::from(records)
+            .secrets_key(identity)
+            .is_err()
+            || VaultRecordView::from(records)
+                .members_key(identity)
+                .is_err()
         {
             return Ok(VaultKeyAccessDiagnosticStatus::EnvelopeDecryptFailed);
         }
@@ -222,7 +226,7 @@ impl EvaluatedVaultAccess<'_> {
         };
         let mut secrets = Vec::new();
         for record in records {
-            let (secret_id, secret_type, payload) = match record.classify() {
+            let (secret_id, secret_type, payload) = match VaultMetaRecord::try_from(record) {
                 Ok(VaultMetaRecord::Secret(id, kind, payload)) => (id, kind, payload),
                 Ok(_) => continue,
                 // Only a local envelope already diagnosed as corrupt, or
@@ -243,7 +247,7 @@ impl EvaluatedVaultAccess<'_> {
                 Some(epoch) => SecretEpochRef::Known(epoch),
                 None => SecretEpochRef::Unknown,
             };
-            let mut status = key_status.record_status();
+            let mut status = VaultRecordDecryptabilityStatus::from(key_status);
             if status == VaultRecordDecryptabilityStatus::Decryptable {
                 status = match (AgeArmoredCiphertext::parse(payload.as_str()), &crypto) {
                     (Ok(armored), DiagnosticCrypto::Ready(crypto))
@@ -379,7 +383,7 @@ impl<'a> VaultAccessDiagnosticRequest<'a> {
             explanation: key_status.explanation().to_owned(),
         };
         let secrets_key = if key_status == VaultKeyAccessDiagnosticStatus::EnrolledDecryptable {
-            match VaultRecordView::new(records).secrets_key(identity) {
+            match VaultRecordView::from(records).secrets_key(identity) {
                 Ok(key) => ResolvedSecretsKey::Available(key),
                 Err(_) => ResolvedSecretsKey::Unavailable,
             }
@@ -405,7 +409,7 @@ impl EvaluatedVaultAccess<'_> {
         };
 
         let auth_key_ids = self.request.auth_key_ids();
-        let epoch_history = self.request.projection.epoch_history();
+        let epoch_history = Vec::from(self.request.projection);
         let secrets = self.secret_records()?;
         let events = self.event_payloads()?;
         Ok(VaultAccessDiagnosticsReport {
@@ -422,7 +426,7 @@ impl EvaluatedVaultAccess<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{GenesisImportRequest, RecordTypeDeclarationV1};
+    use crate::{GenesisImportRequest, RecordTypeDeclarationV1, SecretPayloadYaml};
     struct EncryptedSecretFixture<'a> {
         id: &'a str,
         crypto: &'a VaultCrypto,
@@ -457,16 +461,13 @@ mod tests {
             Ok(StoredSecretRecord {
                 key: SecretId::from_vault_record(id),
                 secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-                value: StoredRecordPayload::from(
-                    crypto.encrypt_value(
-                        SecretValue::ApiKey(ApiKeySecret {
-                            website_url: "https://example.com".to_owned(),
-                            key: value.to_owned(),
-                            expires_at: String::new(),
-                        })
-                        .to_yaml()?,
-                    )?,
-                ),
+                value: StoredRecordPayload::from(crypto.encrypt_value(
+                    SecretPayloadYaml::try_from(&SecretValue::ApiKey(ApiKeySecret {
+                        website_url: "https://example.com".to_owned(),
+                        key: value.to_owned(),
+                        expires_at: String::new(),
+                    }))?,
+                )?),
             })
         }
     }
@@ -640,7 +641,7 @@ mod tests {
         let identity = AppKey::generate()?;
         let keys = VaultKeys::generate()?;
         let mut auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-        auth.value = StoredRecordPayload::from_trusted("malformed auth".to_owned());
+        auth.value = StoredRecordPayload::from("malformed auth".to_owned());
         let records = [auth];
         let projection = VaultProjection {
             unresolved_schema: true,
@@ -692,7 +693,7 @@ mod tests {
         records.push(StoredSecretRecord {
             key: SecretId::from_vault_record("secret_corrupt0100"),
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::ApiKey),
-            value: StoredRecordPayload::from_trusted("not age".to_owned()),
+            value: StoredRecordPayload::from("not age".to_owned()),
         });
 
         let report = VaultAccessDiagnosticRequest {
@@ -726,7 +727,7 @@ mod tests {
                 secrets: vec![EncryptedSecretPayload {
                     id: SecretId::from_vault_record("secret_eventdiag00"),
                     secret_type: SecretType::ApiKey,
-                    ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
+                    ciphertext: OpaqueCiphertext::from("cipher".to_owned()),
                     identity_fingerprint: SecretFingerprint::from_trusted(
                         "test:diagnostic-identity".to_owned(),
                     ),

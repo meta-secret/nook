@@ -105,9 +105,9 @@ impl NookVaultManager {
         offset: u32,
         limit: u32,
     ) -> Result<NookSecretPage, crate::NookRejection> {
-        Ok(NookSecretPage::from_core(self.query_secret_page(
+        Ok(NookSecretPage::try_from(self.query_secret_page(
             query,
-            secret_type_filter.to_core(),
+            secret_type_filter.into(),
             offset,
             limit,
         )?)?)
@@ -126,7 +126,7 @@ impl NookVaultManager {
             secret_id = %id,
             "secret plaintext exposed on demand"
         );
-        Ok(NookSecretRecord::from_record(record))
+        Ok(NookSecretRecord::from(record))
     }
 
     #[wasm_bindgen]
@@ -383,7 +383,10 @@ impl ProviderVisit<'_> {
 mod projection_tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{AppKey, AuthenticatorSecret, LoginSecret, SecretType, SecretValue};
+    use nook_core::{
+        AppKey, AuthenticatorSecret, LoginSecret, SecretPayloadYaml, SecretReplacementContent,
+        SecretType, SecretValue,
+    };
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -429,19 +432,19 @@ mod projection_tests {
         manager.drain_status_log();
 
         let original_id = WasmFixture::js(manager.generate_secret_id())?;
-        let original_data = SecretValue::Login(LoginSecret {
+        let original_data = SecretPayloadYaml::try_from(&SecretValue::Login(LoginSecret {
             website_url: "https://example.com/login".to_owned(),
             username: "alice".to_owned(),
             password: "first-password".to_owned(),
             notes: "coverage fixture".to_owned(),
-        })
-        .to_yaml()?
-        .into_inner();
-        WasmFixture::js(
-            manager
-                .add_secret(original_id.clone(), SecretType::Login, original_data)
-                .await,
-        )?;
+        }))?;
+        manager
+            .add_secret_inner(SecretAdditionInput {
+                id: original_id.clone().into(),
+                secret_type: SecretType::Login,
+                data: original_data,
+            })
+            .await?;
         assert!(
             manager
                 .vault
@@ -477,24 +480,22 @@ mod projection_tests {
         assert_eq!(items[0].id(), original_id);
 
         let replacement_id = WasmFixture::js(manager.generate_secret_id())?;
-        let replacement_data = SecretValue::Login(LoginSecret {
+        let replacement_data = SecretPayloadYaml::try_from(&SecretValue::Login(LoginSecret {
             website_url: "https://example.com/replaced".to_owned(),
             username: "alice".to_owned(),
             password: "second-password".to_owned(),
             notes: String::new(),
-        })
-        .to_yaml()?
-        .into_inner();
-        WasmFixture::js(
-            manager
-                .replace_secret(
-                    original_id.clone(),
-                    replacement_id.clone(),
-                    SecretType::Login,
-                    replacement_data,
-                )
-                .await,
-        )?;
+        }))?;
+        manager
+            .replace_secret_with_projection_verification(SecretReplacementInput {
+                new_id: replacement_id.clone().into(),
+                content: SecretReplacementContent::Ordinary {
+                    old_id: original_id.clone().into(),
+                    secret_type: SecretType::Login,
+                    data: replacement_data,
+                },
+            })
+            .await?;
         assert!(manager.decrypt_secret_js(&original_id).is_err());
         assert_eq!(
             WasmFixture::js(manager.decrypt_secret_js(&replacement_id))?.password(),
@@ -527,17 +528,16 @@ mod projection_tests {
         manager.drain_status_log();
 
         let secret_id = WasmFixture::js(manager.generate_secret_id())?;
-        let authenticator = AuthenticatorSecret::from_otpauth_uri(
+        let authenticator = AuthenticatorSecret::try_from(
             "otpauth://totp/Nook:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Nook",
         )?;
-        let data = SecretValue::Authenticator(authenticator)
-            .to_yaml()?
-            .into_inner();
-        WasmFixture::js(
-            manager
-                .add_secret(secret_id.clone(), SecretType::Authenticator, data)
-                .await,
-        )?;
+        manager
+            .add_secret_inner(SecretAdditionInput {
+                id: secret_id.clone().into(),
+                secret_type: SecretType::Authenticator,
+                data: SecretPayloadYaml::try_from(&SecretValue::Authenticator(authenticator))?,
+            })
+            .await?;
         assert!(
             manager
                 .vault

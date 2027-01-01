@@ -38,17 +38,7 @@ impl VaultConnectIntent {
 /// is never emitted as a production web artifact.
 #[wasm_bindgen]
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    Serialize,
-    Deserialize,
-    Default,
-    strum::EnumString,
-    strum::IntoStaticStr,
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default, strum::EnumString,
 )]
 #[strum(serialize_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
@@ -61,11 +51,6 @@ pub enum VaultApplication {
 }
 
 impl VaultApplication {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
-
     pub fn parse(value: &str) -> ValidationResult<Self> {
         value
             .parse()
@@ -103,8 +88,16 @@ impl VaultApplication {
             return Ok(());
         }
         Err(ValidationError::VaultApplicationTypeMismatch {
-            application: self.as_str().to_owned(),
-            vault_type: vault_type.as_str().to_owned(),
+            application: match self {
+                Self::UnifiedDevelopment => "unified-development".to_owned(),
+                Self::Simple => "simple".to_owned(),
+                Self::Sentinel => "sentinel".to_owned(),
+                Self::Extension => "extension".to_owned(),
+            },
+            vault_type: match vault_type {
+                VaultType::Simple => "simple".to_owned(),
+                VaultType::Sentinel => "sentinel".to_owned(),
+            },
         })
     }
 
@@ -123,12 +116,15 @@ impl VaultApplication {
     /// Only the Simple app, or the unified development harness, adds the
     /// browser extension to a keyring: Sentinel never connects to it.
     pub fn validate_extension_keyring_approval(self) -> ValidationResult<()> {
-        if self != Self::Simple && self != Self::UnifiedDevelopment {
-            return Err(ValidationError::ExtensionApprovalApplicationForbidden {
-                application: self.as_str().to_owned(),
-            });
+        match self {
+            Self::Simple | Self::UnifiedDevelopment => Ok(()),
+            Self::Sentinel => Err(ValidationError::ExtensionApprovalApplicationForbidden {
+                application: "sentinel".to_owned(),
+            }),
+            Self::Extension => Err(ValidationError::ExtensionApprovalApplicationForbidden {
+                application: "extension".to_owned(),
+            }),
         }
-        Ok(())
     }
 }
 

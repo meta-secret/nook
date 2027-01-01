@@ -6,7 +6,6 @@
 
 use super::sentinel::{GenesisCeremony, ShareInvitation, UnlockCeremony};
 use super::{NookVaultManager, SyncOutbox};
-use crate::SyncResultSessionRequest;
 use crate::TypedInput;
 use crate::vault_api_local::NookActiveVaultSelectionState;
 use crate::{NookDatabase, VaultSnapshotLookup};
@@ -103,13 +102,13 @@ impl NookVaultManager {
         connection: &tsify::Ts<NookStorageConnection>,
     ) -> Result<NookVaultSyncResult, crate::NookRejection> {
         let connection = connection.decode()?;
-        let storage_mode = connection.mode();
+        let storage_mode = StorageMode::from(&connection);
         tracing::debug!(
             scope = "wasm-sync",
             storage = %storage_mode,
             "sync_vault_from_storage started"
         );
-        let initial_storage_mode = self.storage.mode();
+        let initial_storage_mode = StorageMode::from(&self.storage);
         // `prepare_storage` clears the vault name on a mode/ref switch (it
         // assumes a *different* vault). A same-vault sync only toggles the
         // local-cache/remote tag, so preserve the vault metadata.
@@ -118,11 +117,10 @@ impl NookVaultManager {
 
         if self.vault.store_id.is_empty() && storage_mode == StorageMode::Local {
             if self.vault.last_synced_content.is_empty() {
-                return NookVaultSyncResult::sync_result_unchanged().map_err(Into::into);
+                return Ok(NookVaultSyncResult::unchanged());
             }
             self.vault.last_synced_content.clear();
-            return NookVaultSyncResult::sync_result_access_status(VaultAccessStatus::NewVault)
-                .map_err(Into::into);
+            return Ok(NookVaultSyncResult::from(VaultAccessStatus::NewVault));
         }
 
         self.event_log.inventories.s3.pending = S3Pull::Ordinary;
@@ -182,10 +180,7 @@ impl NookVaultManager {
             // Locked sentinel joiners still need share/join meta for ceremony.
             self.materialize_vault_meta_from_events().await?;
         }
-        let result = NookVaultSyncResult::sync_result_session(SyncResultSessionRequest {
-            manager: self,
-            changed,
-        })?;
+        let result = NookVaultSyncResult::session(self, changed)?;
         tracing::debug!(
             scope = "wasm-sync",
             changed,
@@ -245,7 +240,7 @@ mod browser_tests {
             .await
             .expect_err("a running session cannot be replaced");
         assert_eq!(
-            refusal.failure(),
+            nook_core::NookFailure::from(&refusal),
             nook_core::NookFailure::Browser(nook_core::BrowserFailure::VaultSelectionFailed)
         );
         assert!(fresh.event_log.enabled);
@@ -348,7 +343,7 @@ mod browser_tests {
         manager.event_log.enabled = true;
         let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
         assert!(manager.sync_vault_from_storage(&local).await.is_err());
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
         NookDatabase::clear_event_log_mode().await?;
         manager.delete_local_browser_data().await?;
         Ok(())
@@ -373,7 +368,7 @@ mod browser_tests {
             .await;
         NookDatabase::clear_local_event_store(store.as_str()).await?;
         assert!(matches!(result, Err(NookError::Event(_))));
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
         Ok(())
     }
 
@@ -395,7 +390,7 @@ mod browser_tests {
             anyhow::bail!("forbidden GitHub tree must reject sync")
         };
         assert_eq!(nook_core::NookFailure::from(&error), expected);
-        assert_eq!(manager.storage.mode(), StorageMode::Local);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::Local);
         Ok(())
     }
 }

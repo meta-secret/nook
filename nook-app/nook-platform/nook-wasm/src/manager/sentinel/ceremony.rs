@@ -26,7 +26,7 @@ impl From<&GenesisCeremony> for SentinelGenesisPhase {
     fn from(ceremony: &GenesisCeremony) -> Self {
         match ceremony {
             GenesisCeremony::Inactive => Self::Inactive,
-            GenesisCeremony::Roster(session) => Self::from_session(session),
+            GenesisCeremony::Roster(session) => Self::from(session.as_ref()),
             GenesisCeremony::AwaitingCompletionCheck => Self::AwaitingCompletionCheck,
             GenesisCeremony::DeliveringShares => Self::DeliveringShares,
             GenesisCeremony::Complete => Self::Complete,
@@ -37,11 +37,11 @@ impl From<&GenesisCeremony> for SentinelGenesisPhase {
 impl From<&GenesisCeremony> for NookSentinelGenesisStatus {
     fn from(ceremony: &GenesisCeremony) -> Self {
         match ceremony {
-            GenesisCeremony::Roster(session) => Self::from_session(session),
+            GenesisCeremony::Roster(session) => Self::from(session.as_ref()),
             GenesisCeremony::Inactive
             | GenesisCeremony::AwaitingCompletionCheck
             | GenesisCeremony::DeliveringShares
-            | GenesisCeremony::Complete => Self::from_phase(ceremony.into()),
+            | GenesisCeremony::Complete => Self::from(SentinelGenesisPhase::from(ceremony)),
         }
     }
 }

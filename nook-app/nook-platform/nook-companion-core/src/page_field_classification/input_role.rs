@@ -41,7 +41,9 @@ impl PageInputFieldObservation {
         if self.disabled || self.read_only {
             AuthenticationFieldUsability::Unavailable
         } else {
-            AuthenticationFieldUsability::Role(self.classify_authentication_input_role())
+            AuthenticationFieldUsability::Role(
+                AuthenticationInput::from(self).classify_authentication_input_role(),
+            )
         }
     }
 }
@@ -89,9 +91,26 @@ impl PageInputFieldObservation {
     }
 }
 
-impl PageInputFieldObservation {
+/// Field evidence with the effective type for this classification. Submission
+/// history may identify a revealed password without changing the observed type.
+#[derive(Clone, Copy)]
+pub(crate) struct AuthenticationInput<'a> {
+    pub(crate) observation: &'a PageInputFieldObservation,
+    pub(crate) input_type: PageInputType,
+}
+
+impl<'a> From<&'a PageInputFieldObservation> for AuthenticationInput<'a> {
+    fn from(observation: &'a PageInputFieldObservation) -> Self {
+        Self {
+            observation,
+            input_type: observation.input_type,
+        }
+    }
+}
+
+impl AuthenticationInput<'_> {
     pub(crate) fn classify_authentication_input_role(&self) -> AuthenticationInputRole {
-        let field = self;
+        let field = self.observation;
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
             expected: AutocompleteDetail::OneTimeCode,
@@ -99,7 +118,8 @@ impl PageInputFieldObservation {
             return AuthenticationInputRole::OneTimeCode(OneTimeCode);
         }
 
-        let identity = AuthenticationControlText::new(&field.identity_text).expand_identity_text();
+        let identity =
+            AuthenticationControlText::from(field.identity_text.as_str()).expand_identity_text();
         if PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
             expected: AutocompleteDetail::CcCsc,
@@ -110,7 +130,7 @@ impl PageInputFieldObservation {
         }
 
         if matches!(
-            field.input_type,
+            self.input_type,
             PageInputType::Text | PageInputType::Email | PageInputType::Tel
         ) && (PageInputFieldObservation::has_autocomplete_token(AutocompleteTokenQuery {
             tokens: &field.autocomplete_tokens,
@@ -123,7 +143,7 @@ impl PageInputFieldObservation {
         }
 
         if matches!(
-            field.input_type,
+            self.input_type,
             PageInputType::Text
                 | PageInputType::Tel
                 | PageInputType::Number
@@ -139,17 +159,17 @@ impl PageInputFieldObservation {
         }
 
         if matches!(
-            field.input_type,
+            self.input_type,
             PageInputType::Text | PageInputType::Email | PageInputType::Tel
         ) && !identity.is_empty()
             && (PageInputFieldObservation::username_positive(&identity)
-                || (field.input_type == PageInputType::Email
+                || (self.input_type == PageInputType::Email
                     && matches!(field.login_context, super::PageLoginContext::Authentication)))
         {
             return AuthenticationInputRole::Username(Username);
         }
 
-        field.one_time_code_entry_role(&identity)
+        self.one_time_code_entry_role(&identity)
     }
 }
 

@@ -109,13 +109,13 @@ impl TryFrom<AuthenticatorEnrollmentStageResponseWire> for AuthenticatorEnrollme
         match wire {
             AuthenticatorEnrollmentStageResponseWire::Staged(
                 AuthenticatorEnrollmentStagedWire { ok: true, stage_id },
-            ) if !stage_id.trim().is_empty() => Ok(AuthenticatorEnrollmentStageResponse::Staged {
+            ) if !stage_id.trim().is_empty() => Ok(Self::Staged {
                 kind: AuthenticatorEnrollmentStageResponseKind::Staged,
                 stage_id,
             }),
             AuthenticatorEnrollmentStageResponseWire::Rejected(
                 AuthenticatorEnrollmentRejectedWire { ok: false, reason },
-            ) if !reason.trim().is_empty() => Ok(AuthenticatorEnrollmentStageResponse::Rejected {
+            ) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorEnrollmentStageResponseKind::Rejected,
                 reason,
             }),
@@ -138,20 +138,16 @@ impl TryFrom<AuthenticatorEnrollmentConfirmResponseWire>
                     ok: true,
                     secret_id,
                 },
-            ) if !secret_id.trim().is_empty() => {
-                Ok(AuthenticatorEnrollmentConfirmResponse::Completed {
-                    kind: AuthenticatorEnrollmentConfirmResponseKind::Completed,
-                    secret_id,
-                })
-            }
+            ) if !secret_id.trim().is_empty() => Ok(Self::Completed {
+                kind: AuthenticatorEnrollmentConfirmResponseKind::Completed,
+                secret_id,
+            }),
             AuthenticatorEnrollmentConfirmResponseWire::Rejected(
                 AuthenticatorEnrollmentRejectedWire { ok: false, reason },
-            ) if !reason.trim().is_empty() => {
-                Ok(AuthenticatorEnrollmentConfirmResponse::Rejected {
-                    kind: AuthenticatorEnrollmentConfirmResponseKind::Rejected,
-                    reason,
-                })
-            }
+            ) if !reason.trim().is_empty() => Ok(Self::Rejected {
+                kind: AuthenticatorEnrollmentConfirmResponseKind::Rejected,
+                reason,
+            }),
             AuthenticatorEnrollmentConfirmResponseWire::Completed(_)
             | AuthenticatorEnrollmentConfirmResponseWire::Rejected(_) => {
                 Err(AuthenticatorEnrollmentResponseDecodeError)

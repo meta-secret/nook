@@ -295,7 +295,7 @@ mod tests {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
                 scope: Sha256Hex::from_bytes(b"native target"),
-                placed: PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?),
+                placed: PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?),
             })
         }
 

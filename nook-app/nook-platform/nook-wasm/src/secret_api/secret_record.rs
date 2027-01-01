@@ -1,11 +1,12 @@
 use super::NookError;
 use crate::TypedOutput;
 use nook_core::{SecretValue, TotpDigits};
+use std::time::Duration;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, derive_more::From)]
 pub struct NookSecretRecord {
     record: nook_core::SecretRecord,
 }
@@ -18,10 +19,6 @@ impl Drop for NookSecretRecord {
 
 #[wasm_bindgen]
 impl NookSecretRecord {
-    pub(crate) fn from_record(record: nook_core::SecretRecord) -> Self {
-        Self { record }
-    }
-
     #[wasm_bindgen(getter)]
     pub fn id(&self) -> String {
         self.record.id.to_string()
@@ -29,7 +26,7 @@ impl NookSecretRecord {
 
     #[wasm_bindgen(getter, js_name = "type")]
     pub fn secret_type(&self) -> nook_core::SecretType {
-        self.record.data.secret_type()
+        nook_core::SecretType::from(&self.record.data)
     }
 
     #[wasm_bindgen(getter, js_name = displayTitle)]
@@ -38,8 +35,8 @@ impl NookSecretRecord {
     }
 
     #[wasm_bindgen(getter, js_name = groupKey)]
-    pub fn group_key(&self) -> String {
-        self.record.group_key()
+    pub fn group_key(&self) -> Result<tsify::Ts<nook_core::SecretGroupKey>, crate::NookRejection> {
+        Ok(self.record.group_key().encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = summary)]
@@ -281,10 +278,15 @@ impl NookSecretRecord {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn algorithm(&self) -> String {
+    pub fn algorithm(&self) -> js_sys::JsString {
+        use nook_core::TotpAlgorithm;
         match &self.record.data {
-            SecretValue::Authenticator(value) => value.algorithm.as_str().to_owned(),
-            _ => String::new(),
+            SecretValue::Authenticator(value) => match value.algorithm {
+                TotpAlgorithm::Sha1 => "SHA1".into(),
+                TotpAlgorithm::Sha256 => "SHA256".into(),
+                TotpAlgorithm::Sha512 => "SHA512".into(),
+            },
+            _ => "".into(),
         }
     }
 
@@ -318,7 +320,7 @@ impl NookSecretRecord {
     pub fn period(&self) -> u32 {
         match &self.record.data {
             SecretValue::Authenticator(value) => {
-                u32::try_from(value.period.duration().as_secs()).unwrap_or(u32::MAX)
+                u32::try_from(Duration::from(value.period).as_secs()).unwrap_or(u32::MAX)
             }
             _ => 0,
         }
@@ -332,7 +334,7 @@ impl NookSecretRecord {
         &self,
     ) -> Result<tsify::Ts<nook_core::PersonalDataView>, crate::NookRejection> {
         let view = Zeroizing::new(
-            nook_core::PersonalDataView::from_value(&self.record.data).map_err(NookError::from)?,
+            nook_core::PersonalDataView::try_from(&self.record.data).map_err(NookError::from)?,
         );
         Ok(view.encode()?)
     }
@@ -349,11 +351,14 @@ impl NookSecretRecord {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod personal_data_wasm_tests {
     use super::NookSecretRecord;
-    use crate::NookError;
+    use crate::{NookError, TypedInput, TypedOutput};
     use crate::{
         NookSecretFormFields, NookSecretListItem, build_secret_yaml, secret_type_category,
     };
-    use nook_core::{SecretCategory, SecretId, SecretRecord, SecretType, SecretValue};
+    use nook_core::{
+        SecretCategory, SecretId, SecretListItem, SecretPayloadYaml, SecretRecord, SecretType,
+        SecretValue,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn dto<T: tsify::Tsify>(value: &serde_json::Value) -> Result<tsify::Ts<T>, NookError> {
@@ -363,10 +368,13 @@ mod personal_data_wasm_tests {
             .map_err(|_| NookError::invariant("Typed test input could not be encoded."))
     }
 
-    fn decoded(yaml: &str, secret_type: SecretType) -> Result<SecretRecord, NookError> {
+    fn decoded(
+        yaml: &tsify::Ts<nook_core::SecretPayloadYaml>,
+        secret_type: SecretType,
+    ) -> Result<SecretRecord, NookError> {
         Ok(SecretRecord {
             id: SecretId::from_vault_record("secret_fffffffffff"),
-            data: SecretValue::from_yaml_str(secret_type, yaml).map_err(NookError::from)?,
+            data: SecretValue::from_yaml(secret_type, &yaml.decode()?).map_err(NookError::from)?,
         })
     }
 
@@ -388,7 +396,7 @@ mod personal_data_wasm_tests {
             "nameAsPrinted": "ADA LOVELACE",
         }))?)?;
         let record = decoded(&build_secret_yaml(&fields)?, SecretType::IdentityDocument)?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), record.group_key());
         assert_eq!(item.secret_type(), SecretType::IdentityDocument);
         assert_eq!(item.display_title(), "ADA LOVELACE");
         assert_eq!(item.summary(), "•••• 4567");
@@ -401,7 +409,7 @@ mod personal_data_wasm_tests {
             assert!(!exposed.contains("X1234567"));
         }
 
-        let detail = NookSecretRecord::from_record(record);
+        let detail = NookSecretRecord::from(record);
         assert_eq!(
             view_json(&detail)?,
             serde_json::json!({
@@ -433,11 +441,11 @@ mod personal_data_wasm_tests {
             &build_secret_yaml(&fields)?,
             SecretType::InternationalAccount,
         )?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), record.group_key());
         assert_eq!(item.summary(), "•••• 5432 · NWBKGB2L");
         assert!(!item.summary().contains("GB82WEST"));
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "international-account",
                 "accountHolder": "Ada Lovelace",
@@ -464,11 +472,11 @@ mod personal_data_wasm_tests {
             "routingNumber": "021000021",
         }))?)?;
         let record = decoded(&build_secret_yaml(&fields)?, SecretType::DomesticAccount)?;
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item = NookSecretListItem::from_core(SecretListItem::from(&record), record.group_key());
         assert_eq!(item.summary(), "•••• 6789 · 021000021");
         assert!(!item.summary().contains("000123456789"));
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "domestic-account",
                 "accountHolder": "Ada Lovelace",
@@ -503,7 +511,7 @@ mod personal_data_wasm_tests {
         }))?)?;
         let record = decoded(&build_secret_yaml(&person)?, SecretType::Person)?;
         assert_eq!(
-            view_json(&NookSecretRecord::from_record(record))?,
+            view_json(&NookSecretRecord::from(record))?,
             serde_json::json!({
                 "kind": "person",
                 "givenName": "Ada",
@@ -531,10 +539,8 @@ mod personal_data_wasm_tests {
 
     #[wasm_bindgen_test]
     fn card_records_keep_card_getters_and_have_no_personal_view() -> Result<(), NookError> {
-        let card = NookSecretRecord::from_record(decoded(
-            "title: Card\ncardholderName: ''\nnumber: '4111111111111111'\nexpirationMonth: ''\nexpirationYear: ''\ncvv: ''\nnotes: ''\n",
-            SecretType::CreditCard,
-        )?);
+        let yaml = SecretPayloadYaml::from("title: Card\ncardholderName: ''\nnumber: '4111111111111111'\nexpirationMonth: ''\nexpirationYear: ''\ncvv: ''\nnotes: ''\n".to_owned());
+        let card = NookSecretRecord::from(decoded(&yaml.encode()?, SecretType::CreditCard)?);
         assert_eq!(card.card_number(), "4111111111111111");
         assert!(card.personal_data().is_err());
         assert_eq!(
@@ -572,7 +578,7 @@ mod browser_tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     fn record(data: SecretValue) -> NookSecretRecord {
-        NookSecretRecord::from_record(SecretRecord {
+        NookSecretRecord::from(SecretRecord {
             id: SecretId::from_vault_record("secret_ggggggggggg"),
             data,
         })
@@ -659,7 +665,7 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    fn passkey_and_authenticator_projections_expose_typed_fields() {
+    fn passkey_and_authenticator_projections_expose_typed_fields() -> anyhow::Result<()> {
         let passkey = record(SecretValue::Passkey(PasskeySecret {
             version: PasskeySecretVersion::CURRENT,
             rp_id: "example.test".into(),
@@ -669,8 +675,8 @@ mod browser_tests {
             user_name: "alice".into(),
             user_display_name: "Alice".into(),
             key: PasskeyCredentialKey::Es256 {
-                private_key_pkcs8: PasskeyPrivateKeyPkcs8::parse("AQ").unwrap(),
-                public_key_cose: PasskeyPublicKeyCose::parse("Ag").unwrap(),
+                private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from("AQ".to_owned())?,
+                public_key_cose: PasskeyPublicKeyCose::try_from("Ag".to_owned())?,
             },
             signature_count: PasskeySignatureCount::ZERO,
             discoverable: true,
@@ -680,15 +686,16 @@ mod browser_tests {
         assert_eq!(passkey.rp_id(), "example.test");
         assert_eq!(passkey.passkey_user_name(), "alice");
         assert_eq!(passkey.passkey_user_display_name(), "Alice");
+        assert_eq!(passkey.algorithm(), "");
 
         let authenticator = record(SecretValue::Authenticator(AuthenticatorSecret {
             issuer: "Example".into(),
             account: "alice".into(),
             website_url: "https://example.test".into(),
-            secret: TotpSecret::try_from("JBSWY3DPEHPK3PXP").unwrap(),
+            secret: TotpSecret::try_from("JBSWY3DPEHPK3PXP")?,
             algorithm: TotpAlgorithm::Sha1,
             digits: TotpDigits::Six,
-            period: TotpPeriod::try_from(30).unwrap(),
+            period: TotpPeriod::try_from(30)?,
             backup_codes: vec!["A1B2-C3D4".into()],
         }));
         assert_eq!(authenticator.issuer(), "Example");
@@ -698,5 +705,6 @@ mod browser_tests {
         assert_eq!(authenticator.digits(), 6);
         assert_eq!(authenticator.period(), 30);
         assert_eq!(authenticator.backup_codes(), vec!["A1B2-C3D4"]);
+        Ok(())
     }
 }

@@ -39,11 +39,11 @@ impl SimpleGeneration {
         for (key, row) in image.rows(VaultGenerationStore::Vault) {
             NookDatabase::check_vault_key(key)?;
             if key == VAULT_REGISTRY_KEY {
-                VaultRegistry::decode(Self::journal_text(row)?)?;
+                VaultRegistry::try_from(Self::journal_text(row)?)?;
             } else if key == PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY {
-                LocalKeyringRecovery::decode(Self::journal_text(row)?)?;
+                LocalKeyringRecovery::try_from(Self::journal_text(row)?)?;
             } else if key == PENDING_SIMPLE_GENESIS_KEY {
-                PendingSimpleGenesis::decode(Self::journal_text(row)?)?.validate_for_storage()?;
+                PendingSimpleGenesis::try_from(Self::journal_text(row)?)?.validate_for_storage()?;
             } else if KeyringReconciliationStore::matches_key(key) {
                 KeyringReconciliationStore::validate_transfer(key, Self::journal_text(row)?)?;
             } else if NookDatabase::is_sentinel_row(key) {
@@ -92,7 +92,7 @@ mod tests {
                     VaultGenerationValue::Text("unprotected".to_owned()),
                 )],
             );
-            let image = VaultGenerationImage::from_stores(stores)?;
+            let image = VaultGenerationImage::try_from(stores)?;
             assert!(SimpleGeneration::validate_pending_rows(&image).is_err());
         }
         Ok(())

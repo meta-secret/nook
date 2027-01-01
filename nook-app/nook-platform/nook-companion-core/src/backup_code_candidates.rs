@@ -10,16 +10,10 @@ use tsify::Tsify;
 use zeroize::Zeroizing;
 
 /// Borrowed page copy used for recovery-code discovery and extraction.
+#[derive(derive_more::From)]
 pub struct BackupCodePageText<'a> {
     value: &'a str,
 }
-
-impl<'a> From<&'a str> for BackupCodePageText<'a> {
-    fn from(value: &'a str) -> Self {
-        Self { value }
-    }
-}
-
 const MAX_CANDIDATES: usize = 64;
 const MAX_CODE_LEN: usize = 64;
 const MIN_CODE_LEN: usize = 6;

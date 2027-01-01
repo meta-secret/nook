@@ -235,7 +235,7 @@ impl DriveEventStore<'_> {
     /// The admitted event files of one page's rows; the event id is parsed
     /// here, once.
     fn listed_events_from_rows(
-        rows: Vec<DriveEventFile>,
+        rows: OmittableList<DriveEventFile>,
     ) -> Result<Vec<ListedDriveEvent>, NookError> {
         let mut events = Vec::new();
         for file in rows {
@@ -369,7 +369,7 @@ impl DriveEventStore<'_> {
             if incomplete_search {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::IncompleteListing));
             }
-            event_ids.extend(Self::listed_events_from_rows(files.into_rows())?);
+            event_ids.extend(Self::listed_events_from_rows(files)?);
             if let PageCompletion::Continue(token) = &next_page_token
                 && (token.trim().is_empty() || !seen.insert(token.clone()))
             {
@@ -377,7 +377,7 @@ impl DriveEventStore<'_> {
                     DriveRequest::EventList.protocol(ProtocolViolation::InvalidContinuation)
                 );
             }
-            page_token = match DrivePageRequest::after(next_page_token) {
+            page_token = match PageAfter::from(next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => break,
             };
@@ -670,6 +670,7 @@ mod tests {
             DriveEventStore::parent_query_fragment(&shared),
             "'owner\\'s-folder' in parents"
         );
+        assert_eq!(shared.folder_id, "owner's-folder");
     }
 
     const FIRST: &str = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
@@ -682,15 +683,6 @@ mod tests {
             "appProperties": {"event_id": format!("sha256u:{digest}")},
             "createdTime": "2026-11-01T12:00:00Z",
         })
-    }
-
-    fn listed(page: DriveEventListResponse) -> anyhow::Result<Vec<String>> {
-        Ok(
-            DriveEventStore::listed_events_from_rows(page.files.into_rows())?
-                .into_iter()
-                .map(|listed| listed.event_id.to_string())
-                .collect(),
-        )
     }
 
     #[wasm_bindgen_test]
@@ -726,7 +718,11 @@ mod tests {
             page.next_page_token,
             PageCompletion::Continue("next".to_owned())
         );
-        assert_eq!(listed(page)?, [format!("sha256u:{FIRST}")]);
+        let listed = DriveEventStore::listed_events_from_rows(page.files)?;
+        let [only] = listed.as_slice() else {
+            anyhow::bail!("Expected exactly one admitted Drive event");
+        };
+        assert_eq!(only.event_id, EventId::parse(&format!("sha256u:{FIRST}"))?);
         for invalid in [
             no_time,
             row("   ", FIRST),
@@ -750,7 +746,7 @@ mod tests {
     fn a_last_page_may_omit_its_files_and_its_token() -> anyhow::Result<()> {
         let page: DriveEventListResponse = serde_json::from_str("{}")?;
         assert_eq!(page.next_page_token, PageCompletion::Complete);
-        assert!(listed(page)?.is_empty());
+        assert!(DriveEventStore::listed_events_from_rows(page.files)?.is_empty());
         assert!(serde_json::from_str::<DriveEventListResponse>(r#"{"nextPageToken":2}"#).is_err());
         Ok(())
     }
@@ -767,9 +763,8 @@ mod tests {
         let page: DriveEventListResponse = serde_json::from_value(serde_json::json!({
             "files": [row("file-a", FIRST), row("file-b", SECOND), row("file-a-copy", FIRST)],
         }))?;
-        let files = DriveEventStore::files_by_event(DriveEventStore::listed_events_from_rows(
-            page.files.into_rows(),
-        )?);
+        let files =
+            DriveEventStore::files_by_event(DriveEventStore::listed_events_from_rows(page.files)?);
         assert_eq!(files.len(), 2);
         let Some(first) = files.get(&EventId::parse(&format!("sha256u:{FIRST}"))?) else {
             anyhow::bail!("Missing first event")

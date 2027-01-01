@@ -11,7 +11,7 @@ renders the offer, and assigns the returned values. Records are specified in
 ## Field groups and kinds
 
 `PersonalFieldGroup` has three members: `Person`, `Address`, and `Card`.
-`PersonalFieldKind::group()` assigns each kind to one group.
+`PersonalFieldGroup::from(kind)` maps each `PersonalFieldKind` to one group.
 
 - **Person:** given, additional, family, and full name; birth date, day,
   month, and year; email; phone.

@@ -38,14 +38,17 @@ impl ICloudEventStore<'_> {
             location if location == self.placed.location() => Ok(CloudKitWrite {
                 store: self,
                 checked,
-                name: Self::icloud_event_record_name(&self.namespace(), checked.event_id()),
+                name: Self::icloud_event_record_name(
+                    &self.placed.cloudkit_tag(),
+                    checked.event_id(),
+                ),
             }),
             _ => Err(NookError::CloudInventoryConflict),
         }
     }
 }
 
-impl<'a> TryFrom<&'a CloudKitWrite<'_>> for ZoneRequest<ICloudCreate<'a>> {
+impl<'a> TryFrom<&'a CloudKitWrite<'_>> for ZoneRequest<'a, ICloudCreate<'a>> {
     type Error = NookError;
 
     fn try_from(write: &'a CloudKitWrite<'_>) -> Result<Self, Self::Error> {
@@ -57,7 +60,7 @@ impl<'a> TryFrom<&'a CloudKitWrite<'_>> for ZoneRequest<ICloudCreate<'a>> {
             record_name: &write.name,
             fields: ICloudEventFields {
                 location: ICloudTextField {
-                    value: write.store.namespace(),
+                    value: write.store.placed.cloudkit_tag(),
                 },
                 event_id: ICloudEventIdentity {
                     value: write.event_id(),
@@ -85,7 +88,7 @@ impl CloudKitWrite<'_> {
     fn verify_record(self, record: &ICloudRecord) -> Result<(), ProtocolViolation> {
         let content = match (record.location(), record.event_id()) {
             (FieldText::Text(location), EventIdentity::Declared(id))
-                if location == self.store.namespace() && &id == self.event_id() =>
+                if location == self.store.placed.cloudkit_tag() && &id == self.event_id() =>
             {
                 record.content()
             }
@@ -144,17 +147,17 @@ impl CloudKitWrite<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::wire::{ICloudFieldValue, ICloudRecordReference, ICloudZone};
-    use super::super::{ICLOUD_CONTENT_FIELD, ICLOUD_LOCATION_FIELD};
+    use super::super::{ICLOUD_CONTENT_FIELD, ICLOUD_LOCATION_FIELD, SharedTargetFixture};
     use super::*;
-    use nook_core::{ICloudShareRole, ICloudSharedTarget};
+    use nook_core::ICloudShareRole;
     use serde::Deserialize;
     use std::collections;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[derive(Deserialize)]
-    struct CreateBody {
-        #[serde(rename = "zoneID")]
-        zone: ICloudZone,
+    struct CreateBody<'a> {
+        #[serde(rename = "zoneID", borrow)]
+        zone: ICloudZone<'a>,
         operations: Vec<CreateOperation>,
     }
 
@@ -171,20 +174,6 @@ mod tests {
         fields: collections::HashMap<String, ICloudFieldValue>,
     }
 
-    struct SharedTargetFixture(ICloudSharedTarget);
-
-    impl SharedTargetFixture {
-        fn new(role: ICloudShareRole) -> anyhow::Result<Self> {
-            Ok(Self(ICloudSharedTarget::new(
-                role,
-                "shared-zone",
-                "owner-record",
-                "shared-root",
-                "share-guid",
-            )?))
-        }
-    }
-
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -194,7 +183,8 @@ mod tests {
         )
     )]
     fn shared_event_create_is_scoped_to_the_shared_root_hierarchy() -> anyhow::Result<()> {
-        let target = SharedTargetFixture::new(ICloudShareRole::Participant)?.0;
+        let SharedTargetFixture(target) =
+            SharedTargetFixture::try_from(ICloudShareRole::Participant)?;
         let fixture = crate::storage::checked_event_write::tests::EventFixture::new()?;
         let placed = nook_core::PlacedNamespace::vault(
             nook_core::KeyringId::parse("idn_abcdefghijk")?,
@@ -208,7 +198,8 @@ mod tests {
         let checked = fixture.checked(placed.location())?;
         let write = store.bind(&checked)?;
         let body = ZoneRequest::<ICloudCreate<'_>>::try_from(&write)?;
-        let body: CreateBody = serde_json::from_str(&serde_json::to_string(&body)?)?;
+        let encoded = serde_json::to_string(&body)?;
+        let body: CreateBody<'_> = serde_json::from_str(&encoded)?;
         let zone = body.zone;
         assert_eq!(zone.zone_name, "shared-zone");
         assert_eq!(zone.owner_record_name, "owner-record");
@@ -246,8 +237,7 @@ mod fetch_tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
-    use nook_core::EventStorageBytes;
+    use nook_core::{EventStorageBytes, ProviderSecretText};
     use serde::Serialize;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -266,7 +256,7 @@ mod fetch_tests {
                 nook_core::StoreId::parse("store_testtoken11")?,
             );
             let store = ICloudEventStore {
-                web_auth_token: &WasmFixture::secret("web-token")?,
+                web_auth_token: &ProviderSecretText::try_from("web-token".to_owned())?,
                 target: &super::super::owner_share_fixture()?,
                 placed: &location,
             };
@@ -298,7 +288,7 @@ mod fetch_tests {
             nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_testtoken11")?,
         );
-        let web_token = WasmFixture::secret("web-token")?;
+        let web_token = ProviderSecretText::try_from("web-token".to_owned())?;
         let store = ICloudEventStore {
             web_auth_token: &web_token,
             target: &super::super::owner_share_fixture()?,
@@ -376,7 +366,7 @@ mod fetch_tests {
             nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_testtoken11")?,
         );
-        let web_token = WasmFixture::secret("web-token")?;
+        let web_token = ProviderSecretText::try_from("web-token".to_owned())?;
         let store = ICloudEventStore {
             web_auth_token: &web_token,
             target: &super::super::owner_share_fixture()?,

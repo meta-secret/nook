@@ -1,7 +1,7 @@
 use crate::typescript_state::TypeScriptApplicationState;
 use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Discriminant {
     Action,
     Kind,
@@ -15,41 +15,31 @@ pub(crate) enum Discriminant {
 }
 
 impl Discriminant {
-    const ALL: [Self; 9] = [
-        Self::Action,
-        Self::Kind,
-        Self::Mode,
-        Self::Operation,
-        Self::Phase,
-        Self::Stage,
-        Self::Status,
-        Self::Type,
-        Self::Variant,
+    const NAMES: [(&'static str, Self); 9] = [
+        ("action", Self::Action),
+        ("kind", Self::Kind),
+        ("mode", Self::Mode),
+        ("operation", Self::Operation),
+        ("phase", Self::Phase),
+        ("stage", Self::Stage),
+        ("status", Self::Status),
+        ("type", Self::Type),
+        ("variant", Self::Variant),
     ];
-
-    fn spelling(self) -> &'static str {
-        match self {
-            Self::Action => "action",
-            Self::Kind => "kind",
-            Self::Mode => "mode",
-            Self::Operation => "operation",
-            Self::Phase => "phase",
-            Self::Stage => "stage",
-            Self::Status => "status",
-            Self::Type => "type",
-            Self::Variant => "variant",
-        }
-    }
 
     pub(crate) fn matches_value(
         self,
         values: &HashMap<String, HashSet<String>>,
         value: &str,
     ) -> bool {
-        values.get(value).is_some_and(|names| {
-            names
-                .iter()
-                .any(|name| name.to_ascii_lowercase().ends_with(self.spelling()))
+        let Some(names) = values.get(value) else {
+            return false;
+        };
+        Self::NAMES.into_iter().any(|(suffix, kind)| {
+            self == kind
+                && names
+                    .iter()
+                    .any(|name| name.to_ascii_lowercase().ends_with(suffix))
         })
     }
 }
@@ -104,11 +94,11 @@ pub(crate) enum DiscriminantName {
 
 impl From<&str> for DiscriminantName {
     fn from(name: &str) -> Self {
-        match Discriminant::ALL
+        match Discriminant::NAMES
             .into_iter()
-            .find(|kind| kind.spelling() == name)
+            .find(|&(spelling, _)| spelling == name)
         {
-            Some(kind) => Self::Recognized(kind),
+            Some((_, kind)) => Self::Recognized(kind),
             None => Self::Unrecognized,
         }
     }

@@ -33,18 +33,14 @@ pub enum AuthenticationPasskeyAccountAvailability {
 
 /// Classify non-secret recovery copy before consent. Candidate extraction is deferred
 /// until the user approves the save action.
-/// Named values required by `AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation`.
 #[derive(Clone, Copy)]
 pub struct AuthenticationBackupCodesEvidence<'a> {
     pub text: &'a str,
     pub candidate_presence: BackupCodeCandidatePresence,
 }
 
-impl AuthenticationBackupCodesObservation {
-    #[must_use]
-    pub fn classify_authentication_backup_codes_observation(
-        request: AuthenticationBackupCodesEvidence<'_>,
-    ) -> AuthenticationBackupCodesObservation {
+impl From<AuthenticationBackupCodesEvidence<'_>> for AuthenticationBackupCodesObservation {
+    fn from(request: AuthenticationBackupCodesEvidence<'_>) -> Self {
         RecoveryCopyRecognition::from_text(request.text).classify(request.candidate_presence)
     }
 }
@@ -72,12 +68,10 @@ impl AuthenticationAuthenticatorObservationFacts {
 
     pub(super) fn backup_codes_hint(&self) -> bool {
         matches!(
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: &self.backup_codes_copy,
-                    candidate_presence: BackupCodeCandidatePresence::Absent
-                }
-            ),
+            AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                text: &self.backup_codes_copy,
+                candidate_presence: BackupCodeCandidatePresence::Absent
+            }),
             AuthenticationBackupCodesObservation::Present
         )
     }
@@ -121,35 +115,32 @@ mod tests {
     #[test]
     fn backup_code_observation_requires_recovery_preservation_copy() {
         assert_eq!(
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: "Use a backup code instead",
-                    candidate_presence: BackupCodeCandidatePresence::Absent
-                }
-            ),
+            AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                text: "Use a backup code instead",
+                candidate_presence: BackupCodeCandidatePresence::Absent
+            }),
             AuthenticationBackupCodesObservation::Absent
         );
         assert_eq!(
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: "Save your backup codes in a secure place",
-                    candidate_presence: BackupCodeCandidatePresence::Absent
-                }
-            ),
+            AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                text: "Save your backup codes in a secure place",
+                candidate_presence: BackupCodeCandidatePresence::Absent
+            }),
             AuthenticationBackupCodesObservation::Present
         );
         assert_eq!(
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: "Backup codes",
-                    candidate_presence: BackupCodeCandidatePresence::Present
-                }
-            ),
+            AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                text: "Backup codes",
+                candidate_presence: BackupCodeCandidatePresence::Present
+            }),
             AuthenticationBackupCodesObservation::Present
         );
         for ordinary_otp in ["Authenticator code\n123456", "One-time code\n123456"] {
             assert_eq!(
-                AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(AuthenticationBackupCodesEvidence { text: ordinary_otp, candidate_presence: BackupCodeCandidatePresence::Absent }),
+                AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                    text: ordinary_otp,
+                    candidate_presence: BackupCodeCandidatePresence::Absent
+                }),
                 AuthenticationBackupCodesObservation::Absent
             );
         }

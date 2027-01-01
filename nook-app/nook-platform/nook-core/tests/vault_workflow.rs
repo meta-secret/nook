@@ -1,6 +1,6 @@
 //! End-to-end vault workflows mirroring the WASM session save path.
 
-use nook_core::{SecretRecord, SecretRecordFilter, SessionError};
+use nook_core::{SecretPayloadYaml, SecretRecord, SecretRecordFilter, SessionError};
 use std::io;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -112,7 +112,7 @@ impl ArmoredCache {
         id: SecretId,
         value: &str,
     ) -> anyhow::Result<()> {
-        let ciphertext = crypto.encrypt_value(api_key(value).to_yaml()?)?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&api_key(value))?)?;
         self.rows.insert(id, (SecretType::ApiKey, ciphertext));
         Ok(())
     }
@@ -196,7 +196,7 @@ impl ReplacementSession {
     fn load(db: Database) -> anyhow::Result<Self> {
         let crypto = VaultCrypto::new(&test_key()?)?;
         let state =
-            VaultMetaState::from_stored_records(&db.to_stored_records_with_crypto(&crypto)?)?;
+            VaultMetaState::try_from(db.to_stored_records_with_crypto(&crypto)?.as_slice())?;
         Ok(Self { db, state, crypto })
     }
 
@@ -210,7 +210,7 @@ impl ReplacementSession {
             old_id,
             new_id: Self::REPLACEMENT,
             secret_type: SecretType::ApiKey,
-            data_yaml: &api_key("new-token").to_yaml()?,
+            data_yaml: &SecretPayloadYaml::try_from(&api_key("new-token"))?,
         })
     }
 }

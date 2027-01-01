@@ -98,8 +98,8 @@ impl<'a> From<&'a EnrollmentInviteVault> for InviteVault<'a> {
         Self {
             store_id: &vault.store_id,
             key_epoch: &vault.key_epoch,
-            secrets_key: &vault.secrets_key,
-            members_key: &vault.members_key,
+            secrets_key: &vault.keys.secrets_key,
+            members_key: &vault.keys.members_key,
         }
     }
 }
@@ -192,6 +192,7 @@ impl EpochRecoverySeal<'_> {
 mod tests {
     use super::*;
     use crate::auth::enrollment::EnrollmentProviderPayload;
+    use crate::wire::DecryptedBytes;
     use crate::{
         DecryptedPlaintext, EnrollmentIssueInput, EnrollmentProvider, EnrollmentProviderDataRef,
         SharedEnrollmentProvider, SharedEnrollmentProviderData,
@@ -200,13 +201,13 @@ mod tests {
     use std::str;
 
     #[test]
-    fn shared_typestate_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
+    fn shared_grant_wire_rejects_personal_oauth_provider_data() -> anyhow::Result<()> {
         let provider = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
             "joiner@example.com".to_owned(),
             "shared-folder-abc".to_owned(),
         ));
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(provider),
+            providers: EnrollmentProviders::from(provider),
             keyring: EnrollmentKeyringTarget::fixture("Shared keyring"),
             invite: EnrollmentInvite::fixture()?,
             entry_id: "entry-shared".to_owned(),
@@ -259,7 +260,9 @@ mod tests {
             r#""newMembersKey":"CdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCdCd","#,
             r#""triggerEventYaml":"trigger\n","checkpointEventYaml":"checkpoint\n"}"#,
         );
-        let expected = DecryptedPlaintext::from_utf8(Zeroizing::new(expected.as_bytes().to_vec()))?;
+        let expected = DecryptedPlaintext::try_from(DecryptedBytes(Zeroizing::new(
+            expected.as_bytes().to_vec(),
+        )))?;
         assert_eq!(opened, expected);
         Ok(())
     }

@@ -156,7 +156,7 @@ impl WasmInstanceFactories<'_> {
                     node: source_node,
                     source,
                 })
-                .static_javascript_string()
+                .decode_static_literal()
                 .ok()
             })
         {

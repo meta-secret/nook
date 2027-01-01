@@ -181,10 +181,10 @@ impl fmt::Debug for EventError {
     }
 }
 
-impl EventError {
+impl From<serde_yaml::Error> for EventError {
     // Serde errors may quote an entire untrusted YAML scalar. Keep its
     // location so the offending record can be diagnosed without its content.
-    pub(crate) fn invalid_event_yaml(error: &serde_yaml::Error) -> Self {
+    fn from(error: serde_yaml::Error) -> Self {
         let message = match error.location() {
             Some(location) => format!(
                 "YAML parse failed at line {}, column {}",
@@ -220,6 +220,28 @@ mod tests {
         ] {
             assert_eq!(serde_json::to_string(&kind)?, format!(r#""{code}""#));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn stored_yaml_rejections_keep_only_the_location() -> anyhow::Result<()> {
+        let Err(rejected) = serde_yaml::from_str::<u64>("private-test-marker") else {
+            anyhow::bail!("an integer field admitted a text marker");
+        };
+        let Some(location) = rejected.location() else {
+            anyhow::bail!("a scalar type mismatch must have a source position");
+        };
+        let super::EventError::ParseStoredEvent(message) = super::EventError::from(rejected) else {
+            anyhow::bail!("a YAML error lost its storage category");
+        };
+        assert_eq!(
+            message,
+            format!(
+                "YAML parse failed at line {}, column {}",
+                location.line(),
+                location.column()
+            )
+        );
         Ok(())
     }
 

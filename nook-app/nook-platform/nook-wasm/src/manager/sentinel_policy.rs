@@ -2,7 +2,7 @@
 
 use super::NookVaultManager;
 use crate::NookError;
-use nook_core::{SentinelConfiguration, SentinelVaultUnlockState, VaultMetaState, VaultType};
+use nook_core::{SentinelConfiguration, SentinelVaultUnlockState, VaultType};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -31,7 +31,7 @@ impl NookVaultManager {
     pub(in crate::manager) fn ensure_sentinel_architecture_from_shares(
         &mut self,
     ) -> Result<(), NookError> {
-        let configuration = Self::sentinel_policy_from_shares(&self.vault.meta)?;
+        let configuration = nook_core::SentinelPolicy::from_share_records(&self.vault.meta)?;
         self.adopt_sentinel_configuration(configuration);
         Ok(())
     }
@@ -44,12 +44,6 @@ impl NookVaultManager {
             self.vault.architecture.vault_type = VaultType::Sentinel;
             self.vault.architecture.sentinel = configuration;
         }
-    }
-
-    pub(in crate::manager) fn sentinel_policy_from_shares(
-        meta: &VaultMetaState,
-    ) -> Result<SentinelConfiguration, NookError> {
-        nook_core::SentinelPolicy::from_share_records(meta).map_err(Into::into)
     }
 
     fn is_sentinel_session(&self) -> bool {

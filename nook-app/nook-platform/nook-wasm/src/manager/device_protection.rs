@@ -3,18 +3,19 @@
 mod association;
 pub(super) mod device_passphrase;
 pub(super) mod first_device;
-use nook_auth2::{CredentialFingerprint, CredentialLabel};
+use nook_auth2::{CredentialFingerprint, CredentialLabel, DeviceProtectionMode};
 
 use super::NookVaultManager;
 use crate::BrowserPasskeyClient;
-use crate::BrowserPasskeyCreationOptions;
 use crate::BrowserPasskeyPasskeyLabelWithDeviceId;
-use crate::BrowserPasskeyRequestOptions;
 use crate::BrowserPasskeySignalCurrentUserDetails;
 use crate::manager::session::DeviceAuthentication;
-use crate::passkey_browser::{ReportedCredentialId, ReportedUserHandle};
+use crate::passkey_browser::{
+    AssertionOptions, RegistrationOptions, ReportedCredentialId, ReportedUserHandle,
+};
 use crate::storage::keyring::ProtectedKeyringLookup;
 use crate::storage::keyring::ProtectedLocalKeyring;
+use crate::{BrowserCredentialCreationOptions, BrowserCredentialRequestOptions};
 use nook_core::PasskeyBrowserObservation;
 #[path = "device_protection_recovery.rs"]
 mod device_protection_recovery;
@@ -207,15 +208,7 @@ impl NookVaultManager {
         else {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
-        Ok(match identity.wrapped_identity.device_mode() {
-            None => DeviceProtectionDeviceModeState::DevicePassphrase,
-            Some(PasskeyDeviceProtectionMode::Standard) => {
-                DeviceProtectionDeviceModeState::Standard
-            }
-            Some(PasskeyDeviceProtectionMode::AntiHacker) => {
-                DeviceProtectionDeviceModeState::AntiHacker
-            }
-        })
+        Ok(DeviceProtectionMode::from(&identity.wrapped_identity).into())
     }
 
     #[wasm_bindgen]
@@ -224,6 +217,7 @@ impl NookVaultManager {
     ) -> Result<NookPasskeySetup, crate::NookRejection> {
         self.begin_device_protection_inner()
             .await
+            .map(NookPasskeySetup::from)
             .map_err(Into::into)
     }
 }
@@ -231,7 +225,7 @@ impl NookVaultManager {
 impl NookVaultManager {
     pub(in crate::manager) async fn begin_device_protection_inner(
         &mut self,
-    ) -> Result<NookPasskeySetup, NookError> {
+    ) -> Result<DeviceKeyProtectionSetup, NookError> {
         if !self.is_creating_local_keyring()
             && !self.device.has_private_key()
             && self.persisted_device_protection_status().await? != DeviceProtectionStatus::Missing
@@ -241,8 +235,7 @@ impl NookVaultManager {
             ));
         }
 
-        let setup = DeviceKeyProtectionSetup::generate()?;
-        Ok(NookPasskeySetup::from_core(&setup))
+        DeviceKeyProtectionSetup::generate().map_err(Into::into)
     }
 }
 
@@ -278,26 +271,22 @@ impl NookVaultManager {
             let passkey_label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
             let setup = self.begin_device_protection_inner().await?;
             let user_handle = setup.user_handle();
-            let prf_input = setup.prf_input();
             let creation_options =
-                BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
+                BrowserCredentialCreationOptions::try_from(RegistrationOptions {
                     rp_id,
                     rp_name,
                     passkey_label: &passkey_label,
-                    user_handle: &user_handle,
-                    prf_input: &prf_input,
+                    setup: &setup,
                 })?;
             let credential = BrowserPasskeyClient::create_credential(&creation_options).await?;
             let mut observation = PasskeyBrowserObservation::from(&credential);
             let credential_id = ReportedCredentialId::try_from(&credential)?;
             let credential_id = WebAuthnCredentialId::try_from(credential_id)?;
-            let user_handle = WebAuthnUserHandle::try_from(user_handle)?;
-            let prf_input = WebAuthnPrfInput::try_from(prf_input)?;
             let create_prf_output = PasskeyRegistrationPrfOutput::try_from(credential)?;
             let resolution = PasskeyRegistration::from(PasskeyRegistrationInput {
                 credential_id: &credential_id,
-                user_handle: &user_handle,
-                prf_input: &prf_input,
+                user_handle,
+                prf_input: setup.prf_input(),
                 mode,
             })
             .resolve(create_prf_output)?;
@@ -306,12 +295,10 @@ impl NookVaultManager {
                     (*material, PasskeyCreationCeremony::RegistrationOnly)
                 }
                 PasskeyRegistrationOutcome::NeedsAssertion(pending) => {
-                    let request = pending.request();
                     let request_options =
-                        BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
+                        BrowserCredentialRequestOptions::try_from(AssertionOptions {
                             rp_id,
-                            credential_id: request.credential_id().as_ref(),
-                            prf_input: request.prf_input().as_ref(),
+                            request: pending.request(),
                         })?;
                     let credential = BrowserPasskeyClient::get_credential(&request_options).await?;
                     observation =
@@ -521,7 +508,7 @@ impl NookVaultManager {
                 NookError::IndexedDb("No passkey-protected device identity found.".to_owned())
             }),
         }?;
-        Ok(NookPasskeyUnlockOptions::from_core(&record)?)
+        Ok(NookPasskeyUnlockOptions::try_from(&record)?)
     }
 
     #[wasm_bindgen]
@@ -590,7 +577,7 @@ impl NookVaultManager {
             stored_device_id: &stored_device_id,
             prf_output: &typed_prf_output,
         })?;
-        let app_key = AppKey::from_secret_str(&secret)?;
+        let app_key = AppKey::try_from(&secret)?;
         self.adopt_unlocked_local_keyring(app_key, &record).await
     }
 

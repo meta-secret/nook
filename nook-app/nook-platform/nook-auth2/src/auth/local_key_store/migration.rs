@@ -114,11 +114,11 @@ impl LocalKeyStoreV2 {
         }) = serde_json::from_str(raw).map_err(|_| {
             MultiDeviceError::InvalidDeviceIdentity("invalid v1 local key store".to_owned())
         })?;
-        Self::from_entries(
+        Self::try_from(
             entries
                 .into_iter()
                 .map(LocalKeyStoreEntryV2::try_from)
-                .collect::<MultiDeviceResult<_>>()?,
+                .collect::<MultiDeviceResult<Vec<_>>>()?,
         )
     }
 }
@@ -141,69 +141,69 @@ mod tests {
     use crate::auth::device_key_protection::PasskeyWrappedLocalDeviceIdentity;
     use crate::{
         AppKey, DeviceCipher, DeviceIdentitySecret, DeviceKeyProtectionVersion,
-        LocalKeyStoreVersions, PasskeyIdentityUnlock, PasskeyKdf, WebAuthnPrfOutput,
-        WrappedDeviceMode,
+        LocalKeyStoreVersions, PasskeyIdentityUnlock, PasskeyKdf, SigningSeedHex,
+        WebAuthnPrfOutput, WrappedDeviceMode,
     };
-    use nook_app_common::VersionFamily;
+    use nook_app_common::{ObjectVersion, VersionFamily};
+    use zeroize::Zeroizing;
 
     #[derive(serde::Serialize)]
-    struct ReleasedStore {
-        version: u32,
-        entries: Vec<EntryV1>,
+    struct ReleasedStore<T> {
+        version: ObjectVersion,
+        entries: [T; 1],
+    }
+
+    impl<T> From<T> for ReleasedStore<T> {
+        fn from(entry: T) -> Self {
+            Self {
+                version: ObjectVersion::new(1),
+                entries: [entry],
+            }
+        }
+    }
+
+    impl EntryV1 {
+        fn released_fixture() -> anyhow::Result<Self> {
+            // Independent AES-GCM vector using the 3.6.0 HKDF and length-prefixed AAD.
+            let secret = DeviceIdentitySecret::parse(
+                "AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR",
+            )?;
+            let app = AppKey::try_from(&secret)?;
+            let wrapped = PasskeyWrappedLocalDeviceIdentity {
+                version: DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL,
+                device_mode: WrappedDeviceMode::AntiHacker,
+                credential_id: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH".into(),
+                user_handle: "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg".into(),
+                prf_input: "fBxlKmA8anj_uYxkw0vpFTGBdvjGqOWDxf5IoNqUNN8".into(),
+                kdf: PasskeyKdf::HkdfSha256,
+                hkdf_salt: "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws".into(),
+                cipher: DeviceCipher::Aes256Gcm,
+                nonce: "DAwMDAwMDAwMDAwM".into(),
+                ciphertext: "eE8YlytDtyDqH_onVVfP3q08RC0xwFvx9mytGzT7NVaP0zqhvn66VzI2D64pDxwNJnM2_wHckDLajaMjgBmqXt2X7L23W2g6jcVZmWEw08nOcANplsqdJN1RyLBx".into(),
+            };
+            let seed = Zeroizing::new("11".repeat(32));
+            Ok(Self {
+                identity_id: KeyringId::test_fixture(),
+                app_id: app.app_id().clone(),
+                wrapped_app_key: WrappedDeviceIdentityV2::PasskeyWrappedLocal(wrapped),
+                signing_seed_envelope: app.seal_utf8(&seed)?,
+            })
+        }
     }
 
     #[test]
     fn migrated_store_unlocks_released_wrapping_and_signing_seed() -> anyhow::Result<()> {
-        // Independent AES-GCM vector using the 3.6.0 HKDF and length-prefixed AAD.
-        let secret = DeviceIdentitySecret::parse(
-            "AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR",
-        )?;
-        let app = AppKey::from_secret_str(&secret)?;
-        let wrapped = WrappedDeviceIdentityV2::PasskeyWrappedLocal(PasskeyWrappedLocalDeviceIdentity {
-            version: DeviceKeyProtectionVersion::PASSKEY_WRAPPED_LOCAL,
-            device_mode: WrappedDeviceMode::AntiHacker,
-            credential_id: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH".into(),
-            user_handle: "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg".into(),
-            prf_input: "fBxlKmA8anj_uYxkw0vpFTGBdvjGqOWDxf5IoNqUNN8".into(),
-            kdf: PasskeyKdf::HkdfSha256,
-            hkdf_salt: "CwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCws".into(),
-            cipher: DeviceCipher::Aes256Gcm,
-            nonce: "DAwMDAwMDAwMDAwM".into(),
-            ciphertext: "eE8YlytDtyDqH_onVVfP3q08RC0xwFvx9mytGzT7NVaP0zqhvn66VzI2D64pDxwNJnM2_wHckDLajaMjgBmqXt2X7L23W2g6jcVZmWEw08nOcANplsqdJN1RyLBx".into(),
-        });
-        let standalone = WrappedDeviceIdentity::migrate_v3_6_0(&serde_json::to_string(&wrapped)?)?;
-        let seed = zeroize::Zeroizing::new("11".repeat(32));
-        let identity_id = KeyringId::test_fixture();
-        let envelope = app.seal_utf8(&seed)?;
-        let positional = serde_json::to_string(&(&identity_id, app.app_id(), &wrapped, &envelope))?;
-        assert!(
-            LocalKeyStoreV2::migrate_v3_6_0(&format!(
-                r#"{{"version":1,"entries":[{positional}]}}"#
-            ))
-            .is_err()
-        );
-        let released = ReleasedStore {
-            version: 1,
-            entries: vec![EntryV1 {
-                identity_id: identity_id.clone(),
-                app_id: app.app_id().clone(),
-                wrapped_app_key: wrapped,
-                signing_seed_envelope: envelope.clone(),
-            }],
-        };
-        let released = serde_json::to_string(&released)?;
-        let duplicate = released.replacen(
-            r#""identityId":"#,
-            r#""identityId":"idn_abcdefghijk","identityId":"#,
-            1,
-        );
-        assert!(LocalKeyStoreV2::migrate_v3_6_0(&duplicate).is_err());
-        let migrated = LocalKeyStoreV2::migrate_v3_6_0(&released)?;
+        let original = EntryV1::released_fixture()?;
+        let standalone = WrappedDeviceIdentity::migrate_v3_6_0(&serde_json::to_string(
+            &original.wrapped_app_key,
+        )?)?;
+        let released = ReleasedStore::from(&original);
+        let migrated = LocalKeyStoreV2::migrate_v3_6_0(&serde_json::to_string(&released)?)?;
         let encoded = serde_json::to_string(&LocalKeyStoreVersions::from(migrated))?;
         let store = serde_json::from_str::<LocalKeyStoreVersions>(&encoded)?.curr();
-        let entry = store.entry(&identity_id).require_protected()?;
+        let entry = store.entry(&original.identity_id).require_protected()?;
         assert_eq!(entry.wrapped_app_key(), standalone);
-        assert_eq!(entry.signing_seed_envelope, envelope);
+        assert_eq!(entry.signing_seed_envelope, original.signing_seed_envelope);
         let unlock = |output: &WebAuthnPrfOutput| {
             entry
                 .wrapped_app_key()
@@ -214,11 +214,55 @@ mod tests {
         };
         assert!(unlock(&WebAuthnPrfOutput::try_from(vec![9; 32])?).is_err());
         let unlocked = unlock(&WebAuthnPrfOutput::try_from(vec![10; 32])?)?;
-        let key = AppKey::from_secret_str(&unlocked)?;
+        let key = AppKey::try_from(&unlocked)?;
         assert_eq!(
             entry.open_signing_seed(&key)?,
-            crate::SigningSeedHex::try_from("11".repeat(32))?
+            SigningSeedHex::try_from("11".repeat(32))?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_positional_entries_and_duplicate_entry_fields() -> anyhow::Result<()> {
+        // The malformed array uses the exact order accepted by a derived struct reader.
+        #[derive(serde::Serialize)]
+        #[serde(untagged)]
+        enum MalformedEntry<'a> {
+            Positional(
+                &'a KeyringId,
+                &'a AppId,
+                &'a WrappedDeviceIdentityV2,
+                &'a AgeArmoredCiphertext,
+            ),
+            Duplicate {
+                #[serde(flatten)]
+                entry: &'a EntryV1,
+                #[serde(rename = "appId")]
+                app_id: &'a AppId,
+            },
+        }
+
+        let entry = EntryV1::released_fixture()?;
+        let valid = serde_json::to_string(&ReleasedStore::from(&entry))?;
+        LocalKeyStoreV2::migrate_v3_6_0(&valid)?;
+        for malformed in [
+            MalformedEntry::Positional(
+                &entry.identity_id,
+                &entry.app_id,
+                &entry.wrapped_app_key,
+                &entry.signing_seed_envelope,
+            ),
+            MalformedEntry::Duplicate {
+                entry: &entry,
+                app_id: &entry.app_id,
+            },
+        ] {
+            let raw = serde_json::to_string(&ReleasedStore::from(malformed))?;
+            assert!(matches!(
+                LocalKeyStoreV2::migrate_v3_6_0(&raw),
+                Err(MultiDeviceError::InvalidDeviceIdentity(_))
+            ));
+        }
         Ok(())
     }
 
@@ -231,12 +275,12 @@ mod tests {
         let handle = WebAuthnUserHandle::try_from(vec![8; 32])?;
         let output = WebAuthnPrfOutput::try_from(vec![10; 32])?;
         let secret = handle.derive_identity(&output)?;
-        let app = AppKey::from_secret_str(&secret)?;
-        let original = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let app = AppKey::try_from(&secret)?;
+        let original = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &WebAuthnCredentialId::try_from(vec![7; 48])?,
             user_handle: &handle,
             prf_input: &WebAuthnPrfInput::deterministic(),
-        })?;
+        });
         let migrated = WrappedDeviceIdentity::migrate_v3_6_0(&serde_json::to_string(&original)?)?;
         assert_eq!(original, migrated);
         let opened = migrated.unlock_passkey(&PasskeyIdentityUnlock {
@@ -255,7 +299,10 @@ mod tests {
             r#"{"version":1,"version":1,"entries":[]}"#,
             r#"{"version":1,"entries":[],"extra":true}"#,
         ] {
-            assert!(LocalKeyStoreV2::migrate_v3_6_0(raw).is_err());
+            assert!(matches!(
+                LocalKeyStoreV2::migrate_v3_6_0(raw),
+                Err(MultiDeviceError::InvalidDeviceIdentity(_))
+            ));
         }
         assert!(
             WrappedDeviceIdentity::migrate_v3_6_0(r#"{"version":2,"protection":"pin"}"#).is_err()

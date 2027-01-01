@@ -75,8 +75,8 @@ impl LoginControlLabel {
 
     pub(super) fn wording(&self, words: &[&str]) -> LoginControlWording {
         let Self(label) = self;
-        let normalized = AuthenticationControlText::new(label).expand_identity_text();
-        match AuthenticationControlText::new(&normalized) {
+        let normalized = AuthenticationControlText::from(label.as_str()).expand_identity_text();
+        match AuthenticationControlText::from(normalized.as_str()) {
             text if text.contains_any_word(words) => LoginControlWording::Present,
             _ => LoginControlWording::Absent,
         }
@@ -109,11 +109,11 @@ pub(crate) enum LoginControlSemantics {
     Other,
 }
 
-impl LoginControlLabel {
-    pub(crate) fn semantics(&self) -> LoginControlSemantics {
-        let Self(value) = self;
-        let normalized = AuthenticationControlText::new(value).expand_identity_text();
-        normalized.parse().unwrap_or(LoginControlSemantics::Other)
+impl From<&LoginControlLabel> for LoginControlSemantics {
+    fn from(label: &LoginControlLabel) -> Self {
+        let LoginControlLabel(value) = label;
+        let normalized = AuthenticationControlText::from(value.as_str()).expand_identity_text();
+        normalized.parse().unwrap_or(Self::Other)
     }
 }
 
@@ -180,15 +180,19 @@ enum AuthenticatedControlEvidence {
     Absent,
 }
 
-impl AuthenticatedControlEvidence {
-    fn from_controls(controls: &[LoginControlLabel]) -> Result<Self, LoginObservationError> {
+impl TryFrom<&[LoginControlLabel]> for AuthenticatedControlEvidence {
+    type Error = LoginObservationError;
+
+    fn try_from(controls: &[LoginControlLabel]) -> Result<Self, Self::Error> {
         if let 65.. = controls.len() {
             return Err(LoginObservationError::TooManyControls);
         }
-        let true = controls
-            .iter()
-            .any(|control| matches!(control.semantics(), LoginControlSemantics::SignOut))
-        else {
+        let true = controls.iter().any(|control| {
+            matches!(
+                LoginControlSemantics::from(control),
+                LoginControlSemantics::SignOut
+            )
+        }) else {
             return Ok(Self::Absent);
         };
         Ok(Self::Present)
@@ -271,8 +275,8 @@ impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveProgress {
 
     fn try_from(wire: &LoginSaveOutcomeObservation) -> Result<Self, Self::Error> {
         // Bound both external lists even on paths that do not use their contents.
-        let baseline = AuthenticatedControlEvidence::from_controls(&wire.baseline_controls)?;
-        let current = AuthenticatedControlEvidence::from_controls(&wire.current_controls)?;
+        let baseline = AuthenticatedControlEvidence::try_from(wire.baseline_controls.as_slice())?;
+        let current = AuthenticatedControlEvidence::try_from(wire.current_controls.as_slice())?;
         let page = LoginPageEvidence::from(&wire.observation);
         let elapsed = wire.observation.elapsed_ms;
 
@@ -341,7 +345,7 @@ impl TryFrom<&LoginSaveOutcomeObservation> for LoginSaveProgress {
 
 impl LoginSaveOutcomeObservation {
     pub const STABILITY_DELAY_MS: AuthenticationOutcomeTimeoutMilliseconds =
-        AuthenticationOutcomeTimeoutMilliseconds::from_raw(750);
+        AuthenticationOutcomeTimeoutMilliseconds::STABILITY_DELAY;
 
     pub fn classify(&self) -> Result<LoginSaveOutcomeDecision, LoginObservationError> {
         Ok(LoginSaveProgress::try_from(self)?.into())

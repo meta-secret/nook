@@ -13,9 +13,9 @@ use crate::extension_session_protocol::SessionSecretPresence;
 use crate::page_field_classification::{SubmittedCredentialIntent, SubmittedLoginControlAdmission};
 use crate::{
     AuthenticationControlText, AuthenticationDetailedAdvanceControlObservation,
-    AuthenticationFieldObservationFacts, AuthenticationPageObservation, AuthenticationWorkflowKind,
-    AuthenticationWorkflowMatch, AuthenticationWorkflowStage, AutocompleteTokenQuery,
-    PageInputFieldObservation,
+    AuthenticationFieldCount, AuthenticationFieldObservationFacts, AuthenticationPageObservation,
+    AuthenticationWorkflowKind, AuthenticationWorkflowMatch, AuthenticationWorkflowStage,
+    AutocompleteTokenQuery, PageInputFieldObservation,
 };
 
 /// Registration wording on the submitted control, form, or route.
@@ -184,8 +184,10 @@ impl SignupScope<'_> {
         ]
         .into_iter()
         .find(|text| {
-            AuthenticationControlText::new(
-                &AuthenticationControlText::new(text).expand_identity_text(),
+            AuthenticationControlText::from(
+                AuthenticationControlText::from(*text)
+                    .expand_identity_text()
+                    .as_str(),
             )
             .contains_any_word(&REGISTRATION_WORDS)
         }) {
@@ -249,11 +251,13 @@ impl SignupSelection {
             || target == LoginCapturedFieldIndex::from(self.username)
             || target == LoginCapturedFieldIndex::from(self.password)
     }
+}
 
-    fn new_password_field_count(self) -> u32 {
-        match self.confirmation {
-            SignupConfirmation::Present(_) => 2,
-            SignupConfirmation::Absent => 1,
+impl From<SignupSelection> for AuthenticationFieldCount {
+    fn from(selection: SignupSelection) -> Self {
+        match selection.confirmation {
+            SignupConfirmation::Present(_) => 2.into(),
+            SignupConfirmation::Absent => 1.into(),
         }
     }
 }
@@ -297,7 +301,7 @@ impl TrustedSubmission<'_> {
 impl LoginSubmissionIntent {
     fn classify_signup_workflow(&self, selection: SignupSelection) -> AuthenticationWorkflowMatch {
         let mut facts = self.context.clone();
-        let new_passwords = selection.new_password_field_count().into();
+        let new_passwords = AuthenticationFieldCount::from(selection);
         facts.fields = AuthenticationFieldObservationFacts {
             username_field_count: 1.into(),
             new_password_field_count: new_passwords,
@@ -305,7 +309,7 @@ impl LoginSubmissionIntent {
             ..AuthenticationFieldObservationFacts::default()
         };
         facts.detailed_advance_control = AuthenticationDetailedAdvanceControlObservation::Absent;
-        AuthenticationPageObservation::from(facts).classify_authentication_workflow()
+        AuthenticationWorkflowMatch::from(AuthenticationPageObservation::from(facts))
     }
 }
 
@@ -397,10 +401,9 @@ mod tests {
                 target,
                 control_label: LoginControlLabel::try_from(label.to_owned())?,
                 context: AuthenticationPageObservationFacts {
-                    detailed_advance_control:
-                        AuthenticationDetailedAdvanceControlObservation::observed(Self::control(
-                            label,
-                        )),
+                    detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
+                        Self::control(label),
+                    ),
                     ..Default::default()
                 },
             })?;

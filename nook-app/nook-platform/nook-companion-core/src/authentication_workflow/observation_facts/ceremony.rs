@@ -25,12 +25,15 @@ pub enum AuthenticationDetailedAdvanceControlObservation {
     Observed(Vec<AuthenticationAdvanceControlObservation>),
 }
 
-impl AuthenticationDetailedAdvanceControlObservation {
-    #[must_use]
-    pub fn observed(observation: AuthenticationAdvanceControlObservation) -> Self {
+impl From<AuthenticationAdvanceControlObservation>
+    for AuthenticationDetailedAdvanceControlObservation
+{
+    fn from(observation: AuthenticationAdvanceControlObservation) -> Self {
         Self::Observed(vec![observation])
     }
+}
 
+impl AuthenticationDetailedAdvanceControlObservation {
     pub(super) fn evidence(
         &self,
         fields: AuthenticationFieldObservationFacts,
@@ -284,7 +287,8 @@ impl AuthenticationCeremonyObservationFacts {
             return AuthenticationOneTimeCodeProgressionEvidence::AdvanceControlRequired;
         }
         if self.one_time_code_handler_signals.iter().any(|signal| {
-            AuthenticationControlText::new(signal).looks_like_one_time_code_auto_submit_signal()
+            AuthenticationControlText::from(signal.as_str())
+                .looks_like_one_time_code_auto_submit_signal()
         }) {
             AuthenticationOneTimeCodeProgressionEvidence::AutoSubmitObserved
         } else {
@@ -373,7 +377,7 @@ mod tests {
         fn evidence(
             observation: AuthenticationAdvanceControlObservation,
         ) -> AuthenticationAdvanceControlDecision {
-            AuthenticationDetailedAdvanceControlObservation::observed(observation)
+            AuthenticationDetailedAdvanceControlObservation::from(observation)
                 .evidence(Self::fields())
         }
 
@@ -462,7 +466,7 @@ mod tests {
         assert!(disabled.is_inert_password_login_planning_advance());
         for control in [enabled, disabled] {
             assert!(matches!(
-                AuthenticationDetailedAdvanceControlObservation::observed(control).evidence(fields),
+                AuthenticationDetailedAdvanceControlObservation::from(control).evidence(fields),
                 AuthenticationAdvanceControlDecision::AdvancesAuthentication
             ));
         }
@@ -491,7 +495,7 @@ mod tests {
         let batch = crate::AuthenticationPageObservationFactsBatch {
             observations: vec![crate::AuthenticationPageObservationFacts {
                 fields: TeslaInertPlanningScenario::fields(),
-                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                     bare,
                 ),
                 ..Default::default()
@@ -577,7 +581,7 @@ mod tests {
                 ..Default::default()
             };
             assert!(matches!(
-                AuthenticationDetailedAdvanceControlObservation::observed(
+                AuthenticationDetailedAdvanceControlObservation::from(
                     TeslaInertPlanningScenario::observation()
                 )
                 .evidence(fields),

@@ -8,10 +8,11 @@ use super::protected_identity::DeviceIdentitySecretEncoding;
 use super::{
     AppKey, DETERMINISTIC_IDENTITY_HKDF_INFO, DETERMINISTIC_PRF_INPUT_CONTEXT,
     DETERMINISTIC_SIGNER_HKDF_INFO, DeviceIdentitySecret, DeviceKeyProtectionError,
-    DeviceKeyProtectionResult, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PRF_INPUT_LEN,
-    PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode,
-    PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId, WebAuthnPrfInput,
-    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV3,
+    DeviceKeyProtectionResult, DeviceProtectionMode, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION,
+    PRF_INPUT_LEN, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
+    PasskeyDeviceProtectionMode, PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId,
+    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    WrappedDeviceIdentityV3,
 };
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
 use hkdf::Hkdf;
@@ -38,19 +39,24 @@ impl PasskeyRecoveryInput<'_> {
         let prf_input = WebAuthnPrfInput::deterministic();
         for entry in store.entries() {
             let record = entry.wrapped_app_key();
-            if record.device_mode() != Some(PasskeyDeviceProtectionMode::AntiHacker)
-                || &record.credential_id()? != self.credential_id
-                || &record.user_handle()? != self.user_handle
-                || record.prf_input()? != prf_input
-            {
-                continue;
+            match DeviceProtectionMode::from(&record) {
+                DeviceProtectionMode::WordPin
+                | DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::Standard) => continue,
+                DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::AntiHacker)
+                    if &WebAuthnCredentialId::try_from(&record)? != self.credential_id
+                        || &WebAuthnUserHandle::try_from(&record)? != self.user_handle
+                        || WebAuthnPrfInput::try_from(&record)? != prf_input =>
+                {
+                    continue;
+                }
+                DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::AntiHacker) => {}
             }
             let secret = record.unlock_passkey(&PasskeyIdentityUnlock {
                 stored_device_id: entry.app_id(),
                 prf_output: self.prf_output,
             })?;
             keys.push(
-                AppKey::from_secret_str(&secret)
+                AppKey::try_from(&secret)
                     .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?,
             );
         }
@@ -112,15 +118,18 @@ impl WebAuthnUserHandle {
             .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
     }
 }
-impl WrappedDeviceIdentityV3 {
-    pub fn assertion_request(&self) -> DeviceKeyProtectionResult<PasskeyAssertionRequest> {
-        let record = self;
+impl TryFrom<&WrappedDeviceIdentityV3> for PasskeyAssertionRequest {
+    type Error = DeviceKeyProtectionError;
 
-        Ok(PasskeyAssertionRequest::new(
-            record.credential_id()?,
-            record.prf_input()?,
+    fn try_from(record: &WrappedDeviceIdentityV3) -> DeviceKeyProtectionResult<Self> {
+        Ok(Self::new(
+            WebAuthnCredentialId::try_from(record)?,
+            WebAuthnPrfInput::try_from(record)?,
         ))
     }
+}
+
+impl WrappedDeviceIdentityV3 {
     pub fn unlock_passkey(
         &self,
         input: &PasskeyIdentityUnlock<'_>,
@@ -139,12 +148,12 @@ impl WrappedDeviceIdentityV3 {
                 if inner.version != PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION {
                     return Err(DeviceKeyProtectionError::UnsupportedVersion(inner.version));
                 }
-                let user_handle = record.user_handle()?;
+                let user_handle = WebAuthnUserHandle::try_from(record)?;
                 user_handle.derive_identity(prf_output)?
             }
             WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => inner.unwrap(prf_output)?,
         };
-        let identity = AppKey::from_secret_str(&secret)
+        let identity = AppKey::try_from(&secret)
             .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
         if identity.app_id() != stored_device_id {
             return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);

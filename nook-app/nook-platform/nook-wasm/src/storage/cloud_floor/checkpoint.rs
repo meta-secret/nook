@@ -1,7 +1,7 @@
 //! A saved cursor is a starting point for fresh, authenticated provider I/O.
 //! Its stamp is independent of membership. Two observations of the same IDs
 //! can still refer to different provider cursors.
-use super::{CloudFloor, Keys, Receipt, ReceiptRow, Snapshot};
+use super::{CloudFloor, Keys, ProviderFloorRef, Receipt, ReceiptRow, Snapshot};
 use crate::NookError;
 use crate::storage::drive_events::DriveCheckpoint;
 use crate::storage::github_events::GitHubCheckpointVersions;
@@ -132,14 +132,18 @@ impl CloudGuard {
 }
 
 impl CloudFloor {
-    pub(crate) fn with_guard(provider: &str, placed: &PlacedNamespace, guard: CloudGuard) -> Self {
+    pub(crate) fn with_guard(
+        provider: &ProviderFloorRef,
+        placed: &PlacedNamespace,
+        guard: CloudGuard,
+    ) -> Self {
         let floor = Self::new(provider, placed);
         floor.guard.replace(Some(guard));
         floor
     }
 
     pub(crate) async fn guard_at(
-        provider: &str,
+        provider: &ProviderFloorRef,
         location: &EventLogLocation,
     ) -> Result<CloudGuard, NookError> {
         let db = Receipt::open(TransactionMode::ReadOnly).await?;
@@ -149,7 +153,7 @@ impl CloudFloor {
     }
 
     pub(crate) async fn open_at(
-        provider: &str,
+        provider: &ProviderFloorRef,
         location: &EventLogLocation,
         device: &AppKey,
     ) -> Result<CloudResume, NookError> {
@@ -170,9 +174,7 @@ impl CloudFloor {
         {
             let placed = match location {
                 EventLogLocation::Vault(store) => PlacedNamespace::vault(keyring, store.clone()),
-                EventLogLocation::Keyring(id) if id == &keyring => {
-                    PlacedNamespace::keyring_log(keyring)
-                }
+                EventLogLocation::Keyring(id) if id == &keyring => PlacedNamespace::from(keyring),
                 EventLogLocation::Keyring(_) => return Err(Self::rollback()),
             };
             let floor = Self::new(provider, &placed);
@@ -321,7 +323,7 @@ mod tests {
     }
 
     struct Fixture {
-        target: String,
+        target: ProviderFloorRef,
         placed: PlacedNamespace,
         device: AppKey,
         ids: BTreeSet<EventId>,
@@ -330,7 +332,9 @@ mod tests {
     impl Fixture {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                target: format!("github:{}", StoreId::generate()?),
+                target: ProviderFloorRef {
+                    target: format!("github:{}", StoreId::generate()?),
+                },
                 placed: PlacedNamespace::vault(
                     KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::generate()?,
@@ -349,7 +353,7 @@ mod tests {
         }
 
         fn proposal(&self, cursor: &str) -> anyhow::Result<CloudCheckpoint<'_>> {
-            let target = Sha256Hex::from_bytes(self.target.as_bytes());
+            let target = Sha256Hex::from(&self.target);
             let inventory = CloudInventory::default().observe(CloudInventoryUpdate {
                 scope: &target,
                 placement: &self.placed,

@@ -57,7 +57,7 @@ impl NookVaultManager {
             secret_id: &SecretId::parse(id)?,
         }
         .derive()?;
-        Ok(NookSecretHistory::from_core(&history))
+        Ok(NookSecretHistory::from(history))
     }
 }
 

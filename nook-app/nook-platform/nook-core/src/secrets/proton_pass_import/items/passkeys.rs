@@ -14,10 +14,10 @@
 mod credential;
 
 use super::ProtonPassItemData;
-use crate::secrets::passkey_import::{PasskeyImport, PasskeyImportRejection};
+use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport, PasskeyImportRejection};
 use crate::{
-    ProtonPassPasskeyField as Field, ProtonPassPasskeySkipReason as Reason, ProtonPassPasskeySkips,
-    SecretValue,
+    PasskeySecret, ProtonPassPasskeyField as Field, ProtonPassPasskeySkipReason as Reason,
+    ProtonPassPasskeySkips, SecretValue,
 };
 use base64::{
     Engine as _, alphabet,
@@ -139,19 +139,19 @@ impl Converted {
     }
 }
 
-impl ProtonPasskeys {
-    pub(super) fn convert(self) -> Converted {
-        let result = Converted {
+impl From<ProtonPasskeys> for Converted {
+    fn from(keys: ProtonPasskeys) -> Self {
+        let result = Self {
             records: Vec::new(),
             skips: ProtonPassPasskeySkips::default(),
         };
-        match self {
-            Self::Entries(entries) => entries.into_iter().fold(result, Converted::append),
-            Self::Malformed(_) => Converted {
+        match keys {
+            ProtonPasskeys::Entries(entries) => entries.into_iter().fold(result, Self::append),
+            ProtonPasskeys::Malformed(_) => Self {
                 skips: result.skips.record(Reason::MalformedEntry),
                 ..result
             },
-            Self::Absent(()) => result,
+            ProtonPasskeys::Absent(()) => result,
         }
     }
 }
@@ -160,7 +160,7 @@ impl Converted {
     #[must_use]
     fn append(mut self, entry: Entry) -> Self {
         let outcome = match entry {
-            Entry::Key(key) => key.convert(),
+            Entry::Key(key) => SecretValue::try_from(*key),
             Entry::Malformed(_) => Err(Reason::MalformedEntry),
         };
         match outcome {
@@ -181,45 +181,50 @@ impl From<PasskeyImportRejection> for Reason {
     }
 }
 
-impl ExportedKey {
-    fn convert(&self) -> Result<SecretValue, Reason> {
-        if self.content.0.len() > MAX_CONTENT_LEN {
+impl TryFrom<ExportedKey> for SecretValue {
+    type Error = Reason;
+
+    fn try_from(export: ExportedKey) -> Result<Self, Self::Error> {
+        let Encoded(content) = &export.content;
+        if content.len() > MAX_CONTENT_LEN {
             return Err(Reason::ContentTooLarge);
         }
-        let bytes = Field::Content.decode(&self.content.0)?;
+        let bytes = Field::Content.decode(content)?;
         let credential = Credential::open(&bytes)?;
-        let key = credential.key()?;
+        let key = ImportedEs256Key::try_from(&credential)?;
         credential.check_extensions()?;
-        if !self.rp_id.is_empty() && !self.rp_id.eq_ignore_ascii_case(credential.rp_id()) {
+        if !export.rp_id.is_empty() && !export.rp_id.eq_ignore_ascii_case(credential.rp_id()) {
             return Err(Reason::RpIdMismatch);
         }
-        if Field::CredentialId.decode(&self.credential_id)?.as_slice() != credential.credential_id()
+        if Field::CredentialId
+            .decode(&export.credential_id)?
+            .as_slice()
+            != credential.credential_id()
         {
             return Err(Reason::CredentialIdMismatch);
         }
         let user_handle = credential.user_handle()?;
-        if !self.user_handle.is_empty()
-            && Field::UserHandle.decode(&self.user_handle)?.as_slice() != user_handle
+        if !export.user_handle.is_empty()
+            && Field::UserHandle.decode(&export.user_handle)?.as_slice() != user_handle
         {
             return Err(Reason::UserHandleMismatch);
         }
-        if !self.user_id.is_empty()
-            && Field::UserId.decode(&self.user_id)?.as_slice() != user_handle
+        if !export.user_id.is_empty()
+            && Field::UserId.decode(&export.user_id)?.as_slice() != user_handle
         {
             return Err(Reason::UserIdMismatch);
         }
-        PasskeyImport {
+        PasskeySecret::try_from(PasskeyImport {
             rp_id: credential.rp_id(),
-            rp_name: &self.rp_name,
+            rp_name: &export.rp_name,
             credential_id: &URL_SAFE_NO_PAD.encode(credential.credential_id()),
             user_handle: &URL_SAFE_NO_PAD.encode(user_handle),
-            user_name: &self.user_name,
-            user_display_name: &self.user_display_name,
+            user_name: &export.user_name,
+            user_display_name: &export.user_display_name,
             key,
             signature_count: credential.signature_count(),
-        }
-        .into_secret()
-        .map(SecretValue::Passkey)
+        })
+        .map(Self::Passkey)
         .map_err(Reason::from)
     }
 }
@@ -380,15 +385,15 @@ mod tests {
             for (entry, reason) in cases {
                 let plan = Self::plan(&[entry])?;
                 assert!(plan.items.is_empty(), "{reason:?} imported");
-                assert_eq!(Self::skips(&plan), [(reason, 1.into())]);
+                assert_eq!(Vec::from(&plan), [(reason, 1.into())]);
                 assert_eq!(plan.skipped_unsupported, 1.into());
             }
             Ok(())
         }
+    }
 
-        fn skips(
-            plan: &ProtonPassImportPlan,
-        ) -> Vec<(Reason, crate::SecretImportUnsupportedRecordCount)> {
+    impl From<&ProtonPassImportPlan> for Vec<(Reason, crate::SecretImportUnsupportedRecordCount)> {
+        fn from(plan: &ProtonPassImportPlan) -> Self {
             plan.passkey_skips
                 .counts()
                 .map(|skip| (skip.reason, skip.count))
@@ -469,7 +474,7 @@ mod tests {
             assert!(
                 matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]),
                 "{:?}",
-                UpstreamPasskey::skips(&plan)
+                Vec::from(&plan)
             );
         }
         let counted =
@@ -744,7 +749,7 @@ mod tests {
         ])?;
         assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
         assert_eq!(
-            UpstreamPasskey::skips(&plan),
+            Vec::from(&plan),
             [
                 (Reason::MalformedEntry, 1.into()),
                 (Reason::KeyType(KeyType::Okp), 1.into()),
@@ -771,7 +776,7 @@ mod tests {
         };
         assert!(login.notes.contains("otpauth://totp/synthetic"));
         assert_eq!(
-            UpstreamPasskey::skips(&plan),
+            Vec::from(&plan),
             [(Reason::Algorithm(Algorithm::Es384), 1.into())]
         );
         Ok(())
@@ -781,10 +786,7 @@ mod tests {
     fn malformed_passkey_only_item_is_counted_once() -> anyhow::Result<()> {
         let plan = UpstreamPasskey::plan(&[json!({})])?;
         assert!(plan.items.is_empty());
-        assert_eq!(
-            UpstreamPasskey::skips(&plan),
-            [(Reason::MalformedEntry, 1.into())]
-        );
+        assert_eq!(Vec::from(&plan), [(Reason::MalformedEntry, 1.into())]);
         assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }

@@ -1,6 +1,10 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
-use nook_core::{SecretHistory, SecretHistoryDevice, SecretRevision};
+use crate::{TypedBoundaryError, TypedOutput};
+use js_sys::JsString;
+use nook_core::{SecretHistory, SecretOriginDevice, SecretRevision};
+use nook_i18n::{CatalogMessage, keys};
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Whether the item's origin names the device that created it.
@@ -30,171 +34,161 @@ pub enum NookSecretRevisionState {
 /// state getters say which rows apply; text getters of rows that do not apply
 /// return empty strings.
 #[wasm_bindgen]
+#[derive(derive_more::From)]
 pub struct NookSecretHistory {
-    origin_label_key: String,
-    origin_at: String,
-    origin_device: Option<(String, String)>,
-    modified: Option<(String, (String, String))>,
-}
-
-impl NookSecretHistory {
-    fn device_parts(device: &SecretHistoryDevice) -> (String, String) {
-        (
-            device.translation_key().as_str().to_owned(),
-            device.display_value(),
-        )
-    }
-
-    pub(crate) fn from_core(history: &SecretHistory) -> Self {
-        Self {
-            origin_label_key: history.origin.translation_key().as_str().to_owned(),
-            origin_at: history.origin.at().as_str().to_owned(),
-            origin_device: history.origin.device().map(NookSecretHistory::device_parts),
-            modified: match &history.revision {
-                SecretRevision::Original => None,
-                SecretRevision::Revised { at, device } => Some((
-                    at.as_str().to_owned(),
-                    NookSecretHistory::device_parts(device),
-                )),
-            },
-        }
-    }
+    history: SecretHistory,
 }
 
 #[wasm_bindgen]
 impl NookSecretHistory {
     #[wasm_bindgen(getter, js_name = originLabelKey)]
-    #[must_use]
-    pub fn origin_label_key(&self) -> String {
-        self.origin_label_key.clone()
+    pub fn origin_label_key(&self) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
+        Ok(CatalogMessage::from(keys::VaultKey::from(&self.history.origin)).encode()?)
     }
 
     /// RFC 3339 time of the item's first recorded version.
     #[wasm_bindgen(getter, js_name = originAt)]
-    #[must_use]
-    pub fn origin_at(&self) -> String {
-        self.origin_at.clone()
+    pub fn origin_at(&self) -> Result<tsify::Ts<nook_core::IsoTimestamp>, crate::NookRejection> {
+        Ok(self.history.origin.at().encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = originDeviceState)]
     #[must_use]
     pub fn origin_device_state(&self) -> NookSecretOriginDeviceState {
-        self.origin_device
-            .as_ref()
-            .map_or(NookSecretOriginDeviceState::NotApplicable, |_| {
-                NookSecretOriginDeviceState::Recorded
-            })
+        match SecretOriginDevice::from(&self.history.origin) {
+            SecretOriginDevice::Recorded(_) => NookSecretOriginDeviceState::Recorded,
+            SecretOriginDevice::NotApplicable => NookSecretOriginDeviceState::NotApplicable,
+        }
     }
 
     #[wasm_bindgen(getter, js_name = originDeviceLabelKey)]
-    #[must_use]
-    pub fn origin_device_label_key(&self) -> String {
-        self.origin_device
-            .as_ref()
-            .map_or_else(String::new, |(key, _)| key.clone())
+    pub fn origin_device_label_key(&self) -> Result<JsString, crate::NookRejection> {
+        let SecretOriginDevice::Recorded(device) = SecretOriginDevice::from(&self.history.origin)
+        else {
+            return Ok(JsString::from(""));
+        };
+        Ok(CatalogMessage::from(keys::VaultKey::from(device))
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = originDeviceValue)]
     #[must_use]
     pub fn origin_device_value(&self) -> String {
-        self.origin_device
-            .as_ref()
-            .map_or_else(String::new, |(_, value)| value.clone())
+        match SecretOriginDevice::from(&self.history.origin) {
+            SecretOriginDevice::Recorded(device) => device.display_value(),
+            SecretOriginDevice::NotApplicable => String::new(),
+        }
     }
 
     #[wasm_bindgen(getter, js_name = revisionState)]
     #[must_use]
     pub fn revision_state(&self) -> NookSecretRevisionState {
-        self.modified
-            .as_ref()
-            .map_or(NookSecretRevisionState::Original, |_| {
-                NookSecretRevisionState::Revised
-            })
+        match &self.history.revision {
+            SecretRevision::Original => NookSecretRevisionState::Original,
+            SecretRevision::Revised { .. } => NookSecretRevisionState::Revised,
+        }
     }
 
     /// RFC 3339 time of the current version when `Revised`.
     #[wasm_bindgen(getter, js_name = modifiedAt)]
-    #[must_use]
-    pub fn modified_at(&self) -> String {
-        self.modified
-            .as_ref()
-            .map_or_else(String::new, |(at, _)| at.clone())
+    pub fn modified_at(&self) -> Result<JsString, crate::NookRejection> {
+        let SecretRevision::Revised { at, .. } = &self.history.revision else {
+            return Ok(JsString::from(""));
+        };
+        Ok(at
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = modifiedDeviceLabelKey)]
-    #[must_use]
-    pub fn modified_device_label_key(&self) -> String {
-        self.modified
-            .as_ref()
-            .map_or_else(String::new, |(_, (key, _))| key.clone())
+    pub fn modified_device_label_key(&self) -> Result<JsString, crate::NookRejection> {
+        let SecretRevision::Revised { device, .. } = &self.history.revision else {
+            return Ok(JsString::from(""));
+        };
+        Ok(CatalogMessage::from(keys::VaultKey::from(device))
+            .encode()?
+            .js_value()
+            .dyn_into()
+            .map_err(|_| TypedBoundaryError::Output)?)
     }
 
     #[wasm_bindgen(getter, js_name = modifiedDeviceValue)]
     #[must_use]
     pub fn modified_device_value(&self) -> String {
-        self.modified
-            .as_ref()
-            .map_or_else(String::new, |(_, (_, value))| value.clone())
+        match &self.history.revision {
+            SecretRevision::Original => String::new(),
+            SecretRevision::Revised { device, .. } => device.display_value(),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{IsoTimestamp, SecretHistoryOrigin};
-    use nook_i18n::keys;
+    use nook_core::{IsoTimestamp, SecretHistoryDevice, SecretHistoryOrigin};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn history_wrapper_projects_origin_and_revision_rows() {
-        let created = NookSecretHistory::from_core(&SecretHistory {
+    fn history_wrapper_projects_origin_and_revision_rows() -> Result<(), crate::NookRejection> {
+        let created = NookSecretHistory::from(SecretHistory {
             origin: SecretHistoryOrigin::Created {
-                at: IsoTimestamp::from_trusted("2026-01-02T03:04:05Z".to_owned()),
+                at: IsoTimestamp::try_from("2026-01-02T03:04:05Z".to_owned())?,
                 device: SecretHistoryDevice::ThisDevice,
             },
             revision: SecretRevision::Revised {
-                at: IsoTimestamp::from_trusted("2026-03-01T00:00:00Z".to_owned()),
+                at: IsoTimestamp::try_from("2026-03-01T00:00:00Z".to_owned())?,
                 device: SecretHistoryDevice::Unrecorded,
             },
         });
         assert_eq!(
-            created.origin_label_key(),
-            keys::VaultKey::FieldsHistoryCreated.as_str()
+            created.origin_label_key()?.to_rust()?,
+            CatalogMessage::from(keys::VaultKey::FieldsHistoryCreated)
         );
-        assert_eq!(created.origin_at(), "2026-01-02T03:04:05Z");
+        assert_eq!(created.origin_at()?.js_value(), "2026-01-02T03:04:05Z");
         assert_eq!(
             created.origin_device_state(),
             NookSecretOriginDeviceState::Recorded
         );
         assert_eq!(
-            created.origin_device_label_key(),
-            keys::VaultKey::FieldsHistoryDeviceThis.as_str()
+            serde_wasm_bindgen::from_value::<CatalogMessage>(
+                created.origin_device_label_key()?.into()
+            )?,
+            CatalogMessage::from(keys::VaultKey::FieldsHistoryDeviceThis)
         );
         assert_eq!(created.revision_state(), NookSecretRevisionState::Revised);
-        assert_eq!(created.modified_at(), "2026-03-01T00:00:00Z");
+        assert_eq!(created.modified_at()?, "2026-03-01T00:00:00Z");
         assert_eq!(
-            created.modified_device_label_key(),
-            keys::VaultKey::FieldsHistoryDeviceUnrecorded.as_str()
+            serde_wasm_bindgen::from_value::<CatalogMessage>(
+                created.modified_device_label_key()?.into()
+            )?,
+            CatalogMessage::from(keys::VaultKey::FieldsHistoryDeviceUnrecorded)
         );
         assert_eq!(created.modified_device_value(), "");
 
-        let carried = NookSecretHistory::from_core(&SecretHistory {
+        let carried = NookSecretHistory::from(SecretHistory {
             origin: SecretHistoryOrigin::CarriedForwardSince {
-                at: IsoTimestamp::from_trusted("2026-05-05T00:00:00Z".to_owned()),
+                at: IsoTimestamp::try_from("2026-05-05T00:00:00Z".to_owned())?,
             },
             revision: SecretRevision::Original,
         });
         assert_eq!(
-            carried.origin_label_key(),
-            keys::VaultKey::FieldsHistoryInVaultSince.as_str()
+            carried.origin_label_key()?.to_rust()?,
+            CatalogMessage::from(keys::VaultKey::FieldsHistoryInVaultSince)
         );
         assert_eq!(
             carried.origin_device_state(),
             NookSecretOriginDeviceState::NotApplicable
         );
-        assert_eq!(carried.origin_device_label_key(), "");
+        assert_eq!(carried.origin_device_label_key()?, "");
         assert_eq!(carried.origin_device_value(), "");
         assert_eq!(carried.revision_state(), NookSecretRevisionState::Original);
-        assert_eq!(carried.modified_at(), "");
+        assert_eq!(carried.modified_at()?, "");
+        assert_eq!(carried.modified_device_label_key()?, "");
+        Ok(())
     }
 }

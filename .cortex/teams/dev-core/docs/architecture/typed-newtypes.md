@@ -5,28 +5,161 @@ Nook requires the following review for every Rust domain API change.
 
 ## Keep behavior on domain types
 
-**STOP and redesign before exposing a raw value.** An urge to unwrap
-a domain type is strong evidence that the caller has taken on another
-type’s responsibility, violating the single responsibility principle.
+**Never extract a raw value from a domain value.** Reject every API
+that exposes the representation and every use of such an API. This
+rule takes precedence over conversion requirements and generic
+Meta-Cortex guidance. There are no exceptions. This covers nonsecret
+values, private code, tests, trait implementations and all adapters,
+including storage, JavaScript, WASM and FFI.
 
-1. Identify the behavior the caller needs, its owner and the invariants
-   that owner protects.
-2. Move the operation to the owning struct or enum. Keep representation
-   fields private. Pass domain types through Rust, including private
-   helpers, and return typed outcomes.
-3. Reassess the design against Rust ownership, borrowing and conversion
-   practices. Reviewers MUST reject raw access for caller convenience.
-   Proceed with a raw representation only at a named external contract
-   that cannot consume the domain type.
+- Keep representation fields private. Callers must never obtain the
+  underlying text, bytes, number or other raw value by move, copy,
+  clone or borrow. Reject field access, destructuring, casts and
+  aliases that expose it.
+- Reject raw outputs from `From`, `Into`, `TryFrom` and `TryInto`,
+  including reverse, blanket, derived and generated implementations.
+- Never define or call raw getters such as `as_str()` or `into_inner()`.
+  Reject equivalent access through `AsRef`, `Borrow`, `Deref`, callbacks,
+  formatting or serialization, even inside another result or container.
+- Move the requested behavior to the type that protects its invariants.
+  Only that type may use its private representation. Return a typed outcome
+  or complete the required effect directly, such as writing a record
+  in its published format. Never hand the raw value to the caller.
 
-Rust code **MUST NOT** define or call `as_str()`, `into_inner()` or
-`from_trusted()` on domain types, even at the JavaScript edge. This
-overrides generic guidance permitting edge getters.
+These test fragments compare `actual` and `expected` using this illustrative type.
 
-- Reject aliases, callbacks that receive raw values and equivalent
-  access through `AsRef`, `Deref`, formatting or serialization.
-- Validate untrusted input with `TryFrom`. Reject unchecked constructors
-  and deserializers that bypass validation.
+```rust
+#[derive(Debug, PartialEq)]
+struct VaultContentHash(String);
+```
+
+Exposing the underlying string violates the rule even when the code compiles.
+
+```rust
+// Prohibited
+impl From<VaultContentHash> for String {
+    fn from(VaultContentHash(hash): VaultContentHash) -> Self {
+        hash
+    }
+}
+assert_eq!(String::from(actual), String::from(expected));
+```
+
+```rust
+// Required. Compare the typed hashes directly.
+assert_eq!(actual, expected);
+```
+
+### Use From and TryFrom for conversions
+
+**Mandatory for every authored Rust function in Nook.** Review the body of
+each free function, method and associated function, including private helpers.
+First reject [raw extraction](#keep-behavior-on-domain-types).
+If the function only converts one source into another permitted value,
+implement the standard trait on the destination. Count `self` or `&self`
+as the source.
+Check struct and enum mappings, typed projections and conversion-only
+constructors regardless of their names.
+
+- Validate untrusted input at entry. Use `TryFrom` for constrained input.
+  Never define or call `from_trusted()`. Reject unchecked constructors,
+  deserializers and blanket conversions that bypass validation.
+- Implement `From<Source> for Target` for an infallible conversion.
+  Move owned fields. For a borrowed view, implement
+  `From<&'a Source> for Target<'a>` and tie the view to the source.
+  Never clone, leak storage or extend a lifetime to make the conversion fit.
+- Use `TryFrom<Source> for Target` with a [typed error](#typed-errors-in-rust)
+  when conversion can fail. Preserve validation. Never panic or substitute
+  a default to make a conversion infallible.
+- Remove the old helper, including any forwarding `new`, `from_*`, `to_*`
+  or `into_*` alias. Update every caller, including tests, examples and
+  iterator chains. Call `Target::from` or `Target::try_from` directly.
+  Use `.into()` or `.try_into()` when the context determines the target.
+- Keep named operations for lookups, nontrivial calculations, policy
+  decisions, effects, state transitions and builders with independent inputs.
+  Keep externally fixed signatures at their exact boundaries without
+  exposing domain representations.
+- Preserve wire formats, stored schemas and cryptographic checks.
+  Reject conversions that broaden authority or bypass
+  [secret ownership](../../../security/architecture/security-architecture.md#rust-plaintext-ownership).
+
+**Owned value.** These alternative fragments use the
+[vault name types](../../../../../nook-app/nook-platform/nook-core/src/vault/vault_format/model.rs)
+and an owned `name: VaultNameV1`. The prohibited APIs here and below
+violate the design rule even when they compile.
+
+```rust
+// Prohibited
+impl VaultNameV1 {
+    fn into_versioned(self) -> VaultNameVersions {
+        VaultNameVersions::V1(self)
+    }
+}
+let stored = name.into_versioned();
+```
+
+```rust
+// Required
+impl From<VaultNameV1> for VaultNameVersions {
+    fn from(name: VaultNameV1) -> Self {
+        Self::V1(name)
+    }
+}
+let stored = VaultNameVersions::from(name);
+```
+
+**Borrowed view.** These illustrative alternatives assume an owned
+`source: VaultSyncBlob`. The view borrows the typed blob for its
+entire lifetime. Its private field keeps the blob's storage opaque.
+
+```rust
+// Prohibited
+pub struct VaultFormatDocument<'a> {
+    stored: &'a VaultSyncBlob,
+}
+impl VaultSyncBlob {
+    pub fn document(&self) -> VaultFormatDocument<'_> {
+        VaultFormatDocument { stored: self }
+    }
+}
+let document = source.document();
+```
+
+```rust
+// Required. The from feature of derive_more supplies From<&'a VaultSyncBlob>.
+#[derive(derive_more::From)]
+pub struct VaultFormatDocument<'a> {
+    stored: &'a VaultSyncBlob,
+}
+let document = VaultFormatDocument::from(&source);
+```
+
+**Fallible conversion.** The
+[provider adapter](../../../../../nook-app/nook-platform/nook-core/src/errors/failure/provider.rs)
+implements `TryFrom<ProviderAnswerWire> for ProviderAnswer`.
+For `rows: Vec<ProviderAnswerWire>`, propagate its `ProviderAnswerMismatch`
+from the enclosing operation.
+
+```rust
+// Prohibited
+impl ProviderAnswerWire {
+    fn into_answer(self) -> Result<ProviderAnswer, ProviderAnswerMismatch> {
+        self.try_into()
+    }
+}
+let answers = rows
+    .into_iter()
+    .map(ProviderAnswerWire::into_answer)
+    .collect::<Result<Vec<_>, _>>()?;
+```
+
+```rust
+// Required
+let answers = rows
+    .into_iter()
+    .map(ProviderAnswer::try_from)
+    .collect::<Result<Vec<_>, ProviderAnswerMismatch>>()?;
+```
 
 ### Seal a key for a device
 
@@ -58,41 +191,6 @@ let envelope: AgeArmoredCiphertext = key.seal_for(&recipient)?;
   a secret to raw output. Keep secret material with its redacted,
   [zeroizing owner](../../../security/architecture/security-architecture.md#rust-plaintext-ownership)
   from input through rejection or drop.
-
-### Encode nonsecret text at an external adapter
-
-Use a concrete, infallible `From` only for the representation the
-external consumer requires. Reject blanket conversions and any
-conversion that exposes secret material. A borrowed
-consumer can use `From<&'a Domain> for &'a str`. An owned string
-contract can use `From<Domain> for String`, as in the
-[public key adapter](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#domain-values-at-the-javascript-edge).
-
-The [browser error constructor](../../../../../nook-app/nook-platform/nook-wasm/src/failure_projection.rs)
-takes `&str`. These illustrative adapter fragments assume a private
-`PublicMessage(String)` holding only approved public text. The caller
-owns `message: PublicMessage`.
-
-**Prohibited.** A general getter exports the representation.
-
-```rust
-let rejection = NookRejection::new(message.as_str());
-```
-
-**Required.** Borrow the message only at the constructor call.
-
-```rust
-struct PublicMessage(String);
-
-impl<'a> From<&'a PublicMessage> for &'a str {
-    fn from(PublicMessage(text): &'a PublicMessage) -> Self {
-        text
-    }
-}
-
-// Inside the browser adapter:
-let rejection = NookRejection::new((&message).into());
-```
 
 ## Closed sets in Rust
 
@@ -285,14 +383,13 @@ Use `ObjectVersion::try_from(raw)` for a runtime `u32`. Keep the
 validated version typed until serialization. Schema discriminators, protocol
 tags and save counters keep their own types.
 
-### Legitimately raw (for now)
+### Private representations
 
-- **`SecretValue` inner fields (`website_url`, `password`, …)**
-  - **Reason:** Plaintext user content — not interchange IDs
-- **`i18n` lookup keys**
-  - **Reason:** Locale plumbing, not vault domain
-- **`serde_json::Value` in canonical JSON**
-  - **Reason:** Encoding primitive
+Keep these implementation details inside their owning operations.
+
+- `SecretValue` stores user content such as `website_url` and `password`.
+- `i18n` resolves locale lookup keys.
+- Canonical JSON encoding uses `serde_json::Value`.
 
 ## Domain API lint rollout
 
@@ -308,6 +405,7 @@ Activate a migrated crate only while the Dylint library is loaded:
 ```
 
 Boundary exceptions use an item-scoped `expect(raw_numeric_public_api, reason = "...")`.
+An exemption affects only this lint. It never permits [raw extraction](#keep-behavior-on-domain-types).
 The reason starts with `serialization boundary:`, `database boundary:`, or `FFI boundary:` and then explains the edge.
 Crate, module, type, and other blanket `allow` or expectation attributes are forbidden.
 Development core owns pass/fail UI fixtures, diagnostics snapshots, and staged crate activation.
@@ -319,10 +417,11 @@ Reachable external reexports and inherited methods must pass before staged crate
 
 ## Remaining type-safety checklist
 
-- [ ] Raw identifier and count primitives are absent from domain and WASM
-      signatures unless an external protocol owns the representation.
-- [ ] Review [behavior ownership](#keep-behavior-on-domain-types) before
-      accepting any raw representation, including at the JavaScript edge.
+- [ ] Reject [raw extraction](#keep-behavior-on-domain-types) in implementations
+      and callers, including generated APIs and external adapters.
+- [ ] Keep identifiers and counts typed through domain and WASM calls.
+- [ ] Review [single-source conversions](#use-from-and-tryfrom-for-conversions)
+      by body. Confirm every caller uses the trait and no helper alias remains.
 - [ ] Constrained inputs use `TryFrom`. Only infallible conversions use `From`.
 - [ ] Aggregate construction keeps independent field names visible.
 - [ ] Associated constants cover only common values with stable meaning.
@@ -349,7 +448,7 @@ Reachable external reexports and inherited methods must pass before staged crate
 - [x] authenticator codes — `TotpUnixSeconds` for code-generation instants
 - [ ] `multi_device` — `SentinelShareVersion`
 - [ ] `multi_device` — `MemberEntry.enrolled_at: IsoTimestamp`, `label: Option<MemberLabel>`
-- [ ] `vault_sync` — `VaultContentHash` for revision hashes
+- [x] `vault_sync` — `VaultContentHash` for computed snapshot hashes
 - [x] `vault_sync` — `VaultSyncUnixMilliseconds` for successful-sync timestamps
 - [x] `vault diagnostics` — `VaultEncryptedPayloadCount` for event payload counts
 - [x] search catalog — `SecretSearchCatalogChangeCount` for reconciliation outcomes

@@ -56,7 +56,8 @@ impl S3EventStore<'_> {
         inventory: &Inventory,
     ) -> Result<Vec<LocalEventWrite>, NookError> {
         if inventory.ids.is_empty()
-            && self.placed.location().kind() == EventLogNamespaceKind::Keyring
+            && nook_core::EventLogNamespaceKind::from(self.placed.location())
+                == EventLogNamespaceKind::Keyring
         {
             return Ok(Vec::new());
         }
@@ -155,7 +156,7 @@ impl ProviderLocation for S3VaultListing<'_> {
     }
 
     async fn keyring_log(&self, keyring_id: &KeyringId) -> Result<S3Namespace, NookError> {
-        let placed = PlacedNamespace::keyring_log(keyring_id.clone());
+        let placed = PlacedNamespace::from(keyring_id.clone());
         let store = S3EventStore {
             storage: self.storage,
             placed: &placed,
@@ -193,7 +194,7 @@ mod browser_tests {
     use nook_core::{
         AppId, AppKey, EventId, EventStorageBytes, IsoTimestamp, KeyringEvent, KeyringEventSigning,
         KeyringGenesisRequest, KeyringId, KeyringMemberKeys, MemberLabel, PlacedNamespace,
-        S3Connection, S3Placement, SigningIdentity, StoreId,
+        S3Connection, S3HeadNamespace, S3Placement, SigningIdentity, StoreId,
     };
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
@@ -313,7 +314,7 @@ mod browser_tests {
         let marker = Published::marker(&store, &page(&[], &[]))?;
         let first = marker.first(&EventId::parse(&format!("sha256u:{DIGEST}"))?)?;
         let published = Published::new(&store, &first)?;
-        let S3Placement::Vault(claim) = store.head_namespace().placement() else {
+        let S3Placement::Vault(claim) = S3Placement::from(S3HeadNamespace::from(&store)) else {
             anyhow::bail!("missing vault claim")
         };
         let body = claim.create(store.storage.signer())?;
@@ -322,7 +323,7 @@ mod browser_tests {
             listed("idn_abcdefghijk%2F", page(&[], slice::from_ref(&vault))),
             FetchRoute::ok("GET", "/placements/", str::from_utf8(body.body())?),
         ];
-        routes.extend(published.routes());
+        routes.extend(<[FetchRoute; 3]>::from(&published));
         let _stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
         let listing = S3VaultListing {
             storage: S3Storage {
@@ -391,8 +392,8 @@ mod browser_tests {
                 founder: KeyringMemberKeys {
                     app_id: founder.app_id().clone(),
                     encryption_public_key: founder.public_key(),
-                    signing_public_key: signer.public_key(),
-                    label: MemberLabel::from_trusted("Founder".to_owned()),
+                    signing_public_key: (&signer).into(),
+                    label: MemberLabel::from("Founder".to_owned()),
                 },
                 signing: KeyringEventSigning {
                     signing_key: signer.signing_key(),
@@ -408,14 +409,14 @@ mod browser_tests {
         ) -> anyhow::Result<Vec<FetchRoute>> {
             let founder = AppKey::generate()?;
             let event = Self::s3_keyring_genesis(keyring_id, &founder)?;
-            let placed = PlacedNamespace::keyring_log(keyring_id.clone());
+            let placed = PlacedNamespace::from(keyring_id.clone());
             let store = S3EventStore {
                 storage: S3Storage { connection },
                 placed: &placed,
             };
             let marker = Published::publisher(&store, &page(&[], &[]), founder.app_id().as_str())?;
             let committed = Published::new(&store, &marker.first(&event.id()?)?)?;
-            let mut routes = Vec::from(committed.routes());
+            let mut routes = Vec::from(<[FetchRoute; 3]>::from(&committed));
             routes.push(FetchRoute::ok(
                 "GET",
                 "/events/",

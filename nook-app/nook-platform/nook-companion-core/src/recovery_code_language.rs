@@ -23,7 +23,7 @@ impl RecoveryCodeSubject {
         Self::ALL
             .into_iter()
             .map(Self::plural_phrase)
-            .map(AuthenticationControlText::new)
+            .map(AuthenticationControlText::from)
     }
 
     fn singular_phrase(self) -> &'static str {
@@ -41,13 +41,15 @@ impl RecoveryCodeSubject {
         }
     }
     fn matches_hint(self, normalized: &str) -> bool {
-        let text = AuthenticationControlText::new(normalized);
+        let text = AuthenticationControlText::from(normalized);
         text.contains_word_phrase(self.singular_phrase())
             || text.contains_word_phrase(self.plural_phrase())
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Earlier variants take precedence when a page contains several instructions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
 pub(crate) enum PreservationInstruction {
     Save,
     Store,
@@ -57,34 +59,6 @@ pub(crate) enum PreservationInstruction {
     Copy,
     Generated,
 }
-impl PreservationInstruction {
-    const ALL: [Self; 7] = [
-        Self::Save,
-        Self::Store,
-        Self::Keep,
-        Self::Download,
-        Self::Print,
-        Self::Copy,
-        Self::Generated,
-    ];
-    fn token(self) -> &'static str {
-        match self {
-            Self::Save => "save",
-            Self::Store => "store",
-            Self::Keep => "keep",
-            Self::Download => "download",
-            Self::Print => "print",
-            Self::Copy => "copy",
-            Self::Generated => "generated",
-        }
-    }
-    fn matches(self, normalized: &str) -> bool {
-        normalized
-            .split(|character: char| !character.is_ascii_alphanumeric())
-            .any(|token| token == self.token())
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecoverySubjectObservation {
     Absent,
@@ -113,9 +87,10 @@ impl RecoveryCopyRecognition {
             Some(subject) => RecoverySubjectObservation::Observed(subject),
             None => RecoverySubjectObservation::Absent,
         };
-        let preservation = match PreservationInstruction::ALL
-            .into_iter()
-            .find(|instruction| instruction.matches(normalized))
+        let preservation = match normalized
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .filter_map(|word| PreservationInstruction::try_from(word).ok())
+            .min()
         {
             Some(instruction) => PreservationObservation::Observed(instruction),
             None => PreservationObservation::Absent,
@@ -173,7 +148,7 @@ impl AuthenticationCodeSubject {
         Self::Authenticator,
     ];
     fn matches_hint(self, normalized: &str) -> bool {
-        let text = AuthenticationControlText::new(normalized);
+        let text = AuthenticationControlText::from(normalized);
         match self {
             Self::Recovery(subject) => subject.matches_hint(normalized),
             Self::OneTime => {
@@ -212,10 +187,28 @@ mod tests {
     use super::*;
     #[test]
     fn preservation_actions_have_whole_token_boundaries() {
-        for instruction in PreservationInstruction::ALL {
-            assert!(instruction.matches(&format!("({})!", instruction.token())));
-            assert!(!instruction.matches(&format!("x{}x", instruction.token())));
+        for (word, instruction) in [
+            ("save", PreservationInstruction::Save),
+            ("store", PreservationInstruction::Store),
+            ("keep", PreservationInstruction::Keep),
+            ("download", PreservationInstruction::Download),
+            ("print", PreservationInstruction::Print),
+            ("copy", PreservationInstruction::Copy),
+            ("generated", PreservationInstruction::Generated),
+        ] {
+            assert_eq!(
+                RecoveryCopyRecognition::from_text(&format!("({word})!")).preservation,
+                PreservationObservation::Observed(instruction)
+            );
+            assert_eq!(
+                RecoveryCopyRecognition::from_text(&format!("x{word}x")).preservation,
+                PreservationObservation::Absent
+            );
         }
+        assert_eq!(
+            RecoveryCopyRecognition::from_text("generated: COPY or Save").preservation,
+            PreservationObservation::Observed(PreservationInstruction::Save)
+        );
     }
     #[test]
     fn recovery_offers_keep_plural_substrings_and_candidate_assistance() {

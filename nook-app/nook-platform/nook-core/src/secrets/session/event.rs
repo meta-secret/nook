@@ -13,16 +13,16 @@ use super::{
 use crate::errors::{SecretPayloadResult, ValidationResult, VaultResult};
 use crate::vault_wire::{AdmittedSecretPayload, DecodedSecretPayload};
 use crate::{
-    AgeArmoredCiphertext, EncryptedSecretPayload, SecretFingerprint, SecretId, SecretPayloadYaml,
+    AgeArmoredCiphertext, EncryptedSecretPayload, IdentityFingerprint, SecretId, SecretPayloadYaml,
     SecretType, SecretValue, SymmetricKey, ValidationError, VaultCrypto, VaultMetaState,
-    VaultOperation,
+    VaultOperation, VersionFingerprint,
 };
 use nook_auth2::SecretMutationId;
 use zeroize::Zeroizing;
 
 struct SecretFingerprints {
-    identity: SecretFingerprint,
-    version: SecretFingerprint,
+    identity: IdentityFingerprint,
+    version: VersionFingerprint,
 }
 
 impl SecretValue {
@@ -70,7 +70,7 @@ impl AdmittedSecretAddition {
         let DecodedSecretPayload { original, value } = self.data.decode_as(self.secret_type)?;
         Ok(FingerprintedSecretAddition {
             id: &self.id,
-            secret_type: value.secret_type(),
+            secret_type: SecretType::from(&value),
             original,
             fingerprints: value.fingerprint_pair(key)?,
         })
@@ -91,8 +91,8 @@ impl FingerprintedSecretAddition<'_> {
             id: self.id.clone(),
             secret_type: self.secret_type,
             ciphertext: ciphertext.into(),
-            identity_fingerprint: self.fingerprints.identity,
-            fingerprint: self.fingerprints.version,
+            identity_fingerprint: self.fingerprints.identity.into(),
+            fingerprint: self.fingerprints.version.into(),
         })
     }
 }
@@ -193,8 +193,8 @@ impl FingerprintedSecretReplacement {
                 id: prepared.slot.ids.destination,
                 secret_type: prepared.kind,
                 ciphertext: ciphertext.into(),
-                identity_fingerprint: self.fingerprints.identity,
-                fingerprint: self.fingerprints.version,
+                identity_fingerprint: self.fingerprints.identity.into(),
+                fingerprint: self.fingerprints.version.into(),
             },
         })
     }

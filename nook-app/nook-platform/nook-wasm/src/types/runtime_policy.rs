@@ -131,7 +131,7 @@ impl NookVaultClientPolicy {
         &self,
         request: &tsify::Ts<nook_core::JoinConnectRequest>,
     ) -> Result<tsify::Ts<nook_core::JoinConnectSource>, crate::NookRejection> {
-        Ok(request.decode()?.source().encode()?)
+        Ok(nook_core::JoinConnectSource::from(request.decode()?).encode()?)
     }
 
     #[wasm_bindgen]
@@ -340,7 +340,7 @@ impl NookVaultClientPolicy {
         &self,
         access_status: nook_core::VaultAccessStatus,
     ) -> nook_core::VaultConnectGateDecision {
-        VaultClientPolicy::vault_connect_gate_decision(access_status)
+        access_status.into()
     }
 
     #[wasm_bindgen]
@@ -469,6 +469,7 @@ impl NookVaultSwitchDecision {
 #[cfg(test)]
 mod tests {
     use crate::{NookClientRunMode, NookRuntimeConfig, NookVaultClientPolicy};
+    use nook_core::{EngineFailure, EnginePrecondition, NookFailure};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -490,9 +491,9 @@ mod tests {
             policy
                 .edit_block_message(0, true, catalog, "en")
                 .is_err_and(|error| matches!(
-                    error.failure(),
-                    nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
-                        nook_core::EnginePrecondition::StateInvariant
+                    NookFailure::from(&error),
+                    NookFailure::Engine(EngineFailure::Precondition(
+                        EnginePrecondition::StateInvariant
                     ))
                 ))
         );

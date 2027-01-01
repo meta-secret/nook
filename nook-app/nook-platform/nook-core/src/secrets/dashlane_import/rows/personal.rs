@@ -28,8 +28,10 @@ pub(super) struct IdColumns {
     place_of_issue: CsvExportColumn,
 }
 
-impl IdColumns {
-    pub(super) fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
+impl TryFrom<&CsvHeaders> for IdColumns {
+    type Error = DashlaneImportError;
+
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(Self {
             kind: headers
                 .find(&["type"])
@@ -41,7 +43,9 @@ impl IdColumns {
             place_of_issue: headers.find(&["place_of_issue"]),
         })
     }
+}
 
+impl IdColumns {
     pub(super) fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
         let fields = CsvRecordFields::from(record);
         let kind = match fields.trimmed(self.kind).to_ascii_lowercase().as_str() {
@@ -56,8 +60,8 @@ impl IdColumns {
                 return ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind);
             }
         };
-        PersonalImportItem {
-            parts: vec![PersonalImportPart::document(IdentityDocumentFields {
+        ImportItemDisposition::from(PersonalImportItem {
+            parts: vec![PersonalImportPart::from(IdentityDocumentFields {
                 kind,
                 number: &fields.optional(self.number),
                 issuer: "",
@@ -66,8 +70,7 @@ impl IdColumns {
                 expiry_date: &fields.optional(self.expiration_date),
                 name_as_printed: &fields.optional(self.name),
             })],
-        }
-        .disposition()
+        })
     }
 }
 
@@ -87,8 +90,10 @@ pub(super) struct PersonalInfoColumns {
     country: CsvExportColumn,
 }
 
-impl PersonalInfoColumns {
-    pub(super) fn from_headers(headers: &CsvHeaders) -> Result<Self, DashlaneImportError> {
+impl TryFrom<&CsvHeaders> for PersonalInfoColumns {
+    type Error = DashlaneImportError;
+
+    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(Self {
             kind: headers
                 .find(&["type"])
@@ -106,11 +111,13 @@ impl PersonalInfoColumns {
             country: headers.find(&["country"]),
         })
     }
+}
 
+impl PersonalInfoColumns {
     pub(super) fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
         let fields = CsvRecordFields::from(record);
         let part = match fields.trimmed(self.kind).to_ascii_lowercase().as_str() {
-            "name" => PersonalImportPart::person(PersonFields {
+            "name" => PersonalImportPart::from(PersonFields {
                 given_name: &fields.optional(self.first_name),
                 middle_name: &fields.optional(self.middle_name),
                 family_name: &fields.optional(self.last_name),
@@ -120,7 +127,7 @@ impl PersonalInfoColumns {
                 home_phone: "",
                 work_phone: "",
             }),
-            "address" => PersonalImportPart::address(AddressFields {
+            "address" => PersonalImportPart::from(AddressFields {
                 label: &fields.optional(self.item_name),
                 address_line1: &fields.optional(self.address),
                 address_line2: &fields.optional(self.address_apartment),
@@ -131,7 +138,7 @@ impl PersonalInfoColumns {
             }),
             _ => PersonalImportPart::Unsupported,
         };
-        PersonalImportItem { parts: vec![part] }.disposition()
+        ImportItemDisposition::from(PersonalImportItem { parts: vec![part] })
     }
 }
 
@@ -145,8 +152,8 @@ pub(super) struct BankPaymentColumns {
     pub(super) issuing_bank: CsvExportColumn,
 }
 
-impl BankPaymentColumns {
-    pub(super) fn from_headers(headers: &CsvHeaders) -> Self {
+impl From<&CsvHeaders> for BankPaymentColumns {
+    fn from(headers: &CsvHeaders) -> Self {
         Self {
             account_holder: headers.find(&["account_holder", "account holder"]),
             account_number: headers.find(&["account_number", "account number"]),
@@ -154,18 +161,18 @@ impl BankPaymentColumns {
             issuing_bank: headers.find(&["issuing_bank", "bank_name"]),
         }
     }
+}
 
+impl BankPaymentColumns {
     pub(super) fn convert(&self, record: &StringRecord) -> ImportItemDisposition {
         let fields = CsvRecordFields::from(record);
         let account_number = fields.optional(self.account_number);
         let routing_number = fields.optional(self.routing_number);
         let bank_name = fields.optional(self.issuing_bank);
         let account_holder = fields.optional(self.account_holder);
-        let bank = match (ExportedAccountNumber {
+        let bank = match ExportedAccountNumberKind::from(ExportedAccountNumber {
             raw: &account_number,
-        })
-        .kind()
-        {
+        }) {
             ExportedAccountNumberKind::Iban(iban) => BankImportFields {
                 account_holder: &account_holder,
                 bank_name: &bank_name,
@@ -183,10 +190,9 @@ impl BankPaymentColumns {
                 routing_number: &routing_number,
             },
         };
-        PersonalImportItem {
+        ImportItemDisposition::from(PersonalImportItem {
             parts: PersonalImportPart::banks(&bank),
-        }
-        .disposition()
+        })
     }
 }
 

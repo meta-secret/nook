@@ -89,7 +89,7 @@ impl AuthenticationAdvanceControlObservation {
         ) else {
             return MicrosoftAuthorizationAdmission::Unrelated;
         };
-        let label = AuthenticationControlText::new(&self.label).expand_identity_text();
+        let label = AuthenticationControlText::from(self.label.as_str()).expand_identity_text();
         match (
             destination.microsoft_authorization_destination(),
             MicrosoftObservationByteLimit::DESTINATION.classify(&self.destination_identity),
@@ -243,8 +243,9 @@ impl AuthenticationAdvanceControlObservation {
             && self.new_password_field_count.is_zero()
             && self.one_time_code_field_count.is_zero()
             && self.semantic_submit_control_count.is_single()
-            && (AuthenticationControlText::new(&self.label).expand_identity_text() == "next"
-                || AuthenticationControlIdentity::new(&self.label).is_explicit_advance())
+            && (AuthenticationControlText::from(self.label.as_str()).expand_identity_text()
+                == "next"
+                || AuthenticationControlIdentity::from(self.label.as_str()).is_explicit_advance())
     }
 }
 
@@ -277,7 +278,7 @@ pub mod tests {
                     username_field_count: 1.into(),
                     ..Default::default()
                 },
-                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                     control,
                 ),
                 ..Default::default()

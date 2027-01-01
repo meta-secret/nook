@@ -67,12 +67,12 @@ impl TryFrom<AuthenticatorBackupAttachResponseWire> for AuthenticatorBackupAttac
         match wire {
             AuthenticatorBackupAttachResponseWire::Completed(
                 AuthenticatorBackupAttachCompletedWire { ok: true },
-            ) => Ok(AuthenticatorBackupAttachResponse::Completed {
+            ) => Ok(Self::Completed {
                 kind: AuthenticatorBackupAttachResponseKind::Completed,
             }),
             AuthenticatorBackupAttachResponseWire::Rejected(
                 AuthenticatorBackupAttachRejectedWire { ok: false, reason },
-            ) if !reason.trim().is_empty() => Ok(AuthenticatorBackupAttachResponse::Rejected {
+            ) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorBackupAttachResponseKind::Rejected,
                 reason,
             }),

@@ -190,7 +190,7 @@ impl CheckedExtensionImport {
         }
         let store = NookDatabase::load_local_event_store(&manager.vault.store_id).await?;
         let graph = store.load_graph(&manager.vault.store_id)?;
-        let authorization = EventGraphDeviceAccess::new(&graph).active_envelopes(
+        let authorization = EventGraphDeviceAccess::from(&graph).active_envelopes(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: &self.target.device_id,
                 expected_public_key: &self.target.device_public_key,
@@ -199,7 +199,7 @@ impl CheckedExtensionImport {
         )?;
         // Derive envelopes from the same graph as the grant after quarantine filtering.
         let mut meta = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&graph).materialize(&mut meta)?;
+        VaultMetaGraphProjection::from(&graph).materialize(&mut meta)?;
         let auth_id = self.target.device_public_key.auth_id()?;
         match authorization {
             DeviceAuthorization::Granted(_) if meta.auth.contains_key(&auth_id) => Ok(

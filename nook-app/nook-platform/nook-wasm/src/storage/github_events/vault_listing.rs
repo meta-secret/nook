@@ -13,7 +13,7 @@ use super::{
 };
 use crate::NookError;
 use crate::storage::checked_event_write::EventWriteProvider;
-use crate::storage::cloud_floor::CloudFloor;
+use crate::storage::cloud_floor::{CloudFloor, ProviderFloorRef};
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::DirectLog;
 use crate::storage::provider_vault_listing::{
@@ -23,10 +23,7 @@ use std::slice;
 
 impl GitHubRepository<'_> {
     fn floor(&self, placed: &PlacedNamespace) -> CloudFloor {
-        CloudFloor::new(
-            &format!("github:{}:", self.path().to_ascii_lowercase()),
-            placed,
-        )
+        CloudFloor::new(&ProviderFloorRef::github(self.path()), placed)
     }
     /// The store of one namespace in the repository.
     pub(crate) fn store<'b>(&'b self, placed: &'b PlacedNamespace) -> GitHubEventStore<'b> {
@@ -99,7 +96,7 @@ impl ProviderLocation for GitHubRepository<'_> {
         &self,
         keyring_id: &KeyringId,
     ) -> impl Future<Output = Result<PlacedNamespace, NookError>> {
-        future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
+        future::ready(Ok(PlacedNamespace::from(keyring_id.clone())))
     }
 
     async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {

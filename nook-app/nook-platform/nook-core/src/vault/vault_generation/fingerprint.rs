@@ -4,8 +4,21 @@
 
 use sha2::{Digest, Sha256};
 
-use super::{VaultGenerationImage, VaultGenerationValue};
+use super::{VaultGenerationImage, VaultGenerationStoreV1, VaultGenerationValue};
 use crate::Sha256Hex;
+
+impl VaultGenerationStoreV1 {
+    fn hash_name(self, hash: &mut Sha256) {
+        let name = match self {
+            Self::Vault => "vault",
+            Self::Events => "events",
+            Self::Projections => "projections",
+            Self::ProviderReceipts => "provider_receipts",
+            Self::Outbox => "outbox",
+        };
+        VaultGenerationImage::hash_field(hash, name.as_bytes());
+    }
+}
 
 impl VaultGenerationImage {
     /// SHA-256 over UTF-8 store names in `ALL` order, then each store's
@@ -18,7 +31,7 @@ impl VaultGenerationImage {
         hash.update(b"nook/vault-generation-image/v1\0");
         // Every image contains these stores, including empty ones.
         for (store, records) in &self.stores {
-            Self::hash_field(&mut hash, store.as_str().as_bytes());
+            store.hash_name(&mut hash);
             hash.update((records.len() as u64).to_be_bytes());
             for (key, value) in records {
                 Self::hash_field(&mut hash, key.as_bytes());
@@ -71,7 +84,7 @@ mod tests {
                     .or_default()
                     .push((key.to_owned(), value));
             }
-            Ok(VaultGenerationImage::from_stores(stores)?.fingerprint())
+            Ok(VaultGenerationImage::try_from(stores)?.fingerprint())
         }
     }
 

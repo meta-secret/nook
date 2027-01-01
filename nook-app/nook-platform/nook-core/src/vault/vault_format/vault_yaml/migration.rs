@@ -208,7 +208,10 @@ mod tests {
         let target = VaultFormatDocument::from(&converted);
         assert_eq!(
             target.architecture()?,
-            VaultArchitecture::simple_personal(DeviceMode::AntiHacker)
+            VaultArchitecture {
+                device_mode: DeviceMode::AntiHacker,
+                ..VaultArchitecture::default()
+            }
         );
         assert_eq!(target.name()?, VaultName::Named("Personal".to_owned()));
         assert_eq!(u64::from(target.version()?), 42);
@@ -221,7 +224,7 @@ mod tests {
         let device = crate::AppKey::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = device.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let rows = serde_yaml::to_string(&[AuthYamlRecord::from_stored_record(&auth)?])?;
+        let rows = serde_yaml::to_string(&[AuthYamlRecord::try_from(&auth)?])?;
         let source = format!("{FLAT}auth:\n{rows}");
         let ProjectionMigration::Converted(converted) =
             VaultFormatDocument::from(source.as_str()).migrate_v1(&store)?

@@ -15,8 +15,9 @@ pub(crate) enum StoredKeyringProtection {
     Unprotected,
     Protected(Box<LocalKeyStoreEntry>),
 }
-impl StoredKeyringProtection {
-    pub(crate) fn protected(entry: LocalKeyStoreEntry) -> Self {
+
+impl From<LocalKeyStoreEntry> for StoredKeyringProtection {
+    fn from(entry: LocalKeyStoreEntry) -> Self {
         Self::Protected(Box::new(entry))
     }
 }
@@ -32,8 +33,9 @@ pub(crate) enum ProtectedKeyringLookup {
     Unconfigured,
     Configured(Box<ProtectedLocalKeyring>),
 }
-impl ProtectedKeyringLookup {
-    pub(crate) fn configured(keyring: ProtectedLocalKeyring) -> Self {
+
+impl From<ProtectedLocalKeyring> for ProtectedKeyringLookup {
+    fn from(keyring: ProtectedLocalKeyring) -> Self {
         Self::Configured(Box::new(keyring))
     }
 }
@@ -97,7 +99,7 @@ impl NookDatabase {
         };
         let protected = match entry {
             LocalKeyProtection::Protected(entry) => {
-                ProtectedKeyringLookup::configured(ProtectedLocalKeyring {
+                ProtectedKeyringLookup::from(ProtectedLocalKeyring {
                     app_id: entry.app_id().clone(),
                     wrapped_identity: entry.wrapped_app_key(),
                 })

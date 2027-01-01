@@ -128,7 +128,7 @@ impl KeyringMemberSigner<'_> {
         let identity = SigningIdentity::try_from(&seed)
             .map_err(|error| NookError::Database(error.to_string()))?;
         if let SignerHistory::Established(expected) = self.history
-            && *expected != identity.public_key()
+            && *expected != DeviceSigningPublicKey::from(&identity)
         {
             return Err(NookError::Database(
                 "Signing seed does not match the established signing public key".to_owned(),
@@ -165,7 +165,7 @@ impl CheckedKeyringSigningMaterial {
             keyring_id: self.keyring_id,
             seed: &self.seed,
         })?;
-        Ok((entry, self.identity.public_key()))
+        Ok((entry, DeviceSigningPublicKey::from(&self.identity)))
     }
 
     pub(in crate::storage::keyring) fn seal_for_genesis(
@@ -211,8 +211,8 @@ impl LocalKeyringSigner<'_> {
         Ok(self
             .load(ProtectedEntryCheck::Unlocked(expected))
             .await?
-            .identity
-            .public_key())
+            .identity()
+            .into())
     }
     async fn load(
         self,
@@ -288,7 +288,7 @@ mod tests {
         let keyring_id = KeyringId::generate()?;
         let app_key = AppKey::generate()?;
         let (signer, _) = SigningIdentity::generate()?;
-        let established = signer.public_key();
+        let established = DeviceSigningPublicKey::from(&signer);
         for history in [
             SignerHistory::Established(&established),
             SignerHistory::VaultsWithoutKey,

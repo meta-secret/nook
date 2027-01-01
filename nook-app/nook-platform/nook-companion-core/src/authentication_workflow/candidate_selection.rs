@@ -8,10 +8,8 @@ use super::{
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Tsify, Deserialize,
-)]
-#[serde(try_from = "u8", into = "u8")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Tsify, Deserialize)]
+#[serde(try_from = "u8")]
 #[tsify(type = "number")]
 #[repr(u8)]
 pub enum AuthenticationFormObservationPriority {
@@ -23,23 +21,9 @@ pub enum AuthenticationFormObservationPriority {
     OneTimeCode = 5,
 }
 
-impl AuthenticationFormObservationPriority {
-    #[must_use]
-    pub(crate) const fn value(self) -> u8 {
-        self as u8
-    }
-}
-
-impl From<AuthenticationFormObservationPriority> for u8 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the browser form observation priority as its numeric rank"
-        )
-    )]
-    fn from(value: AuthenticationFormObservationPriority) -> Self {
-        value.value()
+impl Serialize for AuthenticationFormObservationPriority {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(*self as u8)
     }
 }
 
@@ -68,59 +52,50 @@ impl TryFrom<u8> for AuthenticationFormObservationPriority {
     }
 }
 
-impl AuthenticationPageObservation {
-    /// Rank one browser form observation before the host applies its bounded scan.
-    #[must_use]
-    pub const fn form_priority(self) -> AuthenticationFormObservationPriority {
-        if self.one_time_code_field_count.is_nonzero() {
-            AuthenticationFormObservationPriority::OneTimeCode
-        } else if self.current_password_field_count.is_nonzero() {
-            AuthenticationFormObservationPriority::CurrentPassword
-        } else if self.generic_password_field_count.is_single() {
-            AuthenticationFormObservationPriority::GenericPassword
-        } else if self.password_field_count().is_nonzero() {
-            AuthenticationFormObservationPriority::PasswordForm
+/// Rank one browser form observation before the host applies its bounded scan.
+impl From<AuthenticationPageObservation> for AuthenticationFormObservationPriority {
+    fn from(observation: AuthenticationPageObservation) -> Self {
+        if observation.one_time_code_field_count.is_nonzero() {
+            Self::OneTimeCode
+        } else if observation.current_password_field_count.is_nonzero() {
+            Self::CurrentPassword
+        } else if observation.generic_password_field_count.is_single() {
+            Self::GenericPassword
+        } else if observation.password_field_count().is_nonzero() {
+            Self::PasswordForm
         } else {
-            AuthenticationFormObservationPriority::UsernameOrPasskeyOnly
+            Self::UsernameOrPasskeyOnly
         }
     }
 }
 
-impl AuthenticationWorkflowSnapshot {
-    const fn candidate_priority(self) -> AuthenticationWorkflowCandidatePriority {
-        match (self.kind, self.action) {
+impl From<AuthenticationWorkflowSnapshot> for AuthenticationWorkflowCandidatePriority {
+    fn from(snapshot: AuthenticationWorkflowSnapshot) -> Self {
+        match (snapshot.kind, snapshot.action) {
             (
                 AuthenticationWorkflowKind::TotpEnrollment,
                 AuthenticationWorkflowAction::SaveBackupCodes,
-            ) => AuthenticationWorkflowCandidatePriority::RecoveryEnrollment,
+            ) => Self::RecoveryEnrollment,
             (
                 AuthenticationWorkflowKind::TotpEnrollment,
                 AuthenticationWorkflowAction::EnrollAuthenticator,
-            ) => AuthenticationWorkflowCandidatePriority::Enrollment,
-            (AuthenticationWorkflowKind::TotpEnrollment, _) => {
-                AuthenticationWorkflowCandidatePriority::VerificationOrChallenge
-            }
+            ) => Self::Enrollment,
+            (AuthenticationWorkflowKind::TotpEnrollment, _) => Self::VerificationOrChallenge,
             (AuthenticationWorkflowKind::TotpChallenge, _)
             | (AuthenticationWorkflowKind::Login, AuthenticationWorkflowAction::UsePasskey) => {
-                AuthenticationWorkflowCandidatePriority::SecondFactorOrPasskeyUse
+                Self::SecondFactorOrPasskeyUse
             }
             (AuthenticationWorkflowKind::Login, AuthenticationWorkflowAction::ContinueWithNook) => {
-                AuthenticationWorkflowCandidatePriority::SavedLogin
+                Self::SavedLogin
             }
             (AuthenticationWorkflowKind::Login, AuthenticationWorkflowAction::CreatePasskey)
             | (AuthenticationWorkflowKind::PasswordChange, _)
             | (AuthenticationWorkflowKind::Signup, AuthenticationWorkflowAction::UsePasskey) => {
-                AuthenticationWorkflowCandidatePriority::CredentialChangeOrPasskeySetup
+                Self::CredentialChangeOrPasskeySetup
             }
-            (AuthenticationWorkflowKind::Signup, _) => {
-                AuthenticationWorkflowCandidatePriority::Signup
-            }
-            (AuthenticationWorkflowKind::Login, _) => {
-                AuthenticationWorkflowCandidatePriority::Login
-            }
-            (AuthenticationWorkflowKind::Manual, _) => {
-                AuthenticationWorkflowCandidatePriority::Manual
-            }
+            (AuthenticationWorkflowKind::Signup, _) => Self::Signup,
+            (AuthenticationWorkflowKind::Login, _) => Self::Login,
+            (AuthenticationWorkflowKind::Manual, _) => Self::Manual,
         }
     }
 }
@@ -136,17 +111,6 @@ enum AuthenticationWorkflowCandidatePriority {
     SecondFactorOrPasskeyUse,
     Enrollment,
     VerificationOrChallenge,
-}
-
-/// Rank a browser form observation for a bounded host scan.
-impl AuthenticationPageObservation {
-    #[must_use]
-    pub const fn authentication_form_observation_priority(
-        self,
-    ) -> AuthenticationFormObservationPriority {
-        let observation = self;
-        observation.form_priority()
-    }
 }
 
 /// The reduced browser contract has no detailed control evidence. It can
@@ -215,14 +179,15 @@ impl CandidateSelection {
     #[must_use]
     fn consider(self, source: &IndexedObservation) -> Self {
         let AuthenticationWorkflowMatch::Matched(mut candidate) =
-            source.page.classify_authentication_workflow()
+            AuthenticationWorkflowMatch::from(source.page)
         else {
             return self;
         };
         candidate.observation_index = source.index;
         match self {
             Self::Selected(current)
-                if current.candidate_priority() >= candidate.candidate_priority() =>
+                if AuthenticationWorkflowCandidatePriority::from(current)
+                    >= AuthenticationWorkflowCandidatePriority::from(candidate) =>
             {
                 self
             }
@@ -258,12 +223,19 @@ mod tests {
 
     #[test]
     fn priority_default_and_deserialization_stay_within_the_closed_ranking() -> anyhow::Result<()> {
-        assert_eq!(AuthenticationFormObservationPriority::default().value(), 1);
+        assert_eq!(
+            serde_json::to_value(AuthenticationFormObservationPriority::default())?,
+            1
+        );
 
         for value in 1..=5 {
             let priority =
                 serde_json::from_str::<AuthenticationFormObservationPriority>(&value.to_string())?;
-            assert_eq!(priority.value(), value);
+            assert_eq!(serde_json::to_value(priority)?, value);
+            assert_eq!(
+                AuthenticationFormObservationPriority::try_from(value),
+                Ok(priority)
+            );
         }
         for unsupported in [0, 6, u8::MAX] {
             assert!(
@@ -291,11 +263,11 @@ mod tests {
         for (observations, expected_index) in
             [([signup, manual_login], 0), ([manual_login, signup], 1)]
         {
-            let snapshot =
+            let snapshot = AuthenticationWorkflowSnapshot::try_from(
                 AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
                     &observations,
-                )
-                .snapshot()?;
+                ),
+            )?;
             assert_eq!(snapshot.kind, AuthenticationWorkflowKind::Signup);
             assert_eq!(
                 snapshot.action,
@@ -320,10 +292,11 @@ mod tests {
             backup_codes_hint: true,
             ..Default::default()
         };
-        let snapshot = AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&[
-            recovery, otp,
-        ])
-        .snapshot()?;
+        let snapshot = AuthenticationWorkflowSnapshot::try_from(
+            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(&[
+                recovery, otp,
+            ]),
+        )?;
         assert_eq!(snapshot.kind, AuthenticationWorkflowKind::TotpEnrollment);
         assert_eq!(snapshot.action, AuthenticationWorkflowAction::FillTotp);
         assert_eq!(snapshot.observation_index, 1.into());

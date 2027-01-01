@@ -4,7 +4,7 @@
 //! document/account numbers, birth dates, phones, postal codes, regions,
 //! routing codes, and issuing countries stay in the decrypted record.
 
-use super::secret_presentation::SecretTitle;
+use super::SecretGroupKey;
 use crate::secrets::personal_data::SensitiveNumber;
 use crate::{
     AddressSecret, DomesticAccountSecret, IdentityDocumentKind, IdentityDocumentSecret,
@@ -117,61 +117,56 @@ impl FirstPresent<'_> {
     }
 }
 
-impl PersonSecret {
-    #[must_use]
-    pub fn list_item(&self) -> PersonListItem {
-        PersonListItem {
-            full_name: self.full_name(),
-            email: self.email.clone(),
+impl From<&PersonSecret> for PersonListItem {
+    fn from(person: &PersonSecret) -> Self {
+        Self {
+            full_name: person.full_name(),
+            email: person.email.clone(),
         }
     }
 }
 
-impl AddressSecret {
-    #[must_use]
-    pub fn list_item(&self) -> AddressListItem {
-        AddressListItem {
-            label: self.label.clone(),
-            line1: self.address_line1.clone(),
-            city: self.city.clone(),
-            country: self.country.clone(),
+impl From<&AddressSecret> for AddressListItem {
+    fn from(address: &AddressSecret) -> Self {
+        Self {
+            label: address.label.clone(),
+            line1: address.address_line1.clone(),
+            city: address.city.clone(),
+            country: address.country.clone(),
         }
     }
 }
 
-impl IdentityDocumentSecret {
-    #[must_use]
-    pub fn list_item(&self) -> IdentityDocumentListItem {
-        IdentityDocumentListItem {
-            kind: self.kind,
-            name_as_printed: self.name_as_printed.clone(),
-            issuer: self.issuer.clone(),
-            last4: self.last4(),
-            expiry_date: self.expiry_date.clone(),
+impl From<&IdentityDocumentSecret> for IdentityDocumentListItem {
+    fn from(document: &IdentityDocumentSecret) -> Self {
+        Self {
+            kind: document.kind,
+            name_as_printed: document.name_as_printed.clone(),
+            issuer: document.issuer.clone(),
+            last4: document.last4(),
+            expiry_date: document.expiry_date.clone(),
         }
     }
 }
 
-impl InternationalAccountSecret {
-    #[must_use]
-    pub fn list_item(&self) -> InternationalAccountListItem {
-        InternationalAccountListItem {
-            bank_name: self.bank_name.clone(),
-            account_holder: self.account_holder.clone(),
-            last4: self.last4(),
-            swift_bic: self.swift_bic.clone(),
+impl From<&InternationalAccountSecret> for InternationalAccountListItem {
+    fn from(account: &InternationalAccountSecret) -> Self {
+        Self {
+            bank_name: account.bank_name.clone(),
+            account_holder: account.account_holder.clone(),
+            last4: account.last4(),
+            swift_bic: account.swift_bic.clone(),
         }
     }
 }
 
-impl DomesticAccountSecret {
-    #[must_use]
-    pub fn list_item(&self) -> DomesticAccountListItem {
-        DomesticAccountListItem {
-            bank_name: self.bank_name.clone(),
-            account_holder: self.account_holder.clone(),
-            last4: self.last4(),
-            routing_number: self.routing_number.clone(),
+impl From<&DomesticAccountSecret> for DomesticAccountListItem {
+    fn from(account: &DomesticAccountSecret) -> Self {
+        Self {
+            bank_name: account.bank_name.clone(),
+            account_holder: account.account_holder.clone(),
+            last4: account.last4(),
+            routing_number: account.routing_number.clone(),
         }
     }
 }
@@ -191,8 +186,8 @@ impl PersonListItem {
     }
 
     #[must_use]
-    pub(crate) fn group_key(&self) -> String {
-        SecretTitle::new(&self.full_name, "Unnamed Person").group_key()
+    pub(crate) fn group_key(&self) -> SecretGroupKey {
+        SecretGroupKey::for_title(&self.full_name, "Unnamed Person")
     }
 
     pub(crate) fn search_fields(&self) -> [String; 2] {
@@ -224,8 +219,8 @@ impl AddressListItem {
     }
 
     #[must_use]
-    pub(crate) fn group_key(&self) -> String {
-        SecretTitle::new(&self.display_title(), "Unnamed Address").group_key()
+    pub(crate) fn group_key(&self) -> SecretGroupKey {
+        SecretGroupKey::for_title(&self.display_title(), "Unnamed Address")
     }
 
     pub(crate) fn search_fields(&self) -> [String; 4] {
@@ -268,18 +263,25 @@ impl IdentityDocumentListItem {
     }
 
     #[must_use]
-    pub(crate) fn group_key(&self) -> String {
+    pub(crate) fn group_key(&self) -> SecretGroupKey {
         let [first, second] = self.title_candidates();
         let title = FirstPresent {
             candidates: &[first, second],
         }
         .text();
-        SecretTitle::new(&title, "Unnamed Document").group_key()
+        SecretGroupKey::for_title(&title, "Unnamed Document")
     }
 
     pub(crate) fn search_fields(&self) -> [String; 5] {
         [
-            self.kind.as_str().to_owned(),
+            match self.kind {
+                IdentityDocumentKind::Passport => "passport".to_owned(),
+                IdentityDocumentKind::NationalId => "national-id".to_owned(),
+                IdentityDocumentKind::DriversLicense => "drivers-license".to_owned(),
+                IdentityDocumentKind::SocialSecurity => "social-security".to_owned(),
+                IdentityDocumentKind::TaxId => "tax-id".to_owned(),
+                IdentityDocumentKind::Membership => "membership".to_owned(),
+            },
             self.name_as_printed.clone(),
             self.issuer.clone(),
             self.last4.clone(),
@@ -318,35 +320,37 @@ impl BankAccountRow<'_> {
         }
     }
 
-    fn group_key(&self) -> String {
-        SecretTitle::new(self.bank_name, "Unnamed Bank Account").group_key()
+    fn group_key(&self) -> SecretGroupKey {
+        SecretGroupKey::for_title(self.bank_name, "Unnamed Bank Account")
+    }
+}
+
+impl<'a> From<&'a InternationalAccountListItem> for BankAccountRow<'a> {
+    fn from(account: &'a InternationalAccountListItem) -> Self {
+        Self {
+            bank_name: &account.bank_name,
+            account_holder: &account.account_holder,
+            last4: &account.last4,
+            bank_code: &account.swift_bic,
+        }
     }
 }
 
 impl InternationalAccountListItem {
-    fn row(&self) -> BankAccountRow<'_> {
-        BankAccountRow {
-            bank_name: &self.bank_name,
-            account_holder: &self.account_holder,
-            last4: &self.last4,
-            bank_code: &self.swift_bic,
-        }
-    }
-
     #[must_use]
     pub fn display_title(&self) -> String {
-        self.row().display_title()
+        BankAccountRow::from(self).display_title()
     }
 
     /// Masked IBAN plus the SWIFT/BIC when stored (`•••• 5432 · NWBKGB2L`).
     #[must_use]
     pub fn summary(&self) -> String {
-        self.row().summary()
+        BankAccountRow::from(self).summary()
     }
 
     #[must_use]
-    pub(crate) fn group_key(&self) -> String {
-        self.row().group_key()
+    pub(crate) fn group_key(&self) -> SecretGroupKey {
+        BankAccountRow::from(self).group_key()
     }
 
     pub(crate) fn search_fields(&self) -> [String; 4] {
@@ -359,30 +363,32 @@ impl InternationalAccountListItem {
     }
 }
 
-impl DomesticAccountListItem {
-    fn row(&self) -> BankAccountRow<'_> {
-        BankAccountRow {
-            bank_name: &self.bank_name,
-            account_holder: &self.account_holder,
-            last4: &self.last4,
-            bank_code: &self.routing_number,
+impl<'a> From<&'a DomesticAccountListItem> for BankAccountRow<'a> {
+    fn from(account: &'a DomesticAccountListItem) -> Self {
+        Self {
+            bank_name: &account.bank_name,
+            account_holder: &account.account_holder,
+            last4: &account.last4,
+            bank_code: &account.routing_number,
         }
     }
+}
 
+impl DomesticAccountListItem {
     #[must_use]
     pub fn display_title(&self) -> String {
-        self.row().display_title()
+        BankAccountRow::from(self).display_title()
     }
 
     /// Masked account number plus the routing number (`•••• 6789 · 021000021`).
     #[must_use]
     pub fn summary(&self) -> String {
-        self.row().summary()
+        BankAccountRow::from(self).summary()
     }
 
     #[must_use]
-    pub(crate) fn group_key(&self) -> String {
-        self.row().group_key()
+    pub(crate) fn group_key(&self) -> SecretGroupKey {
+        BankAccountRow::from(self).group_key()
     }
 
     pub(crate) fn search_fields(&self) -> [String; 4] {
@@ -405,19 +411,13 @@ mod tests {
         AddressFields, AddressSecret, DomesticAccountFields, DomesticAccountSecret,
         IdentityDocumentFields, IdentityDocumentKind, IdentityDocumentSecret,
         InternationalAccountFields, InternationalAccountSecret, PersonFields, PersonSecret,
-        SecretCategory, SecretId, SecretListItemData, SecretRecord, SecretValue,
+        SecretCategory, SecretListItem, SecretListItemData, SecretRecord, SecretType, SecretValue,
     };
-
-    fn record(data: SecretValue) -> SecretRecord {
-        SecretRecord {
-            id: SecretId::from_vault_record("secret_personal"),
-            data,
-        }
-    }
+    use crate::{ListWebsiteHost, SecretGroupKey};
 
     fn document() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::IdentityDocument(
-            IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        Ok(SecretRecord::from(SecretValue::IdentityDocument(
+            IdentityDocumentSecret::try_from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Passport,
                 issuer: "",
                 number: "X1234567",
@@ -430,8 +430,8 @@ mod tests {
     }
 
     fn international_account() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::InternationalAccount(
-            InternationalAccountSecret::from_fields(InternationalAccountFields {
+        Ok(SecretRecord::from(SecretValue::InternationalAccount(
+            InternationalAccountSecret::try_from(InternationalAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Analytical Bank",
                 iban: "GB82WEST12345698765432",
@@ -441,8 +441,8 @@ mod tests {
     }
 
     fn domestic_account() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::DomesticAccount(
-            DomesticAccountSecret::from_fields(DomesticAccountFields {
+        Ok(SecretRecord::from(SecretValue::DomesticAccount(
+            DomesticAccountSecret::try_from(DomesticAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Federal Bank",
                 account_number: "000123456789",
@@ -453,8 +453,8 @@ mod tests {
 
     #[test]
     fn person_list_item_keeps_name_and_email_only() -> anyhow::Result<()> {
-        let record = record(SecretValue::Person(PersonSecret::from_fields(
-            PersonFields {
+        let record =
+            SecretRecord::from(SecretValue::Person(PersonSecret::try_from(PersonFields {
                 given_name: "Ada",
                 middle_name: "Augusta",
                 family_name: "Lovelace",
@@ -463,9 +463,8 @@ mod tests {
                 mobile_phone: "+44 20 7946 0958",
                 home_phone: "",
                 work_phone: "",
-            },
-        )?));
-        let item = record.list_item();
+            })?));
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::Person(PersonListItem {
@@ -475,7 +474,10 @@ mod tests {
         );
         assert_eq!(item.display_title(), "Ada Augusta Lovelace");
         assert_eq!(item.summary(), "ada@example.com");
-        assert_eq!(item.group_key(), "Ada Augusta Lovelace");
+        assert_eq!(
+            item.group_key(),
+            SecretGroupKey::from("Ada Augusta Lovelace".to_owned())
+        );
         assert_eq!(record.display_title(), item.display_title());
         assert_eq!(record.primary_credential(), "");
         let search = item.normalized_search_text();
@@ -488,7 +490,7 @@ mod tests {
 
     #[test]
     fn address_list_item_summarizes_locality_without_postal_details() -> anyhow::Result<()> {
-        let record = record(SecretValue::Address(AddressSecret::from_fields(
+        let record = SecretRecord::from(SecretValue::Address(AddressSecret::try_from(
             AddressFields {
                 label: "",
                 address_line1: "12 Analytical Row",
@@ -499,7 +501,7 @@ mod tests {
                 country: "GB",
             },
         )?));
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::Address(AddressListItem {
@@ -511,7 +513,10 @@ mod tests {
         );
         assert_eq!(item.display_title(), "12 Analytical Row");
         assert_eq!(item.summary(), "London, GB");
-        assert_eq!(record.group_key(), "12 Analytical Row");
+        assert_eq!(
+            record.group_key(),
+            SecretGroupKey::from("12 Analytical Row".to_owned())
+        );
         assert!(!item.normalized_search_text().contains("w1 1aa"));
         assert!(record.matches_search("london"));
         Ok(())
@@ -520,7 +525,7 @@ mod tests {
     #[test]
     fn document_list_item_masks_number_and_omits_dates_of_issue() -> anyhow::Result<()> {
         let record = document()?;
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::IdentityDocument(IdentityDocumentListItem {
@@ -546,7 +551,7 @@ mod tests {
     #[test]
     fn international_list_item_masks_iban_and_shows_public_bic() -> anyhow::Result<()> {
         let record = international_account()?;
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::InternationalAccount(InternationalAccountListItem {
@@ -560,9 +565,9 @@ mod tests {
         assert_eq!(item.summary(), "•••• 5432 · NWBKGB2L");
         assert_eq!(record.summary(), "•••• 5432 · NWBKGB2L");
         assert_eq!(record.primary_credential(), "GB82WEST12345698765432");
-        assert_eq!(item.website_host(), "");
+        assert_eq!(item.website_host(), ListWebsiteHost::Absent);
         assert_eq!(
-            record.data.secret_type().category(),
+            SecretCategory::from(SecretType::from(&record.data)),
             SecretCategory::PersonalData
         );
         let search = item.normalized_search_text();
@@ -576,7 +581,7 @@ mod tests {
     #[test]
     fn domestic_list_item_masks_account_number_and_shows_routing_number() -> anyhow::Result<()> {
         let record = domestic_account()?;
-        let item = record.list_item();
+        let item = SecretListItem::from(&record);
         assert_eq!(
             item.data,
             SecretListItemData::DomesticAccount(DomesticAccountListItem {
@@ -590,7 +595,7 @@ mod tests {
         assert_eq!(item.summary(), "•••• 6789 · 021000021");
         assert_eq!(record.primary_credential(), "000123456789");
         assert_eq!(
-            record.data.secret_type().category(),
+            SecretCategory::from(SecretType::from(&record.data)),
             SecretCategory::PersonalData
         );
         let search = item.normalized_search_text();
@@ -610,7 +615,10 @@ mod tests {
         };
         assert_eq!(account.display_title(), "•••• 5432");
         assert_eq!(account.summary(), "•••• 5432");
-        assert_eq!(account.group_key(), "Unnamed Bank Account");
+        assert_eq!(
+            account.group_key(),
+            SecretGroupKey::from("Unnamed Bank Account".to_owned())
+        );
         let domestic = DomesticAccountListItem {
             bank_name: String::new(),
             account_holder: "Ada Lovelace".to_owned(),
@@ -626,7 +634,10 @@ mod tests {
             expiry_date: String::new(),
         };
         assert_eq!(document.display_title(), "••••");
-        assert_eq!(document.group_key(), "Unnamed Document");
+        assert_eq!(
+            document.group_key(),
+            SecretGroupKey::from("Unnamed Document".to_owned())
+        );
         let membership = IdentityDocumentListItem {
             kind: IdentityDocumentKind::Membership,
             name_as_printed: "Ada Lovelace".to_owned(),
@@ -635,7 +646,10 @@ mod tests {
             expiry_date: "2031-05".to_owned(),
         };
         assert_eq!(membership.display_title(), "Analytical Society");
-        assert_eq!(membership.group_key(), "Analytical Society");
+        assert_eq!(
+            membership.group_key(),
+            SecretGroupKey::from("Analytical Society".to_owned())
+        );
         assert_eq!(membership.summary(), "•••• 0042");
         let ssn = IdentityDocumentListItem {
             kind: IdentityDocumentKind::SocialSecurity,

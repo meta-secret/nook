@@ -134,8 +134,8 @@ impl DriveStorageClient<'_> {
             let parsed: DriveVaultFolderListResponse =
                 DriveRequest::VaultFolderList.json(request).await?;
 
-            folders.extend(parsed.files.into_rows());
-            page_token = match DrivePageRequest::after(parsed.next_page_token) {
+            folders.extend(parsed.files);
+            page_token = match PageAfter::from(parsed.next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => return Ok(folders),
             };
@@ -243,15 +243,15 @@ impl<'a> DriveStorageClient<'a> {
             let parsed: DrivePermissionListResponse =
                 DriveRequest::PermissionList.json(request).await?;
 
-            permissions.extend(parsed.permissions.into_rows());
-            page_token = match DrivePageRequest::after(parsed.next_page_token) {
+            permissions.extend(parsed.permissions);
+            page_token = match PageAfter::from(parsed.next_page_token) {
                 PageAfter::Next(next) => next,
                 PageAfter::Done => break,
             };
         }
         Ok(ListedDriveFolder {
             client: self,
-            permissions: folder_id.permissions(&permissions),
+            permissions: folder_id.permissions(permissions),
         })
     }
 }
@@ -287,13 +287,13 @@ mod tests {
             listed.next_page_token,
             PageCompletion::Continue("next".to_owned())
         );
-        assert_eq!(listed.files.into_rows().len(), 1);
+        assert_eq!(listed.files.into_iter().len(), 1);
         // The last page may omit both; files.list does not promise the array.
         let empty: DriveVaultFolderListResponse = serde_json::from_str("{}")?;
         assert_eq!(empty.next_page_token, PageCompletion::Complete);
-        assert!(empty.files.into_rows().is_empty());
+        assert_eq!(empty.files.into_iter().len(), 0);
         let permissions: DrivePermissionListResponse = serde_json::from_str("{}")?;
-        assert!(permissions.permissions.into_rows().is_empty());
+        assert_eq!(permissions.permissions.into_iter().len(), 0);
         // A created root needs a non-blank id and name; nothing stands in.
         let created = DriveStorageClient::created_root(serde_json::from_str(
             r#"{"id":"folder-1","name":"Shared"}"#,
@@ -325,8 +325,7 @@ mod tests {
 mod browser_tests {
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
-    use nook_core::{AuthorizedAccountRole, ValidationError};
+    use nook_core::{AuthorizedAccountRole, ProviderSecretText, ValidationError};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -342,7 +341,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn shared_drive_input_guards_fail_before_network_access() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("ya29.test")?;
+        let token = ProviderSecretText::try_from("ya29.test".to_owned())?;
         let stub = FetchStub::install(vec![FetchRoute::ok("GET", FolderPermissions::LIST, "{}")])?;
         assert!(matches!(
             DriveStorageClient::new(&token)
@@ -369,7 +368,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     async fn granting_access_returns_the_writer_from_the_refreshed_folder() -> anyhow::Result<()> {
-        let token = WasmFixture::secret("ya29.test")?;
+        let token = ProviderSecretText::try_from("ya29.test".to_owned())?;
         let stub = FetchStub::install(vec![
             FetchRoute::ok("GET", FolderPermissions::LIST, "{}"),
             FetchRoute::ok("POST", FolderPermissions::GRANT, "{}"),
@@ -399,7 +398,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn revoking_access_uses_the_listed_permission_and_refreshes_the_folder()
     -> anyhow::Result<()> {
-        let token = WasmFixture::secret("ya29.test")?;
+        let token = ProviderSecretText::try_from("ya29.test".to_owned())?;
         let next = format!("{}&pageToken=next", FolderPermissions::LIST);
         let stub = FetchStub::install(vec![
             FetchRoute::ok(

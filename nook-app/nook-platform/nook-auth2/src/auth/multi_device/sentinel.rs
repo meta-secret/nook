@@ -160,7 +160,7 @@ impl SentinelShareEnvelope {
         let mut root = Zeroizing::new([0_u8; 32]);
         getrandom::fill(root.as_mut_slice())
             .map_err(|error| MultiDeviceError::GenerateKey(error.to_string()))?;
-        let keys = SentinelVaultKeyDerivation::new(&root).derive()?;
+        let keys = SentinelVaultKeyDerivation::from(&root).derive()?;
         let mut shares = slip39::SentinelSecretSplitRequest::new(
             &root,
             threshold.into(),
@@ -195,7 +195,10 @@ impl SentinelShareEnvelope {
                     share_index,
                     ciphertext: public_key.seal_bytes(&json)?,
                 };
-                VaultMetaRecord::SentinelShare(device_id.clone(), envelope).to_stored()
+                StoredSecretRecord::try_from(VaultMetaRecord::SentinelShare(
+                    device_id.clone(),
+                    envelope,
+                ))
             })
             .collect::<MultiDeviceResult<Vec<_>>>()?;
         Ok((keys, records))
@@ -208,7 +211,10 @@ impl SentinelShareEnvelope {
     ) -> MultiDeviceResult<SentinelRecordCount> {
         let mut count = 0;
         for record in records {
-            if matches!((record).classify()?, VaultMetaRecord::SentinelShare(..)) {
+            if matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::SentinelShare(..)
+            ) {
                 count += 1;
             }
         }
@@ -296,12 +302,19 @@ mod tests {
         assert_eq!(records.len(), 3);
         for record in &records {
             assert!(matches!(
-                (record).classify()?,
+                VaultMetaRecord::try_from(record)?,
                 VaultMetaRecord::SentinelShare(..)
             ));
-            assert!(!matches!((record).classify()?, VaultMetaRecord::Auth(..)));
+            assert!(!matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::Auth(..)
+            ));
         }
-        assert!(VaultRecordView::new(&records).secrets_key(&first).is_err());
+        assert!(
+            VaultRecordView::from(records.as_slice())
+                .secrets_key(&first)
+                .is_err()
+        );
         assert!(
             SentinelKeyReconstruction::from_identities(&records, slice::from_ref(&first))
                 .reconstruct()
@@ -351,7 +364,11 @@ mod tests {
             })?,
             ConnectAccessStatus::Ready
         );
-        assert!(VaultRecordView::new(&records).secrets_key(&first).is_err());
+        assert!(
+            VaultRecordView::from(records.as_slice())
+                .secrets_key(&first)
+                .is_err()
+        );
         Ok(())
     }
 

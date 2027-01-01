@@ -391,7 +391,7 @@ pub async fn set_device_access_passkey_provider_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AppKey, DeviceAccessProfile, Keyring};
+    use nook_core::{AppKey, DeviceAccessProfile, Keyring, MultiDeviceError};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -405,11 +405,13 @@ mod tests {
         let mut work = Keyring::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
         let opened_keyring = personal
             .generate_vault_dek(personal_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         personal = opened_keyring.keyring;
         let opened_keyring = work
             .generate_vault_dek(work_store.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         work = opened_keyring.keyring;
         let mut personal_profile = DeviceAccessProfile::default();
         personal_profile = personal_profile.record_verified_vault_access(
@@ -614,7 +616,7 @@ mod browser_tests {
         let unknown = NookDeviceAccessText::from(String::new());
         assert_eq!(unknown.kind(), NookDeviceAccessTextKind::Unknown);
         assert!(unknown.value().is_err());
-        let known = NookDeviceAccessText::from("label".to_owned());
+        let known = NookDeviceAccessText::from(String::from("label"));
         assert_eq!(known.kind(), NookDeviceAccessTextKind::Known);
         assert_eq!(known.value()?, "label");
 
@@ -681,5 +683,5 @@ mod browser_tests {
 pub fn device_access_credential_kind(
     protection: DeviceAccessProtectionKind,
 ) -> DeviceAccessCredentialKind {
-    protection.credential_kind()
+    DeviceAccessCredentialKind::from(protection)
 }

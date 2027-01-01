@@ -4,10 +4,10 @@
 //! It carries every plaintext field plus masked numbers for the default
 //! collapsed presentation, and is zeroized after crossing the WASM boundary.
 
-use crate::errors::{SecretPayloadError, SecretPayloadResult};
+use crate::errors::SecretPayloadError;
 use crate::{
     AddressSecret, DomesticAccountSecret, IdentityDocumentKind, IdentityDocumentSecret,
-    InternationalAccountSecret, PersonSecret, SecretValue,
+    InternationalAccountSecret, PersonSecret, SecretType, SecretValue,
 };
 use serde::Serialize;
 use std::fmt;
@@ -84,24 +84,20 @@ pub struct DomesticAccountView {
     pub routing_number: String,
 }
 
-impl PersonalDataView {
+impl TryFrom<&SecretValue> for PersonalDataView {
+    type Error = SecretPayloadError;
+
     /// Build the detail view of a personal-data record.
     ///
     /// Credit cards keep their dedicated record getters; every other non-personal
     /// type fails with `PersonalDataViewUnavailable`.
-    pub fn from_value(value: &SecretValue) -> SecretPayloadResult<Self> {
+    fn try_from(value: &SecretValue) -> Result<Self, Self::Error> {
         match value {
-            SecretValue::Person(person) => Ok(Self::Person(PersonView::from_secret(person))),
-            SecretValue::Address(address) => Ok(Self::Address(AddressView::from_secret(address))),
-            SecretValue::IdentityDocument(document) => Ok(Self::IdentityDocument(
-                IdentityDocumentView::from_secret(document),
-            )),
-            SecretValue::InternationalAccount(account) => Ok(Self::InternationalAccount(
-                InternationalAccountView::from_secret(account),
-            )),
-            SecretValue::DomesticAccount(account) => Ok(Self::DomesticAccount(
-                DomesticAccountView::from_secret(account),
-            )),
+            SecretValue::Person(person) => Ok(Self::from(person)),
+            SecretValue::Address(address) => Ok(Self::from(address)),
+            SecretValue::IdentityDocument(document) => Ok(Self::from(document)),
+            SecretValue::InternationalAccount(account) => Ok(Self::from(account)),
+            SecretValue::DomesticAccount(account) => Ok(Self::from(account)),
             SecretValue::Login(_)
             | SecretValue::ApiKey(_)
             | SecretValue::SeedPhrase(_)
@@ -111,16 +107,16 @@ impl PersonalDataView {
             | SecretValue::CreditCard(_)
             | SecretValue::FileAttachment(_) => {
                 Err(SecretPayloadError::PersonalDataViewUnavailable {
-                    secret_type: value.secret_type(),
+                    secret_type: SecretType::from(value),
                 })
             }
         }
     }
 }
 
-impl PersonView {
-    fn from_secret(person: &PersonSecret) -> Self {
-        Self {
+impl From<&PersonSecret> for PersonalDataView {
+    fn from(person: &PersonSecret) -> Self {
+        Self::Person(PersonView {
             given_name: person.given_name.clone(),
             middle_name: person.middle_name.clone(),
             family_name: person.family_name.clone(),
@@ -130,13 +126,13 @@ impl PersonView {
             mobile_phone: person.mobile_phone.clone(),
             home_phone: person.home_phone.clone(),
             work_phone: person.work_phone.clone(),
-        }
+        })
     }
 }
 
-impl AddressView {
-    fn from_secret(address: &AddressSecret) -> Self {
-        Self {
+impl From<&AddressSecret> for PersonalDataView {
+    fn from(address: &AddressSecret) -> Self {
+        Self::Address(AddressView {
             label: address.label.clone(),
             address_line1: address.address_line1.clone(),
             address_line2: address.address_line2.clone(),
@@ -144,13 +140,13 @@ impl AddressView {
             region: address.region.clone(),
             postal_code: address.postal_code.clone(),
             country: address.country.clone(),
-        }
+        })
     }
 }
 
-impl IdentityDocumentView {
-    fn from_secret(document: &IdentityDocumentSecret) -> Self {
-        Self {
+impl From<&IdentityDocumentSecret> for PersonalDataView {
+    fn from(document: &IdentityDocumentSecret) -> Self {
+        Self::IdentityDocument(IdentityDocumentView {
             document_kind: document.kind,
             number: document.number.clone(),
             masked_number: document.masked_number(),
@@ -159,31 +155,31 @@ impl IdentityDocumentView {
             issue_date: document.issue_date.clone(),
             expiry_date: document.expiry_date.clone(),
             name_as_printed: document.name_as_printed.clone(),
-        }
+        })
     }
 }
 
-impl InternationalAccountView {
-    fn from_secret(account: &InternationalAccountSecret) -> Self {
-        Self {
+impl From<&InternationalAccountSecret> for PersonalDataView {
+    fn from(account: &InternationalAccountSecret) -> Self {
+        Self::InternationalAccount(InternationalAccountView {
             account_holder: account.account_holder.clone(),
             bank_name: account.bank_name.clone(),
             iban: account.iban.clone(),
             masked_number: account.masked_number(),
             swift_bic: account.swift_bic.clone(),
-        }
+        })
     }
 }
 
-impl DomesticAccountView {
-    fn from_secret(account: &DomesticAccountSecret) -> Self {
-        Self {
+impl From<&DomesticAccountSecret> for PersonalDataView {
+    fn from(account: &DomesticAccountSecret) -> Self {
+        Self::DomesticAccount(DomesticAccountView {
             account_holder: account.account_holder.clone(),
             bank_name: account.bank_name.clone(),
             account_number: account.account_number.clone(),
             masked_number: account.masked_number(),
             routing_number: account.routing_number.clone(),
-        }
+        })
     }
 }
 
@@ -273,7 +269,7 @@ mod tests {
 
     #[test]
     fn document_view_carries_full_and_masked_number_under_kind_tag() -> anyhow::Result<()> {
-        let value = SecretValue::IdentityDocument(IdentityDocumentSecret::from_fields(
+        let value = SecretValue::IdentityDocument(IdentityDocumentSecret::try_from(
             IdentityDocumentFields {
                 kind: IdentityDocumentKind::DriversLicense,
                 issuer: "",
@@ -284,7 +280,7 @@ mod tests {
                 name_as_printed: "ADA LOVELACE",
             },
         )?);
-        let view = PersonalDataView::from_value(&value)?;
+        let view = PersonalDataView::try_from(&value)?;
         assert_eq!(
             serde_json::to_value(&view)?,
             serde_json::json!({
@@ -308,7 +304,7 @@ mod tests {
 
     #[test]
     fn international_view_masks_iban_and_zeroizes_every_field() -> anyhow::Result<()> {
-        let value = SecretValue::InternationalAccount(InternationalAccountSecret::from_fields(
+        let value = SecretValue::InternationalAccount(InternationalAccountSecret::try_from(
             InternationalAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Analytical Bank",
@@ -316,7 +312,7 @@ mod tests {
                 swift_bic: "nwbkgb2l",
             },
         )?);
-        let mut view = PersonalDataView::from_value(&value)?;
+        let mut view = PersonalDataView::try_from(&value)?;
         assert_eq!(
             serde_json::to_value(&view)?,
             serde_json::json!({
@@ -341,15 +337,14 @@ mod tests {
 
     #[test]
     fn domestic_view_masks_account_number_and_zeroizes_every_field() -> anyhow::Result<()> {
-        let value = SecretValue::DomesticAccount(DomesticAccountSecret::from_fields(
-            DomesticAccountFields {
+        let value =
+            SecretValue::DomesticAccount(DomesticAccountSecret::try_from(DomesticAccountFields {
                 account_holder: "Ada Lovelace",
                 bank_name: "Federal Bank",
                 account_number: "000123456789",
                 routing_number: "021000021",
-            },
-        )?);
-        let mut view = PersonalDataView::from_value(&value)?;
+            })?);
+        let mut view = PersonalDataView::try_from(&value)?;
         assert_eq!(
             serde_json::to_value(&view)?,
             serde_json::json!({
@@ -383,7 +378,7 @@ mod tests {
             password: "pw".to_owned(),
             notes: String::new(),
         });
-        let card = SecretValue::CreditCard(CreditCardSecret::from_fields(CreditCardFields {
+        let card = SecretValue::CreditCard(CreditCardSecret::try_from(CreditCardFields {
             title: "Card",
             cardholder_name: "",
             number: "4111111111111111",
@@ -394,7 +389,7 @@ mod tests {
         })?);
         for (value, secret_type) in [(login, SecretType::Login), (card, SecretType::CreditCard)] {
             assert!(matches!(
-                PersonalDataView::from_value(&value),
+                PersonalDataView::try_from(&value),
                 Err(SecretPayloadError::PersonalDataViewUnavailable { secret_type: actual })
                     if actual == secret_type
             ));

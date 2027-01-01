@@ -25,14 +25,14 @@ use nook_core::ActiveVaultScope;
 use nook_core::CompactToken;
 use nook_core::LocalProviderRowChange;
 use nook_core::LocalVaultPresence;
-use nook_core::ProviderCredentialRejection;
+use nook_core::MultiDeviceError;
 use nook_core::VaultFormatDocument;
-use nook_core::VaultSyncComparison;
 use nook_core::{
-    ActiveProviderLoginSetup, AppId, DevicePublicKey, ProviderSaveOutcome, ProviderSaveSetup,
-    VaultSyncAction,
+    ActiveProviderLoginSetup, AppId, AuthProvidersSnapshot, CommonContentHash, DevicePublicKey,
+    ProviderDraft, ProviderSaveOutcome, ProviderSaveSetup,
 };
 use nook_core::{DuplicateCandidatePolicy, DuplicateProviderSelection, LocalProviderRowRequest};
+use nook_core::{MemoryVaultStore, VaultSyncAction, VaultSyncPair, VaultSyncSnapshot};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -109,19 +109,28 @@ impl NookProviderSaveOutcome {
         &self,
     ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
         let result = match &self.0 {
-            ProviderSaveOutcome::Saved { snapshot, .. } => Ok(snapshot.clone()),
-            _ => Err(NookError::invariant(
-                "provider save outcome does not contain a snapshot",
-            )),
+            ProviderSaveOutcome::Saved { snapshot, .. } => Ok(snapshot),
+            ProviderSaveOutcome::Duplicate | ProviderSaveOutcome::Incomplete { .. } => Err(
+                NookError::invariant("provider save outcome does not contain a snapshot"),
+            ),
         }?;
         Ok(result.encode()?)
+    }
+
+    /// Consume this save and select the one cloud a guided invite can sync.
+    pub fn into_invite(
+        self,
+    ) -> Result<tsify::Ts<nook_core::GuidedInviteSnapshot>, crate::NookRejection> {
+        let Self(outcome) = self;
+        let invite = outcome.into_invite().map_err(NookError::Precondition)?;
+        Ok(invite.encode()?)
     }
 
     /// The draft the setup continues with: the merged row's, or the one saved.
     #[wasm_bindgen(getter)]
     pub fn draft(&self) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookRejection> {
         let result = match &self.0 {
-            ProviderSaveOutcome::Saved { draft, .. } => Ok(draft.as_ref().clone()),
+            ProviderSaveOutcome::Saved { draft, .. } => Ok(draft.as_ref()),
             ProviderSaveOutcome::Duplicate | ProviderSaveOutcome::Incomplete { .. } => Err(
                 NookError::invariant("provider save outcome does not contain a draft"),
             ),
@@ -170,8 +179,7 @@ pub fn active_provider_credentials_projection(
     request: &tsify::Ts<nook_core::ActiveProviderCredentialsRequest>,
 ) -> Result<tsify::Ts<nook_core::ProviderDraft>, crate::NookRejection> {
     let request = request.decode()?;
-    let result = { request.project() };
-    Ok(result.encode()?)
+    Ok(ProviderDraft::from(request).encode()?)
 }
 
 #[wasm_bindgen]
@@ -330,10 +338,10 @@ impl NookVaultManager {
         }
         PresealedProviderSnapshotPublication {
             app_id: &app_id,
-            snapshot: &snapshot,
+            snapshot,
             merge: PresealedProviderMerge::VaultGrants,
         }
-        .save()
+        .save_import()
         .await?;
         Ok(())
     }
@@ -343,16 +351,21 @@ impl NookVaultManager {
 /// persisting. Used by extension pairing before handing granted provider rows
 /// to the extension's own storage.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn seal_auth_providers_for_device_public_key(device_public_key: &str,
-snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
-let mut snapshot = snapshot.decode()?;
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn seal_auth_providers_for_device_public_key(
+    device_public_key: &str,
+    snapshot: &tsify::Ts<nook_core::AuthProvidersSnapshot>,
+) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
+    let snapshot = snapshot.decode()?;
 
     let public_key = DevicePublicKey::try_from(device_public_key.to_owned())?;
-    snapshot = snapshot
+    let sealed = snapshot
         .seal_credentials_for(&public_key)
-        .map_err(ProviderCredentialRejection::into_cause)?;
-let result = Ok::<_, crate::NookError>(snapshot)?;
-Ok(result.encode()?)
+        .map_err(MultiDeviceError::from)?;
+    Ok(<&AuthProvidersSnapshot>::from(&sealed).encode()?)
 }
 
 /// Delete the `nook_auth` `IndexedDB` database (used on full sign-out / reset).
@@ -499,16 +512,22 @@ pub fn ensure_local_provider_row(
 /// Compare local vs remote vault YAML and return a sync action label:
 /// `unchanged`, `adopt_remote`, `push_local`, or `conflict`.
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn compare_vault_sync(local: &str, remote: &str) -> Result<String, crate::NookRejection> {
-    match VaultSyncComparison::new(local, remote).decide() {
-        Ok(action) => Ok(match action {
-            VaultSyncAction::Unchanged => "unchanged".to_owned(),
-            VaultSyncAction::AdoptRemote => "adopt_remote".to_owned(),
-            VaultSyncAction::PushLocal => "push_local".to_owned(),
-            VaultSyncAction::Conflict => "conflict".to_owned(),
-        }),
-        Err(e) => Err(e.into()),
-    }
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn compare_vault_sync(
+    local: String,
+    remote: String,
+) -> Result<tsify::Ts<VaultSyncAction>, crate::NookRejection> {
+    let pair = VaultSyncPair {
+        local: MemoryVaultStore::from(VaultSyncSnapshot::try_from(local)?).into(),
+        remote: MemoryVaultStore::from(VaultSyncSnapshot::try_from(remote)?).into(),
+    };
+    let prepared = pair
+        .prepare(CommonContentHash::Unknown)
+        .map_err(|error| error.cause)?;
+    Ok(VaultSyncAction::from(&prepared).encode()?)
 }
 
 #[wasm_bindgen]
@@ -601,6 +620,32 @@ mod projection_tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
+    fn vault_policy_helpers_project_intents_and_reject_invalid_content()
+    -> Result<(), crate::NookRejection> {
+        assert!(vault_connect_intent_permits_empty_remote_genesis(
+            "create-new"
+        )?);
+        assert!(vault_connect_intent_permits_empty_remote_genesis(
+            "add-sync-provider"
+        )?);
+        assert!(!vault_connect_intent_permits_empty_remote_genesis(
+            "open-existing"
+        )?);
+        assert!(vault_connect_intent_permits_empty_remote_genesis("unknown").is_err());
+
+        assert_eq!(read_vault_version("not yaml"), 0);
+        assert!(validate_vault_content_for_application("not yaml").is_err());
+        assert!(validate_extension_pairing_vault_type("unknown").is_err());
+        assert!(compare_vault_sync("not yaml".to_owned(), "not yaml".to_owned()).is_err());
+        assert_eq!(configured_vault_application_name(), "unified-development");
+        assert!(!configured_vault_application_is_simple());
+        assert!(!configured_vault_application_is_sentinel());
+        assert!(configured_vault_application_supports_extension());
+        Ok(())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen_test]
     fn vault_sync_result_wrappers_project_empty_and_assessed_states() {
         let unchanged = NookVaultSyncResult::unchanged();
         assert!(!unchanged.changed());
@@ -613,7 +658,7 @@ mod projection_tests {
         assert!(unchanged.pending_joins().is_empty());
         assert!(unchanged.vault_members().is_empty());
 
-        let assessed = NookVaultSyncResult::with_access_status(VaultAccessStatus::Ready);
+        let assessed = NookVaultSyncResult::from(VaultAccessStatus::Ready);
         assert!(assessed.changed());
         assert_eq!(assessed.access_state(), NookVaultSyncAccessState::Assessed);
         assert!(assessed.access_status().is_ok());
@@ -645,6 +690,7 @@ mod projection_tests {
         assert!(duplicate.snapshot().is_err());
         assert!(duplicate.draft().is_err());
         assert!(duplicate.gap().is_err());
+        assert!(duplicate.into_invite().is_err());
 
         let incomplete = NookProviderSaveOutcome(ProviderSaveOutcome::Incomplete {
             gap: ProviderDraftGap::LocalFolder,
@@ -754,7 +800,8 @@ mod projection_tests {
         )?);
         assert!(vault_connect_intent_permits_empty_remote_genesis("bad").is_err());
         assert_eq!(read_vault_version("not yaml"), 0);
-        assert!(compare_vault_sync("not yaml", "also not yaml").is_err());
+        assert!(compare_vault_sync("not yaml".to_owned(), String::new()).is_err());
+        assert!(compare_vault_sync(String::new(), "not yaml".to_owned()).is_err());
         assert!(
             seal_auth_providers_for_device_public_key(
                 "not a public key",
@@ -795,7 +842,7 @@ mod projection_tests {
             with_local
                 .providers
                 .iter()
-                .map(StorageProvider::kind)
+                .map(ProviderKind::from)
                 .collect::<Vec<_>>(),
             vec![ProviderKind::Local]
         );

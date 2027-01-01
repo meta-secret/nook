@@ -17,26 +17,14 @@ pub enum CatalogError {
         path: PathBuf,
         source: serde_json::Error,
     },
-    #[error("{directory}: {path}: missing Russian translation")]
-    MissingRussian {
-        directory: &'static str,
-        path: String,
-    },
-    #[error("{directory}: {path}: missing English translation")]
-    MissingEnglish {
-        directory: &'static str,
-        path: String,
-    },
-    #[error("{directory}: {path}: expected matching translation leaves or nonempty groups")]
-    MismatchedShape {
-        directory: &'static str,
-        path: String,
-    },
-    #[error("{directory}: {path}: translation path already owned by another feature")]
-    DuplicateOwner {
-        directory: &'static str,
-        path: String,
-    },
+    #[error("{}: {path}: missing Russian translation", .directory.display())]
+    MissingRussian { directory: PathBuf, path: String },
+    #[error("{}: {path}: missing English translation", .directory.display())]
+    MissingEnglish { directory: PathBuf, path: String },
+    #[error("{}: {path}: expected matching translation leaves or nonempty groups", .directory.display())]
+    MismatchedShape { directory: PathBuf, path: String },
+    #[error("{}: {path}: translation path already owned by another feature", .directory.display())]
+    DuplicateOwner { directory: PathBuf, path: String },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,7 +35,8 @@ pub enum Application {
     Extension,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Locale {
     En,
     Ru,
@@ -89,33 +78,6 @@ impl Owner {
         Self::BrowserExtension,
     ];
 
-    const fn directory(self) -> &'static str {
-        match self {
-            Self::Shared => "nook-platform/nook-i18n/locales",
-            Self::Errors => "nook-platform/nook-core/src/errors/locales",
-            Self::VaultShell => "nook-web/nook-web-shared/src/vault-app/lib/app/locales",
-            Self::VaultAuth => "nook-web/nook-web-shared/src/vault-app/lib/auth/locales",
-            Self::VaultContent => "nook-web/nook-web-shared/src/vault-app/lib/content/locales",
-            Self::ExtensionBridge => "nook-web/nook-web-shared/src/vault-app/lib/extension/locales",
-            Self::VaultSecrets => "nook-web/nook-web-shared/src/vault-app/lib/vault/locales",
-            Self::PasswordImport => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/password-import/locales"
-            }
-            Self::Login => "nook-web/nook-web-shared/src/vault-app/lib/components/login/locales",
-            Self::Keyrings => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/keyrings/locales"
-            }
-            Self::Join => "nook-web/nook-web-shared/src/vault-app/lib/components/join/locales",
-            Self::Providers => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/locales"
-            }
-            Self::Settings => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/settings/locales"
-            }
-            Self::BrowserExtension => "nook-web/nook-web-extension/src/locales",
-        }
-    }
-
     const fn audience(self, application: Application) -> Audience {
         match application {
             Application::Complete => Audience::Included,
@@ -155,12 +117,39 @@ impl Owner {
     }
 
     fn sources(self, root: &Path) -> SourceFiles {
-        let directory = root.join(self.directory());
+        let directory = self.source_directory(root);
         SourceFiles {
             owner: self,
             english: directory.join("en.json"),
             russian: directory.join("ru.json"),
         }
+    }
+
+    fn source_directory(self, root: &Path) -> PathBuf {
+        root.join(match self {
+            Self::Shared => "nook-platform/nook-i18n/locales",
+            Self::Errors => "nook-platform/nook-core/src/errors/locales",
+            Self::VaultShell => "nook-web/nook-web-shared/src/vault-app/lib/app/locales",
+            Self::VaultAuth => "nook-web/nook-web-shared/src/vault-app/lib/auth/locales",
+            Self::VaultContent => "nook-web/nook-web-shared/src/vault-app/lib/content/locales",
+            Self::ExtensionBridge => "nook-web/nook-web-shared/src/vault-app/lib/extension/locales",
+            Self::VaultSecrets => "nook-web/nook-web-shared/src/vault-app/lib/vault/locales",
+            Self::PasswordImport => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/password-import/locales"
+            }
+            Self::Login => "nook-web/nook-web-shared/src/vault-app/lib/components/login/locales",
+            Self::Keyrings => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/keyrings/locales"
+            }
+            Self::Join => "nook-web/nook-web-shared/src/vault-app/lib/components/join/locales",
+            Self::Providers => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/locales"
+            }
+            Self::Settings => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/settings/locales"
+            }
+            Self::BrowserExtension => "nook-web/nook-web-extension/src/locales",
+        })
     }
 }
 
@@ -183,16 +172,6 @@ impl SourceFiles {
             english: SourceNode::read(&self.english)?,
             russian: SourceNode::read(&self.russian)?,
         })
-    }
-}
-
-impl Locale {
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::En => "en",
-            Self::Ru => "ru",
-        }
     }
 }
 
@@ -311,7 +290,7 @@ impl TryFrom<SourcePair> for Feature {
         match CatalogNode::try_from(pair)? {
             CatalogNode::Group(entries) => Ok(Self { owner, entries }),
             CatalogNode::Message { .. } => Err(CatalogError::MismatchedShape {
-                directory: owner.directory(),
+                directory: owner.source_directory(Path::new("")),
                 path: String::new(),
             }),
         }
@@ -343,7 +322,7 @@ impl TryFrom<SourcePair> for CatalogNode {
                 .join()
             }
             _ => Err(CatalogError::MismatchedShape {
-                directory: owner.directory(),
+                directory: owner.source_directory(Path::new("")),
                 path,
             }),
         }
@@ -371,7 +350,7 @@ impl GroupPair {
             let translated = russian
                 .remove(&name)
                 .ok_or_else(|| CatalogError::MissingRussian {
-                    directory: owner.directory(),
+                    directory: owner.source_directory(Path::new("")),
                     path: next.clone(),
                 })?;
             let pair = SourcePair {
@@ -384,7 +363,7 @@ impl GroupPair {
         }
         if let Some(name) = russian.keys().next() {
             return Err(CatalogError::MissingEnglish {
-                directory: owner.directory(),
+                directory: owner.source_directory(Path::new("")),
                 path: CatalogPrefix(&path).child(name),
             });
         }
@@ -414,7 +393,7 @@ impl CatalogNode {
         let Insertion { owner, path, node } = incoming;
         let (Self::Group(mut existing), Self::Group(incoming)) = (self, node) else {
             return Err(CatalogError::DuplicateOwner {
-                directory: owner.directory(),
+                directory: owner.source_directory(Path::new("")),
                 path,
             });
         };
@@ -554,6 +533,18 @@ pub struct Catalogs {
 }
 
 impl Catalogs {
+    /// Identical Rust identifiers for the checked-in keys and their message conversions.
+    #[must_use]
+    pub fn pascal_case(key: &str) -> String {
+        key.split(|ch: char| !ch.is_ascii_alphanumeric())
+            .filter_map(|word| {
+                let mut chars = word.chars();
+                let first = chars.next()?;
+                Some(format!("{}{}", first.to_ascii_uppercase(), chars.as_str()))
+            })
+            .collect()
+    }
+
     pub fn source_files(app_root: &Path) -> impl Iterator<Item = [PathBuf; 2]> + '_ {
         Owner::ALL.into_iter().map(move |owner| {
             let files = owner.sources(app_root);
@@ -651,11 +642,7 @@ mod tests {
         let app_root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .flat_map(|ancestor| [ancestor.to_owned(), ancestor.join("nook-app")])
-            .find(|root| {
-                root.join(Owner::Shared.directory())
-                    .join("en.json")
-                    .is_file()
-            })
+            .find(|root| Owner::Shared.sources(root).english.is_file())
             .ok_or_else(|| io::Error::other("Nook application catalog root not found"))?;
         let catalogs = Catalogs::load(&app_root)?;
         for (locale, back, settings, popup) in [

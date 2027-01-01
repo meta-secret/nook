@@ -126,8 +126,15 @@ pub enum SentinelUnlockReadiness {
 ///     MultiDeviceResult, VaultKeys, StoreId, SentinelUnlockPolicy};
 /// let complete = |session: SentinelUnlockSession, response: SentinelUnlockResponse,
 ///     identity: &AppKey, store_id: &StoreId, policy: SentinelUnlockPolicy| -> MultiDeviceResult<VaultKeys> {
-///     let session = session.collect(response).map_err(|rejected| rejected.into_parts().1)?;
-///     session.into_quorum(identity).map_err(|rejected| rejected.into_parts().1)?.check_context(store_id, policy)?.finalize()
+///     let session = session.collect(response).map_err(|rejected| {
+///         let (_, error) = <(_, _)>::from(rejected);
+///         error
+///     })?;
+///     let quorum = session.into_quorum(identity).map_err(|rejected| {
+///         let (_, error) = <(_, _)>::from(rejected);
+///         error
+///     })?;
+///     quorum.check_context(store_id, policy)?.finalize()
 /// };
 /// ```
 ///
@@ -179,10 +186,9 @@ pub struct SentinelUnlockRejection {
     error: MultiDeviceError,
 }
 
-impl SentinelUnlockRejection {
-    #[must_use]
-    pub fn into_parts(self) -> (SentinelUnlockSession, MultiDeviceError) {
-        (*self.session, self.error)
+impl From<SentinelUnlockRejection> for (SentinelUnlockSession, MultiDeviceError) {
+    fn from(rejected: SentinelUnlockRejection) -> Self {
+        (*rejected.session, rejected.error)
     }
 }
 
@@ -218,9 +224,7 @@ impl SentinelUnlockSession {
             policy,
             requester_device_id: requester_identity.app_id().clone(),
             requester_encryption_public_key: requester_identity.public_key(),
-            requester_signing_public_key: DeviceSigningPublicKey::from_signing_key(
-                requester_signing_key,
-            ),
+            requester_signing_public_key: DeviceSigningPublicKey::from(requester_signing_key),
             signature: String::new(),
         };
         request.signature = hex::encode(
@@ -491,7 +495,10 @@ mod tests {
         assert_eq!(
             session
                 .into_quorum(&fixture.requester)
-                .map_err(|rejected| rejected.into_parts().1)?
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?
                 .check_context(&fixture.store_id, fixture.policy)?
                 .finalize()?,
             fixture.keys
@@ -510,7 +517,7 @@ mod tests {
             .into_quorum(&fixture.requester)
             .err()
             .ok_or_else(|| anyhow::anyhow!("incomplete quorum must reject"))?;
-        let (session, error) = rejected.into_parts();
+        let (session, error) = <(_, _)>::from(rejected);
         assert!(matches!(
             error,
             MultiDeviceError::NotEnoughSentinelShares { .. }
@@ -521,7 +528,7 @@ mod tests {
             .into_quorum(&wrong)
             .err()
             .ok_or_else(|| anyhow::anyhow!("wrong requester must reject"))?;
-        let (session, error) = rejected.into_parts();
+        let (session, error) = <(_, _)>::from(rejected);
         assert!(matches!(
             error,
             MultiDeviceError::SentinelUnlockRecipientMismatch
@@ -531,7 +538,10 @@ mod tests {
         assert_eq!(
             session
                 .into_quorum(&fixture.requester)
-                .map_err(|rejected| rejected.into_parts().1)?
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?
                 .check_context(&fixture.store_id, fixture.policy)?
                 .finalize()?,
             fixture.keys
@@ -579,9 +589,7 @@ mod tests {
         let request = session.request();
         let session = Fixture::collect(session, fixture.response(&request, 0)?)?;
         let response = request
-            .check(&DeviceSigningPublicKey::from_signing_key(
-                &fixture.requester_signing,
-            ))?
+            .check(&DeviceSigningPublicKey::from(&fixture.requester_signing))?
             .respond(
                 &fixture.records,
                 fixture.participants.get(1).ok_or_else(|| {
@@ -607,9 +615,7 @@ mod tests {
         let mut tampered_request = first_request.clone();
         tampered_request.policy.threshold = 3.into();
         assert!(matches!(
-            tampered_request.check(&DeviceSigningPublicKey::from_signing_key(
-                &fixture.requester_signing
-            )),
+            tampered_request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing)),
             Err(MultiDeviceError::InvalidSentinelUnlockSignature)
         ));
 
@@ -650,9 +656,7 @@ mod tests {
         let request = session.request();
 
         assert!(matches!(
-            request.check(&DeviceSigningPublicKey::from_signing_key(
-                &fixture.requester_signing
-            )),
+            request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing)),
             Err(MultiDeviceError::InvalidSentinelUnlockPayload)
         ));
         Ok(())
@@ -662,7 +666,7 @@ mod tests {
     {
         let fixture = Fixture::new()?;
         let request = fixture.session()?.request();
-        let wrong_key = DeviceSigningPublicKey::from_signing_key(&Fixture::signing_key(92));
+        let wrong_key = DeviceSigningPublicKey::from(&Fixture::signing_key(92));
         let mut invalid_policy = request.clone();
         invalid_policy.policy.threshold = 1.into();
         assert!(matches!(
@@ -686,9 +690,7 @@ mod tests {
     fn checked_response_still_requires_the_participants_local_share() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
         let request = fixture.session()?.request();
-        let checked = request.check(&DeviceSigningPublicKey::from_signing_key(
-            &fixture.requester_signing,
-        ))?;
+        let checked = request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing))?;
         let stranger = AppKey::generate()?;
         assert!(
             matches!(checked.respond(&fixture.records, &stranger, &Fixture::signing_key(93)),
@@ -713,9 +715,7 @@ mod tests {
         )?;
         let checked = session
             .request()
-            .check(&DeviceSigningPublicKey::from_signing_key(
-                &fixture.requester_signing,
-            ))?;
+            .check(&DeviceSigningPublicKey::from(&fixture.requester_signing))?;
         assert!(matches!(
             checked.respond(
                 &fixture.records,
@@ -741,7 +741,10 @@ mod tests {
             }
             let quorum = session
                 .into_quorum(&fixture.requester)
-                .map_err(|rejected| rejected.into_parts().1)?;
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?;
             assert_eq!(
                 quorum
                     .check_context(&fixture.store_id, fixture.policy)?
@@ -772,7 +775,10 @@ mod tests {
             }
             let quorum = session
                 .into_quorum(&fixture.requester)
-                .map_err(|rejected| rejected.into_parts().1)?;
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?;
             assert!(matches!(
                 quorum.check_context(&store_id, policy),
                 Err(MultiDeviceError::InvalidSentinelUnlockSession)
@@ -797,7 +803,10 @@ mod tests {
         session = Fixture::collect(session, fixture.response(&request, 1)?)?;
         let quorum = session
             .into_quorum(&fixture.requester)
-            .map_err(|rejected| rejected.into_parts().1)?;
+            .map_err(|rejected| {
+                let (_, error) = <(_, _)>::from(rejected);
+                error
+            })?;
         assert!(
             quorum
                 .check_context(&fixture.store_id, fixture.policy)?
@@ -812,9 +821,10 @@ mod tests {
             session: SentinelUnlockSession,
             response: SentinelUnlockResponse,
         ) -> anyhow::Result<SentinelUnlockSession> {
-            session
-                .collect(response)
-                .map_err(|rejected| rejected.into_parts().1.into())
+            session.collect(response).map_err(|rejected| {
+                let (_, error) = <(_, _)>::from(rejected);
+                error.into()
+            })
         }
 
         fn rejected_collection(
@@ -824,7 +834,7 @@ mod tests {
             session
                 .collect(response)
                 .err()
-                .map(SentinelUnlockRejection::into_parts)
+                .map(Into::into)
                 .ok_or_else(|| anyhow::anyhow!("invalid contribution must reject"))
         }
 
@@ -882,9 +892,7 @@ mod tests {
         ) -> anyhow::Result<SentinelUnlockResponse> {
             Ok(request
                 .clone()
-                .check(&DeviceSigningPublicKey::from_signing_key(
-                    &self.requester_signing,
-                ))?
+                .check(&DeviceSigningPublicKey::from(&self.requester_signing))?
                 .respond(
                     &self.records,
                     self.participants.get(index).ok_or_else(|| {

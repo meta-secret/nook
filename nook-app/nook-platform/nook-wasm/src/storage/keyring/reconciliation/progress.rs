@@ -5,7 +5,7 @@
 )]
 //! Serialized marker progression, separate from runtime continuations.
 use super::super::marker::PendingMarker;
-use super::NookError;
+use super::{AtomicStringWrite, NookError};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -63,8 +63,10 @@ pub(super) enum PendingKeyringReconciliationProgress {
     },
 }
 
-impl PendingKeyringReconciliationV2 {
-    pub(super) fn decode(raw: &str) -> Result<PendingKeyringReconciliation, NookError> {
+impl TryFrom<&str> for PendingKeyringReconciliationV2 {
+    type Error = NookError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
         let stored = PendingMarker::Reconciliation
             .check_objects(raw)
             .and_then(|()| serde_json::from_str::<Self>(raw))
@@ -75,6 +77,8 @@ impl PendingKeyringReconciliationV2 {
             })?;
         Ok(PendingKeyringReconciliationVersions::V2(stored).curr())
     }
+}
+impl PendingKeyringReconciliationV2 {
     pub(super) fn validate_for_storage(&self) -> Result<(), NookError> {
         match &self.progress {
             PendingKeyringReconciliationProgress::Prepared { plan_envelope }
@@ -89,9 +93,13 @@ impl PendingKeyringReconciliationV2 {
         }
         Ok(())
     }
-    pub(super) fn encode(&self) -> Result<String, NookError> {
-        self.validate_for_storage()?;
-        serde_json::to_string(self).map_err(|_| {
+}
+impl TryFrom<&PendingKeyringReconciliationV2> for AtomicStringWrite {
+    type Error = NookError;
+
+    fn try_from(marker: &PendingKeyringReconciliationV2) -> Result<Self, Self::Error> {
+        marker.validate_for_storage()?;
+        serde_json::to_string(marker).map(Self::from).map_err(|_| {
             NookError::IndexedDb("Keyring reconciliation marker encode error.".to_owned())
         })
     }
@@ -106,12 +114,6 @@ pub(super) enum ReconciliationUpdate {
     },
 }
 impl ReconciliationUpdate {
-    pub(super) fn stage(&self) -> &'static str {
-        match self {
-            Self::Epoch { .. } => "epoch",
-            Self::Checkpoint { .. } => "checkpoint",
-        }
-    }
     pub(super) fn apply(
         self,
         mut pending: PendingKeyringReconciliation,
@@ -180,12 +182,15 @@ impl ReconciliationUpdate {
 
 #[cfg(test)]
 mod tests {
+    use super::AtomicStringWrite;
     use super::{
         PendingKeyringReconciliation, PendingKeyringReconciliationProgress, ReconciliationUpdate,
     };
     use crate::NookError;
     use nook_core::{AppKey, KeyringVaultEventId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    const COMMITTED_WIRE: &str = r#"{"storeId":"store_abcdefghijk","previousKeyEpoch":"sha256u:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","previousCheckpoint":"sha256u:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","progress":{"kind":"committed","key_epoch":"sha256u:ccccccccccccccccccccccccccccccccccccccccccc","checkpoint":"sha256u:ddddddddddddddddddddddddddddddddddddddddddd"}}"#;
 
     #[test]
     fn current_marker_uses_only_the_v2_store_key_and_preserves_committed_progress()
@@ -200,36 +205,29 @@ mod tests {
                 checkpoint: ProgressFixture::event_id('d')?,
             },
         };
-        let store = KeyringReconciliationStore::new(&marker.store_id);
-        assert_eq!(
-            store.key(),
-            "pending_identity_reconciliation_v2:store_abcdefghijk"
-        );
-        assert!(KeyringReconciliationStore::matches_key(&store.key()));
+        let store = KeyringReconciliationStore::from(&marker.store_id);
+        store.assert_key("pending_identity_reconciliation_v2:store_abcdefghijk");
         assert!(!KeyringReconciliationStore::matches_key(
             "vault:store_abcdefghijk"
         ));
-        let encoded = marker.encode()?;
-        assert!(encoded.starts_with(r#"{"storeId":"store_abcdefghijk","previousKeyEpoch":"#));
-        assert!(encoded.contains(r#""progress":{"kind":"committed","key_epoch":"#));
-        assert!(!encoded.contains("version"));
-        let read = PendingKeyringReconciliation::decode(&encoded)?;
+        AtomicStringWrite::try_from(&marker)?.assert_wire(COMMITTED_WIRE);
+        let read = PendingKeyringReconciliation::try_from(COMMITTED_WIRE)?;
         assert_eq!(read, marker);
-        assert_eq!(read.encode()?, encoded);
+        AtomicStringWrite::try_from(&read)?.assert_wire(COMMITTED_WIRE);
         let positional = serde_json::to_string(&(
             &marker.store_id,
             &marker.previous_key_epoch,
             &marker.previous_checkpoint,
             &marker.progress,
         ))?;
-        assert!(PendingKeyringReconciliation::decode(&positional).is_err());
+        assert!(PendingKeyringReconciliation::try_from(positional.as_str()).is_err());
         let array_progress = r#"{
             "storeId":"store_abcdefghijk",
             "previousKeyEpoch":"sha256u:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "previousCheckpoint":"sha256u:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "progress":["committed","sha256u:ccccccccccccccccccccccccccccccccccccccccccc","sha256u:ddddddddddddddddddddddddddddddddddddddddddd"]
         }"#;
-        assert!(PendingKeyringReconciliation::decode(array_progress).is_err());
+        assert!(PendingKeyringReconciliation::try_from(array_progress).is_err());
         Ok(())
     }
 
@@ -302,8 +300,9 @@ mod tests {
             fixture.checkpoint_update().apply(committed.clone())?,
             committed
         );
+        AtomicStringWrite::try_from(&committed)?.assert_wire(COMMITTED_WIRE);
         assert_eq!(
-            PendingKeyringReconciliation::decode(&committed.encode()?)?,
+            PendingKeyringReconciliation::try_from(COMMITTED_WIRE)?,
             committed
         );
         Ok(())
@@ -350,7 +349,7 @@ mod tests {
         )
     )]
     fn malformed_marker_keeps_decode_error_context() {
-        assert!(matches!(PendingKeyringReconciliation::decode("{broken"),
+        assert!(matches!(PendingKeyringReconciliation::try_from("{broken"),
             Err(NookError::IndexedDb(message)) if message.starts_with("Keyring reconciliation marker decode error:")));
     }
 }

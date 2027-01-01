@@ -8,12 +8,13 @@
 use crate::{DeviceSigningPublicKeyV1, MultiDeviceError, MultiDeviceResult};
 use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
 
-impl DeviceSigningPublicKeyV1 {
-    #[must_use]
-    pub(super) fn from_signing_key(signing_key: &SigningKey) -> Self {
-        Self::from_trusted(hex::encode(signing_key.verifying_key().to_bytes()))
+impl From<&SigningKey> for DeviceSigningPublicKeyV1 {
+    fn from(signing_key: &SigningKey) -> Self {
+        Self::Ed25519Hex(hex::encode(signing_key.verifying_key().to_bytes()))
     }
+}
 
+impl DeviceSigningPublicKeyV1 {
     pub(super) fn verify_signature(
         &self,
         signature: &str,
@@ -51,7 +52,7 @@ mod tests {
         fn new() -> Self {
             let signing_key = SigningKey::from_bytes(&[7; 32]);
             Self {
-                public_key: DeviceSigningPublicKey::from_signing_key(&signing_key),
+                public_key: DeviceSigningPublicKey::from(&signing_key),
                 signature: hex::encode(signing_key.sign(b"sentinel ceremony").to_bytes()),
             }
         }
@@ -73,7 +74,7 @@ mod tests {
     #[test]
     fn invalid_inputs_preserve_caller_selected_protocol_errors() -> anyhow::Result<()> {
         let fixture = SignedFixture::new();
-        let wrong_key = DeviceSigningPublicKey::from_signing_key(&SigningKey::from_bytes(&[8; 32]));
+        let wrong_key = DeviceSigningPublicKey::from(&SigningKey::from_bytes(&[8; 32]));
         let malformed_key = DeviceSigningPublicKey::Ed25519Hex("not hex".to_owned());
         let short_key = DeviceSigningPublicKey::Ed25519Hex("00".repeat(31));
         let long_key = DeviceSigningPublicKey::Ed25519Hex("00".repeat(33));

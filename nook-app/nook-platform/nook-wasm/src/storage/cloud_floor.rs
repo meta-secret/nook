@@ -7,7 +7,10 @@ pub(crate) use checkpoint::{
     CloudCheckpoint, CloudGuard, CloudResume, Cursor, Restart, Restoration, Restored,
 };
 use js_sys::{JsString, Uint8Array};
-use nook_core::{EventId, EventLogLocation, KeyringId, PlacedNamespace, Sha256Hex};
+use nook_core::{
+    DriveEventParent, EventId, EventLogLocation, ICloudRequest, ICloudViolation, KeyringId,
+    PlacedNamespace, ProtocolViolation, Sha256Hex,
+};
 use rexie::{Store, Transaction, TransactionMode};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 use wasm_bindgen::JsCast;
@@ -17,11 +20,61 @@ enum ReceiptRow {
     Body(JsString, Uint8Array),
 }
 
+use super::icloud::{ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT, ICloudLocation};
+use super::provider_request::ProviderRequestExt;
 use crate::{NookDatabase, NookError};
 
 const RECEIPTS: &str = "provider_receipts";
 const MAX_EVENTS: usize = 1_000_000;
 const DIGEST_BYTES: usize = 32;
+
+/// The credential-free identity shared by native discovery and durable receipts.
+/// Its precise spelling is part of the stored rollback key.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ProviderFloorRef {
+    target: String,
+}
+
+impl ProviderFloorRef {
+    pub(crate) fn github(repository: &str) -> Self {
+        Self {
+            target: format!("github:{}:", repository.to_ascii_lowercase()),
+        }
+    }
+}
+
+impl From<&DriveEventParent> for ProviderFloorRef {
+    fn from(root: &DriveEventParent) -> Self {
+        Self {
+            target: format!("drive:{}", root.folder_id),
+        }
+    }
+}
+
+impl TryFrom<&ICloudLocation<'_>> for ProviderFloorRef {
+    type Error = NookError;
+
+    fn try_from(location: &ICloudLocation<'_>) -> Result<Self, Self::Error> {
+        let target = serde_json::to_string(&(
+            "icloud",
+            ICLOUD_CONTAINER_ID,
+            ICLOUD_ENVIRONMENT,
+            location.share.as_ref(),
+        ))
+        .map_err(|_| {
+            ICloudRequest::ZoneLookup.protocol(ProtocolViolation::ICloud(
+                ICloudViolation::InvalidShareScope,
+            ))
+        })?;
+        Ok(Self { target })
+    }
+}
+
+impl From<&ProviderFloorRef> for Sha256Hex {
+    fn from(provider: &ProviderFloorRef) -> Self {
+        Self::from_bytes(provider.target.as_bytes())
+    }
+}
 
 struct Receipt {
     transaction: Transaction,
@@ -80,8 +133,8 @@ struct Keys {
 }
 
 impl Keys {
-    fn new(provider: &str, location: &EventLogLocation) -> Self {
-        let target = Sha256Hex::from_bytes(provider.as_bytes());
+    fn new(provider: &ProviderFloorRef, location: &EventLogLocation) -> Self {
+        let target = Sha256Hex::from(provider);
         let log = match location {
             EventLogLocation::Vault(store) => format!("{target}:vault:{}", store.as_str()),
             EventLogLocation::Keyring(keyring) => {
@@ -156,7 +209,7 @@ enum Operation {
 }
 
 impl CloudFloor {
-    pub(crate) fn new(provider: &str, placed: &PlacedNamespace) -> Self {
+    pub(crate) fn new(provider: &ProviderFloorRef, placed: &PlacedNamespace) -> Self {
         Self {
             keys: Keys::new(provider, placed.location()),
             binding: Self::binding(provider, placed),
@@ -166,12 +219,12 @@ impl CloudFloor {
         }
     }
 
-    fn binding(provider: &str, placed: &PlacedNamespace) -> Sha256Hex {
-        let target = Sha256Hex::from_bytes(provider.as_bytes());
+    fn binding(provider: &ProviderFloorRef, placed: &PlacedNamespace) -> Sha256Hex {
+        let target = Sha256Hex::from(provider);
         Sha256Hex::from_bytes(format!("{target}:{}", placed.root()).as_bytes())
     }
 
-    pub(crate) fn matches(&self, provider: &str, placed: &PlacedNamespace) -> bool {
+    pub(crate) fn matches(&self, provider: &ProviderFloorRef, placed: &PlacedNamespace) -> bool {
         self.binding == Self::binding(provider, placed)
     }
 
@@ -180,7 +233,7 @@ impl CloudFloor {
     }
 
     pub(crate) async fn require_unfiled(
-        provider: &str,
+        provider: &ProviderFloorRef,
         location: &EventLogLocation,
     ) -> Result<(), NookError> {
         let db = Receipt::open(TransactionMode::ReadOnly).await?;
@@ -394,7 +447,7 @@ mod tests {
         let store = StoreId::generate()?;
         let placed = PlacedNamespace::vault(KeyringId::parse("idn_abcdefghijk")?, store.clone());
         let moved = PlacedNamespace::vault(KeyringId::parse("idn_zyxwvutsrqp")?, store);
-        let target = "github:owner/nook:";
+        let target = &ProviderFloorRef::github("owner/nook");
         let first = CloudFloor::new(target, &placed);
         let observed = BTreeSet::from([EventId::from_sha256_hex(&"ac".repeat(32))?]);
         let mut updated = observed.clone();
@@ -410,8 +463,9 @@ mod tests {
         assert!(Rc::ptr_eq(&initial, &first.cached.borrow()));
         assert!(first.matches(target, &placed));
         assert!(!first.matches(target, &moved));
-        assert!(!first.matches("drive:elsewhere", &placed));
-        CloudFloor::require_unfiled("drive:elsewhere", placed.location()).await?;
+        let elsewhere = ProviderFloorRef::from(&DriveEventParent::shared_folder_id("elsewhere"));
+        assert!(!first.matches(&elsewhere, &placed));
+        CloudFloor::require_unfiled(&elsewhere, placed.location()).await?;
         assert!(
             CloudFloor::require_unfiled(target, placed.location())
                 .await
@@ -452,8 +506,10 @@ mod tests {
         )
     )]
     async fn cloud_floor_rejects_corrupt_or_partial_keyring_receipts() -> anyhow::Result<()> {
-        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
-        let target = format!("drive:{}", StoreId::generate()?.as_str());
+        let placed = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?);
+        let target = ProviderFloorRef {
+            target: format!("drive:{}", StoreId::generate()?),
+        };
         let floor = CloudFloor::new(&target, &placed);
         let observed = BTreeSet::from([EventId::from_sha256_hex(&"ca".repeat(32))?]);
         floor.admit(&observed).await?;

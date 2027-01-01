@@ -15,7 +15,7 @@ use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use csv::StringRecord;
 use thiserror::Error;
 
-use super::import_support::{CsvHeaders, ImportMetadata, SourceLabelMetadata};
+use super::import_support::{CsvHeaders, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use crate::{
     AuthenticatorIssuerHostsError, AuthenticatorSecret, SecretValue, SecureNoteSecret,
     ValidationError,
@@ -89,20 +89,24 @@ struct KeePassXcMetadata<'a> {
 impl KeePassXcMetadata<'_> {
     fn append_to(&self, notes: &mut String) {
         let mut metadata = Vec::new();
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "title",
             label: self.title,
             website_url: self.website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push(entry);
         }
         if !self.group.trim().is_empty() {
-            metadata.push(("group".to_owned(), self.group.trim().to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "group".to_owned().into(),
+                value: self.group.trim().to_owned().into(),
+            });
         }
         if !self.totp.trim().is_empty() {
-            metadata.push(("totp".to_owned(), self.totp.trim().to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "totp".to_owned().into(),
+                value: self.totp.trim().to_owned().into(),
+            });
         }
         ImportMetadata {
             heading: "KeePassXC",
@@ -141,20 +145,21 @@ struct KeePassXcTotp<'a> {
     text: &'a str,
     website_url: &'a str,
 }
-impl KeePassXcTotp<'_> {
-    fn convert(&self) -> Result<KeePassXcTotpDisposition, KeePassXcImportError> {
-        let totp = self.text.trim();
+impl TryFrom<KeePassXcTotp<'_>> for KeePassXcTotpDisposition {
+    type Error = KeePassXcImportError;
+    fn try_from(input: KeePassXcTotp<'_>) -> Result<Self, Self::Error> {
+        let totp = input.text.trim();
         match totp.get(.."otpauth://".len()) {
             Some(prefix) if prefix.eq_ignore_ascii_case("otpauth://") => (),
             _ => return Ok(KeePassXcTotpDisposition::NotAnOtpUri),
         }
-        match AuthenticatorSecret::from_otpauth_uri(totp) {
+        match AuthenticatorSecret::try_from(totp) {
             Ok(mut authenticator) => {
                 if let ("", [_, ..]) = (
                     authenticator.website_url.trim(),
-                    self.website_url.trim().as_bytes(),
+                    input.website_url.trim().as_bytes(),
                 ) {
-                    self.website_url.clone_into(&mut authenticator.website_url);
+                    input.website_url.clone_into(&mut authenticator.website_url);
                 }
                 let authenticator = authenticator.apply_inferred_website_url_if_empty()?;
                 Ok(KeePassXcTotpDisposition::Imported(authenticator))
@@ -235,11 +240,10 @@ impl KeePassFields<'_> {
                 ""
             }
         };
-        let authenticator = KeePassXcTotp {
+        let authenticator = KeePassXcTotpDisposition::try_from(KeePassXcTotp {
             text: totp,
             website_url,
-        }
-        .convert()?;
+        })?;
         let metadata = KeePassXcMetadata {
             title: match &login {
                 OptionalLogin::Login(_) => title,

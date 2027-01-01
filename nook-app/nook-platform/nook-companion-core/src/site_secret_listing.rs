@@ -19,6 +19,7 @@ mod sections;
 pub use page_need::SitePageNeed;
 
 use nook_auth2::{SecretId, StoreId};
+use nook_i18n::{CatalogMessage, keys};
 use sections::SiteSecretSectionGrouping;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -70,15 +71,11 @@ pub struct SiteSecretKeyringName(String);
 pub struct SiteSecretKeyringDevice(String);
 
 /// Key into the shared translation catalogs, selected by Rust.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify, derive_more::From)]
 #[serde(transparent)]
-pub struct SiteSecretMessageKey(String);
-
-impl SiteSecretMessageKey {
-    fn catalog(key: impl nook_i18n::TranslationKey) -> Self {
-        Self(key.as_str().to_owned())
-    }
-}
+#[tsify(type = "string")]
+#[from(keys::VaultKey, keys::ExtensionKey, keys::LoginKey)]
+pub struct SiteSecretMessageKey(CatalogMessage);
 
 /// One site-bound secret a vault matched to the site, without secret material.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -295,33 +292,37 @@ mod tests {
         value: &'static str,
     }
 
-    impl ItemFixture {
-        fn item(&self) -> SiteSecretItem {
-            SiteSecretItem {
-                kind: self.kind,
-                secret_id: SecretId::from_vault_record(self.id),
-                title: SiteSecretTitle::from(self.title.to_owned()),
+    impl From<&ItemFixture> for SiteSecretItem {
+        fn from(item: &ItemFixture) -> Self {
+            Self {
+                kind: item.kind,
+                secret_id: SecretId::from_vault_record(item.id),
+                title: SiteSecretTitle::from(item.title.to_owned()),
                 account: SiteSecretAccount::from("bynull".to_owned()),
                 saved_host: SiteSecretSavedHost::from("namecheap.com".to_owned()),
             }
         }
     }
 
-    impl VaultFixture {
-        fn vault(&self) -> anyhow::Result<SiteSecretVault> {
-            Ok(SiteSecretVault {
-                vault_store_id: StoreId::parse(self.store)?,
-                vault_name: SiteSecretVaultName::from(self.vault_name.to_owned()),
+    impl TryFrom<&VaultFixture> for SiteSecretVault {
+        type Error = nook_auth2::ValidationError;
+
+        fn try_from(vault: &VaultFixture) -> Result<Self, Self::Error> {
+            Ok(Self {
+                vault_store_id: StoreId::parse(vault.store)?,
+                vault_name: SiteSecretVaultName::from(vault.vault_name.to_owned()),
                 keyring: SiteSecretKeyring {
-                    device_id: SiteSecretKeyringDevice::from(self.device.to_owned()),
-                    name: SiteSecretKeyringName::from(self.keyring.to_owned()),
+                    device_id: SiteSecretKeyringDevice::from(vault.device.to_owned()),
+                    name: SiteSecretKeyringName::from(vault.keyring.to_owned()),
                 },
                 matches: SiteSecretMatches {
-                    items: self.items.iter().map(ItemFixture::item).collect(),
+                    items: vault.items.iter().map(SiteSecretItem::from).collect(),
                 },
             })
         }
+    }
 
+    impl VaultFixture {
         /// The personal vault with only a Namecheap login.
         fn personal_login() -> Self {
             Self {
@@ -393,8 +394,8 @@ mod tests {
             let vaults = self
                 .vaults
                 .iter()
-                .map(VaultFixture::vault)
-                .collect::<anyhow::Result<_>>()?;
+                .map(SiteSecretVault::try_from)
+                .collect::<Result<_, _>>()?;
             Ok(SiteSecretListingRequest {
                 page_need: self.page_need,
                 vaults: SiteSecretVaults { vaults },
@@ -510,13 +511,13 @@ mod tests {
             assert_eq!(row.kind, SiteSecretKind::Authenticator);
             assert_eq!(
                 row.type_label_key,
-                SiteSecretMessageKey::catalog(keys::VaultKey::TypesAuthenticator)
+                SiteSecretMessageKey::from(keys::VaultKey::TypesAuthenticator)
             );
             assert_eq!(
                 row.action,
                 SiteSecretAction::FillCode(SiteSecretActionLabels {
-                    label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFillCode),
-                    accessible_label_key: SiteSecretMessageKey::catalog(
+                    label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFillCode),
+                    accessible_label_key: SiteSecretMessageKey::from(
                         keys::ExtensionKey::ActionFillCodeFor
                     ),
                 })
@@ -538,8 +539,8 @@ mod tests {
             assert_eq!(
                 row.action,
                 SiteSecretAction::FillLogin(SiteSecretActionLabels {
-                    label_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionFill),
-                    accessible_label_key: SiteSecretMessageKey::catalog(
+                    label_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionFill),
+                    accessible_label_key: SiteSecretMessageKey::from(
                         keys::ExtensionKey::ActionFillLogin
                     ),
                 })
@@ -551,7 +552,7 @@ mod tests {
     #[test]
     fn listing_without_rows_names_the_page_need_beside_every_section() -> anyhow::Result<()> {
         let save_hint = SiteSecretEmptyHint::Shown {
-            message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyHint),
+            message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmptyHint),
         };
         assert_eq!(
             ListingScenario {
@@ -561,7 +562,7 @@ mod tests {
             .present()?,
             SiteSecretListing {
                 summary: SiteSecretListingSummary::Empty {
-                    message_key: SiteSecretMessageKey::catalog(
+                    message_key: SiteSecretMessageKey::from(
                         keys::ExtensionKey::ActionSiteEmptyTotp
                     ),
                     hint: SiteSecretEmptyHint::Absent,
@@ -573,7 +574,7 @@ mod tests {
                         name: SiteSecretVaultName::from("bynull".to_owned()),
                     },
                     content: SiteSecretSectionContent::Empty {
-                        message_key: SiteSecretMessageKey::catalog(
+                        message_key: SiteSecretMessageKey::from(
                             keys::ExtensionKey::ActionSiteVaultEmpty
                         ),
                     },
@@ -589,7 +590,7 @@ mod tests {
             .present()?,
             SiteSecretListing {
                 summary: SiteSecretListingSummary::Empty {
-                    message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmpty),
+                    message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmpty),
                     hint: save_hint.clone(),
                 },
                 sections: vec![],
@@ -604,7 +605,7 @@ mod tests {
             .present()?
             .summary,
             SiteSecretListingSummary::Empty {
-                message_key: SiteSecretMessageKey::catalog(keys::ExtensionKey::ActionSiteEmptyAny),
+                message_key: SiteSecretMessageKey::from(keys::ExtensionKey::ActionSiteEmptyAny),
                 hint: save_hint,
             }
         );

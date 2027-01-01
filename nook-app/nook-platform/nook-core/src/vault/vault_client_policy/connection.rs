@@ -60,20 +60,21 @@ impl VaultClientPolicy {
             VaultConnectProbeDecision::UseConfiguredStorage
         }
     }
+}
 
-    #[must_use]
-    pub const fn vault_connect_gate_decision(
-        access_status: VaultAccessStatus,
-    ) -> VaultConnectGateDecision {
+impl From<VaultAccessStatus> for VaultConnectGateDecision {
+    fn from(access_status: VaultAccessStatus) -> Self {
         match access_status {
-            VaultAccessStatus::NeedsEnrollment => VaultConnectGateDecision::RequestEnrollment,
-            VaultAccessStatus::JoinPending => VaultConnectGateDecision::AwaitJoinApproval,
+            VaultAccessStatus::NeedsEnrollment => Self::RequestEnrollment,
+            VaultAccessStatus::JoinPending => Self::AwaitJoinApproval,
             VaultAccessStatus::NewVault
             | VaultAccessStatus::Ready
-            | VaultAccessStatus::RemoteMissing => VaultConnectGateDecision::Connect,
+            | VaultAccessStatus::RemoteMissing => Self::Connect,
         }
     }
+}
 
+impl VaultClientPolicy {
     #[must_use]
     pub fn vault_switch_target(
         request: crate::VaultSwitchTargetRequest<'_>,
@@ -149,15 +150,15 @@ mod tests {
     #[test]
     fn connect_gate_requests_enrollment_or_waits_for_approval() {
         assert_eq!(
-            VaultClientPolicy::vault_connect_gate_decision(VaultAccessStatus::NeedsEnrollment),
+            VaultConnectGateDecision::from(VaultAccessStatus::NeedsEnrollment),
             VaultConnectGateDecision::RequestEnrollment
         );
         assert_eq!(
-            VaultClientPolicy::vault_connect_gate_decision(VaultAccessStatus::JoinPending),
+            VaultConnectGateDecision::from(VaultAccessStatus::JoinPending),
             VaultConnectGateDecision::AwaitJoinApproval
         );
         assert_eq!(
-            VaultClientPolicy::vault_connect_gate_decision(VaultAccessStatus::Ready),
+            VaultConnectGateDecision::from(VaultAccessStatus::Ready),
             VaultConnectGateDecision::Connect
         );
     }

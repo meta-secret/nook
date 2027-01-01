@@ -40,7 +40,7 @@ impl TotpSecret {
     pub fn replacement_differs(&self, candidate: &str) -> Result<bool, ValidationError> {
         let stored = self.canonicalize()?;
         if candidate.trim().starts_with("otpauth://") {
-            AuthenticatorSecret::from_otpauth_uri(candidate)?;
+            AuthenticatorSecret::try_from(candidate)?;
             return Ok(true);
         }
         Ok(stored != Self::try_from(candidate)?)
@@ -90,7 +90,7 @@ impl TryFrom<Base32SetupKey<'_>> for DecodedSecretKey {
 #[cfg(test)]
 mod tests {
     use super::{Base32SetupKey, DecodedSecretKey};
-    use crate::{AuthenticatorSecret, TotpSecret, ValidationError};
+    use crate::{AuthenticatorSecret, TotpPeriod, TotpSecret, ValidationError};
     use zeroize::{Zeroize, Zeroizing};
 
     impl DecodedSecretKey {
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(item.issuer, "Override");
         assert_eq!(item.account, "manual-account");
         assert_eq!(item.website_url, "https://manual.example");
-        assert_eq!(item.period.duration().as_secs(), 45);
+        assert_eq!(item.period, TotpPeriod::try_from(45)?);
         assert_eq!(item.backup_codes, ["first", "second"]);
         Ok(())
     }

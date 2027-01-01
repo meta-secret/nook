@@ -8,7 +8,7 @@ mod archive;
 mod items;
 mod passkey_skips;
 mod protected;
-use super::import_support::archive::{BoundedExport, ExportRoute};
+use super::import_support::archive::{ArchiveError, BoundedExport, ExportRoute};
 use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
@@ -21,7 +21,7 @@ pub use passkey_skips::{
 };
 pub(super) use protected::{ArmoredProtonExport, PreparedExport};
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
-use std::fmt;
+use std::str;
 use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum ProtonPassImportError {
@@ -113,7 +113,7 @@ impl ProtonPassImportInput<'_> {
     fn prepare(self, password: &str) -> Result<PreparedExport<'_>, ProtonPassImportError> {
         let export = BoundedExport::try_from(self.bytes)
             .map_err(|_| ProtonPassImportError::ExportTooLarge)?;
-        match export.route().map_err(ProtonPassImportError::invalid)? {
+        match export.route()? {
             ExportRoute::Archive(archive) => ProtonPassArchive::from(archive)
                 .select_data()?
                 .prepare(password),
@@ -121,8 +121,16 @@ impl ProtonPassImportInput<'_> {
         }
     }
 }
-impl ProtonPassImportError {
-    pub(super) fn invalid(_: impl fmt::Display) -> Self {
+impl From<ArchiveError> for ProtonPassImportError {
+    fn from(error: ArchiveError) -> Self {
+        match error {
+            ArchiveError::TooLarge => Self::ExportTooLarge,
+            ArchiveError::Invalid => Self::InvalidExport("invalid export contents".to_owned()),
+        }
+    }
+}
+impl From<str::Utf8Error> for ProtonPassImportError {
+    fn from(_: str::Utf8Error) -> Self {
         Self::InvalidExport("invalid export contents".to_owned())
     }
 }
@@ -360,7 +368,10 @@ pub(super) mod tests {
                 ProtonPassImportRefusal::InvalidData,
                 "case {index}"
             );
-            assert_eq!(error.translation_key(), PasswordImportKey::InvalidExport);
+            assert_eq!(
+                PasswordImportKey::from(&error),
+                PasswordImportKey::InvalidExport
+            );
         }
         Ok(())
     }

@@ -1,9 +1,11 @@
 //! Guarded string updates run inside one database transaction.
 use super::{ReadStringRecordRequest, StoredStringRecord, TransactionMode};
+#[cfg(test)]
+use crate::IdbPutStringRequest;
 use crate::KeyringDbLocalKeyEntryForAppIdFromStore;
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::{NookDatabase, NookError};
-use nook_auth2::{CredentialFingerprint, CredentialLabel};
+use nook_auth2::{CredentialFingerprint, CredentialLabel, WebAuthnCredentialId};
 use nook_core::AppId;
 
 pub(crate) struct IndexedDbUpdate<'a, F> {
@@ -93,7 +95,7 @@ impl StringUpdateGuard<'_> {
                 }
             }
         };
-        let authorized = wrapped.credential_id().is_ok_and(|bytes| {
+        let authorized = WebAuthnCredentialId::try_from(&wrapped).is_ok_and(|bytes| {
             &CredentialLabel::from(CredentialFingerprint::from(&bytes)) == expected
         });
         Ok(if authorized {
@@ -109,37 +111,33 @@ impl StringUpdateGuard<'_> {
     }
 }
 
-impl NookDatabase {
-    pub(crate) async fn idb_update_string<F>(
+/// A serialized mutation can only be applied after admission in this transaction.
+#[derive(derive_more::From)]
+pub(crate) struct AtomicStringWrite(String);
+
+impl AtomicStringWrite {
+    pub(crate) async fn update<F>(
         request: IndexedDbUpdate<'_, F>,
     ) -> Result<StringUpdateResult, NookError>
     where
-        F: FnOnce(StoredStringRecord) -> Result<String, NookError>,
+        F: FnOnce(StoredStringRecord) -> Result<Self, NookError>,
     {
         let IndexedDbUpdate { key, guard, update } = request;
-        match guard.authorize(key).await? {
+        let admitted = match guard.authorize(key).await? {
             StringAdmission::Rejected(transaction) => {
                 transaction.done().await.map_err(|error| {
                     NookError::IndexedDb(format!("Atomic string guard completion error: {error:?}"))
                 })?;
-                Ok(StringUpdateResult::GuardRejected)
+                return Ok(StringUpdateResult::GuardRejected);
             }
-            StringAdmission::Authorized(admitted) => admitted.apply(update).await,
-        }
-    }
-}
-
-impl AuthorizedStringUpdate<'_> {
-    async fn apply(
-        self,
-        update: impl FnOnce(StoredStringRecord) -> Result<String, NookError>,
-    ) -> Result<StringUpdateResult, NookError> {
-        let Self {
+            StringAdmission::Authorized(admitted) => admitted,
+        };
+        let AuthorizedStringUpdate {
             _connection,
             key,
             transaction,
             store,
-        } = self;
+        } = admitted;
         let id_key = serde_wasm_bindgen::to_value(key).map_err(|error| {
             NookError::IndexedDb(format!("Atomic string update key error: {error:?}"))
         })?;
@@ -149,7 +147,7 @@ impl AuthorizedStringUpdate<'_> {
             context: "Atomic string update",
         })
         .await?;
-        let updated = update(current)?;
+        let Self(updated) = update(current)?;
         let updated_value = serde_wasm_bindgen::to_value(&updated).map_err(|error| {
             NookError::IndexedDb(format!("Atomic string update encode error: {error:?}"))
         })?;
@@ -170,6 +168,22 @@ impl AuthorizedStringUpdate<'_> {
     }
 }
 
+#[cfg(test)]
+impl AtomicStringWrite {
+    pub(in crate::storage) fn assert_wire(&self, expected: &str) {
+        let Self(value) = self;
+        assert!(
+            value.eq(expected),
+            "stored marker must preserve its exact wire representation"
+        );
+    }
+
+    pub(in crate::storage) async fn install_fixture(&self, key: &str) -> Result<(), NookError> {
+        let Self(value) = self;
+        NookDatabase::idb_put_string(IdbPutStringRequest { key, value }).await
+    }
+}
+
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
@@ -183,12 +197,14 @@ mod tests {
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
         assert_eq!(
-            NookDatabase::idb_update_string(IndexedDbUpdate {
+            AtomicStringWrite::update(IndexedDbUpdate {
                 key: "device_access_profile",
                 guard: StringUpdateGuard::Unconditional,
                 update: |value| match value {
-                    StoredStringRecord::Stored(raw) => Ok(format!("{raw}-updated")),
-                    StoredStringRecord::MissingKey => Ok("-updated".to_owned()),
+                    StoredStringRecord::Stored(raw) =>
+                        Ok(AtomicStringWrite::from(format!("{raw}-updated"))),
+                    StoredStringRecord::MissingKey =>
+                        Ok(AtomicStringWrite::from("-updated".to_owned())),
                 }
             })
             .await?,
@@ -203,7 +219,7 @@ mod tests {
             .await;
         assert!(matches!(
             rename,
-            Err(rejection) if rejection.failure() == NookFailure::Validation(ValidationKind::DeviceIdInvalid)
+            Err(rejection) if NookFailure::from(&rejection) == NookFailure::Validation(ValidationKind::DeviceIdInvalid)
         ));
         assert_eq!(
             NookDatabase::idb_get_string("device_access_profile").await?,

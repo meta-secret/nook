@@ -15,7 +15,7 @@ use crate::{
     NookAuthenticationPageObservations, NookAuthenticationWorkflowMatch,
     NookBrowserExtensionInstallation, NookBrowserExtensionMembership, NookKeyringHealth,
 };
-use nook_core::AuthenticationWorkflowMatch;
+use nook_core::AuthenticationOutcomeObservation;
 use nook_core::{KeyringHealth, KeyringHealthAssessment};
 use nook_i18n::TranslationLookup;
 use nook_i18n::{AppLocale, SupportedAppLocale};
@@ -55,7 +55,16 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn device_protection_status_name(status: nook_core::DeviceProtectionStatus) -> String {
-    status.as_str().to_owned()
+    use nook_core::DeviceProtectionStatus;
+
+    match status {
+        DeviceProtectionStatus::Loading => "loading".to_owned(),
+        DeviceProtectionStatus::Missing => "missing".to_owned(),
+        DeviceProtectionStatus::Passkey => "passkey".to_owned(),
+        DeviceProtectionStatus::Unlocked => "unlocked".to_owned(),
+        DeviceProtectionStatus::Error => "error".to_owned(),
+        DeviceProtectionStatus::DevicePassphrase => "word-pin".to_owned(),
+    }
 }
 
 #[wasm_bindgen]
@@ -75,13 +84,13 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
     extension_installation: NookBrowserExtensionInstallation,
     extension_membership: NookBrowserExtensionMembership,
 ) -> NookKeyringHealth {
-    NookKeyringHealth::from_core(KeyringHealth::assess(KeyringHealthAssessment {
+    NookKeyringHealth::from(KeyringHealth::assess(KeyringHealthAssessment {
         copy_provider_count: (copy_provider_count as usize).into(),
         device_join_provider_count: (device_join_provider_count as usize).into(),
         device_count: (device_count as usize).into(),
         stored_item_count: (stored_item_count as usize).into(),
-        extension_installation: extension_installation.to_core(),
-        extension_membership: extension_membership.to_core(),
+        extension_installation: extension_installation.into(),
+        extension_membership: extension_membership.into(),
     }))
 }
 
@@ -90,11 +99,7 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_workflow_snapshot(
     observations: &NookAuthenticationPageObservations,
 ) -> NookAuthenticationWorkflowMatch {
-    NookAuthenticationWorkflowMatch::from_core(
-        AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
-            observations.as_core(),
-        ),
-    )
+    NookAuthenticationWorkflowMatch::from(observations)
 }
 
 #[wasm_bindgen]
@@ -110,8 +115,8 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
     observation: &NookAuthenticationOutcomeObservation,
     timeout_ms: u32,
 ) -> NookAuthenticationOutcomeVerdict {
-    NookAuthenticationOutcomeVerdict::from_core(
-        (observation.to_core()).classify_authentication_outcome(timeout_ms.into()),
+    NookAuthenticationOutcomeVerdict::from(
+        AuthenticationOutcomeObservation::from(observation).classify_authentication_outcome(timeout_ms.into()),
     )
 }
 
@@ -120,8 +125,8 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn classify_authentication_outcome_with_default_timeout(
     observation: &NookAuthenticationOutcomeObservation,
 ) -> NookAuthenticationOutcomeVerdict {
-    NookAuthenticationOutcomeVerdict::from_core(
-        (observation.to_core())
+    NookAuthenticationOutcomeVerdict::from(
+        AuthenticationOutcomeObservation::from(observation)
             .classify_authentication_outcome(nook_core::DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS),
     )
 }
@@ -233,6 +238,27 @@ mod tests {
     use nook_i18n::keys;
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[test]
+    fn device_protection_names_preserve_the_browser_contract() {
+        use nook_core::DeviceProtectionStatus;
+
+        let names = [
+            DeviceProtectionStatus::Loading,
+            DeviceProtectionStatus::Missing,
+            DeviceProtectionStatus::Passkey,
+            DeviceProtectionStatus::Unlocked,
+            DeviceProtectionStatus::Error,
+            DeviceProtectionStatus::DevicePassphrase,
+        ]
+        .map(device_protection_status_name);
+        assert_eq!(
+            names,
+            [
+                "loading", "missing", "passkey", "unlocked", "error", "word-pin"
+            ]
+        );
+    }
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]

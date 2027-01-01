@@ -276,10 +276,10 @@ mod tests {
                 return Ok(());
             };
             let observation = self.source(snapshot)?;
-            let mut source = observation
-                .classify_authentication_workflow()
-                .snapshot()
-                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let mut source = AuthenticationWorkflowSnapshot::try_from(
+                AuthenticationWorkflowMatch::from(observation),
+            )
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
             source.observation_index = snapshot.observation_index;
             prop_assert_eq!(snapshot, source);
             prop_assert!(matches!(

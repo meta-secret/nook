@@ -78,35 +78,34 @@ pub enum PersonalFieldKind {
     CardSecurityCode,
 }
 
-impl PersonalFieldKind {
-    /// Record family whose values fill this kind.
-    #[must_use]
-    pub const fn group(self) -> PersonalFieldGroup {
-        match self {
-            Self::GivenName
-            | Self::AdditionalName
-            | Self::FamilyName
-            | Self::FullName
-            | Self::BirthDate
-            | Self::BirthDay
-            | Self::BirthMonth
-            | Self::BirthYear
-            | Self::Email
-            | Self::Phone => PersonalFieldGroup::Person,
-            Self::StreetAddress
-            | Self::AddressLine1
-            | Self::AddressLine2
-            | Self::AddressLevel1
-            | Self::AddressLevel2
-            | Self::PostalCode
-            | Self::CountryCode
-            | Self::CountryName => PersonalFieldGroup::Address,
-            Self::CardholderName
-            | Self::CardNumber
-            | Self::CardExpiration
-            | Self::CardExpirationMonth
-            | Self::CardExpirationYear
-            | Self::CardSecurityCode => PersonalFieldGroup::Card,
+/// Record family whose values fill this kind.
+impl From<PersonalFieldKind> for PersonalFieldGroup {
+    fn from(kind: PersonalFieldKind) -> Self {
+        match kind {
+            PersonalFieldKind::GivenName
+            | PersonalFieldKind::AdditionalName
+            | PersonalFieldKind::FamilyName
+            | PersonalFieldKind::FullName
+            | PersonalFieldKind::BirthDate
+            | PersonalFieldKind::BirthDay
+            | PersonalFieldKind::BirthMonth
+            | PersonalFieldKind::BirthYear
+            | PersonalFieldKind::Email
+            | PersonalFieldKind::Phone => Self::Person,
+            PersonalFieldKind::StreetAddress
+            | PersonalFieldKind::AddressLine1
+            | PersonalFieldKind::AddressLine2
+            | PersonalFieldKind::AddressLevel1
+            | PersonalFieldKind::AddressLevel2
+            | PersonalFieldKind::PostalCode
+            | PersonalFieldKind::CountryCode
+            | PersonalFieldKind::CountryName => Self::Address,
+            PersonalFieldKind::CardholderName
+            | PersonalFieldKind::CardNumber
+            | PersonalFieldKind::CardExpiration
+            | PersonalFieldKind::CardExpirationMonth
+            | PersonalFieldKind::CardExpirationYear
+            | PersonalFieldKind::CardSecurityCode => Self::Card,
         }
     }
 }
@@ -130,11 +129,11 @@ pub struct ClassifiedPersonalField {
     pub evidence: PersonalFieldEvidence,
 }
 
-impl PersonalFieldKind {
-    const fn classified(self, evidence: PersonalFieldEvidence) -> ClassifiedPersonalField {
-        ClassifiedPersonalField {
-            kind: self,
-            group: self.group(),
+impl ClassifiedPersonalField {
+    fn new(kind: PersonalFieldKind, evidence: PersonalFieldEvidence) -> Self {
+        Self {
+            kind,
+            group: PersonalFieldGroup::from(kind),
             evidence,
         }
     }
@@ -171,28 +170,25 @@ impl From<&PageInputFieldObservation> for PersonalFieldClassification {
                 AuthenticationInputRole::NonAuthentication(_)
                 | AuthenticationInputRole::Unrelated(_),
                 _,
-            ) => Self::from_declaration(input),
-        }
-    }
-}
-
-impl PersonalFieldClassification {
-    fn from_declaration(input: &PageInputFieldObservation) -> Self {
-        match AutocompleteDeclaration::from_tokens(&input.autocomplete_tokens) {
-            AutocompleteDeclaration::Declared(AutocompleteFieldName::Personal(kind)) => {
-                Self::Classified(kind.classified(PersonalFieldEvidence::Autocomplete))
-            }
-            AutocompleteDeclaration::Declared(AutocompleteFieldName::Other(_)) => {
-                Self::Unclassified
-            }
-            AutocompleteDeclaration::Absent | AutocompleteDeclaration::Unrecognized => {
-                match IdentityTextKind::from_page_input(input) {
-                    IdentityTextKind::Matched(kind) => {
-                        Self::Classified(kind.classified(PersonalFieldEvidence::IdentityText))
-                    }
-                    IdentityTextKind::Unmatched => Self::Unclassified,
+            ) => match AutocompleteDeclaration::from(input.autocomplete_tokens.as_slice()) {
+                AutocompleteDeclaration::Declared(AutocompleteFieldName::Personal(kind)) => {
+                    Self::Classified(ClassifiedPersonalField::new(
+                        kind,
+                        PersonalFieldEvidence::Autocomplete,
+                    ))
                 }
-            }
+                AutocompleteDeclaration::Declared(AutocompleteFieldName::Other(_)) => {
+                    Self::Unclassified
+                }
+                AutocompleteDeclaration::Absent | AutocompleteDeclaration::Unrecognized => {
+                    match IdentityTextKind::from(input) {
+                        IdentityTextKind::Matched(kind) => Self::Classified(
+                            ClassifiedPersonalField::new(kind, PersonalFieldEvidence::IdentityText),
+                        ),
+                        IdentityTextKind::Unmatched => Self::Unclassified,
+                    }
+                }
+            },
         }
     }
 }
@@ -230,7 +226,7 @@ mod tests {
         kind: PersonalFieldKind,
         evidence: PersonalFieldEvidence,
     ) -> PersonalFieldClassification {
-        PersonalFieldClassification::Classified(kind.classified(evidence))
+        PersonalFieldClassification::Classified(ClassifiedPersonalField::new(kind, evidence))
     }
 
     #[test]
@@ -272,13 +268,25 @@ mod tests {
             CardSecurityCode,
         ];
         for kind in person {
-            assert_eq!(kind.group(), PersonalFieldGroup::Person, "{kind:?}");
+            assert_eq!(
+                PersonalFieldGroup::from(kind),
+                PersonalFieldGroup::Person,
+                "{kind:?}"
+            );
         }
         for kind in address {
-            assert_eq!(kind.group(), PersonalFieldGroup::Address, "{kind:?}");
+            assert_eq!(
+                PersonalFieldGroup::from(kind),
+                PersonalFieldGroup::Address,
+                "{kind:?}"
+            );
         }
         for kind in card {
-            assert_eq!(kind.group(), PersonalFieldGroup::Card, "{kind:?}");
+            assert_eq!(
+                PersonalFieldGroup::from(kind),
+                PersonalFieldGroup::Card,
+                "{kind:?}"
+            );
         }
     }
 

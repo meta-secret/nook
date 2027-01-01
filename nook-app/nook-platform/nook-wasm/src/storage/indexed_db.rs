@@ -24,7 +24,9 @@
 //!   not contain plaintext key material.
 mod atomic_string;
 mod device_identity;
-pub(crate) use atomic_string::{IndexedDbUpdate, StringUpdateGuard, StringUpdateResult};
+pub(crate) use atomic_string::{
+    AtomicStringWrite, IndexedDbUpdate, StringUpdateGuard, StringUpdateResult,
+};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use nook_core::ActiveVaultScope;
 mod local_vault;
@@ -87,7 +89,7 @@ pub struct VaultRegistry {
     pub vaults: Vec<VaultRegistryEntry>,
 }
 
-/// Named values required by `NookDatabase::secret_search_bucket_key`.
+/// A vault search bucket in the v2 cache.
 #[derive(Clone, Copy)]
 pub(crate) enum SecretSearchBucketKeyRequest<'a> {
     Existing {
@@ -141,14 +143,16 @@ impl NookDatabase {
     }
 }
 
-impl NookDatabase {
-    fn secret_search_bucket_key(request: SecretSearchBucketKeyRequest<'_>) -> String {
+struct VaultCacheKey(String);
+
+impl From<SecretSearchBucketKeyRequest<'_>> for VaultCacheKey {
+    fn from(request: SecretSearchBucketKeyRequest<'_>) -> Self {
         match request {
             SecretSearchBucketKeyRequest::Existing { store_id, bucket } => {
-                format!("secret_search_v2:{store_id}:{bucket:02}")
+                Self(format!("secret_search_v2:{store_id}:{bucket:02}"))
             }
             SecretSearchBucketKeyRequest::Write { store_id, bucket } => {
-                format!("secret_search_v2:{store_id}:{bucket:02}")
+                Self(format!("secret_search_v2:{store_id}:{bucket:02}"))
             }
         }
     }
@@ -363,13 +367,11 @@ mod unit_tests {
     #[wasm_bindgen_test]
     fn storage_keys_keep_each_namespace_and_bucket_shape() {
         assert_eq!(NookDatabase::vault_blob_key("store-a"), "vault:store-a");
-        assert_eq!(
-            NookDatabase::secret_search_bucket_key(SecretSearchBucketKeyRequest::Existing {
-                store_id: "store-a",
-                bucket: 3
-            }),
-            "secret_search_v2:store-a:03"
-        );
+        VaultCacheKey::from(SecretSearchBucketKeyRequest::Existing {
+            store_id: "store-a",
+            bucket: 3,
+        })
+        .assert_address("secret_search_v2:store-a:03");
     }
 
     #[wasm_bindgen_test]
@@ -379,9 +381,9 @@ mod unit_tests {
             r#"{"vaults":[{"store_id":"invalid","label":"Work"}]}"#,
             r#"{"vaults":[{"store_id":"store_abcdefghijk","label":" "}]}"#,
         ] {
-            assert!(VaultRegistry::decode(invalid).is_err());
+            assert!(VaultRegistry::try_from(invalid).is_err());
         }
-        let registry = VaultRegistry::decode(
+        let registry = VaultRegistry::try_from(
             r#"{"vaults":[{"store_id":"store_abcdefghijk","label":"Work"}]}"#,
         )?;
         assert_eq!(
@@ -502,6 +504,7 @@ mod unit_tests {
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod sentinel_genesis_storage_tests {
+    use nook_core::VaultFormatDocument;
     use rexie::Rexie;
 
     use super::*;
@@ -689,7 +692,7 @@ mod sentinel_genesis_storage_tests {
         else {
             anyhow::bail!("renamed vault missing");
         };
-        let renamed_name = nook_core::VaultFormatDocument::from(renamed.as_str())
+        let renamed_name = VaultFormatDocument::from(renamed.as_str())
             .name()
             .map_err(NookError::from)?;
         assert!(matches!(

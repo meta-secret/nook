@@ -82,14 +82,10 @@ mod tests {
 
     const JOIN_KEYRING: &str = r#"{"type":"nook:extension-session-join-keyring","payload":{"keyringId":"identity-1","memberLabel":"Nook Extension","keyringEvents":["event-1"],"queue":{"kind":"message-default"}}}"#;
 
-    fn validated(request: &str) -> ExtensionSessionRequestValidation {
-        ExtensionSessionRequestValidation::validate_extension_session_request_json(request)
-    }
-
     #[test]
     fn joining_a_keyring_carries_its_log_and_no_credential() -> anyhow::Result<()> {
         assert_eq!(
-            validated(JOIN_KEYRING),
+            ExtensionSessionRequestValidation::from(JOIN_KEYRING),
             ExtensionSessionRequestValidation::Accepted
         );
         let request: ExtensionSessionRequest = serde_json::from_str(JOIN_KEYRING)?;
@@ -99,7 +95,7 @@ mod tests {
             r#""keyringEvents":["event-1"],"githubPat":"ghp_secret","#,
         );
         assert_eq!(
-            validated(&with_token),
+            ExtensionSessionRequestValidation::from(with_token.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
         Ok(())
@@ -111,7 +107,7 @@ mod tests {
         let from_mount = r#"{"type":"nook:extension-session-connect-keyring-vault","payload":{"vaultStoreId":"store_abcdefghijk","source":{"kind":"mount","mountProviderId":"provider-1"},"queue":{"kind":"message-default"}}}"#;
         for request in [from_records, from_mount] {
             assert_eq!(
-                validated(request),
+                ExtensionSessionRequestValidation::from(request),
                 ExtensionSessionRequestValidation::Accepted
             );
         }
@@ -121,7 +117,7 @@ mod tests {
             r#""mountProviderId":"provider-1","githubPat":"ghp_secret""#,
         );
         assert_eq!(
-            validated(&with_token),
+            ExtensionSessionRequestValidation::from(with_token.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
     }
@@ -130,7 +126,7 @@ mod tests {
     fn refreshing_keyring_vaults_names_paired_vaults_and_no_credential() {
         let request = r#"{"type":"nook:extension-session-refresh-keyring-vaults","payload":{"pairedVaultStoreIds":["store_abcdefghijk"],"queue":{"kind":"message-default"}}}"#;
         assert_eq!(
-            validated(request),
+            ExtensionSessionRequestValidation::from(request),
             ExtensionSessionRequestValidation::Accepted
         );
         let with_provider = request.replace(
@@ -138,7 +134,7 @@ mod tests {
             r#""providers":[],"pairedVaultStoreIds""#,
         );
         assert_eq!(
-            validated(&with_provider),
+            ExtensionSessionRequestValidation::from(with_provider.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
     }
@@ -150,12 +146,14 @@ mod tests {
         let activate = r#"{"type":"nook:extension-session-activate-keyring","payload":{"appId":"app-1","queue":{"kind":"message-default"}}}"#;
         for request in [begin, cancel, activate] {
             assert_eq!(
-                validated(request),
+                ExtensionSessionRequestValidation::from(request),
                 ExtensionSessionRequestValidation::Accepted
             );
         }
         assert_eq!(
-            validated(&begin.replace(r#""label":"Work","#, "")),
+            ExtensionSessionRequestValidation::from(
+                begin.replace(r#""label":"Work","#, "").as_str()
+            ),
             ExtensionSessionRequestValidation::Rejected
         );
     }

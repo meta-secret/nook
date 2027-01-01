@@ -16,7 +16,7 @@ use nook_core::{
 use super::{ICloudDiscovery, ICloudDiscoveryRequest, ICloudEventStore, ICloudPublication};
 use crate::NookError;
 use crate::storage::checked_event_write::EventWriteProvider;
-use crate::storage::cloud_floor::CloudFloor;
+use crate::storage::cloud_floor::{CloudFloor, ProviderFloorRef};
 use crate::storage::event_store::EventStore;
 use crate::storage::provider_vault_listing::{
     CheckedKeyringWrite, CountedVaultNamespace, DirectLog, ListedVault, ObservedVault,
@@ -82,7 +82,8 @@ impl ProviderLocation for ICloudLocation<'_> {
         {
             return Err(NookError::CloudInventoryConflict);
         }
-        let floor = CloudFloor::new(&self.floor_ref()?, placed);
+        let target = ProviderFloorRef::try_from(self)?;
+        let floor = CloudFloor::new(&target, placed);
         floor.check(&current.ids).await?;
         if current.ids.is_empty() {
             return Ok(Vec::new());
@@ -113,11 +114,12 @@ impl ProviderLocation for ICloudLocation<'_> {
         &self,
         keyring_id: &KeyringId,
     ) -> impl Future<Output = Result<PlacedNamespace, NookError>> {
-        future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
+        future::ready(Ok(PlacedNamespace::from(keyring_id.clone())))
     }
 
     async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {
-        let floor = CloudFloor::new(&self.floor_ref()?, write.namespace());
+        let target = ProviderFloorRef::try_from(self)?;
+        let floor = CloudFloor::new(&target, write.namespace());
         floor.check(write.approved()).await?;
         self.store(write.namespace())
             .publish_events(ICloudPublication {

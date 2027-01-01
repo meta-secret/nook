@@ -45,16 +45,6 @@ pub(crate) struct Identifiers {
     paths: BTreeSet<String>,
 }
 
-pub(crate) fn pascal_case(key: &str) -> String {
-    key.split(|ch: char| !ch.is_ascii_alphanumeric())
-        .filter_map(|word| {
-            let mut chars = word.chars();
-            let first = chars.next()?;
-            Some(format!("{}{}", first.to_ascii_uppercase(), chars.as_str()))
-        })
-        .collect()
-}
-
 pub(crate) fn typescript_string(value: &str) -> String {
     format!(
         "'{}'",
@@ -69,7 +59,10 @@ pub(crate) fn typescript_string(value: &str) -> String {
 fn camel_case(key: &str) -> String {
     let mut words = key.split('_');
     let first = words.next().unwrap_or_default();
-    format!("{first}{}", words.map(pascal_case).collect::<String>())
+    format!(
+        "{first}{}",
+        words.map(Catalogs::pascal_case).collect::<String>()
+    )
 }
 
 impl TryFrom<BTreeSet<String>> for Identifiers {
@@ -113,7 +106,7 @@ impl Identifiers {
     fn unique_names<'a>(keys: impl Iterator<Item = &'a str>) -> Result<(), RenderError> {
         let mut names = BTreeMap::new();
         for key in keys {
-            let name = pascal_case(key);
+            let name = Catalogs::pascal_case(key);
             if let Some(older) = names.insert(name.clone(), key) {
                 return Err(RenderError::IdentifierCollision {
                     older: older.to_owned(),
@@ -130,7 +123,12 @@ impl Identifiers {
             "{HEADER}\n// The Rust-owned locale catalogs are the source of truth.\nexport const I18N_KEYS = {{\n"
         );
         for key in &self.paths {
-            writeln!(out, "  {}: {},", pascal_case(key), typescript_string(key))?;
+            writeln!(
+                out,
+                "  {}: {},",
+                Catalogs::pascal_case(key),
+                typescript_string(key)
+            )?;
         }
         out.push_str("} as const\n\nexport type I18nKey = (typeof I18N_KEYS)[keyof typeof I18N_KEYS]\nexport type PasswordImportMessageKeys = {\n");
         for field in IMPORT_FIELDS {
@@ -149,7 +147,7 @@ impl Identifiers {
                     out,
                     "    {}: I18N_KEYS.{},",
                     camel_case(field),
-                    pascal_case(key)
+                    Catalogs::pascal_case(key)
                 )?;
             }
             out.push_str("  },\n");
@@ -202,7 +200,10 @@ impl Catalogs {
 
     fn bootstrap_locale(&self, selection: Selection) -> Result<String, RenderError> {
         let messages = self.compose(selection);
-        let code = selection.locale.code();
+        let code = match selection.locale {
+            Locale::En => "en",
+            Locale::Ru => "ru",
+        };
         let mut out = format!("  {code}: {{\n");
         for &(name, key) in BOOTSTRAP {
             let Lookup::Message(value) = messages.lookup(key) else {
@@ -247,7 +248,7 @@ impl Identifiers {
         let mut outputs = Vec::new();
         let directory = root.join(CATEGORY_DIR);
         for (category, leaves) in categories {
-            let name = format!("{}Key", pascal_case(category));
+            let name = format!("{}Key", Catalogs::pascal_case(category));
             let source = RustCategory {
                 category,
                 name: &name,
@@ -287,7 +288,7 @@ impl RustCategory<'_> {
         );
         let mut arms = String::new();
         for leaf in leaves {
-            let variant = pascal_case(leaf);
+            let variant = Catalogs::pascal_case(leaf);
             let uppercase = variant.starts_with(|c: char| c.is_ascii_uppercase());
             if !uppercase || variant == "Self" {
                 return Err(RenderError::InvalidVariant {
@@ -413,7 +414,7 @@ mod tests {
             writeln!(
                 fixture,
                 "assert_eq!(keys::{}Key::Title.as_str(), \"{category}.title\");",
-                pascal_case(category)
+                Catalogs::pascal_case(category)
             )?;
         }
         fixture.push('}');

@@ -96,6 +96,15 @@ impl fmt::Debug for AuthenticatorSecret {
     }
 }
 
+impl TryFrom<&str> for AuthenticatorSecret {
+    type Error = ValidationError;
+
+    /// Parse a complete TOTP URI, including its protocol and issuer requirements.
+    fn try_from(uri: &str) -> Result<Self, Self::Error> {
+        Self::try_from(OtpauthInput(uri))
+    }
+}
+
 impl AuthenticatorSecret {
     pub fn validate(&self) -> Result<(), ValidationError> {
         CheckedAuthenticator::try_from(self).map(|_| ())
@@ -141,7 +150,7 @@ impl AuthenticatorSecret {
             AuthenticatorIssuerHosts::require_bundled()?.resolve_website_host(request)
         };
         if let AuthenticatorHostResolution::Resolved(host) = host {
-            self.website_url = format!("https://{}", host.as_str());
+            host.apply_inferred_website(&mut self);
         }
         Ok(self)
     }
@@ -162,7 +171,7 @@ impl AuthenticatorSecret {
         website_url: &str,
     ) -> Result<Self, ValidationError> {
         let mut item = if secret_or_uri.trim().starts_with("otpauth://") {
-            Self::from_otpauth_uri(secret_or_uri)?
+            Self::try_from(secret_or_uri)?
         } else {
             let secret = TotpSecret::try_from(secret_or_uri)?;
             let protocol = ProtocolParameters::try_from(&FormProtocolInput {
@@ -196,13 +205,9 @@ impl AuthenticatorSecret {
             .normalize()
     }
 
-    pub fn from_otpauth_uri(uri: &str) -> Result<Self, ValidationError> {
-        OtpauthInput(uri).into_authenticator()
-    }
-
     /// Validate an `otpauth://totp/...` URI and return non-secret preview fields.
     pub fn preview_otpauth_uri(uri: &str) -> Result<OtpauthPreview, ValidationError> {
-        let item = Self::from_otpauth_uri(uri)?;
+        let item = Self::try_from(uri)?;
         Ok(OtpauthPreview {
             issuer: item.issuer.clone(),
             account: item.account.clone(),
@@ -218,7 +223,7 @@ impl AuthenticatorSecret {
         uri: &str,
         unix_seconds: TotpUnixSeconds,
     ) -> Result<TotpCode, ValidationError> {
-        Self::from_otpauth_uri(uri)?.current_code(unix_seconds)
+        Self::try_from(uri)?.current_code(unix_seconds)
     }
 }
 
@@ -251,7 +256,7 @@ impl From<u64> for TotpUnixSeconds {
 impl TotpUnixSeconds {
     fn window(self, period: TotpPeriod) -> TotpWindow {
         let Self(seconds) = self;
-        let duration = period.duration().as_secs();
+        let duration = Duration::from(period).as_secs();
         TotpWindow {
             counter_bytes: (seconds / duration).to_be_bytes(),
             seconds_remaining: (duration - seconds % duration).into(),
@@ -402,7 +407,7 @@ impl fmt::Debug for TotpCode {
 mod tests {
     use super::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
     use crate::errors::SecretPayloadError;
-    use crate::{SecretType, SecretValue, ValidationError};
+    use crate::{SecretPayloadYaml, SecretType, SecretValue, ValidationError};
     use zeroize::{Zeroize, Zeroizing};
 
     struct RfcTotpFixture<'a> {
@@ -410,27 +415,25 @@ mod tests {
         secret: &'a [u8],
     }
 
-    impl RfcTotpFixture<'_> {
-        fn secret(&self) -> anyhow::Result<TotpSecret> {
-            let encoded = match self.secret.len() {
+    impl TryFrom<RfcTotpFixture<'_>> for AuthenticatorSecret {
+        type Error = ValidationError;
+
+        fn try_from(fixture: RfcTotpFixture<'_>) -> Result<Self, Self::Error> {
+            let encoded = match fixture.secret.len() {
                 20 => "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
                 32 => "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA",
                 64 => {
                     "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA"
                 }
-                _ => panic!("unsupported fixture"),
+                _ => return Err(ValidationError::AuthenticatorSecretInvalid),
             };
-            Ok(TotpSecret::try_from(encoded)?)
-        }
-
-        fn authenticator(&self) -> anyhow::Result<AuthenticatorSecret> {
-            Ok(AuthenticatorSecret {
+            Ok(Self {
                 issuer: "RFC".to_owned(),
                 account: "test".to_owned(),
                 website_url: String::new(),
-                secret: self.secret()?,
-                algorithm: self.algorithm,
-                digits: TotpDigits::try_from(8)?,
+                secret: TotpSecret::try_from(encoded)?,
+                algorithm: fixture.algorithm,
+                digits: TotpDigits::Eight,
                 period: TotpPeriod::default(),
                 backup_codes: Vec::new(),
             })
@@ -452,11 +455,10 @@ mod tests {
             obsolete: &'a str,
         }
 
-        let mut item = RfcTotpFixture {
+        let mut item = AuthenticatorSecret::try_from(RfcTotpFixture {
             algorithm: TotpAlgorithm::Sha1,
             secret: b"12345678901234567890",
-        }
-        .authenticator()?;
+        })?;
         item.account.clear();
         let incomplete = Zeroizing::new(serde_yaml::to_string(&Incomplete {
             issuer: &item.issuer,
@@ -476,7 +478,10 @@ mod tests {
         ));
         let value = SecretValue::Authenticator(item);
         assert_eq!(
-            SecretValue::from_yaml(SecretType::Authenticator, &value.to_yaml()?)?,
+            SecretValue::from_yaml(
+                SecretType::Authenticator,
+                &SecretPayloadYaml::try_from(&value)?
+            )?,
             value
         );
         Ok(())
@@ -484,16 +489,15 @@ mod tests {
 
     #[test]
     fn stored_authenticator_rejects_oversized_recovery_codes() -> anyhow::Result<()> {
-        let mut item = RfcTotpFixture {
+        let mut item = AuthenticatorSecret::try_from(RfcTotpFixture {
             algorithm: TotpAlgorithm::Sha1,
             secret: b"12345678901234567890",
-        }
-        .authenticator()?;
+        })?;
         item.backup_codes
             .push("x".repeat(super::MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1));
         let invalid = Zeroizing::new(serde_yaml::to_string(&item)?);
         assert!(matches!(
-            SecretValue::Authenticator(item).to_yaml(),
+            SecretPayloadYaml::try_from(&SecretValue::Authenticator(item)),
             Err(SecretPayloadError::Validation(
                 ValidationError::AuthenticatorBackupCodesInvalid
             ))
@@ -509,9 +513,8 @@ mod tests {
 
     #[test]
     fn diagnostics_never_show_otp_material() -> anyhow::Result<()> {
-        let mut item = AuthenticatorSecret::from_otpauth_uri(
-            "otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP",
-        )?;
+        let mut item =
+            AuthenticatorSecret::try_from("otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP")?;
         item.backup_codes.push("sensitive-recovery-code".into());
         let code = item.current_code(59_u64.into())?;
         let diagnostic = format!("{item:?} {:?} {code:?}", item.secret);
@@ -538,31 +541,28 @@ mod tests {
         ];
         for (timestamp, expected_sha1, expected_sha256, expected_sha512) in cases {
             assert_eq!(
-                RfcTotpFixture {
+                AuthenticatorSecret::try_from(RfcTotpFixture {
                     algorithm: TotpAlgorithm::Sha1,
                     secret: sha1
-                }
-                .authenticator()?
+                })?
                 .current_code(timestamp.into())?
                 .code,
                 expected_sha1
             );
             assert_eq!(
-                RfcTotpFixture {
+                AuthenticatorSecret::try_from(RfcTotpFixture {
                     algorithm: TotpAlgorithm::Sha256,
                     secret: sha256
-                }
-                .authenticator()?
+                })?
                 .current_code(timestamp.into())?
                 .code,
                 expected_sha256
             );
             assert_eq!(
-                RfcTotpFixture {
+                AuthenticatorSecret::try_from(RfcTotpFixture {
                     algorithm: TotpAlgorithm::Sha512,
                     secret: sha512
-                }
-                .authenticator()?
+                })?
                 .current_code(timestamp.into())?
                 .code,
                 expected_sha512
@@ -587,7 +587,7 @@ mod tests {
         assert_eq!(item.account, "alice@example.com");
         assert_eq!(item.algorithm, TotpAlgorithm::Sha256);
         assert_eq!(item.digits, TotpDigits::Eight);
-        assert_eq!(item.period.duration().as_secs(), 45);
+        assert_eq!(item.period, TotpPeriod::try_from(45)?);
         assert_eq!(item.backup_codes, ["first-code", "second-code"]);
         item.zeroize();
         assert!(item.secret.as_str().is_empty());
@@ -598,7 +598,7 @@ mod tests {
     fn current_code_from_otpauth_matches_persisted_secret() -> anyhow::Result<()> {
         let uri = "otpauth://totp/Mock%20Auth:alice-2fa%40nook.test?secret=JBSWY3DPEHPK3PXP&issuer=Mock%20Auth";
         let from_uri = AuthenticatorSecret::current_code_from_otpauth_uri(uri, 59.into())?;
-        let from_secret = AuthenticatorSecret::from_otpauth_uri(uri)?.current_code(59.into())?;
+        let from_secret = AuthenticatorSecret::try_from(uri)?.current_code(59.into())?;
         assert_eq!(from_uri.code, from_secret.code);
         assert_eq!(from_uri.seconds_remaining, 1.into());
         assert_eq!(from_uri.period, TotpPeriod::default());
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(preview.account, "alice@example.com");
         assert_eq!(preview.algorithm, TotpAlgorithm::Sha256);
         assert_eq!(preview.digits, TotpDigits::Eight);
-        assert_eq!(preview.period.duration().as_secs(), 45);
+        assert_eq!(preview.period, TotpPeriod::try_from(45)?);
         assert!(
             AuthenticatorSecret::preview_otpauth_uri("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP")
                 .is_err()

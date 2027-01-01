@@ -94,8 +94,7 @@ impl SentinelGenesisSession {
         let Roster::Collecting(mut open) = self.participants else {
             return Err(self.reject(MultiDeviceError::SentinelGenesisRosterFull));
         };
-        let Ok(available) = SentinelParticipantCount::try_from_len(open.participants.len() + 1)
-        else {
+        let Ok(available) = SentinelParticipantCount::try_from(open.participants.len() + 1) else {
             return Err(Self {
                 request: self.request,
                 participants: Roster::Collecting(open),
@@ -165,8 +164,7 @@ impl CompletedGenesis {
         }
     }
     fn validate_issuer(&self, signing_key: &SigningKey) -> MultiDeviceResult<()> {
-        if DeviceSigningPublicKey::from_signing_key(signing_key)
-            != self.request.initiator_signing_public_key
+        if DeviceSigningPublicKey::from(signing_key) != self.request.initiator_signing_public_key
             || !self.participants.iter().any(|participant| {
                 participant.device_id == self.request.initiator_device_id
                     && participant.signing_public_key == self.request.initiator_signing_public_key
@@ -209,7 +207,9 @@ impl ReadySentinelGenesis<'_> {
         // record has parsed and every delivery has been signed.
         let mut deliveries = Vec::with_capacity(share_records.len());
         for (participant, record) in participants.iter().zip(&share_records) {
-            let VaultMetaRecord::SentinelShare(device_id, share) = (record).classify()? else {
+            let VaultMetaRecord::SentinelShare(device_id, share) =
+                VaultMetaRecord::try_from(record)?
+            else {
                 return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
             };
             if device_id != participant.device_id {

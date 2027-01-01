@@ -74,7 +74,8 @@ TypeScript and Svelte must not become alternate authorities for:
 ### Rust plaintext ownership
 
 Give each secret a Rust owner, a purpose and a cleanup event. Keep
-long-lived keys in validated, redacted types. Borrow the smallest value
+long-lived keys in validated, redacted types. Borrow the smallest
+[typed domain value](../../dev-core/docs/architecture/typed-newtypes.md#keep-behavior-on-domain-types)
 needed for an operation. Protect each owned plaintext buffer as soon
 as it exists, including input awaiting validation. Cleanup must cover
 success, rejection, cancellation, replacement, lock and teardown.

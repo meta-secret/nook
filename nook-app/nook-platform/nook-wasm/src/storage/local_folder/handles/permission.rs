@@ -55,7 +55,7 @@ impl OpenedLocalFolder {
 impl WritePermission {
     async fn query(handle: Object) -> Result<Self, NookError> {
         let descriptor = FolderObject::permission_descriptor()?;
-        let folder = FolderObject::new(&handle);
+        let folder = FolderObject::from(&handle);
         let FolderMethod::Callable(query) = folder.method("queryPermission")? else {
             return Ok(Self::Ready(OpenedLocalFolder {
                 access: FolderAccess::BrowserEnforced(handle),
@@ -86,7 +86,7 @@ impl WritePermission {
 
 impl PendingPermission {
     async fn request(self) -> Result<OpenedLocalFolder, NookError> {
-        let folder = FolderObject::new(&self.handle);
+        let folder = FolderObject::from(&self.handle);
         let FolderMethod::Callable(request) = folder.method("requestPermission")? else {
             return Err(NookError::Database(
                 "Folder permission was not granted.".to_owned(),

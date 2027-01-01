@@ -5,8 +5,9 @@ use super::{S3EventStore, S3Storage};
 use crate::NookError;
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{
-    S3HeadPayload, S3ObjectWrite, S3Placement, S3PlacementClaim, S3PlacementRemoval, S3Request,
-    S3RequestFailure, S3VerifiedPlacementDelete, StoreId, VaultPlacement,
+    S3HeadNamespace, S3HeadPayload, S3ListObjects, S3ObjectWrite, S3Placement, S3PlacementClaim,
+    S3PlacementRemoval, S3Request, S3RequestFailure, S3VerifiedPlacementDelete, StoreId,
+    VaultPlacement,
 };
 use reqwest::StatusCode;
 
@@ -29,7 +30,7 @@ impl S3Storage<'_> {
 
 impl S3EventStore<'_> {
     pub(super) async fn verify_placement(&self) -> Result<(), NookError> {
-        if let S3Placement::Vault(claim) = self.head_namespace().placement() {
+        if let S3Placement::Vault(claim) = S3Placement::from(S3HeadNamespace::from(self)) {
             let request = claim
                 .read(self.storage.signer())
                 .signed_for(S3Request::PlacementRead)?;
@@ -41,7 +42,7 @@ impl S3EventStore<'_> {
     }
 
     pub(super) async fn ensure_placement(&self) -> Result<(), NookError> {
-        let S3Placement::Vault(claim) = self.head_namespace().placement() else {
+        let S3Placement::Vault(claim) = S3Placement::from(S3HeadNamespace::from(self)) else {
             return Ok(());
         };
         let get = claim
@@ -61,7 +62,7 @@ impl S3EventStore<'_> {
             if response.status == StatusCode::CONFLICT {
                 continue;
             }
-            if response.into_object_write().at(S3Request::PlacementWrite)?
+            if S3ObjectWrite::try_from(response).at(S3Request::PlacementWrite)?
                 == S3ObjectWrite::AlreadyExists
             {
                 let get = claim
@@ -80,13 +81,13 @@ impl S3EventStore<'_> {
     }
 
     pub(super) async fn placement_removal(&self) -> Result<PlacementRemoval, NookError> {
-        let S3Placement::Vault(claim) = self.head_namespace().placement() else {
+        let S3Placement::Vault(claim) = S3Placement::from(S3HeadNamespace::from(self)) else {
             return Ok(PlacementRemoval::KeyringLog);
         };
         let request = self
             .storage
             .signer()
-            .list_objects(&claim.listing())
+            .list_objects(&S3ListObjects::from(&claim))
             .signed_for(S3Request::ObjectList)?;
         let listing = request.receive_head(S3HeadPayload::Listing).await?;
         let S3PlacementRemoval::Present(removal) =

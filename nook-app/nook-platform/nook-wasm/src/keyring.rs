@@ -61,23 +61,17 @@ pub enum NookSelectedVaultKeyringContextKind {
     LinkedWithCurrent,
 }
 
-struct LocalAppProtection {
-    app_id: nook_core::AppId,
-    protection: nook_core::DeviceAccessProtectionKind,
+struct LocalAppProtection<'a> {
+    app_id: &'a nook_core::AppId,
+    protection: DeviceAccessProtectionKind,
 }
 
-impl LocalAppProtection {
-    fn local_app_protections(key_store: &nook_core::LocalKeyStore) -> Vec<LocalAppProtection> {
-        key_store
-            .entries()
-            .iter()
-            .map(|entry| LocalAppProtection {
-                app_id: entry.app_id().clone(),
-                protection: nook_core::DeviceAccessProtectionKind::classify(
-                    &entry.wrapped_app_key(),
-                ),
-            })
-            .collect()
+impl<'a> From<&'a nook_core::LocalKeyStoreEntry> for LocalAppProtection<'a> {
+    fn from(entry: &'a nook_core::LocalKeyStoreEntry) -> Self {
+        Self {
+            app_id: entry.app_id(),
+            protection: DeviceAccessProtectionKind::from(&entry.wrapped_app_key()),
+        }
     }
 }
 
@@ -101,7 +95,7 @@ impl NookKeyringMemberSnapshot {
     fn from_member(
         member: &nook_core::KeyringMember,
         current_app_id: &CurrentAppId,
-        local_protections: &[LocalAppProtection],
+        local_protections: &[LocalAppProtection<'_>],
     ) -> Self {
         Self {
             app_id: member.app_id.as_str().to_owned(),
@@ -109,7 +103,7 @@ impl NookKeyringMemberSnapshot {
             current_browser: matches!(current_app_id, CurrentAppId::Identified(app_id) if member.app_id == *app_id),
             local_protection: local_protections
                 .iter()
-                .find(|entry| entry.app_id == member.app_id)
+                .find(|entry| entry.app_id == &member.app_id)
                 .map_or(DeviceAccessProtectionKind::Missing, |entry| {
                     entry.protection
                 }),
@@ -180,7 +174,7 @@ impl NookKeyringSnapshot {
     async fn from_stored_record(
         record: &nook_core::Keyring,
         current_app_id: &CurrentAppId,
-        local_protections: &[LocalAppProtection],
+        local_protections: &[LocalAppProtection<'_>],
     ) -> Result<Self, NookError> {
         let mut snapshot = Self::from_record(record, current_app_id, local_protections);
         // A named but empty keyring already has a control log. Only check
@@ -199,7 +193,7 @@ impl NookKeyringSnapshot {
     fn from_record(
         record: &nook_core::Keyring,
         current_app_id: &CurrentAppId,
-        local_protections: &[LocalAppProtection],
+        local_protections: &[LocalAppProtection<'_>],
     ) -> Self {
         let app_id = record
             .members
@@ -238,7 +232,7 @@ impl NookKeyringSnapshot {
                 NookKeyringLocalAccessKind::CurrentBrowser
             } else if local_protections
                 .iter()
-                .any(|entry| record.has_app_id(&entry.app_id))
+                .any(|entry| record.has_app_id(entry.app_id))
             {
                 NookKeyringLocalAccessKind::ThisBrowser
             } else {
@@ -457,12 +451,8 @@ impl NookKeyringDirectorySnapshot {
     async fn keyring_directory_snapshot_for_session(
         request: BrowserKeyringDirectorySnapshotForSession<'_>,
     ) -> Result<NookKeyringDirectorySnapshot, crate::NookError> {
-        let BrowserKeyringDirectorySnapshotForSession {
-            session_app_id,
-            session_unlocked,
-            selected_store_id,
-        } = request;
-        let session_app_id = session_app_id.trim();
+        let session_app_id = request.session_app_id.trim();
+        let selected_store_id = request.selected_store_id;
         let projection = NookDatabase::load_local_keyring_projection(session_app_id).await?;
         let protected = projection.protected;
         let current_app = if session_app_id.is_empty() {
@@ -477,11 +467,15 @@ impl NookKeyringDirectorySnapshot {
         };
         let directory = projection.directory;
         let key_store = projection.key_store;
-        let local_protections = LocalAppProtection::local_app_protections(&key_store);
+        let local_protections = key_store
+            .entries()
+            .iter()
+            .map(LocalAppProtection::from)
+            .collect::<Vec<_>>();
         let access = NookDeviceAccessSnapshot::device_access_snapshot_for_session_with_protected(
             BrowserDeviceAccessSnapshotForSessionWithProtected {
                 session_device_id: session_app_id,
-                session_unlocked,
+                session_unlocked: request.session_unlocked,
                 protected,
             },
         )
@@ -493,7 +487,7 @@ impl NookKeyringDirectorySnapshot {
         let selected_keyrings = match selected_store_id {
             VaultSnapshotScope::Directory => directory.keyrings().iter().collect(),
             VaultSnapshotScope::Selected(store_id) => {
-                KeyringVaultLinks::new(&KeyringVaultLinksRequest {
+                KeyringVaultLinks::from(KeyringVaultLinksRequest {
                     directory: &directory,
                     store_id,
                 })
@@ -564,7 +558,7 @@ pub async fn select_keyring(keyring_id: String) -> Result<(), crate::NookRejecti
     NookDatabase::update_keyring_directory(move |directory| {
         directory
             .select(&keyring_id)
-            .map_err(|rejected| NookError::from(rejected.into_cause()))
+            .map_err(|rejected| NookError::from(nook_core::MultiDeviceError::from(rejected)))
     })
     .await
     .map_err(Into::into)
@@ -586,7 +580,11 @@ pub async fn load_keyring_snapshot() -> Result<NookKeyringSnapshotLoad, crate::N
         ));
     };
     let key_store = NookDatabase::load_local_key_store().await?;
-    let local_protections = LocalAppProtection::local_app_protections(&key_store);
+    let local_protections = key_store
+        .entries()
+        .iter()
+        .map(LocalAppProtection::from)
+        .collect::<Vec<_>>();
     Ok(NookKeyringSnapshotLoad(
         NookKeyringSnapshotLoadValue::Present(
             NookKeyringSnapshot::from_stored_record(&record, &current_app, &local_protections)
@@ -598,7 +596,7 @@ pub async fn load_keyring_snapshot() -> Result<NookKeyringSnapshotLoad, crate::N
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AppKey, Keyring};
+    use nook_core::{AppKey, Keyring, MultiDeviceError};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -612,10 +610,11 @@ mod tests {
         let store_id = nook_core::StoreId::generate()?;
         let opened_keyring = record
             .generate_vault_dek(store_id.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(MultiDeviceError::from)
+            .map_err(NookError::from)?;
         record = opened_keyring.keyring;
         let local_protections = [LocalAppProtection {
-            app_id: app_key.app_id().clone(),
+            app_id: app_key.app_id(),
             protection: DeviceAccessProtectionKind::PasskeyStandard,
         }];
 
@@ -685,7 +684,7 @@ mod tests {
             nook_core::KeyringKeyKind::NotOnThisBrowser
         );
         let passphrase_protections = [LocalAppProtection {
-            app_id: app_key.app_id().clone(),
+            app_id: app_key.app_id(),
             protection: DeviceAccessProtectionKind::DevicePassphrase,
         }];
         let passphrase_snapshot = NookKeyringSnapshot::from_record(

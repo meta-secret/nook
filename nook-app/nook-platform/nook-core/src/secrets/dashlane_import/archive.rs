@@ -22,14 +22,13 @@ impl<'a> DashlaneArchive<'a> {
     pub(super) fn plan(mut self) -> Result<DashlaneImportPlan, DashlaneImportError> {
         let mut selected = Vec::new();
         for index in self.archive.indices() {
-            let name = self
-                .archive
-                .name(index)
-                .map_err(DashlaneImportError::archive)?;
+            let name = self.archive.name(index)?;
             if !(DashlaneEntryName { name: &name }).is_csv() {
                 continue;
             }
-            if let DashlaneEntryKind::Supported(kind) = (DashlaneEntryName { name: &name }).kind() {
+            if let DashlaneEntryKind::Supported(kind) =
+                DashlaneEntryKind::from(&DashlaneEntryName { name: &name })
+            {
                 selected.push((kind, index));
             }
         }
@@ -69,8 +68,8 @@ impl<'a> DashlaneArchive<'a> {
             .read(ArchiveEntry::Csv(index))
             .map_err(|error| match error {
                 EntryError::TooLarge => DashlaneImportError::CsvTooLarge,
-                other @ (EntryError::Invalid | EntryError::Missing(_)) => {
-                    DashlaneImportError::archive(other)
+                EntryError::Invalid | EntryError::Missing(_) => {
+                    DashlaneImportError::InvalidArchive("invalid export contents".to_owned())
                 }
             })?;
         Ok(ReadDashlaneEntry { archive: self, csv })
@@ -98,8 +97,11 @@ impl DashlaneEntryName<'_> {
     fn normalized(&self) -> String {
         CsvHeader::from(self.basename().trim_end_matches(".csv")).normalized()
     }
-    fn kind(&self) -> DashlaneEntryKind {
-        self.normalized()
+}
+impl From<&DashlaneEntryName<'_>> for DashlaneEntryKind {
+    fn from(entry: &DashlaneEntryName<'_>) -> Self {
+        entry
+            .normalized()
             .parse()
             .map_or(DashlaneEntryKind::Ignored, DashlaneEntryKind::Supported)
     }
@@ -168,7 +170,7 @@ pub(super) mod tests {
         ] {
             let entry = DashlaneEntryName { name };
             assert_eq!(entry.is_csv(), csv);
-            assert_eq!(entry.kind(), kind);
+            assert_eq!(DashlaneEntryKind::from(&entry), kind);
         }
     }
 

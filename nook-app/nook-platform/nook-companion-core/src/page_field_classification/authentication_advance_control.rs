@@ -195,11 +195,11 @@ struct CheckedAuthenticationControl<'a> {
 impl CheckedAuthenticationControl<'_> {
     fn credential_update_destination(&self) -> bool {
         self.observation.new_password_field_count.is_nonzero()
-            && (AuthenticationRouteIdentity::new(&self.destination.route_identity)
+            && (AuthenticationRouteIdentity::from(self.destination.route_identity.as_str())
                 .indicates_registration()
-                || AuthenticationRouteIdentity::new(&self.destination.route_identity)
+                || AuthenticationRouteIdentity::from(self.destination.route_identity.as_str())
                     .indicates_password_recovery()
-                || AuthenticationRouteIdentity::new(&self.destination.route_identity)
+                || AuthenticationRouteIdentity::from(self.destination.route_identity.as_str())
                     .indicates_password_update())
     }
 }

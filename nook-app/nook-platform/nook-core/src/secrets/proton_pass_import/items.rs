@@ -11,11 +11,12 @@ enum ExportFieldExclusion {
     EmptyText,
     UnsupportedValue,
 }
-use super::super::import_support::{ImportMetadata, SourceLabelMetadata};
+use super::super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use super::{ProtonPassImportError, ProtonPassImportPlan, ProtonPassPasskeySkips};
-use crate::CreditCardFields;
-use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
-use crate::{CreditCardSecret, LoginSecret, SecretValue, SecureNoteSecret};
+use crate::secrets::import_support::{
+    ImportItemDisposition, ImportSkipReason, ImportedCardDetails, ImportedCardExpiry,
+};
+use crate::{LoginSecret, SecretValue, SecureNoteSecret};
 use identity::ProtonPassIdentityContent;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -232,7 +233,7 @@ struct ProtonPassNotes<'a> {
     notes: &'a mut String,
 }
 impl ProtonPassNotes<'_> {
-    fn append(self, metadata: impl IntoIterator<Item = (String, String)>) {
+    fn append(self, metadata: impl IntoIterator<Item = ImportMetadataEntry>) {
         ImportMetadata {
             heading: "Proton Pass",
             entries: metadata,
@@ -249,30 +250,42 @@ struct ProtonPassVaultItem<'a> {
     vault_name: &'a str,
 }
 impl ProtonPassVaultItem<'_> {
-    fn metadata(&self, selection: &ProtonPassMetadataSelection<'_>) -> Vec<(String, String)> {
+    fn metadata(&self, selection: &ProtonPassMetadataSelection<'_>) -> Vec<ImportMetadataEntry> {
         let item = &self.item;
         let vault_name = self.vault_name;
         let primary_url = selection.primary_url;
         let selected_username = selection.username;
         let mut metadata = Vec::new();
         if !vault_name.trim().is_empty() {
-            metadata.push(("vault".to_owned(), vault_name.trim().to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "vault".to_owned().into(),
+                value: vault_name.trim().to_owned().into(),
+            });
         }
         if let ProtonPassState::Trashed = item.state {
-            metadata.push(("state".to_owned(), "trashed".to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "state".to_owned().into(),
+                value: "trashed".to_owned().into(),
+            });
         }
         if item.pinned {
-            metadata.push(("pinned".to_owned(), "true".to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "pinned".to_owned().into(),
+                value: "true".to_owned().into(),
+            });
         }
         let content = &item.data.content;
         if !content.item_email.trim().is_empty() && content.item_email.trim() != selected_username {
-            metadata.push(("email".to_owned(), content.item_email.trim().to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "email".to_owned().into(),
+                value: content.item_email.trim().to_owned().into(),
+            });
         }
         if !content.totp_uri.expose_secret().trim().is_empty() {
-            metadata.push((
-                "totp".to_owned(),
-                content.totp_uri.expose_secret().to_owned(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "totp".to_owned().into(),
+                value: content.totp_uri.expose_secret().to_owned().into(),
+            });
         }
         metadata.extend(
             content
@@ -280,7 +293,10 @@ impl ProtonPassVaultItem<'_> {
                 .iter()
                 .filter(|url| !url.trim().is_empty() && url.trim() != primary_url)
                 .enumerate()
-                .map(|(index, url)| (format!("url[{}]", index + 2), url.trim().to_owned())),
+                .map(|(index, url)| ImportMetadataEntry {
+                    key: format!("url[{}]", index + 2).into(),
+                    value: url.trim().to_owned().into(),
+                }),
         );
         metadata.extend(
             item.data
@@ -294,14 +310,17 @@ impl ProtonPassVaultItem<'_> {
                     } else {
                         format!("field.{}", field.field_name.trim())
                     };
-                    Some((name, value))
+                    Some(ImportMetadataEntry {
+                        key: name.into(),
+                        value: value.into(),
+                    })
                 }),
         );
         if !item.files.is_empty() {
-            metadata.push((
-                "attachments_skipped".to_owned(),
-                item.files.len().to_string(),
-            ));
+            metadata.push(ImportMetadataEntry {
+                key: "attachments_skipped".to_owned().into(),
+                value: item.files.len().to_string().into(),
+            });
         }
         metadata
     }
@@ -331,13 +350,11 @@ impl ProtonPassVaultItem<'_> {
             primary_url: website_url.as_str(),
             username,
         });
-        if let Ok(name) = (SourceLabelMetadata {
+        if let Ok(name) = ImportMetadataEntry::try_from(SourceLabelMetadata {
             key: "name",
             label: &item.data.metadata.name,
             website_url: website_url.as_str(),
-        })
-        .entry()
-        {
+        }) {
             metadata.insert(0, name);
         }
         let username = username.to_owned();
@@ -371,56 +388,63 @@ impl ProtonPassVaultItem<'_> {
         let item = &self.item;
 
         let content = &item.data.content;
-        let (expiration_month, expiration_year) = ProtonPassExpiration {
+        let expiration = ImportedCardExpiry::from(ProtonPassExpiration {
             raw: &content.expiration_date,
-        }
-        .month_year();
+        });
         let mut metadata = self.metadata(&ProtonPassMetadataSelection {
             primary_url: "",
             username: "",
         });
         if !content.pin.trim().is_empty() {
-            metadata.push(("pin".to_owned(), content.pin.trim().to_owned()));
+            metadata.push(ImportMetadataEntry {
+                key: "pin".to_owned().into(),
+                value: content.pin.trim().to_owned().into(),
+            });
         }
         let mut notes = zeroize::Zeroizing::new(mem::take(&mut self.item.data.metadata.note));
         let content = &self.item.data.content;
         ProtonPassNotes { notes: &mut notes }.append(metadata);
-        CreditCardSecret::from_fields(CreditCardFields {
+        expiration.import_card(&ImportedCardDetails {
             title: self.item.data.metadata.name.trim(),
             cardholder_name: content.cardholder_name.trim(),
             number: content.number.trim(),
-            expiration_month: expiration_month.trim(),
-            expiration_year: expiration_year.trim(),
             cvv: content.verification_number.trim(),
             notes: &notes,
         })
-        .map_or(
-            ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard),
-            |card| ImportItemDisposition::Imported(SecretValue::CreditCard(card)),
-        )
     }
 }
 struct ProtonPassExpiration<'a> {
     raw: &'a str,
 }
-impl ProtonPassExpiration<'_> {
-    fn month_year(&self) -> (String, String) {
-        let trimmed = self.raw.trim();
+impl From<ProtonPassExpiration<'_>> for ImportedCardExpiry {
+    fn from(expiry: ProtonPassExpiration<'_>) -> Self {
+        let trimmed = expiry.raw.trim();
         if let Some((year, month)) = trimmed.split_once('-') {
-            return (month.trim().to_owned(), year.trim().to_owned());
+            return Self {
+                month: month.trim().to_owned().into(),
+                year: year.trim().to_owned().into(),
+            };
         }
         if let Some((month, year)) = trimmed.split_once('/') {
-            return (month.trim().to_owned(), year.trim().to_owned());
+            return Self {
+                month: month.trim().to_owned().into(),
+                year: year.trim().to_owned().into(),
+            };
         }
-        (String::new(), String::new())
+        Self {
+            month: String::new().into(),
+            year: String::new().into(),
+        }
     }
 }
 impl TryFrom<&str> for ProtonPassExport {
     type Error = ProtonPassImportError;
-    fn try_from(json: &str) -> Result<Self, ProtonPassImportError> {
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
         serde_json::from_str(json).map_err(|_| ProtonPassImportError::InvalidData)
     }
 }
+
 impl ProtonPassExport {
     #[must_use]
     pub(super) fn plan(self) -> ProtonPassImportPlan {
@@ -438,7 +462,7 @@ impl ProtonPassExport {
                 let disposition = match item.item.data.item_type {
                     ProtonPassItemKind::Login => {
                         let keys = mem::take(&mut item.item.data.content.passkeys);
-                        let converted = keys.convert();
+                        let converted = passkeys::Converted::from(keys);
                         if converted.keep_login(&item.item.data) {
                             items.push(item.login());
                         }
@@ -471,6 +495,7 @@ impl ProtonPassExport {
 
 #[cfg(test)]
 mod tests {
+    use super::ImportedCardExpiry;
     use super::{ProtonPassExpiration, ProtonPassExport, ProtonPassField, ProtonPassItemKind};
     use crate::SecretValue;
 
@@ -560,9 +585,12 @@ mod tests {
             ("2030-12/01", "12/01", "2030"),
             ("invalid", "", ""),
         ] {
-            assert_eq!(
-                ProtonPassExpiration { raw }.month_year(),
-                (month.to_owned(), year.to_owned())
+            assert!(
+                ImportedCardExpiry::from(ProtonPassExpiration { raw }).eq(&ImportedCardExpiry {
+                    month: month.to_owned().into(),
+                    year: year.to_owned().into()
+                }),
+                "imported card expiry differs"
             );
         }
     }

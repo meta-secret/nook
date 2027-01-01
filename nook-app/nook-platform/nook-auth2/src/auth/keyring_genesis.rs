@@ -91,11 +91,11 @@ mod tests {
 
         for app_key in [&first, &second] {
             assert_eq!(
-                VaultRecordView::new(&records).secrets_key(app_key)?,
+                VaultRecordView::from(records.as_slice()).secrets_key(app_key)?,
                 keys.secrets_key
             );
             assert_eq!(
-                VaultRecordView::new(&records).members_key(app_key)?,
+                VaultRecordView::from(records.as_slice()).members_key(app_key)?,
                 keys.members_key
             );
         }

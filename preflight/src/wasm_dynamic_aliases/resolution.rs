@@ -373,7 +373,7 @@ impl DynamicWasmAliases<'_> {
                         node: argument,
                         source,
                     })
-                    .static_javascript_string()
+                    .decode_static_literal()
                     .ok()
                 })
                 .ok_or(AliasResolutionFailure::MissingModuleArgument);

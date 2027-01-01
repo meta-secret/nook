@@ -22,7 +22,7 @@ pub(super) fn event_fixture() -> anyhow::Result<(EventId, EventStorageBytes, Vau
             schema_version: VaultEventSchemaVersion::CURRENT,
             store_id: nook_core::StoreId::parse("store_testtoken11")?,
             actor_id: signing.actor_id()?,
-            actor_signing_public_key: signing.public_key(),
+            actor_signing_public_key: (&signing).into(),
             parents: Vec::new(),
             created_at: IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
             key_epoch: EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
@@ -40,7 +40,7 @@ fn projected_epoch_keys_use_the_current_auth_envelopes() -> anyhow::Result<()> {
     let identity = AppKey::generate()?;
     let keys = nook_core::VaultKeys::generate()?;
     let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-    let meta = VaultMetaState::from_stored_records(&[auth])?;
+    let meta = VaultMetaState::try_from([auth].as_slice())?;
 
     let resolved = NookVaultManager::projected_epoch_keys(&meta, &identity)?;
 
@@ -120,6 +120,29 @@ fn empty_and_same_store_classifications_sync_on() -> anyhow::Result<()> {
     ] {
         AdmittedFolder::try_from(&classification)?;
     }
+    Ok(())
+}
+
+#[test]
+fn external_event_writes_preserve_signed_bytes_and_reject_a_mismatched_id() -> anyhow::Result<()> {
+    let (event_id, bytes, event) = event_fixture()?;
+    let write = LocalEventWrite::try_from(ExternalEventLogRecord {
+        event_id: event_id.to_string(),
+        event,
+    })?;
+    assert_eq!(write.event_id, event_id);
+    assert_eq!(write.bytes, bytes);
+
+    let (_, _, other_event) = event_fixture()?;
+    assert!(matches!(
+        LocalEventWrite::try_from(ExternalEventLogRecord {
+            event_id: event_id.to_string(),
+            event: other_event,
+        }),
+        Err(nook_core::VaultError::Event(
+            EventError::EventStoreIdMismatch { .. }
+        ))
+    ));
     Ok(())
 }
 
@@ -238,7 +261,7 @@ async fn wasm_adopting_the_active_epoch_is_idempotent_when_unlocked() -> anyhow:
     let epoch = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
     let previous = crate::storage::event_db::StoredKeyEpoch::Recorded(epoch.clone());
     manager.event_log.key_epoch = previous.clone();
-    manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+    manager.vault.crypto = VaultCryptoState::try_from(keys)?;
     let projection = nook_core::VaultProjection {
         epoch: ProjectionEpoch::Current(nook_core::KeyEpoch(epoch)),
         ..Default::default()
@@ -303,7 +326,7 @@ async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -
         })
         .await?;
     manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-        provider: ProviderCacheRef::fixture("local-outbox-test"),
+        provider: ProviderCacheRef::from("local-outbox-test"),
         connection: nook_core::StorageConnection::Local,
     });
     let rejected = manager
