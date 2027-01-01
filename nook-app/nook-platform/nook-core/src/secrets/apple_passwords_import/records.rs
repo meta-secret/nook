@@ -23,7 +23,7 @@ impl ApplePasswordsColumn {
     fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
         match self {
             Self::Title => headers.find(&["Title"]),
-            Self::Url => headers.find(&["URL"]),
+            Self::Url => headers.find(&["url"]),
             Self::Username => headers.find(&["Username"]),
             Self::Password => RequiredPasswordHeader::Standard(headers).find(),
         }

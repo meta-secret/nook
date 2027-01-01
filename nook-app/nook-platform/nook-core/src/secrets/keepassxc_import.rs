@@ -40,7 +40,7 @@ impl KeePassXcColumn {
             Self::Title => headers.find(&["Title"]),
             Self::Username => headers.find(&["Username"]),
             Self::Password => RequiredPasswordHeader::Standard(headers).find(),
-            Self::Url => headers.find(&["URL"]),
+            Self::Url => headers.find(&["url"]),
             Self::Notes => headers.find(&["Notes"]),
         }
     }
