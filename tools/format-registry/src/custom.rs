@@ -5,6 +5,7 @@ mod generation;
 
 use std::{collections::BTreeMap, fs, path::Path};
 
+use crate::CheckpointField;
 use generation::{GenerationState, StaticCodec};
 use nook_app_common::ObjectVersion;
 use quote::ToTokens;
@@ -28,7 +29,7 @@ pub enum CodecError {
     #[error("{0}")]
     Event(#[from] nook_event_log::EventError),
     #[error("checkpoint field {key} failed round trip")]
-    CheckpointRoundTrip { key: &'static str },
+    CheckpointRoundTrip { key: CheckpointField },
     #[error("storage key {key} does not identify revision {revision}")]
     StorageRevision {
         key: String,

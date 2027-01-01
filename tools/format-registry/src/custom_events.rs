@@ -8,6 +8,15 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::path::Path;
 
+/// Checkpoint fields inspected by the release registry.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, strum::Display, strum::EnumString)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum CheckpointField {
+    VaultName,
+    RotatedMetaRecords,
+}
+
 pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, CodecError> {
     let value = match rust_type {
         "nook_auth2::wire::metadata::DeviceSigningPublicKey" => {
@@ -30,9 +39,10 @@ pub(crate) fn wire(_root: &Path, rust_type: &str) -> Result<Option<Value>, Codec
         }
         "nook_event_log::epoch_vault_name::EpochVaultName" => {
             let named = EpochVaultName::from(OpaqueCiphertext::from("ciphertext".to_owned()));
-            json!({"field":"vault_name",
-                "unnamed":checkpoint_field(EpochVaultName::Unnamed, "vault_name")?,
-                "named":checkpoint_field(named, "vault_name")?})
+            let field = CheckpointField::VaultName;
+            json!({"field":field,
+                "unnamed":field.witness(EpochVaultName::Unnamed)?,
+                "named":field.witness(named)?})
         }
         _ => return Ok(None),
     };
@@ -50,22 +60,34 @@ fn rejects<T: DeserializeOwned>(input: &str) -> bool {
     serde_json::from_value::<T>(json!(input)).is_err()
 }
 
-fn checkpoint_field(name: EpochVaultName, key: &'static str) -> Result<Value, CodecError> {
-    let operation = VaultOperation::EpochCheckpoint {
-        secrets: Vec::new(),
-        members_checkpoint_hash: Sha256Hex::try_from("00".repeat(32)).map_err(EventError::from)?,
-        rotated_meta_records: EpochMetadataState::from(Vec::new()),
-        vault_name: name,
-    };
-    let encoded = serde_json::to_value(&operation)?;
-    let decoded: VaultOperation = serde_json::from_value(encoded.clone())?;
-    if decoded != operation {
-        return Err(CodecError::CheckpointRoundTrip { key });
+impl CheckpointField {
+    fn witness(self, name: EpochVaultName) -> Result<Value, CodecError> {
+        let operation = VaultOperation::EpochCheckpoint {
+            secrets: Vec::new(),
+            members_checkpoint_hash: Sha256Hex::try_from("00".repeat(32))
+                .map_err(EventError::from)?,
+            rotated_meta_records: EpochMetadataState::from(Vec::new()),
+            vault_name: name,
+        };
+        let encoded = serde_json::to_value(&operation)?;
+        match serde_json::from_value::<VaultOperation>(encoded.clone()) {
+            Ok(decoded) if decoded == operation => {}
+            Ok(_) => return Err(CodecError::CheckpointRoundTrip { key: self }),
+            Err(error) => return Err(error.into()),
+        }
+        let stored = encoded
+            .as_object()
+            .into_iter()
+            .flatten()
+            .find_map(|(key, value)| match key.parse::<Self>() {
+                Ok(field) if field == self => Some(value),
+                Ok(_) | Err(_) => None,
+            });
+        Ok(match stored {
+            Some(value) => json!({"stored":value}),
+            None => json!({"omitted":true}),
+        })
     }
-    Ok(match encoded.get(key) {
-        Some(value) => json!({"stored":value}),
-        None => json!({"omitted":true}),
-    })
 }
 
 #[cfg(test)]
@@ -99,8 +121,12 @@ mod tests {
 
     #[test]
     fn checkpoints_require_an_explicit_metadata_replacement() -> Result<(), CodecError> {
-        let field = checkpoint_field(EpochVaultName::Unnamed, "rotated_meta_records")?;
-        assert_eq!(field, json!({"stored":[]}));
+        let key = CheckpointField::RotatedMetaRecords;
+        assert_eq!(key.witness(EpochVaultName::Unnamed)?, json!({"stored":[]}));
+        assert_eq!(
+            CodecError::CheckpointRoundTrip { key }.to_string(),
+            "checkpoint field rotated_meta_records failed round trip"
+        );
         Ok(())
     }
 }
