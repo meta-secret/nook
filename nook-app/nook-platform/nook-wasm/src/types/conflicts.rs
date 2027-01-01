@@ -167,11 +167,11 @@ impl NookSecurityConflict {
                     match rotation {
                         EpochRotationReason::Genesis => labels.push("genesis".to_owned()),
                         EpochRotationReason::DeviceRevoked => {
-                            labels.push("device-revoked".to_owned())
+                            labels.push("device-revoked".to_owned());
                         }
                         EpochRotationReason::AccessGrant => labels.push("access-grant".to_owned()),
                         EpochRotationReason::ConcurrentVaultMutation => {
-                            labels.push("concurrent-vault-mutation".to_owned())
+                            labels.push("concurrent-vault-mutation".to_owned());
                         }
                     }
                 }

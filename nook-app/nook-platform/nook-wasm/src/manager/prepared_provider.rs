@@ -103,7 +103,7 @@ impl GithubRepositoryPath {
         GitHubRepository::prepared(token, path)
     }
 
-    fn store<'a>(&'a self, access: GithubEventAccess<'a>) -> GitHubEventStore<'a> {
+    fn store<'a>(&'a self, access: &GithubEventAccess<'a>) -> GitHubEventStore<'a> {
         let Self(repo) = self;
         GitHubEventStore {
             token: access.token,
@@ -127,7 +127,7 @@ impl From<&GithubRepositoryPath> for ProviderFloorRef {
 
 impl PreparedGithub {
     fn store<'a>(&'a self, placed: &'a PlacedNamespace) -> GitHubEventStore<'a> {
-        self.repository.store(GithubEventAccess {
+        self.repository.store(&GithubEventAccess {
             token: &self.token,
             placed,
         })
