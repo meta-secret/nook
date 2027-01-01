@@ -42,6 +42,83 @@ impl DashlaneColumn {
     }
 }
 
+// Credential title and note aliases do not apply to the required secure-note headers.
+enum DashlaneOptionalColumn {
+    Username2,
+    Username3,
+    CredentialTitle,
+    CredentialNote,
+    Url,
+    Category,
+    OtpSecret,
+    OtpUrl,
+    AccountName,
+    AccountHolder,
+    CardNumber,
+    Code,
+    ExpirationMonth,
+    ExpirationYear,
+    DocumentNumber,
+    DocumentName,
+    IssueDate,
+    ExpirationDate,
+    PlaceOfIssue,
+    FirstName,
+    MiddleName,
+    LastName,
+    DateOfBirth,
+    ItemName,
+    Address,
+    AddressApartment,
+    City,
+    State,
+    Zip,
+    Country,
+    AccountNumber,
+    RoutingNumber,
+    IssuingBank,
+}
+
+impl DashlaneOptionalColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Username2 => headers.find(&["username2"]),
+            Self::Username3 => headers.find(&["username3"]),
+            Self::CredentialTitle => headers.find(&["title", "name"]),
+            Self::CredentialNote => headers.find(&["note", "notes"]),
+            Self::Url => headers.find(&["url", "website"]),
+            Self::Category => headers.find(&["category", "folder"]),
+            Self::OtpSecret => headers.find(&["otpSecret", "otp_secret"]),
+            Self::OtpUrl => headers.find(&["otpUrl", "otp_url"]),
+            Self::AccountName => headers.find(&["account_name", "account name"]),
+            Self::AccountHolder => headers.find(&["account_holder", "account holder"]),
+            Self::CardNumber => headers.find(&["cc_number", "cc number"]),
+            Self::Code => headers.find(&["code", "cvv"]),
+            Self::ExpirationMonth => headers.find(&["expiration_month", "expiration month"]),
+            Self::ExpirationYear => headers.find(&["expiration_year", "expiration year"]),
+            Self::DocumentNumber => headers.find(&["number"]),
+            Self::DocumentName => headers.find(&["name"]),
+            Self::IssueDate => headers.find(&["issue_date"]),
+            Self::ExpirationDate => headers.find(&["expiration_date"]),
+            Self::PlaceOfIssue => headers.find(&["place_of_issue"]),
+            Self::FirstName => headers.find(&["first_name"]),
+            Self::MiddleName => headers.find(&["middle_name"]),
+            Self::LastName => headers.find(&["last_name"]),
+            Self::DateOfBirth => headers.find(&["date_of_birth"]),
+            Self::ItemName => headers.find(&["item_name"]),
+            Self::Address => headers.find(&["address"]),
+            Self::AddressApartment => headers.find(&["address_apartment"]),
+            Self::City => headers.find(&["city"]),
+            Self::State => headers.find(&["state"]),
+            Self::Zip => headers.find(&["zip"]),
+            Self::Country => headers.find(&["country"]),
+            Self::AccountNumber => headers.find(&["account_number", "account number"]),
+            Self::RoutingNumber => headers.find(&["routing_number", "routing number"]),
+            Self::IssuingBank => headers.find(&["issuing_bank", "bank_name"]),
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum DashlaneImportError {
     #[error("The Dashlane export is too large to import safely.")]

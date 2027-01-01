@@ -6,7 +6,7 @@
 //! website, and company rows are separate rows with no name, so they cannot
 //! join a person and are not imported.
 
-use super::super::{DashlaneColumn, DashlaneImportError};
+use super::super::{DashlaneColumn, DashlaneImportError, DashlaneOptionalColumn};
 use super::CsvHeaders;
 use crate::secrets::import_support::personal::{
     BankImportFields, ExportedAccountNumber, ExportedAccountNumberKind, PersonalImportItem,
@@ -34,11 +34,11 @@ impl TryFrom<&CsvHeaders> for IdColumns {
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(Self {
             kind: DashlaneColumn::Type.require(headers)?,
-            number: headers.find(&["number"]),
-            name: headers.find(&["name"]),
-            issue_date: headers.find(&["issue_date"]),
-            expiration_date: headers.find(&["expiration_date"]),
-            place_of_issue: headers.find(&["place_of_issue"]),
+            number: DashlaneOptionalColumn::DocumentNumber.find(headers),
+            name: DashlaneOptionalColumn::DocumentName.find(headers),
+            issue_date: DashlaneOptionalColumn::IssueDate.find(headers),
+            expiration_date: DashlaneOptionalColumn::ExpirationDate.find(headers),
+            place_of_issue: DashlaneOptionalColumn::PlaceOfIssue.find(headers),
         })
     }
 }
@@ -94,17 +94,17 @@ impl TryFrom<&CsvHeaders> for PersonalInfoColumns {
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(Self {
             kind: DashlaneColumn::Type.require(headers)?,
-            first_name: headers.find(&["first_name"]),
-            middle_name: headers.find(&["middle_name"]),
-            last_name: headers.find(&["last_name"]),
-            date_of_birth: headers.find(&["date_of_birth"]),
-            item_name: headers.find(&["item_name"]),
-            address: headers.find(&["address"]),
-            address_apartment: headers.find(&["address_apartment"]),
-            city: headers.find(&["city"]),
-            state: headers.find(&["state"]),
-            zip: headers.find(&["zip"]),
-            country: headers.find(&["country"]),
+            first_name: DashlaneOptionalColumn::FirstName.find(headers),
+            middle_name: DashlaneOptionalColumn::MiddleName.find(headers),
+            last_name: DashlaneOptionalColumn::LastName.find(headers),
+            date_of_birth: DashlaneOptionalColumn::DateOfBirth.find(headers),
+            item_name: DashlaneOptionalColumn::ItemName.find(headers),
+            address: DashlaneOptionalColumn::Address.find(headers),
+            address_apartment: DashlaneOptionalColumn::AddressApartment.find(headers),
+            city: DashlaneOptionalColumn::City.find(headers),
+            state: DashlaneOptionalColumn::State.find(headers),
+            zip: DashlaneOptionalColumn::Zip.find(headers),
+            country: DashlaneOptionalColumn::Country.find(headers),
         })
     }
 }
@@ -151,10 +151,10 @@ pub(super) struct BankPaymentColumns {
 impl From<&CsvHeaders> for BankPaymentColumns {
     fn from(headers: &CsvHeaders) -> Self {
         Self {
-            account_holder: headers.find(&["account_holder", "account holder"]),
-            account_number: headers.find(&["account_number", "account number"]),
-            routing_number: headers.find(&["routing_number", "routing number"]),
-            issuing_bank: headers.find(&["issuing_bank", "bank_name"]),
+            account_holder: DashlaneOptionalColumn::AccountHolder.find(headers),
+            account_number: DashlaneOptionalColumn::AccountNumber.find(headers),
+            routing_number: DashlaneOptionalColumn::RoutingNumber.find(headers),
+            issuing_bank: DashlaneOptionalColumn::IssuingBank.find(headers),
         }
     }
 }
