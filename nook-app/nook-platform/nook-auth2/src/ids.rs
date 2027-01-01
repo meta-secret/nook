@@ -7,14 +7,17 @@
 //! Prefixed vault identifiers (`store_`, `secret_`, `key_`) for typed on-disk ids.
 
 use crate::errors::{MultiDeviceResult, ValidationError, ValidationResult};
-use crate::{AppKey, DeviceIdentitySecret, DeviceKeyProtectionError, DeviceKeyProtectionResult};
+use crate::wire::{DecryptedBytes, UnlockedDeviceIdentity};
+use crate::{
+    AppKey, DeviceIdentitySecret, DeviceKeyDecryptionError, DeviceKeyProtectionError,
+    DeviceKeyProtectionResult,
+};
 use aes_gcm::{
     Aes256Gcm,
     aead::{Aead, AeadInOut, Nonce, Payload},
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::str;
 use zeroize::Zeroizing;
 
 pub const STORE_ID_PREFIX: &str = "store_";
@@ -174,7 +177,7 @@ impl DevicePassphraseBinding<'_> {
     ) -> DeviceKeyProtectionResult<()> {
         self.cipher
             .encrypt_in_place(self.nonce, &self.aad, &mut **buffer)
-            .map_err(|_| DeviceKeyProtectionError::Encrypt)
+            .map_err(DeviceKeyProtectionError::Encrypt)
     }
 
     pub(crate) fn open(self, ciphertext: &[u8]) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
@@ -187,18 +190,11 @@ impl DevicePassphraseBinding<'_> {
                         aad: &self.aad,
                     },
                 )
-                .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
+                .map_err(DeviceKeyDecryptionError::Authentication)?,
         );
-        let text = str::from_utf8(&plaintext)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let secret = DeviceIdentitySecret::parse(text)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let app = AppKey::try_from(&secret)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        if app.app_id() != self.id {
-            return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
-        }
-        Ok(secret)
+        UnlockedDeviceIdentity::try_from(DecryptedBytes(plaintext))?
+            .require_device(self.id)
+            .map(DeviceIdentitySecret::from)
     }
 }
 

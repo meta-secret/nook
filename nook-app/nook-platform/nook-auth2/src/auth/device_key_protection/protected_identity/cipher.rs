@@ -5,15 +5,18 @@
 )]
 //! Parameter-admitted ciphertext is decrypted once, without persistence or browser claims.
 use super::{
-    AES_GCM_NONCE_LEN, AGE_SECRET_KEY_PREFIX, Aead, Aes256Gcm, Array, Bech32, DeviceIdentitySecret,
+    AES_GCM_NONCE_LEN, AGE_SECRET_KEY_PREFIX, Aead, Aes256Gcm, Array, Bech32,
     DeviceKeyProtectionError, DeviceKeyProtectionResult, Hrp, KeyInit, PASSKEY_WRAPPED_AAD_CONTEXT,
     PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION, PASSKEY_WRAPPING_SALT_LEN,
     PasskeyKeyInput, PasskeyWrappedLocalDeviceIdentity, Payload, WebAuthnPrfOutput,
     WrappedDeviceIdentityV3, Zeroize, Zeroizing,
 };
-use crate::{DeviceKeyProtectionField::Encoded, EncodedDeviceKeyProtectionField};
+use crate::wire::{DecryptedBytes, UnlockedDeviceIdentity};
+use crate::{
+    DeviceIdentityError, DeviceKeyDecryptionError, DeviceKeyProtectionField::Encoded,
+    EncodedDeviceKeyProtectionField, ProtectionFieldError,
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use std::str;
 
 /// Authenticated labels use the same wire spelling as their Serde representation.
 trait AuthenticatedLabel: Copy + Into<&'static str> {
@@ -34,7 +37,7 @@ struct PreparedIdentityDecryption {
     aad: Zeroizing<Vec<u8>>,
 }
 impl PreparedIdentityDecryption {
-    fn decrypt(self) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
+    fn decrypt(self) -> DeviceKeyProtectionResult<UnlockedDeviceIdentity> {
         let Self {
             key,
             nonce,
@@ -42,8 +45,7 @@ impl PreparedIdentityDecryption {
             aad,
         } = self;
 
-        let cipher = Aes256Gcm::new_from_slice(key.as_ref())
-            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
+        let cipher = Aes256Gcm::new((&*key).into());
         let plaintext = Zeroizing::new(
             cipher
                 .decrypt(
@@ -53,12 +55,9 @@ impl PreparedIdentityDecryption {
                         aad: &aad,
                     },
                 )
-                .map_err(|_| DeviceKeyProtectionError::Decrypt)?,
+                .map_err(DeviceKeyDecryptionError::Authentication)?,
         );
-        let text = str::from_utf8(plaintext.as_ref())
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        DeviceIdentitySecret::parse(text)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)
+        Ok(UnlockedDeviceIdentity::try_from(DecryptedBytes(plaintext))?)
     }
 }
 impl WrappedDeviceIdentityV3 {
@@ -93,7 +92,7 @@ impl PasskeyWrappedLocalDeviceIdentity {
     pub(in super::super) fn unwrap(
         &self,
         prf_output: &WebAuthnPrfOutput,
-    ) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
+    ) -> DeviceKeyProtectionResult<UnlockedDeviceIdentity> {
         self.prepare(prf_output)?.decrypt()
     }
     fn prepare(
@@ -144,19 +143,19 @@ impl ProtectionField<'_> {
 
         URL_SAFE_NO_PAD
             .decode(encoded)
-            .map_err(|_| DeviceKeyProtectionError::InvalidField(Encoded(name)))
+            .map_err(|error| DeviceKeyProtectionError::InvalidField(Encoded(name, error.into())))
     }
     pub(super) fn fixed<const N: usize>(&self) -> DeviceKeyProtectionResult<[u8; N]> {
         let Self { name, encoded } = *self;
 
         let mut fixed = [0u8; N];
-        match URL_SAFE_NO_PAD.decode_slice(encoded, &mut fixed) {
-            Ok(length) if length == N => Ok(fixed),
-            Ok(_) | Err(_) => {
-                fixed.zeroize();
-                Err(DeviceKeyProtectionError::InvalidField(Encoded(name)))
-            }
-        }
+        let cause = match URL_SAFE_NO_PAD.decode_slice(encoded, &mut fixed) {
+            Ok(length) if length == N => return Ok(fixed),
+            Ok(_) => ProtectionFieldError::TooShort,
+            Err(error) => error.into(),
+        };
+        fixed.zeroize();
+        Err(DeviceKeyProtectionError::InvalidField(Encoded(name, cause)))
     }
 }
 pub(super) struct DeviceIdentityAssociatedData(Zeroizing<Vec<u8>>);
@@ -190,16 +189,13 @@ pub(in super::super) struct DeviceIdentitySecretEncoding<'a> {
     pub(in super::super) bytes: &'a [u8],
 }
 impl DeviceIdentitySecretEncoding<'_> {
-    pub(in super::super) fn encode(&self) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
+    pub(in super::super) fn encode(&self) -> Result<UnlockedDeviceIdentity, DeviceIdentityError> {
         let secret_bytes = self.bytes;
 
-        let hrp = Hrp::parse(AGE_SECRET_KEY_PREFIX)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        let mut encoded = bech32::encode::<Bech32>(hrp, secret_bytes)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+        let hrp = Hrp::parse(AGE_SECRET_KEY_PREFIX).map_err(DeviceIdentityError::Prefix)?;
+        let mut encoded = Zeroizing::new(bech32::encode::<Bech32>(hrp, secret_bytes)?);
         encoded.make_ascii_uppercase();
-        DeviceIdentitySecret::try_from(encoded)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)
+        UnlockedDeviceIdentity::try_from(encoded)
     }
 }
 #[cfg(test)]
@@ -210,7 +206,7 @@ mod tests {
     };
     use super::*;
     use crate::EncodedDeviceKeyProtectionField::{Ciphertext, HkdfSalt, Nonce};
-    use crate::{AppKey, WrappedDeviceIdentity};
+    use crate::{AppKey, DeviceIdentitySecret, WrappedDeviceIdentity};
 
     struct EncryptedIdentityFixture {
         identity: DeviceIdentitySecret,
@@ -219,7 +215,7 @@ mod tests {
     }
     impl EncryptedIdentityFixture {
         fn new() -> anyhow::Result<Self> {
-            let identity = AppKey::generate()?.secret_string();
+            let identity = AppKey::generate().secret_string();
             let credential_id = WebAuthnCredentialId::try_from(vec![7; 48])?;
             let user_handle = WebAuthnUserHandle::try_from(vec![8; 32])?;
             let prf_input = WebAuthnPrfInput::deterministic();
@@ -313,7 +309,10 @@ mod tests {
         record.ciphertext = URL_SAFE_NO_PAD.encode([42; 32]);
         assert!(matches!(
             protected.validate_for_storage(),
-            Err(DeviceKeyProtectionError::InvalidField(Encoded(Ciphertext)))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(
+                Ciphertext,
+                ProtectionFieldError::TooShort
+            )))
         ));
         Ok(())
     }
@@ -342,7 +341,10 @@ mod tests {
         let prepared = fixture.record.prepare(&fixture.output)?;
         fixture.record.ciphertext.clear();
         fixture.record.version = crate::DeviceKeyProtectionVersion::PASSKEY_DERIVED;
-        assert_eq!(prepared.decrypt()?, fixture.identity);
+        assert_eq!(
+            DeviceIdentitySecret::from(prepared.decrypt()?),
+            fixture.identity
+        );
         assert!(matches!(
             fixture.record.prepare(&fixture.output),
             Err(DeviceKeyProtectionError::UnsupportedVersion(_))
@@ -355,12 +357,25 @@ mod tests {
         let fixture = EncryptedIdentityFixture::new()?;
         let wrong_output = WebAuthnPrfOutput::try_from(vec![11; 32])?;
         let prepared = fixture.record.prepare(&wrong_output)?;
-        assert!(matches!(
-            prepared.decrypt(),
-            Err(DeviceKeyProtectionError::Decrypt)
-        ));
+        let Err(error) = prepared.decrypt() else {
+            anyhow::bail!("wrong PRF output decrypted the device identity");
+        };
+        let cause = std::error::Error::source(&error)
+            .and_then(|source| source.downcast_ref::<DeviceKeyDecryptionError>())
+            .ok_or_else(|| anyhow::anyhow!("missing device decryption cause"))?;
+        assert!(
+            std::error::Error::source(cause).is_some_and(|source| source.is::<aes_gcm::Error>())
+        );
         assert_eq!(
-            fixture.record.prepare(&fixture.output)?.decrypt()?,
+            error.to_string(),
+            "Device-key authorization did not decrypt the device identity."
+        );
+        assert_eq!(
+            serde_json::to_value(crate::DeviceKeyProtectionErrorKind::from(&error))?,
+            "decrypt"
+        );
+        assert_eq!(
+            DeviceIdentitySecret::from(fixture.record.prepare(&fixture.output)?.decrypt()?),
             fixture.identity
         );
         Ok(())
@@ -379,7 +394,9 @@ mod tests {
             let tampered = field.tamper(fixture.record.clone())?;
             assert!(matches!(
                 tampered.prepare(&fixture.output)?.decrypt(),
-                Err(DeviceKeyProtectionError::Decrypt)
+                Err(DeviceKeyProtectionError::Decrypt(
+                    DeviceKeyDecryptionError::Authentication(_)
+                ))
             ));
         }
         Ok(())
@@ -428,7 +445,10 @@ mod tests {
         };
         assert!(matches!(
             error,
-            DeviceKeyProtectionError::InvalidField(Encoded(HkdfSalt))
+            DeviceKeyProtectionError::InvalidField(Encoded(
+                HkdfSalt,
+                ProtectionFieldError::InvalidByte
+            ))
         ));
         assert_eq!(
             error.to_string(),
@@ -441,22 +461,31 @@ mod tests {
         record.hkdf_salt = Engine::encode(&URL_SAFE_NO_PAD, [0u8; PASSKEY_WRAPPING_SALT_LEN - 1]);
         assert!(matches!(
             record.prepare(&fixture.output),
-            Err(DeviceKeyProtectionError::InvalidField(Encoded(HkdfSalt)))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(
+                HkdfSalt,
+                ProtectionFieldError::TooShort
+            )))
         ));
         record.hkdf_salt.clone_from(&fixture.record.hkdf_salt);
         assert!(matches!(
             record.prepare(&fixture.output),
-            Err(DeviceKeyProtectionError::InvalidField(Encoded(Nonce)))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(Nonce, _)))
         ));
         record.nonce.clone_from(&fixture.record.nonce);
         assert!(matches!(
             record.prepare(&fixture.output),
-            Err(DeviceKeyProtectionError::InvalidField(Encoded(Ciphertext)))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(
+                Ciphertext,
+                _
+            )))
         ));
         let wrapped = WrappedDeviceIdentity::PasskeyWrappedLocal(record);
         assert!(matches!(
             wrapped.validate_for_storage(),
-            Err(DeviceKeyProtectionError::InvalidField(Encoded(Ciphertext)))
+            Err(DeviceKeyProtectionError::InvalidField(Encoded(
+                Ciphertext,
+                _
+            )))
         ));
         Ok(())
     }
@@ -468,10 +497,12 @@ mod tests {
             234, 25, 61, 121, 56, 176, 59, 140, 93, 171, 185, 166, 125, 227,
         ];
         assert_eq!(
-            (DeviceIdentitySecretEncoding {
-                bytes: &secret_bytes
-            })
-            .encode()?,
+            DeviceIdentitySecret::from(
+                (DeviceIdentitySecretEncoding {
+                    bytes: &secret_bytes
+                })
+                .encode()?
+            ),
             DeviceIdentitySecret::parse(
                 "AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR"
             )?
