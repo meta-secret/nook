@@ -30,6 +30,20 @@ impl ApplePasswordsColumn {
     }
 }
 
+enum OptionalApplePasswordsColumn {
+    Notes,
+    OtpAuth,
+}
+
+impl OptionalApplePasswordsColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Notes => headers.find(&["Notes"]),
+            Self::OtpAuth => headers.find(&["OTPAuth"]),
+        }
+    }
+}
+
 impl From<MissingPasswordColumn> for ApplePasswordsImportError {
     fn from(_: MissingPasswordColumn) -> Self {
         Self::MissingColumn(ApplePasswordsColumn::Password)
@@ -124,8 +138,8 @@ impl TryFrom<&StringRecord> for ApplePasswordColumns {
             url: required(ApplePasswordsColumn::Url)?,
             username: required(ApplePasswordsColumn::Username)?,
             password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(&headers))?,
-            notes: headers.find(&["Notes"]),
-            otp_auth: headers.find(&["OTPAuth"]),
+            notes: OptionalApplePasswordsColumn::Notes.find(&headers),
+            otp_auth: OptionalApplePasswordsColumn::OtpAuth.find(&headers),
         })
     }
 }
@@ -210,14 +224,17 @@ mod tests {
                 _ => anyhow::bail!("missing required column must reject"),
             }
         }
-        let plan = ApplePasswordsCsvInput::from(
-            "Title,URL,Username,Password,Password\nExample,,alice,first,second\n",
-        )
+        let plan = ApplePasswordsCsvInput::from(concat!(
+            "Title,URL,Username,Password,Password,Notes,Notes,OTP_Auth,OTPAuth\n",
+            "Example,,alice,first,second,kept,ignored,,invalid\n",
+        ))
         .plan()?;
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected login")
         };
         assert_eq!(login.password, "first");
+        assert_eq!(login.notes, "kept");
+        assert_eq!(plan.skipped_unsupported, 0.into());
         Ok(())
     }
 }

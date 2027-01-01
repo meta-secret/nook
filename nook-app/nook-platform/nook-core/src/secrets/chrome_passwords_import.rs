@@ -38,6 +38,20 @@ impl ChromePasswordsColumn {
     }
 }
 
+enum OptionalChromePasswordsColumn {
+    Name,
+    Note,
+}
+
+impl OptionalChromePasswordsColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Name => headers.find(&["name", "title"]),
+            Self::Note => headers.find(&["note", "notes"]),
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum ChromePasswordsImportError {
     #[error("The browser password CSV export is too large to import safely.")]
@@ -82,11 +96,11 @@ impl TryFrom<&StringRecord> for ChromePasswordColumns {
                 .required(ChromePasswordsImportError::MissingColumn(column))
         };
         Ok(Self {
-            name: headers.find(&["name", "title"]),
+            name: OptionalChromePasswordsColumn::Name.find(&headers),
             url: required(ChromePasswordsColumn::Url)?,
             username: required(ChromePasswordsColumn::Username)?,
             password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Browser(&headers))?,
-            note: headers.find(&["note", "notes"]),
+            note: OptionalChromePasswordsColumn::Note.find(&headers),
         })
     }
 }
@@ -223,8 +237,8 @@ mod tests {
     #[test]
     fn checked_headers_prefer_canonical_names_then_first_duplicates() -> anyhow::Result<()> {
         let csv = concat!(
-            "website,url,url,login,username,secret,password,title,name,notes,note\n",
-            "alias,https://canonical,duplicate,alias-user,user,alias-secret, 密碼 ,alias-title,https://canonical,alias-note,note\n",
+            "website,url,url,login,username,secret,password,title,name,name,notes,note,note\n",
+            "alias,https://canonical,duplicate,alias-user,user,alias-secret, 密碼 ,alias-title,https://canonical,duplicate,alias-note,note,duplicate\n",
         );
         let checked = ChromePasswordsCsvInput::from(csv).check()?;
         let plan = checked.collect()?;

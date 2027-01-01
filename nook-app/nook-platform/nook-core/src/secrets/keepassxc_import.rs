@@ -46,6 +46,18 @@ impl KeePassXcColumn {
     }
 }
 
+enum OptionalKeePassXcColumn {
+    Totp,
+}
+
+impl OptionalKeePassXcColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Totp => headers.find(&["TOTP"]),
+        }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum KeePassXcImportError {
     #[error("The KeePassXC CSV export is too large to import safely.")]
@@ -100,7 +112,7 @@ impl TryFrom<&StringRecord> for KeePassXcColumns {
             password: OptionalPasswordColumn::try_from(&headers)?,
             url: required(KeePassXcColumn::Url)?,
             notes: required(KeePassXcColumn::Notes)?,
-            totp: headers.find(&["TOTP"]),
+            totp: OptionalKeePassXcColumn::Totp.find(&headers),
         })
     }
 }
@@ -382,8 +394,8 @@ mod tests {
     #[test]
     fn checked_headers_keep_first_duplicates_and_password_bytes() -> anyhow::Result<()> {
         let csv = concat!(
-            "Password,Password,Notes,URL,Username,Title,Group\n",
-            " 密碼 ,wrong, note ,https://example.com, user ,https://example.com,\n",
+            "Password,Password,Notes,URL,Username,Title,Group,T-OTP,TOTP\n",
+            " 密碼 ,wrong, note ,https://example.com, user ,https://example.com,,,ignored\n",
         );
         let checked = KeePassXcCsvInput::from(csv).check()?;
         let plan = checked.collect()?;
