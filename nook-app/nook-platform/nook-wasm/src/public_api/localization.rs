@@ -55,7 +55,16 @@ impl From<nook_i18n::AppLocale> for NookAppLocaleParse {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn device_protection_status_name(status: nook_core::DeviceProtectionStatus) -> String {
-    <&str>::from(status).to_owned()
+    use nook_core::DeviceProtectionStatus;
+
+    match status {
+        DeviceProtectionStatus::Loading => "loading".to_owned(),
+        DeviceProtectionStatus::Missing => "missing".to_owned(),
+        DeviceProtectionStatus::Passkey => "passkey".to_owned(),
+        DeviceProtectionStatus::Unlocked => "unlocked".to_owned(),
+        DeviceProtectionStatus::Error => "error".to_owned(),
+        DeviceProtectionStatus::DevicePassphrase => "word-pin".to_owned(),
+    }
 }
 
 #[wasm_bindgen]
@@ -233,6 +242,27 @@ mod tests {
     use nook_i18n::keys;
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[test]
+    fn device_protection_names_preserve_the_browser_contract() {
+        use nook_core::DeviceProtectionStatus;
+
+        let names = [
+            DeviceProtectionStatus::Loading,
+            DeviceProtectionStatus::Missing,
+            DeviceProtectionStatus::Passkey,
+            DeviceProtectionStatus::Unlocked,
+            DeviceProtectionStatus::Error,
+            DeviceProtectionStatus::DevicePassphrase,
+        ]
+        .map(device_protection_status_name);
+        assert_eq!(
+            names,
+            [
+                "loading", "missing", "passkey", "unlocked", "error", "word-pin"
+            ]
+        );
+    }
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]

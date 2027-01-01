@@ -26,18 +26,7 @@ pub use sync_policy::{
 };
 
 #[wasm_bindgen]
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    strum::IntoStaticStr,
-    serde::Deserialize,
-    serde::Serialize,
-)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeviceProtectionStatus {
     #[default]
@@ -48,7 +37,6 @@ pub enum DeviceProtectionStatus {
     Error = 7,
     // The persisted status uses the published V3 protection tag.
     #[serde(rename = "word-pin")]
-    #[strum(serialize = "word-pin")]
     DevicePassphrase = 9,
 }
 
@@ -449,10 +437,6 @@ mod tests {
             Ok(DeviceProtectionStatus::DevicePassphrase)
         );
         assert_eq!(
-            <&str>::from(DeviceProtectionStatus::DevicePassphrase),
-            "word-pin"
-        );
-        assert_eq!(
             DeviceProtectionStatus::try_from("device-passphrase"),
             Err(InvalidDeviceProtectionStatus)
         );
@@ -468,17 +452,12 @@ mod tests {
             DeviceProtectionStatus::try_from("future"),
             Err(InvalidDeviceProtectionStatus)
         );
-        for transient in [
-            DeviceProtectionStatus::Loading,
-            DeviceProtectionStatus::Unlocked,
-            DeviceProtectionStatus::Error,
-        ] {
+        for transient in ["loading", "unlocked", "error"] {
             assert_eq!(
-                DeviceProtectionStatus::try_from(<&str>::from(transient)),
+                DeviceProtectionStatus::try_from(transient),
                 Err(InvalidDeviceProtectionStatus)
             );
         }
-        assert_eq!(<&str>::from(DeviceProtectionStatus::Unlocked), "unlocked");
         assert_eq!(DeviceProtectionStatus::Passkey as u32, 3);
         assert!(DeviceProtectionStatus::try_from("plaintext").is_err());
         assert_eq!(DeviceProtectionStatus::Unlocked as u32, 6);

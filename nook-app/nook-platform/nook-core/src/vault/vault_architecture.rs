@@ -33,10 +33,7 @@ pub use provider_replication::{
 };
 
 #[wasm_bindgen(js_name = VaultType)]
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize, strum::IntoStaticStr,
-)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
 pub enum VaultTypeV2 {
@@ -104,10 +101,7 @@ impl TryFrom<String> for VaultTypeV2 {
 }
 
 #[wasm_bindgen(js_name = ReplicationType)]
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize, strum::IntoStaticStr,
-)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default, Deserialize)]
 #[serde(try_from = "String")]
 #[serde(rename_all = "kebab-case")]
 pub enum ReplicationTypeV2 {
@@ -175,8 +169,7 @@ impl TryFrom<&str> for ReplicationTypeV2 {
 }
 
 #[wasm_bindgen]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, strum::IntoStaticStr)]
-#[strum(serialize_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum OnboardingType {
     /// Send vault access plus allowed same-owner provider credentials.
