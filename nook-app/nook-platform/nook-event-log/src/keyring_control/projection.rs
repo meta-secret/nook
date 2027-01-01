@@ -705,7 +705,7 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let store_id = StoreId::generate()?;
         fixture.register_vault(&VaultKeys::generate()?, &store_id)?;
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let founder = fixture.founder();
         let mount = KeyringProviderMount {
@@ -849,7 +849,7 @@ mod tests {
     #[test]
     fn denied_and_rerequested_joins_follow_causal_resolution() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let deny = fixture.state()?.denial_operation(joiner.app.app_id())?;
         let founder = fixture.founder();

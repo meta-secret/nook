@@ -47,7 +47,7 @@ pub enum NookError {
     Password(#[from] PasswordError),
     #[error(transparent)]
     VaultEpoch(#[from] VaultEpochError),
-    #[error(transparent)]
+    #[error("{0}")]
     DeviceKeyProtection(#[from] DeviceKeyProtectionError),
     #[error(transparent)]
     Enrollment(#[from] EnrollmentError),
@@ -240,5 +240,57 @@ impl From<tsify::Error> for NookError {
 impl From<serde_wasm_bindgen::Error> for NookError {
     fn from(_: serde_wasm_bindgen::Error) -> Self {
         Self::TypedBoundary(TypedBoundaryError::Input)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DeviceKeyProtectionError, NookError};
+    use anyhow::Context;
+    use nook_auth2::{
+        DeviceKeyDecryptionError, DevicePassphraseDisplay, RecoveryPassphraseErrorKind,
+    };
+    use nook_companion_core::DevicePassphraseSetupResponse;
+    use nook_core::{CryptoFailure, DeviceKeyProtectionErrorKind, NookFailure};
+    use std::error::Error;
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn malformed_setup_words_preserve_the_cause_without_exposing_the_input() -> anyhow::Result<()> {
+        let response: DevicePassphraseSetupResponse =
+            serde_json::from_str(r#"{"ok":true,"words":"private9input"}"#)?;
+        let Err(invalid) = DevicePassphraseDisplay::try_from(response) else {
+            anyhow::bail!("malformed setup words were accepted");
+        };
+        assert!(
+            invalid
+                .source()
+                .context("missing companion cause")?
+                .is::<DeviceKeyProtectionError>()
+        );
+        let error = NookError::from(invalid);
+        let protection = error.source().context("missing device protection cause")?;
+        assert!(protection.is::<DeviceKeyProtectionError>());
+        let decryption = protection.source().context("missing decryption cause")?;
+        assert!(matches!(
+            decryption.downcast_ref::<DeviceKeyDecryptionError>(),
+            Some(DeviceKeyDecryptionError::Words(
+                RecoveryPassphraseErrorKind::UnknownWords
+            ))
+        ));
+        assert!(!format!("{error:?}").contains("private9input"));
+        assert!(
+            error
+                .to_string()
+                .eq("Device-key authorization did not decrypt the device identity."),
+            "unexpected device protection diagnostic"
+        );
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::Crypto(CryptoFailure::DeviceKeyProtection(
+                DeviceKeyProtectionErrorKind::Decrypt
+            ))
+        );
+        Ok(())
     }
 }

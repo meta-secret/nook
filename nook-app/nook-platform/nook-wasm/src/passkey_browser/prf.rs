@@ -194,7 +194,7 @@ mod tests {
         assert!(matches!(
             WebAuthnPrfOutput::try_from(&assertion),
             Err(NookError::DeviceKeyProtection(
-                DeviceKeyProtectionError::PrfOutputInvalid
+                DeviceKeyProtectionError::PrfOutputInvalid(_)
             ))
         ));
 

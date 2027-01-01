@@ -312,7 +312,7 @@ pub(super) mod tests {
     #[test]
     fn self_signed_join_request_is_allowed_before_approval() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -331,7 +331,7 @@ pub(super) mod tests {
     #[test]
     fn self_signed_join_approval_is_allowed() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         let (mut graph, genesis_id) = graph_with_genesis(&root_key)?;
 
         let enrol = signed_operation(
@@ -357,7 +357,7 @@ pub(super) mod tests {
     #[test]
     fn join_approval_authorizes_future_joiner_events() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         let (mut graph, genesis_id) = graph_with_genesis(&root_key)?;
 
         let approval = signed_operation(
@@ -381,7 +381,7 @@ pub(super) mod tests {
     #[test]
     fn revoked_actor_cannot_append_after_observing_revocation() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -421,7 +421,7 @@ pub(super) mod tests {
     #[test]
     fn owner_signed_sentinel_participant_enrolled_is_allowed() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;

@@ -340,7 +340,7 @@ mod tests {
                 keys,
             })
             .collect::<Vec<_>>();
-        let device = Installation::new()?;
+        let device = Installation::new();
         let approval = state.recovery_approval_operation(&KeyringRecoveryApproval {
             recovery: recovery.app_id(),
             member: &device.keys("New laptop"),
@@ -389,7 +389,7 @@ mod tests {
 
         // Not a rename, a revocation of another member, an invite, a vault,
         // or a device beside another member's.
-        let other = Installation::new()?;
+        let other = Installation::new();
         for refused in [
             vec![rename(&founder_app, "Taken over")],
             vec![KeyringControlOperation::KeyringPublicNameSet {
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(opened_by(&state, &founder.app, &vault.store_id)?, rotated);
 
         // A removed passphrase approves nothing.
-        let device = Installation::new()?;
+        let device = Installation::new();
         let (_, status) = fixture.append(
             &recovery.installation(),
             vec![KeyringControlOperation::MemberApproved {
@@ -548,7 +548,7 @@ mod tests {
             recovery.secret.app_key(),
             &vault.store_id,
         )?;
-        let device = Installation::new()?;
+        let device = Installation::new();
         let approval = fixture
             .state()?
             .recovery_approval_operation(&KeyringRecoveryApproval {
@@ -620,7 +620,7 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let recovery = Recovery::new()?;
         add_recovery(&mut fixture, &recovery, &[])?;
-        let kept = Installation::new()?;
+        let kept = Installation::new();
         let approval = fixture
             .state()?
             .recovery_approval_operation(&KeyringRecoveryApproval {

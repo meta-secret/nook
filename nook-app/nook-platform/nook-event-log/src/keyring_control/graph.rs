@@ -583,7 +583,7 @@ mod tests {
     fn keyring_manifest_requires_admitted_ancestry_even_on_a_warm_device() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let mut incomplete = fixture.log.event_ids().into_iter().collect::<BTreeSet<_>>();
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let founder = fixture.founder();
         let (renamed, _) = fixture.append(
@@ -594,7 +594,7 @@ mod tests {
         assert!(fixture.log.validate_manifest(&incomplete).is_err());
         let complete = fixture.log.event_ids().into_iter().collect();
         fixture.log.validate_manifest(&complete)?;
-        let outsider = Installation::new()?;
+        let outsider = Installation::new();
         fixture.append(
             &outsider,
             vec![rename(fixture.founder.app.app_id(), "Taken over")],
@@ -612,7 +612,7 @@ mod tests {
     #[test]
     fn outsiders_can_only_request_to_join() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let outsider = Installation::new()?;
+        let outsider = Installation::new();
         let (_, status) = fixture.append(
             &outsider,
             vec![rename(fixture.founder.app.app_id(), "Taken over")],
@@ -631,7 +631,7 @@ mod tests {
         // A join request must be signed by the member it names.
         let impersonated = fixture.log.build_append(
             vec![KeyringControlOperation::MemberJoinRequested {
-                member: Installation::new()?.keys("Someone else"),
+                member: Installation::new().keys("Someone else"),
             }],
             &outsider.signing(&fixture.at),
         )?;
@@ -662,7 +662,7 @@ mod tests {
     fn a_public_name_requires_a_causally_active_app_member() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let founder = fixture.founder();
-        let phone = Installation::new()?;
+        let phone = Installation::new();
         let name = PublicKeyringLabel::parse("Team")?;
         let operation = KeyringControlOperation::KeyringPublicNameSet { name: name.clone() };
         let (_, outsider) = fixture.append(&phone, vec![operation.clone()])?;
@@ -760,7 +760,7 @@ mod tests {
     #[test]
     fn concurrent_revocation_wins_over_concurrent_reapproval() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let second = Installation::new()?;
+        let second = Installation::new();
         fixture.request_join(&second)?;
         let approval = fixture
             .state()?

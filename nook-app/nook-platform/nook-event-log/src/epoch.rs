@@ -193,7 +193,7 @@ mod tests {
             EpochTransition::Unchanged
         );
         assert_eq!(
-            EpochTransition::from(&Installation::new()?.keys("Phone").sentinel_enrolment()),
+            EpochTransition::from(&Installation::new().keys("Phone").sentinel_enrolment()),
             EpochTransition::Unchanged
         );
         assert_eq!(

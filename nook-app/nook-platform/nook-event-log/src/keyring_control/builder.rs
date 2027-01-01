@@ -529,7 +529,7 @@ mod tests {
 
     #[test]
     fn local_member_preserves_nonblank_labels_and_derives_the_auth_id() -> anyhow::Result<()> {
-        let device = Installation::new()?;
+        let device = Installation::new();
         let blank = KeyringMember::try_from(&device.keys("  "))?;
         assert_eq!(blank.label, MemberLabelState::Unnamed);
         let named = KeyringMember::try_from(&device.keys(" Laptop "))?;
@@ -565,7 +565,7 @@ mod tests {
         assert!(!sealed.as_str().contains("Personal"));
 
         // Approval re-seals the name so the joining member can read it too.
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let state = fixture.state()?;
         let joining = state
@@ -593,7 +593,7 @@ mod tests {
         }
 
         // A stranger cannot rename the keyring.
-        let stranger = Installation::new()?;
+        let stranger = Installation::new();
         let forged = state.naming_operation(&KeyringNaming {
             name: "Stolen",
             joining: Some(&stranger.keys("")),
@@ -624,7 +624,7 @@ mod tests {
         let first_epoch = fixture.register_vault(&first_keys, &first)?;
         let second_epoch = fixture.register_vault(&second_keys, &second)?;
 
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let state = fixture.state()?;
         assert_eq!(state.pending_joins.len(), 1);
@@ -712,7 +712,7 @@ mod tests {
         };
 
         // The extension never asked: its keys came with its connect request.
-        let extension = Installation::new()?;
+        let extension = Installation::new();
         let keys = extension.keys("Nook extension");
         let beside_founder = MemberDevice::SameAs {
             app_id: fixture.founder.app.app_id().clone(),
@@ -778,7 +778,7 @@ mod tests {
         let device_count = |state: &KeyringControlState| state.device_members().count();
 
         // The extension runs in the founder's browser: still one device.
-        let extension = Installation::new()?;
+        let extension = Installation::new();
         let keys = extension.keys("Nook extension");
         let beside_founder = MemberDevice::SameAs {
             app_id: founder.app.app_id().clone(),
@@ -804,7 +804,7 @@ mod tests {
         );
 
         // A phone approved through its join request is a device of its own.
-        let phone = Installation::new()?;
+        let phone = Installation::new();
         fixture.request_join(&phone)?;
         assert_eq!(device_count(&fixture.state()?), 1);
         let approval = fixture
@@ -817,8 +817,8 @@ mod tests {
         assert_eq!(device_count(&fixture.state()?), 2);
 
         // An app cannot share the device of an app outside the keyring.
-        let outsider = Installation::new()?;
-        let stray = Installation::new()?;
+        let outsider = Installation::new();
+        let stray = Installation::new();
         let refused = fixture.state()?.addition_operation(&KeyringMemberAddition {
             member: &stray.keys("Stray"),
             vaults: &[],
@@ -842,7 +842,7 @@ mod tests {
     #[test]
     fn a_member_cannot_share_a_device_with_itself() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let extension = Installation::new()?;
+        let extension = Installation::new();
         let self_shared = fixture.log.build_append(
             vec![KeyringControlOperation::MemberApproved {
                 member: extension.keys("Nook extension"),
@@ -873,7 +873,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let store_id = StoreId::generate()?;
         let key_epoch = fixture.register_vault(&keys, &store_id)?;
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let approval = fixture
             .state()?

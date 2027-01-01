@@ -105,7 +105,7 @@ mod tests {
         assert_eq!(fixture.log.invite_claimant(&invite_id), None);
 
         assert_eq!(fixture.state()?.device_members().count(), 1);
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         let vaults = [OpenedVaultDek {
             store_id: &store_id,
             key_epoch: &epoch,
@@ -160,7 +160,7 @@ mod tests {
     #[test]
     fn a_join_needs_an_invite_a_member_issued_and_its_key() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
 
         // No invite was issued for this id.
         let unissued = KeyringInviteId::generate()?;
@@ -201,7 +201,7 @@ mod tests {
         );
 
         // An outsider cannot issue an invite and then use it.
-        let outsider = Installation::new()?;
+        let outsider = Installation::new();
         let outsider_invite = KeyringInviteId::generate()?;
         let outsider_key = signing_key();
         let expires_at = IsoTimestamp::from_trusted("2026-10-13T00:00:00Z".to_owned());
@@ -228,8 +228,8 @@ mod tests {
     fn an_invite_join_is_signed_by_the_member_it_adds() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let (invite_id, invite_key) = fixture.issue_invite()?;
-        let joiner = Installation::new()?;
-        let impostor = Installation::new()?;
+        let joiner = Installation::new();
+        let impostor = Installation::new();
         let operation = KeyringInviteJoin {
             keyring_id: &fixture.keyring_id,
             invite_id: &invite_id,
@@ -249,8 +249,8 @@ mod tests {
     fn an_invite_admits_one_device_in_any_delivery_order() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let (invite_id, invite_key) = fixture.issue_invite()?;
-        let first = Installation::new()?;
-        let second = Installation::new()?;
+        let first = Installation::new();
+        let second = Installation::new();
         let join = InviteJoinFixture {
             invite_id: &invite_id,
             invite_key: &invite_key,
