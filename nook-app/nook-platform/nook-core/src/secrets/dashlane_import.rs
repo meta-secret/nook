@@ -10,7 +10,37 @@ use crate::SecretValue;
 use archive::DashlaneArchive;
 
 use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError};
+use super::import_support::csv_reader::{MissingPasswordColumn, RequiredPasswordHeader};
+use super::import_support::{CsvExportColumn, CsvHeaders};
 use thiserror::Error;
+
+/// Required headers across the supported Dashlane CSV categories.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
+pub enum DashlaneColumn {
+    Username,
+    Password,
+    Title,
+    Note,
+    Type,
+}
+
+impl DashlaneColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Username => headers.find(&["username"]),
+            Self::Password => RequiredPasswordHeader::Standard(headers).find(),
+            Self::Title => headers.find(&["title"]),
+            Self::Note => headers.find(&["note"]),
+            Self::Type => headers.find(&["type"]),
+        }
+    }
+
+    fn require(self, headers: &CsvHeaders) -> Result<usize, DashlaneImportError> {
+        self.find(headers)
+            .required(DashlaneImportError::MissingColumn(self))
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum DashlaneImportError {
@@ -25,11 +55,17 @@ pub enum DashlaneImportError {
     #[error("This is not a valid Dashlane ZIP archive: {0}")]
     InvalidArchive(String),
     #[error("This is not a Dashlane CSV export. The {0} column is missing.")]
-    MissingColumn(&'static str),
+    MissingColumn(DashlaneColumn),
     #[error("The Dashlane CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]
     InvalidIssuerCatalog(#[from] crate::AuthenticatorIssuerHostsError),
+}
+
+impl From<MissingPasswordColumn> for DashlaneImportError {
+    fn from(_: MissingPasswordColumn) -> Self {
+        Self::MissingColumn(DashlaneColumn::Password)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,7 +132,7 @@ impl From<ArchiveError> for DashlaneImportError {
 #[cfg(test)]
 mod tests {
     use super::archive::tests::{DashlaneZipFixture, ZipFixtureEntry};
-    use super::{DashlaneExport, DashlaneImportError};
+    use super::{DashlaneColumn, DashlaneExport, DashlaneImportError};
     use crate::SecretValue;
 
     #[test]
@@ -177,10 +213,20 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_csv_and_imports_known_archive_entries() -> anyhow::Result<()> {
-        assert!(matches!(
-            DashlaneExport::from(b"name,login,secret\nExample,alice,password\n".as_slice()).plan(),
-            Err(DashlaneImportError::MissingColumn("username"))
-        ));
+        for csv in [
+            "name,login,secret\nExample,alice,password\n",
+            "username,secret\n",
+        ] {
+            let Err(error @ DashlaneImportError::MissingColumn(DashlaneColumn::Username)) =
+                DashlaneExport::from(csv.as_bytes()).plan()
+            else {
+                anyhow::bail!("unsupported headers must use the username diagnostic")
+            };
+            assert_eq!(
+                error.to_string(),
+                "This is not a Dashlane CSV export. The username column is missing."
+            );
+        }
         let missing = DashlaneZipFixture {
             entries: &[ZipFixtureEntry {
                 name: "loyaltyCards.csv",

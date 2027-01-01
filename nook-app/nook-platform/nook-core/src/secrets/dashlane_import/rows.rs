@@ -9,7 +9,7 @@ use super::super::import_support::{
     CsvHeaders, CsvRecordFields, ImportItemDisposition, ImportMetadata, ImportMetadataEntry,
     ImportSkipReason, SourceLabelMetadata,
 };
-use super::{DashlaneImportError, DashlaneImportPlan};
+use super::{DashlaneColumn, DashlaneImportError, DashlaneImportPlan};
 use crate::CreditCardFields;
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
@@ -125,16 +125,18 @@ impl TryFrom<&CsvHeaders> for DashlaneCsvKind {
     type Error = DashlaneImportError;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         use CsvExportColumn::{Exported, NotExported};
-        let username = headers.find(&["username"]);
-        if let (Exported(_), Exported(_)) = (username, headers.find(&["password"])) {
+        let username = DashlaneColumn::Username.find(headers);
+        if let (Exported(_), Exported(_)) = (username, DashlaneColumn::Password.find(headers)) {
             return Ok(Self::Credentials);
         }
-        if let (Exported(0), Exported(1), NotExported) =
-            (headers.find(&["title"]), headers.find(&["note"]), username)
-        {
+        if let (Exported(0), Exported(1), NotExported) = (
+            DashlaneColumn::Title.find(headers),
+            DashlaneColumn::Note.find(headers),
+            username,
+        ) {
             return Ok(Self::SecureNotes);
         }
-        if let Exported(0) = headers.find(&["type"]) {
+        if let Exported(0) = DashlaneColumn::Type.find(headers) {
             if let (Exported(_), Exported(_)) =
                 (headers.find(&["number"]), headers.find(&["expirationdate"]))
             {
@@ -147,7 +149,7 @@ impl TryFrom<&CsvHeaders> for DashlaneCsvKind {
                 return Ok(Self::Payments);
             }
         }
-        Err(DashlaneImportError::MissingColumn("username"))
+        Err(DashlaneImportError::MissingColumn(DashlaneColumn::Username))
     }
 }
 #[derive(Clone, Copy)]
@@ -186,14 +188,11 @@ impl TryFrom<&CsvHeaders> for CredentialColumns {
     type Error = DashlaneImportError;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(CredentialColumns {
-            username: headers
-                .find(&["username"])
-                .required(DashlaneImportError::MissingColumn("username"))?,
+            username: DashlaneColumn::Username.require(headers)?,
             username2: headers.find(&["username2"]),
             username3: headers.find(&["username3"]),
             title: headers.find(&["title", "name"]),
-            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(headers))
-                .map_err(|_| DashlaneImportError::MissingColumn("password"))?,
+            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(headers))?,
             note: headers.find(&["note", "notes"]),
             url: headers.find(&["url", "website"]),
             category: headers.find(&["category", "folder"]),
@@ -281,12 +280,8 @@ impl TryFrom<&CsvHeaders> for SecureNoteColumns {
     type Error = DashlaneImportError;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(SecureNoteColumns {
-            title: headers
-                .find(&["title"])
-                .required(DashlaneImportError::MissingColumn("title"))?,
-            note: headers
-                .find(&["note"])
-                .required(DashlaneImportError::MissingColumn("note"))?,
+            title: DashlaneColumn::Title.require(headers)?,
+            note: DashlaneColumn::Note.require(headers)?,
         })
     }
 }
@@ -314,9 +309,7 @@ impl TryFrom<&CsvHeaders> for PaymentColumns {
     type Error = DashlaneImportError;
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(PaymentColumns {
-            kind: headers
-                .find(&["type"])
-                .required(DashlaneImportError::MissingColumn("type"))?,
+            kind: DashlaneColumn::Type.require(headers)?,
             account_name: headers.find(&["account_name", "account name"]),
             account_holder: headers.find(&["account_holder", "account holder"]),
             cc_number: headers.find(&["cc_number", "cc number"]),
@@ -387,7 +380,10 @@ impl DashlaneNotes<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection, DashlaneImportError};
+    use super::{
+        DashlaneColumn, DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection,
+        DashlaneImportError,
+    };
     use crate::SecretValue;
 
     #[test]
@@ -411,6 +407,7 @@ mod tests {
 
     #[test]
     fn header_precedence_and_required_columns_are_unchanged() -> anyhow::Result<()> {
+        use DashlaneCsvKind::{Credentials, Ids, Payments, PersonalInfo, SecureNotes};
         let mut plan = DashlaneCsvInput {
             text: "title,note,username,password\nTitle,Note,alice,secret\n",
             selection: DashlaneCsvSelection::Detect,
@@ -419,10 +416,15 @@ mod tests {
         .collect()?;
         assert!(matches!(plan.items.pop(), Some(SecretValue::Login(_))));
         for (text, category, missing) in [
-            ("password\n", DashlaneCsvKind::Credentials, "username"),
-            ("username\n", DashlaneCsvKind::Credentials, "password"),
-            ("title\n", DashlaneCsvKind::SecureNotes, "note"),
-            ("account_name\n", DashlaneCsvKind::Payments, "type"),
+            ("password\n", Credentials, DashlaneColumn::Username),
+            ("username\n", Credentials, DashlaneColumn::Password),
+            ("username,secret\n", Credentials, DashlaneColumn::Password),
+            ("name,note\n", SecureNotes, DashlaneColumn::Title),
+            ("title\n", SecureNotes, DashlaneColumn::Note),
+            ("title,notes\n", SecureNotes, DashlaneColumn::Note),
+            ("account_name\n", Payments, DashlaneColumn::Type),
+            ("number\n", Ids, DashlaneColumn::Type),
+            ("first_name\n", PersonalInfo, DashlaneColumn::Type),
         ] {
             match (DashlaneCsvInput {
                 text,

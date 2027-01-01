@@ -6,7 +6,7 @@
 //! website, and company rows are separate rows with no name, so they cannot
 //! join a person and are not imported.
 
-use super::super::DashlaneImportError;
+use super::super::{DashlaneColumn, DashlaneImportError};
 use super::CsvHeaders;
 use crate::secrets::import_support::personal::{
     BankImportFields, ExportedAccountNumber, ExportedAccountNumberKind, PersonalImportItem,
@@ -33,9 +33,7 @@ impl TryFrom<&CsvHeaders> for IdColumns {
 
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(Self {
-            kind: headers
-                .find(&["type"])
-                .required(DashlaneImportError::MissingColumn("type"))?,
+            kind: DashlaneColumn::Type.require(headers)?,
             number: headers.find(&["number"]),
             name: headers.find(&["name"]),
             issue_date: headers.find(&["issue_date"]),
@@ -95,9 +93,7 @@ impl TryFrom<&CsvHeaders> for PersonalInfoColumns {
 
     fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
         Ok(Self {
-            kind: headers
-                .find(&["type"])
-                .required(DashlaneImportError::MissingColumn("type"))?,
+            kind: DashlaneColumn::Type.require(headers)?,
             first_name: headers.find(&["first_name"]),
             middle_name: headers.find(&["middle_name"]),
             last_name: headers.find(&["last_name"]),

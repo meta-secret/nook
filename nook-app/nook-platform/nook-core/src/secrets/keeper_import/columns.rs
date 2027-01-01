@@ -5,7 +5,7 @@
 )]
 //! Keeper header aliases and ordered custom-field schema.
 use super::super::import_support::{CsvHeader, CsvHeaders};
-use super::KeeperImportError;
+use super::{KeeperColumn, KeeperImportError};
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::OptionalPasswordColumn;
 use csv::StringRecord;
@@ -61,37 +61,18 @@ impl TryFrom<KeeperHeaders<'_>> for KeeperColumns {
 
     fn try_from(input: KeeperHeaders<'_>) -> Result<Self, Self::Error> {
         let folder = input.headers.find(&["folder"]);
-        let title = input
-            .headers
-            .find(&["title", "name"])
-            .required(KeeperImportError::MissingColumn("title"))?;
-        let login = input
-            .headers
-            .find(&["login", "username", "user name"])
-            .required(KeeperImportError::MissingColumn("login"))?;
-        let password = OptionalPasswordColumn::try_from(&input.headers)
-            .map_err(|_| KeeperImportError::MissingColumn("password"))?;
-        let website = input
-            .headers
-            .find(&[
-                "website address",
-                "login url",
-                "url",
-                "website",
-                "website url",
-            ])
-            .required(KeeperImportError::MissingColumn("website address"))?;
-        let notes = input
-            .headers
-            .find(&["notes", "note"])
-            .required(KeeperImportError::MissingColumn("notes"))?;
+        let title = KeeperColumn::Title.require(&input.headers)?;
+        let login = KeeperColumn::Login.require(&input.headers)?;
+        let password = OptionalPasswordColumn::try_from(&input.headers)?;
+        let website = KeeperColumn::WebsiteAddress.require(&input.headers)?;
+        let notes = KeeperColumn::Notes.require(&input.headers)?;
         let shared_folder = input.headers.find(&["shared folder", "sharedfolder"]);
 
         let known = [
             folder,
             CsvExportColumn::Exported(title),
             CsvExportColumn::Exported(login),
-            input.headers.find(&["password"]),
+            KeeperColumn::Password.find(&input.headers),
             CsvExportColumn::Exported(website),
             CsvExportColumn::Exported(notes),
             shared_folder,

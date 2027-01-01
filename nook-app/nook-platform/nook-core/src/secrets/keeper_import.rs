@@ -7,14 +7,51 @@
 mod columns;
 mod records;
 use crate::SecretValue;
-use crate::secrets::import_support::ImportItemDisposition;
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, MissingPasswordColumn,
+    RequiredPasswordHeader,
 };
+use crate::secrets::import_support::{CsvExportColumn, CsvHeaders, ImportItemDisposition};
 use columns::KeeperColumns;
 use csv::StringRecord;
 use records::KeeperRecord;
 use thiserror::Error;
+
+/// Required Keeper headers, with aliases in preference order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
+pub enum KeeperColumn {
+    Title,
+    Login,
+    Password,
+    #[strum(to_string = "website address")]
+    WebsiteAddress,
+    Notes,
+}
+
+impl KeeperColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Title => headers.find(&["title", "name"]),
+            Self::Login => headers.find(&["login", "username", "user name"]),
+            Self::Password => RequiredPasswordHeader::Standard(headers).find(),
+            Self::WebsiteAddress => headers.find(&[
+                "website address",
+                "login url",
+                "url",
+                "website",
+                "website url",
+            ]),
+            Self::Notes => headers.find(&["notes", "note"]),
+        }
+    }
+
+    fn require(self, headers: &CsvHeaders) -> Result<usize, KeeperImportError> {
+        self.find(headers)
+            .required(KeeperImportError::MissingColumn(self))
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum KeeperImportError {
     #[error("The Keeper CSV export is too large to import safely.")]
@@ -22,9 +59,15 @@ pub enum KeeperImportError {
     #[error("The Keeper CSV export contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This is not a Keeper CSV export. The {0} column is missing.")]
-    MissingColumn(&'static str),
+    MissingColumn(KeeperColumn),
     #[error("The Keeper CSV export is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
+}
+
+impl From<MissingPasswordColumn> for KeeperImportError {
+    fn from(_: MissingPasswordColumn) -> Self {
+        Self::MissingColumn(KeeperColumn::Password)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,7 +151,7 @@ impl CsvSchema for KeeperColumns {
 }
 #[cfg(test)]
 mod tests {
-    use super::{KeeperCsvInput, KeeperImportError};
+    use super::{KeeperColumn, KeeperCsvInput, KeeperImportError};
     use crate::{LoginSecret, SecretValue, SecureNoteSecret};
 
     #[test]
@@ -128,19 +171,27 @@ mod tests {
     #[test]
     fn required_column_errors_keep_admission_order() {
         for (csv, missing) in [
-            ("Other\n", "title"),
-            ("Title\n", "login"),
-            ("Title,Login\n", "password"),
-            ("Title,Login,Password\n", "website address"),
-            ("Title,Login,Password,Website Address\n", "notes"),
+            ("Other\n", KeeperColumn::Title),
+            ("Title\n", KeeperColumn::Login),
+            ("Title,Login\n", KeeperColumn::Password),
+            ("Title,Login,Secret\n", KeeperColumn::Password),
+            ("Title,Login,Password\n", KeeperColumn::WebsiteAddress),
+            (
+                "Title,Login,Password,Website Address\n",
+                KeeperColumn::Notes,
+            ),
         ] {
             match KeeperCsvInput::from(csv).plan() {
-                Err(KeeperImportError::MissingColumn(name)) => {
-                    assert_eq!(name, missing);
+                Err(KeeperImportError::MissingColumn(column)) => {
+                    assert_eq!(column, missing);
                 }
                 _ => panic!("required column admission must reject"),
             }
         }
+        assert_eq!(
+            KeeperImportError::MissingColumn(KeeperColumn::WebsiteAddress).to_string(),
+            "This is not a Keeper CSV export. The website address column is missing."
+        );
     }
 
     #[test]
