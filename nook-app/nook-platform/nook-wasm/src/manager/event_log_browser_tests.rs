@@ -32,7 +32,7 @@ wasm_bindgen_test_configure!(run_in_browser);
 async fn stale_tab_cannot_recreate_a_retired_signer() -> anyhow::Result<()> {
     let mut manager = NookVaultManager::new();
     NookDatabase::clear_keyring_directory_for_test().await?;
-    let app_key = AppKey::generate()?;
+    let app_key = AppKey::generate();
     manager.protect_test_identity(&app_key).await?;
     let established =
         nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?);
@@ -880,7 +880,7 @@ async fn locked_external_import_preserves_prior_vault() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!("list local vaults: {error:?}"))?;
     assert_eq!(local_vaults.len(), 2);
 
-    let stranger = AppKey::generate()?;
+    let stranger = AppKey::generate();
     let status = VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
         records: &importer.stored_records_snapshot(),
         identity: &stranger,

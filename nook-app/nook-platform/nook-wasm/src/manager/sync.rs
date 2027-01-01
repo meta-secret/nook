@@ -281,7 +281,7 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.device.id = identity.app_id().to_string();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.vault.last_synced_content = "stale local projection".to_owned();

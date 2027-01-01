@@ -267,7 +267,7 @@ async fn two_head_revocation_excludes_removed_grants_from_signed_checkpoint() ->
 
     let mut owner = NookVaultManager::new();
     WasmFixture::js(owner.delete_local_browser_data().await)?;
-    let identity = AppKey::generate()?;
+    let identity = AppKey::generate();
     owner.protect_test_identity(&identity).await?;
     owner.initialize_genesis_vault(&identity)?;
     WasmFixture::js(owner.initialize_empty().await)?;
@@ -360,7 +360,7 @@ async fn sole_head_revocation_preserves_a_concurrent_secret_in_the_signed_checkp
 
     let mut owner = NookVaultManager::new();
     WasmFixture::js(owner.delete_local_browser_data().await)?;
-    let identity = AppKey::generate()?;
+    let identity = AppKey::generate();
     owner.protect_test_identity(&identity).await?;
     owner.initialize_genesis_vault(&identity)?;
     WasmFixture::js(owner.initialize_empty().await)?;

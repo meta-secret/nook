@@ -635,24 +635,23 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn device_public_key_projects_only_a_valid_identity() -> Result<(), NookError> {
+    fn device_public_key_projects_only_a_valid_identity() {
         let mut manager = NookVaultManager::new();
         assert!(manager.device_public_key().is_empty());
 
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let expected = String::from(identity.public_key());
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert_eq!(manager.device_public_key(), expected);
 
         manager.device.identity_private_key = "malformed".into();
         assert!(manager.device_public_key().is_empty());
-        Ok(())
     }
 
     #[wasm_bindgen_test]
     fn reset_session_keeps_device_and_provider_configuration() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.device.id = "device-stable".to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.storage.provider =
@@ -714,7 +713,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         assert!(manager.unlocked_app_key().is_err());
 
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert_eq!(manager.unlocked_app_key()?.app_id(), identity.app_id());
         Ok(())

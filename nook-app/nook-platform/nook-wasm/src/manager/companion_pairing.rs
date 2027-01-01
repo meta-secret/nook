@@ -193,7 +193,7 @@ mod tests {
         }
 
         fn new(with_provider: bool) -> anyhow::Result<Self> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let (signing, _) = nook_core::SigningIdentity::generate()?;
             let mut manager = NookVaultManager::new();
             manager.application = VaultApplication::Extension;
@@ -383,7 +383,7 @@ mod tests {
                 0 => fixture.manager.device.identity_private_key = Default::default(),
                 1 => {
                     fixture.manager.device.identity_private_key =
-                        AppKey::generate()?.secret_string().into_inner().into();
+                        AppKey::generate().secret_string().into_inner().into();
                 }
                 2 => {
                     fixture.manager.event_log.signing_public_key =
@@ -484,7 +484,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn sealed_provider_must_authenticate_for_exact_manager_recipient() -> anyhow::Result<()> {
         let mut fixture = PairingFixture::new(true)?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let mut replacement = AuthProvidersSnapshot {
             providers: vec![WasmFixture::github_row(
                 "github-other",

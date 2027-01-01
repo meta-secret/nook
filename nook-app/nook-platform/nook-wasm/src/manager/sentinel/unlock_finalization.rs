@@ -199,9 +199,9 @@ mod tests {
 
     impl Fixture {
         fn new() -> anyhow::Result<Self> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let signer = SigningIdentity::generate()?.0;
-            let participant = AppKey::generate()?;
+            let participant = AppKey::generate();
             let participant_signer = SigningIdentity::generate()?.0;
             let genesis = nook_core::StartSentinelGenesisArgs {
                 label: "Requester".to_owned(),

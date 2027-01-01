@@ -424,7 +424,7 @@ mod projection_tests {
     async fn secret_crud_projection_and_status_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
@@ -520,7 +520,7 @@ mod projection_tests {
     async fn authenticator_projection_search_and_totp_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();

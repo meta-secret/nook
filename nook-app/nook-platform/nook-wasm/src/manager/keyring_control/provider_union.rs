@@ -205,7 +205,7 @@ mod tests {
     impl MembershipHistory {
         fn new() -> anyhow::Result<Self> {
             let id = KeyringId::generate()?;
-            let app = AppKey::generate()?;
+            let app = AppKey::generate();
             let (signer, _) = SigningIdentity::generate()?;
             let at = NookVaultManager::keyring_event_time()?;
             let signing = || KeyringEventSigning {
@@ -351,7 +351,7 @@ mod tests {
             3
         );
         let mut other = NookVaultManager::new();
-        other.set_test_app_key(&AppKey::generate()?);
+        other.set_test_app_key(&AppKey::generate());
         other.storage.provider = PreparedProvider::github_fixture("other", "owner/repo")?;
         other
             .union_keyring_log_with_current_provider(&history.id)

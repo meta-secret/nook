@@ -143,7 +143,7 @@ mod tests {
                 .delete_local_browser_data()
                 .await
                 .map_err(|_| anyhow::anyhow!("clear fixture"))?;
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             manager.protect_test_identity(&identity).await?;
             manager.initialize_genesis_vault(&identity)?;
             manager.vault.store_id = StoreId::generate()?.to_string();

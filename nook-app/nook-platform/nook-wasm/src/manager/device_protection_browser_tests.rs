@@ -31,7 +31,7 @@ async fn device_protection_projection_and_material_guards_fail_closed()
             .is_ok()
     );
 
-    let identity = nook_core::AppKey::generate()?;
+    let identity = nook_core::AppKey::generate();
     manager.device.identity_private_key = identity.secret_string().into_inner().into();
     assert_eq!(
         manager.device_protection_status().await?,
@@ -66,7 +66,7 @@ async fn device_protection_projection_and_material_guards_fail_closed()
     assert!(manager.unlock_device_identity(vec![]).await.is_err());
     assert!(manager.passkey_unlock_options().await.is_err());
 
-    let app_key = nook_core::AppKey::generate()?;
+    let app_key = nook_core::AppKey::generate();
     assert!(
         manager
             .set_device_access_passkey_name(

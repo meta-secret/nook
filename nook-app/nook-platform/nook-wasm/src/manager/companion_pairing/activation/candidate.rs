@@ -566,7 +566,7 @@ mod tests {
                     }
                     ManagerBindingScenario::Keyring => {
                         fixture.manager.device.identity_private_key =
-                            AppKey::generate()?.secret_string().into_inner().into();
+                            AppKey::generate().secret_string().into_inner().into();
                     }
                 }
                 assert!(matches!(
@@ -699,7 +699,7 @@ mod tests {
         let fixture = CandidateFixture::new()?;
         let manager = &fixture.manager;
         let mut prepared = fixture.prepared;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         prepared.envelopes.secrets_key = VaultKeys::generate()?
             .secrets_key
             .seal_for(&other.public_key())?;

@@ -89,7 +89,7 @@ impl NookVaultManager {
     /// Use the production passkey-backed keyring commit for browser tests.
     #[cfg(test)]
     pub(crate) async fn protect_passkey_fixture(&mut self) -> Result<(), crate::NookRejection> {
-        let app_key = nook_core::AppKey::generate()?;
+        let app_key = nook_core::AppKey::generate();
         let record = NookDatabase::passkey_fixture(&app_key)?;
         self.persist_and_adopt_local_keyring(app_key, &record, MemberSigner::Installation)
             .await?;

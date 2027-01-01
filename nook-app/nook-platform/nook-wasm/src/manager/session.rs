@@ -492,7 +492,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn locking_discards_vault_access_but_preserves_public_selection() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         let keys = nook_core::VaultKeys::generate()?;
         let (signer, _) = nook_core::SigningIdentity::generate()?;
         manager.use_unlocked_app_key(&identity, nook_core::DeviceSigningPublicKey::from(&signer));

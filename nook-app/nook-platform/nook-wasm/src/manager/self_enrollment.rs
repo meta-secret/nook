@@ -77,8 +77,8 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn self_enrolled_membership_adds_an_authorized_member() -> anyhow::Result<()> {
         let keys = nook_core::VaultKeys::generate()?;
-        let owner_identity = AppKey::generate()?;
-        let joiner_identity = AppKey::generate()?;
+        let owner_identity = AppKey::generate();
+        let joiner_identity = AppKey::generate();
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         manager.protect_test_identity(&owner_identity).await?;
@@ -109,9 +109,9 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn self_enrolled_membership_requires_an_event_log() -> anyhow::Result<()> {
+    async fn self_enrolled_membership_requires_an_event_log() {
         let mut manager = NookVaultManager::new();
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let result = manager
             .persist_self_enrolled_membership(&[], &identity)
             .await;
@@ -119,6 +119,5 @@ mod browser_tests {
             result.is_err(),
             "membership persistence without an event log must fail"
         );
-        Ok(())
     }
 }

@@ -498,7 +498,7 @@ mod tests {
     }
 
     fn sentinel_yaml(store_id: &'static str) -> anyhow::Result<(VaultKeys, String)> {
-        let participants = [AppKey::generate()?, AppKey::generate()?];
+        let participants = [AppKey::generate(), AppKey::generate()];
         let (keys, records) = SentinelShareEnvelope::create_sentinel_root_share_records(
             CreateSentinelRootShareRecordsRequest {
                 participants: &participants,
@@ -566,7 +566,7 @@ mod tests {
     fn loading_sentinel_content_requires_cached_keys_then_hydrates_with_them() -> anyhow::Result<()>
     {
         let (keys, yaml) = sentinel_yaml("store_loadcache01")?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let mut manager = NookVaultManager::new();
 
         assert!(matches!(
@@ -601,7 +601,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn genesis_status_and_inactive_unlock_are_projected() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let session = nook_core::StartSentinelGenesisArgs {
             label: "Initiator".to_owned(),
@@ -725,7 +725,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn ceremony_projection_and_delivery_completion_are_fail_closed()
     -> Result<(), crate::NookRejection> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let session = nook_core::StartSentinelGenesisArgs {
             label: "Initiator".to_owned(),
@@ -752,7 +752,7 @@ mod browser_tests {
 
     #[wasm_bindgen_test]
     fn malformed_ceremony_payloads_do_not_discard_active_sessions() -> Result<(), NookError> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let session = nook_core::StartSentinelGenesisArgs {
             label: "Initiator".to_owned(),

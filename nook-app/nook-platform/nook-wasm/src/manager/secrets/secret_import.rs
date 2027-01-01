@@ -517,7 +517,7 @@ mod prepared_page_tests {
     )]
     async fn default_page_restores_crypto_from_the_cached_projection()
     -> Result<(), crate::NookRejection> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.initialize_genesis_vault(&identity)?;
@@ -552,7 +552,7 @@ mod secret_import_browser_tests {
     async fn ready_manager() -> anyhow::Result<NookVaultManager> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();

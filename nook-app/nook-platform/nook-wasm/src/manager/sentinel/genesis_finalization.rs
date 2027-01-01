@@ -322,7 +322,7 @@ mod tests {
     impl Fixture {
         async fn new() -> anyhow::Result<Self> {
             NookDatabase::clear_sentinel_genesis_finalization_pending().await?;
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let mut manager = NookVaultManager::new();
             manager.protect_test_identity(&identity).await?;
             let signer = manager.ensure_signing_identity().await?;
@@ -373,7 +373,7 @@ mod tests {
             else {
                 return Err(anyhow::anyhow!("fixture session missing"));
             };
-            let peer = AppKey::generate()?;
+            let peer = AppKey::generate();
             let peer_signer = SigningIdentity::generate()?.0;
             let response = session
                 .request()

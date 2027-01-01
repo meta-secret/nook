@@ -235,7 +235,7 @@ mod tests {
 
     impl ExtensionProjectionFixture {
         fn new(envelope_key: FixtureEnvelopeKey) -> anyhow::Result<Self> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let keys = VaultKeys::generate()?;
             let secrets_key_ciphertext = match envelope_key {
                 FixtureEnvelopeKey::Generated => {
@@ -389,7 +389,7 @@ mod tests {
                 nook_core::EnginePrecondition::ExtensionGrantMismatch
             ))
         ));
-        let other_identity = AppKey::generate()?;
+        let other_identity = AppKey::generate();
         assert!(matches!(
             fixture.grant.validate_identity(ExtensionUnlockedIdentity {
                 identity: &other_identity,
@@ -533,11 +533,11 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn passkey_capability_requires_unlock_and_simple_architecture() -> anyhow::Result<()> {
+    fn passkey_capability_requires_unlock_and_simple_architecture() {
         let locked = NookVaultManager::new();
         assert!(locked.ensure_passkey_extension_capability().is_err());
 
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let mut ready = NookVaultManager::new();
         ready.device.identity_private_key = identity.secret_string().into_inner().into();
         assert!(ready.ensure_passkey_extension_capability().is_ok());
@@ -554,7 +554,6 @@ mod tests {
         ready.vault.architecture = VaultArchitecture::default();
         ready.application = VaultApplication::Simple;
         assert!(ready.ensure_passkey_extension_capability().is_err());
-        Ok(())
     }
 }
 
@@ -568,7 +567,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn opening_passkey_vault_rejects_malformed_grants_before_storage() -> Result<(), NookError>
     {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let store_id = StoreId::generate()?.to_string();
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();

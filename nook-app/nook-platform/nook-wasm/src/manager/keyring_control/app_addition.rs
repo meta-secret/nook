@@ -116,7 +116,7 @@ mod browser_tests {
     impl ExtensionKeys {
         fn generate() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -172,7 +172,7 @@ mod browser_tests {
         WasmFixture::js(manager.protect_passkey_fixture().await)?;
         WasmFixture::js(manager.ensure_keyring_control_log().await)?;
         let extension = ExtensionKeys::generate()?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
 
         let refused = manager
             .add_keyring_member(

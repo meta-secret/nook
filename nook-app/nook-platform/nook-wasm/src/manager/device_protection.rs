@@ -100,7 +100,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn lock_clears_session_keys_so_access_can_project_a_locked_keyring() -> Result<(), NookError> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.device.ceremony_rp = nook_core::CreationRpId::Observed(

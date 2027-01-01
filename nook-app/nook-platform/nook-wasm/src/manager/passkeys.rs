@@ -183,8 +183,8 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn website_passkey_origin_validation_rejects_malformed_input() -> Result<(), NookError> {
-        let identity = AppKey::generate()?;
+    async fn website_passkey_origin_validation_rejects_malformed_input() {
+        let identity = AppKey::generate();
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert!(
@@ -193,13 +193,12 @@ mod browser_tests {
                 .await
                 .is_err()
         );
-        Ok(())
     }
 
     #[wasm_bindgen_test]
     async fn website_passkey_accounts_return_empty_for_an_unmatched_rp()
     -> Result<(), crate::NookRejection> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();

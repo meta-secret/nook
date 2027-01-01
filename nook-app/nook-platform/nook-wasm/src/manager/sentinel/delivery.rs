@@ -207,8 +207,8 @@ mod tests {
         SentinelGenesisRequest,
         nook_core::SentinelGenesisOutput,
     )> {
-        let owner = AppKey::generate()?;
-        let member = AppKey::generate()?;
+        let owner = AppKey::generate();
+        let member = AppKey::generate();
         let owner_signing = SigningIdentity::generate()?.0;
         let member_signing = SigningIdentity::generate()?.0;
         let session = StartSentinelGenesisArgs {

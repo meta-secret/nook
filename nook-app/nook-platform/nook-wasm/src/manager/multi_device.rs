@@ -337,7 +337,7 @@ mod browser_tests {
             .map(|member| member.auth_id())
             .ok_or_else(|| anyhow::anyhow!("genesis owner is missing from roster"))?;
         let owner_signing_key = WasmFixture::js(manager.device_signing_public_key_js().await)?;
-        let joiner = nook_core::AppKey::generate()?;
+        let joiner = nook_core::AppKey::generate();
         WasmFixture::js(
             manager
                 .approve_extension_device(
@@ -437,7 +437,7 @@ mod browser_tests {
         let mut owner = NookVaultManager::approval_fixture().await?;
         let mut other = owner.other_approval_tab().await?;
         let before = owner.vault.meta.clone();
-        let candidate = AppKey::generate()?;
+        let candidate = AppKey::generate();
         let extension = |signer: &SigningIdentity| JoinApproval::Extension {
             join: JoinRequest {
                 device_id: candidate.app_id().clone(),
@@ -493,7 +493,7 @@ mod browser_tests {
     -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.device.id = identity.app_id().to_string();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
@@ -505,7 +505,7 @@ mod browser_tests {
                 ready_participants: 0.into(),
             },
         );
-        let candidate = nook_core::AppKey::generate()?;
+        let candidate = nook_core::AppKey::generate();
         let (candidate_signer, _) = nook_core::SigningIdentity::generate()?;
         let request = nook_core::JoinRequestIssuance::with_signing_key(
             &candidate,

@@ -48,7 +48,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn keyring_snapshot_requests_validate_selected_store_ids() -> Result<(), NookError> {
         let mut manager = NookVaultManager::new();
-        let app_key = nook_core::AppKey::generate()?;
+        let app_key = nook_core::AppKey::generate();
         manager.device.id = app_key.app_id().to_string();
         manager.device.identity_private_key = app_key.secret_string().into_inner().into();
         assert!(manager.keyring_directory_snapshot_request().is_ok());

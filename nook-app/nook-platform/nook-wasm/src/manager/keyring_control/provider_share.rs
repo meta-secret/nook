@@ -246,7 +246,7 @@ mod browser_tests {
         assert!(shares(&manager).await?.apps.is_empty());
 
         WasmFixture::js(manager.ensure_keyring_control_log().await)?;
-        let extension = AppKey::generate()?;
+        let extension = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         WasmFixture::js(
             manager
@@ -288,7 +288,7 @@ mod browser_tests {
             vec![local_row(), github("old", "github_pat_old")?],
         )
         .await?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let sealed_to = |key: &AppKey, providers: Vec<StorageProvider>| {
             AuthProvidersSnapshot {
                 providers,

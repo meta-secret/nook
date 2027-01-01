@@ -242,7 +242,7 @@ mod tests {
             ids: &ids,
         };
         assert!(coverage.covers(&location).await?);
-        let unrelated = AppKey::generate()?;
+        let unrelated = AppKey::generate();
         assert!(
             !LocalCoverage {
                 device: &unrelated,

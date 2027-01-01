@@ -407,7 +407,7 @@ mod browser_tests {
     async fn generic_iframe_marker_is_rejected_at_typed_commit_boundary() -> anyhow::Result<()> {
         let mut manager = manager_with_login("alice", "current")?;
         manager.device.identity_private_key =
-            AppKey::generate()?.secret_string().into_inner().into();
+            AppKey::generate().secret_string().into_inner().into();
         let request = SubmittedLoginFixture {
             origin: LoginSubmissionPageUrl::try_from("https://example.com".to_owned())?,
             username: serde_json::from_str("\"alice\"")?,
@@ -448,7 +448,7 @@ mod browser_tests {
     -> anyhow::Result<()> {
         let mut manager = manager_with_login("alice", "current")?;
         manager.device.identity_private_key =
-            AppKey::generate()?.secret_string().into_inner().into();
+            AppKey::generate().secret_string().into_inner().into();
         assert!(manager.ensure_login_save_extension_capability().is_ok());
         assert!(manager.vault.crypto.get().is_ok());
         for transition in [

@@ -251,7 +251,7 @@ mod tests {
         }
 
         pub(super) fn new() -> anyhow::Result<Self> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let (extension_signing, _) = SigningIdentity::generate()?;
             let mut manager = NookVaultManager::new();
             manager.application = VaultApplication::Extension;
@@ -368,7 +368,7 @@ mod tests {
                     .event_id,
             )?;
             let signing = &self.signer;
-            let participant = AppKey::generate()?;
+            let participant = AppKey::generate();
             let (participant_signing, _) = SigningIdentity::generate()?;
             self.records.0.push(Self::event_record(EventRecordRequest {
                 manager: &self.manager,
@@ -401,13 +401,13 @@ mod tests {
                 parents: vec![parent],
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:07Z")?,
                 operation: VaultOperation::DeviceRevoked {
-                    device_id: AppKey::generate()?.app_id().clone(),
+                    device_id: AppKey::generate().app_id().clone(),
                 },
             })?;
             let trigger_id = EventId::parse(&trigger.event_id)?;
             self.records.0.push(trigger);
-            let first = AppKey::generate()?;
-            let second = AppKey::generate()?;
+            let first = AppKey::generate();
+            let second = AppKey::generate();
             let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
                 CreateSentinelRootShareRecordsRequest {
                     participants: &[first, second],
@@ -472,7 +472,7 @@ mod tests {
     #[test]
     fn rejects_event_grant_for_another_recipient() -> anyhow::Result<()> {
         let mut fixture = ActivationFixture::new()?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         fixture.records = ActivationFixture::access_records(&AccessRecordsRequest {
             manager: &fixture.manager,
             identity: &other,
