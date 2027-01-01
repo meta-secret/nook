@@ -9,7 +9,7 @@ pub(crate) use checkpoint::{
 use js_sys::{JsString, Uint8Array};
 use nook_core::{
     DriveEventParent, EventId, EventLogLocation, ICloudRequest, ICloudViolation, KeyringId,
-    PlacedNamespace, Sha256Hex,
+    PlacedNamespace, ProtocolViolation, Sha256Hex,
 };
 use rexie::{Store, Transaction, TransactionMode};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
@@ -21,6 +21,7 @@ enum ReceiptRow {
 }
 
 use super::icloud::{ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT, ICloudLocation};
+use super::provider_request::ProviderRequestExt;
 use crate::{NookDatabase, NookError};
 
 const RECEIPTS: &str = "provider_receipts";
@@ -60,7 +61,11 @@ impl TryFrom<&ICloudLocation<'_>> for ProviderFloorRef {
             ICLOUD_ENVIRONMENT,
             location.share.as_ref(),
         ))
-        .map_err(|_| ICloudRequest::ZoneLookup.violation(ICloudViolation::InvalidShareScope))?;
+        .map_err(|_| {
+            ICloudRequest::ZoneLookup.protocol(ProtocolViolation::ICloud(
+                ICloudViolation::InvalidShareScope,
+            ))
+        })?;
         Ok(Self { target })
     }
 }

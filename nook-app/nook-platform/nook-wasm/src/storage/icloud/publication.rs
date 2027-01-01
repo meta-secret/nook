@@ -4,7 +4,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use super::diagnostics::CloudKitRequest;
 use super::event_write::CloudKitWrite;
 use nook_core::{EventId, VaultPlacement};
 
