@@ -9,7 +9,7 @@ use super::super::import_support::{
     archive::{ArchiveEntry, ArchiveIndex, EntryError, OpenedArchive},
 };
 use super::rows::{DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection};
-use super::{DashlaneImportError, DashlaneImportPlan};
+use super::{DashlaneArchiveError, DashlaneImportError, DashlaneImportPlan};
 #[derive(derive_more::From)]
 pub(super) struct DashlaneArchive<'a> {
     archive: OpenedArchive<'a>,
@@ -69,7 +69,7 @@ impl<'a> DashlaneArchive<'a> {
             .map_err(|error| match error {
                 EntryError::TooLarge => DashlaneImportError::CsvTooLarge,
                 EntryError::Invalid | EntryError::Missing(_) => {
-                    DashlaneImportError::InvalidArchive("invalid export contents".to_owned())
+                    DashlaneImportError::InvalidArchive(DashlaneArchiveError::InvalidContents)
                 }
             })?;
         Ok(ReadDashlaneEntry { archive: self, csv })
@@ -108,7 +108,7 @@ impl From<&DashlaneEntryName<'_>> for DashlaneEntryKind {
 }
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::{DashlaneColumn, DashlaneExport};
+    use super::super::{DashlaneArchiveError, DashlaneColumn, DashlaneExport};
     use super::{DashlaneCsvKind, DashlaneEntryKind, DashlaneEntryName, DashlaneImportError};
     use crate::SecretValue;
     use crate::secrets::import_support::csv_reader::BoundedCsv;
@@ -226,7 +226,9 @@ pub(super) mod tests {
         .build()?;
         assert!(matches!(
             DashlaneExport::from(malformed.as_slice()).plan(),
-            Err(DashlaneImportError::InvalidArchive(_))
+            Err(DashlaneImportError::InvalidArchive(
+                DashlaneArchiveError::InvalidContents
+            ))
         ));
         Ok(())
     }
