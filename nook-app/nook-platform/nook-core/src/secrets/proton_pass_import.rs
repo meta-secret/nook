@@ -23,6 +23,15 @@ pub(super) use protected::{ArmoredProtonExport, PreparedExport};
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
 use std::str;
 use thiserror::Error;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum ProtonPassExportError {
+    #[error("ambiguous data files")]
+    AmbiguousDataFiles,
+    #[error("invalid export contents")]
+    InvalidContents,
+}
+
 #[derive(Debug, Error)]
 pub enum ProtonPassImportError {
     #[error("The Proton Pass export is too large to import safely.")]
@@ -36,7 +45,7 @@ pub enum ProtonPassImportError {
     #[error("The Proton Pass export is missing Proton Pass/data.json.")]
     MissingDataFile,
     #[error("This is not a valid Proton Pass ZIP or JSON export: {0}")]
-    InvalidExport(String),
+    InvalidExport(#[from] ProtonPassExportError),
     #[error("The Proton Pass export data is invalid.")]
     InvalidData,
 }
@@ -125,13 +134,13 @@ impl From<ArchiveError> for ProtonPassImportError {
     fn from(error: ArchiveError) -> Self {
         match error {
             ArchiveError::TooLarge => Self::ExportTooLarge,
-            ArchiveError::Invalid => Self::InvalidExport("invalid export contents".to_owned()),
+            ArchiveError::Invalid => ProtonPassExportError::InvalidContents.into(),
         }
     }
 }
 impl From<str::Utf8Error> for ProtonPassImportError {
     fn from(_: str::Utf8Error) -> Self {
-        Self::InvalidExport("invalid export contents".to_owned())
+        ProtonPassExportError::InvalidContents.into()
     }
 }
 #[cfg(test)]

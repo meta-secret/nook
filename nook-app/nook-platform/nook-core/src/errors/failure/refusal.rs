@@ -246,6 +246,7 @@ mod tests {
     use strum::IntoEnumIterator;
 
     use super::*;
+    use crate::proton_pass_import::ProtonPassExportError;
 
     #[test]
     fn import_refusals_show_their_safe_message() {
@@ -303,7 +304,9 @@ mod tests {
                 keys::PasswordImportKey::InvalidExport,
             ),
             (
-                NookFailure::from(&Proton::InvalidExport("archive/path.json".to_owned())),
+                NookFailure::from(&Proton::InvalidExport(
+                    ProtonPassExportError::AmbiguousDataFiles,
+                )),
                 keys::PasswordImportKey::InvalidExport,
             ),
             (
@@ -317,9 +320,9 @@ mod tests {
     }
 
     #[test]
-    fn a_proton_parser_message_never_reaches_the_failure() -> anyhow::Result<()> {
+    fn a_proton_export_refusal_omits_the_internal_reason() -> anyhow::Result<()> {
         let failure = NookFailure::from(&ProtonPassImportError::InvalidExport(
-            "secret/path/in/archive.json".to_owned(),
+            ProtonPassExportError::InvalidContents,
         ));
         assert_eq!(
             serde_json::to_value(&failure)?,
