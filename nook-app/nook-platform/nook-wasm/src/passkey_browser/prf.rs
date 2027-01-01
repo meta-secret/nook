@@ -1,10 +1,11 @@
 //! PRF evaluation admission for browser credential ceremonies.
 use super::{
     AssertionCredential, BrowserBooleanProperty, BrowserBufferProperty, BrowserObjectProperty,
-    BrowserPasskeyBuffer, BrowserPasskeyClient, BrowserPasskeyGetOptionalBool,
-    BrowserPasskeyGetOptionalBuffer, BrowserPasskeyGetOptionalObject, RegistrationCredential,
+    BrowserPasskeyClient, BrowserPasskeyGetOptionalBool, BrowserPasskeyGetOptionalBuffer,
+    BrowserPasskeyGetOptionalObject, RegistrationCredential,
 };
 use crate::NookError;
+use js_sys::Uint8Array;
 use nook_core::{PasskeyRefusal, PasskeyRegistrationPrfOutput, Refusal, WebAuthnPrfOutput};
 use web_sys::PublicKeyCredential;
 #[derive(Debug, PartialEq, Eq)]
@@ -85,13 +86,13 @@ impl TryFrom<PrfAdmission> for PasskeyPrfEvaluation {
         else {
             return Ok(PasskeyPrfEvaluation::NotEvaluated);
         };
-        let output = Vec::<u8>::try_from(BrowserPasskeyBuffer {
-            value: &first,
-            name: "passkey PRF output",
-        })?;
-        Ok(PasskeyPrfEvaluation::Evaluated(
-            WebAuthnPrfOutput::try_from(output)?,
-        ))
+        let output = Uint8Array::new(&first);
+        match output.length() {
+            0 => Err(NookError::invariant("Empty passkey PRF output")),
+            _ => Ok(Self::Evaluated(WebAuthnPrfOutput::try_from(
+                output.to_vec(),
+            )?)),
+        }
     }
 }
 
@@ -121,7 +122,7 @@ impl TryFrom<&AssertionCredential> for WebAuthnPrfOutput {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
-    use js_sys::{ArrayBuffer, JsString, Object, Reflect, Uint8Array};
+    use js_sys::{ArrayBuffer, JsString, Object, Reflect};
     use nook_core::DeviceKeyProtectionError;
     use wasm_bindgen::{JsCast, closure::Closure};
     use wasm_bindgen_test::*;
@@ -178,6 +179,14 @@ mod tests {
             PasskeyRegistrationPrfOutput::try_from(registration())?,
             PasskeyRegistrationPrfOutput::Unavailable
         );
+
+        let empty = ArrayBuffer::new(0);
+        Reflect::set(&results, &JsString::from("first"), &empty)
+            .map_err(|_| NookError::invariant("failed to set empty PRF output"))?;
+        assert!(matches!(
+            WebAuthnPrfOutput::try_from(&assertion),
+            Err(NookError::Database(reason)) if reason == "Empty passkey PRF output"
+        ));
 
         let malformed = ArrayBuffer::new(2);
         Reflect::set(&results, &JsString::from("first"), &malformed)

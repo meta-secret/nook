@@ -94,7 +94,7 @@ impl ICloudEventStore<'_> {
                 ICloudQueryResult::Page(page) => page,
                 ICloudQueryResult::Refused { code } => return Err(operation.violation(code.into())),
             };
-            records.extend(Vec::from(parsed.records));
+            records.extend(parsed.records);
             pages = match parsed.continuation_marker {
                 QueryCompletion::Complete => break,
                 QueryCompletion::Continue(marker) => pages.advance(marker)?,

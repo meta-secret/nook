@@ -8,9 +8,8 @@ use super::NookVaultManager;
 use crate::BrowserTimestamp;
 use crate::NookError;
 use nook_core::{
-    BuildMembersRecordsRequest, DeviceSigningPublicKey, MemberFromIdentityRequest, MemberLabel,
-    MultiDeviceError, ResolveMemberRosterRequest, RosterAddMemberRequest, VaultMember,
-    VaultOperation, VaultType,
+    BuildMembersRecordsRequest, DeviceSigningPublicKey, MemberLabel, MultiDeviceError,
+    ResolveMemberRosterRequest, RosterAddMemberRequest, VaultMember, VaultOperation, VaultType,
 };
 
 impl NookVaultManager {
@@ -38,10 +37,7 @@ impl NookVaultManager {
         })?;
         let updated_roster = VaultMember::roster_add_member(RosterAddMemberRequest {
             roster: existing_roster,
-            member: VaultMember::from(MemberFromIdentityRequest {
-                identity,
-                enrolled_at: &String::from(BrowserTimestamp::now()),
-            }),
+            member: BrowserTimestamp::now().enroll(identity),
         });
         let member_records = VaultMember::build_members_records(BuildMembersRecordsRequest {
             roster: updated_roster,

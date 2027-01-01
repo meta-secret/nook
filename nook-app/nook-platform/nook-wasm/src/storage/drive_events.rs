@@ -235,7 +235,7 @@ impl DriveEventStore<'_> {
     /// The admitted event files of one page's rows; the event id is parsed
     /// here, once.
     fn listed_events_from_rows(
-        rows: Vec<DriveEventFile>,
+        rows: OmittableList<DriveEventFile>,
     ) -> Result<Vec<ListedDriveEvent>, NookError> {
         let mut events = Vec::new();
         for file in rows {
@@ -369,7 +369,7 @@ impl DriveEventStore<'_> {
             if incomplete_search {
                 return Err(DriveRequest::EventList.protocol(ProtocolViolation::IncompleteListing));
             }
-            event_ids.extend(Self::listed_events_from_rows(Vec::from(files))?);
+            event_ids.extend(Self::listed_events_from_rows(files)?);
             if let PageCompletion::Continue(token) = &next_page_token
                 && (token.trim().is_empty() || !seen.insert(token.clone()))
             {
@@ -688,12 +688,10 @@ mod tests {
     impl TryFrom<DriveEventListResponse> for Vec<String> {
         type Error = NookError;
         fn try_from(page: DriveEventListResponse) -> Result<Self, Self::Error> {
-            Ok(
-                DriveEventStore::listed_events_from_rows(Vec::from(page.files))?
-                    .into_iter()
-                    .map(|listed| listed.event_id.to_string())
-                    .collect(),
-            )
+            Ok(DriveEventStore::listed_events_from_rows(page.files)?
+                .into_iter()
+                .map(|listed| listed.event_id.to_string())
+                .collect())
         }
     }
 
@@ -771,9 +769,8 @@ mod tests {
         let page: DriveEventListResponse = serde_json::from_value(serde_json::json!({
             "files": [row("file-a", FIRST), row("file-b", SECOND), row("file-a-copy", FIRST)],
         }))?;
-        let files = DriveEventStore::files_by_event(DriveEventStore::listed_events_from_rows(
-            Vec::from(page.files),
-        )?);
+        let files =
+            DriveEventStore::files_by_event(DriveEventStore::listed_events_from_rows(page.files)?);
         assert_eq!(files.len(), 2);
         let Some(first) = files.get(&EventId::parse(&format!("sha256u:{FIRST}"))?) else {
             anyhow::bail!("Missing first event")

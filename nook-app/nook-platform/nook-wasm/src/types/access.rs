@@ -1,7 +1,5 @@
-use crate::BrowserPasskeyRequestOptions;
-use crate::passkey_browser;
+use crate::passkey_browser::{self, AssertionOptions, RegistrationOptions};
 use crate::{BrowserCredentialCreationOptions, BrowserCredentialRequestOptions};
-use crate::{BrowserPasskeyClient, BrowserPasskeyCreationOptions};
 use nook_core::PasskeyAssertionRequest;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -43,14 +41,7 @@ impl NookPasskeySetup {
         rp_id: &str,
         rp_name: &str,
     ) -> Result<BrowserCredentialCreationOptions, crate::NookRejection> {
-        BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
-            rp_id,
-            rp_name,
-            passkey_label: passkey_browser::DEFAULT_PASSKEY_LABEL,
-            user_handle: self.setup.user_handle().as_ref(),
-            prf_input: self.setup.prf_input().as_ref(),
-        })
-        .map_err(Into::into)
+        self.creation_options_with_label(rp_id, rp_name, passkey_browser::DEFAULT_PASSKEY_LABEL)
     }
 
     /// Build browser registration options with the label chosen by the caller.
@@ -63,12 +54,11 @@ impl NookPasskeySetup {
         rp_name: &str,
         passkey_label: &str,
     ) -> Result<BrowserCredentialCreationOptions, crate::NookRejection> {
-        BrowserPasskeyClient::creation_options(BrowserPasskeyCreationOptions {
+        BrowserCredentialCreationOptions::try_from(RegistrationOptions {
             rp_id,
             rp_name,
             passkey_label,
-            user_handle: self.setup.user_handle().as_ref(),
-            prf_input: self.setup.prf_input().as_ref(),
+            setup: &self.setup,
         })
         .map_err(Into::into)
     }
@@ -119,10 +109,9 @@ impl NookPasskeyUnlockOptions {
         &self,
         rp_id: &str,
     ) -> Result<BrowserCredentialRequestOptions, crate::NookRejection> {
-        BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
+        BrowserCredentialRequestOptions::try_from(AssertionOptions {
             rp_id,
-            credential_id: self.request.credential_id().as_ref(),
-            prf_input: self.request.prf_input().as_ref(),
+            request: &self.request,
         })
         .map_err(Into::into)
     }

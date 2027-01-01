@@ -196,7 +196,7 @@ impl DriveNamespace<'_> {
                     DriveRequest::NamespaceLookup.protocol(ProtocolViolation::IncompleteListing)
                 );
             }
-            for folder in Vec::from(files) {
+            for folder in files {
                 if folder.mime_type == nook_core::DriveMimeType::Folder
                     && match query {
                         FolderQuery::Children => true,

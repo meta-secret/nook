@@ -1,7 +1,7 @@
 use super::NookError;
 use crate::{TypedBoundaryError, TypedOutput};
 use js_sys::JsString;
-use nook_core::{EventId, SecretId, SecretReplacementConflict};
+use nook_core::{EventError, EventId, ObservedHeads, SecretId, SecretReplacementConflict};
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -48,7 +48,7 @@ impl NookReplacementCandidate {
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct NookReplacementConflict {
-    heads: Vec<EventId>,
+    heads: ObservedHeads,
     conflict: SecretReplacementConflict,
     old_secret_id: JsString,
     candidates: Vec<NookReplacementCandidate>,
@@ -89,19 +89,11 @@ impl NookReplacementConflict {
     }
 }
 
-impl<'a> From<&'a NookReplacementConflict> for &'a [EventId] {
-    fn from(conflict: &'a NookReplacementConflict) -> Self {
-        &conflict.heads
-    }
-}
-
-impl From<NookReplacementConflict> for Vec<EventId> {
-    fn from(conflict: NookReplacementConflict) -> Self {
-        conflict.heads
-    }
-}
-
 impl NookReplacementConflict {
+    pub(crate) fn verify_parents(&self, parents: &[EventId]) -> Result<(), EventError> {
+        self.heads.verify_publication(parents)
+    }
+
     pub(crate) fn displayed_choices(&self) -> &SecretReplacementConflict {
         &self.conflict
     }
@@ -110,6 +102,7 @@ impl NookReplacementConflict {
         heads: &[EventId],
         conflicts: BTreeMap<SecretId, SecretReplacementConflict>,
     ) -> Result<Vec<Self>, NookError> {
+        let heads = ObservedHeads::from(heads.to_vec());
         conflicts
             .into_values()
             .map(|conflict| {
@@ -125,7 +118,7 @@ impl NookReplacementConflict {
                     .map(NookReplacementCandidate::try_from)
                     .collect::<Result<_, _>>()?;
                 Ok(Self {
-                    heads: heads.to_vec(),
+                    heads: heads.clone(),
                     conflict,
                     old_secret_id,
                     candidates,

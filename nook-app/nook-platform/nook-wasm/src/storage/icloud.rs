@@ -188,7 +188,7 @@ impl ICloudEventStore<'_> {
                     return Err(operation.violation(code.into()));
                 }
             };
-            let records = Vec::from(records);
+            let records = records.into_iter();
             tracing::info!(
                 scope = "wasm-icloud",
                 operation = ?operation,
@@ -196,7 +196,7 @@ impl ICloudEventStore<'_> {
                 continuation_returned = matches!(completion, QueryCompletion::Continue(_)),
                 "CloudKit event query parsed"
             );
-            for record in &records {
+            for record in records {
                 if let EventIdentity::Declared(id) | EventIdentity::Padded(id) = record.event_id() {
                     if record.location() != FieldText::Text(namespace.clone())
                         || record.record_name != Self::icloud_event_record_name(&namespace, &id)
@@ -306,7 +306,7 @@ mod tests {
     )]
     fn cloudkit_answers_decode_documented_absence_and_refuse_the_rest() -> anyhow::Result<()> {
         let last: ICloudQueryResponse = serde_json::from_str("{}")?;
-        assert!(Vec::from(last.records).is_empty());
+        assert_eq!(last.records.into_iter().len(), 0);
         assert_eq!(last.continuation_marker, QueryCompletion::Complete);
         let more: ICloudQueryResponse = serde_json::from_str(
             r#"{"records":[{"recordName":"r"}],"continuationMarker":"next"}"#,
@@ -315,9 +315,8 @@ mod tests {
             more.continuation_marker,
             QueryCompletion::Continue("next".to_owned())
         );
-        let rows = Vec::from(more.records);
         assert!(matches!(
-            rows.first().map(|record| &record.fields),
+            more.records.into_iter().next().map(|record| record.fields),
             Some(RecordFields::Undisclosed)
         ));
         let null: ICloudQueryResponse =

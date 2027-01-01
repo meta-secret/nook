@@ -42,7 +42,7 @@ mod browser_tests {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use nook_core::{
         AppKey, LoginSecret, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeyUser,
-        PasskeyUserVerification, SecretPayloadYaml, SecretType, SecretValue,
+        PasskeyUserVerification, SecretAdditionInput, SecretPayloadYaml, SecretType, SecretValue,
     };
     use wasm_bindgen_test::*;
 
@@ -167,13 +167,13 @@ mod browser_tests {
         let credential = request.prepare(&[])?.generate()?.credential;
         let credential_id = credential.credential_id.clone();
         let passkey_id = WasmFixture::js(manager.generate_secret_id())?;
-        let passkey_data =
-            SecretPayloadYaml::try_from(&SecretValue::Passkey(credential))?.into_inner();
-        WasmFixture::js(
-            manager
-                .add_secret(passkey_id.clone(), SecretType::Passkey, passkey_data)
-                .await,
-        )?;
+        manager
+            .add_secret_inner(SecretAdditionInput {
+                id: passkey_id.clone().into(),
+                secret_type: SecretType::Passkey,
+                data: SecretPayloadYaml::try_from(&SecretValue::Passkey(credential))?,
+            })
+            .await?;
 
         let details = WasmFixture::js(manager.passkey_details_js(&passkey_id).await)?;
         assert_eq!(details.current_record_id(), passkey_id);
@@ -194,13 +194,14 @@ mod browser_tests {
             username: "alice".to_owned(),
             password: "login-password".to_owned(),
             notes: String::new(),
-        }))?
-        .into_inner();
-        WasmFixture::js(
-            manager
-                .add_secret(login_id.clone(), SecretType::Login, login_data)
-                .await,
-        )?;
+        }))?;
+        manager
+            .add_secret_inner(SecretAdditionInput {
+                id: login_id.clone().into(),
+                secret_type: SecretType::Login,
+                data: login_data,
+            })
+            .await?;
         assert!(manager.passkey_details_js(&login_id).await.is_err());
 
         WasmFixture::js(manager.delete_local_browser_data().await)?;
