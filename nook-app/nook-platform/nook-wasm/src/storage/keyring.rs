@@ -576,14 +576,14 @@ mod tests {
     #[wasm_bindgen_test]
     async fn existing_app_key_resolution_ignores_another_tabs_selection() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let first_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
         let first =
             NookDatabase::ensure_local_keyring_for_app_key(KeyringDbEnsureLocalKeyringForAppKey {
                 app_key: &first_key,
                 label: "Personal",
             })
             .await?;
-        let second_key = AppKey::generate()?;
+        let second_key = AppKey::generate();
         let edit = DirectoryEdit::begin().await?;
         let second = edit
             .directory
@@ -613,7 +613,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn valid_directory_ignores_malformed_pending_genesis_marker() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let mut directory = KeyringDirectory::empty();
         let resolved_keyring = directory
             .create_keyring(KeyringCreation {

@@ -407,7 +407,7 @@ mod browser_tests {
             connection: &S3Connection,
             keyring_id: &KeyringId,
         ) -> anyhow::Result<Vec<FetchRoute>> {
-            let founder = AppKey::generate()?;
+            let founder = AppKey::generate();
             let event = Self::s3_keyring_genesis(keyring_id, &founder)?;
             let placed = PlacedNamespace::from(keyring_id.clone());
             let store = S3EventStore {
@@ -437,7 +437,7 @@ mod browser_tests {
     async fn keyring_publication_requires_the_pointer_even_on_an_exact_event_retry()
     -> anyhow::Result<()> {
         let keyring_id = KeyringId::generate()?;
-        let founder = AppKey::generate()?;
+        let founder = AppKey::generate();
         let event = WasmFixture::s3_keyring_genesis(&keyring_id, &founder)?;
         let bytes = event.serialize_storage_yaml()?;
         let put = KeyringEventPut {

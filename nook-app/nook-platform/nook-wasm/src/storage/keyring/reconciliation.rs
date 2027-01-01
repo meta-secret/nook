@@ -68,7 +68,7 @@ mod fixture {
     impl SignedVault {
         pub(super) async fn new() -> Result<Self, NookError> {
             NookDatabase::clear_vault_db().await?;
-            let app_key = AppKey::generate()?;
+            let app_key = AppKey::generate();
             NookDatabase::ensure_local_keyring_for_app_key(KeyringDbEnsureLocalKeyringForAppKey {
                 app_key: &app_key,
                 label: "Personal",
@@ -161,7 +161,7 @@ mod fixture {
                 parents: vec![previous.checkpoint.clone()],
                 key_epoch: previous.key_epoch.clone(),
                 operations: vec![VaultOperation::DeviceRevoked {
-                    device_id: AppKey::generate()?.app_id().clone(),
+                    device_id: AppKey::generate().app_id().clone(),
                 }],
             })?;
             let key_epoch = trigger.event.id()?;

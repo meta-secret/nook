@@ -170,9 +170,9 @@ mod browser_tests {
         key: String,
     }
     impl ProfileMutationFixture {
-        fn new() -> anyhow::Result<Self> {
-            let key = DeviceAccessProfileKey::scoped(AppKey::generate()?.app_id());
-            Ok(Self { key: key.value })
+        fn new() -> Self {
+            let key = DeviceAccessProfileKey::scoped(AppKey::generate().app_id());
+            Self { key: key.value }
         }
     }
     impl From<&ProfileMutationFixture> for DeviceAccessProfileKey {
@@ -217,7 +217,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn dropping_resolved_destination_does_not_change_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
+        let fixture = ProfileMutationFixture::new();
         let original = r#" {"version":999,"verifiedVaults":[]} "#;
         fixture.write(original).await?;
         let destination = DeviceAccessProfileKey::from(&fixture);
@@ -240,10 +240,10 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn rejected_mutation_does_not_publish_its_modified_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
+        let fixture = ProfileMutationFixture::new();
         let original = serde_json::to_string(&DeviceAccessProfile::default())?;
         fixture.write(&original).await?;
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let device_id = app.app_id().clone();
         let store_id = nook_core::StoreId::generate()?;
         let called = Cell::new(false);
@@ -282,7 +282,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn malformed_and_unsupported_profiles_are_not_replaced() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
+        let fixture = ProfileMutationFixture::new();
         for original in [
             "malformed",
             r#"{"version":0}"#,
@@ -322,10 +322,10 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn guarded_rejection_skips_profile_admission() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
+        let fixture = ProfileMutationFixture::new();
         let original = "not-json";
         fixture.write(original).await?;
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let called = Cell::new(false);
         let outcome = DeviceAccessProfileKey::from(&fixture)
             .update(DeviceAccessProfileMutation {

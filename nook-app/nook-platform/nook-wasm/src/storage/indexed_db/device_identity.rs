@@ -225,7 +225,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn wrapped_passkey_keyring_reports_anti_hacker_mode() -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let wrapped = NookDatabase::passkey_fixture(&identity)?;
 
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
@@ -245,8 +245,8 @@ mod tests {
     async fn live_app_id_lookup_is_independent_of_persisted_selection()
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
@@ -291,7 +291,7 @@ mod tests {
     async fn recovery_atomically_forgets_app_key_and_keyring_ownership()
     -> Result<(), crate::NookError> {
         let _ = Rexie::delete("nook_db").await;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let wrapped = NookDatabase::passkey_fixture(&identity)?;
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,

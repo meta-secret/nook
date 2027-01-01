@@ -251,7 +251,7 @@ mod tests {
                     previous_key_epoch: Self::event_id('a')?,
                     previous_checkpoint: Self::event_id('b')?,
                     progress: PendingKeyringReconciliationProgress::Prepared {
-                        plan_envelope: AppKey::generate()?.seal_utf8("rotation-plan")?,
+                        plan_envelope: AppKey::generate().seal_utf8("rotation-plan")?,
                     },
                 },
                 epoch: Self::event_id('c')?,

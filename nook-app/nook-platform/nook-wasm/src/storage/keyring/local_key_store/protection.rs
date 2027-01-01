@@ -341,7 +341,7 @@ mod tests {
             ),
             NookError,
         > {
-            let app_key = AppKey::generate()?;
+            let app_key = AppKey::generate();
             let wrapped = NookDatabase::passkey_fixture(&app_key)?;
             let saved = NookDatabase::save_new_protected_local_keyring(
                 KeyringDbSaveNewProtectedLocalKeyring {
@@ -433,8 +433,7 @@ mod tests {
     {
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let first_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let first_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &first_key,
@@ -447,8 +446,7 @@ mod tests {
             value: "pending",
         })
         .await?;
-        let second_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let second_key = AppKey::generate();
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
 
         let result =
@@ -486,8 +484,7 @@ mod tests {
         NookDatabase::clear_keyring_directory_for_test().await?;
         let (_first_key, _, first) = PasskeyKeyringFixture { label: "Personal" }.create().await?;
         let (_second_key, _, _) = PasskeyKeyringFixture { label: "Work" }.create().await?;
-        let replacement_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let replacement_key = AppKey::generate();
         let replacement_wrapped = NookDatabase::passkey_fixture(&replacement_key)?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: recovery::PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
