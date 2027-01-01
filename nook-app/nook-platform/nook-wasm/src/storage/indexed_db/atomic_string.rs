@@ -171,18 +171,16 @@ impl AtomicStringWrite {
 #[cfg(test)]
 impl AtomicStringWrite {
     pub(in crate::storage) fn assert_wire(&self, expected: &str) {
+        let Self(value) = self;
         assert!(
-            self.0.eq(expected),
+            value.eq(expected),
             "stored marker must preserve its exact wire representation"
         );
     }
 
     pub(in crate::storage) async fn install_fixture(&self, key: &str) -> Result<(), NookError> {
-        NookDatabase::idb_put_string(IdbPutStringRequest {
-            key,
-            value: &self.0,
-        })
-        .await
+        let Self(value) = self;
+        NookDatabase::idb_put_string(IdbPutStringRequest { key, value }).await
     }
 }
 

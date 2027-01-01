@@ -81,11 +81,12 @@ impl TryFrom<&GenerationStateV2> for GenerationControlRow {
 
 impl GenerationControlRow {
     pub(super) async fn write(self, transaction: &Transaction) -> Result<(), NookError> {
+        let Self(marker) = self;
         transaction
             .store(CONTROL)
             .map_err(SimpleGeneration::database_error)?
             .put(
-                &JsString::from(self.0.as_str()),
+                &JsString::from(marker.as_str()),
                 Some(&JsString::from(STATE)),
             )
             .await
@@ -94,9 +95,10 @@ impl GenerationControlRow {
     }
 
     pub(super) async fn write_upgrade(self, control: &idb::ObjectStore) -> Result<(), NookError> {
+        let Self(marker) = self;
         control
             .put(
-                &JsString::from(self.0.as_str()),
+                &JsString::from(marker.as_str()),
                 Some(&JsString::from(STATE)),
             )
             .map_err(GenerationRetirement::error)?
@@ -107,7 +109,8 @@ impl GenerationControlRow {
 
     #[cfg(test)]
     fn assert_marker(&self, expected: &str) {
-        assert_eq!(self.0, expected);
+        let Self(marker) = self;
+        assert_eq!(marker, expected);
     }
 }
 
