@@ -8,7 +8,9 @@ mod encryption;
 mod items;
 use crate::SecretValue;
 use encryption::EncryptedBitwardenExport;
-pub use encryption::{BitwardenArgonField, BitwardenEncryptedExportError, BitwardenKdfRange};
+pub use encryption::{
+    BitwardenArgonField, BitwardenEncryptedExportError, BitwardenKdfRange, UnsupportedBitwardenKdf,
+};
 use items::BitwardenItems;
 use serde::{Deserialize, de::IgnoredAny};
 
@@ -344,6 +346,40 @@ mod tests {
         ));
         assert!(!format!("{error:?} {error}").contains("sensitive-token"));
         assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn unsupported_kdf_is_reported_only_after_the_password_check() -> anyhow::Result<()> {
+        let json = r#"{
+            "encrypted":true,"passwordProtected":true,"salt":"",
+            "kdfType":42,"kdfIterations":0,"encKeyValidation_DO_NOT_EDIT":"","data":""
+        }"#;
+        assert!(matches!(
+            BitwardenExport {
+                json,
+                password: BitwardenExportAccess::WithoutPassword
+            }
+            .plan(),
+            Err(BitwardenImportError::PasswordRequired)
+        ));
+        let Err(error) = (BitwardenExport {
+            json,
+            password: BitwardenExportAccess::PasswordProvided("fixture"),
+        })
+        .plan() else {
+            anyhow::bail!("unsupported KDF must be rejected");
+        };
+        assert!(matches!(
+            error,
+            BitwardenImportError::InvalidEncryptedExport(
+                BitwardenEncryptedExportError::UnsupportedKdf(_)
+            )
+        ));
+        assert_eq!(
+            error.to_string(),
+            "The encrypted Bitwarden export is invalid: unsupported KDF type 42."
+        );
+        Ok(())
     }
 
     #[test]

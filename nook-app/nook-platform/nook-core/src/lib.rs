@@ -144,7 +144,7 @@ pub use bip39::{
 };
 pub use bitwarden_import::{
     BitwardenArgonField, BitwardenEncryptedExportError, BitwardenExport, BitwardenExportAccess,
-    BitwardenImportError, BitwardenImportPlan, BitwardenKdfRange,
+    BitwardenImportError, BitwardenImportPlan, BitwardenKdfRange, UnsupportedBitwardenKdf,
 };
 pub use chrome_passwords_import::{
     ChromePasswordsColumn, ChromePasswordsCsvInput, ChromePasswordsImportError,

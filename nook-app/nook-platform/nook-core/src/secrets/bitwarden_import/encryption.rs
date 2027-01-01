@@ -11,6 +11,8 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use hkdf::Hkdf;
 use hmac::{Hmac, KeyInit, Mac};
+use kdf::BitwardenKdf;
+pub use kdf::UnsupportedBitwardenKdf;
 use pbkdf2::{pbkdf2_hmac, sha2::Sha256 as Pbkdf2Sha256};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -31,8 +33,8 @@ pub enum BitwardenEncryptedExportError {
     ArgonMemoryOverflow,
     #[error("invalid Argon2 settings: {0}")]
     InvalidArgonSettings(#[source] argon2::Error),
-    #[error("unsupported KDF type {0}.")]
-    UnsupportedKdf(u32),
+    #[error(transparent)]
+    UnsupportedKdf(UnsupportedBitwardenKdf),
     #[error("Argon2 failed: {0}")]
     ArgonDerivation(#[source] argon2::Error),
     #[error("derived key has the wrong length.")]
@@ -108,20 +110,30 @@ pub(super) struct EncryptedBitwardenExport {
     data: String,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(from = "u32")]
-enum BitwardenKdf {
-    Pbkdf2,
-    Argon2,
-    Unsupported(u32),
-}
+mod kdf {
+    use serde::Deserialize;
+    use thiserror::Error;
 
-impl From<u32> for BitwardenKdf {
-    fn from(code: u32) -> Self {
-        match code {
-            0 => Self::Pbkdf2,
-            1 => Self::Argon2,
-            other => Self::Unsupported(other),
+    /// A wire code that the export reader does not support.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, Error)]
+    #[error("unsupported KDF type {0}.")]
+    pub struct UnsupportedBitwardenKdf(u32);
+
+    #[derive(Debug, Clone, Copy, Deserialize)]
+    #[serde(from = "u32")]
+    pub(super) enum BitwardenKdf {
+        Pbkdf2,
+        Argon2,
+        Unsupported(UnsupportedBitwardenKdf),
+    }
+
+    impl From<u32> for BitwardenKdf {
+        fn from(code: u32) -> Self {
+            match code {
+                0 => Self::Pbkdf2,
+                1 => Self::Argon2,
+                other => Self::Unsupported(UnsupportedBitwardenKdf(other)),
+            }
         }
     }
 }
