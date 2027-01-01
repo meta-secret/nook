@@ -11,7 +11,7 @@ use crate::secrets::import_support::csv_reader::OptionalPasswordColumn;
 use csv::StringRecord;
 use std::collections;
 
-#[derive(PartialEq, Eq, strum::EnumString)]
+#[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
 #[strum(serialize_all = "lowercase")]
 enum KeeperOptionalColumn {
     Folder,
