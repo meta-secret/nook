@@ -16,7 +16,7 @@ use nook_core::{
 use nook_core::{ChromePasswordsCsvInput, LastPassCsvInput};
 use nook_core::{
     ImportCatalog, ImportCatalogMode, ImportTarget, ImportedRecordCount, IncomingSecretImport,
-    PreparedSecretImport, SecretImportChanges, SecretImportCounts,
+    PreparedSecretImport, SecretImportChanges, SecretImportCounts, SecretImportLogContext,
     SecretImportUnsupportedRecordCount, VaultApplication, VaultType,
 };
 #[cfg(all(test, feature = "browser-wasm-tests"))]
@@ -180,7 +180,10 @@ impl BrowserImportCommit {
             skipped_unsupported,
             skipped_duplicates,
         };
-        counts.log_completion(activity.action, activity.label);
+        counts.log_completion(&SecretImportLogContext {
+            action: activity.action,
+            source: activity.label,
+        });
         Ok(NookImportResult::from(counts))
     }
 }
@@ -652,8 +655,11 @@ mod secret_import_browser_tests {
                 .import_bitwarden_json(bitwarden.to_owned(), String::new())
                 .await,
         )?;
-        assert_eq!(result.imported(), 1);
-        assert_eq!(result.skipped_unsupported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
+        assert_eq!(
+            WasmFixture::js(result.skipped_unsupported())?.js_value(),
+            1_u32
+        );
         assert_eq!(result.skipped_passkeys(), 1);
         assert_eq!(
             WasmFixture::js(result.skipped_duplicates())?.js_value(),
@@ -663,11 +669,11 @@ mod secret_import_browser_tests {
 
         let chrome = "name,url,username,password,note\nChrome,https://chrome.example,alice,chrome-secret,notes\n";
         let result = WasmFixture::js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
-        assert_eq!(result.imported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
         assert_eq!(result.skipped_passkeys(), 0);
         assert_status(&manager, "IMPORT_CHROME_PASSWORDS");
         let result = WasmFixture::js(manager.import_chrome_passwords_csv(chrome.to_owned()).await)?;
-        assert_eq!(result.imported(), 0);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 0_u32);
         assert_eq!(
             WasmFixture::js(result.skipped_duplicates())?.js_value(),
             1_u32
@@ -676,7 +682,7 @@ mod secret_import_browser_tests {
 
         let lastpass = "url,username,password,extra,name,grouping,fav\nhttps://lastpass.example,alice,lastpass-secret,Recovery,LastPass,Personal,1\n";
         let result = WasmFixture::js(manager.import_lastpass_csv(lastpass.to_owned()).await)?;
-        assert_eq!(result.imported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
         assert_status(&manager, "IMPORT_LASTPASS");
 
         let keepassxc = "Group,Title,Username,Password,URL,Notes\n,Keepass,alice,keepass-secret,https://keepass.example,offline\n";
@@ -685,7 +691,7 @@ mod secret_import_browser_tests {
                 .import_keepassxc(keepassxc.as_bytes().to_vec(), String::new())
                 .await,
         )?;
-        assert_eq!(result.imported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
         assert_status(&manager, "IMPORT_KEEPASSXC");
 
         let keeper = "Title,Login,Password,Website Address,Notes\nKeeper,alice,keeper-secret,https://keeper.example,offline\n";
@@ -694,7 +700,7 @@ mod secret_import_browser_tests {
                 .import_keeper(keeper.as_bytes().to_vec(), String::new())
                 .await,
         )?;
-        assert_eq!(result.imported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
         assert_status(&manager, "IMPORT_KEEPER");
 
         let apple = "Title,URL,Username,Password\nApple,https://apple.example,alice,apple-secret\n";
@@ -703,7 +709,7 @@ mod secret_import_browser_tests {
                 .import_apple_passwords_export(apple.as_bytes().to_vec())
                 .await,
         )?;
-        assert_eq!(result.imported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
         assert_status(&manager, "IMPORT_APPLE_PASSWORDS");
 
         let dashlane = "username,title,password,note,url,category,otpSecret\nalice,Dashlane,dashlane-secret,offline,https://dashlane.example,Personal,\n";
@@ -712,7 +718,7 @@ mod secret_import_browser_tests {
                 .import_dashlane_export(dashlane.as_bytes().to_vec())
                 .await,
         )?;
-        assert_eq!(result.imported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
         assert_status(&manager, "IMPORT_DASHLANE");
 
         let proton = br#"{"vaults":{"test":{"items":[{"data":{"type":"login","metadata":{"name":"Example"},"content":{"itemUsername":"alice","password":"fixture","passkeys":[{},{}]}}}]}}}"#;
@@ -721,9 +727,12 @@ mod secret_import_browser_tests {
                 .import_proton_pass(proton.to_vec(), String::new())
                 .await,
         )?;
-        assert_eq!(result.imported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 1_u32);
         assert_eq!(result.skipped_passkeys(), 2);
-        assert_eq!(result.skipped_unsupported(), 2);
+        assert_eq!(
+            WasmFixture::js(result.skipped_unsupported())?.js_value(),
+            2_u32
+        );
         let [reason] = result
             .passkey_skips()
             .try_into()
@@ -745,7 +754,7 @@ mod secret_import_browser_tests {
                 .import_proton_pass(br#"{"vaults":{}}"#.to_vec(), String::new())
                 .await,
         )?;
-        assert_eq!(result.imported(), 0);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 0_u32);
         assert_status(&manager, "IMPORT_PROTON_PASS");
 
         assert!(
@@ -780,8 +789,11 @@ mod secret_import_browser_tests {
                 .import_bitwarden_json(bitwarden.to_owned(), String::new())
                 .await,
         )?;
-        assert_eq!(result.imported(), 4);
-        assert_eq!(result.skipped_unsupported(), 1);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 4_u32);
+        assert_eq!(
+            WasmFixture::js(result.skipped_unsupported())?.js_value(),
+            1_u32
+        );
         assert_eq!(
             WasmFixture::js(result.skipped_duplicates())?.js_value(),
             0_u32
@@ -793,7 +805,7 @@ mod secret_import_browser_tests {
                 .import_bitwarden_json(bitwarden.to_owned(), String::new())
                 .await,
         )?;
-        assert_eq!(result.imported(), 0);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 0_u32);
         assert_eq!(
             WasmFixture::js(result.skipped_duplicates())?.js_value(),
             4_u32
@@ -864,7 +876,7 @@ mod secret_import_browser_tests {
             }
         };
         let result = WasmFixture::js(prepared.commit(&mut manager).await)?;
-        assert_eq!(result.imported(), 33);
+        assert_eq!(WasmFixture::js(result.imported())?.js_value(), 33_u32);
         assert_eq!(
             WasmFixture::js(result.skipped_duplicates())?.js_value(),
             0_u32
@@ -909,7 +921,7 @@ mod secret_import_browser_tests {
                 })
                 .await,
         )?;
-        assert_eq!(duplicate.imported(), 0);
+        assert_eq!(WasmFixture::js(duplicate.imported())?.js_value(), 0_u32);
         assert_eq!(
             WasmFixture::js(duplicate.skipped_duplicates())?.js_value(),
             33_u32

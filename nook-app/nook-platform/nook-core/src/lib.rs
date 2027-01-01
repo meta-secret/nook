@@ -196,7 +196,7 @@ pub use google_authenticator_import::{
     GoogleAuthenticatorMigrationInput, GoogleAuthenticatorMigrationQrCodeCount,
 };
 pub use import_support::{
-    ImportedRecordCount, SecretImportCounts, SecretImportDuplicateCount,
+    ImportedRecordCount, SecretImportCounts, SecretImportDuplicateCount, SecretImportLogContext,
     SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount,
 };
 pub use keepassxc_import::{KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan};

@@ -1,9 +1,9 @@
 use super::{NookError, NookSecretListItem};
 use crate::{TypedInput, TypedOutput};
-use nook_core::SecretImportCounts;
+use nook_core::{ImportedRecordCount, SecretImportCounts};
 use nook_core::{
     ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields, SecretImportDuplicateCount,
-    SecretImportUnsupportedRecordCount, SecretRecordCount, TranslationLookup,
+    SecretImportUnsupportedRecordCount, TranslationLookup,
 };
 use nook_i18n::CatalogMessage;
 use nook_i18n::keys::ImportFeedbackKey;
@@ -91,8 +91,8 @@ impl NookSecretPage {
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct NookImportResult {
-    imported: u32,
-    skipped_unsupported: u32,
+    imported: ImportedRecordCount,
+    skipped_unsupported: SecretImportUnsupportedRecordCount,
     skipped_passkeys: u32,
     passkey_skips: Vec<NookPasskeySkip>,
     skipped_duplicates: SecretImportDuplicateCount,
@@ -145,9 +145,10 @@ impl NookImportResult {
     ) -> Self {
         // Both counts saturate at the JS boundary. The passkey subset
         // cannot exceed the projected total, even for oversized plans.
+        let skipped_passkeys = skipped_passkeys.min(self.skipped_unsupported);
         let projected = u32::try_from(usize::from(skipped_passkeys)).unwrap_or(u32::MAX);
         Self {
-            skipped_passkeys: projected.min(self.skipped_unsupported),
+            skipped_passkeys: projected,
             ..self
         }
     }
@@ -166,29 +167,15 @@ impl NookImportResult {
 #[wasm_bindgen]
 impl NookImportResult {
     #[wasm_bindgen(getter)]
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: projects `imported` numeric values through JavaScript Number scalars"
-        )
-    )]
-    pub fn imported(&self) -> u32 {
-        self.imported
+    pub fn imported(&self) -> Result<tsify::Ts<ImportedRecordCount>, crate::NookRejection> {
+        Ok(self.imported.encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = skippedUnsupported)]
-    #[must_use]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "FFI boundary: projects `skipped_unsupported` numeric values through JavaScript Number scalars"
-        )
-    )]
-    pub fn skipped_unsupported(&self) -> u32 {
-        self.skipped_unsupported
+    pub fn skipped_unsupported(
+        &self,
+    ) -> Result<tsify::Ts<SecretImportUnsupportedRecordCount>, crate::NookRejection> {
+        Ok(self.skipped_unsupported.encode()?)
     }
 
     /// Passkeys already included in the unsupported count.
@@ -223,10 +210,8 @@ impl NookImportResult {
 impl From<SecretImportCounts> for NookImportResult {
     fn from(counts: SecretImportCounts) -> Self {
         Self {
-            imported: u32::try_from(usize::from(SecretRecordCount::from(counts.imported)))
-                .unwrap_or(u32::MAX),
-            skipped_unsupported: u32::try_from(usize::from(counts.skipped_unsupported))
-                .unwrap_or(u32::MAX),
+            imported: counts.imported,
+            skipped_unsupported: counts.skipped_unsupported,
             skipped_passkeys: 0,
             passkey_skips: Vec::new(),
             skipped_duplicates: counts.skipped_duplicates,
@@ -581,8 +566,20 @@ mod tests {
         });
         assert_eq!(result.skipped_passkeys(), 0);
         let result = result.with_skipped_passkeys(1.into());
-        assert_eq!(result.imported(), 2);
-        assert_eq!(result.skipped_unsupported(), 1);
+        assert_eq!(
+            result
+                .imported()
+                .map_err(|_| anyhow::anyhow!("imported count projection failed"))?
+                .js_value(),
+            2_u32
+        );
+        assert_eq!(
+            result
+                .skipped_unsupported()
+                .map_err(|_| anyhow::anyhow!("unsupported count projection failed"))?
+                .js_value(),
+            1_u32
+        );
         assert_eq!(result.skipped_passkeys(), 1);
         assert_eq!(
             result
