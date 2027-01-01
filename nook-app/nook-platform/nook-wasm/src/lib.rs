@@ -175,7 +175,7 @@ pub use manager::{
     NookStoredCompanionPairingActivationCandidate, NookVaultManager, NookVaultNameState,
     NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver,
 };
-use nook_i18n::keys;
+use nook_i18n::{CatalogMessage, keys};
 pub use storage::indexed_db::DeviceProtectionDeviceModeState;
 pub use storage::local_folder::NookLocalFolderConfig;
 pub use types::{
@@ -274,9 +274,14 @@ pub fn companion_pairing_provider_manifest_digest(
 }
 
 #[wasm_bindgen]
-#[must_use]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn sentinel_genesis_phase_translation_key(phase: nook_core::SentinelGenesisPhase) -> String {
-    keys::LoginKey::from(phase).as_str().to_owned()
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn sentinel_genesis_phase_translation_key(
+    phase: nook_core::SentinelGenesisPhase,
+) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
+    Ok(CatalogMessage::from(keys::LoginKey::from(phase)).encode()?)
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -333,8 +338,8 @@ mod browser_tests {
         assert!(!is_extension_connect_scope("unknown"));
         let phase = SentinelGenesisPhase::Inactive;
         assert_eq!(
-            sentinel_genesis_phase_translation_key(phase),
-            keys::LoginKey::from(phase).as_str()
+            sentinel_genesis_phase_translation_key(phase)?.decode()?,
+            CatalogMessage::from(keys::LoginKey::SentinelGenesisPhaseInactive)
         );
         Ok(())
     }
