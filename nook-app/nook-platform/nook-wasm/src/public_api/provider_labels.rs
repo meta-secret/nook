@@ -1,4 +1,5 @@
-use crate::TypedInput;
+use crate::{TypedInput, TypedOutput};
+use nook_i18n::CatalogMessage;
 use nook_i18n::keys::ToastsKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -55,9 +56,9 @@ pub fn provider_default_label_without_detail(
 )]
 pub fn provider_connected_toast_key(
     kind: &tsify::Ts<nook_core::ProviderKind>,
-) -> Result<String, crate::NookRejection> {
+) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
     let kind = kind.decode()?;
-    Ok(ToastsKey::from(kind).as_str().to_owned())
+    Ok(CatalogMessage::from(ToastsKey::from(kind)).encode()?)
 }
 
 /// The name a setup heading gives a provider; this browser's own store takes
@@ -109,8 +110,8 @@ mod tests {
     fn the_connect_toast_and_setup_name_come_from_the_kind() -> Result<(), crate::NookRejection> {
         let icloud = Tsify::into_ts(&ProviderKind::OauthFile(OAuthFilePreset::ICloud))?;
         assert_eq!(
-            provider_connected_toast_key(&icloud)?,
-            keys::ToastsKey::GoogleDriveConnected.as_str()
+            provider_connected_toast_key(&icloud)?.decode()?,
+            CatalogMessage::from(ToastsKey::GoogleDriveConnected)
         );
         let name = |kind| {
             Tsify::into_ts(&ProviderSetupNameRequest {

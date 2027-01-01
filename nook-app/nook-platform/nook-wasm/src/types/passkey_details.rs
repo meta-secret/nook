@@ -1,6 +1,8 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::TypedOutput;
 use nook_core::{ResolvedPasskeyDetails, SecretId};
+use nook_i18n::CatalogMessage;
 use nook_i18n::keys::VaultKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -12,12 +14,6 @@ pub enum NookPasskeyNameState {
     Repeated,
     /// The name is distinct; its text getter carries it.
     Distinct,
-}
-
-impl From<Option<&str>> for NookPasskeyNameState {
-    fn from(name: Option<&str>) -> Self {
-        name.map_or(Self::Repeated, |_| Self::Distinct)
-    }
 }
 
 /// Public facts about one stored passkey for the vault detail panel.
@@ -57,7 +53,10 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = relyingPartyNameState)]
     #[must_use]
     pub fn relying_party_name_state(&self) -> NookPasskeyNameState {
-        NookPasskeyNameState::from(self.inner.relying_party_name.as_deref())
+        match &self.inner.relying_party_name {
+            Some(_) => NookPasskeyNameState::Distinct,
+            None => NookPasskeyNameState::Repeated,
+        }
     }
 
     /// Website display name; empty when its state is `Repeated`.
@@ -70,7 +69,10 @@ impl NookPasskeyDetails {
     #[wasm_bindgen(getter, js_name = userNameState)]
     #[must_use]
     pub fn user_name_state(&self) -> NookPasskeyNameState {
-        NookPasskeyNameState::from(self.inner.distinct_user_name.as_deref())
+        match &self.inner.distinct_user_name {
+            Some(_) => NookPasskeyNameState::Distinct,
+            None => NookPasskeyNameState::Repeated,
+        }
     }
 
     /// Account user name; empty when its state is `Repeated`.
@@ -81,9 +83,8 @@ impl NookPasskeyDetails {
     }
 
     #[wasm_bindgen(getter, js_name = algorithmLabelKey)]
-    #[must_use]
-    pub fn algorithm_label_key(&self) -> String {
-        VaultKey::from(self.inner.algorithm).as_str().to_owned()
+    pub fn algorithm_label_key(&self) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
+        Ok(CatalogMessage::from(VaultKey::from(self.inner.algorithm)).encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = publicKeyFingerprint)]
@@ -106,34 +107,35 @@ impl NookPasskeyDetails {
     }
 
     #[wasm_bindgen(getter, js_name = discoverableLabelKey)]
-    #[must_use]
-    pub fn discoverable_label_key(&self) -> String {
-        VaultKey::from(self.inner.discoverability)
-            .as_str()
-            .to_owned()
+    pub fn discoverable_label_key(
+        &self,
+    ) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
+        Ok(CatalogMessage::from(VaultKey::from(self.inner.discoverability)).encode()?)
     }
 
     #[wasm_bindgen(getter, js_name = backupStatusLabelKey)]
-    #[must_use]
-    pub fn backup_status_label_key(&self) -> String {
-        VaultKey::from(self.inner.backup_status).as_str().to_owned()
+    pub fn backup_status_label_key(
+        &self,
+    ) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
+        Ok(CatalogMessage::from(VaultKey::from(self.inner.backup_status)).encode()?)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::TypedInput;
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use nook_core::{
         PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyDetails, PasskeyPrivateKeyPkcs8,
         PasskeyPublicKeyCose, PasskeySecret,
     };
-    use nook_i18n::keys;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn passkey_details_wrapper_projects_public_facts_and_label_keys() -> anyhow::Result<()> {
-        let passkey = PasskeySecret {
+    fn passkey_details_wrapper_projects_public_facts_and_label_keys()
+    -> Result<(), crate::NookRejection> {
+        let mut passkey = PasskeySecret {
             version: PASSKEY_SECRET_VERSION,
             rp_id: "login.example.com".to_owned(),
             rp_name: "Example Login".to_owned(),
@@ -171,8 +173,8 @@ mod tests {
         assert_eq!(details.user_name_state(), NookPasskeyNameState::Repeated);
         assert_eq!(details.user_name(), "");
         assert_eq!(
-            details.algorithm_label_key(),
-            keys::VaultKey::FieldsPasskeyAlgorithmEs256.as_str()
+            details.algorithm_label_key()?.decode()?,
+            CatalogMessage::from(VaultKey::FieldsPasskeyAlgorithmEs256)
         );
         assert_eq!(
             details.public_key_fingerprint(),
@@ -180,13 +182,27 @@ mod tests {
         );
         assert_eq!(details.signature_count(), 3);
         assert_eq!(
-            details.discoverable_label_key(),
-            keys::VaultKey::FieldsPasskeyDiscoverableYes.as_str()
+            details.discoverable_label_key()?.decode()?,
+            CatalogMessage::from(VaultKey::FieldsPasskeyDiscoverableYes)
         );
         assert_eq!(
-            details.backup_status_label_key(),
-            keys::VaultKey::FieldsPasskeyBackupNotBackedUp.as_str()
+            details.backup_status_label_key()?.decode()?,
+            CatalogMessage::from(VaultKey::FieldsPasskeyBackupNotBackedUp)
         );
+
+        passkey.rp_name.clone_from(&passkey.rp_id);
+        passkey.user_display_name = "Alice Example".to_owned();
+        let details = NookPasskeyDetails::from(ResolvedPasskeyDetails {
+            current_record_id: record_id,
+            details: PasskeyDetails::try_from(&passkey)?,
+        });
+        assert_eq!(
+            details.relying_party_name_state(),
+            NookPasskeyNameState::Repeated
+        );
+        assert_eq!(details.relying_party_name(), "");
+        assert_eq!(details.user_name_state(), NookPasskeyNameState::Distinct);
+        assert_eq!(details.user_name(), "Alice");
         Ok(())
     }
 }

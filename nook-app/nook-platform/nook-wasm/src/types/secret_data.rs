@@ -4,6 +4,7 @@ use nook_core::{
     ProtonPassPasskeySkip, ProtonPassPasskeySkips, SecretFormFields, SecretImportDuplicateCount,
     SecretImportUnsupportedRecordCount, SecretRecordCount, TranslationLookup,
 };
+use nook_i18n::CatalogMessage;
 use nook_i18n::keys::ImportFeedbackKey;
 use std::mem;
 use std::time::Duration;
@@ -106,9 +107,8 @@ pub struct NookPasskeySkip {
 #[wasm_bindgen]
 impl NookPasskeySkip {
     #[wasm_bindgen(getter, js_name = translationKey)]
-    #[must_use]
-    pub fn translation_key(&self) -> String {
-        ImportFeedbackKey::from(self.skip).as_str().to_owned()
+    pub fn translation_key(&self) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
+        Ok(CatalogMessage::from(ImportFeedbackKey::from(self.skip)).encode()?)
     }
 
     /// Localize this reason and its count with the active vault catalog.

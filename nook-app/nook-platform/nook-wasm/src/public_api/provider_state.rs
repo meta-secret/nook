@@ -10,6 +10,7 @@ use nook_core::{
     ProviderSetup, S3Draft, S3Location, StagedStorageConnection, StorageConnection,
     StoredGithubRepository, StoredProvider,
 };
+use nook_i18n::CatalogMessage;
 use nook_i18n::keys::ErrorsKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -334,9 +335,9 @@ pub fn github_draft_with_token(
 )]
 pub fn provider_draft_gap_translation_key(
     gap: &tsify::Ts<nook_core::ProviderDraftGap>,
-) -> Result<String, crate::NookRejection> {
+) -> Result<tsify::Ts<CatalogMessage>, crate::NookRejection> {
     let gap = gap.decode()?;
-    Ok(ErrorsKey::from(gap).as_str().to_owned())
+    Ok(CatalogMessage::from(ErrorsKey::from(gap)).encode()?)
 }
 
 /// Return a masked GitHub PAT hint without exposing the full credential.
@@ -358,7 +359,6 @@ mod tests {
         OAuthFilePreset, OAuthFileProvider, ProviderCredentialReadiness, ProviderDraftGap,
         ProviderKind, ProviderSignInUpdate, ProviderVaultScope, StorageProvider,
     };
-    use nook_i18n::keys;
     use serde::Serialize;
     use tsify::Tsify;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -418,8 +418,8 @@ mod tests {
         assert_eq!(provider_draft_label(&s3)?, "S3 · nook-dev/e2e");
         let gap = ProviderDraftGap::GithubToken.encode()?;
         assert_eq!(
-            provider_draft_gap_translation_key(&gap)?,
-            keys::ErrorsKey::ValidationGithubPatEmpty.as_str()
+            provider_draft_gap_translation_key(&gap)?.decode()?,
+            CatalogMessage::from(ErrorsKey::ValidationGithubPatEmpty)
         );
         Ok(())
     }

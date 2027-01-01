@@ -543,8 +543,10 @@ mod prepared_page_tests {
 mod secret_import_browser_tests {
     use super::*;
     use crate::NookDatabase;
+    use crate::TypedInput;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{AppKey, MessageKey, NookFailure, SecretValue};
+    use nook_i18n::CatalogMessage;
     use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -732,8 +734,8 @@ mod secret_import_browser_tests {
             .try_into()
             .map_err(|_| anyhow::anyhow!("expected one reason"))?;
         assert_eq!(
-            reason.translation_key(),
-            keys::ImportFeedbackKey::PasskeyMalformedEntry.as_str()
+            WasmFixture::js(reason.translation_key())?.decode()?,
+            CatalogMessage::from(keys::ImportFeedbackKey::PasskeyMalformedEntry)
         );
         assert_eq!(
             WasmFixture::js(reason.message(nook_core::AppLocale::get_translation_catalog("en")))?,
