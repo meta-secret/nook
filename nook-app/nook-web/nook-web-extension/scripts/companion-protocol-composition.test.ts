@@ -385,6 +385,10 @@ class ProtectedCompositionVault {
 
   constructor(private readonly manager: NookVaultManager) {}
 
+  private static prfOutput() {
+    return new Uint8Array(32).fill(11)
+  }
+
   readonly connect = Effect.fn(this.context, function* () {
     const setup = yield* Effect.tryPromise(() =>
       this.manager.begin_device_protection(),
@@ -395,7 +399,7 @@ class ProtectedCompositionVault {
           new Uint8Array(32).fill(7),
           setup.userHandle,
           setup.prfInput,
-          new Uint8Array(32).fill(11),
+          ProtectedCompositionVault.prfOutput(),
         ),
       ),
       Effect.sync(() => setup.free()),
@@ -404,41 +408,62 @@ class ProtectedCompositionVault {
     yield* Effect.tryPromise(() => this.manager.connect_fresh(connection))
   })
 
-  readonly verifyImport = Effect.fn(this.context, function* () {
-    yield* this.connect()
-    const store = this.manager.vaultStoreId
-    const signingKey = yield* Effect.tryPromise(() =>
-      this.manager.device_signing_public_key_js(),
-    )
-    const rows = yield* Effect.map(
-      Effect.tryPromise(() => this.manager.export_event_log_records_js()),
-      (records) => {
-        using exported = records
-        return exported.to_array()
-      },
-    )
-    using status = yield* Effect.tryPromise(() =>
-      this.manager.import_extension_event_log_records_js(
-        store,
-        this.manager.device_id,
-        this.manager.device_public_key,
-        signingKey,
-        NookExternalEventLogRecords.from_array(rows),
-      ),
-    )
-    const receipt: nook_companion_wasm.ImportedExtensionEventLog =
-      status.to_object()
-    expect(receipt.vaultStoreId).toBe(store)
-    expect(receipt.eventCount).toBe(rows.length)
-    expect(receipt.accessGranted).toBe(true)
-    expect(Array.isArray(receipt.heads)).toBe(true)
-    expect(receipt.heads.length).toBeGreaterThan(0)
-    const eventIds = rows.map((row) => row.eventId)
-    for (const head of receipt.heads) {
-      expect(typeof head).toBe('string')
-      expect(eventIds).toContain(head)
-    }
-  })
+  readonly verifyImport = Effect.fn(
+    this.context,
+    function* (recipient: NookVaultManager) {
+      const store = this.manager.vaultStoreId
+      const signingKey = yield* Effect.tryPromise(() =>
+        this.manager.device_signing_public_key_js(),
+      )
+      const exportRows = Effect.map(
+        Effect.tryPromise(() => this.manager.export_event_log_records_js()),
+        (records) => {
+          using exported = records
+          return exported.to_array()
+        },
+      )
+      const rows = yield* exportRows
+
+      // WASM retains the database connection. Unlock the enrolled identity in a
+      // separate session because a successful import retires the prior session.
+      yield* Effect.tryPromise(() =>
+        recipient.unlock_device_identity(ProtectedCompositionVault.prfOutput()),
+      )
+      expect(recipient.device_id).toBe(this.manager.device_id)
+      expect(recipient.device_public_key).toBe(this.manager.device_public_key)
+      const recipientSigningKey = yield* Effect.tryPromise(() =>
+        recipient.device_signing_public_key_js(),
+      )
+      expect(recipientSigningKey).toBe(signingKey)
+      const imported = Effect.tryPromise(() =>
+        recipient.import_extension_event_log_records_js(
+          store,
+          this.manager.device_id,
+          this.manager.device_public_key,
+          signingKey,
+          NookExternalEventLogRecords.from_array(rows),
+        ),
+      )
+      const receipt: nook_companion_wasm.ImportedExtensionEventLog =
+        yield* Effect.map(imported, (result) => {
+          using status = result
+          return status.to_object()
+        })
+      expect(receipt.vaultStoreId).toBe(store)
+      expect(receipt.eventCount).toBe(rows.length)
+      expect(receipt.accessGranted).toBe(true)
+      expect(Array.isArray(receipt.heads)).toBe(true)
+      expect(receipt.heads.length).toBeGreaterThan(0)
+      const eventIds = rows.map((row) => row.eventId)
+      for (const head of receipt.heads) {
+        expect(typeof head).toBe('string')
+        expect(eventIds).toContain(head)
+      }
+      expect(this.manager.vaultStoreId).toBe(store)
+      const retained = yield* exportRows
+      expect(retained.map((row) => row.eventId).sort()).toEqual(eventIds.sort())
+    },
+  )
 }
 
 const compositionIndexedDBRuntime = {
@@ -499,15 +524,9 @@ afterAll(async () => {
 })
 
 test('imported extension receipts identify the granted store and exported event heads', async () => {
-  const previous = globalThis.indexedDB
-  try {
-    globalThis.indexedDB = new IDBFactory()
-    using manager = new NookVaultManager()
-    const vault = new ProtectedCompositionVault(manager)
-    await Effect.runPromise(vault.verifyImport())
-  } finally {
-    globalThis.indexedDB = previous
-  }
+  using recipient = new NookVaultManager()
+  const vault = new ProtectedCompositionVault(extension)
+  await Effect.runPromise(vault.verifyImport(recipient))
 })
 
 type ReviewedBackupContext = {
