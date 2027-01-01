@@ -61,7 +61,7 @@ mod tests {
     use crate::MemberLabelState;
     #[test]
     fn device_recovery_removes_stale_local_ownership() -> anyhow::Result<()> {
-        let inaccessible_key = AppKey::generate()?;
+        let inaccessible_key = AppKey::generate();
         let store_id = crate::StoreId::generate()?;
         let mut directory = KeyringDirectory::empty();
         let resolved_keyring = directory.create_keyring(KeyringCreation {
@@ -71,7 +71,7 @@ mod tests {
         })?;
         directory = resolved_keyring.directory;
         let keyring_id = resolved_keyring.keyring_id;
-        let peer_key = AppKey::generate()?;
+        let peer_key = AppKey::generate();
         directory = directory.add_selected_member(KeyringMember {
             app_id: peer_key.app_id().clone(),
             auth_id: peer_key.auth_id(),
@@ -111,15 +111,15 @@ mod tests {
             member_label: MemberLabelState::Unnamed,
         })?;
         directory = resolved_keyring.directory;
-        let replacement_key = AppKey::generate()?;
+        let replacement_key = AppKey::generate();
         directory.validate_vault_enrollment(&replacement_key, &store_id)?;
         Ok(())
     }
 
     #[test]
     fn scoped_recovery_preserves_other_local_keyrings() -> anyhow::Result<()> {
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let mut directory = KeyringDirectory::empty();
         let resolved_keyring = directory.create_keyring(KeyringCreation {
             label: "First",
@@ -180,8 +180,8 @@ mod tests {
 
     #[test]
     fn selection_can_be_cleared_without_discarding_peer_only_keyring() -> anyhow::Result<()> {
-        let local_key = AppKey::generate()?;
-        let peer_key = AppKey::generate()?;
+        let local_key = AppKey::generate();
+        let peer_key = AppKey::generate();
         let mut directory = KeyringDirectory::empty();
         let resolved_keyring = directory.create_keyring(KeyringCreation {
             label: "Personal",

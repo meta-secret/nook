@@ -256,7 +256,7 @@ mod tests {
     fn only_the_matching_pending_approval_removes_a_request() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (owner, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let joiner = AppKey::generate()?;
+        let joiner = AppKey::generate();
         let signer = DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
         records.push(
             JoinRequestIssuance::with_signing_key(&joiner, "2026-06-21T00:00:00Z", &signer)
@@ -317,7 +317,7 @@ mod tests {
     fn approval_requires_an_intact_roster_and_matching_approver() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (owner, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let joiner = AppKey::generate()?;
+        let joiner = AppKey::generate();
         let signer = DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
         records.push(
             JoinRequestIssuance::with_signing_key(&joiner, "2026-06-21T00:00:00Z", &signer)
@@ -338,7 +338,7 @@ mod tests {
                 .map(|_| ())
         };
         assert!(matches!(
-            approve(&AppKey::generate()?, &records),
+            approve(&AppKey::generate(), &records),
             Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
         let mut state = VaultMetaState::try_from(records.as_slice())?;
@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn join_admission_requires_a_signer_and_matching_app_key() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let invalid = JoinRequestIssuance::with_signing_key(
             &app,
             "2026-06-21T00:00:00Z",
@@ -380,7 +380,7 @@ mod tests {
         );
         assert!(invalid.issue().is_err());
         let mut request = JoinRequest {
-            device_id: AppKey::generate()?.app_id().clone(),
+            device_id: AppKey::generate().app_id().clone(),
             public_key: app.public_key(),
             signing_public_key: DeviceSigningPublicKey::parse(&"ab".repeat(32))?,
             requested_at: "2026-06-21T00:00:00Z".to_owned(),

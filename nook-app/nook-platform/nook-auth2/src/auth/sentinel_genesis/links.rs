@@ -216,7 +216,7 @@ mod tests {
     }
     impl ResponseLinkFixture {
         fn new() -> anyhow::Result<Self> {
-            let owner = AppKey::generate()?;
+            let owner = AppKey::generate();
             let signing = Fixture::signing_key()?;
             let session = SentinelGenesisSession::start(
                 &owner,
@@ -384,7 +384,7 @@ mod tests {
             request: &SentinelGenesisRequest,
             label: &str,
         ) -> anyhow::Result<SentinelGenesisParticipantResponse> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let signing = Self::signing_key()?;
             Ok(request
                 .prepare_response(SentinelGenesisResponder {
@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn request_link_round_trips_as_canonical_validated_json() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn participant_response_link_round_trips_and_remains_session_verified() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn local_announcement_fingerprint_remains_readable_but_not_enrollable() -> anyhow::Result<()> {
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         let peer_signing = Fixture::signing_key()?;
         let announcement =
             SentinelGenesisPublicKeyAnnouncement::create(SentinelGenesisResponder {

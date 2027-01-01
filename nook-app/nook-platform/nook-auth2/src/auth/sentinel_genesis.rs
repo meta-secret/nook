@@ -516,7 +516,7 @@ mod tests {
             request: &SentinelGenesisRequest,
             label: &str,
         ) -> anyhow::Result<(AppKey, SigningKey, SentinelGenesisParticipantResponse)> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let signing = Self::signing_key()?;
             let response = request
                 .prepare_response(SentinelGenesisResponder {
@@ -531,11 +531,11 @@ mod tests {
 
     #[test]
     fn checked_response_preserves_request_signer_and_validation_order() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let signing = Fixture::signing_key()?;
         let session =
             SentinelGenesisSession::start(&owner, &signing, 2.into(), 2.into(), "Owner".into())?;
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         let peer_signing = Fixture::signing_key()?;
         let mut invalid = session.request().clone();
         invalid.signature.clear();
@@ -595,7 +595,7 @@ mod tests {
     #[test]
     fn checked_delivery_binds_original_and_preserves_recipient_before_signature_error()
     -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let signing = Fixture::signing_key()?;
         let session =
             SentinelGenesisSession::start(&owner, &signing, 2.into(), 2.into(), "Owner".into())?;
@@ -721,7 +721,7 @@ mod tests {
 
     #[test]
     fn standalone_public_key_announcement_is_rejected_for_enrollment() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -730,7 +730,7 @@ mod tests {
             2.into(),
             "Owner".into(),
         )?;
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         let peer_signing = Fixture::signing_key()?;
         let announcement =
             SentinelGenesisPublicKeyAnnouncement::create(SentinelGenesisResponder {
@@ -760,7 +760,7 @@ mod tests {
 
     #[test]
     fn owner_can_name_a_verified_session_bound_participant() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -785,7 +785,7 @@ mod tests {
 
     #[test]
     fn response_is_session_bound_signed_and_unique() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,
@@ -813,7 +813,7 @@ mod tests {
 
     #[test]
     fn tampered_response_and_cross_session_response_fail() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let owner_signing = Fixture::signing_key()?;
         let first = SentinelGenesisSession::start(
             &owner,
@@ -822,7 +822,7 @@ mod tests {
             2.into(),
             "Owner".into(),
         )?;
-        let second_owner = AppKey::generate()?;
+        let second_owner = AppKey::generate();
         let second_signing = Fixture::signing_key()?;
         let second = SentinelGenesisSession::start(
             &second_owner,
@@ -861,7 +861,7 @@ mod tests {
 
     #[test]
     fn finalize_is_all_participants_or_nothing_and_deliveries_are_verified() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let owner_signing = Fixture::signing_key()?;
         let incomplete = SentinelGenesisSession::start(
             &owner,
@@ -920,7 +920,7 @@ mod tests {
 
     #[test]
     fn no_full_key_envelope_and_quorum_is_required() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
+        let owner = AppKey::generate();
         let owner_signing = Fixture::signing_key()?;
         let session = SentinelGenesisSession::start(
             &owner,

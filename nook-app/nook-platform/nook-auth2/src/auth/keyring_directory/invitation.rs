@@ -298,7 +298,7 @@ mod tests {
             app_key: &AppKey,
             keyring_id: &KeyringId,
         ) -> anyhow::Result<Self> {
-            let other = AppKey::generate()?;
+            let other = AppKey::generate();
             let keys = VaultKeys::generate()?;
             let grant = ReplicatedVaultGrant {
                 store_id: StoreId::generate()?,
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn a_member_key_joining_its_own_keyring_again_is_already_bound() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
         let installation = installation.join_with_vault(&key, &local)?;
 
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn a_key_with_vaults_paired_one_by_one_keeps_pairing_them() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
         let installation = installation.join_with_vault(&key, &local)?;
 
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn a_replicated_log_alone_ties_a_key_to_its_keyring() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
 
         assert_eq!(
@@ -416,10 +416,10 @@ mod tests {
 
     #[test]
     fn a_second_key_joins_a_second_keyring_beside_the_first() -> anyhow::Result<()> {
-        let first_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
         let (installation, first) = Installation::new().protect(&first_key)?;
         let installation = installation.join_with_vault(&first_key, &first)?;
-        let second_key = AppKey::generate()?;
+        let second_key = AppKey::generate();
         let (installation, second_local) = installation.protect(&second_key)?;
         let second = KeyringId::generate()?;
         let LocalKeyringState::Provisional(slot) = installation
@@ -454,10 +454,10 @@ mod tests {
 
     #[test]
     fn a_keyring_another_local_key_holds_is_not_joined_twice() -> anyhow::Result<()> {
-        let first_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
         let (installation, first) = Installation::new().protect(&first_key)?;
         let installation = installation.join_with_vault(&first_key, &first)?;
-        let second_key = AppKey::generate()?;
+        let second_key = AppKey::generate();
         let (installation, _) = installation.protect(&second_key)?;
 
         let refused = binding(
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_key_without_a_local_keyring_cannot_bind_an_invite() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let directory = KeyringDirectory::empty();
 
         assert_eq!(
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn pending_keys_remain_adoptable_but_cannot_found_a_keyring() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
         let target = KeyringId::generate()?;
         let first = KeyringVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_fresh_keyring_takes_the_name_setup_gives_it() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
 
         let directory = named(
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn a_keyring_with_a_log_or_a_vault_keeps_its_name() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
 
         let with_log = named(
@@ -623,7 +623,7 @@ mod tests {
 
     #[test]
     fn a_blank_name_is_refused() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, _) = Installation::new().protect(&key)?;
 
         assert!(matches!(

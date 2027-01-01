@@ -435,8 +435,8 @@ mod tests {
 
     #[test]
     fn keyring_generates_dek_for_members() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let mut keyring =
             Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         keyring = keyring.add_member(KeyringMember {
@@ -474,8 +474,8 @@ mod tests {
 
     #[test]
     fn member_remove_keeps_at_least_one_app_key() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let mut keyring =
             Keyring::create_with_app_key("Personal", &first, MemberLabelState::Unnamed)?;
         keyring = keyring.add_member(KeyringMember {

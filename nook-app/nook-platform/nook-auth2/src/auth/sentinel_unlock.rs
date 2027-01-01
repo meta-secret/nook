@@ -523,7 +523,7 @@ mod tests {
             MultiDeviceError::NotEnoughSentinelShares { .. }
         ));
         assert_eq!(session.status(), before);
-        let wrong = AppKey::generate()?;
+        let wrong = AppKey::generate();
         let rejected = session
             .into_quorum(&wrong)
             .err()
@@ -644,7 +644,7 @@ mod tests {
     #[test]
     fn unenrolled_requester_receives_no_unlock_response() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let unknown_identity = AppKey::generate()?;
+        let unknown_identity = AppKey::generate();
         let unknown_signing = Fixture::signing_key(91);
         let session = SentinelUnlockSession::start(
             fixture.store_id.clone(),
@@ -691,7 +691,7 @@ mod tests {
         let fixture = Fixture::new()?;
         let request = fixture.session()?.request();
         let checked = request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing))?;
-        let stranger = AppKey::generate()?;
+        let stranger = AppKey::generate();
         assert!(
             matches!(checked.respond(&fixture.records, &stranger, &Fixture::signing_key(93)),
             Err(MultiDeviceError::SentinelShareNotFound { device_id }) if device_id == stranger.app_id().as_str())
@@ -843,9 +843,7 @@ mod tests {
         }
 
         fn new() -> anyhow::Result<Fixture> {
-            let participants = (0..3)
-                .map(|_| AppKey::generate())
-                .collect::<Result<Vec<_>, _>>()?;
+            let participants = (0..3).map(|_| AppKey::generate()).collect::<Vec<_>>();
             let recipients = participants
                 .iter()
                 .map(|identity| (identity.app_id().clone(), identity.public_key()))

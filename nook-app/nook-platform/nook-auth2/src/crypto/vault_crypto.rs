@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn recipient_armor_is_a_complete_file_but_cannot_be_a_search_bucket() -> anyhow::Result<()> {
-        let encrypted = crate::AppKey::generate()?.seal_utf8("fixture")?;
+        let encrypted = crate::AppKey::generate().seal_utf8("fixture")?;
         let armor = encrypted.as_str();
         assert!(AgeArmoredCiphertext::is_armored(armor));
         assert!(AgeArmoredCiphertext::is_recipient_envelope(armor));

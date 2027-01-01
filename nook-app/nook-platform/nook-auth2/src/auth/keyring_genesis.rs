@@ -71,8 +71,8 @@ mod tests {
 
     #[test]
     fn genesis_authorizes_every_keyring_member() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let mut keyring =
             Keyring::create_with_app_key("Personal", &first, MemberLabelState::Unnamed)?;
         keyring = keyring.add_member(KeyringMember {

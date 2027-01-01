@@ -34,7 +34,7 @@ pub mod mock_passkey {
     use std::collections::HashMap;
     use std::fmt;
 
-    use getrandom::fill;
+    use getrandom::{Error as RandomError, fill};
     use sha2::{Digest, Sha256};
     use thiserror::Error;
     use zeroize::Zeroizing;
@@ -68,11 +68,11 @@ pub mod mock_passkey {
         #[error("Mock passkey credential id collided with an existing credential.")]
         CredentialIdCollision,
 
-        #[error(transparent)]
+        #[error("{0}")]
         DeviceProtection(#[from] DeviceKeyProtectionError),
 
         #[error("Failed to generate mock passkey random bytes: {0}")]
-        RandomBytes(String),
+        RandomBytes(#[from] RandomError),
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -452,8 +452,7 @@ pub mod mock_passkey {
 
             let credential_id = self.generate_unique_credential_id()?;
             let mut secret = Zeroizing::new([0u8; MOCK_PASSKEY_SECRET_LEN]);
-            fill(secret.as_mut_slice())
-                .map_err(|error| MockPasskeyError::RandomBytes(error.to_string()))?;
+            fill(secret.as_mut_slice())?;
             let prf_output = Zeroizing::new(evaluate_mock_prf(&secret, &request.prf_input));
 
             let stored = StoredMockPasskey {
@@ -522,8 +521,7 @@ pub mod mock_passkey {
         fn generate_unique_credential_id(&self) -> MockPasskeyResult<Vec<u8>> {
             for _ in 0..8 {
                 let mut credential_id = vec![0u8; MOCK_CREDENTIAL_ID_LEN];
-                fill(&mut credential_id)
-                    .map_err(|error| MockPasskeyError::RandomBytes(error.to_string()))?;
+                fill(&mut credential_id)?;
                 if !self.credentials.contains_key(&credential_id) {
                     return Ok(credential_id);
                 }
@@ -642,6 +640,7 @@ pub mod mock_passkey {
     mod tests {
         use crate::{PasskeyRecordMetadata, WrappedDeviceIdentity};
         use std::cmp::Ordering;
+        use std::error::Error as _;
 
         use super::*;
         use crate::{
@@ -919,6 +918,22 @@ pub mod mock_passkey {
         }
 
         #[test]
+        fn random_failure_preserves_the_platform_error() {
+            let cause = RandomError::UNSUPPORTED;
+            let error = MockPasskeyError::from(cause);
+            assert_eq!(
+                error
+                    .source()
+                    .and_then(|source| source.downcast_ref::<RandomError>()),
+                Some(&cause)
+            );
+            assert_eq!(
+                error.to_string(),
+                format!("Failed to generate mock passkey random bytes: {cause}")
+            );
+        }
+
+        #[test]
         fn invalid_webauthn_material_is_rejected_before_storage_or_assertion() {
             let mut authenticator = MemoryPasskeyAuthenticator::new();
 
@@ -943,11 +958,18 @@ pub mod mock_passkey {
                 MockPasskeyUserAuthorization::Approved,
             );
 
+            let Err(error) = bad_user else {
+                panic!("invalid user handle was accepted");
+            };
             assert!(matches!(
-                bad_user,
-                Err(MockPasskeyError::DeviceProtection(
-                    DeviceKeyProtectionError::UserHandleInvalid
-                ))
+                error,
+                MockPasskeyError::DeviceProtection(DeviceKeyProtectionError::UserHandleInvalid)
+            ));
+            assert!(matches!(
+                error
+                    .source()
+                    .and_then(|source| source.downcast_ref::<DeviceKeyProtectionError>()),
+                Some(DeviceKeyProtectionError::UserHandleInvalid)
             ));
             assert!(matches!(
                 bad_prf,

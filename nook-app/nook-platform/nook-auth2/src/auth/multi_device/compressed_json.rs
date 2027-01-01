@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn compressed_json_round_trips_and_rejects_plain_or_oversized_payloads() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let row = Row {
             label: "GitHub".to_owned(),
         };

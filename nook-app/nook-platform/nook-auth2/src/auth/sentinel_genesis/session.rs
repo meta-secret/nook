@@ -260,7 +260,7 @@ mod tests {
     struct Fixture;
     impl Fixture {
         fn start(signer: &SigningKey) -> anyhow::Result<SentinelGenesisSession> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             Ok(SentinelGenesisSession::start(
                 &identity,
                 signer,
@@ -272,7 +272,7 @@ mod tests {
         fn response(
             session: &SentinelGenesisSession,
         ) -> anyhow::Result<SentinelGenesisParticipantResponse> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             Ok(session
                 .request()
                 .prepare_response(genesis::SentinelGenesisResponder {
@@ -351,7 +351,7 @@ mod tests {
             "Peer"
         );
         // Distinct signing key too: capacity rejection must follow uniqueness checks.
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let extra = session
             .request()
             .prepare_response(genesis::SentinelGenesisResponder {

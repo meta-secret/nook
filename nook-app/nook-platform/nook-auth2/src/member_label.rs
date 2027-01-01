@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn named_label_roundtrips_as_a_wire_string() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let label = MemberLabelState::Named("Laptop".to_owned());
         let encoded = serde_json::to_string(&label)?;
         assert_eq!(encoded, "\"Laptop\"");
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn unnamed_label_roundtrips_as_wire_null() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let label = MemberLabelState::default();
         let encoded = serde_json::to_string(&label)?;
         assert_eq!(encoded, "null");

@@ -392,7 +392,7 @@ mod tests {
     fn rename_vault_member_trims_clears_and_preserves_key_access() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let joiner = AppKey::generate()?;
+        let joiner = AppKey::generate();
         records.push(
             JoinRequestIssuance::with_signing_key(
                 &joiner,
@@ -456,7 +456,7 @@ mod tests {
     {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let joiner = AppKey::generate()?;
+        let joiner = AppKey::generate();
         let user_secret = StoredSecretRecord::from(LoginRecord {
             id: "secret_note001abcd",
             value: "encrypted-user-secret",
@@ -526,7 +526,7 @@ mod tests {
     fn revoke_last_access_and_missing_member_are_errors() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (genesis, records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let stranger = AppKey::generate()?;
+        let stranger = AppKey::generate();
 
         assert!(matches!(
             VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
@@ -578,7 +578,7 @@ mod tests {
         let mut substituted = row.clone();
         let entry = MemberEntry {
             pk_id: owner.auth_id(),
-            pk: AppKey::generate()?.public_key(),
+            pk: AppKey::generate().public_key(),
             label: MemberLabelState::Unnamed,
             enrolled_at: EnrollmentFixture::ENROLLED_AT.to_owned(),
         };
@@ -604,7 +604,7 @@ mod tests {
             .find(|record| record.key.as_str().starts_with(MEMBER_RECORD_PREFIX))
             .ok_or_else(|| io::Error::other("member record must exist"))?
             .clone();
-        let other_identity = AppKey::generate()?;
+        let other_identity = AppKey::generate();
         member_record.key =
             SecretId::from_vault_record(&other_identity.auth_id().member_record_key());
 
