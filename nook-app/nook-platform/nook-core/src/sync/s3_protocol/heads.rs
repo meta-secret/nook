@@ -6,8 +6,8 @@
 //! Each device conditionally publishes a hash-linked chain of candidate event IDs.
 //! The signed event graph determines membership, authorization and the merged state.
 use bytes::Bytes;
-use http::Request;
 use http::header::{IF_MATCH, IF_NONE_MATCH};
+use http::{Request, StatusCode};
 mod directory;
 mod placement;
 mod wire;
@@ -74,11 +74,13 @@ impl S3HeadBody {
         self.received.extend_from_slice(chunk);
         Ok(self)
     }
-}
 
-impl From<S3HeadBody> for Bytes {
-    fn from(body: S3HeadBody) -> Self {
-        body.received.into()
+    #[must_use]
+    pub fn finish(self, status: StatusCode) -> S3Response {
+        S3Response {
+            status,
+            body: self.received.into(),
+        }
     }
 }
 
@@ -497,18 +499,7 @@ impl S3HeadMarker {
     }
 
     pub fn decode(&self, response: S3Response) -> Result<S3Segment, S3RequestFailure> {
-        let body = Bytes::try_from(response)?;
-        S3HeadPayload::Marker.check_chunk(&[], &body)?;
-        let wire: Pointer =
-            serde_json::from_slice(&body).map_err(|_| S3RequestFailure::MalformedResponse)?;
-        if self.is_missing()
-            || wire.placement != self.address.placement
-            || wire.publisher != self.address.publisher
-            || serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?
-                != body.as_ref()
-        {
-            return Err(S3RequestFailure::MalformedResponse);
-        }
+        let wire = response.check_pointer(self)?;
         Ok(S3Segment {
             address: self.address.clone(),
             digest: wire.tip,
@@ -605,7 +596,7 @@ impl S3Segment {
     }
 
     pub fn decode(&self, response: S3Response) -> Result<S3SegmentEntry, S3RequestFailure> {
-        self.decode_cached(&Bytes::try_from(response)?)
+        response.read_segment(self)
     }
 
     pub fn decode_cached(&self, body: &Bytes) -> Result<S3SegmentEntry, S3RequestFailure> {
@@ -670,10 +661,7 @@ impl S3SegmentWrite {
     }
 
     pub fn verify(&self, response: S3Response) -> Result<(), S3RequestFailure> {
-        if Bytes::try_from(response)? != self.body {
-            return Err(S3RequestFailure::MalformedResponse);
-        }
-        Ok(())
+        response.verify_segment(self)
     }
 
     /// No unconditional overwrite exists. A competing publisher requires a

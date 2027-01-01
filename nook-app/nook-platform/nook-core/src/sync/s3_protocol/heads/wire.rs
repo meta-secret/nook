@@ -5,7 +5,11 @@
 )]
 //! The V2 inventory carries only canonical one-event Automerge additions.
 //! The independent placement claim remains V1.
-use super::{Address, DigestKey, EventId, ManifestChange, ManifestHead, S3RequestFailure};
+use super::{
+    Address, DigestKey, EventId, ManifestChange, ManifestHead, S3HeadMarker, S3HeadPayload,
+    S3RequestFailure, S3Response, S3Segment, S3SegmentEntry, S3SegmentWrite,
+};
+use bytes::Bytes;
 use nook_event_log::{ManifestAddition, ManifestPlacement, ManifestPublisher};
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +69,40 @@ pub(super) struct SegmentWire {
     pub event: EventId,
     pub previous: Previous,
     pub change: String,
+}
+
+impl S3Response {
+    pub(super) fn check_pointer(self, marker: &S3HeadMarker) -> Result<Pointer, S3RequestFailure> {
+        self.require_success()?;
+        S3HeadPayload::Marker.check_chunk(&[], &self.body)?;
+        let wire: Pointer =
+            serde_json::from_slice(&self.body).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        if marker.is_missing()
+            || wire.placement != marker.address.placement
+            || wire.publisher != marker.address.publisher
+            || Bytes::from(
+                serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?,
+            ) != self.body
+        {
+            return Err(S3RequestFailure::MalformedResponse);
+        }
+        Ok(wire)
+    }
+
+    pub(super) fn read_segment(
+        self,
+        segment: &S3Segment,
+    ) -> Result<S3SegmentEntry, S3RequestFailure> {
+        self.require_success()?;
+        segment.decode_cached(&self.body)
+    }
+
+    pub(super) fn verify_segment(self, pending: &S3SegmentWrite) -> Result<(), S3RequestFailure> {
+        self.require_success()?;
+        (self.body == pending.body)
+            .then_some(())
+            .ok_or(S3RequestFailure::MalformedResponse)
+    }
 }
 
 #[cfg(test)]

@@ -99,7 +99,7 @@ impl SignedRequest {
                 let response = self.execute().await?;
                 let status = response.status();
                 let mut body = S3HeadBody::from(payload);
-                if let 200..=299 = status.as_u16() {
+                if status.is_success() {
                     let mut stream = response.bytes_stream();
                     while let Some(chunk) = stream
                         .try_next()
@@ -109,10 +109,7 @@ impl SignedRequest {
                         body = body.with_chunk(&chunk).at(operation)?;
                     }
                 }
-                Ok(S3Response {
-                    status,
-                    body: body.into(),
-                })
+                Ok(body.finish(status))
             })
             .await
     }

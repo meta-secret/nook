@@ -8,7 +8,6 @@ use super::{
     DigestKey, S3HeadNamespace, S3HeadPayload, S3HeadScope, S3ListObjects, S3ListPage,
     S3PublisherHeads, S3RequestFailure, S3Response, Validator,
 };
-use bytes::Bytes;
 use quick_xml::de;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +41,16 @@ enum PageBoundary {
 struct ManifestPage {
     entries: Vec<Entry>,
     boundary: PageBoundary,
+}
+
+impl TryFrom<S3Response> for Listing {
+    type Error = S3RequestFailure;
+
+    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
+        response.require_success()?;
+        S3HeadPayload::Listing.check_chunk(&[], &response.body)?;
+        de::from_reader(response.body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)
+    }
 }
 
 impl TryFrom<Listing> for ManifestPage {
@@ -81,11 +90,7 @@ impl S3ManifestPages {
     }
 
     pub fn accept(mut self, response: S3Response) -> Result<S3ManifestPage, S3RequestFailure> {
-        let body = Bytes::try_from(response)?;
-        S3HeadPayload::Listing.check_chunk(&[], &body)?;
-        let page: Listing =
-            de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
-        let page = ManifestPage::try_from(page)?;
+        let page = ManifestPage::try_from(Listing::try_from(response)?)?;
         if self.validators.len().saturating_add(page.entries.len()) > MAX_PUBLISHERS {
             return Err(S3RequestFailure::MalformedResponse);
         }

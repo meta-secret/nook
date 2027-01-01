@@ -238,29 +238,13 @@ impl S3ListingPage {
     }
 }
 
-impl S3ObjectListing {
-    /// Read one page. A body that is not text is not UTF-8; a text body that
-    /// is not this XML, a page that does not say whether it is truncated, or
-    /// a truncated page without a token to continue it, is malformed.
-    fn parse(body: &[u8]) -> Result<Self, S3RequestFailure> {
-        let text = str::from_utf8(body).map_err(|_| S3RequestFailure::NotUtf8Response)?;
-        let page: ListBucketResultXml =
-            de::from_str(text).map_err(|_| S3RequestFailure::MalformedResponse)?;
-        page.elements
-            .into_iter()
-            .try_fold(S3ListingPage::EMPTY, S3ListingPage::with)?
-            .try_into()
-    }
-}
-
-impl TryFrom<S3Response> for Bytes {
-    type Error = S3RequestFailure;
-
-    fn try_from(response: S3Response) -> Result<Self, Self::Error> {
-        match response.status.as_u16() {
-            200..=299 => Ok(response.body),
-            _ => Err(S3RequestFailure::from(&response)),
-        }
+impl S3Response {
+    /// Reject a denied request before any protocol decoder sees its body.
+    pub(super) fn require_success(&self) -> Result<(), S3RequestFailure> {
+        self.status
+            .is_success()
+            .then_some(())
+            .ok_or_else(|| S3RequestFailure::from(self))
     }
 }
 
@@ -277,11 +261,11 @@ impl TryFrom<S3Response> for S3ObjectRead {
 
     /// Classify the answer to `GetObject`.
     fn try_from(response: S3Response) -> Result<Self, Self::Error> {
-        match response.status.as_u16() {
-            200..=299 => Ok(S3ObjectRead::Found(EventStorageBytes::from(Vec::from(
-                response.body,
-            )))),
-            404 => Ok(S3ObjectRead::Absent),
+        match response.status {
+            status if status.is_success() => Ok(S3ObjectRead::Found(EventStorageBytes::from(
+                Vec::from(response.body),
+            ))),
+            StatusCode::NOT_FOUND => Ok(S3ObjectRead::Absent),
             _ => Err(S3RequestFailure::from(&response)),
         }
     }
@@ -292,9 +276,9 @@ impl TryFrom<S3Response> for S3ObjectWrite {
 
     /// Classify the answer to a create-only `PutObject`.
     fn try_from(response: S3Response) -> Result<Self, Self::Error> {
-        match response.status.as_u16() {
-            200..=299 => Ok(S3ObjectWrite::Created),
-            412 => Ok(S3ObjectWrite::AlreadyExists),
+        match response.status {
+            status if status.is_success() => Ok(S3ObjectWrite::Created),
+            StatusCode::PRECONDITION_FAILED => Ok(S3ObjectWrite::AlreadyExists),
             _ => Err(S3RequestFailure::from(&response)),
         }
     }
@@ -305,9 +289,9 @@ impl TryFrom<S3Response> for S3ObjectDeletion {
 
     /// Classify the answer to `DeleteObject`.
     fn try_from(response: S3Response) -> Result<Self, Self::Error> {
-        match response.status.as_u16() {
-            200..=299 => Ok(S3ObjectDeletion::Deleted),
-            404 => Ok(S3ObjectDeletion::Absent),
+        match response.status {
+            status if status.is_success() => Ok(S3ObjectDeletion::Deleted),
+            StatusCode::NOT_FOUND => Ok(S3ObjectDeletion::Absent),
             _ => Err(S3RequestFailure::from(&response)),
         }
     }
@@ -318,10 +302,14 @@ impl TryFrom<S3Response> for S3ObjectListing {
 
     /// Classify the answer to `ListObjectsV2` and read its page.
     fn try_from(response: S3Response) -> Result<Self, Self::Error> {
-        match response.status.as_u16() {
-            200..=299 => S3ObjectListing::parse(&response.body),
-            _ => Err(S3RequestFailure::from(&response)),
-        }
+        response.require_success()?;
+        let text = str::from_utf8(&response.body).map_err(|_| S3RequestFailure::NotUtf8Response)?;
+        let page: ListBucketResultXml =
+            de::from_str(text).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        page.elements
+            .into_iter()
+            .try_fold(S3ListingPage::EMPTY, S3ListingPage::with)?
+            .try_into()
     }
 }
 
@@ -330,7 +318,7 @@ impl TryFrom<S3Response> for () {
 
     /// Manifest PUTs never settle an existing immutable event.
     fn try_from(response: S3Response) -> Result<Self, Self::Error> {
-        Bytes::try_from(response).map(drop)
+        response.require_success()
     }
 }
 
