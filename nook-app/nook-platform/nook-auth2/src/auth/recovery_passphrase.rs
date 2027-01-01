@@ -190,6 +190,8 @@ impl RecoveryPhrase {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
     use super::*;
 
     fn typed(text: &str) -> TypedRecoveryWords {
@@ -201,7 +203,8 @@ mod tests {
         let source = getrandom::Error::UNSUPPORTED;
         let error = RecoveryPassphraseError::from(source);
         assert_eq!(
-            std::error::Error::source(&error)
+            error
+                .source()
                 .and_then(|cause| cause.downcast_ref::<getrandom::Error>()),
             Some(&source)
         );
