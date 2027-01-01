@@ -3,8 +3,8 @@
 mod catalog;
 #[path = "../../../nook-app/nook-platform/nook-i18n/src/locale_option.rs"]
 mod locale_option;
-use crate::catalogs::Locale;
-use crate::render::{HEADER, Output, pascal_case, typescript_string};
+use crate::catalogs::{Catalogs, Locale};
+use crate::render::{HEADER, Output, typescript_string};
 use catalog::Messages;
 use locale_option::LocaleOption;
 use regex::Regex;
@@ -200,8 +200,10 @@ struct LandingSources {
 impl LandingSources {
     fn read(landing: &Path) -> Result<Self, LandingError> {
         let read = |locale: Locale| {
-            let code = <&str>::from(locale);
-            let path = landing.join("locales").join(format!("{code}.json"));
+            let path = landing.join("locales").join(match locale {
+                Locale::En => "en.json",
+                Locale::Ru => "ru.json",
+            });
             let bytes = fs::read(&path).map_err(|source| LandingError::ReadCatalog {
                 path: path.clone(),
                 source,
@@ -288,7 +290,7 @@ impl TryFrom<LandingSources> for LandingCatalog {
         let mut variants = BTreeSet::new();
         let mut messages = BTreeMap::new();
         for (key, text) in english {
-            let identifier = pascal_case(&key);
+            let identifier = Catalogs::pascal_case(&key);
             if !variants.insert(identifier.clone()) {
                 return Err(LandingError::DuplicateVariant(identifier));
             }
@@ -387,7 +389,7 @@ impl LandingCatalog {
                 );
             }
             views.insert(
-                <&str>::from(locale),
+                locale,
                 LandingView {
                     labels,
                     targets: rendered,

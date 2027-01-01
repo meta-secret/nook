@@ -369,10 +369,11 @@ impl DynamicWasmAliases<'_> {
                 .named_children(&mut cursor)
                 .find(|argument| matches!(argument.kind(), "string" | "template_string"))
                 .and_then(|argument| {
-                    String::try_from(JavaScriptLiteral {
+                    (JavaScriptLiteral {
                         node: argument,
                         source,
                     })
+                    .decode_static_literal()
                     .ok()
                 })
                 .ok_or(AliasResolutionFailure::MissingModuleArgument);

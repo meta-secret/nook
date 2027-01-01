@@ -222,10 +222,11 @@ impl DirectWasmAliases<'_> {
         let source_node = node
             .child_by_field_name("source")
             .ok_or(ImportSyntaxFailure::MissingModule)?;
-        String::try_from(JavaScriptLiteral {
+        (JavaScriptLiteral {
             node: source_node,
             source,
         })
+        .decode_static_literal()
         .map_err(ImportSyntaxFailure::Literal)
     }
 }

@@ -1,7 +1,8 @@
 #[path = "../../../nook-app/nook-platform/nook-i18n/src/release_routes.rs"]
 mod release_routes;
 
-use crate::render::{HEADER, Output, pascal_case, typescript_string};
+use crate::catalogs::Catalogs;
+use crate::render::{HEADER, Output, typescript_string};
 use release_routes::ReleaseRoute;
 use std::{collections::BTreeMap, fmt::Write, fs, path::Path};
 
@@ -72,7 +73,7 @@ impl WebSurfaces<'_> {
             writeln!(
                 source,
                 "  {}: {},",
-                pascal_case(name),
+                Catalogs::pascal_case(name),
                 typescript_string(label)
             )?;
         }
