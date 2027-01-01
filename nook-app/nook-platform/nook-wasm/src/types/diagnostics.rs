@@ -305,7 +305,13 @@ impl NookVaultEpochHistoryDiagnostic {
 
     #[wasm_bindgen(getter)]
     pub fn reason(&self) -> String {
-        <&str>::from(self.reason).to_owned()
+        use nook_core::EpochRotationReason;
+        match self.reason {
+            EpochRotationReason::Genesis => "genesis".to_owned(),
+            EpochRotationReason::DeviceRevoked => "device-revoked".to_owned(),
+            EpochRotationReason::AccessGrant => "access-grant".to_owned(),
+            EpochRotationReason::ConcurrentVaultMutation => "concurrent-vault-mutation".to_owned(),
+        }
     }
 }
 

@@ -37,10 +37,12 @@ pub use keyring_app_inventory::{
 };
 mod passkey_keeper;
 mod passkey_observation;
+mod protection_kind;
 
 pub use actions::*;
 pub use passkey_keeper::PasskeyKeeperKind;
 pub use passkey_observation::*;
+pub use protection_kind::{DeviceAccessCredentialKind, DeviceAccessProtectionKind};
 
 pub const DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS: usize = 80;
 
@@ -99,37 +101,6 @@ impl fmt::Display for DeviceAccessProviderLabelError {
             Self::ContainsControlCharacter => {
                 formatter.write_str("passkey provider label contains a control character")
             }
-        }
-    }
-}
-
-#[wasm_bindgen]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeviceAccessProtectionKind {
-    Missing,
-    CompanionSession,
-    PasskeyStandard,
-    PasskeyAntiHacker,
-    DevicePassphrase,
-}
-
-#[wasm_bindgen]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeviceAccessCredentialKind {
-    Unavailable,
-    CompanionSession,
-    Passkey,
-    DevicePassphrase,
-}
-
-impl From<DeviceAccessProtectionKind> for DeviceAccessCredentialKind {
-    fn from(protection: DeviceAccessProtectionKind) -> Self {
-        match protection {
-            DeviceAccessProtectionKind::Missing => Self::Unavailable,
-            DeviceAccessProtectionKind::CompanionSession => Self::CompanionSession,
-            DeviceAccessProtectionKind::DevicePassphrase => Self::DevicePassphrase,
-            DeviceAccessProtectionKind::PasskeyStandard
-            | DeviceAccessProtectionKind::PasskeyAntiHacker => Self::Passkey,
         }
     }
 }
@@ -434,6 +405,7 @@ mod tests {
         KeyringSelection, MemberLabelState, PasskeyDeviceProtectionMode, PasskeyProtectionInput,
         PasskeyRecordMetadata, StoreId, WrappedDeviceIdentity,
     };
+    use nook_auth2::DeviceProtectionMode;
 
     #[test]
     fn selected_vault_links_only_the_keyring_that_owns_its_dek() -> anyhow::Result<()> {
@@ -555,13 +527,13 @@ mod tests {
             },
         )?;
         assert_eq!(
-            Option::<PasskeyDeviceProtectionMode>::from(&anti_hacker),
-            Some(PasskeyDeviceProtectionMode::AntiHacker)
+            DeviceProtectionMode::from(&anti_hacker),
+            DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::AntiHacker)
         );
 
         assert_eq!(
-            DeviceAccessProtectionKind::Missing,
-            DeviceAccessProtectionKind::Missing
+            DeviceAccessCredentialKind::from(DeviceAccessProtectionKind::Missing),
+            DeviceAccessCredentialKind::Unavailable
         );
         assert_eq!(
             DeviceAccessProtectionKind::from(&standard),

@@ -237,13 +237,18 @@ mod wasm_idb_tests {
         let mut state = ExtensionPairingState::from(entries);
         ExtensionPairingDatabase::write_all(&state).await?;
         let stored = ExtensionPairingDatabase::read_all().await?;
-        assert_eq!(
-            HashMap::<_, _>::from(&stored).get(&key),
-            HashMap::<_, _>::from(&state).get(&key)
-        );
+        let [expected] = state.entries.as_slice() else {
+            anyhow::bail!("the pairing fixture must contain one entry");
+        };
+        assert_eq!(expected.key, key);
+        assert!(stored.entries.contains(expected));
         ExtensionPairingDatabase::remove(slice::from_ref(&key)).await?;
         assert!(
-            !HashMap::<_, _>::from(ExtensionPairingDatabase::read_all().await?).contains_key(&key)
+            ExtensionPairingDatabase::read_all()
+                .await?
+                .entries
+                .iter()
+                .all(|entry| entry.key != key)
         );
 
         // A map would collapse the duplicate before the domain can reject it.
@@ -253,7 +258,11 @@ mod wasm_idb_tests {
             Err(NookError::Database(_))
         ));
         assert!(
-            !HashMap::<_, _>::from(ExtensionPairingDatabase::read_all().await?).contains_key(&key)
+            ExtensionPairingDatabase::read_all()
+                .await?
+                .entries
+                .iter()
+                .all(|entry| entry.key != key)
         );
         Ok(())
     }

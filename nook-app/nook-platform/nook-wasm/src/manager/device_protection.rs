@@ -3,7 +3,7 @@
 mod association;
 pub(super) mod device_passphrase;
 pub(super) mod first_device;
-use nook_auth2::{CredentialFingerprint, CredentialLabel};
+use nook_auth2::{CredentialFingerprint, CredentialLabel, DeviceProtectionMode};
 
 use super::NookVaultManager;
 use crate::BrowserPasskeyClient;
@@ -207,17 +207,7 @@ impl NookVaultManager {
         else {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
-        Ok(
-            match Option::<PasskeyDeviceProtectionMode>::from(&identity.wrapped_identity) {
-                None => DeviceProtectionDeviceModeState::DevicePassphrase,
-                Some(PasskeyDeviceProtectionMode::Standard) => {
-                    DeviceProtectionDeviceModeState::Standard
-                }
-                Some(PasskeyDeviceProtectionMode::AntiHacker) => {
-                    DeviceProtectionDeviceModeState::AntiHacker
-                }
-            },
-        )
+        Ok(DeviceProtectionMode::from(&identity.wrapped_identity).into())
     }
 
     #[wasm_bindgen]

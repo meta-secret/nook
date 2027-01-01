@@ -86,6 +86,7 @@ impl NookAuthenticationPageObservation {
 }
 
 #[wasm_bindgen]
+#[derive(Debug, PartialEq, Eq)]
 pub struct NookAuthenticationPageObservations(Vec<nook_core::AuthenticationPageObservation>);
 
 #[wasm_bindgen]
@@ -102,14 +103,23 @@ impl NookAuthenticationPageObservations {
     }
 }
 
-impl<'a> From<&'a NookAuthenticationPageObservations>
-    for &'a [nook_core::AuthenticationPageObservation]
-{
+impl From<&NookAuthenticationPageObservations> for NookAuthenticationWorkflowMatch {
     fn from(
-        NookAuthenticationPageObservations(observations): &'a NookAuthenticationPageObservations,
+        NookAuthenticationPageObservations(observations): &NookAuthenticationPageObservations,
     ) -> Self {
-        observations
+        Self::from(
+            AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(observations),
+        )
     }
+}
+
+#[wasm_bindgen]
+#[must_use]
+#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn authentication_page_observations_are_valid(
+    observations: &NookAuthenticationPageObservations,
+) -> bool {
+    let NookAuthenticationPageObservations(batch) = observations;
+    nook_core::AuthenticationPageObservation::authentication_page_observations_are_valid(batch)
 }
 
 impl From<&NookAuthenticationPageObservation> for nook_core::AuthenticationPageObservation {
@@ -232,9 +242,17 @@ impl NookAuthenticationWorkflowSnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = kindName)]
-    pub fn kind_name(&self) -> String {
+    pub fn kind_name(&self) -> js_sys::JsString {
+        use nook_core::AuthenticationWorkflowKind;
         let Self(snapshot) = self;
-        <&str>::from(snapshot.kind).to_owned()
+        match snapshot.kind {
+            AuthenticationWorkflowKind::Login => "login".into(),
+            AuthenticationWorkflowKind::Signup => "signup".into(),
+            AuthenticationWorkflowKind::PasswordChange => "password-change".into(),
+            AuthenticationWorkflowKind::TotpChallenge => "totp-challenge".into(),
+            AuthenticationWorkflowKind::TotpEnrollment => "totp-enrollment".into(),
+            AuthenticationWorkflowKind::Manual => "manual".into(),
+        }
     }
 
     #[wasm_bindgen(getter)]
@@ -243,9 +261,17 @@ impl NookAuthenticationWorkflowSnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = stageName)]
-    pub fn stage_name(&self) -> String {
+    pub fn stage_name(&self) -> js_sys::JsString {
+        use nook_core::AuthenticationWorkflowStage;
         let Self(snapshot) = self;
-        <&str>::from(snapshot.stage).to_owned()
+        match snapshot.stage {
+            AuthenticationWorkflowStage::Credentials => "credentials".into(),
+            AuthenticationWorkflowStage::SecondFactor => "second-factor".into(),
+            AuthenticationWorkflowStage::Verification => "verification".into(),
+            AuthenticationWorkflowStage::Setup => "setup".into(),
+            AuthenticationWorkflowStage::Recovery => "recovery".into(),
+            AuthenticationWorkflowStage::Manual => "manual".into(),
+        }
     }
 
     #[wasm_bindgen(getter)]
@@ -254,9 +280,19 @@ impl NookAuthenticationWorkflowSnapshot {
     }
 
     #[wasm_bindgen(getter, js_name = actionName)]
-    pub fn action_name(&self) -> String {
+    pub fn action_name(&self) -> js_sys::JsString {
+        use nook_core::AuthenticationWorkflowAction;
         let Self(snapshot) = self;
-        <&str>::from(snapshot.action).to_owned()
+        match snapshot.action {
+            AuthenticationWorkflowAction::ContinueWithNook => "continue-with-nook".into(),
+            AuthenticationWorkflowAction::GeneratePassword => "generate-password".into(),
+            AuthenticationWorkflowAction::FillTotp => "fill-totp".into(),
+            AuthenticationWorkflowAction::EnrollAuthenticator => "enroll-authenticator".into(),
+            AuthenticationWorkflowAction::UsePasskey => "use-passkey".into(),
+            AuthenticationWorkflowAction::CreatePasskey => "create-passkey".into(),
+            AuthenticationWorkflowAction::TakeOver => "take-over".into(),
+            AuthenticationWorkflowAction::SaveBackupCodes => "save-backup-codes".into(),
+        }
     }
 
     #[wasm_bindgen(getter, js_name = currentStep)]
@@ -480,8 +516,10 @@ mod browser_tests {
         let mut observations = NookAuthenticationPageObservations::new();
         observations.add(&observation);
         assert_eq!(
-            <&[nook_core::AuthenticationPageObservation]>::from(&observations).len(),
-            1
+            observations,
+            NookAuthenticationPageObservations(vec![
+                nook_core::AuthenticationPageObservation::from(&observation)
+            ])
         );
 
         let outcome =

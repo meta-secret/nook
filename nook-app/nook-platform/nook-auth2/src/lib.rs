@@ -56,7 +56,7 @@ pub use auth::device_key_protection::{
     AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, CredentialFingerprint, CredentialHint,
     CredentialLabel, CredentialLabelPresence, DeviceCipher, DeviceIdentityProtection,
     DeviceKeyProtectionSetup, DeviceKeyProtectionVersion, DevicePassphraseDisplay,
-    DevicePassphraseEntry, DevicePassphraseUnlock, GeneratedDevicePassphrase,
+    DevicePassphraseEntry, DevicePassphraseUnlock, DeviceProtectionMode, GeneratedDevicePassphrase,
     PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyIdentityUnlock, PasskeyKdf,
     PasskeyMemberSigner, PasskeyProtectionInput, PasskeyRecordMetadata, PasskeyRecoveryInput,
     PasskeyRecoveryRequest, PasskeyRegistration, PasskeyRegistrationInput,

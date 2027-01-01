@@ -8,10 +8,8 @@ use super::{
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Tsify, Deserialize,
-)]
-#[serde(try_from = "u8", into = "u8")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Tsify, Deserialize)]
+#[serde(try_from = "u8")]
 #[tsify(type = "number")]
 #[repr(u8)]
 pub enum AuthenticationFormObservationPriority {
@@ -23,16 +21,9 @@ pub enum AuthenticationFormObservationPriority {
     OneTimeCode = 5,
 }
 
-impl From<AuthenticationFormObservationPriority> for u8 {
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            raw_numeric_public_api,
-            reason = "serialization boundary: encodes the browser form observation priority as its numeric rank"
-        )
-    )]
-    fn from(value: AuthenticationFormObservationPriority) -> Self {
-        value as u8
+impl Serialize for AuthenticationFormObservationPriority {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(*self as u8)
     }
 }
 
@@ -233,14 +224,18 @@ mod tests {
     #[test]
     fn priority_default_and_deserialization_stay_within_the_closed_ranking() -> anyhow::Result<()> {
         assert_eq!(
-            u8::from(AuthenticationFormObservationPriority::default()),
+            serde_json::to_value(AuthenticationFormObservationPriority::default())?,
             1
         );
 
         for value in 1..=5 {
             let priority =
                 serde_json::from_str::<AuthenticationFormObservationPriority>(&value.to_string())?;
-            assert_eq!(u8::from(priority), value);
+            assert_eq!(serde_json::to_value(priority)?, value);
+            assert_eq!(
+                AuthenticationFormObservationPriority::try_from(value),
+                Ok(priority)
+            );
         }
         for unsupported in [0, 6, u8::MAX] {
             assert!(

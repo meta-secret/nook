@@ -235,16 +235,6 @@ impl PlacedNamespace {
     }
 }
 
-/// The `CloudKit` tag prefix of every namespace of one kind.
-impl From<EventLogNamespaceKind> for &'static str {
-    fn from(kind: EventLogNamespaceKind) -> Self {
-        match kind {
-            EventLogNamespaceKind::Vault => VAULT_TAG_PREFIX,
-            EventLogNamespaceKind::Keyring => KEYRING_TAG_PREFIX,
-        }
-    }
-}
-
 /// Where a vault already sits at a provider, judged from the namespaces found
 /// there for its store id.
 #[derive(Debug, Clone, PartialEq, Eq)]

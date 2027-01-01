@@ -454,7 +454,7 @@ pub struct NookOtpauthPreview {
     issuer: String,
     account: String,
     website_url: String,
-    algorithm: String,
+    algorithm: nook_core::TotpAlgorithm,
     digits: u32,
     period: u32,
 }
@@ -465,7 +465,7 @@ impl From<nook_core::OtpauthPreview> for NookOtpauthPreview {
             issuer: preview.issuer,
             account: preview.account,
             website_url: preview.website_url,
-            algorithm: <&str>::from(preview.algorithm).to_owned(),
+            algorithm: preview.algorithm,
             digits: match preview.digits {
                 TotpDigits::Six => 6,
                 TotpDigits::Seven => 7,
@@ -494,8 +494,8 @@ impl NookOtpauthPreview {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn algorithm(&self) -> String {
-        self.algorithm.clone()
+    pub fn algorithm(&self) -> Result<tsify::Ts<nook_core::TotpAlgorithm>, crate::NookRejection> {
+        Ok(self.algorithm.encode()?)
     }
 
     #[wasm_bindgen(getter)]

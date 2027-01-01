@@ -204,10 +204,7 @@ impl TryFrom<&KeyringMemberKeys> for KeyringMember {
 
     fn try_from(keys: &KeyringMemberKeys) -> Result<Self, Self::Error> {
         let auth_id = keys.encryption_public_key.auth_id()?;
-        let label = match MemberLabelState::from(keys.label.clone()) {
-            MemberLabelState::Named(text) if text.trim().is_empty() => MemberLabelState::Unnamed,
-            label => label,
-        };
+        let label = MemberLabelState::from(&keys.label);
         Ok(Self {
             app_id: keys.app_id.clone(),
             auth_id,

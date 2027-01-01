@@ -47,7 +47,9 @@ impl RecoveryCodeSubject {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Earlier variants take precedence when a page contains several instructions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
 pub(crate) enum PreservationInstruction {
     Save,
     Store,
@@ -57,40 +59,6 @@ pub(crate) enum PreservationInstruction {
     Copy,
     Generated,
 }
-impl PreservationInstruction {
-    const ALL: [Self; 7] = [
-        Self::Save,
-        Self::Store,
-        Self::Keep,
-        Self::Download,
-        Self::Print,
-        Self::Copy,
-        Self::Generated,
-    ];
-}
-
-impl From<PreservationInstruction> for &'static str {
-    fn from(instruction: PreservationInstruction) -> Self {
-        match instruction {
-            PreservationInstruction::Save => "save",
-            PreservationInstruction::Store => "store",
-            PreservationInstruction::Keep => "keep",
-            PreservationInstruction::Download => "download",
-            PreservationInstruction::Print => "print",
-            PreservationInstruction::Copy => "copy",
-            PreservationInstruction::Generated => "generated",
-        }
-    }
-}
-
-impl PreservationInstruction {
-    fn matches(self, normalized: &str) -> bool {
-        normalized
-            .split(|character: char| !character.is_ascii_alphanumeric())
-            .any(|token| token == <&str>::from(self))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecoverySubjectObservation {
     Absent,
@@ -119,9 +87,10 @@ impl RecoveryCopyRecognition {
             Some(subject) => RecoverySubjectObservation::Observed(subject),
             None => RecoverySubjectObservation::Absent,
         };
-        let preservation = match PreservationInstruction::ALL
-            .into_iter()
-            .find(|instruction| instruction.matches(normalized))
+        let preservation = match normalized
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .filter_map(|word| PreservationInstruction::try_from(word).ok())
+            .min()
         {
             Some(instruction) => PreservationObservation::Observed(instruction),
             None => PreservationObservation::Absent,
@@ -218,10 +187,28 @@ mod tests {
     use super::*;
     #[test]
     fn preservation_actions_have_whole_token_boundaries() {
-        for instruction in PreservationInstruction::ALL {
-            assert!(instruction.matches(&format!("({})!", <&str>::from(instruction))));
-            assert!(!instruction.matches(&format!("x{}x", <&str>::from(instruction))));
+        for (word, instruction) in [
+            ("save", PreservationInstruction::Save),
+            ("store", PreservationInstruction::Store),
+            ("keep", PreservationInstruction::Keep),
+            ("download", PreservationInstruction::Download),
+            ("print", PreservationInstruction::Print),
+            ("copy", PreservationInstruction::Copy),
+            ("generated", PreservationInstruction::Generated),
+        ] {
+            assert_eq!(
+                RecoveryCopyRecognition::from_text(&format!("({word})!")).preservation,
+                PreservationObservation::Observed(instruction)
+            );
+            assert_eq!(
+                RecoveryCopyRecognition::from_text(&format!("x{word}x")).preservation,
+                PreservationObservation::Absent
+            );
         }
+        assert_eq!(
+            RecoveryCopyRecognition::from_text("generated: COPY or Save").preservation,
+            PreservationObservation::Observed(PreservationInstruction::Save)
+        );
     }
     #[test]
     fn recovery_offers_keep_plural_substrings_and_candidate_assistance() {

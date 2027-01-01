@@ -8,10 +8,11 @@ use super::protected_identity::DeviceIdentitySecretEncoding;
 use super::{
     AppKey, DETERMINISTIC_IDENTITY_HKDF_INFO, DETERMINISTIC_PRF_INPUT_CONTEXT,
     DETERMINISTIC_SIGNER_HKDF_INFO, DeviceIdentitySecret, DeviceKeyProtectionError,
-    DeviceKeyProtectionResult, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PRF_INPUT_LEN,
-    PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode,
-    PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId, WebAuthnPrfInput,
-    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV3,
+    DeviceKeyProtectionResult, DeviceProtectionMode, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION,
+    PRF_INPUT_LEN, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
+    PasskeyDeviceProtectionMode, PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId,
+    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
+    WrappedDeviceIdentityV3,
 };
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
 use hkdf::Hkdf;
@@ -38,13 +39,17 @@ impl PasskeyRecoveryInput<'_> {
         let prf_input = WebAuthnPrfInput::deterministic();
         for entry in store.entries() {
             let record = entry.wrapped_app_key();
-            if Option::<PasskeyDeviceProtectionMode>::from(&record)
-                != Some(PasskeyDeviceProtectionMode::AntiHacker)
-                || &WebAuthnCredentialId::try_from(&record)? != self.credential_id
-                || &WebAuthnUserHandle::try_from(&record)? != self.user_handle
-                || WebAuthnPrfInput::try_from(&record)? != prf_input
-            {
-                continue;
+            match DeviceProtectionMode::from(&record) {
+                DeviceProtectionMode::WordPin
+                | DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::Standard) => continue,
+                DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::AntiHacker)
+                    if &WebAuthnCredentialId::try_from(&record)? != self.credential_id
+                        || &WebAuthnUserHandle::try_from(&record)? != self.user_handle
+                        || WebAuthnPrfInput::try_from(&record)? != prf_input =>
+                {
+                    continue;
+                }
+                DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::AntiHacker) => {}
             }
             let secret = record.unlock_passkey(&PasskeyIdentityUnlock {
                 stored_device_id: entry.app_id(),

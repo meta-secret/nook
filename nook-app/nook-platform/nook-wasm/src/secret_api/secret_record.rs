@@ -278,10 +278,15 @@ impl NookSecretRecord {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn algorithm(&self) -> String {
+    pub fn algorithm(&self) -> js_sys::JsString {
+        use nook_core::TotpAlgorithm;
         match &self.record.data {
-            SecretValue::Authenticator(value) => <&str>::from(value.algorithm).to_owned(),
-            _ => String::new(),
+            SecretValue::Authenticator(value) => match value.algorithm {
+                TotpAlgorithm::Sha1 => "SHA1".into(),
+                TotpAlgorithm::Sha256 => "SHA256".into(),
+                TotpAlgorithm::Sha512 => "SHA512".into(),
+            },
+            _ => "".into(),
         }
     }
 
@@ -679,6 +684,7 @@ mod browser_tests {
         assert_eq!(passkey.rp_id(), "example.test");
         assert_eq!(passkey.passkey_user_name(), "alice");
         assert_eq!(passkey.passkey_user_display_name(), "Alice");
+        assert_eq!(passkey.algorithm(), "");
 
         let authenticator = record(SecretValue::Authenticator(AuthenticatorSecret {
             issuer: "Example".into(),

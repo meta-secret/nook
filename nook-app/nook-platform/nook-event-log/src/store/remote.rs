@@ -74,10 +74,6 @@ impl CheckedRemoteEvent {
     pub fn parents(&self) -> &[EventId] {
         &self.event.body.parents
     }
-    #[must_use]
-    pub fn belongs_to_store(&self, store_id: &str) -> bool {
-        self.store_id().as_str() == store_id
-    }
 }
 
 /// Local selection against which a provider event batch is classified.

@@ -448,13 +448,13 @@ pub mod tests {
             AuthenticationFormObservationPriority::default()
         );
         assert_eq!(
-            u8::from(AuthenticationFormObservationPriority::from(otp)),
-            1
+            AuthenticationFormObservationPriority::from(otp),
+            AuthenticationFormObservationPriority::UsernameOrPasskeyOnly
         );
         assert!(AuthenticationFormObservationPriority::from(password_login()) > otp_priority);
         assert_eq!(
-            u8::from(AuthenticationFormObservationPriority::from(password_login())),
-            4
+            AuthenticationFormObservationPriority::from(password_login()),
+            AuthenticationFormObservationPriority::CurrentPassword
         );
     }
 

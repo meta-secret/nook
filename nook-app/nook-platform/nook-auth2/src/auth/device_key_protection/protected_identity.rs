@@ -261,15 +261,22 @@ impl TryFrom<&WrappedDeviceIdentityV3> for WebAuthnPrfInput {
     }
 }
 
-impl From<&WrappedDeviceIdentityV3> for Option<PasskeyDeviceProtectionMode> {
+/// The protection selected by a stored identity. Only passkeys carry a passkey mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceProtectionMode {
+    WordPin,
+    Passkey(PasskeyDeviceProtectionMode),
+}
+
+impl From<&WrappedDeviceIdentityV3> for DeviceProtectionMode {
     fn from(identity: &WrappedDeviceIdentityV3) -> Self {
         match identity {
-            WrappedDeviceIdentityV3::WordPin(_) => None,
+            WrappedDeviceIdentityV3::WordPin(_) => Self::WordPin,
             WrappedDeviceIdentityV3::PasskeyDerived(_) => {
-                Some(PasskeyDeviceProtectionMode::Standard)
+                Self::Passkey(PasskeyDeviceProtectionMode::Standard)
             }
             WrappedDeviceIdentityV3::PasskeyWrappedLocal(_) => {
-                Some(PasskeyDeviceProtectionMode::AntiHacker)
+                Self::Passkey(PasskeyDeviceProtectionMode::AntiHacker)
             }
         }
     }
@@ -388,9 +395,9 @@ impl From<PasskeyRecordMetadata<'_>> for WrappedDeviceIdentityV3 {
 
         Self::PasskeyDerived(PasskeyDerivedDeviceIdentity {
             version: PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION,
-            credential_id: Engine::encode(&URL_SAFE_NO_PAD, credential_id.as_ref()),
-            user_handle: Engine::encode(&URL_SAFE_NO_PAD, user_handle.as_ref()),
-            prf_input: Engine::encode(&URL_SAFE_NO_PAD, prf_input.as_ref()),
+            credential_id: Engine::encode(&URL_SAFE_NO_PAD, credential_id),
+            user_handle: Engine::encode(&URL_SAFE_NO_PAD, user_handle),
+            prf_input: Engine::encode(&URL_SAFE_NO_PAD, prf_input),
             kdf: PasskeyKdf::HkdfSha256,
         })
     }
@@ -475,8 +482,8 @@ mod tests {
         parsed.validate_for_storage()?;
 
         assert_eq!(
-            Option::<PasskeyDeviceProtectionMode>::from(&parsed),
-            Some(PasskeyDeviceProtectionMode::Standard)
+            DeviceProtectionMode::from(&parsed),
+            DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::Standard)
         );
         assert_eq!(WebAuthnCredentialId::try_from(&parsed)?, credential_id);
         assert_eq!(WebAuthnUserHandle::try_from(&parsed)?, user_handle);
@@ -514,8 +521,8 @@ mod tests {
             anyhow::bail!("expected a sealed local identity");
         };
         assert_eq!(
-            Option::<PasskeyDeviceProtectionMode>::from(&parsed),
-            Some(PasskeyDeviceProtectionMode::AntiHacker)
+            DeviceProtectionMode::from(&parsed),
+            DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::AntiHacker)
         );
         assert_eq!(
             record.version,

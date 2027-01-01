@@ -7,7 +7,7 @@
 use super::metadata::{FingerprintText, ImportMetadataPolicy, ProviderNotes};
 use crate::{
     DomesticAccountSecret, InternationalAccountSecret, PasskeyCredentialKey, SecretValue,
-    SymmetricKey,
+    SymmetricKey, TotpAlgorithm,
 };
 use hmac::Mac;
 use nook_auth2::{ValidationError, ValidationResult};
@@ -219,7 +219,11 @@ impl CanonicalSecretBytes {
             }
             SecretValue::Authenticator(authenticator) => {
                 bytes.append(authenticator.secret.as_str());
-                bytes.append(<&str>::from(authenticator.algorithm));
+                match authenticator.algorithm {
+                    TotpAlgorithm::Sha1 => bytes.append("SHA1"),
+                    TotpAlgorithm::Sha256 => bytes.append("SHA256"),
+                    TotpAlgorithm::Sha512 => bytes.append("SHA512"),
+                }
                 bytes.append(authenticator.digits.to_string().as_str());
                 bytes.append(authenticator.period.to_string().as_str());
                 let mut backup_codes = authenticator

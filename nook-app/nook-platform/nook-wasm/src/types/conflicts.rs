@@ -135,18 +135,27 @@ impl NookReplacementConflict {
     }
 }
 
+#[derive(Clone)]
+enum SecurityConflictReasons {
+    Rotations(Vec<nook_core::EpochRotationReason>),
+    Display(Vec<String>),
+}
+
 #[wasm_bindgen]
 #[derive(Clone)]
 pub struct NookSecurityConflict {
     events: Vec<String>,
-    reasons: Vec<String>,
+    reasons: SecurityConflictReasons,
 }
 
 #[wasm_bindgen]
 impl NookSecurityConflict {
     #[wasm_bindgen]
     pub fn from_display_parts(events: Vec<String>, reasons: Vec<String>) -> Self {
-        Self { events, reasons }
+        Self {
+            events,
+            reasons: SecurityConflictReasons::Display(reasons),
+        }
     }
 
     #[wasm_bindgen(getter)]
@@ -156,7 +165,26 @@ impl NookSecurityConflict {
 
     #[wasm_bindgen(getter)]
     pub fn reasons(&self) -> Vec<String> {
-        self.reasons.clone()
+        use nook_core::EpochRotationReason;
+        match &self.reasons {
+            SecurityConflictReasons::Display(labels) => labels.clone(),
+            SecurityConflictReasons::Rotations(rotations) => {
+                let mut labels = Vec::with_capacity(rotations.len());
+                for rotation in rotations {
+                    match rotation {
+                        EpochRotationReason::Genesis => labels.push("genesis".to_owned()),
+                        EpochRotationReason::DeviceRevoked => {
+                            labels.push("device-revoked".to_owned())
+                        }
+                        EpochRotationReason::AccessGrant => labels.push("access-grant".to_owned()),
+                        EpochRotationReason::ConcurrentVaultMutation => {
+                            labels.push("concurrent-vault-mutation".to_owned())
+                        }
+                    }
+                }
+                labels
+            }
+        }
     }
 }
 
@@ -168,11 +196,7 @@ impl From<nook_core::SecurityConflict> for NookSecurityConflict {
                 .into_iter()
                 .map(|event| event.to_string())
                 .collect(),
-            reasons: conflict
-                .reasons
-                .into_iter()
-                .map(|reason| <&str>::from(reason).to_owned())
-                .collect(),
+            reasons: SecurityConflictReasons::Rotations(conflict.reasons),
         }
     }
 }

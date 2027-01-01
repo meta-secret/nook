@@ -42,17 +42,6 @@ pub struct ConcurrentEpochRotations {
     pub right: EpochRotationReason,
 }
 
-impl From<EpochRotationReason> for &'static str {
-    fn from(value: EpochRotationReason) -> Self {
-        match value {
-            EpochRotationReason::Genesis => "genesis",
-            EpochRotationReason::DeviceRevoked => "device-revoked",
-            EpochRotationReason::AccessGrant => "access-grant",
-            EpochRotationReason::ConcurrentVaultMutation => "concurrent-vault-mutation",
-        }
-    }
-}
-
 /// Record of an epoch transition in the projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EpochRecord {
@@ -118,14 +107,17 @@ mod tests {
 
     #[test]
     fn epoch_reasons_keep_their_public_names() -> serde_json::Result<()> {
-        for reason in [
-            EpochRotationReason::Genesis,
-            EpochRotationReason::DeviceRevoked,
-            EpochRotationReason::AccessGrant,
-            EpochRotationReason::ConcurrentVaultMutation,
+        for (reason, label) in [
+            (EpochRotationReason::Genesis, "genesis"),
+            (EpochRotationReason::DeviceRevoked, "device-revoked"),
+            (EpochRotationReason::AccessGrant, "access-grant"),
+            (
+                EpochRotationReason::ConcurrentVaultMutation,
+                "concurrent-vault-mutation",
+            ),
         ] {
             let value = serde_json::to_value(reason)?;
-            assert_eq!(value, <&str>::from(reason));
+            assert_eq!(value, label);
             assert_eq!(
                 serde_json::from_value::<EpochRotationReason>(value)?,
                 reason
