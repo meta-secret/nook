@@ -8,6 +8,7 @@ mod encryption;
 mod items;
 use crate::SecretValue;
 use encryption::EncryptedBitwardenExport;
+pub use encryption::{BitwardenArgonField, BitwardenEncryptedExportError, BitwardenKdfRange};
 use items::BitwardenItems;
 use serde::{Deserialize, de::IgnoredAny};
 
@@ -76,7 +77,13 @@ pub enum BitwardenImportError {
     )]
     AccountRestrictedExport,
     #[error("The encrypted Bitwarden export is invalid: {0}")]
-    InvalidEncryptedExport(String),
+    InvalidEncryptedExport(BitwardenEncryptedExportError),
+}
+
+impl From<BitwardenEncryptedExportError> for BitwardenImportError {
+    fn from(reason: BitwardenEncryptedExportError) -> Self {
+        Self::InvalidEncryptedExport(reason)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,7 +152,9 @@ impl BitwardenExport<'_> {
 }
 #[cfg(test)]
 mod tests {
-    use super::{BitwardenExport, BitwardenExportAccess, BitwardenImportError};
+    use super::{
+        BitwardenEncryptedExportError, BitwardenExport, BitwardenExportAccess, BitwardenImportError,
+    };
     use crate::{SecretValue, SecureNoteSecret};
     use std::error::Error as _;
 
@@ -185,7 +194,9 @@ mod tests {
                 password: BitwardenExportAccess::WithoutPassword
             }
             .plan(),
-            Err(BitwardenImportError::InvalidEncryptedExport(_))
+            Err(BitwardenImportError::InvalidEncryptedExport(
+                BitwardenEncryptedExportError::InvalidMetadata
+            ))
         ));
         Ok(())
     }
@@ -327,7 +338,9 @@ mod tests {
         };
         assert!(matches!(
             error,
-            BitwardenImportError::InvalidEncryptedExport(_)
+            BitwardenImportError::InvalidEncryptedExport(
+                BitwardenEncryptedExportError::InvalidMetadata
+            )
         ));
         assert!(!format!("{error:?} {error}").contains("sensitive-token"));
         assert!(error.source().is_none());
