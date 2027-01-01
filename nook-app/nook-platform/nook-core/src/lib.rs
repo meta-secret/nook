@@ -196,7 +196,7 @@ pub use errors::{
 };
 pub use errors::{
     DeviceIdentityError, DeviceKeyDecryptionError, DeviceKeyDerivationError, DeviceKeyRandomError,
-    EnrollmentRandomError, ProtectionFieldError, SymmetricKeyError,
+    EnrollmentRandomError, ProtectionFieldError, SigningSeedError, SymmetricKeyError,
 };
 pub use errors::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKind};
 pub use errors::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};

@@ -32,7 +32,7 @@ pub use nook_auth2::{
 };
 pub use nook_auth2::{
     DeviceIdentityError, DeviceKeyDecryptionError, DeviceKeyDerivationError, DeviceKeyRandomError,
-    EnrollmentRandomError, ProtectionFieldError, SymmetricKeyError,
+    EnrollmentRandomError, ProtectionFieldError, SigningSeedError, SymmetricKeyError,
 };
 pub use nook_event_log::{EventError, EventErrorKind, EventResult};
 pub use session::{SessionError, SessionErrorKind, SessionResult};
