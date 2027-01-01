@@ -207,6 +207,15 @@ constants, a string newtype or a conversion back to text.
 - Limit each variant's fields to its legal choices. An algorithm field
   with one supported value can use a single-variant enum. See the
   [wrapped device identity example](../../../../../nook-app/nook-platform/nook-auth2/.cortex/docs/spec/cryptography.md#wrapped-device-identity-tags).
+- Define each known field, column or entry name once as metadata on
+  the source's enum. Use the same variant for lookup, validation and
+  the [typed error](#typed-errors-in-rust). Keep unknown input names
+  separate. Never return the raw spelling.
+  - **Prohibited.** `row.get("email").ok_or(Missing("email"))` repeats
+    the spelling. The error can name the wrong column.
+  - **Required.** For a `HashMap` keyed by `CsvColumn`, use
+    `row.get(&column).ok_or(Missing(column))` with `column` set to
+    `CsvColumn::Email`.
 - Keep open text such as user labels and externally assigned identifiers
   in their appropriate text or validated value types. Preserve external
   protocol representations at their boundaries. Keep indispensable
