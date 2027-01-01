@@ -1,14 +1,51 @@
 //! Select the persisted source and execute its physical migration path under
 //! the caller's browser Web Lock. Only the final candidate is ever staged.
 use super::{
-    ALL_STORES, CONTROL, GenerationDatabase, GenerationState, JsCast, JsString, MigrationChoice,
-    NookDatabase, NookError, SOURCE_DATABASE, SimpleGeneration, SimpleVaultMigrationStatus,
-    TransactionMode, VaultGenerationFormat, VaultGenerationImage, VaultGenerationStore,
+    ALL_STORES, CONTROL, GenerationConnection, GenerationDatabase, GenerationState, JsCast,
+    JsString, MigrationChoice, NookDatabase, NookError, SOURCE_DATABASE, SimpleGeneration,
+    SimpleVaultMigrationStatus, Transaction, TransactionMode, VaultGenerationFormat,
+    VaultGenerationImage, VaultGenerationStore,
 };
 use nook_core::{VaultGenerationFormatV1, VaultGenerationMigrationError, VaultMigrationPlan};
 
 mod cutover;
 pub(super) use cutover::GenerationCopy;
+
+impl GenerationConnection<'_> {
+    pub(super) async fn record_source(self, tx: &Transaction) -> Result<(), NookError> {
+        tx.store(CONTROL)
+            .map_err(SimpleGeneration::database_error)?
+            .put(
+                &JsString::from(self.name),
+                Some(&JsString::from(SOURCE_DATABASE)),
+            )
+            .await
+            .map_err(SimpleGeneration::database_error)?;
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+impl<'a> From<&'a str> for GenerationConnection<'a> {
+    fn from(name: &'a str) -> Self {
+        Self {
+            database: GenerationDatabase::BaselineInspection,
+            name,
+        }
+    }
+}
+
+impl PartialEq<JsString> for GenerationConnection<'_> {
+    fn eq(&self, other: &JsString) -> bool {
+        other == self.name
+    }
+}
+
+impl PartialEq<str> for GenerationConnection<'_> {
+    fn eq(&self, other: &str) -> bool {
+        self.name == other
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SourceLayout {
@@ -100,7 +137,9 @@ impl GenerationRoute {
             if format == VaultGenerationFormat::Baseline {
                 return Ok((format, SimpleGeneration::baseline_reader().await?));
             }
-            let db = NookDatabase::open_named_database(GenerationDatabase::from(format)).await?;
+            let db = GenerationConnection::from(GenerationDatabase::from(format))
+                .open()
+                .await?;
             match SimpleGeneration::durable_state(&db).await? {
                 GenerationState::Active | GenerationState::Retained(_) => return Ok((format, db)),
                 GenerationState::Staged
@@ -135,7 +174,9 @@ impl GenerationRoute {
             let source = match origin {
                 VaultGenerationFormat::Baseline => SimpleGeneration::baseline_reader().await?,
                 VaultGenerationFormat::Isolated => {
-                    NookDatabase::open_named_database(GenerationDatabase::from(origin)).await?
+                    GenerationConnection::from(GenerationDatabase::from(origin))
+                        .open()
+                        .await?
                 }
             };
             Ok((Self::between(origin, target)?, source))
@@ -173,7 +214,7 @@ impl GenerationRoute {
             VaultGenerationFormat::Isolated,
         ]
         .into_iter()
-        .find(|format| <&str>::from(GenerationDatabase::from(*format)) == name)
+        .find(|format| GenerationConnection::from(GenerationDatabase::from(*format)) == *name)
         .ok_or_else(SimpleGeneration::failure)
     }
 

@@ -3,7 +3,7 @@
 
 use super::{
     ACTIVE_VAULT_KEY, ReadStringRecordRequest, StoredStringRecord, VAULT_REGISTRY_KEY,
-    VaultRegistry,
+    VaultCacheKey, VaultRegistry,
 };
 use crate::storage::event_db::STORE_PROJECTIONS;
 use crate::storage::keyring_log::STORE_EVENTS;
@@ -110,9 +110,8 @@ impl MembershipTransaction {
                 }
             };
             changed = true;
-            for key in NookDatabase::local_vault_cache_keys(store_id) {
-                self.vault
-                    .delete(key.into())
+            for key in VaultCacheKey::for_vault(store_id) {
+                key.delete_from(&self.vault)
                     .await
                     .map_err(|error| Self::error(&error))?;
             }

@@ -18,7 +18,8 @@ use nook_core::{
 };
 use rexie::TransactionMode;
 
-use crate::{NookDatabase, NookError};
+use super::event_db::EventDbStoreGet;
+use crate::{NookDatabase, NookError, StoredStringRecord};
 
 pub(super) const STORE_EVENTS: &str = "events";
 
@@ -63,9 +64,77 @@ pub(super) struct KeyringEventKey<'a> {
     pub(super) event_id: &'a str,
 }
 
-impl From<KeyringEventKey<'_>> for String {
-    fn from(request: KeyringEventKey<'_>) -> Self {
-        format!("identity_event:{}:{}", request.keyring_id, request.event_id)
+pub(super) struct KeyringEventRow<'a> {
+    key: String,
+    event_id: &'a str,
+}
+
+impl<'a> From<KeyringEventKey<'a>> for KeyringEventRow<'a> {
+    fn from(request: KeyringEventKey<'a>) -> Self {
+        let KeyringEventKey {
+            keyring_id,
+            event_id,
+        } = request;
+        Self {
+            key: format!("identity_event:{keyring_id}:{event_id}"),
+            event_id,
+        }
+    }
+}
+
+struct KeyringRowWrite<'a> {
+    store: &'a rexie::Store,
+    text: &'a str,
+}
+
+impl KeyringEventRow<'_> {
+    pub(super) async fn read(&self) -> Result<StoredStringRecord, NookError> {
+        NookDatabase::store_get(EventDbStoreGet {
+            store_name: STORE_EVENTS,
+            key: &self.key,
+        })
+        .await
+    }
+
+    async fn load_indexed(self, store: &rexie::Store) -> Result<EventStorageBytes, NookError> {
+        let raw_id = self.event_id;
+        let value = store
+            .get(
+                serde_wasm_bindgen::to_value(&self.key)
+                    .map_err(|error| NookDatabase::key_error(&error))?,
+            )
+            .await
+            .map_err(|error| NookError::IndexedDb(format!("Keyring event read error: {error:?}")))?
+            .filter(|value| !value.is_undefined() && !value.is_null())
+            .ok_or_else(|| {
+                NookError::IndexedDb(format!("Keyring index references missing event {raw_id}."))
+            })?;
+        let text: String = serde_wasm_bindgen::from_value(value).map_err(|error| {
+            NookError::IndexedDb(format!("Keyring event decode error: {error:?}"))
+        })?;
+
+        Ok(EventStorageBytes::from(text.into_bytes()))
+    }
+
+    async fn persist(self, write: KeyringRowWrite<'_>) -> Result<(), NookError> {
+        let KeyringRowWrite { store, text } = write;
+        let value = serde_wasm_bindgen::to_value(text).map_err(|error| {
+            NookError::IndexedDb(format!("Keyring event value error: {error:?}"))
+        })?;
+        store
+            .put(
+                &value,
+                Some(
+                    &serde_wasm_bindgen::to_value(&self.key)
+                        .map_err(|error| NookDatabase::key_error(&error))?,
+                ),
+            )
+            .await
+            .map_err(|error| {
+                NookError::IndexedDb(format!("Keyring event write error: {error:?}"))
+            })?;
+
+        Ok(())
     }
 }
 
@@ -133,26 +202,11 @@ impl NookDatabase {
         let KeyringLogRead { store, keyring_id } = request;
         let mut stored = Vec::new();
         for raw_id in Self::read_keyring_index(store, keyring_id).await? {
-            let key = String::from(KeyringEventKey {
+            let row = KeyringEventRow::from(KeyringEventKey {
                 keyring_id,
                 event_id: &raw_id,
             });
-            let value = store
-                .get(serde_wasm_bindgen::to_value(&key).map_err(|error| Self::key_error(&error))?)
-                .await
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("Keyring event read error: {error:?}"))
-                })?
-                .filter(|value| !value.is_undefined() && !value.is_null())
-                .ok_or_else(|| {
-                    NookError::IndexedDb(format!(
-                        "Keyring index references missing event {raw_id}."
-                    ))
-                })?;
-            let text: String = serde_wasm_bindgen::from_value(value).map_err(|error| {
-                NookError::IndexedDb(format!("Keyring event decode error: {error:?}"))
-            })?;
-            stored.push(EventStorageBytes::from(text.into_bytes()));
+            stored.push(row.load_indexed(store).await?);
         }
         KeyringControlLog::from(keyring_id.clone())
             .union_storage_bytes(&stored)
@@ -259,25 +313,11 @@ impl NookDatabase {
             let text = str::from_utf8(bytes.as_ref()).map_err(|error| {
                 NookError::Serialization(format!("Keyring event bytes are not UTF-8: {error}"))
             })?;
-            let key = String::from(KeyringEventKey {
+            let row = KeyringEventRow::from(KeyringEventKey {
                 keyring_id,
                 event_id: event_id.as_str(),
             });
-            let value = serde_wasm_bindgen::to_value(text).map_err(|error| {
-                NookError::IndexedDb(format!("Keyring event value error: {error:?}"))
-            })?;
-            store
-                .put(
-                    &value,
-                    Some(
-                        &serde_wasm_bindgen::to_value(&key)
-                            .map_err(|error| Self::key_error(&error))?,
-                    ),
-                )
-                .await
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("Keyring event write error: {error:?}"))
-                })?;
+            row.persist(KeyringRowWrite { store, text }).await?;
             index.insert(event_id.as_str().to_owned());
         }
         let index_json = serde_json::to_string(&index.into_iter().collect::<Vec<_>>())

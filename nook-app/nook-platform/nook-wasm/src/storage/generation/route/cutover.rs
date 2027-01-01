@@ -1,8 +1,9 @@
 //! A reopened image must match its staged bytes before source publication.
 //! Only a committed locator can authorize activation of that exact target.
+use super::super::PRODUCT_STORES;
 use super::{
     ALL_STORES, GenerationRoute, GenerationState, JsString, NookDatabase, NookError,
-    SimpleGeneration, SourceLayout, TransactionMode, VaultGenerationImage, VaultGenerationStore,
+    SimpleGeneration, SourceLayout, TransactionMode, VaultGenerationImage,
 };
 
 pub(in crate::storage::generation) struct GenerationCopy<'a> {
@@ -78,9 +79,8 @@ impl<'a> VerifiedStage<'a> {
         } = self;
         // All reads and the single publication write are native requests in
         // one transaction over the entire source. No cross-database await.
-        let product_stores = VaultGenerationStore::ALL.map(<&str>::from);
         let stores: &[&str] = match layout {
-            SourceLayout::Baseline => &product_stores,
+            SourceLayout::Baseline => &PRODUCT_STORES,
             SourceLayout::Managed => &ALL_STORES,
         };
         let tx = source

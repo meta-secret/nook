@@ -7,6 +7,7 @@
 use rexie::{Error as RexieError, ObjectStore, Rexie, TransactionMode, TransactionResult};
 
 use crate::NookError;
+use generation::GenerationDatabase;
 use std::{cell::RefCell, ops::Deref, rc::Rc};
 
 /// A cold provider must establish its inventory under fresh authorization.
@@ -103,13 +104,24 @@ impl NookDatabase {
         {
             return generation::SimpleGeneration::open_active().await;
         }
-        Self::open_named_database(generation::GenerationDatabase::Baseline).await
+        GenerationConnection::from(GenerationDatabase::Baseline)
+            .open()
+            .await
+    }
+}
+
+struct GenerationConnection<'a> {
+    database: GenerationDatabase,
+    name: &'a str,
+}
+
+impl GenerationConnection<'_> {
+    async fn delete(self) -> Result<(), RexieError> {
+        Rexie::delete(self.name).await
     }
 
-    async fn open_named_database(
-        database: generation::GenerationDatabase,
-    ) -> Result<Self, NookError> {
-        let name = <&str>::from(database);
+    async fn open(self) -> Result<NookDatabase, NookError> {
+        let Self { name, database } = self;
         if let Some(connection) = NOOK_DATABASE_CONNECTIONS.with(|connections| {
             connections
                 .borrow()
@@ -124,13 +136,13 @@ impl NookDatabase {
         }
 
         let mut builder = Rexie::builder(name);
-        for store in nook_core::VaultGenerationStore::ALL {
-            builder = builder.add_object_store(ObjectStore::new(<&str>::from(store)));
+        for store in generation::PRODUCT_STORES {
+            builder = builder.add_object_store(ObjectStore::new(store));
         }
         builder = match database {
-            generation::GenerationDatabase::Baseline => builder.version(2),
-            generation::GenerationDatabase::BaselineInspection => builder,
-            generation::GenerationDatabase::IsolatedV2 => {
+            GenerationDatabase::Baseline => builder.version(2),
+            GenerationDatabase::BaselineInspection => builder,
+            GenerationDatabase::IsolatedV2 => {
                 builder.add_object_store(ObjectStore::new(generation::CONTROL))
             }
         };

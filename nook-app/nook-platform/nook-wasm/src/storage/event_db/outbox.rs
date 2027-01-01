@@ -96,11 +96,11 @@ impl OutboxTransaction {
         let ids = self.index(&format!("outbox_index:{provider_id}")).await?;
         let mut rows = Vec::with_capacity(ids.len());
         for event_id in ids {
-            let key = String::from(EventDbOutboxKey {
+            let key = OutboxRow::from(EventDbOutboxKey {
                 provider_id,
                 event_id: &event_id,
             });
-            if let StoredStringRecord::Stored(text) = self.read(&key).await? {
+            if let StoredStringRecord::Stored(text) = key.read(self).await? {
                 rows.push((event_id, text.into_bytes().into()));
             }
         }
@@ -112,47 +112,12 @@ impl OutboxTransaction {
         key: EventDbOutboxKey<'_>,
         change: OutboxMutation<'_>,
     ) -> Result<(), NookError> {
-        let index_key = format!("outbox_index:{}", key.provider_id);
-        let row_key = String::from(key);
-        let mut ids = self.index(&index_key).await?;
-        let indexed = ids.contains(key.event_id);
-        match change {
-            OutboxMutation::Remove => ids.retain(|id| id != key.event_id),
-            OutboxMutation::Queue(_) => {
-                if !indexed {
-                    ids.push(key.event_id.clone());
-                }
-            }
-        }
-        let encode = |text: &str| {
-            serde_wasm_bindgen::to_value(text)
-                .map_err(|error| NookError::IndexedDb(format!("Outbox text error: {error:?}")))
-        };
-        let index = encode(
-            &serde_json::to_string(&ids)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        )?;
-        let index_key = encode(&index_key)?;
-        let row_key = encode(&row_key)?;
-        // Issue both requests before yielding. Dropping the future cannot leave
-        // just the first request queued for the browser to auto-commit.
-        let save_index = self.store.put(&index, Some(&index_key));
-        match change {
-            OutboxMutation::Queue(text) => {
-                let value = serde_wasm_bindgen::to_value(&text).map_err(|error| {
-                    NookError::IndexedDb(format!("Outbox text error: {error:?}"))
-                })?;
-                try_join(self.store.put(&value, Some(&row_key)), save_index)
-                    .await
-                    .map_err(|error| Self::error(&error))?;
-            }
-            OutboxMutation::Remove => {
-                try_join(self.store.delete(row_key), save_index)
-                    .await
-                    .map_err(|error| Self::error(&error))?;
-            }
-        }
-        Ok(())
+        OutboxRow::from(key)
+            .apply(OutboxEdit {
+                transaction: self,
+                change,
+            })
+            .await
     }
 
     async fn publish(
@@ -175,9 +140,86 @@ impl OutboxTransaction {
     }
 }
 
-impl From<EventDbOutboxKey<'_>> for String {
-    fn from(request: EventDbOutboxKey<'_>) -> Self {
-        format!("outbox:{}:{}", request.provider_id, request.event_id)
+struct OutboxRow<'a> {
+    address: String,
+    key: EventDbOutboxKey<'a>,
+}
+
+impl<'a> From<EventDbOutboxKey<'a>> for OutboxRow<'a> {
+    fn from(key: EventDbOutboxKey<'a>) -> Self {
+        Self {
+            address: format!("outbox:{}:{}", key.provider_id, key.event_id),
+            key,
+        }
+    }
+}
+
+struct OutboxEdit<'a> {
+    transaction: &'a OutboxTransaction,
+    change: OutboxMutation<'a>,
+}
+
+impl OutboxRow<'_> {
+    async fn read(self, transaction: &OutboxTransaction) -> Result<StoredStringRecord, NookError> {
+        transaction.read(&self.address).await
+    }
+
+    #[cfg(test)]
+    async fn remove_fixture(self) -> Result<(), NookError> {
+        NookDatabase::store_delete(super::EventDbStoreDelete {
+            store_name: STORE_OUTBOX,
+            key: &self.address,
+        })
+        .await
+    }
+
+    async fn apply(self, edit: OutboxEdit<'_>) -> Result<(), NookError> {
+        let OutboxEdit {
+            transaction,
+            change,
+        } = edit;
+        let key = self.key;
+        let index_key = format!("outbox_index:{}", key.provider_id);
+        let row_key = self.address;
+        let mut ids = transaction.index(&index_key).await?;
+        let indexed = ids.contains(key.event_id);
+        match change {
+            OutboxMutation::Remove => ids.retain(|id| id != key.event_id),
+            OutboxMutation::Queue(_) => {
+                if !indexed {
+                    ids.push(key.event_id.clone());
+                }
+            }
+        }
+        let encode = |text: &str| {
+            serde_wasm_bindgen::to_value(text)
+                .map_err(|error| NookError::IndexedDb(format!("Outbox text error: {error:?}")))
+        };
+        let index = encode(
+            &serde_json::to_string(&ids)
+                .map_err(|error| NookError::Serialization(error.to_string()))?,
+        )?;
+        let index_key = encode(&index_key)?;
+        let row_key = encode(&row_key)?;
+        // Issue both requests before yielding. Dropping the future cannot leave
+        // just the first request queued for the browser to auto-commit.
+        let save_index = transaction.store.put(&index, Some(&index_key));
+        match change {
+            OutboxMutation::Queue(text) => {
+                let value = serde_wasm_bindgen::to_value(&text).map_err(|error| {
+                    NookError::IndexedDb(format!("Outbox text error: {error:?}"))
+                })?;
+                try_join(transaction.store.put(&value, Some(&row_key)), save_index)
+                    .await
+                    .map_err(|error| OutboxTransaction::error(&error))?;
+            }
+            OutboxMutation::Remove => {
+                try_join(transaction.store.delete(row_key), save_index)
+                    .await
+                    .map_err(|error| OutboxTransaction::error(&error))?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -348,13 +390,11 @@ mod tests {
         );
 
         NookDatabase::clear_local_event_store(store_id).await?;
-        NookDatabase::store_delete(EventDbStoreDelete {
-            store_name: STORE_OUTBOX,
-            key: &String::from(EventDbOutboxKey {
-                provider_id: "drive",
-                event_id: &first.event_id,
-            }),
+        OutboxRow::from(EventDbOutboxKey {
+            provider_id: "drive",
+            event_id: &first.event_id,
         })
+        .remove_fixture()
         .await?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_OUTBOX,
@@ -405,11 +445,11 @@ mod tests {
             .index(&format!("outbox_index:{provider_id}"))
             .await?;
         assert!(index.is_empty());
-        let key = String::from(EventDbOutboxKey {
+        let key = OutboxRow::from(EventDbOutboxKey {
             provider_id,
             event_id,
         });
-        assert_eq!(snapshot.read(&key).await?, StoredStringRecord::MissingKey);
+        assert_eq!(key.read(&snapshot).await?, StoredStringRecord::MissingKey);
         snapshot.finish(Ok(())).await?;
         Ok(())
     }
@@ -442,7 +482,7 @@ mod tests {
         assert!(pending.finish(interrupted()).await.is_err());
         let check = OutboxTransaction::begin(&db, TransactionMode::ReadOnly)?;
         assert_eq!(
-            check.read(&String::from(key)).await?,
+            OutboxRow::from(key).read(&check).await?,
             StoredStringRecord::MissingKey
         );
         assert!(

@@ -8,7 +8,7 @@ use super::super::indexed_db;
 use crate::NookError;
 use crate::StoredStringRecord;
 use crate::{IndexedDbUpdate, NookDatabase};
-use indexed_db::{StringUpdateGuard, StringUpdateResult};
+use indexed_db::{AtomicStringWrite, StringUpdateGuard, StringUpdateResult};
 use nook_core::{AgeArmoredCiphertext, KeyringVaultEventId, StoreId};
 use rexie::TransactionMode;
 mod progress;
@@ -224,10 +224,9 @@ mod fixture {
         }
 
         pub(super) async fn marker(&self) -> Result<StoredStringRecord, NookError> {
-            NookDatabase::idb_get_string(&String::from(&KeyringReconciliationStore::from(
-                &self.store_id,
-            )))
-            .await
+            KeyringReconciliationStore::from(&self.store_id)
+                .read_marker()
+                .await
         }
 
         pub(super) async fn assert_bound(
@@ -265,9 +264,18 @@ pub(crate) enum PendingKeyringRotation {
     },
 }
 
-#[derive(derive_more::From)]
 pub(crate) struct KeyringReconciliationStore<'a> {
     store_id: &'a StoreId,
+    key: String,
+}
+
+impl<'a> From<&'a StoreId> for KeyringReconciliationStore<'a> {
+    fn from(store_id: &'a StoreId) -> Self {
+        Self {
+            store_id,
+            key: format!("{PENDING_KEYRING_RECONCILIATION_PREFIX}{store_id}"),
+        }
+    }
 }
 pub(crate) struct ReconciliationIntent<'a> {
     pub(crate) previous_key_epoch: &'a KeyringVaultEventId,
@@ -284,20 +292,24 @@ pub(crate) struct EpochCommittedReconciliation<'a> {
     store: KeyringReconciliationStore<'a>,
     key_epoch: KeyringVaultEventId,
 }
-impl From<&KeyringReconciliationStore<'_>> for String {
-    fn from(store: &KeyringReconciliationStore<'_>) -> Self {
-        let store_id = store.store_id;
-        format!("{PENDING_KEYRING_RECONCILIATION_PREFIX}{store_id}")
-    }
-}
 impl<'a> KeyringReconciliationStore<'a> {
+    async fn read_marker(&self) -> Result<StoredStringRecord, NookError> {
+        NookDatabase::idb_get_string(&self.key).await
+    }
+
+    #[cfg(test)]
+    fn assert_key(&self, expected: &str) {
+        assert_eq!(self.key, expected);
+        assert!(Self::matches_key(&self.key));
+    }
+
     #[must_use]
     pub(in crate::storage) fn matches_key(key: &str) -> bool {
         key.starts_with(PENDING_KEYRING_RECONCILIATION_PREFIX)
     }
     pub(in crate::storage) fn validate_transfer(key: &str, raw: &str) -> Result<(), NookError> {
         let pending = PendingKeyringReconciliation::try_from(raw)?;
-        if String::from(&KeyringReconciliationStore::from(&pending.store_id)) != key {
+        if KeyringReconciliationStore::from(&pending.store_id).key != key {
             return Err(NookError::invariant("Unrecognized reconciliation journal"));
         }
         pending.validate_for_storage()
@@ -316,14 +328,14 @@ impl<'a> KeyringReconciliationStore<'a> {
             previous_checkpoint: previous_checkpoint.clone(),
             progress: PendingKeyringReconciliationProgress::Prepared { plan_envelope },
         };
-        let disposition = NookDatabase::idb_update_string(IndexedDbUpdate {
-            key: &String::from(self),
+        let disposition = AtomicStringWrite::update(IndexedDbUpdate {
+            key: &self.key,
             guard: StringUpdateGuard::Unconditional,
             update: move |raw| match raw {
-                StoredStringRecord::MissingKey => String::try_from(&proposed),
+                StoredStringRecord::MissingKey => AtomicStringWrite::try_from(&proposed),
                 StoredStringRecord::Stored(raw) => {
                     if PendingKeyringReconciliation::try_from(raw.as_str())? == proposed {
-                        Ok(raw)
+                        Ok(AtomicStringWrite::from(raw))
                     } else {
                         Err(NookError::IndexedDb(
                             "Another security epoch rotation is already pending.".to_owned(),
@@ -343,9 +355,7 @@ impl<'a> KeyringReconciliationStore<'a> {
     pub(crate) async fn load(&self) -> Result<PendingKeyringRotation, NookError> {
         let store_id = self.store_id;
 
-        let StoredStringRecord::Stored(raw) =
-            NookDatabase::idb_get_string(&String::from(self)).await?
-        else {
+        let StoredStringRecord::Stored(raw) = self.read_marker().await? else {
             return Ok(PendingKeyringRotation::Complete);
         };
         let pending = PendingKeyringReconciliation::try_from(raw.as_str())?;
@@ -400,8 +410,7 @@ impl<'a> KeyringReconciliationStore<'a> {
         let store = transaction.store("vault").map_err(|error| {
             NookError::IndexedDb(format!("Reconciliation cleanup store error: {error:?}"))
         })?;
-        let key = String::from(self);
-        let id = serde_wasm_bindgen::to_value(&key).map_err(|error| {
+        let id = serde_wasm_bindgen::to_value(&self.key).map_err(|error| {
             NookError::IndexedDb(format!("Reconciliation cleanup key error: {error:?}"))
         })?;
         let current = store.get(id.clone()).await.map_err(|error| {
@@ -429,11 +438,14 @@ impl<'a> KeyringReconciliationStore<'a> {
     }
     async fn update(&self, update: ReconciliationUpdate) -> Result<(), NookError> {
         let store_id = self.store_id;
-        let stage = <&str>::from(&update);
+        let stage = match &update {
+            ReconciliationUpdate::Epoch { .. } => "epoch",
+            ReconciliationUpdate::Checkpoint { .. } => "checkpoint",
+        };
 
         let expected_store_id = store_id.clone();
-        let disposition = NookDatabase::idb_update_string(IndexedDbUpdate {
-            key: &String::from(self),
+        let disposition = AtomicStringWrite::update(IndexedDbUpdate {
+            key: &self.key,
             guard: StringUpdateGuard::Unconditional,
             update: move |raw| {
                 let raw = match raw {
@@ -450,7 +462,7 @@ impl<'a> KeyringReconciliationStore<'a> {
                         "Keyring reconciliation marker names another vault.".to_owned(),
                     ));
                 }
-                String::try_from(&update.apply(pending)?)
+                AtomicStringWrite::try_from(&update.apply(pending)?)
             },
         })
         .await?;

@@ -5,7 +5,7 @@
 )]
 //! Serialized marker progression, separate from runtime continuations.
 use super::super::marker::PendingMarker;
-use super::NookError;
+use super::{AtomicStringWrite, NookError};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -94,12 +94,12 @@ impl PendingKeyringReconciliationV2 {
         Ok(())
     }
 }
-impl TryFrom<&PendingKeyringReconciliationV2> for String {
+impl TryFrom<&PendingKeyringReconciliationV2> for AtomicStringWrite {
     type Error = NookError;
 
     fn try_from(marker: &PendingKeyringReconciliationV2) -> Result<Self, Self::Error> {
         marker.validate_for_storage()?;
-        serde_json::to_string(marker).map_err(|_| {
+        serde_json::to_string(marker).map(Self::from).map_err(|_| {
             NookError::IndexedDb("Keyring reconciliation marker encode error.".to_owned())
         })
     }
@@ -112,14 +112,6 @@ pub(super) enum ReconciliationUpdate {
         key_epoch: KeyringVaultEventId,
         checkpoint: KeyringVaultEventId,
     },
-}
-impl From<&ReconciliationUpdate> for &'static str {
-    fn from(update: &ReconciliationUpdate) -> Self {
-        match update {
-            ReconciliationUpdate::Epoch { .. } => "epoch",
-            ReconciliationUpdate::Checkpoint { .. } => "checkpoint",
-        }
-    }
 }
 impl ReconciliationUpdate {
     pub(super) fn apply(
@@ -190,12 +182,15 @@ impl ReconciliationUpdate {
 
 #[cfg(test)]
 mod tests {
+    use super::AtomicStringWrite;
     use super::{
         PendingKeyringReconciliation, PendingKeyringReconciliationProgress, ReconciliationUpdate,
     };
     use crate::NookError;
     use nook_core::{AppKey, KeyringVaultEventId, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    const COMMITTED_WIRE: &str = r#"{"storeId":"store_abcdefghijk","previousKeyEpoch":"sha256u:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","previousCheckpoint":"sha256u:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","progress":{"kind":"committed","key_epoch":"sha256u:ccccccccccccccccccccccccccccccccccccccccccc","checkpoint":"sha256u:ddddddddddddddddddddddddddddddddddddddddddd"}}"#;
 
     #[test]
     fn current_marker_uses_only_the_v2_store_key_and_preserves_committed_progress()
@@ -211,23 +206,14 @@ mod tests {
             },
         };
         let store = KeyringReconciliationStore::from(&marker.store_id);
-        assert_eq!(
-            String::from(&store),
-            "pending_identity_reconciliation_v2:store_abcdefghijk"
-        );
-        assert!(KeyringReconciliationStore::matches_key(&String::from(
-            &store
-        )));
+        store.assert_key("pending_identity_reconciliation_v2:store_abcdefghijk");
         assert!(!KeyringReconciliationStore::matches_key(
             "vault:store_abcdefghijk"
         ));
-        let encoded = String::try_from(&marker)?;
-        assert!(encoded.starts_with(r#"{"storeId":"store_abcdefghijk","previousKeyEpoch":"#));
-        assert!(encoded.contains(r#""progress":{"kind":"committed","key_epoch":"#));
-        assert!(!encoded.contains("version"));
-        let read = PendingKeyringReconciliation::try_from(encoded.as_str())?;
+        AtomicStringWrite::try_from(&marker)?.assert_wire(COMMITTED_WIRE);
+        let read = PendingKeyringReconciliation::try_from(COMMITTED_WIRE)?;
         assert_eq!(read, marker);
-        assert_eq!(String::try_from(&read)?, encoded);
+        AtomicStringWrite::try_from(&read)?.assert_wire(COMMITTED_WIRE);
         let positional = serde_json::to_string(&(
             &marker.store_id,
             &marker.previous_key_epoch,
@@ -314,8 +300,9 @@ mod tests {
             fixture.checkpoint_update().apply(committed.clone())?,
             committed
         );
+        AtomicStringWrite::try_from(&committed)?.assert_wire(COMMITTED_WIRE);
         assert_eq!(
-            PendingKeyringReconciliation::try_from(String::try_from(&committed)?.as_str())?,
+            PendingKeyringReconciliation::try_from(COMMITTED_WIRE)?,
             committed
         );
         Ok(())

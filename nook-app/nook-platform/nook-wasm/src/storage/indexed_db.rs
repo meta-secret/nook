@@ -24,7 +24,9 @@
 //!   not contain plaintext key material.
 mod atomic_string;
 mod device_identity;
-pub(crate) use atomic_string::{IndexedDbUpdate, StringUpdateGuard, StringUpdateResult};
+pub(crate) use atomic_string::{
+    AtomicStringWrite, IndexedDbUpdate, StringUpdateGuard, StringUpdateResult,
+};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 pub(crate) use nook_core::ActiveVaultScope;
 mod local_vault;
@@ -141,14 +143,16 @@ impl NookDatabase {
     }
 }
 
-impl From<SecretSearchBucketKeyRequest<'_>> for String {
+struct VaultCacheKey(String);
+
+impl From<SecretSearchBucketKeyRequest<'_>> for VaultCacheKey {
     fn from(request: SecretSearchBucketKeyRequest<'_>) -> Self {
         match request {
             SecretSearchBucketKeyRequest::Existing { store_id, bucket } => {
-                format!("secret_search_v2:{store_id}:{bucket:02}")
+                Self(format!("secret_search_v2:{store_id}:{bucket:02}"))
             }
             SecretSearchBucketKeyRequest::Write { store_id, bucket } => {
-                format!("secret_search_v2:{store_id}:{bucket:02}")
+                Self(format!("secret_search_v2:{store_id}:{bucket:02}"))
             }
         }
     }
@@ -363,13 +367,11 @@ mod unit_tests {
     #[wasm_bindgen_test]
     fn storage_keys_keep_each_namespace_and_bucket_shape() {
         assert_eq!(NookDatabase::vault_blob_key("store-a"), "vault:store-a");
-        assert_eq!(
-            String::from(SecretSearchBucketKeyRequest::Existing {
-                store_id: "store-a",
-                bucket: 3
-            }),
-            "secret_search_v2:store-a:03"
-        );
+        VaultCacheKey::from(SecretSearchBucketKeyRequest::Existing {
+            store_id: "store-a",
+            bucket: 3,
+        })
+        .assert_address("secret_search_v2:store-a:03");
     }
 
     #[wasm_bindgen_test]
