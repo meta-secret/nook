@@ -7,6 +7,7 @@ import {
 } from '../src/lib/paired-vaults'
 import { approveExtensionConnect } from './helpers/extension-approval'
 import {
+  attachNookLogsForTest,
   EXTENSION_UNLOCK_TIMEOUT_MS,
   installMockPasskeyRuntime,
   isHostedSmoke,
@@ -16,7 +17,7 @@ import {
   reuseNookTabForConnect,
   setupPasskeyExtensionPopup,
   showKeyringConsent,
-  simpleVaultBaseUrl,
+  SimpleVaultFirstRun,
 } from './helpers/extension-smoke-runtime'
 import {
   addSecret,
@@ -73,8 +74,12 @@ test('the extension joins a keyring on S3 and reads its vault through the local 
     await setupPopup.close()
 
     const vaultPage = await context.newPage()
-    await vaultPage.goto(simpleVaultBaseUrl)
-    await createFirstRunKey(vaultPage)
+    try {
+      await new SimpleVaultFirstRun(vaultPage).open()
+      await createFirstRunKey(vaultPage)
+    } finally {
+      await attachNookLogsForTest(vaultPage, testInfo)
+    }
     await expect(vaultPage.getByTestId('first-run-vault-step')).toHaveCount(0)
     await connectS3InFirstRun(
       vaultPage,

@@ -14,7 +14,11 @@ import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ExtensionPairingApprovedMessage } from '../../../nook-web-shared/src/extension/runtime-messages'
-import { attachNookLogsForTest } from '../../../nook-web-app/e2e/helpers'
+import {
+  attachNookLogsForTest,
+  waitForVaultAppMount,
+  waitForVaultInitialized,
+} from '../../../nook-web-app/e2e/helpers'
 import { installMockPasskeyRuntime } from '../../../nook-web-app/e2e/passkey-mock'
 import { belongs_to_simple_vault } from '../../../nook-web-shared/src/extension/nook-companion-wasm/nook_companion_wasm.js'
 import { SimpleVaultTarget } from '../../src/lib/simple-vault-target'
@@ -555,6 +559,17 @@ export async function setupPasskeyExtensionPopup(
   await popupPage.getByTestId('device-protection-setup-btn').click()
   await expect(popupPage.getByTestId('extension-toolbar-menu')).toBeVisible()
   return popupPage
+}
+
+/** Start the enrollment clock only after the fresh vault has initialized. */
+export class SimpleVaultFirstRun {
+  constructor(private readonly page: Page) {}
+
+  async open(): Promise<void> {
+    await this.page.goto(simpleVaultBaseUrl)
+    await waitForVaultAppMount(this.page)
+    await waitForVaultInitialized(this.page)
+  }
 }
 
 export async function openSimpleVaultConnection(

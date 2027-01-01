@@ -10,7 +10,7 @@ import {
   PAIRING_GRANT_PREFIX,
   readExtensionStorage,
   setupPasskeyExtensionPopup,
-  simpleVaultBaseUrl,
+  SimpleVaultFirstRun,
   reuseNookTabForConnect,
   showKeyringConsent,
 } from './helpers/extension-smoke-runtime'
@@ -20,8 +20,6 @@ import {
   createLocalVaultOnLogin,
   readLocalVaultYamlFromIdb,
   storeIdOfVaultYaml,
-  waitForVaultAppMount,
-  waitForVaultInitialized,
 } from '../../nook-web-app/e2e/helpers'
 
 const GITHUB_REPO = 'nook-extension-identity'
@@ -63,9 +61,7 @@ test('the extension joins the keyring from the approval without reaching its pro
 
     const vaultPage = await context.newPage()
     try {
-      await vaultPage.goto(simpleVaultBaseUrl)
-      await waitForVaultAppMount(vaultPage)
-      await waitForVaultInitialized(vaultPage)
+      await new SimpleVaultFirstRun(vaultPage).open()
       await createLocalVaultOnLogin(
         vaultPage,
         'Personal vault',
