@@ -712,7 +712,7 @@ mod partial_visibility {
     impl Fork {
         fn create(phone_clock: &str) -> anyhow::Result<Self> {
             let laptop = signing_key();
-            let device = Installation::new()?;
+            let device = Installation::new();
             let genesis = Fixture::genesis(EventGraph::new(), &laptop)?;
             let approval = Fixture::signed_operation(
                 &laptop,

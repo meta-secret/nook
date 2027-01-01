@@ -99,8 +99,8 @@ mod tests {
     use nook_auth2::{AgeArmoredCiphertext, AppId};
     #[test]
     fn simple_membership_requires_only_self_signed_membership_operations() -> anyhow::Result<()> {
-        let joiner = Installation::new()?;
-        let other = Installation::new()?;
+        let joiner = Installation::new();
+        let other = Installation::new();
         let graph = EventGraph::new();
         let parent = crate::EventId::parse("sha256u:zMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMw")?;
         let join_request = signed_operation(
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn self_signed_sentinel_participant_enrolled_is_quarantined() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let stranger = Installation::new()?;
+        let stranger = Installation::new();
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -163,8 +163,8 @@ mod tests {
     #[test]
     fn self_signed_join_approved_after_sentinel_enrol_is_quarantined() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let joiner = Installation::new()?;
-        let stranger = Installation::new()?;
+        let joiner = Installation::new();
+        let stranger = Installation::new();
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn self_signed_join_approved_after_sentinel_shares_is_quarantined() -> anyhow::Result<()> {
         let root_key = signing_key();
-        let stranger = Installation::new()?;
+        let stranger = Installation::new();
         let mut graph = EventGraph::new();
         let genesis = VaultEvent::fixture_genesis(&root_key)?;
         let genesis_id = genesis.id()?;
@@ -221,8 +221,8 @@ mod tests {
     #[test]
     fn self_signed_join_approved_after_sentinel_genesis_root_is_quarantined() -> anyhow::Result<()>
     {
-        let owner = Installation::new()?;
-        let stranger = Installation::new()?;
+        let owner = Installation::new();
+        let stranger = Installation::new();
         let mut graph = EventGraph::new();
 
         // Sentinel-style root: genesis import that also records the owner's

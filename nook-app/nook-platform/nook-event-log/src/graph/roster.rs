@@ -105,8 +105,8 @@ mod tests {
     #[test]
     fn roster_keeps_approved_devices_and_drops_revoked_ones() -> anyhow::Result<()> {
         let owner = signing_key();
-        let phone = Installation::new()?;
-        let tablet = Installation::new()?;
+        let phone = Installation::new();
+        let tablet = Installation::new();
         let genesis = VaultEvent::fixture_genesis(&owner)?;
         let genesis_id = genesis.id()?;
         let approve = signed_operation(vec![genesis_id], phone.keys("").join_approval()?, &owner)?;

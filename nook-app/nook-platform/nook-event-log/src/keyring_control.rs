@@ -95,11 +95,11 @@ pub(crate) mod test_fixtures {
     }
 
     impl Installation {
-        pub(crate) fn new() -> anyhow::Result<Self> {
-            Ok(Self {
-                app: AppKey::generate()?,
+        pub(crate) fn new() -> Self {
+            Self {
+                app: AppKey::generate(),
                 signer: signing_key(),
-            })
+            }
         }
 
         pub(crate) fn keys(&self, label: &str) -> KeyringMemberKeys {
@@ -137,7 +137,7 @@ pub(crate) mod test_fixtures {
         pub(crate) fn new() -> anyhow::Result<Self> {
             let keyring_id = KeyringId::generate()?;
             let at = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
-            let founder = Installation::new()?;
+            let founder = Installation::new();
             let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
                 keyring_id: &keyring_id,
                 founder: founder.keys("Laptop"),

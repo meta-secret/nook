@@ -412,7 +412,7 @@ mod tests {
     impl Author {
         fn new() -> anyhow::Result<Self> {
             let (signer, _) = SigningIdentity::generate()?;
-            let app = AppKey::generate()?;
+            let app = AppKey::generate();
             let member = KeyringMemberKeys {
                 app_id: app.app_id().clone(),
                 encryption_public_key: app.public_key(),

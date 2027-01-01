@@ -163,8 +163,8 @@ pub struct DevicePassphraseSetupResponse {
 pub enum DevicePassphraseDisplayError {
     #[error("Extension session rejected device passphrase setup.")]
     Rejected,
-    #[error(transparent)]
-    InvalidWords(DeviceKeyProtectionError),
+    #[error("{0}")]
+    InvalidWords(#[from] DeviceKeyProtectionError),
 }
 
 impl TryFrom<DevicePassphraseSetupResponse> for DevicePassphraseDisplay {
@@ -187,7 +187,7 @@ impl SessionSecretText {
             return Err(DevicePassphraseDisplayError::Rejected);
         };
         DevicePassphraseDisplay::try_from(SecretBox::new(Box::new(mem::take(words))))
-            .map_err(DevicePassphraseDisplayError::InvalidWords)
+            .map_err(Into::into)
     }
 }
 
@@ -655,7 +655,7 @@ mod tests {
         assert!(matches!(
             DevicePassphraseDisplay::try_from(malformed),
             Err(DevicePassphraseDisplayError::InvalidWords(
-                DeviceKeyProtectionError::Decrypt
+                DeviceKeyProtectionError::Decrypt(_)
             ))
         ));
         for invalid in [

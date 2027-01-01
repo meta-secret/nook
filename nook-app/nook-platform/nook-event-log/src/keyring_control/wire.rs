@@ -852,7 +852,7 @@ mod tests {
     #[test]
     fn guest_join_requests_round_trip_and_remain_admissible() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let guest = Installation::new()?;
+        let guest = Installation::new();
         let request = fixture.log.build_append(
             vec![KeyringControlOperation::MemberJoinRequested {
                 member: guest.keys("Guest"),
@@ -884,7 +884,7 @@ mod tests {
         )?;
         assert!(other.insert(foreign).is_err());
 
-        let impostor = Installation::new()?;
+        let impostor = Installation::new();
         let forged_genesis = KeyringEvent::genesis(KeyringGenesisRequest {
             keyring_id: &fixture.keyring_id,
             founder: fixture.founder.keys("Laptop"),
