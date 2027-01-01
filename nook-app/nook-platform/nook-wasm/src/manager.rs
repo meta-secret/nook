@@ -776,7 +776,10 @@ mod tests {
             ProviderCacheRef::from(&manager.storage.provider)
         );
         assert_eq!(target.connection, connection);
-        assert!(!<&str>::from(&target.provider).contains("device-a"));
+        assert_eq!(
+            target.provider,
+            ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
+        );
 
         manager
             .prepare_storage(&StorageConnection::Local)

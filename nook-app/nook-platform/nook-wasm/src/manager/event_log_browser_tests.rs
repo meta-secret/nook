@@ -596,7 +596,7 @@ async fn assert_rollback(
     let SyncOutbox::Bound(target) = &manager.sync_outbox else {
         anyhow::bail!("the rollback keeps the previous outbox");
     };
-    assert_eq!(<&str>::from(&target.provider), "previous-provider");
+    assert_eq!(target.provider, ProviderCacheRef::from("previous-provider"));
     assert_eq!(
         target.connection,
         WasmFixture::github_connection("previous-access-token", "previous/repository")?

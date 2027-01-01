@@ -5,6 +5,7 @@ mod checkpoint;
 mod cloud;
 pub(in crate::manager) use cloud::ProviderFloorRef;
 mod discovery;
+mod outbox;
 pub(in crate::manager) use discovery::{CloudPublication, InventoryRead, NativeAdmission};
 mod wake;
 pub(in crate::manager) use discovery::{ProviderInventories, PullDiscovery};
@@ -117,12 +118,6 @@ pub(in crate::manager) struct PreparedS3 {
 /// local vault cache and the outbox rows.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::manager) struct ProviderCacheRef(String);
-
-impl<'a> From<&'a ProviderCacheRef> for &'a str {
-    fn from(ProviderCacheRef(name): &'a ProviderCacheRef) -> Self {
-        name
-    }
-}
 
 impl ProviderCacheRef {
     /// Whether moving from this storage to `next` leaves it.

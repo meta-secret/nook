@@ -41,9 +41,9 @@ pub(super) struct BuiltVaultEvent {
     pub(super) event: VaultEvent,
     pub(super) bytes: nook_core::EventStorageBytes,
 }
-struct QueuedVaultEvent<'a> {
-    event_id: &'a EventId,
-    bytes: &'a nook_core::EventStorageBytes,
+pub(super) struct QueuedVaultEvent<'a> {
+    pub(super) event_id: &'a EventId,
+    pub(super) bytes: &'a nook_core::EventStorageBytes,
 }
 
 pub(super) enum LocalEventSnapshot {
