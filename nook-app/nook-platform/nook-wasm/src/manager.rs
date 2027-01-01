@@ -199,7 +199,7 @@ impl NookVaultManager {
         self.ensure_vault_crypto_from_cache().await?;
         let ciphertext = self.vault.crypto.get()?.encrypt_value(trimmed)?;
         self.persist_vault_change(vec![VaultOperation::VaultNamed {
-            name: nook_core::OpaqueCiphertext::from(ciphertext.as_str().to_owned()),
+            name: nook_core::OpaqueCiphertext::from(ciphertext),
         }])
         .await?;
         Ok(())

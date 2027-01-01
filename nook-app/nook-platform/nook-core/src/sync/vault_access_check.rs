@@ -519,7 +519,7 @@ mod tests {
                     created_at: at.clone(),
                     key_epoch: epoch.clone(),
                     operations: vec![VaultOperation::VaultNamed {
-                        name: OpaqueCiphertext::from(sealed_name.as_str().to_owned()),
+                        name: OpaqueCiphertext::from(sealed_name),
                     }],
                 },
                 signer.signing_key(),
