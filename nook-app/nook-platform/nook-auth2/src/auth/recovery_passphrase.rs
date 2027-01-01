@@ -108,7 +108,7 @@ pub enum RecoveryPassphraseError {
     #[error("The recovery passphrase is unreadable: {0}")]
     Unreadable(String),
     #[error("Generating a recovery passphrase failed: {0}")]
-    Random(String),
+    Random(#[from] getrandom::Error),
 }
 
 /// The generated words of one recovery passphrase. Wiped when dropped and
@@ -130,6 +130,11 @@ impl fmt::Debug for RecoveryPhrase {
 impl RecoveryPhrase {
     /// Draw every word uniformly from the list.
     pub fn generate(strength: RecoveryStrength) -> Result<Self, RecoveryPassphraseError> {
+        Ok(Self::draw(strength)?)
+    }
+
+    /// Device passphrases share the sampler, without accepting recovery input errors.
+    pub(crate) fn draw(strength: RecoveryStrength) -> Result<Self, getrandom::Error> {
         let count = RecoveryWordCount::from(strength).len();
         let mut words = Zeroizing::new(Vec::with_capacity(count));
         for _ in 0..count {
@@ -189,6 +194,25 @@ mod tests {
 
     fn typed(text: &str) -> TypedRecoveryWords {
         TypedRecoveryWords::from(text.to_owned())
+    }
+
+    #[test]
+    fn generation_failures_retain_the_random_source_and_public_kind() {
+        let source = getrandom::Error::UNSUPPORTED;
+        let error = RecoveryPassphraseError::from(source);
+        assert_eq!(
+            std::error::Error::source(&error)
+                .and_then(|cause| cause.downcast_ref::<getrandom::Error>()),
+            Some(&source)
+        );
+        assert_eq!(
+            RecoveryPassphraseErrorKind::from(&error),
+            RecoveryPassphraseErrorKind::Random
+        );
+        assert_eq!(
+            error.to_string(),
+            format!("Generating a recovery passphrase failed: {source}")
+        );
     }
 
     #[test]

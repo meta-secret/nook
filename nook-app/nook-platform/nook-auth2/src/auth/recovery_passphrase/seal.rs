@@ -71,16 +71,9 @@ pub struct RecoverySealedSecret(AgeArmoredCiphertext);
 impl RecoverySecret {
     /// Fresh keys for a new recovery member.
     pub fn generate() -> Result<Self, RecoveryPassphraseError> {
-        let app_key = AppKey::generate()
-            .map_err(|error| RecoveryPassphraseError::Random(error.to_string()))?;
-        let mut seed = Zeroizing::new([0_u8; 32]);
-        getrandom::fill(seed.as_mut_slice())
-            .map_err(|error| RecoveryPassphraseError::Random(error.to_string()))?;
-        let signing_seed = SigningSeedHex::try_from(hex::encode(seed.as_slice()))
-            .map_err(|error| RecoveryPassphraseError::Random(error.to_string()))?;
         Ok(Self {
-            app_key,
-            signing_seed,
+            app_key: AppKey::generate(),
+            signing_seed: SigningSeedHex::generate()?,
         })
     }
 
