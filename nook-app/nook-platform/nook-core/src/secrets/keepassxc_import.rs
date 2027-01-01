@@ -10,7 +10,6 @@ use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
     BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, LoginFields,
     LoginIdentity, MissingPasswordColumn, OptionalLogin, OptionalPassword, OptionalPasswordColumn,
-    RequiredPasswordHeader,
 };
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use csv::StringRecord;
@@ -22,7 +21,8 @@ use crate::{
     ValidationError,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
 pub enum KeePassXcColumn {
     Group,
     Title,
@@ -33,29 +33,10 @@ pub enum KeePassXcColumn {
     Notes,
 }
 
-impl KeePassXcColumn {
-    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
-        match self {
-            Self::Group => headers.find(&["Group"]),
-            Self::Title => headers.find(&["Title"]),
-            Self::Username => headers.find(&["Username"]),
-            Self::Password => RequiredPasswordHeader::Standard(headers).find(),
-            Self::Url => headers.find(&["URL"]),
-            Self::Notes => headers.find(&["Notes"]),
-        }
-    }
-}
-
+#[derive(PartialEq, Eq, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
 enum OptionalKeePassXcColumn {
     Totp,
-}
-
-impl OptionalKeePassXcColumn {
-    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
-        match self {
-            Self::Totp => headers.find(&["TOTP"]),
-        }
-    }
 }
 
 #[derive(Debug, Error)]
@@ -101,8 +82,8 @@ impl TryFrom<&StringRecord> for KeePassXcColumns {
     fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
         let headers = CsvHeaders::from(record);
         let required = |column: KeePassXcColumn| {
-            column
-                .find(&headers)
+            headers
+                .find_variant(column)
                 .required(KeePassXcImportError::MissingColumn(column))
         };
         Ok(Self {
@@ -112,7 +93,7 @@ impl TryFrom<&StringRecord> for KeePassXcColumns {
             password: OptionalPasswordColumn::try_from(&headers)?,
             url: required(KeePassXcColumn::Url)?,
             notes: required(KeePassXcColumn::Notes)?,
-            totp: OptionalKeePassXcColumn::Totp.find(&headers),
+            totp: headers.find_variant(OptionalKeePassXcColumn::Totp),
         })
     }
 }

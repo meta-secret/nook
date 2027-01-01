@@ -12,7 +12,8 @@ use archive::SafariArchive;
 pub use records::ApplePasswordsCsvInput;
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
 pub enum ApplePasswordsColumn {
     Title,
     #[strum(serialize = "URL")]

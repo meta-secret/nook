@@ -9,6 +9,7 @@
 use super::proton_pass_import::{CountedPasskeyReport, PasskeyReportTemplate};
 use crate::{CreditCardFields, CreditCardSecret, SecretValue};
 use csv::StringRecord;
+use std::str::FromStr;
 
 pub(crate) mod archive;
 pub(crate) mod csv_reader;
@@ -165,6 +166,17 @@ impl From<&StringRecord> for CsvHeaders {
 }
 
 impl CsvHeaders {
+    pub(super) fn find_variant<C: FromStr + Eq>(&self, variant: C) -> CsvExportColumn {
+        match self
+            .names
+            .iter()
+            .position(|name| name.parse::<C>().is_ok_and(|column| column == variant))
+        {
+            Some(index) => CsvExportColumn::Exported(index),
+            None => CsvExportColumn::NotExported,
+        }
+    }
+
     pub(crate) fn find(&self, candidates: &[&str]) -> CsvExportColumn {
         let index = candidates.iter().find_map(|candidate| {
             let expected = CsvHeader::from(*candidate).normalized();
