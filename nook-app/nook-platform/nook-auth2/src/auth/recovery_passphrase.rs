@@ -138,7 +138,7 @@ impl RecoveryPhrase {
         let count = RecoveryWordCount::from(strength).len();
         let mut words = Zeroizing::new(Vec::with_capacity(count));
         for _ in 0..count {
-            words.push(RecoveryWord::draw()?);
+            words.push(RecoveryWord::generate()?);
         }
         Ok(Self { strength, words })
     }

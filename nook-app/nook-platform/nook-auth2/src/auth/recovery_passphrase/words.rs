@@ -126,11 +126,7 @@ impl RecoveryWordDraw {
 
 impl RecoveryWord {
     /// A word drawn uniformly from the list.
-    pub fn generate() -> Result<Self, RecoveryPassphraseError> {
-        Ok(Self::draw()?)
-    }
-
-    pub(super) fn draw() -> Result<Self, getrandom::Error> {
+    pub fn generate() -> Result<Self, getrandom::Error> {
         loop {
             match RecoveryWordDraw::random()?.sample() {
                 RecoveryWordSample::Accepted(word) => return Ok(word),
