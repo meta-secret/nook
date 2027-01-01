@@ -44,7 +44,8 @@ impl TryFrom<&VaultArchitecture> for VaultKeyPolicy {
                 }
             },
             VaultType::Sentinel => {
-                CheckedSentinelPolicy::try_from(architecture.sentinel.policy()?).map(Self::Sentinel)
+                CheckedSentinelPolicy::try_from(SentinelPolicy::try_from(architecture.sentinel)?)
+                    .map(Self::Sentinel)
             }
         }
     }
@@ -77,8 +78,7 @@ impl TryFrom<&[StoredSecretRecord]> for KeyInventory {
         let mut devices = BTreeSet::<AppId>::new();
         let mut indexes = BTreeSet::new();
         for record in records {
-            let classified = record
-                .classify()
+            let classified = VaultMetaRecord::try_from(record)
                 .map_err(|_| ValidationError::InvalidSentinelShareSet)?;
             match classified {
                 VaultMetaRecord::Auth(..) => inventory.envelopes = DeviceEnvelopes::Present,

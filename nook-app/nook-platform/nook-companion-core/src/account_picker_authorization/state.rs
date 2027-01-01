@@ -6,6 +6,7 @@ use serde::Serialize;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+#[derive(derive_more::From)]
 pub(super) struct ActiveAuthorization {
     epoch: String,
 }
@@ -78,10 +79,6 @@ impl CleanupAttempts {
 }
 
 impl ActiveAuthorization {
-    pub(super) fn new(epoch: String) -> Self {
-        Self { epoch }
-    }
-
     pub(super) fn snapshot(&self) -> String {
         self.epoch.clone()
     }
@@ -121,7 +118,7 @@ impl CleaningAuthorization {
         }
         match self.decision(evidence) {
             CleanupDecision::Activate => {
-                CleanupCompletion::Activated(ActiveAuthorization::new(self.epoch))
+                CleanupCompletion::Activated(ActiveAuthorization::from(self.epoch))
             }
             CleanupDecision::Pending(requirement) => {
                 self.requirement = requirement;

@@ -7,6 +7,7 @@
 mod columns;
 mod records;
 use crate::SecretValue;
+use crate::secrets::import_support::ImportItemDisposition;
 use crate::secrets::import_support::csv_reader::{
     BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema,
 };
@@ -98,11 +99,10 @@ impl CsvSchema for KeeperColumns {
         Self::try_from(source.headers)
     }
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, Self::Error> {
-        Ok(KeeperRecord {
+        Ok(ImportItemDisposition::from(KeeperRecord {
             record,
             columns: self,
-        }
-        .convert()
+        })
         .into())
     }
 }

@@ -74,21 +74,23 @@ pub(super) enum MigrationOtpType {
     Totp = 2,
 }
 
-impl OtpParameters {
-    pub(super) fn convert(mut self) -> Result<SecretValue, OtpParameterError> {
-        let secret_bytes = Zeroizing::new(mem::take(&mut self.secret));
-        let name = Zeroizing::new(mem::take(&mut self.name));
-        let issuer = Zeroizing::new(mem::take(&mut self.issuer));
-        if MigrationOtpType::try_from(self.otp_type).ok() != Some(MigrationOtpType::Totp) {
+impl TryFrom<OtpParameters> for SecretValue {
+    type Error = OtpParameterError;
+
+    fn try_from(mut parameters: OtpParameters) -> Result<Self, Self::Error> {
+        let secret_bytes = Zeroizing::new(mem::take(&mut parameters.secret));
+        let name = Zeroizing::new(mem::take(&mut parameters.name));
+        let issuer = Zeroizing::new(mem::take(&mut parameters.issuer));
+        if MigrationOtpType::try_from(parameters.otp_type).ok() != Some(MigrationOtpType::Totp) {
             return Err(OtpParameterError::Unsupported);
         }
-        let algorithm = match MigrationAlgorithm::try_from(self.algorithm).ok() {
+        let algorithm = match MigrationAlgorithm::try_from(parameters.algorithm).ok() {
             Some(MigrationAlgorithm::Sha1) => TotpAlgorithm::Sha1,
             Some(MigrationAlgorithm::Sha256) => TotpAlgorithm::Sha256,
             Some(MigrationAlgorithm::Sha512) => TotpAlgorithm::Sha512,
             _ => return Err(OtpParameterError::Unsupported),
         };
-        let digits = match MigrationDigits::try_from(self.digits).ok() {
+        let digits = match MigrationDigits::try_from(parameters.digits).ok() {
             Some(MigrationDigits::Unspecified | MigrationDigits::Six) => TotpDigits::try_from(6),
             Some(MigrationDigits::Eight) => TotpDigits::try_from(8),
             None => return Err(OtpParameterError::Unsupported),
@@ -121,7 +123,7 @@ impl OtpParameters {
             .map_err(OtpParameterError::IssuerCatalog)?
             .normalize()
             .map_err(|_| OtpParameterError::Unsupported)?;
-        Ok(SecretValue::Authenticator(authenticator))
+        Ok(Self::Authenticator(authenticator))
     }
 }
 
@@ -193,7 +195,7 @@ mod tests {
     use super::super::tests::MigrationParameterFixture;
     use super::{
         MigrationAccountLabel, MigrationAlgorithm, MigrationDigits, MigrationOtpType,
-        MigrationSecretBytes,
+        MigrationSecretBytes, OtpParameters,
     };
     use crate::{SecretValue, TotpDigits};
 
@@ -241,10 +243,8 @@ mod tests {
             digits: MigrationDigits::Unspecified,
             otp_type: MigrationOtpType::Totp,
         };
-        let parameter = fixture.build();
-        let SecretValue::Authenticator(item) = parameter
-            .clone()
-            .convert()
+        let parameter = OtpParameters::from(fixture);
+        let SecretValue::Authenticator(item) = SecretValue::try_from(parameter.clone())
             .map_err(|_| anyhow::anyhow!("unspecified digits must default"))?
         else {
             anyhow::bail!("expected authenticator")
@@ -252,13 +252,13 @@ mod tests {
         assert_eq!(item.digits, TotpDigits::Six);
         let mut invalid_algorithm = parameter.clone();
         invalid_algorithm.algorithm = 999;
-        assert!(invalid_algorithm.convert().is_err());
+        assert!(SecretValue::try_from(invalid_algorithm).is_err());
         let mut invalid_digits = parameter.clone();
         invalid_digits.digits = 999;
-        assert!(invalid_digits.convert().is_err());
+        assert!(SecretValue::try_from(invalid_digits).is_err());
         let mut invalid_type = parameter;
         invalid_type.otp_type = 999;
-        assert!(invalid_type.convert().is_err());
+        assert!(SecretValue::try_from(invalid_type).is_err());
         Ok(())
     }
 }

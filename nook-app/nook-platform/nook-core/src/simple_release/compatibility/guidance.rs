@@ -172,7 +172,7 @@ impl ReaderVerdict {
         };
         let migration_target = match self {
             Self::Migration(target) => SimpleMigrationTarget::Available {
-                version: target.schema_version().to_string(),
+                version: Version::from(*target).to_string(),
             },
             Self::Direct | Self::Incompatible | Self::Unknown => SimpleMigrationTarget::Unavailable,
         };
@@ -194,7 +194,7 @@ impl CopyReview<'_> {
         };
         match self.compiled(*format) {
             ReaderVerdict::Migration(target) => SimpleMigrationChoice::Current {
-                version: target.schema_version(),
+                version: Version::from(target),
             },
             ReaderVerdict::Direct | ReaderVerdict::Incompatible | ReaderVerdict::Unknown => {
                 SimpleMigrationChoice::Unavailable
@@ -322,7 +322,7 @@ mod tests {
             SimpleDirectReader::CatalogUnavailable
         ));
         assert!(matches!(&group.guidance.migration,
-            SimpleMigrationChoice::Current { version } if *version == Isolated.schema_version()));
+            SimpleMigrationChoice::Current { version } if *version == Version::from(Isolated)));
         for context in [
             SimpleCompatibilityContext::Simple(Baseline),
             SimpleCompatibilityContext::Archives,

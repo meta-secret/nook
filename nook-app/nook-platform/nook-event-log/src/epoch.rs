@@ -42,14 +42,13 @@ pub struct ConcurrentEpochRotations {
     pub right: EpochRotationReason,
 }
 
-impl EpochRotationReason {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Genesis => "genesis",
-            Self::DeviceRevoked => "device-revoked",
-            Self::AccessGrant => "access-grant",
-            Self::ConcurrentVaultMutation => "concurrent-vault-mutation",
+impl From<EpochRotationReason> for &'static str {
+    fn from(value: EpochRotationReason) -> Self {
+        match value {
+            EpochRotationReason::Genesis => "genesis",
+            EpochRotationReason::DeviceRevoked => "device-revoked",
+            EpochRotationReason::AccessGrant => "access-grant",
+            EpochRotationReason::ConcurrentVaultMutation => "concurrent-vault-mutation",
         }
     }
 }
@@ -126,7 +125,7 @@ mod tests {
             EpochRotationReason::ConcurrentVaultMutation,
         ] {
             let value = serde_json::to_value(reason)?;
-            assert_eq!(value, reason.as_str());
+            assert_eq!(value, <&str>::from(reason));
             assert_eq!(
                 serde_json::from_value::<EpochRotationReason>(value)?,
                 reason
@@ -192,7 +191,7 @@ mod tests {
                 secret: event::EncryptedSecretPayload {
                     id: crate::SecretId::from_vault_record("secret_epoch000001"),
                     secret_type: crate::SecretType::ApiKey,
-                    ciphertext: crate::OpaqueCiphertext::from_trusted("c".to_owned()),
+                    ciphertext: crate::OpaqueCiphertext::from("c".to_owned()),
                     identity_fingerprint: crate::SecretFingerprint::from_trusted(
                         "test-identity".to_owned(),
                     ),

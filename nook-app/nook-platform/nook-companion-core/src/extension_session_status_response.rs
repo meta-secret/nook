@@ -90,28 +90,24 @@ pub enum ExtensionSessionStatusAvailability {
     Unlocked,
 }
 
-impl From<ExtensionSessionStatusResponseWire> for ExtensionSessionStatusAvailability {
-    fn from(response: ExtensionSessionStatusResponseWire) -> Self {
+impl From<&ExtensionSessionStatusResponseWire> for ExtensionSessionStatusAvailability {
+    fn from(response: &ExtensionSessionStatusResponseWire) -> Self {
         if !response.ok {
-            return ExtensionSessionStatusAvailability::Unavailable;
+            return Self::Unavailable;
         }
         match response.status {
             ExtensionSessionDeviceProtectionStatusWire::Missing
             | ExtensionSessionDeviceProtectionStatusWire::Passkey
-            | ExtensionSessionDeviceProtectionStatusWire::DevicePassphrase => {
-                ExtensionSessionStatusAvailability::Locked
-            }
+            | ExtensionSessionDeviceProtectionStatusWire::DevicePassphrase => Self::Locked,
             ExtensionSessionDeviceProtectionStatusWire::Unlocked
                 if response.device.is_complete() =>
             {
-                ExtensionSessionStatusAvailability::Unlocked
+                Self::Unlocked
             }
             ExtensionSessionDeviceProtectionStatusWire::Loading
             | ExtensionSessionDeviceProtectionStatusWire::Error
             | ExtensionSessionDeviceProtectionStatusWire::Unlocked
-            | ExtensionSessionDeviceProtectionStatusWire::Unknown => {
-                ExtensionSessionStatusAvailability::Unavailable
-            }
+            | ExtensionSessionDeviceProtectionStatusWire::Unknown => Self::Unavailable,
         }
     }
 }
@@ -201,7 +197,7 @@ impl TryFrom<SessionDeviceReport> for ExtensionSessionDeviceResponse {
         {
             return Err(ExtensionSessionOperationError::InvalidDevice);
         }
-        Ok(ExtensionSessionDeviceResponse { device })
+        Ok(Self { device })
     }
 }
 
@@ -338,7 +334,7 @@ mod tests {
 
     fn decode(json: &str) -> anyhow::Result<ExtensionSessionStatusAvailability> {
         let wire = serde_json::from_str::<ExtensionSessionStatusResponseWire>(json)?;
-        Ok(ExtensionSessionStatusAvailability::from(wire))
+        Ok(ExtensionSessionStatusAvailability::from(&wire))
     }
 
     #[test]

@@ -30,7 +30,7 @@ struct WrittenLocalFolderEvent {
 impl WritableLocalFolderEvent {
     async fn write(self, content: JsString) -> Result<WrittenLocalFolderEvent, NookError> {
         let content: Object = content.unchecked_into();
-        FolderObject::new(&self.stream)
+        FolderObject::from(&self.stream)
             .call_with(FolderCallArgument {
                 name: "write",
                 argument: &content,
@@ -43,7 +43,7 @@ impl WritableLocalFolderEvent {
 }
 impl WrittenLocalFolderEvent {
     async fn close(self) -> Result<(), NookError> {
-        FolderObject::new(&self.stream).call("close").await?;
+        FolderObject::from(&self.stream).call("close").await?;
         Ok(())
     }
 }
@@ -117,7 +117,7 @@ impl BrowserEventWrite<'_> {
             })
             .await?;
         if let FolderFile::Opened(existing) = existing {
-            return match FolderObject::new(&existing).read_text().await? {
+            return match FolderObject::from(&existing).read_text().await? {
                 current if self.content == current => Ok(()),
                 _ => Err(NookError::Database(format!(
                     "Backup event {} already exists with different content.",
@@ -134,7 +134,7 @@ impl BrowserEventWrite<'_> {
         else {
             return Err(name.creation_failure());
         };
-        let stream = FolderObject::new(&file).call("createWritable").await?;
+        let stream = FolderObject::from(&file).call("createWritable").await?;
         WritableLocalFolderEvent { stream }
             .write(self.content)
             .await?
@@ -192,7 +192,7 @@ pub(super) mod tests {
                 method.callback.as_ref(),
             )
             .map_err(|error| {
-                FolderFailure::new(&error.unchecked_into()).into_error("fixture method")
+                FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture method")
             })?;
             self.callbacks.push(method.callback);
             Ok(())

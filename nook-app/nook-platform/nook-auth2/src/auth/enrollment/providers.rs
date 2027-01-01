@@ -19,15 +19,16 @@ pub struct EnrollmentProviders {
     rest: Vec<EnrollmentProvider>,
 }
 
+impl From<EnrollmentProvider> for EnrollmentProviders {
+    fn from(first: EnrollmentProvider) -> Self {
+        Self::new(first, Vec::new())
+    }
+}
+
 impl EnrollmentProviders {
     #[must_use]
     pub const fn new(first: EnrollmentProvider, rest: Vec<EnrollmentProvider>) -> Self {
         Self { first, rest }
-    }
-
-    #[must_use]
-    pub const fn single(first: EnrollmentProvider) -> Self {
-        Self::new(first, Vec::new())
     }
 
     #[must_use]
@@ -96,11 +97,13 @@ mod tests {
                 secret_access_key: ProviderSecretText::try_from(S3_TEST_SECRET.to_owned())?,
             })
         }
+    }
 
-        fn provider(self) -> EnrollmentProvider {
-            EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
+    impl From<S3EnrollmentKey> for EnrollmentProvider {
+        fn from(key: S3EnrollmentKey) -> Self {
+            Self::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
                 location: S3EnrollmentLocation::fixture(),
-                key: self,
+                key,
             }))
         }
     }
@@ -111,10 +114,12 @@ mod tests {
                 pat: ProviderSecretText::try_from(GITHUB_TEST_TOKEN.to_owned())?,
             })
         }
+    }
 
-        fn provider(self) -> EnrollmentProvider {
-            EnrollmentProvider::from(PersonalEnrollmentProvider::github(
-                self,
+    impl From<GithubEnrollmentToken> for EnrollmentProvider {
+        fn from(token: GithubEnrollmentToken) -> Self {
+            Self::from(PersonalEnrollmentProvider::github(
+                token,
                 "team-vault".to_owned(),
             ))
         }
@@ -122,10 +127,10 @@ mod tests {
 
     fn every_credential_variant() -> anyhow::Result<Vec<EnrollmentProvider>> {
         Ok(vec![
-            S3EnrollmentKey::included_fixture()?.provider(),
-            S3EnrollmentKey::JoinerProvides.provider(),
-            GithubEnrollmentToken::included_fixture()?.provider(),
-            GithubEnrollmentToken::JoinerProvides.provider(),
+            EnrollmentProvider::from(S3EnrollmentKey::included_fixture()?),
+            EnrollmentProvider::from(S3EnrollmentKey::JoinerProvides),
+            EnrollmentProvider::from(GithubEnrollmentToken::included_fixture()?),
+            EnrollmentProvider::from(GithubEnrollmentToken::JoinerProvides),
             EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
                 "joiner@example.com".to_owned(),
                 "folder-1".to_owned(),
@@ -153,7 +158,7 @@ mod tests {
         );
         assert_eq!(
             read.first(),
-            &S3EnrollmentKey::included_fixture()?.provider()
+            &EnrollmentProvider::from(S3EnrollmentKey::included_fixture()?)
         );
         // No variant prints a secret.
         let printed = format!("{providers:?}");
@@ -178,8 +183,10 @@ mod tests {
             GithubEnrollmentToken::JoinerProvides,
             String::new(),
         ));
-        let providers =
-            EnrollmentProviders::new(S3EnrollmentKey::JoinerProvides.provider(), vec![blank_repo]);
+        let providers = EnrollmentProviders::new(
+            EnrollmentProvider::from(S3EnrollmentKey::JoinerProvides),
+            vec![blank_repo],
+        );
         assert!(matches!(
             providers.validate(),
             Err(EnrollmentError::MalformedGithubProvider)
@@ -189,7 +196,9 @@ mod tests {
     #[test]
     fn an_s3_invite_names_its_location_and_its_key_choice() -> anyhow::Result<()> {
         assert_eq!(
-            serde_json::to_value(S3EnrollmentKey::included_fixture()?.provider())?,
+            serde_json::to_value(EnrollmentProvider::from(
+                S3EnrollmentKey::included_fixture()?
+            ))?,
             json!({
                 "onboardingType": "personal-credential-transfer",
                 "provider": {
@@ -208,7 +217,7 @@ mod tests {
                 }
             })
         );
-        let joiner = S3EnrollmentKey::JoinerProvides.provider();
+        let joiner = EnrollmentProvider::from(S3EnrollmentKey::JoinerProvides);
         let wire = serde_json::to_value(&joiner)?;
         assert_eq!(
             wire.pointer("/provider/key"),
@@ -216,8 +225,9 @@ mod tests {
         );
         assert_eq!(serde_json::from_value::<EnrollmentProvider>(wire)?, joiner);
         // A blank secret names no key: such a code fails to decode.
-        let mut blank_secret =
-            serde_json::to_value(S3EnrollmentKey::included_fixture()?.provider())?;
+        let mut blank_secret = serde_json::to_value(EnrollmentProvider::from(
+            S3EnrollmentKey::included_fixture()?,
+        ))?;
         if let Some(secret) = blank_secret.pointer_mut("/provider/key/secret_access_key") {
             *secret = json!(" ");
         }
@@ -241,8 +251,8 @@ mod tests {
 
     #[test]
     fn an_s3_invite_needs_its_location_and_an_included_key_id() -> anyhow::Result<()> {
-        S3EnrollmentKey::included_fixture()?.provider().validate()?;
-        S3EnrollmentKey::JoinerProvides.provider().validate()?;
+        EnrollmentProvider::from(S3EnrollmentKey::included_fixture()?).validate()?;
+        EnrollmentProvider::from(S3EnrollmentKey::JoinerProvides).validate()?;
         let blanks: [fn(&mut S3EnrollmentConnection); 4] = [
             |connection| connection.location.endpoint = " ".to_owned(),
             |connection| connection.location.region = String::new(),
@@ -270,7 +280,7 @@ mod tests {
 
     #[test]
     fn a_github_invite_carries_a_token_or_leaves_it_to_the_joiner() -> anyhow::Result<()> {
-        let included = GithubEnrollmentToken::included_fixture()?.provider();
+        let included = EnrollmentProvider::from(GithubEnrollmentToken::included_fixture()?);
         assert_eq!(
             serde_json::to_value(&included)?,
             json!({
@@ -282,7 +292,7 @@ mod tests {
                 }
             })
         );
-        let joiner = GithubEnrollmentToken::JoinerProvides.provider();
+        let joiner = EnrollmentProvider::from(GithubEnrollmentToken::JoinerProvides);
         let wire = serde_json::to_value(&joiner)?;
         assert!(!wire.to_string().contains("pat"));
         assert_eq!(serde_json::from_value::<EnrollmentProvider>(wire)?, joiner);

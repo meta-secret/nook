@@ -44,7 +44,7 @@ struct KeeperHeaders<'a> {
 impl TryFrom<&StringRecord> for KeeperColumns {
     type Error = KeeperImportError;
     fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
-        KeeperHeaders::from(record).admit()
+        Self::try_from(KeeperHeaders::from(record))
     }
 }
 impl<'a> From<&'a StringRecord> for KeeperHeaders<'a> {
@@ -55,20 +55,23 @@ impl<'a> From<&'a StringRecord> for KeeperHeaders<'a> {
         }
     }
 }
-impl KeeperHeaders<'_> {
-    fn admit(self) -> Result<KeeperColumns, KeeperImportError> {
-        let folder = self.headers.find(&["folder"]);
-        let title = self
+
+impl TryFrom<KeeperHeaders<'_>> for KeeperColumns {
+    type Error = KeeperImportError;
+
+    fn try_from(input: KeeperHeaders<'_>) -> Result<Self, Self::Error> {
+        let folder = input.headers.find(&["folder"]);
+        let title = input
             .headers
             .find(&["title", "name"])
             .required(KeeperImportError::MissingColumn("title"))?;
-        let login = self
+        let login = input
             .headers
             .find(&["login", "username", "user name"])
             .required(KeeperImportError::MissingColumn("login"))?;
-        let password = OptionalPasswordColumn::try_from(&self.headers)
+        let password = OptionalPasswordColumn::try_from(&input.headers)
             .map_err(|_| KeeperImportError::MissingColumn("password"))?;
-        let website = self
+        let website = input
             .headers
             .find(&[
                 "website address",
@@ -78,17 +81,17 @@ impl KeeperHeaders<'_> {
                 "website url",
             ])
             .required(KeeperImportError::MissingColumn("website address"))?;
-        let notes = self
+        let notes = input
             .headers
             .find(&["notes", "note"])
             .required(KeeperImportError::MissingColumn("notes"))?;
-        let shared_folder = self.headers.find(&["shared folder", "sharedfolder"]);
+        let shared_folder = input.headers.find(&["shared folder", "sharedfolder"]);
 
         let known = [
             folder,
             CsvExportColumn::Exported(title),
             CsvExportColumn::Exported(login),
-            self.headers.find(&["password"]),
+            input.headers.find(&["password"]),
             CsvExportColumn::Exported(website),
             CsvExportColumn::Exported(notes),
             shared_folder,
@@ -100,7 +103,7 @@ impl KeeperHeaders<'_> {
         })
         .collect::<collections::HashSet<_>>();
 
-        Ok(KeeperColumns {
+        Ok(Self {
             folder,
             title,
             login,
@@ -108,10 +111,12 @@ impl KeeperHeaders<'_> {
             website,
             notes,
             shared_folder,
-            custom_fields: self.custom_columns(&known),
+            custom_fields: input.custom_columns(&known),
         })
     }
+}
 
+impl KeeperHeaders<'_> {
     fn custom_columns(&self, known: &collections::HashSet<usize>) -> Vec<CustomFieldColumn> {
         let mut paired = collections::BTreeMap::<usize, KeeperCustomPairColumns>::new();
         let mut named = Vec::new();

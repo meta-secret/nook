@@ -78,7 +78,7 @@ impl<'a> CatalogDraft<'a> {
                 locale,
             });
             let messages = ChromeMessages::try_from(&bundle)?;
-            let code = locale.code();
+            let code = <&str>::from(locale);
             outputs.files.push(Output {
                 path: extension_dir.join(format!("generated/_locales/{code}/messages.json")),
                 content: messages.chrome_messages()?,

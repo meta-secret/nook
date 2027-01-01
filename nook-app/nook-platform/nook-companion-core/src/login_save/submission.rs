@@ -1,4 +1,5 @@
 //! Capture only explicit user submission of one unambiguous login scope.
+use super::LoginSubmissionFieldMetadata;
 use super::outcome::{
     LoginControlBinding, LoginControlLabel, LoginControlWording, LoginObservationError,
 };
@@ -91,6 +92,46 @@ impl From<PageInputFieldObservation> for LoginSubmissionField {
         }
     }
 }
+
+/// The same bounds apply before and after capture metadata becomes a page observation.
+pub(super) struct LoginFieldMetadata<'a> {
+    identity_text: &'a str,
+    autocomplete_tokens: &'a [String],
+}
+
+impl<'a> From<&'a LoginSubmissionField> for LoginFieldMetadata<'a> {
+    fn from(field: &'a LoginSubmissionField) -> Self {
+        Self {
+            identity_text: &field.identity_text,
+            autocomplete_tokens: &field.autocomplete_tokens,
+        }
+    }
+}
+
+impl<'a> From<&'a LoginSubmissionFieldMetadata> for LoginFieldMetadata<'a> {
+    fn from(metadata: &'a LoginSubmissionFieldMetadata) -> Self {
+        Self {
+            identity_text: &metadata.identity_text,
+            autocomplete_tokens: &metadata.autocomplete_tokens,
+        }
+    }
+}
+
+impl LoginFieldMetadata<'_> {
+    pub(super) fn validate(&self) -> Result<(), LoginObservationError> {
+        let false = (self.identity_text.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
+            || self.autocomplete_tokens.len() > MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
+            || self
+                .autocomplete_tokens
+                .iter()
+                .any(|token| token.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES))
+        else {
+            return Err(LoginObservationError::FieldMetadataTooLong);
+        };
+        Ok(())
+    }
+}
+
 impl LoginSubmissionField {
     #[must_use]
     pub fn with_password_history(mut self, history: LoginPasswordFieldHistory) -> Self {
@@ -215,15 +256,7 @@ impl LoginSubmissionObservation {
         let false = self.fields.len() >= MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize else {
             return Err(LoginObservationError::TooManyFields);
         };
-        let false = (field.identity_text.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
-            || field.autocomplete_tokens.len() > MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
-            || field
-                .autocomplete_tokens
-                .iter()
-                .any(|token| token.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES))
-        else {
-            return Err(LoginObservationError::FieldMetadataTooLong);
-        };
+        LoginFieldMetadata::from(&field).validate()?;
         self.fields.push(field);
         Ok(self)
     }
@@ -462,11 +495,15 @@ impl LoginSubmissionIntent {
             AuthenticationFieldObservationFacts::default(),
             AuthenticationFieldObservationFacts::include_login_submission_field,
         );
-        AuthenticationPageObservation::from(facts).classify_authentication_workflow()
+        AuthenticationWorkflowMatch::from(AuthenticationPageObservation::from(facts))
     }
     fn classify_login_workflow(&self, plan: &Plan) -> AuthenticationWorkflowMatch {
-        let identity = AuthenticationControlText::new(
-            &self.context.ceremony.authentication_context.form_identity,
+        let identity = AuthenticationControlText::from(
+            self.context
+                .ceremony
+                .authentication_context
+                .form_identity
+                .as_str(),
         )
         .expand_identity_text();
         let excluded = [
@@ -481,7 +518,7 @@ impl LoginSubmissionIntent {
             "forgot password",
             "recover password",
         ];
-        let wording = match AuthenticationControlText::new(&identity) {
+        let wording = match AuthenticationControlText::from(identity.as_str()) {
             text if text.contains_any_word(&excluded) => LoginControlWording::Present,
             _ => self.control_label.wording(&excluded),
         };
@@ -581,6 +618,7 @@ mod tests {
     use super::*;
     use crate::AuthenticationDetailedAdvanceControlObservation;
     use crate::AuthenticationUsernameEvidence;
+    use crate::OneTimeCodeEntryEvidence;
     use crate::PageControlActionability;
     use crate::PageControlOwnership;
     use crate::PageControlSemantics;
@@ -598,7 +636,7 @@ mod tests {
             event: LoginSubmissionEvent,
         ) -> Result<LoginSubmissionObservation, LoginObservationError> {
             let context = AuthenticationPageObservationFacts {
-                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                     Self::control("Sign On"),
                 ),
                 ..Default::default()
@@ -667,7 +705,7 @@ mod tests {
             let mut control = Fixture::control(label);
             control.semantics = PageControlSemantics::SemanticSubmit;
             observation.intent.context.detailed_advance_control =
-                AuthenticationDetailedAdvanceControlObservation::observed(control);
+                AuthenticationDetailedAdvanceControlObservation::from(control);
             assert!(
                 matches!(
                     observation.classify(&Fixture::unmatched()),
@@ -680,7 +718,7 @@ mod tests {
             let mut observation = Fixture::login(LoginSubmissionEvent::Click)?;
             observation.intent.control_label = LoginControlLabel::try_from(label.to_owned())?;
             observation.intent.context.detailed_advance_control =
-                AuthenticationDetailedAdvanceControlObservation::observed(Fixture::control(label));
+                AuthenticationDetailedAdvanceControlObservation::from(Fixture::control(label));
             assert_eq!(
                 observation.classify(&Fixture::unmatched()),
                 LoginSubmissionDecision::Ignored,
@@ -702,7 +740,7 @@ mod tests {
             control.ownership = ownership;
             control.actionability = PageControlActionability::Inert;
             observation.intent.context.detailed_advance_control =
-                AuthenticationDetailedAdvanceControlObservation::observed(control);
+                AuthenticationDetailedAdvanceControlObservation::from(control);
             assert_eq!(
                 observation.classify(&Fixture::unmatched()),
                 LoginSubmissionDecision::Ignored

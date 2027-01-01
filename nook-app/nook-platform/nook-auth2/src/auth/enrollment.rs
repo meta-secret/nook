@@ -189,13 +189,6 @@ impl TryFrom<String> for JoinerIdentityKind {
     }
 }
 
-impl JoinerIdentityKind {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum SharedEnrollmentProviderData {
@@ -270,10 +263,9 @@ impl From<OAuthFileEnrollment> for PersonalEnrollmentProvider {
 }
 
 impl SharedEnrollmentProvider {
-    /// Construct a shared Google Drive target. Credentials are not accepted by
-    /// this typestate constructor.
+    /// A Google Drive grant takes only the joiner's account and folder ID.
     ///
-    /// ```compile_fail
+    /// ```compile_fail,E0061
     /// use nook_auth2::SharedEnrollmentProvider;
     /// SharedEnrollmentProvider::google_drive(
     ///     "joiner@example.com".to_owned(),
@@ -305,9 +297,14 @@ impl SharedEnrollmentProvider {
     }
 }
 
-/// The onboarding tag selects the credential-bearing or shared data shape
-/// at both serialization and WASM boundaries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The onboarding tag selects the corresponding provider payload.
+///
+/// ```compile_fail,E0308
+/// use nook_auth2::{EnrollmentProvider, PersonalEnrollmentProvider};
+/// let personal = PersonalEnrollmentProvider::local();
+/// let grant = EnrollmentProvider::SharedProviderGrant(personal);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, derive_more::From)]
 #[serde(
     tag = "onboardingType",
     content = "provider",
@@ -322,18 +319,6 @@ pub enum EnrollmentProvider {
 pub enum EnrollmentProviderDataRef<'a> {
     Personal(&'a PersonalEnrollmentProviderData),
     Shared(&'a SharedEnrollmentProviderData),
-}
-
-impl From<PersonalEnrollmentProvider> for EnrollmentProvider {
-    fn from(provider: PersonalEnrollmentProvider) -> Self {
-        Self::PersonalCredentialTransfer(provider)
-    }
-}
-
-impl From<SharedEnrollmentProvider> for EnrollmentProvider {
-    fn from(provider: SharedEnrollmentProvider) -> Self {
-        Self::SharedProviderGrant(provider)
-    }
 }
 
 impl<'a> From<&'a EnrollmentProvider> for EnrollmentProviderDataRef<'a> {
@@ -413,21 +398,34 @@ impl TryFrom<&InviteSigningSeed> for SigningKey {
     }
 }
 
-/// One vault an invite opens: its DEK pair at its current key epoch.
+/// One vault an invite opens with the DEK pair at its current key epoch.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "EnrollmentInviteVaultFields")]
 pub struct EnrollmentInviteVault {
     pub store_id: crate::StoreId,
     pub key_epoch: crate::KeyringVaultEventId,
-    pub secrets_key: crate::SymmetricKey,
-    pub members_key: crate::SymmetricKey,
+    pub keys: crate::VaultKeys,
 }
 
-impl EnrollmentInviteVault {
-    #[must_use]
-    pub fn keys(&self) -> crate::VaultKeys {
-        crate::VaultKeys {
-            secrets_key: self.secrets_key.clone(),
-            members_key: self.members_key.clone(),
+// Keep the flat wire shape private to this invitation. VaultKeys has no general decoder.
+#[derive(Deserialize)]
+#[serde(rename = "EnrollmentInviteVault")]
+struct EnrollmentInviteVaultFields {
+    store_id: crate::StoreId,
+    key_epoch: crate::KeyringVaultEventId,
+    secrets_key: crate::SymmetricKey,
+    members_key: crate::SymmetricKey,
+}
+
+impl From<EnrollmentInviteVaultFields> for EnrollmentInviteVault {
+    fn from(fields: EnrollmentInviteVaultFields) -> Self {
+        Self {
+            store_id: fields.store_id,
+            key_epoch: fields.key_epoch,
+            keys: crate::VaultKeys {
+                secrets_key: fields.secrets_key,
+                members_key: fields.members_key,
+            },
         }
     }
 }
@@ -464,8 +462,10 @@ impl EnrollmentInvite {
                 key_epoch: crate::KeyringVaultEventId::parse(
                     "sha256u:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
                 )?,
-                secrets_key: crate::SymmetricKey::generate()?,
-                members_key: crate::SymmetricKey::generate()?,
+                keys: crate::VaultKeys {
+                    secrets_key: crate::SymmetricKey::generate()?,
+                    members_key: crate::SymmetricKey::generate()?,
+                },
             }],
         })
     }
@@ -579,56 +579,46 @@ pub(crate) struct EnrollmentProviderPayload {
 
 impl EnrollmentProvider {
     fn validate(&self) -> EnrollmentResult<()> {
+        use EnrollmentProviderDataRef::{Personal, Shared};
+
         match EnrollmentProviderDataRef::from(self) {
-            EnrollmentProviderDataRef::Personal(data) => match data {
-                PersonalEnrollmentProviderData::Local => Ok(()),
-                // A carried token is never blank by its type; the repository
-                // is required whoever adds the token.
-                PersonalEnrollmentProviderData::Github { repo, .. } => match repo.as_str() {
-                    "" => Err(EnrollmentError::MalformedGithubProvider),
+            Personal(PersonalEnrollmentProviderData::Local) => Ok(()),
+            // A carried token is never blank by its type. Both token choices need a repository.
+            Personal(PersonalEnrollmentProviderData::Github { repo, .. }) => match repo.len() {
+                0 => Err(EnrollmentError::MalformedGithubProvider),
+                _ => Ok(()),
+            },
+            Personal(PersonalEnrollmentProviderData::OauthFile(enrollment)) => enrollment.check(),
+            Personal(PersonalEnrollmentProviderData::S3(connection)) => connection.check(),
+            Shared(SharedEnrollmentProviderData::GoogleDrive {
+                sync_provider_type: SharedProviderType::OauthFile,
+                oauth_preset: SharedOAuthPreset::GoogleDrive,
+                joiner_identity_kind: JoinerIdentityKind::Email,
+                joiner_identity,
+                storage_target_id,
+            }) => {
+                EnrollmentEmail {
+                    value: joiner_identity,
+                }
+                .check_plausibility()?;
+                match storage_target_id.trim() {
+                    "" => Err(EnrollmentError::MalformedSharedProviderGrant),
                     _ => Ok(()),
-                },
-                PersonalEnrollmentProviderData::OauthFile(enrollment) => enrollment.check(),
-                PersonalEnrollmentProviderData::S3(connection) => connection.check(),
-            },
-            EnrollmentProviderDataRef::Shared(data) => match data {
-                SharedEnrollmentProviderData::GoogleDrive {
-                    sync_provider_type: SharedProviderType::OauthFile,
-                    oauth_preset: SharedOAuthPreset::GoogleDrive,
-                    joiner_identity_kind: JoinerIdentityKind::Email,
-                    joiner_identity,
-                    storage_target_id,
-                } => {
-                    if (EnrollmentEmail {
-                        value: joiner_identity,
-                    })
-                    .check_plausibility()
-                    .is_err()
-                    {
-                        return Err(EnrollmentError::MalformedSharedProviderGrant);
-                    }
-                    if storage_target_id.trim().is_empty() {
-                        return Err(EnrollmentError::MalformedSharedProviderGrant);
-                    }
-                    Ok(())
                 }
-                SharedEnrollmentProviderData::ICloud {
-                    joiner_identity,
-                    storage_target_id,
-                } => {
-                    if (EnrollmentEmail {
-                        value: joiner_identity,
-                    })
-                    .check_plausibility()
-                    .is_err()
-                        || storage_target_id.trim().is_empty()
-                        || !storage_target_id.trim().starts_with("icloud-share-v1:")
-                    {
-                        return Err(EnrollmentError::MalformedSharedProviderGrant);
-                    }
-                    Ok(())
+            }
+            Shared(SharedEnrollmentProviderData::ICloud {
+                joiner_identity,
+                storage_target_id,
+            }) => {
+                EnrollmentEmail {
+                    value: joiner_identity,
                 }
-            },
+                .check_plausibility()?;
+                match storage_target_id.trim().strip_prefix("icloud-share-v1:") {
+                    Some(_) => Ok(()),
+                    None => Err(EnrollmentError::MalformedSharedProviderGrant),
+                }
+            }
         }
     }
 }
@@ -660,10 +650,84 @@ mod tests {
     use super::{
         EnrollmentEmail, EnrollmentProvider, GithubEnrollmentToken, OAuthAccountIdentity,
         OAuthFileEnrollment, PersonalEnrollmentProvider, SharedEnrollmentProvider,
-        SharedEnrollmentProviderData,
     };
     use crate::{EnrollmentError, IsoTimestamp, ProviderSecretText};
     use serde_json::json;
+
+    #[test]
+    fn shared_targets_keep_their_wire_shape() -> serde_json::Result<()> {
+        let drive = EnrollmentProvider::from(SharedEnrollmentProvider::google_drive(
+            "joiner@example.com".into(),
+            "folder".into(),
+        ));
+        let drive_wire = serde_json::to_value(&drive)?;
+        assert_eq!(
+            drive_wire,
+            json!({
+                "onboardingType": "shared-provider-grant",
+                "provider": {
+                    "type": "shared-provider-grant",
+                    "sync_provider_type": "oauth-file",
+                    "oauth_preset": "google-drive",
+                    "joiner_identity_kind": "email",
+                    "joiner_identity": "joiner@example.com",
+                    "storage_target_id": "folder",
+                }
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<EnrollmentProvider>(drive_wire)?,
+            drive
+        );
+
+        let icloud = EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
+            "joiner@example.com".into(),
+            "icloud-share-v1:target".into(),
+        ));
+        let icloud_wire = serde_json::to_value(&icloud)?;
+        assert_eq!(
+            icloud_wire,
+            json!({
+                "onboardingType": "shared-provider-grant",
+                "provider": {
+                    "type": "icloud-shared",
+                    "joiner_identity": "joiner@example.com",
+                    "storage_target_id": "icloud-share-v1:target",
+                }
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<EnrollmentProvider>(icloud_wire)?,
+            icloud
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn onboarding_tags_reject_the_other_provider_kind() {
+        let shared_with_credentials = json!({
+            "onboardingType": "shared-provider-grant",
+            "provider": {
+                "type": "oauth-file",
+                "preset": "google-drive",
+                "access_token": "TEST-ONLY-drive-token",
+                "expires_at": "2030-01-01T00:00:00Z",
+                "account": { "state": "unknown" },
+                "folder_id": "folder",
+            }
+        });
+        let personal_with_shared_target = json!({
+            "onboardingType": "personal-credential-transfer",
+            "provider": {
+                "type": "icloud-shared",
+                "joiner_identity": "joiner@example.com",
+                "storage_target_id": "icloud-share-v1:target",
+            }
+        });
+        for mismatched in [shared_with_credentials, personal_with_shared_target] {
+            assert!(serde_json::from_value::<EnrollmentProvider>(mismatched).is_err());
+        }
+    }
 
     #[test]
     fn shared_drive_requires_its_provider_preset_and_email_kind() -> anyhow::Result<()> {
@@ -677,7 +741,7 @@ mod tests {
             *wire
                 .get_mut(name)
                 .ok_or_else(|| anyhow::anyhow!("missing grant field"))? = invalid.into();
-            assert!(serde_json::from_value::<SharedEnrollmentProviderData>(wire).is_err());
+            assert!(serde_json::from_value::<SharedEnrollmentProvider>(wire).is_err());
         }
         Ok(())
     }

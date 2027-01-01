@@ -89,33 +89,6 @@ impl Owner {
         Self::BrowserExtension,
     ];
 
-    const fn directory(self) -> &'static str {
-        match self {
-            Self::Shared => "nook-platform/nook-i18n/locales",
-            Self::Errors => "nook-platform/nook-core/src/errors/locales",
-            Self::VaultShell => "nook-web/nook-web-shared/src/vault-app/lib/app/locales",
-            Self::VaultAuth => "nook-web/nook-web-shared/src/vault-app/lib/auth/locales",
-            Self::VaultContent => "nook-web/nook-web-shared/src/vault-app/lib/content/locales",
-            Self::ExtensionBridge => "nook-web/nook-web-shared/src/vault-app/lib/extension/locales",
-            Self::VaultSecrets => "nook-web/nook-web-shared/src/vault-app/lib/vault/locales",
-            Self::PasswordImport => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/password-import/locales"
-            }
-            Self::Login => "nook-web/nook-web-shared/src/vault-app/lib/components/login/locales",
-            Self::Keyrings => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/keyrings/locales"
-            }
-            Self::Join => "nook-web/nook-web-shared/src/vault-app/lib/components/join/locales",
-            Self::Providers => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/locales"
-            }
-            Self::Settings => {
-                "nook-web/nook-web-shared/src/vault-app/lib/components/settings/locales"
-            }
-            Self::BrowserExtension => "nook-web/nook-web-extension/src/locales",
-        }
-    }
-
     const fn audience(self, application: Application) -> Audience {
         match application {
             Application::Complete => Audience::Included,
@@ -155,11 +128,42 @@ impl Owner {
     }
 
     fn sources(self, root: &Path) -> SourceFiles {
-        let directory = root.join(self.directory());
+        let directory = root.join(<&str>::from(self));
         SourceFiles {
             owner: self,
             english: directory.join("en.json"),
             russian: directory.join("ru.json"),
+        }
+    }
+}
+
+impl From<Owner> for &'static str {
+    fn from(owner: Owner) -> Self {
+        match owner {
+            Owner::Shared => "nook-platform/nook-i18n/locales",
+            Owner::Errors => "nook-platform/nook-core/src/errors/locales",
+            Owner::VaultShell => "nook-web/nook-web-shared/src/vault-app/lib/app/locales",
+            Owner::VaultAuth => "nook-web/nook-web-shared/src/vault-app/lib/auth/locales",
+            Owner::VaultContent => "nook-web/nook-web-shared/src/vault-app/lib/content/locales",
+            Owner::ExtensionBridge => {
+                "nook-web/nook-web-shared/src/vault-app/lib/extension/locales"
+            }
+            Owner::VaultSecrets => "nook-web/nook-web-shared/src/vault-app/lib/vault/locales",
+            Owner::PasswordImport => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/password-import/locales"
+            }
+            Owner::Login => "nook-web/nook-web-shared/src/vault-app/lib/components/login/locales",
+            Owner::Keyrings => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/keyrings/locales"
+            }
+            Owner::Join => "nook-web/nook-web-shared/src/vault-app/lib/components/join/locales",
+            Owner::Providers => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/provider-vaults/locales"
+            }
+            Owner::Settings => {
+                "nook-web/nook-web-shared/src/vault-app/lib/components/settings/locales"
+            }
+            Owner::BrowserExtension => "nook-web/nook-web-extension/src/locales",
         }
     }
 }
@@ -186,12 +190,11 @@ impl SourceFiles {
     }
 }
 
-impl Locale {
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::En => "en",
-            Self::Ru => "ru",
+impl From<Locale> for &'static str {
+    fn from(locale: Locale) -> Self {
+        match locale {
+            Locale::En => "en",
+            Locale::Ru => "ru",
         }
     }
 }
@@ -311,7 +314,7 @@ impl TryFrom<SourcePair> for Feature {
         match CatalogNode::try_from(pair)? {
             CatalogNode::Group(entries) => Ok(Self { owner, entries }),
             CatalogNode::Message { .. } => Err(CatalogError::MismatchedShape {
-                directory: owner.directory(),
+                directory: owner.into(),
                 path: String::new(),
             }),
         }
@@ -343,7 +346,7 @@ impl TryFrom<SourcePair> for CatalogNode {
                 .join()
             }
             _ => Err(CatalogError::MismatchedShape {
-                directory: owner.directory(),
+                directory: owner.into(),
                 path,
             }),
         }
@@ -371,7 +374,7 @@ impl GroupPair {
             let translated = russian
                 .remove(&name)
                 .ok_or_else(|| CatalogError::MissingRussian {
-                    directory: owner.directory(),
+                    directory: owner.into(),
                     path: next.clone(),
                 })?;
             let pair = SourcePair {
@@ -384,7 +387,7 @@ impl GroupPair {
         }
         if let Some(name) = russian.keys().next() {
             return Err(CatalogError::MissingEnglish {
-                directory: owner.directory(),
+                directory: owner.into(),
                 path: CatalogPrefix(&path).child(name),
             });
         }
@@ -414,7 +417,7 @@ impl CatalogNode {
         let Insertion { owner, path, node } = incoming;
         let (Self::Group(mut existing), Self::Group(incoming)) = (self, node) else {
             return Err(CatalogError::DuplicateOwner {
-                directory: owner.directory(),
+                directory: owner.into(),
                 path,
             });
         };
@@ -652,7 +655,7 @@ mod tests {
             .ancestors()
             .flat_map(|ancestor| [ancestor.to_owned(), ancestor.join("nook-app")])
             .find(|root| {
-                root.join(Owner::Shared.directory())
+                root.join(<&str>::from(Owner::Shared))
                     .join("en.json")
                     .is_file()
             })

@@ -35,11 +35,11 @@ struct SavedLoginCandidate {
 impl TryFrom<&str> for LoginSaveTarget {
     type Error = NookError;
 
-    fn try_from(raw: &str) -> Result<Self, NookError> {
-        if raw.is_empty() {
-            return Ok(Self::Create);
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        match raw {
+            "" => Ok(Self::Create),
+            id => Ok(Self::Replace(SecretId::parse(id)?)),
         }
-        Ok(Self::Replace(SecretId::parse(raw)?))
     }
 }
 
@@ -53,7 +53,7 @@ impl NookVaultManager {
         request: &LoginSavePlanRequest<'_>,
     ) -> Result<NookWebsiteLoginSavePlan, NookError> {
         self.login_save_decision(request)
-            .map(NookWebsiteLoginSavePlan::from_decision)
+            .map(NookWebsiteLoginSavePlan::from)
     }
 
     fn login_save_decision(
@@ -115,7 +115,8 @@ mod tests {
     use crate::manager::VaultCryptoState;
     use crate::types::NookWebsiteLoginSaveDecision;
     use nook_core::{
-        LoginSecret, SecretId, SecretType, SecretValue, StoredRecordPayload, VaultCrypto, VaultKeys,
+        LoginSecret, SecretId, SecretPayloadYaml, SecretType, SecretValue, StoredRecordPayload,
+        VaultCrypto, VaultKeys,
     };
 
     struct LoginSaveSiteCase {
@@ -178,12 +179,12 @@ mod tests {
                 password: "synthetic-password".to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(login.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&login)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse("secret_SMypl8K0w9a")?,
                 (SecretType::Login, StoredRecordPayload::from(ciphertext)),
             );
-            manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+            manager.vault.crypto = VaultCryptoState::try_from(keys)?;
             let plan = manager.plan_matching_login_save(&LoginSavePlanRequest {
                 origin: case.origin,
                 username: "synthetic-account",
@@ -228,7 +229,8 @@ mod browser_tests {
     }
 
     use nook_core::{
-        LoginSecret, SecretId, SecretType, SecretValue, StoredRecordPayload, VaultCrypto,
+        LoginSecret, SecretId, SecretPayloadYaml, SecretType, SecretValue, StoredRecordPayload,
+        VaultCrypto,
     };
     use wasm_bindgen_test::*;
 
@@ -247,7 +249,7 @@ mod browser_tests {
             password: password.to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
             (SecretType::Login, StoredRecordPayload::from(ciphertext)),
@@ -266,7 +268,7 @@ mod browser_tests {
             username,
             password,
         )?;
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
         Ok(manager)
     }
 
@@ -274,7 +276,7 @@ mod browser_tests {
     fn save_plans_cover_create_update_already_saved_and_invalid() -> anyhow::Result<()> {
         let mut empty = NookVaultManager::new();
         let keys = nook_core::VaultKeys::generate()?;
-        empty.vault.crypto = VaultCryptoState::unlock(keys)?;
+        empty.vault.crypto = VaultCryptoState::try_from(keys)?;
         assert_eq!(
             empty
                 .plan_matching_login_save(&LoginSavePlanRequest {
@@ -372,7 +374,7 @@ mod browser_tests {
 
         let keys = nook_core::VaultKeys::generate()?;
         let mut empty = NookVaultManager::new();
-        empty.vault.crypto = VaultCryptoState::unlock(keys)?;
+        empty.vault.crypto = VaultCryptoState::try_from(keys)?;
         assert!(
             empty
                 .commit_matching_login_save(LoginSaveCommitRequest {

@@ -38,6 +38,16 @@ pub struct WebsitePasskeyAccount {
     pub user_display_name: Zeroizing<String>,
 }
 
+impl From<WebsitePasskeyAccountWire> for WebsitePasskeyAccount {
+    fn from(account: WebsitePasskeyAccountWire) -> Self {
+        Self {
+            credential_id: account.credential_id,
+            user_name: account.user_name,
+            user_display_name: account.user_display_name,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(untagged, rename_all_fields = "camelCase")]
 pub enum WebsitePasskeyAccountList {
@@ -80,35 +90,40 @@ impl From<WebsitePasskeyAccountListWire> for WebsitePasskeyAccountList {
                 .iter()
                 .any(|account| account.credential_id.trim().is_empty())
         {
-            return WebsitePasskeyAccountList::invalid();
+            return Self::invalid();
         }
 
-        WebsitePasskeyAccountList::Ready {
+        Self::Ready {
             kind: WebsitePasskeyAccountListKind::Ready,
             accounts: wire
                 .accounts
                 .into_iter()
-                .map(|account| WebsitePasskeyAccount {
-                    credential_id: account.credential_id,
-                    user_name: account.user_name,
-                    user_display_name: account.user_display_name,
-                })
+                .map(WebsitePasskeyAccount::from)
                 .collect(),
         }
     }
 }
+
 impl From<&str> for WebsitePasskeyAccountList {
     fn from(serialized: &str) -> Self {
-        serde_json::from_str::<WebsitePasskeyAccountListWire>(serialized).map_or_else(
-            |_| WebsitePasskeyAccountList::invalid(),
-            WebsitePasskeyAccountList::from,
-        )
+        serde_json::from_str::<WebsitePasskeyAccountListWire>(serialized)
+            .map_or_else(|_| Self::invalid(), Self::from)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_the_complete_account_list_atomically() {
+        assert!(matches!(
+            WebsitePasskeyAccountList::from(
+                r#"{"ok":true,"accounts":[{"credentialId":"credential-id","userName":"person@example.test","userDisplayName":"Person"}]}"#,
+            ),
+            WebsitePasskeyAccountList::Ready { accounts, .. } if accounts.len() == 1
+        ));
+    }
 
     #[test]
     fn rejects_the_complete_list_when_any_account_is_malformed() {

@@ -94,7 +94,7 @@ impl Zeroize for PersonalFillValues {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PersonalFillError {
-    #[error("selected secret type {} cannot fill {group:?} fields", .secret_type.as_str())]
+    #[error("selected secret type {secret_type} cannot fill {group:?} fields")]
     GroupMismatch {
         secret_type: SecretType,
         group: PersonalFieldGroup,
@@ -131,7 +131,7 @@ impl fmt::Debug for PersonalFillProjection<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("PersonalFillProjection")
-            .field("secret_type", &self.record.data.secret_type())
+            .field("secret_type", &SecretType::from(&self.record.data))
             .field("group", &self.group)
             .field("kinds", &self.kinds)
             .finish_non_exhaustive()
@@ -163,7 +163,7 @@ impl<'a> TryFrom<&'a PersonalFillProjection<'_>> for GroupRecord<'a> {
             }
             (PersonalFieldGroup::Card, SecretValue::CreditCard(card)) => Ok(Self::Card(card)),
             (group, other) => Err(PersonalFillError::GroupMismatch {
-                secret_type: other.secret_type(),
+                secret_type: SecretType::from(other),
                 group,
             }),
         }
@@ -325,20 +325,13 @@ mod tests {
     use crate::{
         AddressFields, AddressSecret, CreditCardFields, CreditCardSecret, IdentityDocumentFields,
         IdentityDocumentKind, IdentityDocumentSecret, LoginSecret, PersonFields, PersonSecret,
-        SecretId, SecretRecord, SecretType, SecretValue,
+        SecretRecord, SecretType, SecretValue, ValidationError,
     };
     use zeroize::Zeroize;
 
-    fn record(data: SecretValue) -> SecretRecord {
-        SecretRecord {
-            id: SecretId::from_vault_record("secret_personal"),
-            data,
-        }
-    }
-
     fn person() -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::Person(PersonSecret::from_fields(
-            PersonFields {
+        Ok(SecretRecord::from(SecretValue::Person(
+            PersonSecret::try_from(PersonFields {
                 given_name: "Ada",
                 middle_name: "Augusta",
                 family_name: "Lovelace",
@@ -347,13 +340,13 @@ mod tests {
                 mobile_phone: "+44 20 7946 0958",
                 home_phone: "",
                 work_phone: "",
-            },
-        )?)))
+            })?,
+        )))
     }
 
     fn address(address_line2: &str) -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::Address(AddressSecret::from_fields(
-            AddressFields {
+        Ok(SecretRecord::from(SecretValue::Address(
+            AddressSecret::try_from(AddressFields {
                 label: "Home",
                 address_line1: "12 Analytical Row",
                 address_line2,
@@ -361,8 +354,8 @@ mod tests {
                 region: "Greater London",
                 postal_code: "W1 1AA",
                 country: "GB",
-            },
-        )?)))
+            })?,
+        )))
     }
 
     struct CardExpiry<'a> {
@@ -370,9 +363,11 @@ mod tests {
         year: &'a str,
     }
 
-    fn card(expiry: &CardExpiry<'_>) -> anyhow::Result<SecretRecord> {
-        Ok(record(SecretValue::CreditCard(
-            CreditCardSecret::from_fields(CreditCardFields {
+    impl TryFrom<&CardExpiry<'_>> for SecretRecord {
+        type Error = ValidationError;
+
+        fn try_from(expiry: &CardExpiry<'_>) -> Result<Self, Self::Error> {
+            let card = CreditCardSecret::try_from(CreditCardFields {
                 title: "Personal Visa",
                 cardholder_name: "ADA LOVELACE",
                 number: "4111 1111 1111 1111",
@@ -380,8 +375,9 @@ mod tests {
                 expiration_year: expiry.year,
                 cvv: "123",
                 notes: "never projected",
-            })?,
-        )))
+            })?;
+            Ok(Self::from(SecretValue::CreditCard(card)))
+        }
     }
 
     const UNDATED: CardExpiry<'static> = CardExpiry {
@@ -555,7 +551,7 @@ mod tests {
             CardSecurityCode,
         ];
         let filled = Reveal {
-            record: card(&CardExpiry {
+            record: SecretRecord::try_from(&CardExpiry {
                 month: "7",
                 year: "2031",
             })?,
@@ -575,7 +571,7 @@ mod tests {
             ],
         );
         let undated = Reveal {
-            record: card(&UNDATED)?,
+            record: SecretRecord::try_from(&UNDATED)?,
             group: PersonalFieldGroup::Card,
             kinds: &kinds,
         }
@@ -593,8 +589,8 @@ mod tests {
 
     #[test]
     fn empty_values_are_omitted_and_duplicate_kinds_fill_once() -> anyhow::Result<()> {
-        let record = record(SecretValue::Person(PersonSecret::from_fields(
-            PersonFields {
+        let record =
+            SecretRecord::from(SecretValue::Person(PersonSecret::try_from(PersonFields {
                 given_name: "Ada",
                 middle_name: "",
                 family_name: "",
@@ -603,8 +599,7 @@ mod tests {
                 mobile_phone: "",
                 home_phone: "",
                 work_phone: "",
-            },
-        )?));
+            })?));
         let filled = Reveal {
             record,
             group: PersonalFieldGroup::Person,
@@ -623,8 +618,8 @@ mod tests {
 
     #[test]
     fn rejects_records_outside_the_requested_group() -> anyhow::Result<()> {
-        let document = record(SecretValue::IdentityDocument(
-            IdentityDocumentSecret::from_fields(IdentityDocumentFields {
+        let document = SecretRecord::from(SecretValue::IdentityDocument(
+            IdentityDocumentSecret::try_from(IdentityDocumentFields {
                 kind: IdentityDocumentKind::Passport,
                 issuer: "",
                 number: "X1234567",
@@ -634,7 +629,7 @@ mod tests {
                 name_as_printed: "ADA LOVELACE",
             })?,
         ));
-        let login = record(SecretValue::Login(LoginSecret {
+        let login = SecretRecord::from(SecretValue::Login(LoginSecret {
             website_url: "https://example.com".to_owned(),
             username: "ada".to_owned(),
             password: "pw".to_owned(),
@@ -644,7 +639,7 @@ mod tests {
             (person()?, PersonalFieldGroup::Address, SecretType::Person),
             (address("")?, PersonalFieldGroup::Card, SecretType::Address),
             (
-                card(&UNDATED)?,
+                SecretRecord::try_from(&UNDATED)?,
                 PersonalFieldGroup::Person,
                 SecretType::CreditCard,
             ),
@@ -677,8 +672,8 @@ mod tests {
             PersonalFieldGroup::Card,
         ] {
             let filter = crate::SecretTypeFilter::Only(group.record_type());
-            for record in [person()?, address("")?, card(&UNDATED)?] {
-                let listed = filter.matches(record.data.secret_type());
+            for record in [person()?, address("")?, SecretRecord::try_from(&UNDATED)?] {
+                let listed = filter.matches(SecretType::from(&record.data));
                 let admitted = Reveal {
                     record,
                     group,
@@ -732,7 +727,7 @@ mod tests {
     #[test]
     fn values_redact_debug_and_zeroize() -> anyhow::Result<()> {
         let mut values = Reveal {
-            record: card(&CardExpiry {
+            record: SecretRecord::try_from(&CardExpiry {
                 month: "12",
                 year: "2030",
             })?,

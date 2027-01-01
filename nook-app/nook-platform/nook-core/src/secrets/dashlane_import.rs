@@ -10,7 +10,6 @@ use crate::SecretValue;
 use archive::DashlaneArchive;
 
 use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError};
-use std::fmt;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -78,8 +77,7 @@ impl DashlaneExport<'_> {
 impl From<CsvExportError> for DashlaneImportError {
     fn from(error: CsvExportError) -> Self {
         match error {
-            CsvExportError::Archive(ArchiveError::TooLarge) => Self::ExportTooLarge,
-            CsvExportError::Archive(error @ ArchiveError::Invalid) => Self::archive(error),
+            CsvExportError::Archive(error) => Self::from(error),
             CsvExportError::InvalidText => {
                 Self::InvalidArchive("expected UTF-8 CSV or a Dashlane CSV ZIP archive".to_owned())
             }
@@ -87,9 +85,12 @@ impl From<CsvExportError> for DashlaneImportError {
         }
     }
 }
-impl DashlaneImportError {
-    fn archive(_: impl fmt::Display) -> Self {
-        Self::InvalidArchive("invalid export contents".to_owned())
+impl From<ArchiveError> for DashlaneImportError {
+    fn from(error: ArchiveError) -> Self {
+        match error {
+            ArchiveError::TooLarge => Self::ExportTooLarge,
+            ArchiveError::Invalid => Self::InvalidArchive("invalid export contents".to_owned()),
+        }
     }
 }
 #[cfg(test)]

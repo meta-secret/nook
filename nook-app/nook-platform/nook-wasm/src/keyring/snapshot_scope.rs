@@ -40,7 +40,7 @@ pub(super) struct DirectoryRowRequest<'a> {
     pub(super) record: &'a Keyring,
     pub(super) scope: VaultSnapshotScope<'a>,
     pub(super) current_app: &'a CurrentAppId,
-    pub(super) local_protections: &'a [LocalAppProtection],
+    pub(super) local_protections: &'a [LocalAppProtection<'a>],
     pub(super) local_app_ids: &'a [AppId],
     pub(super) session_app_id: &'a str,
 }
@@ -184,7 +184,6 @@ impl<'a> TryFrom<SelectedVaultContext<'a>> for &'a NookKeyringSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::NookDatabase;
     use crate::keyring::NookKeyringLocalAccessKind;
     use nook_core::{AppKey, DeviceAccessProtectionKind, MemberLabelState};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -197,7 +196,7 @@ mod tests {
             Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
         let opened_keyring = personal
             .generate_vault_dek(store_id.clone())
-            .map_err(|rejected| NookDatabase::map_domain_error(rejected.into_cause()))?;
+            .map_err(nook_core::MultiDeviceError::from)?;
         personal = opened_keyring.keyring;
         let current = CurrentAppId::Identified(personal_key.app_id().clone());
         let project = |record: &Keyring| {
@@ -258,7 +257,7 @@ mod tests {
         let travel =
             Keyring::create_with_app_key("Travel", &travel_key, MemberLabelState::Unnamed)?;
         let local_protections = [LocalAppProtection {
-            app_id: work_key.app_id().clone(),
+            app_id: work_key.app_id(),
             protection: DeviceAccessProtectionKind::PasskeyAntiHacker,
         }];
 

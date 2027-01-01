@@ -37,22 +37,22 @@ pub enum JoinConnectSource {
     JoinProvider { connection: StorageConnection },
 }
 
-impl JoinConnectRequest {
+impl From<JoinConnectRequest> for JoinConnectSource {
     /// A session that is not signed in, joins a keyring, and has a sync
     /// row connects through the first one; anything else reads the draft.
-    #[must_use]
-    pub fn source(&self) -> JoinConnectSource {
+    fn from(request: JoinConnectRequest) -> Self {
+        let JoinConnectEnrollment(join_state) = request.join_state;
         match (
-            self.authentication,
-            self.join_state.0,
-            self.sync_providers.first(),
+            request.authentication,
+            join_state,
+            request.sync_providers.into_iter().next(),
         ) {
             (
                 VaultAuthenticationState::Unauthenticated,
                 JoinEnrollmentState::NeedsRequest | JoinEnrollmentState::Pending,
                 Some(first),
             ) => JoinConnectSource::JoinProvider {
-                connection: first.storage_connection(),
+                connection: StorageConnection::from(first),
             },
             (VaultAuthenticationState::Authenticated, _, _)
             | (_, JoinEnrollmentState::None, _)
@@ -131,21 +131,17 @@ mod tests {
     #[test]
     fn a_join_without_a_session_connects_through_the_first_sync_row() -> anyhow::Result<()> {
         let rows = vec![row("first")?, row("second")?];
-        let expected = rows
-            .first()
-            .map(StorageProvider::storage_connection)
-            .ok_or_else(|| anyhow::anyhow!("fixture rows"))?;
+        let expected = StorageConnection::from(row("first")?);
         for join_state in [
             JoinEnrollmentState::NeedsRequest,
             JoinEnrollmentState::Pending,
         ] {
             assert_eq!(
-                request(
+                JoinConnectSource::from(request(
                     VaultAuthenticationState::Unauthenticated,
                     join_state,
                     rows.clone()
-                )
-                .source(),
+                )),
                 JoinConnectSource::JoinProvider {
                     connection: expected.clone()
                 }
@@ -158,30 +154,27 @@ mod tests {
     fn a_session_no_join_or_no_row_reads_the_draft() -> anyhow::Result<()> {
         let rows = vec![row("first")?];
         assert_eq!(
-            request(
+            JoinConnectSource::from(request(
                 VaultAuthenticationState::Authenticated,
                 JoinEnrollmentState::Pending,
                 rows.clone()
-            )
-            .source(),
+            )),
             JoinConnectSource::Draft
         );
         assert_eq!(
-            request(
+            JoinConnectSource::from(request(
                 VaultAuthenticationState::Unauthenticated,
                 JoinEnrollmentState::None,
                 rows
-            )
-            .source(),
+            )),
             JoinConnectSource::Draft
         );
         assert_eq!(
-            request(
+            JoinConnectSource::from(request(
                 VaultAuthenticationState::Unauthenticated,
                 JoinEnrollmentState::Pending,
                 Vec::new()
-            )
-            .source(),
+            )),
             JoinConnectSource::Draft
         );
         Ok(())

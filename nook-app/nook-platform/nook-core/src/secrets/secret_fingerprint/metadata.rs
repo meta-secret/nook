@@ -90,21 +90,43 @@ pub(super) enum ImportMetadataPolicy {
     General,
     Login,
 }
+struct ProviderSections<'a> {
+    body: &'a str,
+    metadata: &'a str,
+}
+
 impl ImportMetadataPolicy {
-    fn markers(self) -> &'static [&'static ImportMetadataMarker] {
-        match self {
+    fn sections(self, normalized: &str) -> ProviderSections<'_> {
+        // The byte offset and the slice must come from the exact same text.
+        // Normalizing repeated carriage returns can change UTF-8 boundaries.
+        let markers: &[&ImportMetadataMarker] = match self {
             Self::General => &IMPORT_METADATA_MARKERS,
             Self::Login => &LOGIN_IMPORT_METADATA_MARKERS,
+        };
+        match markers
+            .iter()
+            .flat_map(|marker| marker.section_indices(normalized))
+            .min()
+        {
+            Some(index) => {
+                let (body, metadata) = normalized.split_at(index);
+                ProviderSections {
+                    body: body.trim_end(),
+                    metadata: metadata.trim(),
+                }
+            }
+            None => ProviderSections {
+                body: normalized,
+                metadata: "",
+            },
         }
     }
 }
+#[derive(derive_more::From)]
 pub(super) struct FingerprintText<'a> {
     value: &'a str,
 }
-impl<'a> FingerprintText<'a> {
-    pub(super) fn new(value: &'a str) -> Self {
-        Self { value }
-    }
+impl FingerprintText<'_> {
     pub(super) fn normalized(&self) -> Zeroizing<String> {
         let replaced = Zeroizing::new(self.value.replace("\r\n", "\n"));
         Zeroizing::new(replaced.trim().to_owned())
@@ -127,11 +149,7 @@ impl ImportMetadataMarker {
         normalized
             .match_indices(heading)
             .filter_map(move |(index, _)| {
-                let prefix: String = normalized
-                    .char_indices()
-                    .take_while(|(position, _)| *position < index)
-                    .map(|(_, character)| character)
-                    .collect();
+                let prefix = normalized.get(..index)?;
                 if index != 0 && !prefix.ends_with("\n\n") {
                     return None;
                 }
@@ -149,50 +167,26 @@ pub(super) struct ProviderNotes<'a> {
 }
 impl ProviderNotes<'_> {
     pub(super) fn neutral(&self) -> Zeroizing<String> {
-        let normalized = FingerprintText::new(self.text).normalized();
-        let marker_index = self
-            .policy
-            .markers()
-            .iter()
-            .flat_map(|marker| marker.section_indices(&normalized))
-            .min();
-        match marker_index {
-            Some(index) => Zeroizing::new(
-                normalized
-                    .char_indices()
-                    .take_while(|(position, _)| *position < index)
-                    .map(|(_, character)| character)
-                    .collect::<String>()
-                    .trim_end()
-                    .to_owned(),
-            ),
-            None => normalized,
+        let normalized = FingerprintText::from(self.text).normalized();
+        match self.policy.sections(&normalized) {
+            ProviderSections { metadata: "", .. } => normalized,
+            sections => Zeroizing::new(sections.body.to_owned()),
         }
     }
     pub(super) fn merge(&self, incoming: &str) -> String {
-        let existing = FingerprintText::new(self.text).normalized();
-        let incoming = FingerprintText::new(incoming).normalized();
+        let existing = FingerprintText::from(self.text).normalized();
+        let incoming = FingerprintText::from(incoming).normalized();
         if incoming.is_empty() || existing == incoming || existing.contains(incoming.as_str()) {
             existing.as_str().to_owned()
         } else if existing.is_empty() || incoming.contains(existing.as_str()) {
             incoming.as_str().to_owned()
         } else {
-            let existing_base = ProviderNotes {
-                text: &existing,
-                policy: self.policy,
-            }
-            .neutral();
-            let incoming_base = ProviderNotes {
-                text: &incoming,
-                policy: self.policy,
-            }
-            .neutral();
-            if existing_base == incoming_base {
-                let incoming_metadata = incoming
-                    .chars()
-                    .skip(incoming_base.chars().count())
-                    .collect::<String>();
-                let incoming_metadata = incoming_metadata.trim();
+            let local_text = FingerprintText::from(existing.as_str()).normalized();
+            let imported_text = FingerprintText::from(incoming.as_str()).normalized();
+            let local = self.policy.sections(&local_text);
+            let imported = self.policy.sections(&imported_text);
+            if local.body == imported.body {
+                let incoming_metadata = imported.metadata;
                 if incoming_metadata.is_empty() || existing.contains(incoming_metadata) {
                     existing.as_str().to_owned()
                 } else {
@@ -212,13 +206,13 @@ mod tests {
     #[test]
     fn normalization_changes_crlf_and_edge_whitespace_only() {
         assert_eq!(
-            FingerprintText::new(" \r\nA\r\nB\rC \t")
+            FingerprintText::from(" \r\nA\r\nB\rC \t")
                 .normalized()
                 .as_str(),
             "A\nB\rC"
         );
         assert_eq!(
-            FingerprintText::new("Mixed CASE\t inside")
+            FingerprintText::from("Mixed CASE\t inside")
                 .normalized()
                 .as_str(),
             "Mixed CASE\t inside"

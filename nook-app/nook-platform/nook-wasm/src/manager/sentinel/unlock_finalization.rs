@@ -11,8 +11,8 @@ use crate::EventDbSaveEventBytes;
 use crate::NookDatabase;
 use crate::NookError;
 use nook_core::{
-    AppKey, MultiDeviceError, SentinelUnlockPolicy, SentinelUnlockQuorum, SentinelUnlockSession,
-    StoreId, VaultMetaState, VaultType,
+    AppKey, MultiDeviceError, SentinelPolicy, SentinelUnlockPolicy, SentinelUnlockQuorum,
+    SentinelUnlockSession, StoreId, VaultMetaState, VaultType,
 };
 #[cfg(test)]
 use std::future;
@@ -28,12 +28,12 @@ impl NookVaultManager {
         let quorum = match session.into_quorum(&identity) {
             Ok(quorum) => quorum,
             Err(rejected) => {
-                let (session, error) = rejected.into_parts();
+                let (session, error) = <(_, _)>::from(rejected);
                 self.sentinel_unlock = UnlockCeremony::from(session);
                 return Err(error.into());
             }
         };
-        Ok(PendingUnlockCompletion::new(self)
+        Ok(PendingUnlockCompletion::from(self)
             .complete(quorum, &identity)
             .await?)
     }
@@ -57,8 +57,8 @@ struct PendingUnlockCompletion<'a> {
     checkpoint: CompletionCheckpoint,
 }
 
-impl<'a> PendingUnlockCompletion<'a> {
-    fn new(manager: &'a mut NookVaultManager) -> Self {
+impl<'a> From<&'a mut NookVaultManager> for PendingUnlockCompletion<'a> {
+    fn from(manager: &'a mut NookVaultManager) -> Self {
         Self {
             manager,
             state: CompletionState::Pending,
@@ -66,7 +66,9 @@ impl<'a> PendingUnlockCompletion<'a> {
             checkpoint: CompletionCheckpoint::Live,
         }
     }
+}
 
+impl PendingUnlockCompletion<'_> {
     async fn complete(
         mut self,
         quorum: SentinelUnlockQuorum<'_>,
@@ -76,7 +78,7 @@ impl<'a> PendingUnlockCompletion<'a> {
             return Err(MultiDeviceError::InvalidSentinelUnlockSession.into());
         }
         let store_id = StoreId::parse(&self.manager.vault.store_id)?;
-        let policy = self.manager.vault.architecture.sentinel.policy()?;
+        let policy = SentinelPolicy::try_from(self.manager.vault.architecture.sentinel)?;
         let ready = quorum.check_context(
             &store_id,
             SentinelUnlockPolicy {
@@ -86,7 +88,7 @@ impl<'a> PendingUnlockCompletion<'a> {
         )?;
         let keys = ready.finalize()?;
         let records = self.manager.stored_records_snapshot();
-        let meta = VaultMetaState::from_stored_records(&records)?;
+        let meta = VaultMetaState::try_from(records.as_slice())?;
         self.manager.apply_vault_keys(keys)?;
         self.manager.vault.meta = meta;
         #[cfg(test)]
@@ -177,7 +179,7 @@ impl CompletionCheckpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manager::{OutboxTarget, PreparedProvider, SyncOutbox};
+    use crate::manager::{OutboxTarget, PreparedProvider, ProviderCacheRef, SyncOutbox};
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         DeviceMode, SentinelGenesisOutput, SentinelUnlockSigning, SentinelVaultUnlockState,
@@ -255,11 +257,12 @@ mod tests {
                     request.clone(),
                     &self.output.stored_records,
                     identity,
-                    &self.signer.public_key(),
+                    &nook_core::DeviceSigningPublicKey::from(&self.signer),
                 )?;
-                session = session
-                    .collect(response)
-                    .map_err(|rejected| rejected.into_parts().1)?;
+                session = session.collect(response).map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?;
             }
             Ok(session)
         }
@@ -268,14 +271,14 @@ mod tests {
             let mut manager = NookVaultManager::new();
             manager.vault.store_id = self.output.store_id.to_string();
             manager.vault.architecture = self.output.architecture.clone();
-            manager.vault.meta = VaultMetaState::from_stored_records(&self.output.stored_records)?;
+            manager.vault.meta = VaultMetaState::try_from(self.output.stored_records.as_slice())?;
             manager.device.identity_private_key = self.identity.secret_string().into_inner().into();
             manager.storage.provider =
                 PreparedProvider::github_fixture("configured-test-provider", "owner/repository")?;
             manager.event_log.signing_public_key =
                 nook_core::DeviceSigningPublicKey::Ed25519Hex("ab".repeat(32));
             manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-                provider: manager.storage.provider.cache_ref(),
+                provider: (&manager.storage.provider).into(),
                 connection: WasmFixture::github_connection(
                     "pending-test-token",
                     "owner/repository",
@@ -317,7 +320,10 @@ mod tests {
             assert!(manager.event_log.heads.is_empty());
             assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
             // The configured provider stays prepared.
-            assert_eq!(manager.local_cache_ref(), "github:owner/repository:");
+            assert_eq!(
+                ProviderCacheRef::from(&manager.storage.provider),
+                ProviderCacheRef::from("github:owner/repository:")
+            );
             assert!(
                 secrecy::ExposeSecret::expose_secret(&manager.device.identity_private_key)
                     == self.identity.secret_string().as_str()
@@ -332,8 +338,11 @@ mod tests {
         let quorum = fixture
             .ready_session(&fixture.output.stored_records)?
             .into_quorum(&fixture.identity)
-            .map_err(|rejected| rejected.into_parts().1)?;
-        let mut completion = PendingUnlockCompletion::new(&mut manager);
+            .map_err(|rejected| {
+                let (_, error) = <(_, _)>::from(rejected);
+                error
+            })?;
+        let mut completion = PendingUnlockCompletion::from(&mut manager);
         completion.checkpoint = CompletionCheckpoint::PendingAt(CompletionStep::EventLogRead);
         let mut future = Box::pin(completion.complete(quorum, &fixture.identity));
         assert!(matches!(
@@ -374,9 +383,12 @@ mod tests {
             let quorum = fixture
                 .ready_session(&fixture.output.stored_records)?
                 .into_quorum(&fixture.identity)
-                .map_err(|rejected| rejected.into_parts().1)?;
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?;
             let mut future = Box::pin(
-                PendingUnlockCompletion::new(&mut manager).complete(quorum, &fixture.identity),
+                PendingUnlockCompletion::from(&mut manager).complete(quorum, &fixture.identity),
             );
             assert!(matches!(
                 future
@@ -443,29 +455,27 @@ mod tests {
                 CompletionStep::AccessResult,
             ] {
                 let mut manager = fixture.manager()?;
+                let store_id = manager.vault.store_id.clone();
                 // A signed genesis root needs VaultImported before its Sentinel operations.
                 let mut operations = vec![VaultOperation::VaultImported {
-                    source_content_hash: nook_auth2::Sha256Hex::from_trusted("0".repeat(64)),
+                    source_content_hash: nook_auth2::Sha256Hex::try_from("0".repeat(64))?,
                     secrets: Vec::new(),
                 }];
-                operations.extend(fixture.output.operations());
-                let epoch = EventId::from_sha256_hex(
-                    nook_auth2::Sha256Hex::from_bytes(fixture.output.store_id.as_str().as_bytes())
-                        .as_str(),
-                )?;
+                operations.extend(Vec::<VaultOperation>::from(&fixture.output));
+                let epoch = EventId::initial_key_epoch(&store_id);
                 let signed = nook_core::AppendEventInput::build(nook_core::AppendEventInput {
                     store_id: &fixture.output.store_id,
                     signing_identity: &fixture.signer,
                     parents: Vec::new().into(),
                     key_epoch: &epoch,
-                    created_at: &IsoTimestamp::from_trusted("2026-09-04T00:00:00Z".to_owned()),
+                    created_at: &IsoTimestamp::parse("2026-09-04T00:00:00Z")?,
                     operations,
                 })?;
                 let bytes = nook_core::EventStorageBytes::try_from(&signed)?;
                 let event = nook_core::VaultEvent::from(signed);
                 let event_id = event.validate_envelope(&fixture.output.store_id)?;
                 NookDatabase::save_event_bytes(EventDbSaveEventBytes {
-                    store_id: fixture.output.store_id.as_str(),
+                    store_id: &store_id,
                     event_id: &event_id,
                     bytes: &bytes,
                 })
@@ -473,8 +483,11 @@ mod tests {
                 let quorum = fixture
                     .ready_session(&fixture.output.stored_records)?
                     .into_quorum(&fixture.identity)
-                    .map_err(|rejected| rejected.into_parts().1)?;
-                let mut completion = PendingUnlockCompletion::new(&mut manager);
+                    .map_err(|rejected| {
+                        let (_, error) = <(_, _)>::from(rejected);
+                        error
+                    })?;
+                let mut completion = PendingUnlockCompletion::from(&mut manager);
                 completion.checkpoint = CompletionCheckpoint::FailAt(step);
                 let error = completion
                     .complete(quorum, &fixture.identity)
@@ -496,7 +509,7 @@ mod tests {
                         .verified_vaults
                         .is_empty()
                 );
-                NookDatabase::clear_local_event_store(fixture.output.store_id.as_str()).await?;
+                NookDatabase::clear_local_event_store(&store_id).await?;
             }
             let mut manager = fixture.manager()?;
             manager.sentinel_unlock =

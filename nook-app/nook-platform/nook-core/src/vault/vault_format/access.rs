@@ -101,7 +101,7 @@ pub(in crate::vault) struct ResolvedRecords {
 
 impl DeviceRecords {
     pub(in crate::vault) fn open(self, identity: &AppKey) -> VaultResult<ResolvedRecords> {
-        let envelopes = VaultRecordView::new(&self.records).auth_envelopes(identity)?;
+        let envelopes = VaultRecordView::from(self.records.as_slice()).auth_envelopes(identity)?;
         let keys = VaultKeys {
             secrets_key: identity.decrypt_envelope(&envelopes.secrets_key)?,
             members_key: identity.decrypt_envelope(&envelopes.members_key)?,
@@ -146,6 +146,6 @@ impl From<ResolvedRecords> for VaultKeys {
 
 impl ResolvedRecords {
     pub(in crate::vault) fn meta(&self) -> VaultResult<VaultMetaState> {
-        Ok(VaultMetaState::from_stored_records(&self.records)?)
+        Ok(VaultMetaState::try_from(self.records.as_slice())?)
     }
 }

@@ -2,7 +2,9 @@
 //! The feed remains unreadable until the next live provider response.
 use super::super::checkpoint::{Feed, LocalCoverage};
 use super::{AuthorizedScope, LogInventories, PreparedRemote, PullDiscovery, RemoteProvider};
-use super::{CredentialGeneration, InventoryCursor, NativeScope};
+use super::{
+    CredentialGeneration, InventoryCursor, NativeScope, ProviderCacheRef, ProviderFloorRef,
+};
 use crate::NookError;
 use crate::storage::CheckpointDevice;
 use crate::storage::cloud_floor::{CloudFloor, CloudResume, Cursor, Restoration, Restored};
@@ -35,7 +37,7 @@ impl PreparedRemote {
             // resuming a zone token, even for identical private target names.
             RemoteProvider::ICloud(provider) => (
                 &provider.token,
-                Sha256Hex::from_bytes(self.floor_ref()?.as_bytes()),
+                Sha256Hex::from_bytes(ProviderFloorRef::try_from(self)?.target.as_bytes()),
             ),
             RemoteProvider::S3(_) => return Err(NookError::CloudInventoryConflict),
         };
@@ -59,7 +61,7 @@ impl PreparedRemote {
         if matches!(self.provider, RemoteProvider::S3(_)) {
             return Ok(());
         }
-        let target = self.floor_ref()?;
+        let ProviderFloorRef { target } = ProviderFloorRef::try_from(self)?;
         let location = request.location;
         let state = request.inventories.native.log(&target, location);
         let interrupted = state.begin();
@@ -68,7 +70,7 @@ impl PreparedRemote {
             .logs
             .entry(location.clone())
             .or_default();
-        let provider = self.cache_ref();
+        let provider = ProviderCacheRef::from(self);
         let session = self.live_session(&request.device)?;
         if !interrupted && log.sessions.get(&provider) == Some(&session) {
             return Ok(());
@@ -150,14 +152,14 @@ impl LogInventories {
             ids,
             generation,
         } = request;
-        let provider = remote.cache_ref();
+        let provider = ProviderCacheRef::from(remote);
         let cursor = match (&remote.provider, cursor) {
             (RemoteProvider::Github(github), Cursor::Github { account, state })
                 if account == github.account =>
             {
                 let store = GitHubEventStore {
                     token: &github.token,
-                    repo: github.repository.as_str(),
+                    repo: (&github.repository).into(),
                     placed,
                 };
                 let inventory = GitHubDiscovery::restore(state, &store, ids)?;

@@ -32,7 +32,7 @@ impl SecretTypeFilter {
     pub fn matches(self, candidate: SecretType) -> bool {
         match self {
             Self::All => true,
-            Self::Category(category) => candidate.category() == category,
+            Self::Category(category) => SecretCategory::from(candidate) == category,
             Self::Only(expected) => expected == candidate,
         }
     }
@@ -153,7 +153,7 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
                 _ => {}
             }
             let record = Self::decrypt_record(row.id, row.kind, row.payload, self.crypto)?;
-            records.push(record.list_item());
+            records.push(SecretListItem::from(&record));
         }
         Ok(SecretPage {
             records,
@@ -179,7 +179,7 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
                     if crate::SecretPageOffset::from(total) >= offset
                         && crate::SecretPageLimit::from(records.len()) < limit =>
                 {
-                    records.push(record.list_item());
+                    records.push(SecretListItem::from(&record));
                 }
                 _ => {}
             }
@@ -211,16 +211,12 @@ impl<'a, S: BuildHasher> VaultSecretSession<'a, S> {
 }
 
 /// Owned projected user records awaiting replacement or armored hydration.
+#[derive(derive_more::From)]
 pub struct VaultUserRecordBatch {
     records: Vec<StoredSecretRecord>,
 }
 
 impl VaultUserRecordBatch {
-    #[must_use]
-    pub fn new(records: Vec<StoredSecretRecord>) -> Self {
-        Self { records }
-    }
-
     /// Replace only encrypted user records, retaining all metadata buckets.
     pub fn replace(self, state: &mut VaultMetaState) {
         state.secrets.clear();
@@ -247,7 +243,7 @@ impl VaultUserRecordBatch {
 
 #[cfg(test)]
 mod tests {
-    use crate::{AppKey, SecretType, SessionError, VaultError};
+    use crate::{AppKey, SecretPayloadYaml, SecretType, SessionError, VaultError};
 
     use std::slice;
 
@@ -290,22 +286,21 @@ mod tests {
         let identity = AppKey::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let ciphertext = crypto.encrypt_value(
+        let ciphertext = crypto.encrypt_value(&SecretPayloadYaml::try_from(
             &SecretValue::ApiKey(ApiKeySecret {
                 website_url: "https://example.com".to_owned(),
                 key: "secret-value".to_owned(),
                 expires_at: String::new(),
-            })
-            .to_yaml()?,
-        )?;
+            }),
+        )?)?;
 
         let old_id = SecretId::from_vault_record("secret_old00000010");
-        let mut state = VaultMetaState::from_stored_records(slice::from_ref(&auth))?;
+        let mut state = VaultMetaState::try_from(slice::from_ref(&auth))?;
         state.secrets.insert(
             old_id.clone(),
             (
                 SecretType::ApiKey,
-                StoredRecordPayload::from_trusted("stale".to_owned()),
+                StoredRecordPayload::from("stale".to_owned()),
             ),
         );
 
@@ -316,7 +311,7 @@ mod tests {
             value: StoredRecordPayload::from(ciphertext),
         }];
 
-        let db = VaultUserRecordBatch::new(user_records).hydrate(&crypto, &mut state)?;
+        let db = VaultUserRecordBatch::from(user_records).hydrate(&crypto, &mut state)?;
 
         assert!(db.list().iter().any(|record| record.id == new_id));
         assert!(!state.secrets.contains_key(&old_id));
@@ -342,7 +337,7 @@ mod tests {
                 password: password.to_owned(),
                 notes: String::new(),
             });
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             Ok((
                 id,
                 (SecretType::Login, StoredRecordPayload::from(ciphertext)),
@@ -359,7 +354,7 @@ mod tests {
                 title: title.to_owned(),
                 note: "private note body".to_owned(),
             });
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             Ok((
                 id,
                 (
@@ -497,7 +492,7 @@ mod tests {
             .first()
             .unwrap_or_else(|| panic!("search page must contain one record"));
         assert_eq!(record.id.as_str(), "secret_c0000000000");
-        assert_eq!(record.secret_type(), SecretType::SecureNote);
+        assert_eq!(SecretType::from(record), SecretType::SecureNote);
         Ok(())
     }
 
@@ -548,7 +543,7 @@ mod tests {
                 invalid_id,
                 (
                     SecretType::Login,
-                    StoredRecordPayload::from_trusted("not-age-ciphertext".to_owned()),
+                    StoredRecordPayload::from("not-age-ciphertext".to_owned()),
                 ),
             ),
         ]);

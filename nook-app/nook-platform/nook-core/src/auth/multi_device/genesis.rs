@@ -70,7 +70,7 @@ impl<'a> TryFrom<&'a SimpleKeyringGenesisOperationsInput<'a>> for GenesisRoster<
             keys: request.keys,
             enrolled_at: request.created_at,
         })?;
-        let grants = VaultMetaState::from_stored_records(&records)?;
+        let grants = VaultMetaState::try_from(records.as_slice())?;
         Ok(Self { request, grants })
     }
 }
@@ -145,7 +145,7 @@ mod tests {
             app_id: second.app_id().clone(),
             auth_id: second.auth_id(),
             public_key: second.public_key(),
-            signing_public_key: second_signing.public_key(),
+            signing_public_key: DeviceSigningPublicKey::from(&second_signing),
             label: MemberLabelState::Named("Phone".to_owned()),
         })?;
         let keys = crate::VaultKeys::generate()?;
@@ -153,7 +153,7 @@ mod tests {
             keyring: &keyring,
             keys: &keys,
             current_app_id: current.app_id(),
-            current_signing_public_key: &current_signing.public_key(),
+            current_signing_public_key: &DeviceSigningPublicKey::from(&current_signing),
             created_at: "2026-08-14T00:00:00Z",
         };
         assert!(matches!(
@@ -168,23 +168,23 @@ mod tests {
         assert_eq!(operations.len(), 2);
         assert!(operations.iter().any(|operation| matches!(
             operation, VaultOperation::JoinApproved { device_id, signing_public_key, .. }
-                if device_id == current.app_id() && signing_public_key == &current_signing.public_key()
+                if device_id == current.app_id() && signing_public_key == &DeviceSigningPublicKey::from(&current_signing)
         )));
         let bound = keyring.set_member_signing_public_key(KeyringMemberSigningUpdate {
             app_id: current.app_id(),
-            signing_public_key: &current_signing.public_key(),
+            signing_public_key: &DeviceSigningPublicKey::from(&current_signing),
         })?;
         let admitted = SimpleKeyringGenesisOperationsInput {
             keyring: &bound,
             keys: &keys,
             current_app_id: current.app_id(),
-            current_signing_public_key: &current_signing.public_key(),
+            current_signing_public_key: &DeviceSigningPublicKey::from(&current_signing),
             created_at: "2026-08-14T00:00:00Z",
         };
         assert_eq!(admitted.operations()?.len(), 2);
         assert!(matches!(
             SimpleKeyringGenesisOperationsInput {
-                current_signing_public_key: &second_signing.public_key(),
+                current_signing_public_key: &DeviceSigningPublicKey::from(&second_signing),
                 ..admitted
             }
             .operations(),
@@ -197,11 +197,11 @@ mod tests {
                 signing_public_key,
                 ..
             } if device_id == second.app_id()
-                && signing_public_key == &second_signing.public_key()
+                && signing_public_key == &DeviceSigningPublicKey::from(&second_signing)
         )));
         let mut state = VaultMetaState::default();
         for operation in &operations {
-            VaultMetaOperationApplier::new(&mut state).apply(&VaultMetaOperationRequest {
+            VaultMetaOperationApplier::from(&mut state).apply(&VaultMetaOperationRequest {
                 operation,
                 requested_at: &IsoTimestamp::parse("2026-08-14T00:00:00Z")?,
             })?;

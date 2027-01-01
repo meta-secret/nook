@@ -16,19 +16,13 @@ use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Tsify, strum::IntoStaticStr,
+)]
+#[strum(serialize_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum SharedJoinerIdentityKind {
     Email,
-}
-
-impl SharedJoinerIdentityKind {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Email => "email",
-        }
-    }
 }
 
 /// Whom a shared invite names: an authorized account of a given kind, or no
@@ -63,43 +57,44 @@ pub struct ProviderReplicationCapability {
     pub shared: SharedReplication,
 }
 
-impl ProviderKind {
+impl From<ProviderKind> for ProviderReplicationCapability {
     /// Local, local-folder, GitHub, and S3 rows replicate personal vaults
     /// only: an invite either carries their one credential or the joiner sets
     /// one up. Google Drive and iCloud replicate both; a Drive invite names
     /// the joiner's Google account.
-    #[must_use]
-    pub const fn replication_capability(self) -> ProviderReplicationCapability {
-        let shared = match self {
-            Self::Local | Self::LocalFolder | Self::Github | Self::S3 => {
-                SharedReplication::Unsupported
-            }
-            Self::OauthFile(OAuthFilePreset::GoogleDrive) => SharedReplication::Supported(
+    fn from(kind: ProviderKind) -> Self {
+        let shared = match kind {
+            ProviderKind::Local
+            | ProviderKind::LocalFolder
+            | ProviderKind::Github
+            | ProviderKind::S3 => SharedReplication::Unsupported,
+            ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive) => SharedReplication::Supported(
                 ProviderJoinerIdentity::Required(SharedJoinerIdentityKind::Email),
             ),
-            Self::OauthFile(OAuthFilePreset::ICloud) => {
+            ProviderKind::OauthFile(OAuthFilePreset::ICloud) => {
                 SharedReplication::Supported(ProviderJoinerIdentity::NotRequired)
             }
         };
-        ProviderReplicationCapability {
-            kind: self,
+        Self {
+            kind,
             personal: ReplicationSupport::Supported,
             shared,
         }
     }
 }
 
-impl ProviderReplicationCapability {
+impl From<&ProviderReplicationCapability> for keys::ProviderPickerKey {
     /// The translation key of the label a provider picker shows for this
     /// capability: personal and shared replication, or personal only.
-    #[must_use]
-    pub const fn label_translation_key(&self) -> keys::ProviderPickerKey {
-        match self.shared {
-            SharedReplication::Supported(_) => keys::ProviderPickerKey::CapabilityPersonalShared,
-            SharedReplication::Unsupported => keys::ProviderPickerKey::CapabilityPersonalOnly,
+    fn from(capability: &ProviderReplicationCapability) -> Self {
+        match capability.shared {
+            SharedReplication::Supported(_) => Self::CapabilityPersonalShared,
+            SharedReplication::Unsupported => Self::CapabilityPersonalOnly,
         }
     }
+}
 
+impl ProviderReplicationCapability {
     #[must_use]
     pub const fn supports(&self, replication: ReplicationType) -> ReplicationSupport {
         match (replication, self.shared) {
@@ -120,8 +115,8 @@ impl ProviderReplicationCapability {
             ReplicationSupport::Supported => Ok(self),
             ReplicationSupport::Unsupported => {
                 Err(ValidationError::UnsupportedProviderReplication {
-                    provider: self.kind.label().to_owned(),
-                    replication_type: replication.as_str().to_owned(),
+                    provider: <&str>::from(self.kind).to_owned(),
+                    replication_type: <&str>::from(replication).to_owned(),
                 })
             }
         }
@@ -134,8 +129,7 @@ impl VaultArchitecture {
         kind: ProviderKind,
     ) -> ValidationResult<ProviderReplicationCapability> {
         self.validate()?;
-        kind.replication_capability()
-            .validate(self.replication_type)
+        ProviderReplicationCapability::from(kind).validate(self.replication_type)
     }
 }
 
@@ -153,15 +147,15 @@ mod tests {
             ProviderKind::S3,
         ] {
             assert_eq!(
-                kind.replication_capability().label_translation_key(),
+                keys::ProviderPickerKey::from(&ProviderReplicationCapability::from(kind)),
                 keys::ProviderPickerKey::CapabilityPersonalOnly
             );
         }
         for preset in [OAuthFilePreset::GoogleDrive, OAuthFilePreset::ICloud] {
             assert_eq!(
-                ProviderKind::OauthFile(preset)
-                    .replication_capability()
-                    .label_translation_key(),
+                keys::ProviderPickerKey::from(&ProviderReplicationCapability::from(
+                    ProviderKind::OauthFile(preset)
+                )),
                 keys::ProviderPickerKey::CapabilityPersonalShared
             );
         }
@@ -176,9 +170,8 @@ mod tests {
             ProviderKind::S3,
         ];
         for kind in personal_only {
-            let capability = kind
-                .replication_capability()
-                .validate(ReplicationType::Personal)?;
+            let capability =
+                ProviderReplicationCapability::from(kind).validate(ReplicationType::Personal)?;
             assert_eq!(capability.shared, SharedReplication::Unsupported);
             assert_eq!(
                 capability.supports(ReplicationType::Shared),
@@ -186,15 +179,17 @@ mod tests {
             );
         }
         assert_eq!(
-            ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive)
-                .replication_capability()
-                .validate(ReplicationType::Shared)?
-                .shared,
+            ProviderReplicationCapability::from(ProviderKind::OauthFile(
+                OAuthFilePreset::GoogleDrive
+            ))
+            .validate(ReplicationType::Shared)?
+            .shared,
             SharedReplication::Supported(ProviderJoinerIdentity::Required(
                 SharedJoinerIdentityKind::Email
             ))
         );
-        let icloud = ProviderKind::OauthFile(OAuthFilePreset::ICloud).replication_capability();
+        let icloud =
+            ProviderReplicationCapability::from(ProviderKind::OauthFile(OAuthFilePreset::ICloud));
         assert_eq!(
             icloud.shared,
             SharedReplication::Supported(ProviderJoinerIdentity::NotRequired)
@@ -206,8 +201,7 @@ mod tests {
         // The error names the provider and the replication, nothing empty.
         for (kind, provider) in [(ProviderKind::S3, "s3"), (ProviderKind::Github, "github")] {
             assert_eq!(
-                kind.replication_capability()
-                    .validate(ReplicationType::Shared),
+                ProviderReplicationCapability::from(kind).validate(ReplicationType::Shared),
                 Err(ValidationError::UnsupportedProviderReplication {
                     provider: provider.to_owned(),
                     replication_type: "shared".to_owned(),
@@ -215,8 +209,7 @@ mod tests {
             );
         }
         assert_eq!(
-            ProviderKind::Github
-                .replication_capability()
+            ProviderReplicationCapability::from(ProviderKind::Github)
                 .validate(ReplicationType::Shared)
                 .map_err(|error| error.to_string()),
             Err("errors.validation.unsupported_provider_replication:github:shared".to_owned())
@@ -227,7 +220,7 @@ mod tests {
     #[test]
     fn grouped_architecture_matrix_validates_provider_replication() -> anyhow::Result<()> {
         let drive = ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive);
-        let simple_personal = VaultArchitecture::simple_personal(DeviceMode::Standard);
+        let simple_personal = VaultArchitecture::default();
         simple_personal.validate_for_provider(ProviderKind::Github)?;
         simple_personal.validate_for_provider(drive)?;
 

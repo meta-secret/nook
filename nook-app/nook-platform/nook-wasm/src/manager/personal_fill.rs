@@ -69,7 +69,8 @@ mod tests {
     use crate::types::NookPersonalFillRequest;
     use nook_core::{
         AddressFields, AddressSecret, CreditCardFields, CreditCardSecret, PersonalFieldGroup,
-        PersonalFieldKind, SecretId, SecretValue, StoredRecordPayload, VaultCrypto, VaultKeys,
+        PersonalFieldKind, SecretId, SecretPayloadYaml, SecretType, SecretValue,
+        StoredRecordPayload, VaultCrypto, VaultKeys,
     };
 
     const ADDRESS_ID: &str = "secret_SMypl8K0w9a";
@@ -80,7 +81,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let mut manager = NookVaultManager::new();
-        let address = SecretValue::Address(AddressSecret::from_fields(AddressFields {
+        let address = SecretValue::Address(AddressSecret::try_from(AddressFields {
             label: "Home",
             address_line1: "12 Analytical Row",
             address_line2: "Flat 3",
@@ -89,7 +90,7 @@ mod tests {
             postal_code: "W1 1AA",
             country: "GB",
         })?);
-        let card = SecretValue::CreditCard(CreditCardSecret::from_fields(CreditCardFields {
+        let card = SecretValue::CreditCard(CreditCardSecret::try_from(CreditCardFields {
             title: "Personal Visa",
             cardholder_name: "ADA LOVELACE",
             number: "4111111111111111",
@@ -99,13 +100,16 @@ mod tests {
             notes: "never projected",
         })?);
         for (id, value) in [(ADDRESS_ID, address), (CARD_ID, card)] {
-            let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+            let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
             manager.vault.meta.secrets.insert(
                 SecretId::parse(id)?,
-                (value.secret_type(), StoredRecordPayload::from(ciphertext)),
+                (
+                    SecretType::from(&value),
+                    StoredRecordPayload::from(ciphertext),
+                ),
             );
         }
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
         Ok(manager)
     }
 

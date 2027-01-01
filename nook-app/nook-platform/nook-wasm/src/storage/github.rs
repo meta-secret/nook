@@ -102,7 +102,7 @@ impl GitHubStorageClient<'_> {
 
         let status = response.status();
         let text = Operation::AuthenticatedUser.response_text(response).await?;
-        GitHubApiResponses::github_username_response(GitHubStorageClientGithubUsernameResponse {
+        GitHubOwner::try_from(GitHubStorageClientGithubUsernameResponse {
             status,
             text: &text,
         })
@@ -121,9 +121,7 @@ impl GitHubStorageClient<'_> {
             .await
             .map_err(|error| Operation::RepositoryCheck.transport(error))?;
 
-        if let RepositoryLookup::Exists =
-            GitHubApiResponses::github_repo_check_result(check.status())?
-        {
+        if let RepositoryLookup::Exists = RepositoryLookup::try_from(check.status())? {
             return Ok(());
         }
 
@@ -167,7 +165,6 @@ impl GitHubStorageClient<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_fixtures::WasmFixture;
     use reqwest::header::AUTHORIZATION;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -199,7 +196,7 @@ mod tests {
             headers.get(USER_AGENT).map(HeaderValue::as_bytes),
             Some(&b"nook-wasm"[..])
         );
-        let token = WasmFixture::secret("TEST-ONLY-pat")?;
+        let token = ProviderSecretText::try_from("TEST-ONLY-pat".to_owned())?;
         let request = GitHubStorageClient::new(&token)?
             .call(GitHubRequest {
                 method: Method::GET,

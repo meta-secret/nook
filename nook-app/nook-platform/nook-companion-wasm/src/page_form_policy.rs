@@ -30,7 +30,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn expand_identity_text(value: &str) -> String {
-    AuthenticationControlText::new(value).expand_identity_text()
+    AuthenticationControlText::from(value).expand_identity_text()
 }
 
 #[wasm_bindgen]
@@ -75,7 +75,7 @@ impl NookLoginContextObservation {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn looks_like_one_time_code_auto_submit_signal(signal: &str) -> bool {
-    AuthenticationControlText::new(signal).looks_like_one_time_code_auto_submit_signal()
+    AuthenticationControlText::from(signal).looks_like_one_time_code_auto_submit_signal()
 }
 
 #[wasm_bindgen]
@@ -94,7 +94,7 @@ impl NookLoginContextObservation {
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen label predicate export"))] pub fn looks_like_authentication_container_identity(identity: &str) -> bool {
     matches!(
-        AuthenticationControlText::new(identity).authentication_container_identity(),
+        AuthenticationControlText::from(identity).authentication_container_identity(),
         AuthenticationContainerIdentity::Authentication
     )
 }

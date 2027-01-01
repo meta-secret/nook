@@ -20,8 +20,9 @@ use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::{
-    FlowFailure, GitHubRequest, InviteJoinStep, InviteRefusal, NookFailure, ProviderFailure,
-    ProviderFailureCause, ProviderRequest, Refusal, SignInFailure, StatusMeaning, VaultFailure,
+    FlowFailure, GitHubRequest, InviteJoinFailure, InviteJoinStep, InviteRefusal, NookFailure,
+    ProviderFailure, ProviderFailureCause, ProviderRequest, Refusal, SignInFailure, StatusMeaning,
+    VaultFailure,
 };
 use crate::EnrollmentErrorKind;
 
@@ -31,13 +32,88 @@ use crate::EnrollmentErrorKind;
 #[tsify(type = "string")]
 pub struct MessageKey(Cow<'static, str>);
 
-impl MessageKey {
-    /// The key of a built-in message.
-    #[must_use]
-    pub fn of(key: impl TranslationKey) -> Self {
-        Self(Cow::Borrowed(key.as_str()))
+impl From<keys::AuthStorageKey> for MessageKey {
+    fn from(key: keys::AuthStorageKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
     }
+}
 
+impl From<keys::DeviceProtectionKey> for MessageKey {
+    fn from(key: keys::DeviceProtectionKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::ErrorsKey> for MessageKey {
+    fn from(key: keys::ErrorsKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::ExtensionKey> for MessageKey {
+    fn from(key: keys::ExtensionKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::IdentityControlKey> for MessageKey {
+    fn from(key: keys::IdentityControlKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::JoinKey> for MessageKey {
+    fn from(key: keys::JoinKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::PasswordImportKey> for MessageKey {
+    fn from(key: keys::PasswordImportKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::ProviderIdentitiesKey> for MessageKey {
+    fn from(key: keys::ProviderIdentitiesKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::ProviderSetupKey> for MessageKey {
+    fn from(key: keys::ProviderSetupKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::ReceiverKey> for MessageKey {
+    fn from(key: keys::ReceiverKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::SettingsKey> for MessageKey {
+    fn from(key: keys::SettingsKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl From<keys::ToastsKey> for MessageKey {
+    fn from(key: keys::ToastsKey) -> Self {
+        Self(Cow::Borrowed(TranslationKey::as_str(key)))
+    }
+}
+
+impl TryFrom<&str> for MessageKey {
+    type Error = UnknownMessageKey;
+
+    /// Admit a key a host names, such as its operation's failure message.
+    fn try_from(key: &str) -> Result<Self, Self::Error> {
+        Self::try_from(key.to_owned())
+    }
+}
+
+impl MessageKey {
     #[cfg(test)]
     pub(super) fn assert_translated(&self) {
         let Self(key) = self;
@@ -102,10 +178,9 @@ pub struct FailureReportRequest {
     pub operation: MessageKey,
 }
 
-impl FailureReportRequest {
-    #[must_use]
-    pub fn report(self) -> FailureReport {
-        self.failure.report(self.operation)
+impl From<FailureReportRequest> for FailureReport {
+    fn from(request: FailureReportRequest) -> Self {
+        request.failure.report(request.operation)
     }
 }
 
@@ -140,40 +215,16 @@ impl NookFailure {
     pub(super) fn primary_cause(&self) -> &Self {
         let mut cause = self;
         while let Self::Flow(flow) = cause {
-            cause = flow.source();
+            cause = flow.into();
         }
         cause
-    }
-
-    #[must_use]
-    pub fn recovery_kind(&self) -> VaultRecoveryErrorKind {
-        if let Self::Refusal(Refusal::SentinelCeremonyRequired) = self.primary_cause() {
-            VaultRecoveryErrorKind::SentinelCeremonyRequired
-        } else {
-            VaultRecoveryErrorKind::Other
-        }
-    }
-
-    /// A missing file does not establish that its repository is missing.
-    #[must_use]
-    pub fn github_repository(&self) -> GitHubRepositoryOutcome {
-        if let Self::Provider(ProviderFailure {
-            request: ProviderRequest::GitHub(GitHubRequest::RepositoryCheck),
-            cause: ProviderFailureCause::Answered(answer),
-        }) = self.primary_cause()
-            && let StatusMeaning::NotFound = StatusMeaning::from(*answer)
-        {
-            GitHubRepositoryOutcome::NotFound
-        } else {
-            GitHubRepositoryOutcome::Other
-        }
     }
 
     /// The message this failure shows, given the message of the operation
     /// it stopped, and the record a host logs.
     #[must_use]
     pub fn report(self, operation: MessageKey) -> FailureReport {
-        let message_key = match self.message() {
+        let message_key = match FailureMessage::from(&self) {
             FailureMessage::Own(key) => key,
             FailureMessage::Operation => operation.clone(),
         };
@@ -183,47 +234,84 @@ impl NookFailure {
             failure: self,
         }
     }
+}
 
-    fn message(&self) -> FailureMessage {
-        match self {
-            Self::Provider(failure) => failure.message(),
-            Self::Refusal(refusal) => refusal.message(),
-            Self::Validation(kind) => FailureMessage::Own(MessageKey::of(kind.translation_key())),
-            Self::Engine(failure) => failure.message(),
-            Self::Draft(gap) => FailureMessage::Own(MessageKey::of(gap.translation_key())),
-            Self::Browser(failure) => failure.message(),
-            Self::SignIn(failure) => failure.message(),
-            Self::Flow(FlowFailure::InviteJoin(join)) => match join.source.invite_message() {
-                own @ FailureMessage::Own(_) => own,
-                FailureMessage::Operation => FailureMessage::Own(join.step.operation()),
-            },
-            Self::Flow(FlowFailure::ProviderSync(sync)) => sync.source.message(),
-            Self::Vault(VaultFailure::Enrollment(reason)) => FailureMessage::from(*reason),
-            Self::LocalStore(_)
-            | Self::Crypto(_)
-            | Self::Format(_)
-            | Self::Vault(_)
-            | Self::Foreign(_) => FailureMessage::Operation,
+impl From<&InviteJoinFailure> for FailureMessage {
+    fn from(join: &InviteJoinFailure) -> Self {
+        let cause = join.source.primary_cause();
+        if let NookFailure::SignIn(SignInFailure::GoogleCancelled) = cause {
+            return Self::Own(MessageKey::from(keys::JoinKey::GoogleCancelled));
+        }
+        if let NookFailure::SignIn(SignInFailure::GooglePopupBlocked) = cause {
+            return Self::Own(MessageKey::from(keys::JoinKey::GooglePopupBlocked));
+        }
+        match Self::from(join.source.as_ref()) {
+            own @ Self::Own(_) => own,
+            Self::Operation => Self::Own(MessageKey::from(join.step)),
         }
     }
+}
 
-    fn invite_message(&self) -> FailureMessage {
-        if let Self::SignIn(SignInFailure::GoogleCancelled) = self.primary_cause() {
-            FailureMessage::Own(MessageKey::of(keys::JoinKey::GoogleCancelled))
-        } else if let Self::SignIn(SignInFailure::GooglePopupBlocked) = self.primary_cause() {
-            FailureMessage::Own(MessageKey::of(keys::JoinKey::GooglePopupBlocked))
+impl From<&NookFailure> for VaultRecoveryErrorKind {
+    fn from(failure: &NookFailure) -> Self {
+        if let NookFailure::Refusal(Refusal::SentinelCeremonyRequired) = failure.primary_cause() {
+            Self::SentinelCeremonyRequired
         } else {
-            self.message()
+            Self::Other
         }
     }
+}
 
+impl From<&NookFailure> for GitHubRepositoryOutcome {
+    /// A missing file does not establish that its repository is missing.
+    fn from(failure: &NookFailure) -> Self {
+        if let NookFailure::Provider(ProviderFailure {
+            request: ProviderRequest::GitHub(GitHubRequest::RepositoryCheck),
+            cause: ProviderFailureCause::Answered(answer),
+        }) = failure.primary_cause()
+            && let StatusMeaning::NotFound = StatusMeaning::from(*answer)
+        {
+            Self::NotFound
+        } else {
+            Self::Other
+        }
+    }
+}
+
+impl From<&NookFailure> for FailureMessage {
+    fn from(failure: &NookFailure) -> Self {
+        match failure {
+            NookFailure::Provider(failure) => Self::from(*failure),
+            NookFailure::Refusal(refusal) => Self::from(*refusal),
+            NookFailure::Validation(kind) => {
+                Self::Own(MessageKey::from(keys::ErrorsKey::from(*kind)))
+            }
+            NookFailure::Engine(failure) => Self::from(*failure),
+            NookFailure::Draft(gap) => Self::Own(MessageKey::from(keys::ErrorsKey::from(*gap))),
+            NookFailure::Browser(failure) => Self::from(*failure),
+            NookFailure::SignIn(failure) => Self::from(*failure),
+            NookFailure::Flow(FlowFailure::InviteJoin(join)) => Self::from(join),
+            NookFailure::Flow(FlowFailure::ProviderSync(sync)) => Self::from(sync.source.as_ref()),
+            NookFailure::Vault(VaultFailure::Enrollment(reason)) => Self::from(*reason),
+            NookFailure::LocalStore(_)
+            | NookFailure::Crypto(_)
+            | NookFailure::Format(_)
+            | NookFailure::Vault(_)
+            | NookFailure::Foreign(_) => Self::Operation,
+        }
+    }
+}
+
+impl From<&NookFailure> for InviteContinuation {
     /// Whether the invite a failed join redeemed can be tried again.
-    #[must_use]
-    pub fn invite_continuation(&self) -> InviteContinuation {
-        match self {
-            Self::Refusal(Refusal::Invite(refusal)) => refusal.continuation(),
-            Self::Flow(flow) => flow.source().invite_continuation(),
-            Self::Refusal(
+    fn from(failure: &NookFailure) -> Self {
+        match failure {
+            NookFailure::Refusal(Refusal::Invite(refusal)) => Self::from(*refusal),
+            NookFailure::Flow(flow) => {
+                let source: &NookFailure = flow.into();
+                Self::from(source)
+            }
+            NookFailure::Refusal(
                 Refusal::VaultFolderHoldsAnotherVault
                 | Refusal::SentinelCeremonyRequired
                 | Refusal::DeviceProtectionAuthorizationRequired
@@ -231,36 +319,38 @@ impl NookFailure {
                 | Refusal::ProtonPassImport(_)
                 | Refusal::Passkey(_),
             )
-            | Self::Provider(_)
-            | Self::Validation(_)
-            | Self::LocalStore(_)
-            | Self::Crypto(_)
-            | Self::Format(_)
-            | Self::Vault(_)
-            | Self::Engine(_)
-            | Self::Draft(_)
-            | Self::Browser(_)
-            | Self::SignIn(_)
-            | Self::Foreign(_) => InviteContinuation::Retryable,
+            | NookFailure::Provider(_)
+            | NookFailure::Validation(_)
+            | NookFailure::LocalStore(_)
+            | NookFailure::Crypto(_)
+            | NookFailure::Format(_)
+            | NookFailure::Vault(_)
+            | NookFailure::Engine(_)
+            | NookFailure::Draft(_)
+            | NookFailure::Browser(_)
+            | NookFailure::SignIn(_)
+            | NookFailure::Foreign(_) => Self::Retryable,
         }
     }
 }
 
-impl InviteJoinStep {
+impl From<InviteJoinStep> for MessageKey {
     /// An invite step supplies guidance when its cause has no message of its own.
-    fn operation(self) -> MessageKey {
-        match self {
-            Self::PayloadDecryption => MessageKey::of(keys::ReceiverKey::OpenFailed),
-            Self::ProviderSave | Self::OtherProvidersSave => {
-                MessageKey::of(keys::ReceiverKey::SaveFailed)
+    fn from(reason: InviteJoinStep) -> Self {
+        match reason {
+            InviteJoinStep::PayloadDecryption => Self::from(keys::ReceiverKey::OpenFailed),
+            InviteJoinStep::ProviderSave | InviteJoinStep::OtherProvidersSave => {
+                Self::from(keys::ReceiverKey::SaveFailed)
             }
-            Self::InviteFollow
-            | Self::ProviderPlan
-            | Self::ProviderGrant
-            | Self::DeviceIdentity
-            | Self::InvitationBinding
-            | Self::ProviderCall
-            | Self::Provider(_) => MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed),
+            InviteJoinStep::InviteFollow
+            | InviteJoinStep::ProviderPlan
+            | InviteJoinStep::ProviderGrant
+            | InviteJoinStep::DeviceIdentity
+            | InviteJoinStep::InvitationBinding
+            | InviteJoinStep::ProviderCall
+            | InviteJoinStep::Provider(_) => {
+                Self::from(keys::ProviderIdentitiesKey::FinishJoinFailed)
+            }
         }
     }
 }
@@ -270,9 +360,9 @@ impl From<EnrollmentErrorKind> for FailureMessage {
         use EnrollmentErrorKind as Reason;
         match reason {
             Reason::DecryptPasswordRequired | Reason::EncryptPasswordRequired => {
-                Self::Own(MessageKey::of(keys::ErrorsKey::InvitePassphraseRequired))
+                Self::Own(MessageKey::from(keys::ErrorsKey::InvitePassphraseRequired))
             }
-            Reason::WrongPassword => Self::Own(MessageKey::of(keys::ReceiverKey::UnlockFailed)),
+            Reason::WrongPassword => Self::Own(MessageKey::from(keys::ReceiverKey::UnlockFailed)),
             Reason::InvalidCode
             | Reason::UnsupportedEncryptionParameters
             | Reason::MissingKdfParameters
@@ -285,21 +375,21 @@ impl From<EnrollmentErrorKind> for FailureMessage {
             | Reason::MalformedS3Provider
             | Reason::MalformedSharedProviderGrant
             | Reason::UnsupportedProviderType
-            | Reason::Json => Self::Own(MessageKey::of(keys::ReceiverKey::Unavailable)),
+            | Reason::Json => Self::Own(MessageKey::from(keys::ReceiverKey::Unavailable)),
             Reason::EntryIdRequired | Reason::RandomBytes | Reason::Serialize => Self::Operation,
         }
     }
 }
 
-impl InviteRefusal {
-    const fn continuation(self) -> InviteContinuation {
-        match self {
-            Self::Expired | Self::AlreadyUsed => InviteContinuation::Ends,
-            Self::KeyringNotVisible
-            | Self::NotPublished
-            | Self::NotAccepted
-            | Self::InstallationRemoved
-            | Self::KeyInUse => InviteContinuation::Retryable,
+impl From<InviteRefusal> for InviteContinuation {
+    fn from(reason: InviteRefusal) -> Self {
+        match reason {
+            InviteRefusal::Expired | InviteRefusal::AlreadyUsed => Self::Ends,
+            InviteRefusal::KeyringNotVisible
+            | InviteRefusal::NotPublished
+            | InviteRefusal::NotAccepted
+            | InviteRefusal::InstallationRemoved
+            | InviteRefusal::KeyInUse => Self::Retryable,
         }
     }
 }
@@ -313,11 +403,11 @@ mod tests {
     use super::*;
     use crate::{
         BrowserFailure, DriveRequest, EngineFailure, EnginePrecondition, FlowFailure,
-        ForeignErrorClass, ForeignThrow, GitHubRequest, ICloudRequest, InviteGrant,
-        InviteJoinFailure, InviteJoinStep, LocalStoreFailure, ProviderAnswer, ProviderDraftGap,
-        ProviderFailure, ProviderFailureCause, ProviderJoinStep, ProviderRequest,
-        ProviderSwitchBack, ProviderSyncFailure, ProviderSyncOrigin, S3Request, SignInFailure,
-        StorageMode, TokenSource, TransportFailure, ValidationKind,
+        ForeignErrorClass, ForeignThrow, GitHubRequest, ICloudRequest, InviteGrant, InviteJoinStep,
+        LocalStoreFailure, ProviderAnswer, ProviderDraftGap, ProviderFailure, ProviderFailureCause,
+        ProviderJoinStep, ProviderRequest, ProviderSwitchBack, ProviderSyncFailure,
+        ProviderSyncOrigin, S3Request, SignInFailure, StorageMode, TokenSource, TransportFailure,
+        ValidationKind,
     };
 
     impl ProviderRequest {
@@ -360,14 +450,17 @@ mod tests {
                 InviteRefusal::KeyInUse,
             ))),
         }));
-        assert_eq!(failure.recovery_kind(), VaultRecoveryErrorKind::Other);
+        assert_eq!(
+            VaultRecoveryErrorKind::from(&failure),
+            VaultRecoveryErrorKind::Other
+        );
         let sync = NookFailure::Flow(FlowFailure::ProviderSync(ProviderSyncFailure {
             provider: StorageMode::S3,
             origin: ProviderSyncOrigin::Connect,
             source: Box::new(ceremony),
         }));
         assert_eq!(
-            sync.recovery_kind(),
+            VaultRecoveryErrorKind::from(&sync),
             VaultRecoveryErrorKind::SentinelCeremonyRequired
         );
     }
@@ -383,17 +476,17 @@ mod tests {
             origin: ProviderSyncOrigin::Requested,
             source: Box::new(check.answered(StatusCode::NOT_FOUND)),
         }));
-        assert_eq!(sync.github_repository(), missing);
+        assert_eq!(GitHubRepositoryOutcome::from(&sync), missing);
         assert_eq!(
-            file.answered(StatusCode::NOT_FOUND).github_repository(),
+            GitHubRepositoryOutcome::from(&file.answered(StatusCode::NOT_FOUND)),
             other
         );
         assert_eq!(
-            check.answered(StatusCode::FORBIDDEN).github_repository(),
+            GitHubRepositoryOutcome::from(&check.answered(StatusCode::FORBIDDEN)),
             other
         );
         assert_eq!(
-            NookFailure::saved_drive_token_rejected().github_repository(),
+            GitHubRepositoryOutcome::from(&NookFailure::saved_drive_token_rejected()),
             other
         );
     }
@@ -401,7 +494,7 @@ mod tests {
     #[test]
     fn drive_event_verification_failures_keep_the_cause_and_name_the_backup() {
         use crate::{AnswerDefect, ProtocolViolation};
-        let operation = MessageKey::of(keys::ProviderSetupKey::GoogleVaultsListFailed);
+        let operation = MessageKey::from(keys::ProviderSetupKey::GoogleVaultsListFailed);
         let read = ProviderRequest::GoogleDrive(DriveRequest::EventRead);
         for cause in [
             ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
@@ -416,7 +509,7 @@ mod tests {
             assert_eq!(report.failure, failure);
             assert_eq!(
                 report.message_key,
-                MessageKey::of(keys::ProviderSetupKey::GoogleEventUnverified)
+                MessageKey::from(keys::ProviderSetupKey::GoogleEventUnverified)
             );
             let list = NookFailure::Provider(ProviderFailure {
                 request: ProviderRequest::GoogleDrive(DriveRequest::EventList),
@@ -428,26 +521,26 @@ mod tests {
             read.answered(StatusCode::UNAUTHORIZED)
                 .report(operation)
                 .message_key,
-            MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+            MessageKey::from(keys::AuthStorageKey::GoogleDriveSignInExpired)
         );
     }
 
     #[test]
     fn a_provider_answer_names_the_credential_to_renew() {
-        let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
+        let operation = MessageKey::from(keys::ProviderSetupKey::S3ListFailed);
         for (failure, shown) in [
             (
                 ProviderRequest::GoogleDrive(DriveRequest::EventList)
                     .answered(StatusCode::UNAUTHORIZED),
-                MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired),
+                MessageKey::from(keys::AuthStorageKey::GoogleDriveSignInExpired),
             ),
             (
                 ProviderRequest::GitHub(GitHubRequest::FileRead).answered(StatusCode::UNAUTHORIZED),
-                MessageKey::of(keys::AuthStorageKey::GithubTokenRejected),
+                MessageKey::from(keys::AuthStorageKey::GithubTokenRejected),
             ),
             (
                 ProviderRequest::S3(S3Request::ObjectWrite).answered(StatusCode::FORBIDDEN),
-                MessageKey::of(keys::ErrorsKey::S3KeyAccessDenied),
+                MessageKey::from(keys::ErrorsKey::S3KeyAccessDenied),
             ),
             // The same statuses elsewhere say nothing a person can fix.
             (
@@ -485,43 +578,43 @@ mod tests {
 
     #[test]
     fn refusals_inputs_and_host_steps_show_what_to_fix() {
-        let operation = MessageKey::of(keys::ProviderSetupKey::S3ListFailed);
+        let operation = MessageKey::from(keys::ProviderSetupKey::S3ListFailed);
         for (failure, shown) in [
             (
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse)),
-                MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse),
+                MessageKey::from(keys::ErrorsKey::IdentityJoinPasskeyInUse),
             ),
             (
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::Expired)),
-                MessageKey::of(keys::JoinKey::InviteExpired),
+                MessageKey::from(keys::JoinKey::InviteExpired),
             ),
             (
                 NookFailure::Refusal(Refusal::VaultFolderHoldsAnotherVault),
-                MessageKey::of(keys::AuthStorageKey::VaultFolderHoldsAnotherVault),
+                MessageKey::from(keys::AuthStorageKey::VaultFolderHoldsAnotherVault),
             ),
             (
                 NookFailure::Refusal(Refusal::DeviceProtectionAuthorizationRequired),
-                MessageKey::of(keys::ErrorsKey::DeviceProtectionAuthorizationRequired),
+                MessageKey::from(keys::ErrorsKey::DeviceProtectionAuthorizationRequired),
             ),
             (
                 NookFailure::Validation(ValidationKind::GithubPatEmpty),
-                MessageKey::of(keys::ErrorsKey::ValidationGithubPatEmpty),
+                MessageKey::from(keys::ErrorsKey::ValidationGithubPatEmpty),
             ),
             (
                 NookFailure::Draft(ProviderDraftGap::S3Key),
-                MessageKey::of(keys::ErrorsKey::ValidationS3AccessKeyIdRequired),
+                MessageKey::from(keys::ErrorsKey::ValidationS3AccessKeyIdRequired),
             ),
             (
                 NookFailure::Browser(BrowserFailure::GenerationChanged),
-                MessageKey::of(keys::ErrorsKey::ValidationLocalDataChangedInAnotherTab),
+                MessageKey::from(keys::ErrorsKey::ValidationLocalDataChangedInAnotherTab),
             ),
             (
                 NookFailure::SignIn(SignInFailure::GoogleScopeDenied),
-                MessageKey::of(keys::ProviderSetupKey::GoogleScopeDenied),
+                MessageKey::from(keys::ProviderSetupKey::GoogleScopeDenied),
             ),
             (
                 NookFailure::Engine(EngineFailure::Trapped),
-                MessageKey::of(keys::ErrorsKey::EngineUnavailable),
+                MessageKey::from(keys::ErrorsKey::EngineUnavailable),
             ),
             (NookFailure::Engine(EngineFailure::Busy), operation.clone()),
             (
@@ -543,7 +636,7 @@ mod tests {
 
     #[test]
     fn only_a_trapped_or_unstarted_engine_shows_its_own_message() {
-        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        let operation = MessageKey::from(keys::AuthStorageKey::SyncFailed);
         let unit_failures = [
             EngineFailure::Busy,
             EngineFailure::Trapped,
@@ -560,12 +653,12 @@ mod tests {
                     .report(operation.clone())
                     .message_key,
                 if let EngineFailure::Trapped = failure {
-                    MessageKey::of(keys::ErrorsKey::EngineUnavailable)
+                    MessageKey::from(keys::ErrorsKey::EngineUnavailable)
                 } else if let EngineFailure::Precondition(
                     EnginePrecondition::ManagerUninitialized,
                 ) = failure
                 {
-                    MessageKey::of(keys::ErrorsKey::ManagerUninitialized)
+                    MessageKey::from(keys::ErrorsKey::ManagerUninitialized)
                 } else {
                     operation.clone()
                 },
@@ -578,32 +671,32 @@ mod tests {
     fn invite_decryption_and_authorization_keep_actionable_messages() {
         use crate::EnrollmentError;
 
-        let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+        let operation = MessageKey::from(keys::AuthStorageKey::SyncFailed);
         for (step, cause, key) in [
             (
                 InviteJoinStep::PayloadDecryption,
                 NookFailure::from(&EnrollmentError::WrongPassword),
-                MessageKey::of(keys::ReceiverKey::UnlockFailed),
+                MessageKey::from(keys::ReceiverKey::UnlockFailed),
             ),
             (
                 InviteJoinStep::PayloadDecryption,
                 NookFailure::from(&EnrollmentError::DecryptPasswordRequired),
-                MessageKey::of(keys::ErrorsKey::InvitePassphraseRequired),
+                MessageKey::from(keys::ErrorsKey::InvitePassphraseRequired),
             ),
             (
                 InviteJoinStep::PayloadDecryption,
                 NookFailure::from(&EnrollmentError::InvalidCode),
-                MessageKey::of(keys::ReceiverKey::Unavailable),
+                MessageKey::from(keys::ReceiverKey::Unavailable),
             ),
             (
                 InviteJoinStep::ProviderGrant,
                 NookFailure::SignIn(SignInFailure::GoogleCancelled),
-                MessageKey::of(keys::JoinKey::GoogleCancelled),
+                MessageKey::from(keys::JoinKey::GoogleCancelled),
             ),
             (
                 InviteJoinStep::ProviderGrant,
                 NookFailure::SignIn(SignInFailure::GooglePopupBlocked),
-                MessageKey::of(keys::JoinKey::GooglePopupBlocked),
+                MessageKey::from(keys::JoinKey::GooglePopupBlocked),
             ),
         ] {
             let failure = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
@@ -620,25 +713,25 @@ mod tests {
         let sign_in = NookFailure::SignIn(SignInFailure::GoogleCancelled);
         assert_eq!(
             sign_in.report(operation).message_key,
-            MessageKey::of(keys::ErrorsKey::GoogleSignInRequired)
+            MessageKey::from(keys::ErrorsKey::GoogleSignInRequired)
         );
     }
 
     #[test]
     fn an_invite_step_explains_a_failure_without_its_own_message() {
-        let operation = MessageKey::of(keys::ProviderIdentitiesKey::JoinFailed);
-        let finish_failed = MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed);
-        let save_failed = MessageKey::of(keys::ReceiverKey::SaveFailed);
+        let operation = MessageKey::from(keys::ProviderIdentitiesKey::JoinFailed);
+        let finish_failed = MessageKey::from(keys::ProviderIdentitiesKey::FinishJoinFailed);
+        let save_failed = MessageKey::from(keys::ReceiverKey::SaveFailed);
         for (step, shown) in [
             (
                 InviteJoinStep::PayloadDecryption,
-                MessageKey::of(keys::ReceiverKey::OpenFailed),
+                MessageKey::from(keys::ReceiverKey::OpenFailed),
             ),
             (InviteJoinStep::ProviderSave, save_failed.clone()),
             (InviteJoinStep::OtherProvidersSave, save_failed),
             (
                 InviteJoinStep::InviteFollow,
-                MessageKey::of(keys::ProviderIdentitiesKey::FinishJoinFailed),
+                MessageKey::from(keys::ProviderIdentitiesKey::FinishJoinFailed),
             ),
             (InviteJoinStep::ProviderPlan, finish_failed.clone()),
             (InviteJoinStep::ProviderGrant, finish_failed.clone()),
@@ -675,11 +768,11 @@ mod tests {
 
     #[test]
     fn a_flow_shows_the_message_of_the_step_that_failed() {
-        let operation = MessageKey::of(keys::JoinKey::InviteNotAccepted);
+        let operation = MessageKey::from(keys::JoinKey::InviteNotAccepted);
         let report = NookFailure::saved_drive_token_rejected().report(operation.clone());
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+            MessageKey::from(keys::AuthStorageKey::GoogleDriveSignInExpired)
         );
 
         // A sync flow over a failure without its own message shows the
@@ -704,7 +797,7 @@ mod tests {
         }));
         assert_eq!(
             switch_back_failed.report(operation).message_key,
-            MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse)
+            MessageKey::from(keys::ErrorsKey::IdentityJoinPasskeyInUse)
         );
     }
 
@@ -726,17 +819,25 @@ mod tests {
             (InviteRefusal::KeyInUse, InviteContinuation::Retryable),
         ] {
             let refused = NookFailure::Refusal(Refusal::Invite(refusal));
-            assert_eq!(refused.invite_continuation(), continuation, "{refusal:?}");
+            assert_eq!(
+                InviteContinuation::from(&refused),
+                continuation,
+                "{refusal:?}"
+            );
             let joined = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
                 grant: InviteGrant::Undecided,
                 step: InviteJoinStep::InviteFollow,
                 switch_back: ProviderSwitchBack::NotRequired,
                 source: Box::new(refused),
             }));
-            assert_eq!(joined.invite_continuation(), continuation, "{refusal:?}");
+            assert_eq!(
+                InviteContinuation::from(&joined),
+                continuation,
+                "{refusal:?}"
+            );
         }
         assert_eq!(
-            NookFailure::saved_drive_token_rejected().invite_continuation(),
+            InviteContinuation::from(&NookFailure::saved_drive_token_rejected()),
             InviteContinuation::Retryable
         );
     }
@@ -777,7 +878,7 @@ mod tests {
     #[test]
     fn the_invite_log_record_holds_only_variants_statuses_and_keys() -> anyhow::Result<()> {
         let report = NookFailure::saved_drive_token_rejected()
-            .report(MessageKey::of(keys::JoinKey::InviteNotAccepted));
+            .report(MessageKey::from(keys::JoinKey::InviteNotAccepted));
         let logged = serde_json::to_value(&report)?;
         assert_eq!(
             logged,
@@ -819,19 +920,19 @@ mod tests {
     fn a_host_names_only_operation_messages_the_catalog_holds() -> anyhow::Result<()> {
         for unknown in ["", "join", "join.no_such_message", "Drive error: 401"] {
             assert_eq!(
-                MessageKey::try_from(unknown.to_owned()),
+                MessageKey::try_from(unknown),
                 Err(UnknownMessageKey),
                 "{unknown}"
             );
         }
         let request = FailureReportRequest {
             failure: NookFailure::Engine(EngineFailure::Busy),
-            operation: MessageKey::of(keys::AuthStorageKey::SyncFailed),
+            operation: MessageKey::from(keys::AuthStorageKey::SyncFailed),
         };
         let request: FailureReportRequest = serde_json::from_value(serde_json::to_value(request)?)?;
         assert_eq!(
-            request.report().message_key,
-            MessageKey::of(keys::AuthStorageKey::SyncFailed)
+            FailureReport::from(request).message_key,
+            MessageKey::from(keys::AuthStorageKey::SyncFailed)
         );
         assert!(
             serde_json::from_value::<FailureReportRequest>(serde_json::json!({

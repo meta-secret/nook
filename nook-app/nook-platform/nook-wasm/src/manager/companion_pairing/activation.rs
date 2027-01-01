@@ -64,22 +64,24 @@ enum CompanionPairingPreparationFailure {
     RecipientAuthorizationMismatch,
 }
 
-impl CompanionPairingPreparationFailure {
-    fn js_error(&self) -> NookError {
-        let message = match self {
-            Self::RecordInvalid
-            | Self::IdentifierInvalid
-            | Self::DuplicateEvent
-            | Self::EventIdMismatch
-            | Self::VaultMismatch
-            | Self::GraphInvalid
-            | Self::GraphPending
-            | Self::GraphQuarantined
-            | Self::ProjectionConflict
-            | Self::UnsupportedVaultArchitecture
-            | Self::RecipientAuthorizationMismatch => "pairing event authorization rejected",
+impl From<CompanionPairingPreparationFailure> for NookError {
+    fn from(failure: CompanionPairingPreparationFailure) -> Self {
+        let message = match failure {
+            CompanionPairingPreparationFailure::RecordInvalid
+            | CompanionPairingPreparationFailure::IdentifierInvalid
+            | CompanionPairingPreparationFailure::DuplicateEvent
+            | CompanionPairingPreparationFailure::EventIdMismatch
+            | CompanionPairingPreparationFailure::VaultMismatch
+            | CompanionPairingPreparationFailure::GraphInvalid
+            | CompanionPairingPreparationFailure::GraphPending
+            | CompanionPairingPreparationFailure::GraphQuarantined
+            | CompanionPairingPreparationFailure::ProjectionConflict
+            | CompanionPairingPreparationFailure::UnsupportedVaultArchitecture
+            | CompanionPairingPreparationFailure::RecipientAuthorizationMismatch => {
+                "pairing event authorization rejected"
+            }
         };
-        NookError::invariant(message)
+        Self::invariant(message)
     }
 }
 
@@ -144,7 +146,7 @@ impl NookPrevalidatedCompanionPairingApproval {
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
         let signing_public_key = DeviceSigningPublicKey::parse(&installation.signing_public_key)
             .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
-        let envelopes = match EventGraphDeviceAccess::new(&graph)
+        let envelopes = match EventGraphDeviceAccess::from(&graph)
             .active_envelopes(&EventGraphDeviceAccessRequest {
                 expected_device_id: &device_id,
                 expected_public_key: &public_key,
@@ -158,7 +160,7 @@ impl NookPrevalidatedCompanionPairingApproval {
             }
         };
         let mut meta = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&graph)
+        VaultMetaGraphProjection::from(&graph)
             .materialize(&mut meta)
             .map_err(|_| CompanionPairingPreparationFailure::GraphInvalid)?;
         if !meta.auth.contains_key(
@@ -197,7 +199,7 @@ impl NookPrevalidatedCompanionPairingApproval {
         records: NookExternalEventLogRecords,
     ) -> Result<NookPreparedCompanionPairingActivation, crate::NookRejection> {
         self.prepare_with_event_log(records)
-            .map_err(|error| error.js_error())
+            .map_err(NookError::from)
             .map_err(Into::into)
     }
 }
@@ -257,7 +259,7 @@ mod tests {
             manager.vault.vault_name = VaultNameState::Named("Personal".to_owned());
             manager.device.id = identity.app_id().as_str().to_owned();
             manager.device.identity_private_key = identity.secret_string().into_inner().into();
-            manager.event_log.signing_public_key = extension_signing.public_key();
+            manager.event_log.signing_public_key = (&extension_signing).into();
             let providers = AuthProvidersSnapshot {
                 providers: Vec::new(),
                 active_vault_store_id: ActiveVaultScope::StoreId(manager.vault.store_id.clone()),
@@ -272,7 +274,8 @@ mod tests {
                     extension_runtime_id: "runtime-1".to_owned(),
                     app_id: identity.app_id().as_str().to_owned(),
                     encryption_public_key: String::from(identity.public_key()),
-                    signing_public_key: extension_signing.public_key().as_str().to_owned(),
+                    signing_public_key: nook_core::DeviceSigningPublicKey::from(&extension_signing)
+                        .to_string(),
                     installation_label: "Extension".to_owned(),
                 },
                 scopes: vec![ExtensionConnectScope::VaultAccess],
@@ -338,7 +341,7 @@ mod tests {
                         device_id: identity.app_id().clone(),
                         encryption_public_key: identity.public_key(),
                         signing_public_key: manager.event_log.signing_public_key.clone(),
-                        label: MemberLabel::from_trusted("Extension".to_owned()),
+                        label: MemberLabel::from("Extension".to_owned()),
                         secrets_key_ciphertext: vault_keys
                             .secrets_key
                             .seal_for(&identity.public_key())?,
@@ -375,8 +378,8 @@ mod tests {
                 operation: VaultOperation::SentinelParticipantEnrolled {
                     device_id: participant.app_id().clone(),
                     encryption_public_key: participant.public_key(),
-                    signing_public_key: participant_signing.public_key(),
-                    label: MemberLabel::from_trusted("Sentinel".to_owned()),
+                    signing_public_key: (&participant_signing).into(),
+                    label: MemberLabel::from("Sentinel".to_owned()),
                 },
             })?);
             Ok(())
@@ -590,7 +593,7 @@ mod tests {
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:03Z")?,
                 operation: VaultOperation::MemberRenamed {
                     device_id: fixture.identity.app_id().clone(),
-                    label: MemberLabel::from_trusted("Pending".to_owned()),
+                    label: MemberLabel::from("Pending".to_owned()),
                 },
             })?);
         assert!(matches!(
@@ -622,7 +625,7 @@ mod tests {
                 created_at: IsoTimestamp::parse("2026-09-08T00:00:04Z")?,
                 operation: VaultOperation::MemberRenamed {
                     device_id: fixture.identity.app_id().clone(),
-                    label: MemberLabel::from_trusted("Unauthorized".to_owned()),
+                    label: MemberLabel::from("Unauthorized".to_owned()),
                 },
             })?);
         assert!(matches!(

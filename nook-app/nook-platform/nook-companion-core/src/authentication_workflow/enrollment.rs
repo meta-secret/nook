@@ -70,12 +70,10 @@ impl AuthenticationWorkflowMatch {
             return AuthenticationWorkflowMatch::Rejected;
         }
         let backup_codes_hint =
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence {
-                    text: backup_codes_copy,
-                    candidate_presence: BackupCodeCandidatePresence::Absent,
-                },
-            );
+            AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                text: backup_codes_copy,
+                candidate_presence: BackupCodeCandidatePresence::Absent,
+            });
         (AuthenticationWorkflowEvidence {
             manual_checkpoint_present,
             authenticator_setup_hint,

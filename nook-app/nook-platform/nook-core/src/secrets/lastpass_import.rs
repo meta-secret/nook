@@ -143,13 +143,11 @@ struct LastPassMetadata<'a> {
 impl LastPassMetadata<'_> {
     fn append_to(&self, notes: &mut String) {
         let mut metadata = Vec::new();
-        if let Ok((key, value)) = (SourceLabelMetadata {
+        if let Ok((key, value)) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "name",
             label: self.name,
             website_url: self.website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push((key, value));
         }
         if !self.grouping.trim().is_empty() {
@@ -218,28 +216,29 @@ impl LastPassRecord<'_> {
             }
         }
     }
-
-    fn convert(&self) -> ImportItemDisposition {
-        let name = self.field(self.columns.name).trim();
-        let url = match LastPassUrl::from(self.field(self.columns.url)) {
-            LastPassUrl::SecureNote => return self.note_disposition(name),
+}
+impl From<LastPassRecord<'_>> for ImportItemDisposition {
+    fn from(row: LastPassRecord<'_>) -> Self {
+        let name = row.field(row.columns.name).trim();
+        let url = match LastPassUrl::from(row.field(row.columns.url)) {
+            LastPassUrl::SecureNote => return row.note_disposition(name),
             LastPassUrl::Login("") => name,
             LastPassUrl::Login(url) => url,
         };
         let mut fields = LoginFields {
             website_url: url.to_owned(),
-            username: self.field(self.columns.username).to_owned(),
-            notes: self.field(self.columns.extra).to_owned(),
+            username: row.field(row.columns.username).to_owned(),
+            notes: row.field(row.columns.extra).to_owned(),
         };
         LastPassMetadata {
             name,
             website_url: url,
-            grouping: self.field(self.columns.grouping),
-            favorite: self.field(self.columns.favorite),
-            totp: self.totp(),
+            grouping: row.field(row.columns.grouping),
+            favorite: row.field(row.columns.favorite),
+            totp: row.totp(),
         }
         .append_to(&mut fields.notes);
-        ImportItemDisposition::Imported(self.columns.password.read(self.record).login(fields))
+        ImportItemDisposition::Imported(row.columns.password.read(row.record).login(fields))
     }
 }
 
@@ -323,11 +322,10 @@ impl CsvSchema for LastPassColumns {
         Self::try_from(source.headers)
     }
     fn convert(&self, record: &StringRecord) -> Result<CsvRow, Self::Error> {
-        Ok(LastPassRecord {
+        Ok(ImportItemDisposition::from(LastPassRecord {
             record,
             columns: self,
-        }
-        .convert()
+        })
         .into())
     }
 }

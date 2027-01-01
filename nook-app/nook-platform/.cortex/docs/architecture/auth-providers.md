@@ -50,12 +50,11 @@ how provider transports relate independently to keyrings and vaults.
   - **Value:** `{ providers: StorageProvider[], activeVaultStoreId }`
 
 The persisted object is a structured-clone JS object (not a JSON string) in the
-tagged shape the Rust types serialize. Rust owns the contract: semantic enums
-are used in memory and exported through Tsify/`$app-wasm`, and
-`AuthProvidersSnapshot::from_storage` decodes the stored value. Nothing
-stored yet is an empty snapshot; any other shape is rejected rather than
-guessed at. There is no singleton record, rollback projection, or schema
-marker.
+tagged shape the Rust types serialize. Rust exports its in-memory enums
+through Tsify/`$app-wasm`.
+`AuthProvidersSnapshot::try_from` decodes the stored value. An absent record
+yields an empty snapshot. The decoder rejects unrecognized shapes.
+There is no singleton record, rollback projection, or schema marker.
 
 The web layer **re-exports** the semantic types. It does **not** hand-author
 mirror interfaces.
@@ -198,7 +197,9 @@ wasm; the web shim is adapters + i18n only.
 
 **Core domain and policy**
 
-- **Snapshot model + pure transforms (`from_storage`, `ensure_local_row`, `find_duplicate_sync_provider`)**
+- **Snapshot decoding and provider selection**
+  - `AuthProvidersSnapshot::try_from`, `AuthProvidersSnapshot::ensure_local_row`
+    and `DuplicateProviderSelection::find`
   - **Home:** `nook-app/nook-platform/nook-core/src/sync/sync_provider_store/`
 - **Provider-save policy**
   - **Home:** `nook-app/nook-platform/nook-core/src/sync/sync_provider_store/save.rs`
@@ -242,7 +243,7 @@ wasm; the web shim is adapters + i18n only.
 
 **Enrollment and web presentation**
 
-- **Enrollment typestates (`TypedEnrollmentProvider`, personal vs shared)**
+- **Personal and shared `EnrollmentProvider` payloads**
   - **Home:** `nook-app/nook-platform/nook-auth2/src/auth/enrollment.rs` (re-exported via `nook-core`)
 - **Type re-exports, i18n presentation, wasm wrappers**
   - **Home:** [`auth/providers.ts`](../../../../nook-web/nook-web-shared/src/vault-app/lib/auth/providers.ts)
@@ -692,18 +693,19 @@ vault. Earlier vault-named codes fail closed as invalid codes.
   provider whose key it has.
 - The wire changed directly: no released code needs to read back.
 
-**Rust typestates**
+**Rust enrollment payloads**
 
-The decrypted enrollment payload exposes the Rust-owned `OnboardingType`. The
-joiner dispatches on `PersonalCredentialTransfer` versus `SharedProviderGrant`.
+In `nook-auth2`, each `EnrollmentProvider` variant carries a distinct payload.
+After decryption, `nook-core` derives the joiner's `OnboardingType` from the
+variant.
 
-Rust models those as sealed typestates in `nook-auth2`:
-
-- `TypedEnrollmentProvider<PersonalCredentialTransfer>` can contain local,
-  GitHub, S3, or credential-bearing OAuth data; and
-- `TypedEnrollmentProvider<SharedProviderGrant>` can contain only a Google
-  Drive folder target or an iCloud share target, each with its
-  `joiner_identity`.
+- **`EnrollmentProvider::PersonalCredentialTransfer`**
+  - `PersonalEnrollmentProvider` can hold local, GitHub or S3 data.
+  - Only the same-browser companion handoff can include OAuth credentials.
+- **`EnrollmentProvider::SharedProviderGrant`**
+  - `SharedEnrollmentProvider` can hold only a Google Drive folder target
+    or an iCloud share target.
+  - Each target requires a `joiner_identity`.
 
 The encrypted wire payload records the onboarding type beside its correspondingly
 typed provider data. A shared wire tag paired with a personal OAuth payload

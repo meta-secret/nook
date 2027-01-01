@@ -5,9 +5,9 @@ use crate::SentinelDbLoadSentinelGenesisShareDelivery;
 use crate::SentinelDbSaveSentinelGenesisShareDelivery;
 use crate::TypedInput;
 use crate::storage::indexed_db::StoredSentinelShareDelivery;
-use nook_core::CheckedSentinelGenesisDelivery;
 use nook_core::{
     SentinelOnboardingIssuance, SentinelOnboardingPackage, SentinelOnboardingRecipient,
+    SentinelPolicy,
 };
 
 use super::super::NookVaultManager;
@@ -23,12 +23,6 @@ use wasm_bindgen::prelude::wasm_bindgen;
 #[wasm_bindgen]
 pub struct NookSentinelStoredDeliveriesRequest {
     identity: nook_core::AppKey,
-}
-
-impl NookSentinelStoredDeliveriesRequest {
-    fn new(identity: nook_core::AppKey) -> Self {
-        Self { identity }
-    }
 }
 
 #[wasm_bindgen]
@@ -50,7 +44,7 @@ impl NookSentinelStoredDeliveriesRequest {
                     expected_request: &stored.request,
                     identity: &self.identity,
                 })
-                .and_then(CheckedSentinelGenesisDelivery::into_record)?;
+                .and_then(nook_core::StoredSecretRecord::try_from)?;
             summaries.push(NookSentinelStoredDeliverySummary::from_delivery(
                 entry.store_id,
                 &stored.delivery,
@@ -131,9 +125,9 @@ impl NookVaultManager {
     pub fn sentinel_stored_deliveries_request(
         &self,
     ) -> Result<NookSentinelStoredDeliveriesRequest, crate::NookRejection> {
-        Ok(NookSentinelStoredDeliveriesRequest::new(
-            self.device_identity()?,
-        ))
+        Ok(NookSentinelStoredDeliveriesRequest {
+            identity: self.device_identity()?,
+        })
     }
 
     /// Select a previously accepted provider-free delivery after refresh.
@@ -164,7 +158,7 @@ impl NookVaultManager {
                 expected_request: &stored.request,
                 identity: &identity,
             })
-            .and_then(CheckedSentinelGenesisDelivery::into_record)?;
+            .and_then(nook_core::StoredSecretRecord::try_from)?;
         self.install_accepted_sentinel_delivery(&stored.delivery, &record)?;
         Ok(serde_json::to_string(&record)
             .map_err(|error| NookError::Serialization(error.to_string()))?)
@@ -183,7 +177,7 @@ impl NookVaultManager {
         self.vault.store_id = delivery.store_id.as_str().to_owned();
         self.vault.architecture = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,
-            nook_core::SentinelPolicy {
+            SentinelPolicy {
                 threshold: delivery.policy.threshold,
                 required_participants: delivery.policy.participant_count,
                 ready_participants: 1.into(),
@@ -275,8 +269,8 @@ mod tests {
             .check(&SentinelGenesisDeliveryRecipient {
                 expected_request: &request,
                 identity: &member,
-            })?
-            .into_record()?;
+            })
+            .and_then(StoredSecretRecord::try_from)?;
         Ok((request, delivery, record))
     }
 
@@ -314,7 +308,7 @@ mod tests {
         assert_eq!(manager.vault.store_id, delivery.store_id.as_str());
         assert_eq!(manager.vault.architecture.vault_type, VaultType::Sentinel);
         assert_eq!(manager.vault.meta.sentinel_shares.len(), 1);
-        let policy = manager.vault.architecture.sentinel.policy()?;
+        let policy = SentinelPolicy::try_from(manager.vault.architecture.sentinel)?;
         assert_eq!(policy.threshold, delivery.policy.threshold);
         assert_eq!(
             policy.required_participants,

@@ -98,10 +98,10 @@ pub struct DriveFolderPermissions {
 
 impl GoogleDriveFolderId {
     #[must_use]
-    pub fn permissions(self, rows: &[DrivePermissionObservation]) -> DriveFolderPermissions {
+    pub fn permissions(self, rows: Vec<DrivePermissionObservation>) -> DriveFolderPermissions {
         DriveFolderPermissions {
             folder: self,
-            observed: AuthorizedAccountList::from_drive_permissions(rows),
+            observed: AuthorizedAccountList::from(rows),
         }
     }
 }
@@ -319,15 +319,17 @@ pub struct DrivePermissionObservation {
     pub deleted: bool,
 }
 
-impl DrivePermissionObservation {
-    fn account(&self) -> Option<AuthorizedAccount> {
-        if self.deleted
-            || self.permission_type != DrivePermissionType::User
-            || self.id.trim().is_empty()
+impl TryFrom<DrivePermissionObservation> for AuthorizedAccount {
+    type Error = ValidationError;
+
+    fn try_from(observation: DrivePermissionObservation) -> Result<Self, Self::Error> {
+        if observation.deleted
+            || observation.permission_type != DrivePermissionType::User
+            || observation.id.trim().is_empty()
         {
-            return None;
+            return Err(ValidationError::AuthorizedAccountMissing);
         }
-        let role = match self.role {
+        let role = match observation.role {
             DrivePermissionRole::Owner | DrivePermissionRole::Organizer => {
                 AuthorizedAccountRole::Owner
             }
@@ -337,26 +339,25 @@ impl DrivePermissionObservation {
             DrivePermissionRole::Commenter | DrivePermissionRole::Reader => {
                 AuthorizedAccountRole::Reader
             }
-            DrivePermissionRole::Unknown => return None,
+            DrivePermissionRole::Unknown => return Err(ValidationError::AuthorizedAccountMissing),
         };
-        Some(AuthorizedAccount {
-            email: AuthorizedAccountEmail::try_from(self.email_address.as_str()).ok()?,
+        Ok(Self {
+            email: AuthorizedAccountEmail::try_from(observation.email_address)?,
             role,
             status: AuthorizedAccountStatus::Active,
-            access_id: self.id.trim().to_owned(),
+            access_id: observation.id.trim().to_owned(),
         })
     }
 }
 
-impl AuthorizedAccountList {
+impl From<Vec<DrivePermissionObservation>> for AuthorizedAccountList {
     /// Individual Google accounts with access to the vault folder. Domain,
     /// group, and link permissions do not name an account a device can use.
-    #[must_use]
-    pub fn from_drive_permissions(permissions: &[DrivePermissionObservation]) -> Self {
+    fn from(permissions: Vec<DrivePermissionObservation>) -> Self {
         Self::ordered(
             permissions
-                .iter()
-                .filter_map(DrivePermissionObservation::account)
+                .into_iter()
+                .filter_map(|item| AuthorizedAccount::try_from(item).ok())
                 .collect(),
         )
     }
@@ -438,31 +439,39 @@ pub struct ICloudParticipantObservation {
     pub email_address: String,
 }
 
-impl ICloudParticipantObservation {
-    fn account(&self) -> Option<AuthorizedAccount> {
-        let status = match self.acceptance_status {
+impl TryFrom<ICloudParticipantObservation> for AuthorizedAccount {
+    type Error = ValidationError;
+
+    fn try_from(observation: ICloudParticipantObservation) -> Result<Self, Self::Error> {
+        let status = match observation.acceptance_status {
             ICloudAcceptanceStatus::Accepted => AuthorizedAccountStatus::Active,
             ICloudAcceptanceStatus::Invited | ICloudAcceptanceStatus::Pending => {
                 AuthorizedAccountStatus::Invited
             }
-            ICloudAcceptanceStatus::Removed | ICloudAcceptanceStatus::Unknown => return None,
+            ICloudAcceptanceStatus::Removed | ICloudAcceptanceStatus::Unknown => {
+                return Err(ValidationError::AuthorizedAccountMissing);
+            }
         };
-        let role = match self.participant_type {
+        let role = match observation.participant_type {
             ICloudParticipantType::Owner => AuthorizedAccountRole::Owner,
-            ICloudParticipantType::Unknown => return None,
+            ICloudParticipantType::Unknown => {
+                return Err(ValidationError::AuthorizedAccountMissing);
+            }
             ICloudParticipantType::Administrator
             | ICloudParticipantType::PrivateUser
-            | ICloudParticipantType::PublicUser => match self.permission {
+            | ICloudParticipantType::PublicUser => match observation.permission {
                 ICloudParticipantPermission::ReadWrite => AuthorizedAccountRole::Writer,
                 ICloudParticipantPermission::ReadOnly => AuthorizedAccountRole::Reader,
-                ICloudParticipantPermission::Unknown => return None,
+                ICloudParticipantPermission::Unknown => {
+                    return Err(ValidationError::AuthorizedAccountMissing);
+                }
             },
         };
-        Some(AuthorizedAccount {
-            email: AuthorizedAccountEmail::try_from(self.email_address.as_str()).ok()?,
+        Ok(Self {
+            email: AuthorizedAccountEmail::try_from(observation.email_address)?,
             role,
             status,
-            access_id: self.participant_id.trim().to_owned(),
+            access_id: observation.participant_id.trim().to_owned(),
         })
     }
 }
@@ -474,15 +483,14 @@ pub struct ICloudShareObservation {
     pub participants: Vec<ICloudParticipantObservation>,
 }
 
-impl AuthorizedAccountList {
+impl From<Vec<ICloudParticipantObservation>> for AuthorizedAccountList {
     /// iCloud accounts the share names by email. A participant `CloudKit`
     /// reports without an email cannot be picked for a device invite.
-    #[must_use]
-    pub fn from_icloud_participants(participants: &[ICloudParticipantObservation]) -> Self {
+    fn from(participants: Vec<ICloudParticipantObservation>) -> Self {
         Self::ordered(
             participants
-                .iter()
-                .filter_map(ICloudParticipantObservation::account)
+                .into_iter()
+                .filter_map(|item| AuthorizedAccount::try_from(item).ok())
                 .collect(),
         )
     }
@@ -557,13 +565,13 @@ mod tests {
         }))?;
         assert_eq!(permission.role, DrivePermissionRole::FileOrganizer);
         assert_eq!(
-            permission.account().map(|a| a.role),
-            Some(AuthorizedAccountRole::Writer)
+            AuthorizedAccount::try_from(permission)?.role,
+            AuthorizedAccountRole::Writer
         );
         let unknown: DrivePermissionObservation = serde_json::from_value(serde_json::json!({
             "type": "user", "role": "future", "id": "p", "emailAddress": "a@example.com"
         }))?;
-        assert!(unknown.account().is_none());
+        assert!(AuthorizedAccount::try_from(unknown).is_err());
         for invalid in [serde_json::json!({"owner": null}), serde_json::json!(0)] {
             assert!(serde_json::from_value::<DrivePermissionRole>(invalid).is_err());
         }
@@ -590,7 +598,7 @@ mod tests {
                 .ok_or_else(|| anyhow::anyhow!("missing participant field"))? =
                 serde_json::json!("FUTURE");
             let observed: ICloudParticipantObservation = serde_json::from_value(unsupported)?;
-            assert!(observed.account().is_none());
+            assert!(AuthorizedAccount::try_from(observed).is_err());
         }
         let pending = participant(
             PrivateUser,
@@ -599,8 +607,8 @@ mod tests {
             "member@example.com",
         );
         assert_eq!(
-            pending.account().map(|a| a.status),
-            Some(AuthorizedAccountStatus::Invited)
+            AuthorizedAccount::try_from(pending)?.status,
+            AuthorizedAccountStatus::Invited
         );
         Ok(())
     }
@@ -609,7 +617,7 @@ mod tests {
     fn drive_access_lists_only_individual_accounts_owner_first() -> anyhow::Result<()> {
         let mut deleted = drive("gone", User, Writer, "gone@example.com");
         deleted.deleted = true;
-        let list = AuthorizedAccountList::from_drive_permissions(&[
+        let list = AuthorizedAccountList::from(vec![
             drive("w2", User, Writer, "zoe@example.com"),
             drive("anyone", Anyone, Reader, ""),
             drive("domain", Domain, Writer, "example.com"),
@@ -645,7 +653,7 @@ mod tests {
 
     #[test]
     fn icloud_access_lists_named_participants_and_pending_invites() -> anyhow::Result<()> {
-        let list = AuthorizedAccountList::from_icloud_participants(&[
+        let list = AuthorizedAccountList::from(vec![
             participant(
                 ICloudParticipantType::Owner,
                 ReadWrite,
@@ -678,7 +686,7 @@ mod tests {
 
     #[test]
     fn invites_name_a_listed_account_with_write_access() -> anyhow::Result<()> {
-        let list = AuthorizedAccountList::from_drive_permissions(&[
+        let list = AuthorizedAccountList::from(vec![
             drive("o", User, Owner, "owner@example.com"),
             drive("w", User, Writer, "member@example.com"),
             drive("r", User, Reader, "viewer@example.com"),
@@ -706,7 +714,7 @@ mod tests {
     fn additions_and_removals_respect_the_existing_list() -> anyhow::Result<()> {
         let folder = GoogleDriveFolderId::parse("folder-1")?;
         let list = || {
-            folder.clone().permissions(&[
+            folder.clone().permissions(vec![
                 drive("o", User, Owner, "owner@example.com"),
                 drive("w+/?", User, Writer, "member@example.com"),
                 drive("..", User, Reader, "parent@example.com"),

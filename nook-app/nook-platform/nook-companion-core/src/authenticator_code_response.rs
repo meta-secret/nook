@@ -160,7 +160,7 @@ impl TryFrom<AuthenticatorCodeResponseWire> for AuthenticatorCodeResponse {
             AuthenticatorCodeResponseWire::Rejected(AuthenticatorCodeRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(AuthenticatorCodeResponse::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorCodeResponseKind::Rejected,
                 reason,
             }),

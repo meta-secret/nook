@@ -49,7 +49,7 @@ impl<'a> JoinRequestIssuance<'a> {
         Ok(StoredSecretRecord {
             key: SecretId::from(self.identity.app_id()),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 serde_json::to_string(&request).map_err(MultiDeviceError::JoinRequestSerialize)?,
             ),
         })
@@ -262,7 +262,7 @@ mod tests {
             JoinRequestIssuance::with_signing_key(&joiner, "2026-06-21T00:00:00Z", &signer)
                 .issue()?,
         );
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
         let earlier = state
             .joins
             .get(joiner.app_id())
@@ -276,7 +276,7 @@ mod tests {
             )
             .issue()?,
         );
-        state = VaultMetaState::from_stored_records(&records)?;
+        state = VaultMetaState::try_from(records.as_slice())?;
         let before = state.clone();
         let approval = |join| JoinRequestApproval {
             keys: &keys,
@@ -323,12 +323,12 @@ mod tests {
             JoinRequestIssuance::with_signing_key(&joiner, "2026-06-21T00:00:00Z", &signer)
                 .issue()?,
         );
-        let join = VaultRecordView::new(&records)
+        let join = VaultRecordView::from(records.as_slice())
             .list_join_requests()?
             .pop()
             .ok_or_else(|| anyhow::anyhow!("expected one request"))?;
         let approve = |approver: &AppKey, records: &[StoredSecretRecord]| {
-            let mut state = VaultMetaState::from_stored_records(records)?;
+            let mut state = VaultMetaState::try_from(records)?;
             state
                 .approve_pending_join(JoinRequestApproval {
                     keys: &keys,
@@ -341,7 +341,7 @@ mod tests {
             approve(&AppKey::generate()?, &records),
             Err(MultiDeviceError::KeyringEnrollmentRequired)
         ));
-        let mut state = VaultMetaState::from_stored_records(&records)?;
+        let mut state = VaultMetaState::try_from(records.as_slice())?;
         let before = state.clone();
         let mixed = VaultKeys {
             secrets_key: crate::SymmetricKey::generate()?,
@@ -360,7 +360,7 @@ mod tests {
             .iter_mut()
             .find(|row| row.key.as_str().starts_with(MEMBER_RECORD_PREFIX))
             .ok_or_else(|| anyhow::anyhow!("expected a roster row"))?;
-        member.value = StoredRecordPayload::from_trusted("damaged".to_owned());
+        member.value = StoredRecordPayload::from("damaged".to_owned());
         assert!(approve(&owner, &records).is_err());
         records.retain(|row| !row.key.as_str().starts_with(MEMBER_RECORD_PREFIX));
         assert!(matches!(

@@ -10,7 +10,7 @@ Web code renders the typed WASM projections.
 ## Category
 
 `nook-auth2::SecretCategory` has two members, `Secrets` and `PersonalData`.
-`SecretType::category()` assigns every type through an exhaustive match.
+`SecretCategory::from(kind)` matches every `SecretType` variant exhaustively.
 
 - **Personal data**
   - Person (`person`)

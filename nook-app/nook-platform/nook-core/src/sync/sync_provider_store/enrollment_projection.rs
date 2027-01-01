@@ -8,9 +8,8 @@
 use crate::errors::ValidationResult;
 use crate::{
     EnrollmentProvider, EnrollmentProviderDataRef, GithubDraft, GithubDraftToken,
-    GithubEnrollmentToken, GoogleDriveAccess, GoogleDriveAuthorization, GoogleDriveDraft,
-    GoogleDriveFolder, GoogleDriveFolderId, GoogleDriveSignIn, ICloudAccess, ICloudDraft,
-    ICloudShare, ICloudShareTargetId, ICloudSignIn, OAuthFileDraft, OAuthFileEnrollment,
+    GithubEnrollmentToken, GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider,
+    ICloudProvider, ICloudShareTargetId, OAuthFileDraft, OAuthFileEnrollment, OAuthFileProvider,
     PersonalEnrollmentProviderData, ProviderDraft, S3Connection, S3Draft, S3EnrollmentKey,
     S3Location, SharedEnrollmentProviderData, StoredGithubRepository, ValidationError,
 };
@@ -64,29 +63,31 @@ impl TryFrom<&EnrollmentProvider> for ProviderDraft {
                     account,
                     folder_id,
                 },
-            )) => Self::OauthFile(OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
-                sign_in: GoogleDriveSignIn::SignedIn(GoogleDriveAccess {
+            )) => Self::OauthFile(
+                OAuthFileProvider::GoogleDrive(GoogleDriveProvider {
                     authorization: GoogleDriveAuthorization {
                         access_token: access_token.clone(),
                         expires_at: expires_at.clone(),
                     },
                     account: account.clone(),
-                }),
-                folder: GoogleDriveFolder::Connected(GoogleDriveFolderId::parse(folder_id)?),
-            })),
+                    folder_id: GoogleDriveFolderId::parse(folder_id)?,
+                })
+                .into(),
+            ),
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::OauthFile(
                 OAuthFileEnrollment::ICloud {
                     web_auth_token,
                     account,
                     share_target,
                 },
-            )) => Self::OauthFile(OAuthFileDraft::ICloud(ICloudDraft {
-                sign_in: ICloudSignIn::SignedIn(ICloudAccess {
+            )) => Self::OauthFile(
+                OAuthFileProvider::ICloud(ICloudProvider {
                     web_auth_token: web_auth_token.clone(),
                     account: account.clone(),
-                }),
-                share: ICloudShare::Shared(ICloudShareTargetId::try_from(share_target.clone())?),
-            })),
+                    share_target: ICloudShareTargetId::try_from(share_target.clone())?,
+                })
+                .into(),
+            ),
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::S3(connection)) => {
                 match &connection.key {
                     S3EnrollmentKey::Included { .. } => {
@@ -100,21 +101,15 @@ impl TryFrom<&EnrollmentProvider> for ProviderDraft {
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::GoogleDrive {
                 storage_target_id,
                 ..
-            }) => Self::OauthFile(OAuthFileDraft::GoogleDrive(GoogleDriveDraft {
-                sign_in: GoogleDriveSignIn::AwaitingSignIn,
-                folder: GoogleDriveFolder::Connected(GoogleDriveFolderId::parse(
-                    storage_target_id,
-                )?),
-            })),
+            }) => Self::OauthFile(OAuthFileDraft::from(GoogleDriveFolderId::parse(
+                storage_target_id,
+            )?)),
             EnrollmentProviderDataRef::Shared(SharedEnrollmentProviderData::ICloud {
                 storage_target_id,
                 ..
-            }) => Self::OauthFile(OAuthFileDraft::ICloud(ICloudDraft {
-                sign_in: ICloudSignIn::AwaitingSignIn,
-                share: ICloudShare::Shared(ICloudShareTargetId::try_from(
-                    storage_target_id.clone(),
-                )?),
-            })),
+            }) => Self::OauthFile(OAuthFileDraft::from(ICloudShareTargetId::try_from(
+                storage_target_id.clone(),
+            )?)),
         })
     }
 }
@@ -125,18 +120,20 @@ mod tests {
     use crate::{
         CheckedEnrollmentEnvelope, EnrollmentAudience, EnrollmentCredentialChoice,
         EnrollmentInvite, EnrollmentIssuance, EnrollmentIssueInput, EnrollmentKeyringTarget,
-        EnrollmentProviders, InviteSigningSeed, KeyringId, KeyringInviteId, OnboardingType,
-        PersonalEnrollmentProvider, ProviderDraftGap, ProviderEnrollmentRequest,
-        ProviderSecretText, ReplicationType, S3EnrollmentConnection, S3EnrollmentLocation,
-        S3KeyDraft, S3KeyPrefix, SharedEnrollmentAudience, SharedEnrollmentProvider,
-        StorageProvider, StoredProvider, VaultArchitecture,
+        EnrollmentProviders, GoogleDriveDraft, GoogleDriveFolder, GoogleDriveSignIn, ICloudDraft,
+        ICloudShare, ICloudSignIn, InviteSigningSeed, KeyringId, KeyringInviteId, OnboardingType,
+        PersonalEnrollmentProvider, ProviderCredentialReadiness, ProviderDraftGap,
+        ProviderEnrollmentRequest, ProviderSecretText, ProviderSetup, ReplicationType,
+        S3EnrollmentConnection, S3EnrollmentLocation, S3KeyDraft, S3KeyPrefix,
+        SharedEnrollmentAudience, SharedEnrollmentProvider, StagedStorageConnection,
+        StorageConnection, StorageProvider, StoredProvider, VaultArchitecture,
     };
 
     const S3_SECRET: &str = "TEST-ONLY-device-a-secret-not-real";
 
     fn issue(provider: EnrollmentProvider) -> anyhow::Result<String> {
         let input = EnrollmentIssueInput {
-            providers: EnrollmentProviders::single(provider),
+            providers: EnrollmentProviders::from(provider),
             keyring: EnrollmentKeyringTarget {
                 keyring_id: KeyringId::generate()?,
                 label: "Team keyring".to_owned(),
@@ -191,7 +188,7 @@ mod tests {
             let decrypted =
                 CheckedEnrollmentEnvelope::parse(&code)?.decrypt("invite passphrase")?;
             let draft = ProviderDraft::try_from(decrypted.providers.first())?;
-            assert_eq!(draft.complete(), Ok(provider));
+            assert_eq!(draft, ProviderDraft::from(provider));
         }
         Ok(())
     }
@@ -200,7 +197,7 @@ mod tests {
     fn an_s3_invite_hands_the_joiner_the_inviters_connection_and_key() -> anyhow::Result<()> {
         let provider = companion(StoredProvider::s3_fixture()?)?;
         assert_eq!(
-            OnboardingType::from_enrollment(&provider),
+            OnboardingType::from(&provider),
             OnboardingType::PersonalCredentialTransfer
         );
         let code = issue(provider)?;
@@ -267,13 +264,9 @@ mod tests {
             StoredProvider::s3_fixture()?,
             EnrollmentCredentialChoice::JoinerProvides,
         )?)?;
-        let location = S3Connection::fixture()?.location();
+        let location = S3Location::from(S3Connection::fixture()?);
         let draft = ProviderDraft::try_from(&s3)?;
-        assert_eq!(
-            draft,
-            ProviderDraft::S3(S3Draft::AwaitingKey(location.clone()))
-        );
-        assert_eq!(draft.clone().complete(), Err(ProviderDraftGap::S3Key));
+        assert_eq!(draft, ProviderDraft::S3(S3Draft::AwaitingKey(location)));
         // The invite gives no connection until the joiner adds its key.
         assert_eq!(
             S3Connection::try_from(&s3),
@@ -285,7 +278,7 @@ mod tests {
             secret_access_key: S3_SECRET.to_owned(),
         };
         assert_eq!(
-            location.with_key(&typed),
+            ProviderSetup::<S3Location>::try_from(draft)?.with_s3_key(&typed),
             crate::S3DraftValidation::Valid {
                 configuration: S3Connection::fixture()?
             }
@@ -305,33 +298,56 @@ mod tests {
         Ok(())
     }
 
+    impl StorageProvider {
+        fn with_invite_spare() -> anyhow::Result<Self> {
+            let crate::S3SpareKeyAddition::Added {
+                provider: with_spare,
+            } = (crate::S3SpareKeyRequest {
+                provider: StorageProvider::fixture("row", StoredProvider::s3_fixture()?),
+                key: S3KeyDraft {
+                    access_key_id: "device-b".to_owned(),
+                    secret_access_key: "TEST-ONLY-device-b-secret".to_owned(),
+                },
+            })
+            .add()?
+            else {
+                anyhow::bail!("the spare key is saved");
+            };
+            Ok(*with_spare)
+        }
+    }
+
     #[test]
     fn a_spare_key_projects_a_complete_provider_with_that_key() -> anyhow::Result<()> {
-        let crate::S3SpareKeyAddition::Added {
-            provider: with_spare,
-        } = (crate::S3SpareKeyRequest {
-            provider: StorageProvider::fixture("row", StoredProvider::s3_fixture()?),
-            key: S3KeyDraft {
-                access_key_id: "device-b".to_owned(),
-                secret_access_key: "TEST-ONLY-device-b-secret".to_owned(),
-            },
-        })
-        .add()?
-        else {
-            anyhow::bail!("the spare key is saved");
+        // This device stages only its own key, even when a second key can
+        // be handed to the joiner.
+        let draft = ProviderDraft::from(StorageProvider::with_invite_spare()?.provider);
+        let signing = StorageConnection::S3 {
+            connection: S3Connection::fixture()?,
         };
+        assert_eq!(
+            StorageConnection::from(StorageProvider::with_invite_spare()?),
+            signing
+        );
+        assert_eq!(
+            StagedStorageConnection::from(draft),
+            StagedStorageConnection::Ready(signing)
+        );
         let s3 = decrypted_first(invite_with(
-            with_spare.provider,
+            StorageProvider::with_invite_spare()?.provider,
             EnrollmentCredentialChoice::SavedKey {
                 access_key_id: "device-b".to_owned(),
             },
         )?)?;
-        let Ok(StoredProvider::S3(connection)) = ProviderDraft::try_from(&s3)?.complete() else {
+        let ProviderDraft::S3(S3Draft::Ready(connection)) = ProviderDraft::try_from(&s3)? else {
             anyhow::bail!("an S3 invite with a key completes as S3");
         };
         assert_eq!(connection.storage_detail(), "127.0.0.1:8333 · device-b");
-        assert_eq!(connection.location(), S3Connection::fixture()?.location());
         assert!(!format!("{connection:?}").contains("TEST-ONLY-device-b-secret"));
+        assert_eq!(
+            S3Location::from(connection),
+            S3Location::from(S3Connection::fixture()?)
+        );
         Ok(())
     }
 
@@ -350,7 +366,10 @@ mod tests {
                 folder: GoogleDriveFolder::Connected(GoogleDriveFolderId::parse("folder-1")?),
             }))
         );
-        assert_eq!(drive.complete(), Err(ProviderDraftGap::OAuthSignIn));
+        assert_eq!(
+            ProviderCredentialReadiness::from(drive),
+            ProviderCredentialReadiness::Required(ProviderDraftGap::OAuthSignIn)
+        );
         let share = ICloudShareTargetId::fixture()?;
         let icloud =
             ProviderDraft::try_from(&EnrollmentProvider::from(SharedEnrollmentProvider::icloud(

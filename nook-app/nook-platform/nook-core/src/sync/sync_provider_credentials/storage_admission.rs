@@ -8,91 +8,98 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::{AgeArmoredCiphertext, AuthProvidersSnapshot, ProviderSecretText, StorageProvider};
+use super::{ProviderCredentials, RecipientEnvelopes};
+use crate::{AgeArmoredCiphertext, AuthProvidersSnapshot, EnginePrecondition, StorageProvider};
 
-/// Storage requires structurally valid armor for every credential.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProviderCredentialStorageAdmission {
-    MarkerCompatible,
-    PlaintextPresent,
-}
+/// A structurally checked extension row, with no claim about its recipient.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+pub struct AdmittedProviderRow(StorageProvider);
 
-/// The observed envelope determines whether sealing is still required.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProviderCredentialEncoding {
-    ArmorMarked,
-    Plaintext,
-}
+impl TryFrom<StorageProvider> for AdmittedProviderRow {
+    type Error = EnginePrecondition;
 
-impl ProviderCredentialEncoding {
-    #[must_use]
-    pub fn observe(secret: &ProviderSecretText) -> Self {
-        if AgeArmoredCiphertext::is_recipient_envelope(secret.expose()) {
-            Self::ArmorMarked
-        } else {
-            Self::Plaintext
-        }
-    }
-}
-
-impl AuthProvidersSnapshot {
-    #[must_use]
-    pub fn credential_storage_admission(&self) -> ProviderCredentialStorageAdmission {
-        match self.providers.iter().find(|provider| {
-            provider.credential_storage_admission()
-                == ProviderCredentialStorageAdmission::PlaintextPresent
-        }) {
-            Some(_) => ProviderCredentialStorageAdmission::PlaintextPresent,
-            None => ProviderCredentialStorageAdmission::MarkerCompatible,
-        }
+    fn try_from(row: StorageProvider) -> Result<Self, Self::Error> {
+        row.check_credential_envelopes()?;
+        Ok(Self(row))
     }
 }
 
 impl StorageProvider {
-    /// Admit only age-armored provider credentials for extension storage.
+    fn check_credential_envelopes(&self) -> Result<(), EnginePrecondition> {
+        for secret in self.provider.secrets() {
+            AgeArmoredCiphertext::try_from(secret)
+                .map_err(|_| EnginePrecondition::ProviderCredentialUnencrypted)?;
+        }
+        Ok(())
+    }
+}
+
+impl TryFrom<AuthProvidersSnapshot> for ProviderCredentials<RecipientEnvelopes> {
+    type Error = EnginePrecondition;
+
+    fn try_from(snapshot: AuthProvidersSnapshot) -> Result<Self, Self::Error> {
+        for row in &snapshot.providers {
+            row.check_credential_envelopes()?;
+        }
+        Ok(Self {
+            snapshot,
+            state: RecipientEnvelopes,
+        })
+    }
+}
+
+impl ProviderCredentials<RecipientEnvelopes> {
+    /// Both merge operations select whole credentials from checked snapshots.
+    /// Neither operation proves that a key can open the resulting set.
     #[must_use]
-    pub fn credential_storage_admission(&self) -> ProviderCredentialStorageAdmission {
-        match self.provider.secrets().into_iter().find(|secret| {
-            ProviderCredentialEncoding::observe(secret) == ProviderCredentialEncoding::Plaintext
-        }) {
-            Some(_) => ProviderCredentialStorageAdmission::PlaintextPresent,
-            None => ProviderCredentialStorageAdmission::MarkerCompatible,
+    pub fn replace_active_vault_grants(self, incoming: &Self) -> Self {
+        Self {
+            snapshot: self
+                .snapshot
+                .replace_active_vault_grants(&incoming.snapshot),
+            state: RecipientEnvelopes,
+        }
+    }
+
+    #[must_use]
+    pub fn replace_keyring_providers(self, incoming: &Self) -> Self {
+        Self {
+            snapshot: self
+                .snapshot
+                .replace_keyring_providers(&incoming.snapshot.providers),
+            state: RecipientEnvelopes,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::ProviderCredentialStorageAdmission;
+    use super::{AdmittedProviderRow, ProviderCredentials};
     use crate::{
-        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot,
-        ProviderCredentialRejection, ProviderSecretText, VaultCrypto, VaultKeys,
+        AGE_ARMOR_MARKER, ActiveVaultScope, AppKey, AuthProvidersSnapshot, EnginePrecondition,
+        MultiDeviceError, ProviderSecretText, VaultCrypto, VaultKeys,
     };
 
     #[test]
     fn a_marker_inside_a_plaintext_credential_never_authorizes_storage() -> anyhow::Result<()> {
         let identity = AppKey::generate()?;
-        let mut snapshot = AuthProvidersSnapshot::credential_fixture()?;
-        for row in &mut snapshot.providers {
-            row.provider = row.provider.transition_secrets(|_| {
-                ProviderSecretText::try_from(format!("private-token {AGE_ARMOR_MARKER}"))
-            })?;
-        }
-        assert_eq!(
-            snapshot.credential_storage_admission(),
-            ProviderCredentialStorageAdmission::PlaintextPresent
-        );
-        let sealed = snapshot.sealed_credentials_projection(&identity)?;
-        assert_eq!(
-            sealed.credential_storage_admission(),
-            ProviderCredentialStorageAdmission::MarkerCompatible
-        );
-        assert!(!serde_json::to_string(&sealed)?.contains("private-token"));
-        let opened = sealed
+        let marker = ProviderSecretText::try_from(format!("private-token {AGE_ARMOR_MARKER}"))?;
+        let snapshot =
+            AuthProvidersSnapshot::credential_fixture()?.with_spare_secret(marker.clone())?;
+        let sealed = snapshot.sealed_credentials_projection(&identity.public_key())?;
+        let encrypted: &AuthProvidersSnapshot = (&sealed).into();
+        let damaged = encrypted.clone().with_spare_secret(marker)?;
+        assert!(matches!(
+            ProviderCredentials::try_from(damaged),
+            Err(EnginePrecondition::ProviderCredentialUnencrypted)
+        ));
+        let wire = serde_json::to_string(encrypted)?;
+        assert!(!wire.contains("private-token"));
+        let opened = AuthProvidersSnapshot::from(sealed)
             .open_credentials(&identity)
-            .map_err(ProviderCredentialRejection::into_cause)?;
-        let unchanged = opened == snapshot;
-        assert!(unchanged);
+            .map_err(MultiDeviceError::from)?;
+        assert_eq!(<&AuthProvidersSnapshot>::from(&opened), &snapshot);
         Ok(())
     }
 
@@ -100,16 +107,14 @@ mod tests {
     fn password_encryption_cannot_stand_in_for_a_recipient_envelope() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let protected = VaultCrypto::new(&keys.secrets_key)?.encrypt_value("private-token")?;
-        let mut snapshot = AuthProvidersSnapshot::credential_fixture()?;
-        for row in &mut snapshot.providers {
-            row.provider = row.provider.transition_secrets(|_| {
-                ProviderSecretText::try_from(protected.as_str().to_owned())
-            })?;
-        }
-        assert_eq!(
-            snapshot.credential_storage_admission(),
-            ProviderCredentialStorageAdmission::PlaintextPresent
-        );
+        let sealed = AuthProvidersSnapshot::credential_fixture()?
+            .sealed_credentials_projection(&AppKey::generate()?.public_key())?;
+        let damaged = AuthProvidersSnapshot::from(sealed)
+            .with_spare_secret(ProviderSecretText::try_from(protected)?)?;
+        assert!(matches!(
+            ProviderCredentials::try_from(damaged),
+            Err(EnginePrecondition::ProviderCredentialUnencrypted)
+        ));
         Ok(())
     }
 
@@ -117,32 +122,31 @@ mod tests {
     fn admission_accepts_sealed_credentials_only() -> anyhow::Result<()> {
         let identity = AppKey::generate()?;
         let plain = AuthProvidersSnapshot::credential_fixture()?;
-        assert_eq!(
-            plain.credential_storage_admission(),
-            ProviderCredentialStorageAdmission::PlaintextPresent
-        );
-        for row in &plain.providers {
-            let expected = match row.provider.secrets().len() {
-                0 => ProviderCredentialStorageAdmission::MarkerCompatible,
-                _ => ProviderCredentialStorageAdmission::PlaintextPresent,
-            };
-            assert_eq!(row.credential_storage_admission(), expected);
-        }
-        let sealed = plain
-            .seal_credentials(&identity)
-            .map_err(ProviderCredentialRejection::into_cause)?;
-        assert_eq!(
-            sealed.credential_storage_admission(),
-            ProviderCredentialStorageAdmission::MarkerCompatible
-        );
-        assert_eq!(
-            AuthProvidersSnapshot {
-                providers: Vec::new(),
-                active_vault_store_id: ActiveVaultScope::StoreId("store-1".to_owned()),
+        let sealed = plain.sealed_credentials_projection(&identity.public_key())?;
+        for row in plain.providers {
+            match row.provider.secrets().len() {
+                0 => assert!(AdmittedProviderRow::try_from(row).is_ok()),
+                _ => assert!(matches!(
+                    AdmittedProviderRow::try_from(row),
+                    Err(EnginePrecondition::ProviderCredentialUnencrypted)
+                )),
             }
-            .credential_storage_admission(),
-            ProviderCredentialStorageAdmission::MarkerCompatible
-        );
+        }
+        let encrypted: &AuthProvidersSnapshot = (&sealed).into();
+        let wire = serde_json::to_vec(encrypted)?;
+        let stored: AuthProvidersSnapshot = serde_json::from_slice(&wire)?;
+        let checked = ProviderCredentials::try_from(stored)
+            .map_err(|_| anyhow::anyhow!("complete envelopes must be admitted"))?;
+        assert_eq!(<&AuthProvidersSnapshot>::from(&checked), encrypted);
+        let empty = AuthProvidersSnapshot {
+            providers: Vec::new(),
+            active_vault_store_id: ActiveVaultScope::StoreId("store-1".to_owned()),
+        };
+        let bound = ProviderCredentials::try_from(empty)
+            .map_err(|_| anyhow::anyhow!("a grant may contain no providers"))?
+            .authenticate_for(&identity)?;
+        // With no credentials to open, the original recipient still binds the approval.
+        assert!(bound.reauthenticate_for(&AppKey::generate()?).is_err());
         Ok(())
     }
 }

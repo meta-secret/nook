@@ -33,8 +33,8 @@ use crate::{AuthenticationAdvanceControlObservation, AuthenticationControlText};
 impl AuthenticationAdvanceControlObservation {
     #[must_use]
     pub fn looks_like_passkey_control_label(label: &str) -> bool {
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
-        !AuthenticationControlText::new(&identity).contains_any_word(&[
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
+        !AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
             "delete",
             "remove",
             "revoke",
@@ -42,7 +42,7 @@ impl AuthenticationAdvanceControlObservation {
             "disconnect",
             "disable",
             "deactivate",
-        ]) && AuthenticationControlText::new(&identity)
+        ]) && AuthenticationControlText::from(identity.as_str())
             .contains_any_word(PASSKEY_OR_PLATFORM_AUTHENTICATOR_WORDS)
     }
 }
@@ -51,10 +51,10 @@ impl AuthenticationAdvanceControlObservation {
 impl AuthenticationAdvanceControlObservation {
     #[must_use]
     pub fn looks_like_passkey_enrollment_or_management_label(label: &str) -> bool {
-        let identity = AuthenticationControlText::new(label).expand_identity_text();
-        AuthenticationControlText::new(&identity)
+        let identity = AuthenticationControlText::from(label).expand_identity_text();
+        AuthenticationControlText::from(identity.as_str())
             .contains_any_word(PASSKEY_OR_PLATFORM_AUTHENTICATOR_WORDS)
-            && AuthenticationControlText::new(&identity)
+            && AuthenticationControlText::from(identity.as_str())
                 .contains_any_word(PASSKEY_ENROLLMENT_OR_MANAGEMENT_WORDS)
     }
 }

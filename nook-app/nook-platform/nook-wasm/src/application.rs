@@ -51,8 +51,8 @@ impl ConfiguredVaultApplication {
                 if existing.application == application => {}
             ApplicationConfiguration::Configured(existing) => panic!(
                 "WASM application already configured as {}; cannot change it to {}",
-                existing.application.as_str(),
-                application.as_str()
+                <&str>::from(existing.application),
+                <&str>::from(application)
             ),
         });
     }

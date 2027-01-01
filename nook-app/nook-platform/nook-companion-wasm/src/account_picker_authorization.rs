@@ -38,7 +38,7 @@ impl AccountPickerAuthorizationLifecycle {
     #[must_use]
     pub fn new(epoch: String) -> Self {
         Self {
-            inner: CoreLifecycle::new(epoch),
+            inner: epoch.into(),
         }
     }
 

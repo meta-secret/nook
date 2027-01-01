@@ -64,7 +64,7 @@ impl<'a> ProviderKeyringKeyInUse<'a> {
             )
             .into());
         }
-        let log = KeyringControlLog::new(self.keyring_id.clone())
+        let log = KeyringControlLog::from(self.keyring_id.clone())
             .union_storage_bytes(self.events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
@@ -94,7 +94,7 @@ impl<'a> ProviderKeyringKeyInUse<'a> {
 impl<'a> KeyInUseMembership<'a> {
     /// Check the signer before asking for passkey material or opening vault keys.
     pub fn authorize(self, signing: &'a SigningIdentity) -> VaultResult<KeyInUseApprover<'a>> {
-        match signing.public_key() {
+        match DeviceSigningPublicKey::from(signing) {
             public if public == self.listed_signer => Ok(KeyInUseApprover {
                 membership: self,
                 signing,
@@ -167,8 +167,8 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
-                label: MemberLabel::from_trusted("Laptop".to_owned()),
+                signing_public_key: (&self.signer).into(),
+                label: MemberLabel::from("Laptop".to_owned()),
             }
         }
     }
@@ -185,7 +185,7 @@ mod tests {
             let founder = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-10-30T09:00:00Z".to_owned());
             let keyring_id = KeyringId::generate()?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: founder.keys(),
@@ -279,8 +279,8 @@ mod tests {
                 member: &KeyringMemberKeys {
                     app_id: new_key.app_id().clone(),
                     encryption_public_key: new_key.public_key(),
-                    signing_public_key: new_signing.public_key(),
-                    label: MemberLabel::from_trusted("Laptop".to_owned()),
+                    signing_public_key: (&new_signing).into(),
+                    label: MemberLabel::from("Laptop".to_owned()),
                 },
                 created_at: &provider.at,
             })?;

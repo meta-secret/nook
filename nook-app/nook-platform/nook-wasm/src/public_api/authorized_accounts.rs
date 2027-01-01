@@ -32,7 +32,7 @@ impl AccountListOutput<'_> {
     let folder = DriveStorageClient::new(&token)
         .connect_vault_folder()
         .await?;
-    Ok(NookGoogleDriveFolder::new(folder))
+    Ok(NookGoogleDriveFolder::from(folder))
 }
 
 /// The individual Google accounts the vault folder is shared with.
@@ -93,11 +93,9 @@ pub fn icloud_authorized_accounts(
     share: &tsify::Ts<nook_core::ICloudShareObservation>,
 ) -> Result<tsify::Ts<AuthorizedAccountList>, crate::NookRejection> {
     let share = share.decode()?;
-    AccountListOutput(&AuthorizedAccountList::from_icloud_participants(
-        &share.participants,
-    ))
-    .encode()
-    .map_err(Into::into)
+    AuthorizedAccountList::from(share.participants)
+        .encode()
+        .map_err(Into::into)
 }
 
 /// The account a device invite names, checked against the provider's list.
@@ -135,14 +133,13 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn invites_and_joins_use_the_rust_account_rules() -> Result<(), crate::NookRejection> {
-        let accounts =
-            AuthorizedAccountList::from_drive_permissions(&[DrivePermissionObservation {
-                id: "w".into(),
-                permission_type: nook_core::DrivePermissionType::User,
-                role: nook_core::DrivePermissionRole::Writer,
-                email_address: "member@example.com".into(),
-                deleted: false,
-            }]);
+        let accounts = AuthorizedAccountList::from(vec![DrivePermissionObservation {
+            id: "w".into(),
+            permission_type: nook_core::DrivePermissionType::User,
+            role: nook_core::DrivePermissionRole::Writer,
+            email_address: "member@example.com".into(),
+            deleted: false,
+        }]);
         assert_eq!(
             authorized_invite_account(
                 &AccountListOutput(&accounts).encode()?,
@@ -151,10 +148,7 @@ mod tests {
             .decode()?,
             AuthorizedAccountEmail::try_from("member@example.com")?
         );
-        assert!(
-            authorized_invite_account(&AccountListOutput(&accounts).encode()?, "x@example.com")
-                .is_err()
-        );
+        assert!(authorized_invite_account(&accounts.encode()?, "x@example.com").is_err());
         assert!(verify_joiner_account("member@example.com", "Member@Example.com").is_ok());
         assert!(verify_joiner_account("member@example.com", "other@example.com").is_err());
 

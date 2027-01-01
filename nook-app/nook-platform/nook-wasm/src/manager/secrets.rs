@@ -105,9 +105,9 @@ impl NookVaultManager {
         offset: u32,
         limit: u32,
     ) -> Result<NookSecretPage, crate::NookRejection> {
-        Ok(NookSecretPage::from_core(self.query_secret_page(
+        Ok(NookSecretPage::try_from(self.query_secret_page(
             query,
-            secret_type_filter.to_core(),
+            secret_type_filter.into(),
             offset,
             limit,
         )?)?)
@@ -126,7 +126,7 @@ impl NookVaultManager {
             secret_id = %id,
             "secret plaintext exposed on demand"
         );
-        Ok(NookSecretRecord::from_record(record))
+        Ok(NookSecretRecord::from(record))
     }
 
     #[wasm_bindgen]
@@ -383,7 +383,9 @@ impl ProviderVisit<'_> {
 mod projection_tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{AppKey, AuthenticatorSecret, LoginSecret, SecretType, SecretValue};
+    use nook_core::{
+        AppKey, AuthenticatorSecret, LoginSecret, SecretPayloadYaml, SecretType, SecretValue,
+    };
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -429,13 +431,12 @@ mod projection_tests {
         manager.drain_status_log();
 
         let original_id = WasmFixture::js(manager.generate_secret_id())?;
-        let original_data = SecretValue::Login(LoginSecret {
+        let original_data = SecretPayloadYaml::try_from(&SecretValue::Login(LoginSecret {
             website_url: "https://example.com/login".to_owned(),
             username: "alice".to_owned(),
             password: "first-password".to_owned(),
             notes: "coverage fixture".to_owned(),
-        })
-        .to_yaml()?
+        }))?
         .into_inner();
         WasmFixture::js(
             manager
@@ -477,13 +478,12 @@ mod projection_tests {
         assert_eq!(items[0].id(), original_id);
 
         let replacement_id = WasmFixture::js(manager.generate_secret_id())?;
-        let replacement_data = SecretValue::Login(LoginSecret {
+        let replacement_data = SecretPayloadYaml::try_from(&SecretValue::Login(LoginSecret {
             website_url: "https://example.com/replaced".to_owned(),
             username: "alice".to_owned(),
             password: "second-password".to_owned(),
             notes: String::new(),
-        })
-        .to_yaml()?
+        }))?
         .into_inner();
         WasmFixture::js(
             manager
@@ -527,12 +527,11 @@ mod projection_tests {
         manager.drain_status_log();
 
         let secret_id = WasmFixture::js(manager.generate_secret_id())?;
-        let authenticator = AuthenticatorSecret::from_otpauth_uri(
+        let authenticator = AuthenticatorSecret::try_from(
             "otpauth://totp/Nook:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Nook",
         )?;
-        let data = SecretValue::Authenticator(authenticator)
-            .to_yaml()?
-            .into_inner();
+        let data =
+            SecretPayloadYaml::try_from(&SecretValue::Authenticator(authenticator))?.into_inner();
         WasmFixture::js(
             manager
                 .add_secret(secret_id.clone(), SecretType::Authenticator, data)

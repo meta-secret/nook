@@ -190,7 +190,7 @@ mod tests {
                         destination_identity: control.destination_identity.clone(),
                     },
                 ),
-                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+                detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                     control,
                 ),
                 ..Default::default()
@@ -198,16 +198,13 @@ mod tests {
         }
 
         fn assert_fill_only(facts: AuthenticationPageObservationFacts) {
-            let expected_priority = AuthenticationPageObservation {
-                one_time_code_field_count: 1.into(),
-                ..Default::default()
-            }
-            .form_priority();
-            assert_eq!(facts.clone().form_priority(), expected_priority);
+            let expected_priority =
+                AuthenticationFormObservationPriority::from(AuthenticationPageObservation {
+                    one_time_code_field_count: 1.into(),
+                    ..Default::default()
+                });
             assert_eq!(
-                facts
-                    .clone()
-                    .authentication_page_observation_facts_priority(),
+                AuthenticationFormObservationPriority::from(facts.clone()),
                 expected_priority
             );
             assert_eq!(
@@ -235,7 +232,7 @@ mod tests {
 
         fn assert_no_match(facts: AuthenticationPageObservationFacts) {
             assert_eq!(
-                facts.clone().form_priority(),
+                AuthenticationFormObservationPriority::from(facts.clone()),
                 AuthenticationFormObservationPriority::default()
             );
             assert_eq!(
@@ -360,7 +357,7 @@ mod tests {
         facts.fields.one_time_code_field_count =
             (crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT + 1).into();
         assert_eq!(
-            facts.clone().form_priority(),
+            AuthenticationFormObservationPriority::from(facts.clone()),
             AuthenticationFormObservationPriority::default()
         );
         assert_eq!(

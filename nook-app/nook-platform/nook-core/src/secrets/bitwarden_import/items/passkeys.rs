@@ -162,7 +162,7 @@ impl ExportedCredential {
         } else {
             &self.user_name
         };
-        PasskeyImport {
+        PasskeySecret::try_from(PasskeyImport {
             rp_id: &self.rp_id,
             rp_name: if self.rp_name.trim().is_empty() {
                 &self.rp_id
@@ -179,8 +179,7 @@ impl ExportedCredential {
             },
             key: ImportedEs256Key::Pkcs8(&pkcs8),
             signature_count: self.counter.parse().ok()?,
-        }
-        .into_secret()
+        })
         .ok()
     }
 }

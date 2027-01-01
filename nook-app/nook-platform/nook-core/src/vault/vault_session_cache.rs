@@ -20,6 +20,7 @@ pub enum ProjectionCacheScope<'a> {
 }
 
 /// Borrowed projection-cache YAML awaiting a key hydration action.
+#[derive(derive_more::From)]
 pub struct VaultProjectionCache<'a> {
     document: VaultFormatDocument<'a>,
 }

@@ -55,6 +55,12 @@ pub enum PersonalFillOpportunity {
     Available(PersonalFillPlan),
 }
 
+impl From<PersonalFillPlan> for PersonalFillOpportunity {
+    fn from(plan: PersonalFillPlan) -> Self {
+        Self::Available(plan)
+    }
+}
+
 /// The host can mark any input, including an unclassified one, as focused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScopeField {
@@ -119,7 +125,7 @@ impl PersonalFillScope {
     #[must_use]
     pub fn plan(&self) -> PersonalFillOpportunity {
         match FocusedGroup::try_from(self) {
-            Ok(group) => PersonalFillOpportunity::Available(group.into()),
+            Ok(group) => PersonalFillOpportunity::from(PersonalFillPlan::from(group)),
             Err(reason) => PersonalFillOpportunity::Unavailable(reason),
         }
     }
@@ -250,10 +256,6 @@ mod tests {
         }
     }
 
-    fn available(plan: PersonalFillPlan) -> PersonalFillOpportunity {
-        PersonalFillOpportunity::Available(plan)
-    }
-
     #[test]
     fn sign_up_form_plans_person_fields_and_skips_credentials() {
         let scope = PersonalFillScope::new()
@@ -270,7 +272,7 @@ mod tests {
             .with_field(&InputFixture::tokens(&["bday"]));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Person,
                 fields: vec![
                     planned(0, PersonalFieldKind::GivenName),
@@ -296,7 +298,7 @@ mod tests {
             .with_field(&InputFixture::tokens(&["cc-number"]));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Address,
                 fields: vec![
                     planned(1, PersonalFieldKind::AddressLine1),
@@ -321,7 +323,7 @@ mod tests {
             .with_field(&InputFixture::tokens(&["billing", "postal-code"]));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Card,
                 fields: vec![
                     planned(0, PersonalFieldKind::CardholderName),
@@ -345,7 +347,7 @@ mod tests {
             .with_field(&InputFixture::tokens(&["work", "tel"]));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Person,
                 fields: vec![
                     planned(2, PersonalFieldKind::Email),
@@ -363,7 +365,7 @@ mod tests {
             .with_focused_field(&InputFixture::text("Town"));
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Address,
                 fields: vec![planned(1, PersonalFieldKind::AddressLevel2)],
             })
@@ -434,7 +436,7 @@ mod tests {
         );
         assert_eq!(
             scope.plan(),
-            available(PersonalFillPlan {
+            PersonalFillOpportunity::from(PersonalFillPlan {
                 group: PersonalFieldGroup::Person,
                 fields: vec![planned(0, PersonalFieldKind::GivenName)],
             })
@@ -443,7 +445,7 @@ mod tests {
 
     #[test]
     fn serialization_preserves_source_names() -> anyhow::Result<()> {
-        let plan = available(PersonalFillPlan {
+        let plan = PersonalFillOpportunity::from(PersonalFillPlan {
             group: PersonalFieldGroup::Card,
             fields: vec![planned(3, PersonalFieldKind::CardNumber)],
         });

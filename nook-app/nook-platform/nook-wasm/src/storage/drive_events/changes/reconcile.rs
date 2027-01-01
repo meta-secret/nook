@@ -31,8 +31,12 @@ impl DriveEventStore<'_> {
         // check or listing is still observed by the terminal drain.
         let cursor = self.drive_start(client).await?;
         let location = self.target.placement().location();
-        let listed =
-            DriveNamespace::list_folders(self.token, self.target.root(), location.kind()).await?;
+        let listed = DriveNamespace::list_folders(
+            self.token,
+            self.target.root(),
+            nook_core::EventLogNamespaceKind::from(location),
+        )
+        .await?;
         let mut matches = listed
             .iter()
             .filter(|candidate| candidate.target.placement().location() == location);
@@ -273,7 +277,7 @@ mod tests {
     async fn creating_the_first_vault_does_not_discard_existing_keyring_history()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let placed = PlacedNamespace::keyring_log(Fixture::placement()?.keyring().clone());
+        let placed = PlacedNamespace::from(Fixture::placement()?.keyring().clone());
         let root = DriveEventParent::shared_folder_id("root-folder");
         let store = DriveEventStore {
             target: DriveFolderFixture {

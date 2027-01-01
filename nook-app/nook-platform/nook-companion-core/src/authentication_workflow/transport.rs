@@ -79,16 +79,31 @@ impl AuthenticationRecoveryCopyRequest {
                 !BackupCodePageText::from(text.as_str()).contains_backup_code_candidate()
             })
             .collect();
-        let mut selected: Vec<_> = safe.iter().copied().filter(|text| {
-            AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence { text, candidate_presence: BackupCodeCandidatePresence::Absent }) == AuthenticationBackupCodesObservation::Present
-        }).collect();
+        let mut selected: Vec<_> = safe
+            .iter()
+            .copied()
+            .filter(|text| {
+                AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                    text,
+                    candidate_presence: BackupCodeCandidatePresence::Absent,
+                }) == AuthenticationBackupCodesObservation::Present
+            })
+            .collect();
         if candidate_presence == BackupCodeCandidatePresence::Present {
             // Match the original filter against the initial strict set, not incrementally.
-            let contextual: Vec<_> = safe.iter().copied().filter(|text| !selected.contains(text) &&
-                AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                    AuthenticationBackupCodesEvidence { text, candidate_presence: BackupCodeCandidatePresence::Present }) == AuthenticationBackupCodesObservation::Present
-            ).collect();
+            let contextual: Vec<_> = safe
+                .iter()
+                .copied()
+                .filter(|text| {
+                    !selected.contains(text)
+                        && AuthenticationBackupCodesObservation::from(
+                            AuthenticationBackupCodesEvidence {
+                                text,
+                                candidate_presence: BackupCodeCandidatePresence::Present,
+                            },
+                        ) == AuthenticationBackupCodesObservation::Present
+                })
+                .collect();
             selected.extend(contextual);
         }
         let hint = if selected.is_empty() {

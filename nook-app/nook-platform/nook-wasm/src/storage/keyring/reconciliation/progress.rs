@@ -63,8 +63,10 @@ pub(super) enum PendingKeyringReconciliationProgress {
     },
 }
 
-impl PendingKeyringReconciliationV2 {
-    pub(super) fn decode(raw: &str) -> Result<PendingKeyringReconciliation, NookError> {
+impl TryFrom<&str> for PendingKeyringReconciliationV2 {
+    type Error = NookError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
         let stored = PendingMarker::Reconciliation
             .check_objects(raw)
             .and_then(|()| serde_json::from_str::<Self>(raw))
@@ -75,6 +77,8 @@ impl PendingKeyringReconciliationV2 {
             })?;
         Ok(PendingKeyringReconciliationVersions::V2(stored).curr())
     }
+}
+impl PendingKeyringReconciliationV2 {
     pub(super) fn validate_for_storage(&self) -> Result<(), NookError> {
         match &self.progress {
             PendingKeyringReconciliationProgress::Prepared { plan_envelope }
@@ -89,9 +93,13 @@ impl PendingKeyringReconciliationV2 {
         }
         Ok(())
     }
-    pub(super) fn encode(&self) -> Result<String, NookError> {
-        self.validate_for_storage()?;
-        serde_json::to_string(self).map_err(|_| {
+}
+impl TryFrom<&PendingKeyringReconciliationV2> for String {
+    type Error = NookError;
+
+    fn try_from(marker: &PendingKeyringReconciliationV2) -> Result<Self, Self::Error> {
+        marker.validate_for_storage()?;
+        serde_json::to_string(marker).map_err(|_| {
             NookError::IndexedDb("Keyring reconciliation marker encode error.".to_owned())
         })
     }
@@ -105,13 +113,15 @@ pub(super) enum ReconciliationUpdate {
         checkpoint: KeyringVaultEventId,
     },
 }
-impl ReconciliationUpdate {
-    pub(super) fn stage(&self) -> &'static str {
-        match self {
-            Self::Epoch { .. } => "epoch",
-            Self::Checkpoint { .. } => "checkpoint",
+impl From<&ReconciliationUpdate> for &'static str {
+    fn from(update: &ReconciliationUpdate) -> Self {
+        match update {
+            ReconciliationUpdate::Epoch { .. } => "epoch",
+            ReconciliationUpdate::Checkpoint { .. } => "checkpoint",
         }
     }
+}
+impl ReconciliationUpdate {
     pub(super) fn apply(
         self,
         mut pending: PendingKeyringReconciliation,
@@ -200,36 +210,38 @@ mod tests {
                 checkpoint: ProgressFixture::event_id('d')?,
             },
         };
-        let store = KeyringReconciliationStore::new(&marker.store_id);
+        let store = KeyringReconciliationStore::from(&marker.store_id);
         assert_eq!(
-            store.key(),
+            String::from(&store),
             "pending_identity_reconciliation_v2:store_abcdefghijk"
         );
-        assert!(KeyringReconciliationStore::matches_key(&store.key()));
+        assert!(KeyringReconciliationStore::matches_key(&String::from(
+            &store
+        )));
         assert!(!KeyringReconciliationStore::matches_key(
             "vault:store_abcdefghijk"
         ));
-        let encoded = marker.encode()?;
+        let encoded = String::try_from(&marker)?;
         assert!(encoded.starts_with(r#"{"storeId":"store_abcdefghijk","previousKeyEpoch":"#));
         assert!(encoded.contains(r#""progress":{"kind":"committed","key_epoch":"#));
         assert!(!encoded.contains("version"));
-        let read = PendingKeyringReconciliation::decode(&encoded)?;
+        let read = PendingKeyringReconciliation::try_from(encoded.as_str())?;
         assert_eq!(read, marker);
-        assert_eq!(read.encode()?, encoded);
+        assert_eq!(String::try_from(&read)?, encoded);
         let positional = serde_json::to_string(&(
             &marker.store_id,
             &marker.previous_key_epoch,
             &marker.previous_checkpoint,
             &marker.progress,
         ))?;
-        assert!(PendingKeyringReconciliation::decode(&positional).is_err());
+        assert!(PendingKeyringReconciliation::try_from(positional.as_str()).is_err());
         let array_progress = r#"{
             "storeId":"store_abcdefghijk",
             "previousKeyEpoch":"sha256u:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "previousCheckpoint":"sha256u:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             "progress":["committed","sha256u:ccccccccccccccccccccccccccccccccccccccccccc","sha256u:ddddddddddddddddddddddddddddddddddddddddddd"]
         }"#;
-        assert!(PendingKeyringReconciliation::decode(array_progress).is_err());
+        assert!(PendingKeyringReconciliation::try_from(array_progress).is_err());
         Ok(())
     }
 
@@ -303,7 +315,7 @@ mod tests {
             committed
         );
         assert_eq!(
-            PendingKeyringReconciliation::decode(&committed.encode()?)?,
+            PendingKeyringReconciliation::try_from(String::try_from(&committed)?.as_str())?,
             committed
         );
         Ok(())
@@ -350,7 +362,7 @@ mod tests {
         )
     )]
     fn malformed_marker_keeps_decode_error_context() {
-        assert!(matches!(PendingKeyringReconciliation::decode("{broken"),
+        assert!(matches!(PendingKeyringReconciliation::try_from("{broken"),
             Err(NookError::IndexedDb(message)) if message.starts_with("Keyring reconciliation marker decode error:")));
     }
 }

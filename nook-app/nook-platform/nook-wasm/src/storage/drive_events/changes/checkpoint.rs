@@ -335,7 +335,7 @@ mod tests {
         let fixture = Fixture::new()?;
         let placed = Fixture::placement()?;
         let ids = Fixture::ids(&[FIRST])?;
-        let other = PlacedNamespace::keyring_log(placed.keyring().clone());
+        let other = PlacedNamespace::from(placed.keyring().clone());
         assert!(DriveDiscovery::restore(fixture.snapshot().await?, &other, &ids).is_err());
         assert!(
             DriveDiscovery::restore(fixture.snapshot().await?, &placed, &BTreeSet::new()).is_err()

@@ -9,8 +9,7 @@
 use crate::canonical::EventId;
 use crate::event::VaultEvent;
 use crate::graph::{
-    EventGraph, EventGraphInsertion, EventGraphRejection, SelectedVaultEvent, VerifiedGraphInsert,
-    VerifiedVaultEvent,
+    EventGraph, EventGraphInsertion, SelectedVaultEvent, VerifiedGraphInsert, VerifiedVaultEvent,
 };
 pub(crate) use transitions::LocalEventAddress;
 use transitions::StoredEvent;
@@ -91,7 +90,7 @@ impl LocalEventStore {
                 },
             })?;
             graph = EventGraphInsertion::try_from(VerifiedGraphInsert { graph, verified })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph;
         }
         Ok(graph)
@@ -150,15 +149,6 @@ mod tests {
     const STORE: &str = "store_testtoken11";
 
     impl SignedEventFixture<'_> {
-        fn public_key(&self) -> DeviceSigningPublicKey {
-            let signing_key = self.signing_key;
-            DeviceSigningPublicKey::from_trusted(hex::encode(
-                signing_key.verifying_key().as_bytes(),
-            ))
-        }
-    }
-
-    impl SignedEventFixture<'_> {
         fn signed_child(&self, parent: EventId, secret_id: &str) -> EventResult<VaultEvent> {
             let signing_key = self.signing_key;
             let body = VaultEventBody {
@@ -167,7 +157,7 @@ mod tests {
                 actor_id: SigningIdentity::actor_id_for_verifying_key(
                     &signing_key.verifying_key(),
                 )?,
-                actor_signing_public_key: self.public_key(),
+                actor_signing_public_key: DeviceSigningPublicKey::from(signing_key),
                 parents: vec![parent],
                 created_at: IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
                 key_epoch: EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,
@@ -175,7 +165,7 @@ mod tests {
                     secret: EncryptedSecretPayload {
                         id: SecretId::from_vault_record(secret_id),
                         secret_type: SecretType::ApiKey,
-                        ciphertext: OpaqueCiphertext::from_trusted("cipher".to_owned()),
+                        ciphertext: OpaqueCiphertext::from("cipher".to_owned()),
                         identity_fingerprint: SecretFingerprint::from_trusted(format!(
                             "test-identity:{secret_id}"
                         )),
@@ -226,7 +216,7 @@ mod tests {
             anyhow::bail!("union accepted a misaddressed row");
         };
         assert!(
-            matches!(rejected.into_cause(), EventError::ParseStoredEvent(message)
+            matches!(EventError::from(rejected), EventError::ParseStoredEvent(message)
             if message == "stored event address mismatch")
         );
         Ok(())
@@ -244,12 +234,12 @@ mod tests {
         };
         let first = LocalEventStore::new()
             .append_event(request)
-            .map_err(LocalEventStoreRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert_eq!(first.status, EventInsertStatus::Applied);
         let second = first
             .store
             .append_event(request)
-            .map_err(LocalEventStoreRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert_eq!(second.status, EventInsertStatus::Duplicate);
         assert_eq!(second.event_id, first.event_id);
         assert_eq!(
@@ -725,7 +715,7 @@ mod tests {
                 remote_events: slice::from_ref(&right),
                 store_id: STORE,
             })
-            .map_err(LocalEventStoreRejection::into_cause)?;
+            .map_err(EventError::from)?;
         let b = base
             .put_event(LocalEventWrite {
                 event_id: right.0.clone(),
@@ -735,7 +725,7 @@ mod tests {
                 remote_events: slice::from_ref(&left),
                 store_id: STORE,
             })
-            .map_err(LocalEventStoreRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert_eq!(a.imported, vec![right.0]);
         assert_eq!(b.imported, vec![left.0]);
         assert_eq!(a.store.event_ids(), b.store.event_ids());

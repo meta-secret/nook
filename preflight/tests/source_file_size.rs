@@ -157,8 +157,8 @@ impl SourceArchitectureScenario {
 #[test]
 fn authored_source_files_stay_within_hard_limits() -> anyhow::Result<()> {
     assert_eq!(AUTHORED_SOURCE_LINE_LIMIT, 1_000);
-    let violations =
-        SourceRepository::new(&RepositoryFixture::repository_root()).source_size_violations()?;
+    let violations = SourceRepository::from(RepositoryFixture::repository_root().as_ref())
+        .source_size_violations()?;
     assert!(
         violations.is_empty(),
         "{SOURCE_SIZE_REMEDIATION}\n{violations:#?}"
@@ -168,7 +168,7 @@ fn authored_source_files_stay_within_hard_limits() -> anyhow::Result<()> {
 
 #[test]
 fn rust_unit_tests_stay_with_their_focused_implementation() -> anyhow::Result<()> {
-    let violations = SourceRepository::new(&RepositoryFixture::repository_root())
+    let violations = SourceRepository::from(RepositoryFixture::repository_root().as_ref())
         .external_rust_unit_test_modules()?;
     assert!(
         violations.is_empty(),

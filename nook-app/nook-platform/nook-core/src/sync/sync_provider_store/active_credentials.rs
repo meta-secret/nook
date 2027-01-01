@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-use crate::{LocalVaultPresence, ProviderDraft, ProviderKind, StorageProvider};
+use crate::{LocalVaultPresence, ProviderDraft, ProviderKind, StorageProvider, StoredProvider};
 
 /// The provider setup the login screen runs, if one runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -27,28 +27,42 @@ pub struct ActiveProviderCredentialsRequest {
     pub current: ProviderDraft,
 }
 
-impl ActiveProviderCredentialsRequest {
-    /// The draft the active provider gives the browser: this browser's store
-    /// when its vault is here; the setup's draft while one runs (the current
-    /// one when it is that provider, a new one otherwise); else the first sync
-    /// provider's; else the current draft.
-    #[must_use]
-    pub fn project(self) -> ProviderDraft {
-        match (self.local_vault, self.login_setup) {
-            (LocalVaultPresence::Present, _) => ProviderDraft::Local {},
-            (LocalVaultPresence::Absent, ActiveProviderLoginSetup::Active(kind)) => {
-                if self.current.kind() == kind {
-                    self.current
-                } else {
-                    ProviderDraft::begin(kind)
-                }
+/// The winning source alone supplies the draft. A running setup cannot
+/// read a saved credential, and switching kinds discards the old draft.
+enum ActiveCredentials {
+    Browser,
+    Current(ProviderDraft),
+    Start(ProviderKind),
+    Saved(StoredProvider),
+}
+
+impl From<ActiveProviderCredentialsRequest> for ActiveCredentials {
+    fn from(request: ActiveProviderCredentialsRequest) -> Self {
+        if let LocalVaultPresence::Present = request.local_vault {
+            return Self::Browser;
+        }
+        match request.login_setup {
+            ActiveProviderLoginSetup::Active(kind)
+                if kind == ProviderKind::from(&request.current) =>
+            {
+                Self::Current(request.current)
             }
-            (LocalVaultPresence::Absent, ActiveProviderLoginSetup::Inactive) => {
-                match self.sync_providers.into_iter().next() {
-                    Some(row) => ProviderDraft::from(row.provider),
-                    None => self.current,
-                }
-            }
+            ActiveProviderLoginSetup::Active(kind) => Self::Start(kind),
+            ActiveProviderLoginSetup::Inactive => match request.sync_providers.into_iter().next() {
+                Some(row) => Self::Saved(row.provider),
+                None => Self::Current(request.current),
+            },
+        }
+    }
+}
+
+impl From<ActiveProviderCredentialsRequest> for ProviderDraft {
+    fn from(request: ActiveProviderCredentialsRequest) -> Self {
+        match ActiveCredentials::from(request) {
+            ActiveCredentials::Browser => Self::Local {},
+            ActiveCredentials::Current(draft) => draft,
+            ActiveCredentials::Start(kind) => Self::from(kind),
+            ActiveCredentials::Saved(provider) => provider.into(),
         }
     }
 }
@@ -80,7 +94,7 @@ mod tests {
         ));
         request.local_vault = LocalVaultPresence::Present;
         request.login_setup = ActiveProviderLoginSetup::Active(ProviderKind::S3);
-        assert_eq!(request.project(), ProviderDraft::Local {});
+        assert_eq!(ProviderDraft::from(request), ProviderDraft::Local {});
         Ok(())
     }
 
@@ -89,29 +103,33 @@ mod tests {
         let github = ProviderDraft::from(StoredProvider::github_fixture()?);
         let mut same = ActiveProviderCredentialsRequest::fixture(github.clone());
         same.login_setup = ActiveProviderLoginSetup::Active(ProviderKind::Github);
-        assert_eq!(same.project(), github);
+        assert_eq!(ProviderDraft::from(same), github);
         let icloud = ProviderKind::OauthFile(OAuthFilePreset::ICloud);
         let mut other = ActiveProviderCredentialsRequest::fixture(github);
         other.login_setup = ActiveProviderLoginSetup::Active(icloud);
-        assert_eq!(other.project(), ProviderDraft::begin(icloud));
+        other.sync_providers = vec![StorageProvider::fixture(
+            "s3",
+            StoredProvider::s3_fixture()?,
+        )];
+        assert_eq!(ProviderDraft::from(other), ProviderDraft::from(icloud));
         Ok(())
     }
 
     #[test]
     fn the_first_sync_provider_becomes_the_draft_and_none_keeps_the_current() -> anyhow::Result<()>
     {
-        let current = ProviderDraft::begin(ProviderKind::Github);
+        let current = ProviderDraft::from(ProviderKind::Github);
         let mut request = ActiveProviderCredentialsRequest::fixture(current.clone());
         request.sync_providers = vec![
             StorageProvider::fixture("s3", StoredProvider::s3_fixture()?),
             StorageProvider::fixture("drive", StoredProvider::google_drive_fixture()?),
         ];
         assert_eq!(
-            request.project(),
+            ProviderDraft::from(request),
             ProviderDraft::from(StoredProvider::s3_fixture()?)
         );
         assert_eq!(
-            ActiveProviderCredentialsRequest::fixture(current.clone()).project(),
+            ProviderDraft::from(ActiveProviderCredentialsRequest::fixture(current.clone())),
             current
         );
         Ok(())
@@ -129,8 +147,8 @@ mod tests {
             "current": { "type": "local" },
         }))?;
         assert_eq!(
-            request.project(),
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
+            ProviderDraft::from(request),
+            ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
         );
         assert!(
             serde_json::from_value::<ActiveProviderCredentialsRequest>(json!({

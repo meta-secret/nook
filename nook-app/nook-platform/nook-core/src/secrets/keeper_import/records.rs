@@ -75,13 +75,11 @@ impl KeeperMetadata<'_> {
             custom_fields,
         } = self;
         let mut metadata = Vec::new();
-        if let Ok(entry) = (SourceLabelMetadata {
+        if let Ok(entry) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "title",
             label: title,
             website_url,
-        })
-        .entry()
-        {
+        }) {
             metadata.push(entry);
         }
         if !folder.trim().is_empty() {
@@ -109,11 +107,11 @@ pub(super) struct KeeperRecord<'a> {
     pub(super) record: &'a StringRecord,
     pub(super) columns: &'a KeeperColumns,
 }
-impl KeeperRecord<'_> {
-    pub(super) fn convert(self) -> ImportItemDisposition {
-        let record = self.record;
+impl From<KeeperRecord<'_>> for ImportItemDisposition {
+    fn from(row: KeeperRecord<'_>) -> Self {
+        let record = row.record;
         let csv_fields = CsvRecordFields::from(record);
-        let columns = self.columns;
+        let columns = row.columns;
         let title = csv_fields.trimmed(columns.title);
         let login = csv_fields.trimmed(columns.login);
         let password = columns.password.read(record);
@@ -131,7 +129,7 @@ impl KeeperRecord<'_> {
             website_url: &website,
         }) else {
             if title.is_empty() && notes.is_empty() && custom_fields.is_empty() {
-                return ImportItemDisposition::Skipped(ImportSkipReason::EmptyRecord);
+                return Self::Skipped(ImportSkipReason::EmptyRecord);
             }
             KeeperMetadata {
                 title: "",
@@ -141,7 +139,7 @@ impl KeeperRecord<'_> {
                 custom_fields: &custom_fields,
             }
             .append_to(&mut notes);
-            return ImportItemDisposition::Imported(SecretValue::SecureNote(SecureNoteSecret {
+            return Self::Imported(SecretValue::SecureNote(SecureNoteSecret {
                 title: if title.is_empty() {
                     "Keeper note".to_owned()
                 } else {

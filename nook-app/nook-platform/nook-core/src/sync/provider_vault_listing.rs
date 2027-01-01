@@ -409,11 +409,10 @@ pub enum ProviderKeyringDiscovery {
     },
 }
 
-impl ProviderVaultListing {
+impl From<ProviderVaultListing> for ProviderKeyringDiscovery {
     /// The keyrings this listing offers to recover, or none.
-    #[must_use]
-    pub fn keyring_discovery(self) -> ProviderKeyringDiscovery {
-        let Self { vaults, keyrings } = self;
+    fn from(listing: ProviderVaultListing) -> Self {
+        let ProviderVaultListing { vaults, keyrings } = listing;
         match keyrings.as_slice() {
             [] => ProviderKeyringDiscovery::Empty,
             [_, ..] => ProviderKeyringDiscovery::Listed { vaults, keyrings },
@@ -894,7 +893,7 @@ mod tests {
             keyring_logs: &logs,
         }
         .listing()?
-        .keyring_discovery();
+        .into();
         let ProviderKeyringDiscovery::Listed { vaults, keyrings } = listed else {
             anyhow::bail!("a vault and its keyring are available");
         };
@@ -915,14 +914,15 @@ mod tests {
     #[test]
     fn a_keyring_that_owns_no_vault_is_listed() -> anyhow::Result<()> {
         let logs = [keyring_log(&filer()?, &[])?];
-        let discovery = ProviderVaultListingRequest {
-            observations: Vec::new(),
-            keys: ProviderVaultKeyholding::NONE,
-            names: BrowserNames::NONE,
-            keyring_logs: &logs,
-        }
-        .listing()?
-        .keyring_discovery();
+        let discovery = ProviderKeyringDiscovery::from(
+            ProviderVaultListingRequest {
+                observations: Vec::new(),
+                keys: ProviderVaultKeyholding::NONE,
+                names: BrowserNames::NONE,
+                keyring_logs: &logs,
+            }
+            .listing()?,
+        );
         let ProviderKeyringDiscovery::Listed { vaults, keyrings } = &discovery else {
             anyhow::bail!("a keyring without vaults must be listed");
         };
@@ -940,28 +940,30 @@ mod tests {
 
     #[test]
     fn a_provider_without_a_keyring_lists_nothing() -> anyhow::Result<()> {
-        let empty = ProviderVaultListingRequest {
-            observations: Vec::new(),
-            keys: ProviderVaultKeyholding::NONE,
-            names: BrowserNames::NONE,
-            keyring_logs: &[],
-        }
-        .listing()?
-        .keyring_discovery();
+        let empty = ProviderKeyringDiscovery::from(
+            ProviderVaultListingRequest {
+                observations: Vec::new(),
+                keys: ProviderVaultKeyholding::NONE,
+                names: BrowserNames::NONE,
+                keyring_logs: &[],
+            }
+            .listing()?,
+        );
         assert_eq!(empty, ProviderKeyringDiscovery::Empty);
         assert_eq!(
             serde_json::to_value(empty)?,
             serde_json::json!({ "state": "empty" })
         );
         // A vault folder without its keyring's log offers no way in.
-        let unowned = ProviderVaultListingRequest {
-            observations: vec![filed_vault("store_strayvault1")?],
-            keys: ProviderVaultKeyholding::NONE,
-            names: BrowserNames::NONE,
-            keyring_logs: &[],
-        }
-        .listing()?
-        .keyring_discovery();
+        let unowned = ProviderKeyringDiscovery::from(
+            ProviderVaultListingRequest {
+                observations: vec![filed_vault("store_strayvault1")?],
+                keys: ProviderVaultKeyholding::NONE,
+                names: BrowserNames::NONE,
+                keyring_logs: &[],
+            }
+            .listing()?,
+        );
         assert_eq!(unowned, ProviderKeyringDiscovery::Empty);
         Ok(())
     }

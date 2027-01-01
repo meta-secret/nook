@@ -3,10 +3,9 @@
 //! before attaching this position to a live zone request.
 
 use super::super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
-use super::ICloudCaller;
 use super::{
-    DiscoveryState, ICloudDiscovery, ICloudEventStore, ICloudLocation, RecordName, ZoneHistory,
-    ZoneIndex,
+    DiscoveryState, ICloudDiscovery, ICloudEventStore, ICloudListing, ICloudLocation, RecordName,
+    ZoneHistory, ZoneIndex,
 };
 use crate::NookError;
 use crate::storage::icloud::{ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT};
@@ -21,6 +20,12 @@ use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use zeroize::Zeroizing;
+
+#[derive(PartialEq, Eq)]
+pub(super) enum ICloudCaller {
+    Unidentified,
+    Authenticated(Sha256Hex),
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -187,7 +192,7 @@ impl ICloudDiscovery {
         else {
             return Ok(ICloudResume::Cold);
         };
-        let current = index.listing()?;
+        let current = ICloudListing::try_from(index.as_ref())?;
         let VaultPlacement::Filed(placed) = current.placement else {
             return Ok(ICloudResume::Cold);
         };
@@ -291,7 +296,7 @@ mod tests {
     -> anyhow::Result<()> {
         let f = Fixture::new()?;
         assert!(ICloudDiscovery::restore(f.checkpoint()?, &f.placed, &BTreeSet::new()).is_err());
-        let other = PlacedNamespace::keyring_log(f.placed.keyring().clone());
+        let other = PlacedNamespace::from(f.placed.keyring().clone());
         assert!(ICloudDiscovery::restore(f.checkpoint()?, &other, &f.ids).is_err());
         let mut scope = f.checkpoint()?;
         scope.target.root_record_name = "new-root".into();
@@ -303,9 +308,10 @@ mod tests {
             anyhow::bail!("missing provisional zone")
         };
         assert!(
-            serde_json::to_string(&index.request())?.contains(r#""syncToken":"prior-position""#)
+            serde_json::to_string(&super::super::ChangesRequest::from(index.as_ref()))?
+                .contains(r#""syncToken":"prior-position""#)
         );
-        assert_eq!(index.listing()?.ids, f.ids);
+        assert_eq!(ICloudListing::try_from(index.as_ref())?.ids, f.ids);
         Ok(())
     }
 

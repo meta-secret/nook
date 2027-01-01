@@ -261,9 +261,9 @@ mod tests {
     use super::{DEVICE_ACCESS_PROFILE_KEY, VerifiedVaultAccessUpdate};
     use super::{
         DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileKey, NookError,
-        PasskeyBrowserObservation, PasskeyCreatedAtEvidence, PasskeyCreationCeremony,
-        PasskeyLastUsedAtEvidence, PasskeyProviderLabelUpdate, PasskeyRecordMetadata,
-        SelectedPasskeyCreation, WrappedDeviceIdentity,
+        PasskeyAccessProfile, PasskeyBrowserObservation, PasskeyCreatedAtEvidence,
+        PasskeyCreationCeremony, PasskeyLastUsedAtEvidence, PasskeyProviderLabelUpdate,
+        PasskeyRecordMetadata, SelectedPasskeyCreation, WrappedDeviceIdentity,
     };
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use nook_core::{AppId, StoreId};
@@ -280,14 +280,17 @@ mod tests {
             browser: PasskeyObservedBrowser::Safari,
             platform: PasskeyObservedPlatform::MacOs,
         };
-        fn observe(self) -> PasskeyBrowserObservation {
-            PasskeyBrowserObservation {
+    }
+
+    impl From<BrowserObservationFixture> for PasskeyBrowserObservation {
+        fn from(fixture: BrowserObservationFixture) -> Self {
+            Self {
                 attachment: PasskeyAuthenticatorAttachment::Platform,
                 transports: vec![PasskeyTransport::Internal],
                 backup_state: PasskeyBackupState::Eligible,
                 aaguid: AuthenticatorGuidEvidence::Reported("aaguid-one".to_owned()),
-                browser: self.browser,
-                platform: self.platform,
+                browser: fixture.browser,
+                platform: fixture.platform,
             }
         }
     }
@@ -325,17 +328,19 @@ mod tests {
         profile = profile.record_passkey_created(
             &nook_auth2::CredentialLabel::from("passkey:first"),
             "First credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
         assert_eq!(
-            profile.require_passkey()?.last_used_at,
+            <&PasskeyAccessProfile>::try_from(&profile)?.last_used_at,
             PasskeyLastUsedAtEvidence::NotYetObserved
         );
-        profile.require_passkey_mut()?.provider_label = "Bitwarden".to_owned();
+        <&mut PasskeyAccessProfile>::try_from(&mut profile)?.provider_label =
+            "Bitwarden".to_owned();
 
-        let mut replacement = BrowserObservationFixture::SAFARI_MACOS.observe();
+        let mut replacement =
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS);
         replacement.aaguid = AuthenticatorGuidEvidence::Reported("aaguid-two".to_owned());
         replacement.transports = vec![PasskeyTransport::Hybrid];
         profile = profile.record_passkey_created(
@@ -345,7 +350,7 @@ mod tests {
             IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationAndAssertion,
         );
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.nook_name, "Replacement credential");
         assert!(passkey.provider_label.is_empty());
         assert_eq!(
@@ -372,7 +377,7 @@ mod tests {
             usage,
             IsoTimestamp::from_trusted("2026-03-01T00:00:00.000Z".to_owned()),
         );
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(passkey.observation.transports, [PasskeyTransport::Hybrid]);
         assert_eq!(
             passkey.observation.aaguid,
@@ -401,11 +406,12 @@ mod tests {
         profile = profile.record_passkey_created(
             &nook_auth2::CredentialLabel::from("passkey:old"),
             "Old credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             IsoTimestamp::from_trusted("2026-01-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
-        profile.require_passkey_mut()?.provider_label = "Old provider".to_owned();
+        <&mut PasskeyAccessProfile>::try_from(&mut profile)?.provider_label =
+            "Old provider".to_owned();
 
         let recovered_observation = PasskeyBrowserObservation {
             attachment: PasskeyAuthenticatorAttachment::Unknown,
@@ -421,7 +427,7 @@ mod tests {
             IsoTimestamp::from_trusted("2026-02-01T00:00:00.000Z".to_owned()),
         );
 
-        let passkey = profile.require_passkey()?;
+        let passkey = <&PasskeyAccessProfile>::try_from(&profile)?;
         assert_eq!(
             passkey.credential_fingerprint,
             nook_auth2::CredentialLabel::from("passkey:recovered")
@@ -447,7 +453,7 @@ mod tests {
         profile = profile.record_passkey_created(
             &nook_auth2::CredentialLabel::from("passkey:persisted"),
             "Persisted credential",
-            BrowserObservationFixture::SAFARI_MACOS.observe(),
+            PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             IsoTimestamp::from_trusted("2026-04-01T00:00:00.000Z".to_owned()),
             PasskeyCreationCeremony::RegistrationOnly,
         );
@@ -479,14 +485,14 @@ mod tests {
         let setup = DeviceKeyProtectionSetup::generate()?;
         let output = nook_core::WebAuthnPrfOutput::try_from(vec![21u8; 32])?;
         let secret = setup.user_handle().derive_identity(&output)?;
-        let identity = AppKey::from_secret_str(&secret)?;
+        let identity = AppKey::try_from(&secret)?;
         let credential_id = [7u8; 32];
         let typed_credential = nook_core::WebAuthnCredentialId::try_from(credential_id.to_vec())?;
-        let wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let wrapped = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &typed_credential,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
-        })?;
+        });
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,
             record: &wrapped,
@@ -513,8 +519,7 @@ mod tests {
         .await?;
 
         let profile = DeviceAccessProfileKey::selected().await?.load().await?;
-        let passkey = profile
-            .into_passkey()
+        let passkey = PasskeyAccessProfile::try_from(profile)
             .map_err(|_| NookError::Database("Recovered passkey profile is missing".to_owned()))?;
         assert_eq!(passkey.credential_fingerprint, credential_fingerprint);
         assert_eq!(passkey.provider_label, "Bitwarden");
@@ -540,11 +545,11 @@ mod tests {
         let typed_credential =
             nook_core::WebAuthnCredentialId::try_from(current_credential.to_vec())?;
         let current_fingerprint = nook_auth2::CredentialFingerprint::from(&typed_credential).into();
-        let current_wrapped = WrappedDeviceIdentity::passkey_derived(&PasskeyRecordMetadata {
+        let current_wrapped = WrappedDeviceIdentity::from(PasskeyRecordMetadata {
             credential_id: &typed_credential,
             user_handle: setup.user_handle(),
             prf_input: setup.prf_input(),
-        })?;
+        });
         NookDatabase::save_wrapped_device_identity(SaveWrappedDeviceIdentityRequest {
             app_key: &identity,
             record: &current_wrapped,
@@ -554,7 +559,7 @@ mod tests {
         SelectedPasskeyCreation {
             credential_fingerprint: &current_fingerprint,
             nook_name: "Current credential",
-            observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
+            observation: PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
         }
         .apply()
@@ -565,18 +570,15 @@ mod tests {
             )
             .into(),
             nook_name: "Stale credential",
-            observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
+            observation: PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
         }
         .apply()
         .await?;
 
-        let passkey = DeviceAccessProfileKey::selected()
-            .await?
-            .load()
-            .await?
-            .into_passkey()
-            .map_err(|_| NookError::Database("Passkey profile is missing".to_owned()))?;
+        let passkey =
+            PasskeyAccessProfile::try_from(DeviceAccessProfileKey::selected().await?.load().await?)
+                .map_err(|_| NookError::Database("Passkey profile is missing".to_owned()))?;
         assert_eq!(passkey.credential_fingerprint, current_fingerprint);
         assert_eq!(passkey.nook_name, "Current credential");
 
@@ -637,7 +639,7 @@ mod tests {
         let typed_credential =
             nook_core::WebAuthnCredentialId::try_from(first_credential.to_vec())?;
         let output = nook_core::WebAuthnPrfOutput::try_from(vec![41u8; 32])?;
-        let first_wrapped = DeviceIdentityProtection::new(&first_key.secret_string())
+        let first_wrapped = DeviceIdentityProtection::from(&first_key.secret_string())
             .with_passkey(&PasskeyProtectionInput {
                 credential_id: &typed_credential,
                 user_handle: first_setup.user_handle(),
@@ -684,7 +686,7 @@ mod tests {
             app_id: first_key.app_id().as_str(),
             credential_fingerprint: &first_fingerprint,
             nook_name: "Personal passkey",
-            observation: BrowserObservationFixture::SAFARI_MACOS.observe(),
+            observation: PasskeyBrowserObservation::from(BrowserObservationFixture::SAFARI_MACOS),
             ceremony: PasskeyCreationCeremony::RegistrationOnly,
         }
         .apply()
@@ -695,8 +697,7 @@ mod tests {
             .load()
             .await?;
         assert_eq!(
-            first_profile
-                .into_passkey()
+            PasskeyAccessProfile::try_from(first_profile)
                 .map_err(|_| NookError::Database("First passkey profile is missing".to_owned()))?
                 .nook_name,
             "Personal passkey"

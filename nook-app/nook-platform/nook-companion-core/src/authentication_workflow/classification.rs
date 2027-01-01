@@ -117,7 +117,7 @@ impl From<WorkflowPath> for AuthenticationWorkflowSnapshot {
             action,
             current_step: progress.into(),
             total_steps: progress.into(),
-            approval_requirement: action.approval_requirement(),
+            approval_requirement: action.into(),
             saved_login_capability,
             observation_index: 0.into(),
         }
@@ -231,9 +231,8 @@ impl AuthenticationWorkflowEvidence {
     }
 }
 
-impl AuthenticationPageObservation {
-    #[must_use]
-    pub fn classify_authentication_workflow(self) -> AuthenticationWorkflowMatch {
-        AuthenticationWorkflowEvidence::from(self).classify_authentication_workflow()
+impl From<AuthenticationPageObservation> for AuthenticationWorkflowMatch {
+    fn from(observation: AuthenticationPageObservation) -> Self {
+        AuthenticationWorkflowEvidence::from(observation).classify_authentication_workflow()
     }
 }

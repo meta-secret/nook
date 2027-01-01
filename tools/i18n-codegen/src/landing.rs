@@ -200,7 +200,7 @@ struct LandingSources {
 impl LandingSources {
     fn read(landing: &Path) -> Result<Self, LandingError> {
         let read = |locale: Locale| {
-            let code = locale.code();
+            let code = <&str>::from(locale);
             let path = landing.join("locales").join(format!("{code}.json"));
             let bytes = fs::read(&path).map_err(|source| LandingError::ReadCatalog {
                 path: path.clone(),
@@ -387,7 +387,7 @@ impl LandingCatalog {
                 );
             }
             views.insert(
-                locale.code(),
+                <&str>::from(locale),
                 LandingView {
                     labels,
                     targets: rendered,

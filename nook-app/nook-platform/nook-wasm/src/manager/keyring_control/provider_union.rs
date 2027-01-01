@@ -46,7 +46,8 @@ impl NookVaultManager {
             .member(publisher.app_id())
             .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
         if member.keys.encryption_public_key != publisher.public_key()
-            || member.keys.signing_public_key != self.ensure_signing_identity().await?.public_key()
+            || member.keys.signing_public_key
+                != nook_core::DeviceSigningPublicKey::from(&self.ensure_signing_identity().await?)
         {
             return Err(MultiDeviceError::KeyringEnrollmentRequired.into());
         }
@@ -90,7 +91,7 @@ impl NookVaultManager {
             log = log.insert(event).map_err(|rejection| rejection.cause)?.log;
             pulled.push((event_id.clone(), bytes));
         }
-        if self.storage.mode() != StorageMode::Local {
+        if StorageMode::from(&self.storage) != StorageMode::Local {
             if !remote_ids.is_empty() {
                 log.validate_manifest(&remote_ids)?;
                 self.admit_manifest(&location, &remote_ids).await?;
@@ -102,7 +103,7 @@ impl NookVaultManager {
             events: &pulled,
         })
         .await?;
-        if self.storage.mode() != StorageMode::Local {
+        if StorageMode::from(&self.storage) != StorageMode::Local {
             if !outgoing.is_empty() {
                 // A second tab can commit a revocation while this pull is in flight.
                 log = NookDatabase::load_keyring_log(log.keyring_id()).await?;
@@ -216,12 +217,12 @@ mod tests {
                 founder: KeyringMemberKeys {
                     app_id: app.app_id().clone(),
                     encryption_public_key: app.public_key(),
-                    signing_public_key: signer.public_key(),
-                    label: MemberLabel::from_trusted("Laptop".to_owned()),
+                    signing_public_key: (&signer).into(),
+                    label: MemberLabel::from("Laptop".to_owned()),
                 },
                 signing: signing(),
             })?;
-            let log = KeyringControlLog::new(id.clone())
+            let log = KeyringControlLog::from(id.clone())
                 .insert(genesis)
                 .map_err(|rejection| rejection.cause)?
                 .log;
@@ -254,7 +255,7 @@ mod tests {
         }
 
         fn tree(&self) -> anyhow::Result<FetchRoute> {
-            let placed = PlacedNamespace::keyring_log(self.id.clone());
+            let placed = PlacedNamespace::from(self.id.clone());
             let tree = self
                 .events
                 .iter()

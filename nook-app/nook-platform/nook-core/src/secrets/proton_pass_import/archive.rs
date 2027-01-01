@@ -26,10 +26,7 @@ impl ProtonPassArchive<'_> {
     pub(super) fn select_data(mut self) -> Result<SelectedProtonPassData, ProtonPassImportError> {
         let mut selected = None;
         for index in self.archive.indices() {
-            let name = self
-                .archive
-                .name(index)
-                .map_err(ProtonPassImportError::invalid)?;
+            let name = self.archive.name(index)?;
             let format = match name.as_str() {
                 Self::DATA_FILE => DataFormat::Json,
                 "data.pgp" => DataFormat::Pgp,
@@ -49,8 +46,8 @@ impl ProtonPassArchive<'_> {
                 .read(ArchiveEntry::ProtonData(index))
                 .map_err(|error| match error {
                     EntryError::TooLarge => ProtonPassImportError::ExportTooLarge,
-                    other @ (EntryError::Invalid | EntryError::Missing(_)) => {
-                        ProtonPassImportError::invalid(other)
+                    EntryError::Invalid | EntryError::Missing(_) => {
+                        ProtonPassImportError::InvalidExport("invalid export contents".to_owned())
                     }
                 })?;
         Ok(SelectedProtonPassData(match format {

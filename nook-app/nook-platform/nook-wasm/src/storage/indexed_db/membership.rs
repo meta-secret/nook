@@ -91,7 +91,7 @@ impl MembershipTransaction {
         let active = self.read(ACTIVE_VAULT_KEY).await?;
         let mut registry: VaultRegistry = match self.read(VAULT_REGISTRY_KEY).await? {
             StoredStringRecord::MissingKey => VaultRegistry::default(),
-            StoredStringRecord::Stored(raw) => VaultRegistry::decode(&raw)?,
+            StoredStringRecord::Stored(raw) => VaultRegistry::try_from(raw.as_str())?,
         };
         let mut changed = false;
         for removed_id in removed {

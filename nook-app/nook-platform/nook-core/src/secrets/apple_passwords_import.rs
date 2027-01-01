@@ -10,7 +10,6 @@ use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError};
 use crate::SecretValue;
 use archive::SafariArchive;
 pub use records::ApplePasswordsCsvInput;
-use std::fmt;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -82,8 +81,7 @@ impl ApplePasswordsExportInput<'_> {
 impl From<CsvExportError> for ApplePasswordsImportError {
     fn from(error: CsvExportError) -> Self {
         match error {
-            CsvExportError::Archive(ArchiveError::TooLarge) => Self::ExportTooLarge,
-            CsvExportError::Archive(error @ ArchiveError::Invalid) => Self::archive(error),
+            CsvExportError::Archive(error) => Self::from(error),
             CsvExportError::InvalidText => Self::InvalidArchive(
                 "expected UTF-8 CSV or a Safari browsing-data ZIP archive".to_owned(),
             ),
@@ -91,16 +89,19 @@ impl From<CsvExportError> for ApplePasswordsImportError {
         }
     }
 }
-impl ApplePasswordsImportError {
-    fn archive(_: impl fmt::Display) -> Self {
-        Self::InvalidArchive("invalid export contents".to_owned())
+impl From<ArchiveError> for ApplePasswordsImportError {
+    fn from(error: ArchiveError) -> Self {
+        match error {
+            ArchiveError::TooLarge => Self::ExportTooLarge,
+            ArchiveError::Invalid => Self::InvalidArchive("invalid export contents".to_owned()),
+        }
     }
 }
 #[cfg(test)]
 pub(super) mod tests {
     use super::{ApplePasswordsCsvInput, ApplePasswordsExportInput, ApplePasswordsImportError};
     use crate::LoginSecret;
-    use crate::{SecretValue, TotpDigits};
+    use crate::{SecretValue, TotpAlgorithm, TotpDigits, TotpPeriod};
     use std::io::Cursor;
 
     #[test]
@@ -136,9 +137,9 @@ pub(super) mod tests {
         };
         assert_eq!(authenticator.issuer, "Example");
         assert_eq!(authenticator.account, "alice@example.com");
-        assert_eq!(authenticator.algorithm.as_str(), "SHA256");
+        assert_eq!(authenticator.algorithm, TotpAlgorithm::Sha256);
         assert_eq!(authenticator.digits, TotpDigits::Eight);
-        assert_eq!(authenticator.period.duration().as_secs(), 45);
+        assert_eq!(authenticator.period, TotpPeriod::try_from(45)?);
         Ok(())
     }
 

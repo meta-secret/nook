@@ -1,14 +1,15 @@
 //! Display and search helpers for vault secrets — shared by WASM, mobile, and CLI.
 
-use crate::errors::SecretPayloadResult;
+use crate::errors::SecretPayloadError;
 use crate::vault_wire::SecretPayloadYaml;
 use crate::{
-    AddressSecret, CreditCardFields, DomesticAccountSecret, IdentityDocumentSecret,
-    InternationalAccountSecret, PersonSecret, ValidationError,
+    AddressFields, AddressSecret, CreditCardFields, DomesticAccountFields, DomesticAccountSecret,
+    IdentityDocumentFields, IdentityDocumentSecret, InternationalAccountFields,
+    InternationalAccountSecret, PersonFields, PersonSecret, ValidationError,
 };
 use crate::{
     ApiKeySecret, AuthenticatorSecret, CreditCardSecret, FileAttachmentByteCount, LoginSecret,
-    SecretId, SecretRecord, SecretType, SecretValue, SecureNoteSecret, SeedPhraseSecret,
+    SecretId, SecretRecord, SecretValue, SecureNoteSecret, SeedPhraseSecret,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -270,31 +271,30 @@ pub enum SecretFormFields {
     DomesticAccount(DomesticAccountSecretForm),
 }
 
-impl SecretFormFields {
-    #[must_use]
-    pub const fn secret_type(&self) -> SecretType {
-        match self {
-            Self::Login(_) => SecretType::Login,
-            Self::ApiKey(_) => SecretType::ApiKey,
-            Self::SeedPhrase(_) => SecretType::SeedPhrase,
-            Self::SecureNote(_) => SecretType::SecureNote,
-            Self::Authenticator(_) => SecretType::Authenticator,
-            Self::CreditCard(_) => SecretType::CreditCard,
-            Self::FileAttachment(_) => SecretType::FileAttachment,
-            Self::Person(_) => SecretType::Person,
-            Self::Address(_) => SecretType::Address,
-            Self::IdentityDocument(_) => SecretType::IdentityDocument,
-            Self::InternationalAccount(_) => SecretType::InternationalAccount,
-            Self::DomesticAccount(_) => SecretType::DomesticAccount,
+impl From<&SecretFormFields> for nook_auth2::SecretTypeV1 {
+    fn from(form: &SecretFormFields) -> Self {
+        match form {
+            SecretFormFields::Login(_) => Self::Login,
+            SecretFormFields::ApiKey(_) => Self::ApiKey,
+            SecretFormFields::SeedPhrase(_) => Self::SeedPhrase,
+            SecretFormFields::SecureNote(_) => Self::SecureNote,
+            SecretFormFields::Authenticator(_) => Self::Authenticator,
+            SecretFormFields::CreditCard(_) => Self::CreditCard,
+            SecretFormFields::FileAttachment(_) => Self::FileAttachment,
+            SecretFormFields::Person(_) => Self::Person,
+            SecretFormFields::Address(_) => Self::Address,
+            SecretFormFields::IdentityDocument(_) => Self::IdentityDocument,
+            SecretFormFields::InternationalAccount(_) => Self::InternationalAccount,
+            SecretFormFields::DomesticAccount(_) => Self::DomesticAccount,
         }
     }
 }
 
 /// Build a validated YAML payload from variant-specific form input.
-impl SecretFormFields {
-    pub fn build_secret_yaml_from_form(
-        fields: &SecretFormFields,
-    ) -> SecretPayloadResult<SecretPayloadYaml> {
+impl TryFrom<&SecretFormFields> for SecretPayloadYaml {
+    type Error = SecretPayloadError;
+
+    fn try_from(fields: &SecretFormFields) -> Result<Self, Self::Error> {
         let value = match fields {
             SecretFormFields::Login(fields) => SecretValue::Login(LoginSecret {
                 website_url: fields.website_url.clone(),
@@ -331,10 +331,10 @@ impl SecretFormFields {
                     &fields.backup_codes,
                     &fields.website_url,
                 )?;
-                return SecretValue::Authenticator(value).to_yaml();
+                SecretValue::Authenticator(value)
             }
             SecretFormFields::CreditCard(fields) => {
-                let value = CreditCardSecret::from_fields(CreditCardFields {
+                let value = CreditCardSecret::try_from(CreditCardFields {
                     title: &fields.title,
                     cardholder_name: &fields.cardholder_name,
                     number: &fields.number,
@@ -343,26 +343,26 @@ impl SecretFormFields {
                     cvv: &fields.cvv,
                     notes: &fields.notes,
                 })?;
-                return SecretValue::CreditCard(value).to_yaml();
+                SecretValue::CreditCard(value)
             }
             SecretFormFields::FileAttachment(fields) => return SecretPayloadYaml::try_from(fields),
             SecretFormFields::Person(form) => {
-                SecretValue::Person(PersonSecret::from_fields(form.fields())?)
+                SecretValue::Person(PersonSecret::try_from(PersonFields::from(form))?)
             }
             SecretFormFields::Address(form) => {
-                SecretValue::Address(AddressSecret::from_fields(form.fields())?)
+                SecretValue::Address(AddressSecret::try_from(AddressFields::from(form))?)
             }
-            SecretFormFields::IdentityDocument(form) => {
-                SecretValue::IdentityDocument(IdentityDocumentSecret::from_fields(form.fields())?)
-            }
-            SecretFormFields::InternationalAccount(form) => SecretValue::InternationalAccount(
-                InternationalAccountSecret::from_fields(form.fields())?,
+            SecretFormFields::IdentityDocument(form) => SecretValue::IdentityDocument(
+                IdentityDocumentSecret::try_from(IdentityDocumentFields::from(form))?,
             ),
-            SecretFormFields::DomesticAccount(form) => {
-                SecretValue::DomesticAccount(DomesticAccountSecret::from_fields(form.fields())?)
-            }
+            SecretFormFields::InternationalAccount(form) => SecretValue::InternationalAccount(
+                InternationalAccountSecret::try_from(InternationalAccountFields::from(form))?,
+            ),
+            SecretFormFields::DomesticAccount(form) => SecretValue::DomesticAccount(
+                DomesticAccountSecret::try_from(DomesticAccountFields::from(form))?,
+            ),
         };
-        value.to_yaml()
+        Self::try_from(&value)
     }
 }
 
@@ -374,13 +374,22 @@ mod tests {
     use base64::Engine as Base64Engine;
 
     use super::*;
-    use crate::SecretId;
+    use crate::{SecretId, SecretType};
     use base64::engine::general_purpose;
+
+    impl From<SecretValue> for SecretRecord {
+        fn from(data: SecretValue) -> Self {
+            Self {
+                id: SecretId::from_vault_record("secret_personal"),
+                data,
+            }
+        }
+    }
 
     #[test]
     fn build_secret_yaml_from_credit_card_form_validates_number() -> anyhow::Result<()> {
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&SecretFormFields::CreditCard(
-            CreditCardSecretForm {
+        let yaml =
+            SecretPayloadYaml::try_from(&SecretFormFields::CreditCard(CreditCardSecretForm {
                 title: "Debit".to_owned(),
                 cardholder_name: String::new(),
                 number: "4111111111111111".to_owned(),
@@ -388,16 +397,15 @@ mod tests {
                 expiration_year: String::new(),
                 cvv: String::new(),
                 notes: String::new(),
-            },
-        ))?;
+            }))?;
         let value = SecretValue::from_yaml(SecretType::CreditCard, &yaml)?;
         let SecretValue::CreditCard(card) = value else {
             panic!("expected credit card");
         };
         assert_eq!(card.number, "4111111111111111");
 
-        let err = SecretFormFields::build_secret_yaml_from_form(&SecretFormFields::CreditCard(
-            CreditCardSecretForm {
+        let err =
+            SecretPayloadYaml::try_from(&SecretFormFields::CreditCard(CreditCardSecretForm {
                 title: "Bad".to_owned(),
                 cardholder_name: String::new(),
                 number: "4111111111111112".to_owned(),
@@ -405,20 +413,18 @@ mod tests {
                 expiration_year: String::new(),
                 cvv: String::new(),
                 notes: String::new(),
-            },
-        ));
+            }));
         assert!(err.is_err());
         Ok(())
     }
 
     #[test]
     fn build_secret_yaml_from_secure_note_form_requires_content() {
-        let result = SecretFormFields::build_secret_yaml_from_form(&SecretFormFields::SecureNote(
-            SecureNoteSecretForm {
+        let result =
+            SecretPayloadYaml::try_from(&SecretFormFields::SecureNote(SecureNoteSecretForm {
                 title: "Empty note".to_owned(),
                 note: " \n\t ".to_owned(),
-            },
-        ));
+            }));
 
         assert!(matches!(
             result,
@@ -440,7 +446,7 @@ mod tests {
         assert!(!diagnostic.contains("bob"));
         assert!(!diagnostic.contains("pw"));
         assert!(diagnostic.contains("[REDACTED]"));
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
+        let yaml = SecretPayloadYaml::try_from(&fields)?;
         let parsed = SecretValue::from_yaml(SecretType::Login, &yaml)?;
         match parsed {
             SecretValue::Login(value) => {
@@ -459,7 +465,7 @@ mod tests {
             key: "tok123".to_owned(),
             expires_at: "2030-01-01".to_owned(),
         });
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
+        let yaml = SecretPayloadYaml::try_from(&fields)?;
         let parsed = SecretValue::from_yaml(SecretType::ApiKey, &yaml)?;
         match parsed {
             SecretValue::ApiKey(value) => {
@@ -478,7 +484,7 @@ mod tests {
             name: "Main".to_owned(),
             seed: "invalid phrase".to_owned(),
         });
-        assert!(SecretFormFields::build_secret_yaml_from_form(&fields).is_err());
+        assert!(SecretPayloadYaml::try_from(&fields).is_err());
     }
 
     #[test]
@@ -494,7 +500,7 @@ mod tests {
             period: String::new(),
             backup_codes: "one\ntwo".to_owned(),
         });
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
+        let yaml = SecretPayloadYaml::try_from(&fields)?;
         let parsed = SecretValue::from_yaml(SecretType::Authenticator, &yaml)?;
         match parsed {
             SecretValue::Authenticator(value) => {
@@ -517,7 +523,7 @@ mod tests {
             size_bytes: 12_u64.into(),
             content_base64: content,
         });
-        let yaml = SecretFormFields::build_secret_yaml_from_form(&fields)?;
+        let yaml = SecretPayloadYaml::try_from(&fields)?;
         let parsed = SecretValue::from_yaml(SecretType::FileAttachment, &yaml)?;
         let SecretValue::FileAttachment(value) = parsed else {
             panic!("expected file attachment");
@@ -530,8 +536,8 @@ mod tests {
             id: SecretId::from_vault_record("secret_file"),
             data: SecretValue::FileAttachment(value),
         };
-        let item = record.list_item();
-        assert_eq!(item.secret_type(), SecretType::FileAttachment);
+        let item = SecretListItem::from(&record);
+        assert_eq!(SecretType::from(&item), SecretType::FileAttachment);
         assert_eq!(item.summary(), "notes.txt");
         assert_eq!(
             item.data,

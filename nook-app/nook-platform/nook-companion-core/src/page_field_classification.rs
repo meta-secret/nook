@@ -32,7 +32,9 @@ pub use one_time_code_entry::{
     PageInputMode, PageInputPattern, PageSecondFactorRoute,
 };
 
-pub(crate) use input_role::{AuthenticationFieldUsability, AuthenticationInputRole};
+pub(crate) use input_role::{
+    AuthenticationFieldUsability, AuthenticationInput, AuthenticationInputRole,
+};
 
 pub use authentication_advance_control::{
     AuthenticationAdvanceControlDecision, AuthenticationAdvanceControlObservation,
@@ -139,18 +141,21 @@ impl LoginContextObservation {
     #[must_use]
     pub fn has_login_context(&self) -> bool {
         let observation = self;
-        let form =
-            AuthenticationControlText::new(&observation.form_identity).expand_identity_text();
-        if AuthenticationControlText::new(&form).contains_any_word(LOGIN_SURFACE_WORDS) {
+        let form = AuthenticationControlText::from(observation.form_identity.as_str())
+            .expand_identity_text();
+        if AuthenticationControlText::from(form.as_str()).contains_any_word(LOGIN_SURFACE_WORDS) {
             return true;
         }
         for ancestor in &observation.ancestor_identities {
-            let identity = AuthenticationControlText::new(ancestor).expand_identity_text();
-            if AuthenticationControlText::new(&identity).contains_any_word(LOGIN_SURFACE_WORDS) {
+            let identity =
+                AuthenticationControlText::from(ancestor.as_str()).expand_identity_text();
+            if AuthenticationControlText::from(identity.as_str())
+                .contains_any_word(LOGIN_SURFACE_WORDS)
+            {
                 return true;
             }
         }
-        let advance = AuthenticationControlText::new(&observation.advance_control_label)
+        let advance = AuthenticationControlText::from(observation.advance_control_label.as_str())
             .expand_identity_text();
         if advance != "submit"
             && AuthenticationAdvanceControlObservation::looks_like_login_advance_control_label(
@@ -160,7 +165,7 @@ impl LoginContextObservation {
             return true;
         }
         let path = observation.path_context.to_ascii_lowercase();
-        AuthenticationControlText::new(&path).contains_any_word(LOGIN_PATH_WORDS)
+        AuthenticationControlText::from(path.as_str()).contains_any_word(LOGIN_PATH_WORDS)
     }
 }
 
@@ -201,10 +206,10 @@ impl OneTimeCodeRouteEvidence<'_> {
             return OneTimeCodeRouteDecision::Rejected;
         };
         if !matches!(
-            RouteIdentity::new(form_identity).form_admission(),
+            RouteIdentity::from(form_identity).form_admission(),
             form_identity::AuthenticationRouteDecision::Eligible
         ) || !matches!(
-            RouteIdentity::new(&destination.route_identity).one_time_code_destination(),
+            RouteIdentity::from(destination.route_identity.as_str()).one_time_code_destination(),
             form_identity::AuthenticationRouteDecision::Eligible
         ) {
             return OneTimeCodeRouteDecision::Rejected;
@@ -212,7 +217,7 @@ impl OneTimeCodeRouteEvidence<'_> {
         match destination {
             destination
                 if [form_identity, destination.route_identity.as_str()]
-                    .map(RouteIdentity::new)
+                    .map(RouteIdentity::from)
                     .iter()
                     .any(RouteIdentity::indicates_authenticator_enrollment) =>
             {
@@ -220,7 +225,7 @@ impl OneTimeCodeRouteEvidence<'_> {
             }
             destination
                 if [form_identity, destination.path_identity.as_str()]
-                    .map(RouteIdentity::new)
+                    .map(RouteIdentity::from)
                     .iter()
                     .any(RouteIdentity::indicates_one_time_code_authentication) =>
             {
@@ -249,9 +254,9 @@ impl AuthenticationAdvanceControlObservation {
         let observation = self;
         let explicitly_marked = matches!(explicitly_marked, PasskeyControlMarking::Explicit);
         let label_identity =
-            AuthenticationControlText::new(&observation.label).expand_identity_text();
-        let label_names_passkey_credential = AuthenticationControlText::new(&label_identity)
-            .contains_any_word(&[
+            AuthenticationControlText::from(observation.label.as_str()).expand_identity_text();
+        let label_names_passkey_credential =
+            AuthenticationControlText::from(label_identity.as_str()).contains_any_word(&[
                 "passkey",
                 "passkeys",
                 "pass key",
@@ -265,8 +270,8 @@ impl AuthenticationAdvanceControlObservation {
                 "face id",
                 "windows hello",
             ]);
-        let label_names_enrollment_or_management = AuthenticationControlText::new(&label_identity)
-            .contains_any_word(&[
+        let label_names_enrollment_or_management =
+            AuthenticationControlText::from(label_identity.as_str()).contains_any_word(&[
                 "add",
                 "create",
                 "enable",
@@ -284,7 +289,7 @@ impl AuthenticationAdvanceControlObservation {
         let label_names_passkey_enrollment_or_management =
             label_names_passkey_credential && label_names_enrollment_or_management;
         let label_names_device_management = label_names_enrollment_or_management
-            && AuthenticationControlText::new(&label_identity)
+            && AuthenticationControlText::from(label_identity.as_str())
                 .contains_any_word(&["device", "devices"]);
         if !observation.is_bounded()
             || observation.destination_identity.len()
@@ -301,8 +306,8 @@ impl AuthenticationAdvanceControlObservation {
                 && !AuthenticationAdvanceControlObservation::looks_like_passkey_control_label(
                     &observation.label,
                 ))
-            || RouteIdentity::new(&observation.label).indicates_destructive_action()
-            || RouteIdentity::new(&observation.machine_identity).has_control_veto()
+            || RouteIdentity::from(observation.label.as_str()).indicates_destructive_action()
+            || RouteIdentity::from(observation.machine_identity.as_str()).has_control_veto()
             || matches!(
                 observation.submission_method,
                 PageControlSubmissionMethod::Get | PageControlSubmissionMethod::Dialog
@@ -310,7 +315,7 @@ impl AuthenticationAdvanceControlObservation {
             || label_names_passkey_enrollment_or_management
             || label_names_device_management
             || !matches!(
-                RouteIdentity::new(&observation.form_identity).form_admission(),
+                RouteIdentity::from(observation.form_identity.as_str()).form_admission(),
                 form_identity::AuthenticationRouteDecision::Eligible
             )
         {
@@ -330,15 +335,15 @@ impl AuthenticationAdvanceControlObservation {
                 observation.authentication_username,
                 AuthenticationUsernameEvidence::Strong | AuthenticationUsernameEvidence::Explicit
             )
-            || RouteIdentity::new(&observation.form_identity).indicates_authentication()
-            || RouteIdentity::new(&destination.path_identity).indicates_authentication();
+            || RouteIdentity::from(observation.form_identity.as_str()).indicates_authentication()
+            || RouteIdentity::from(destination.path_identity.as_str()).indicates_authentication();
         if !has_authentication_context {
             return PasskeyControlDecision::MissingAuthenticationContext;
         }
         if (observation).passkey_new_password_ceremony_lacks_assertion_state(&destination) {
             return PasskeyControlDecision::EnrollmentWithoutAssertion;
         }
-        match RouteIdentity::new(&destination.route_identity).passkey_destination() {
+        match RouteIdentity::from(destination.route_identity.as_str()).passkey_destination() {
             form_identity::AuthenticationRouteDecision::Eligible => {
                 PasskeyControlDecision::Assertion
             }
@@ -354,8 +359,8 @@ impl AuthenticationAdvanceControlObservation {
     ) -> bool {
         let observation = self;
         observation.new_password_field_count.is_nonzero()
-            && !RouteIdentity::new(&destination.path_identity).indicates_login()
-            && !RouteIdentity::new(&destination.route_identity).indicates_login()
+            && !RouteIdentity::from(destination.path_identity.as_str()).indicates_login()
+            && !RouteIdentity::from(destination.route_identity.as_str()).indicates_login()
     }
 }
 
@@ -377,7 +382,7 @@ impl AuthenticationAdvanceControlObservation {
         {
             return false;
         }
-        if RouteIdentity::new(form_identity).has_control_veto() {
+        if RouteIdentity::from(form_identity).has_control_veto() {
             return false;
         }
         let Ok(destination) = CanonicalControlDestination::canonicalize_control_destination(
@@ -388,18 +393,17 @@ impl AuthenticationAdvanceControlObservation {
         ) else {
             return false;
         };
-        if RouteIdentity::new(&destination.route_identity).indicates_non_authentication()
-            || RouteIdentity::new(&destination.route_identity).has_disallowed_action_or_provider(
-                DestinationPolicy {
+        if RouteIdentity::from(destination.route_identity.as_str()).indicates_non_authentication()
+            || RouteIdentity::from(destination.route_identity.as_str())
+                .has_disallowed_action_or_provider(DestinationPolicy {
                     credential: CredentialDestination::Authentication,
                     provider: OAuthAuthorization::Disallowed,
-                },
-            )
+                })
         {
             return false;
         }
-        RouteIdentity::new(form_identity).indicates_authentication()
-            || RouteIdentity::new(&destination.path_identity).has_safe_login_identity()
+        RouteIdentity::from(form_identity).indicates_authentication()
+            || RouteIdentity::from(destination.path_identity.as_str()).has_safe_login_identity()
     }
 }
 
@@ -421,14 +425,14 @@ impl AuthenticationAdvanceControlObservation {
         {
             return false;
         }
-        if RouteIdentity::new(form_identity).indicates_destructive_action()
-            || RouteIdentity::new(form_identity).has_disallowed_action_or_provider(
+        if RouteIdentity::from(form_identity).indicates_destructive_action()
+            || RouteIdentity::from(form_identity).has_disallowed_action_or_provider(
                 DestinationPolicy {
                     credential: CredentialDestination::PasswordUpdate,
                     provider: OAuthAuthorization::Disallowed,
                 },
             )
-            || ControlIdentity::new(form_identity).is_auxiliary()
+            || ControlIdentity::from(form_identity).is_auxiliary()
         {
             return false;
         }
@@ -440,27 +444,27 @@ impl AuthenticationAdvanceControlObservation {
         ) else {
             return false;
         };
-        if RouteIdentity::new(&destination.route_identity).indicates_destructive_action()
-            || RouteIdentity::new(&destination.route_identity).has_disallowed_action_or_provider(
-                DestinationPolicy {
+        if RouteIdentity::from(destination.route_identity.as_str()).indicates_destructive_action()
+            || RouteIdentity::from(destination.route_identity.as_str())
+                .has_disallowed_action_or_provider(DestinationPolicy {
                     credential: CredentialDestination::PasswordUpdate,
                     provider: OAuthAuthorization::Disallowed,
-                },
-            )
+                })
         {
             return false;
         }
-        let credential_update_route = RouteIdentity::new(&destination.route_identity)
+        let credential_update_route = RouteIdentity::from(destination.route_identity.as_str())
             .indicates_registration()
-            || RouteIdentity::new(&destination.route_identity).indicates_password_recovery()
-            || RouteIdentity::new(&destination.route_identity).indicates_password_update();
-        if RouteIdentity::new(&destination.route_identity).indicates_non_authentication()
+            || RouteIdentity::from(destination.route_identity.as_str())
+                .indicates_password_recovery()
+            || RouteIdentity::from(destination.route_identity.as_str()).indicates_password_update();
+        if RouteIdentity::from(destination.route_identity.as_str()).indicates_non_authentication()
             && !credential_update_route
         {
             return false;
         }
-        RouteIdentity::new(form_identity).indicates_authentication()
-            || RouteIdentity::new(&destination.path_identity).has_safe_login_identity()
+        RouteIdentity::from(form_identity).indicates_authentication()
+            || RouteIdentity::from(destination.path_identity.as_str()).has_safe_login_identity()
             || credential_update_route
     }
 }
@@ -497,7 +501,8 @@ impl PageInputFieldObservation {
         }) {
             return AuthenticationUsernameEvidence::Explicit;
         }
-        let identity = AuthenticationControlText::new(&field.identity_text).expand_identity_text();
+        let identity =
+            AuthenticationControlText::from(field.identity_text.as_str()).expand_identity_text();
         if field.input_type == PageInputType::Text
             && matches!(field.login_context, PageLoginContext::Authentication)
             && field.identity_text.len() <= MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
@@ -527,7 +532,7 @@ impl PageInputFieldObservation {
                 AuthenticationUsernameEvidence::StandardsBasedEmail
             };
         }
-        if AuthenticationControlText::new(&identity).contains_any_word(&[
+        if AuthenticationControlText::from(identity.as_str()).contains_any_word(&[
             "loginfmt",
             "login fmt",
             "login email",
@@ -576,7 +581,7 @@ impl PageInputFieldObservation {
 
 impl PageInputFieldObservation {
     fn username_positive(identity: &str) -> bool {
-        AuthenticationControlText::new(identity).contains_any_word(&[
+        AuthenticationControlText::from(identity).contains_any_word(&[
             "user",
             "user name",
             "username",
@@ -600,7 +605,7 @@ impl PageInputFieldObservation {
 
 impl PageInputFieldObservation {
     fn username_negative(identity: &str) -> bool {
-        AuthenticationControlText::new(identity).contains_any_word(&[
+        AuthenticationControlText::from(identity).contains_any_word(&[
             "newsletter",
             "subscribe",
             "marketing",
@@ -617,7 +622,7 @@ impl PageInputFieldObservation {
 
 impl PageInputFieldObservation {
     fn one_time_code_positive(identity: &str) -> bool {
-        AuthenticationControlText::new(identity).contains_any_word(&[
+        AuthenticationControlText::from(identity).contains_any_word(&[
             "otp",
             "totp",
             "2 fa",
@@ -642,7 +647,7 @@ impl PageInputFieldObservation {
 
 impl PageInputFieldObservation {
     fn one_time_code_negative(identity: &str) -> bool {
-        AuthenticationControlText::new(identity).contains_any_word(&[
+        AuthenticationControlText::from(identity).contains_any_word(&[
             "card",
             "credit",
             "debit",
@@ -691,11 +696,11 @@ mod tests {
     #[test]
     fn expands_camel_case_and_separators() {
         assert_eq!(
-            AuthenticationControlText::new("VerificationCode").expand_identity_text(),
+            AuthenticationControlText::from("VerificationCode").expand_identity_text(),
             "verification code"
         );
         assert_eq!(
-            AuthenticationControlText::new("login_email").expand_identity_text(),
+            AuthenticationControlText::from("login_email").expand_identity_text(),
             "login email"
         );
     }

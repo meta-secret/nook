@@ -5,7 +5,8 @@ use super::{
     NookVaultManager,
 };
 use crate::EventDbRemoveOutboxEntry;
-use nook_core::{LocalEventStore, StorageMode};
+use crate::manager::ProviderCacheRef;
+use nook_core::{EventLogLocation, LocalEventStore, StorageMode};
 use std::slice;
 pub(super) struct PublicationOrder<'a> {
     pub(super) local: &'a LocalEventStore,
@@ -52,8 +53,8 @@ impl PendingManifest {
         manager: &mut NookVaultManager,
         approved: &BTreeSet<EventId>,
     ) -> Result<(), NookError> {
-        let provider_id = manager.local_cache_ref();
-        let location = manager.current_vault_location()?;
+        let provider_id = ProviderCacheRef::from(&manager.storage.provider);
+        let location = EventLogLocation::try_from(&manager.vault)?;
         let mut events = self.events.as_slice();
         // A first sequential publication can crash between a security trigger
         // and checkpoint. Establish a complete genesis floor before that risk.
@@ -62,7 +63,7 @@ impl PendingManifest {
             && let Some((first, rest)) = events.split_first()
             && !rest.is_empty()
             && matches!(
-                manager.storage.mode(),
+                StorageMode::from(&manager.storage),
                 StorageMode::GoogleDrive | StorageMode::ICloud
             ) {
             manager
@@ -91,7 +92,7 @@ impl PendingManifest {
             .await?;
         for id in self.pending {
             NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
-                provider_id: &provider_id,
+                provider_id: (&provider_id).into(),
                 event_id: &id,
             })
             .await?;
@@ -120,11 +121,11 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.storage.provider = PreparedProvider::github_fixture("token", "fixture/pending")?;
         manager.vault.store_id = StoreId::generate()?.to_string();
-        let provider_id = manager.local_cache_ref();
+        let provider_id = ProviderCacheRef::from(&manager.storage.provider);
         let id = EventId::from_sha256_hex(&"c2".repeat(32))?;
         let bytes = EventStorageBytes::from(b"not a signed event".to_vec());
         NookDatabase::install_corrupt_outbox_fixture(EventDbQueueOutboxEntry {
-            provider_id: &provider_id,
+            provider_id: (&provider_id).into(),
             event_id: &id,
             bytes: &bytes,
         })
@@ -138,11 +139,11 @@ mod tests {
             Err(NookError::Serialization(_))
         ));
         assert_eq!(
-            NookDatabase::load_outbox(&provider_id).await?,
+            NookDatabase::load_outbox((&provider_id).into()).await?,
             vec![(id.clone(), bytes)]
         );
         NookDatabase::remove_outbox_entry(EventDbRemoveOutboxEntry {
-            provider_id: &provider_id,
+            provider_id: (&provider_id).into(),
             event_id: &id,
         })
         .await?;

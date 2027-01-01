@@ -56,9 +56,7 @@ impl<'a> BoundedExport<'a> {
                 armor: bytes,
                 password,
             }),
-            None => PreparedExport::plain(
-                str::from_utf8(bytes).map_err(ProtonPassImportError::invalid)?,
-            ),
+            None => PreparedExport::plain(str::from_utf8(bytes)?),
         }
     }
 

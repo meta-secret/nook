@@ -186,7 +186,7 @@ mod tests {
                 Fixture::idle("warm")?,
                 Fixture::page(
                     "warm",
-                    vec![File::signed("created", &event).change()],
+                    vec![Delta::from(File::signed("created", &event))],
                     Continuation::NewStartPageToken("saved"),
                 )?,
             ])?;
@@ -232,7 +232,7 @@ mod tests {
                 Fixture::idle("initial")?,
                 Fixture::page(
                     "warm",
-                    vec![File::event("b", SECOND).change()],
+                    vec![Delta::from(File::event("b", SECOND))],
                     Continuation::NewStartPageToken("peer"),
                 )?,
                 Fixture::idle("peer")?,
@@ -337,7 +337,7 @@ mod tests {
                 Fixture::idle("initial")?,
                 Fixture::page(
                     "warm",
-                    vec![junk.change()],
+                    vec![Delta::from(junk)],
                     Continuation::NewStartPageToken("copied"),
                 )?,
                 FetchRoute::ok("GET", "files/a?alt=media", str::from_utf8(&event.bytes)?),
@@ -385,7 +385,7 @@ mod tests {
                 Fixture::idle("initial")?,
                 Fixture::page(
                     "warm",
-                    vec![edited.change()],
+                    vec![Delta::from(edited)],
                     Continuation::NewStartPageToken("edited"),
                 )?,
             ])?;
@@ -405,7 +405,7 @@ mod tests {
     use crate::storage::drive_events::DriveDiscovery;
     use crate::storage::drive_namespace::DriveFolderFixture;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
+
     use nook_core::{
         DriveEventParent, EventId, KeyringId, PlacedNamespace, ProviderSecretText, StoreId,
     };
@@ -452,11 +452,14 @@ mod tests {
                 sha256_checksum: nook_core::Sha256Hex::from_bytes(digest.as_bytes()).into_inner(),
             }
         }
-        fn change(self) -> Delta {
-            Delta::Present {
-                file_id: self.id,
+    }
+
+    impl From<File> for Delta {
+        fn from(file: File) -> Self {
+            Self::Present {
+                file_id: file.id,
                 removed: false,
-                file: self,
+                file,
             }
         }
     }
@@ -526,7 +529,7 @@ mod tests {
         }
         fn for_store(id: &str) -> anyhow::Result<Self> {
             Ok(Self {
-                token: WasmFixture::secret("drive-test")?,
+                token: ProviderSecretText::try_from("drive-test".to_owned())?,
                 root: DriveEventParent::shared_folder_id("root-folder"),
                 placed: PlacedNamespace::vault(
                     KeyringId::parse("idn_abcdefghijk")?,
@@ -586,7 +589,7 @@ mod tests {
             };
             Self::page(
                 token,
-                vec![folder.change()],
+                vec![Delta::from(folder)],
                 Continuation::NewStartPageToken("after"),
             )
         }
@@ -645,20 +648,17 @@ mod tests {
             Fixture::list()?,
             Fixture::page(
                 "initial",
-                vec![File::event("b", SECOND).change()],
+                vec![Delta::from(File::event("b", SECOND))],
                 Continuation::NextPageToken("drain"),
             )?,
             Fixture::page(
                 "drain",
-                vec![
-                    File {
-                        parents: vec!["another"],
-                        name: "personal.txt".to_owned(),
-                        app_properties: Properties::Other { other: "value" },
-                        ..File::event("unrelated", FIRST)
-                    }
-                    .change(),
-                ],
+                vec![Delta::from(File {
+                    parents: vec!["another"],
+                    name: "personal.txt".to_owned(),
+                    app_properties: Properties::Other { other: "value" },
+                    ..File::event("unrelated", FIRST)
+                })],
                 Continuation::NewStartPageToken("warm"),
             )?,
             Fixture::idle("warm")?,
@@ -708,21 +708,20 @@ mod tests {
             Fixture::page(
                 "warm",
                 vec![
-                    File::event("copy", FIRST).change(),
+                    Delta::from(File::event("copy", FIRST)),
                     Delta::remove("a"),
-                    File::event("new", SECOND).change(),
+                    Delta::from(File::event("new", SECOND)),
                 ],
                 Continuation::NewStartPageToken("move"),
             )?,
             Fixture::page(
                 "move",
                 vec![
-                    File {
+                    Delta::from(File {
                         parents: vec!["other"],
                         ..File::event("copy", FIRST)
-                    }
-                    .change(),
-                    trash.change(),
+                    }),
+                    Delta::from(trash),
                 ],
                 Continuation::NewStartPageToken("trash"),
             )?,
@@ -829,8 +828,8 @@ mod tests {
             ..File::event("a", FIRST)
         };
         for change in [
-            folder.change(),
-            invisible.change(),
+            Delta::from(folder),
+            Delta::from(invisible),
             Delta::remove("unidentified"),
         ] {
             let mut discovery = DriveDiscovery::default();

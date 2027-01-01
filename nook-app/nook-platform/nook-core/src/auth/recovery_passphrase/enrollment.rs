@@ -6,9 +6,7 @@ use nook_auth2::{
     AppKey, MemberLabel, RecoveryPassphraseError, RecoveryPhrase, RecoverySecret, RecoveryStrength,
     TypedRecoveryWords,
 };
-use nook_event_log::{
-    KeyringControlOperation, KeyringControlState, KeyringMemberKeys, SigningIdentity,
-};
+use nook_event_log::{EventError, KeyringControlOperation, KeyringControlState, KeyringMemberKeys};
 use secrecy::SecretString;
 
 /// The member keys a recovery secret publishes, under its label.
@@ -21,11 +19,13 @@ impl TryFrom<RecoveryMemberKeys<'_>> for KeyringMemberKeys {
     type Error = VaultError;
 
     fn try_from(input: RecoveryMemberKeys<'_>) -> VaultResult<Self> {
-        let signer = SigningIdentity::try_from(input.secret.signing_seed())?;
+        let signing_public_key =
+            nook_auth2::DeviceSigningPublicKey::try_from(input.secret.signing_seed())
+                .map_err(EventError::from)?;
         Ok(Self {
             app_id: input.secret.app_key().app_id().clone(),
             encryption_public_key: input.secret.app_key().public_key(),
-            signing_public_key: signer.public_key(),
+            signing_public_key,
             label: input.label.clone(),
         })
     }

@@ -4,10 +4,10 @@ use super::types::{NookOtpauthPreview, NookTotpCode};
 use super::{NookError, NookSecretFormFields, types};
 use crate::{TypedInput, TypedOutput};
 use js_sys::Date;
-use nook_core::SecretFormFields;
 use nook_core::{
-    AuthenticatorSecret, BackupCodeAttachMode, PersonalFillRecordType, SecretCategory,
-    SecretListItemData, SecretType, SecretTypeFilter, ValidationError,
+    AuthenticatorSecret, BackupCodeAttachMode, NookReviewedAuthenticatorLabelsVerdict,
+    PersonalFillRecordType, SecretCategory, SecretListItemData, SecretPayloadYaml, SecretType,
+    SecretTypeFilter, ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
@@ -37,9 +37,9 @@ pub enum NookSecretTypeFilter {
     DomesticAccount,
 }
 
-impl NookSecretTypeFilter {
+impl From<nook_auth2::SecretTypeV1> for NookSecretTypeFilter {
     /// The per-type filter entry for one secret type.
-    const fn only(secret_type: SecretType) -> Self {
+    fn from(secret_type: SecretType) -> Self {
         match secret_type {
             SecretType::Login => Self::Login,
             SecretType::ApiKey => Self::ApiKey,
@@ -56,25 +56,29 @@ impl NookSecretTypeFilter {
             SecretType::DomesticAccount => Self::DomesticAccount,
         }
     }
+}
 
-    pub(crate) const fn to_core(self) -> nook_core::SecretTypeFilter {
-        match self {
-            Self::All => SecretTypeFilter::All,
-            Self::Login => SecretTypeFilter::Only(SecretType::Login),
-            Self::ApiKey => SecretTypeFilter::Only(SecretType::ApiKey),
-            Self::SeedPhrase => SecretTypeFilter::Only(SecretType::SeedPhrase),
-            Self::SecureNote => SecretTypeFilter::Only(SecretType::SecureNote),
-            Self::Passkey => SecretTypeFilter::Only(SecretType::Passkey),
-            Self::Authenticator => SecretTypeFilter::Only(SecretType::Authenticator),
-            Self::CreditCard => SecretTypeFilter::Only(SecretType::CreditCard),
-            Self::FileAttachment => SecretTypeFilter::Only(SecretType::FileAttachment),
-            Self::Secrets => SecretTypeFilter::Category(SecretCategory::Secrets),
-            Self::PersonalData => SecretTypeFilter::Category(SecretCategory::PersonalData),
-            Self::Person => SecretTypeFilter::Only(SecretType::Person),
-            Self::Address => SecretTypeFilter::Only(SecretType::Address),
-            Self::IdentityDocument => SecretTypeFilter::Only(SecretType::IdentityDocument),
-            Self::InternationalAccount => SecretTypeFilter::Only(SecretType::InternationalAccount),
-            Self::DomesticAccount => SecretTypeFilter::Only(SecretType::DomesticAccount),
+impl From<NookSecretTypeFilter> for SecretTypeFilter {
+    fn from(filter: NookSecretTypeFilter) -> Self {
+        match filter {
+            NookSecretTypeFilter::All => Self::All,
+            NookSecretTypeFilter::Login => Self::Only(SecretType::Login),
+            NookSecretTypeFilter::ApiKey => Self::Only(SecretType::ApiKey),
+            NookSecretTypeFilter::SeedPhrase => Self::Only(SecretType::SeedPhrase),
+            NookSecretTypeFilter::SecureNote => Self::Only(SecretType::SecureNote),
+            NookSecretTypeFilter::Passkey => Self::Only(SecretType::Passkey),
+            NookSecretTypeFilter::Authenticator => Self::Only(SecretType::Authenticator),
+            NookSecretTypeFilter::CreditCard => Self::Only(SecretType::CreditCard),
+            NookSecretTypeFilter::FileAttachment => Self::Only(SecretType::FileAttachment),
+            NookSecretTypeFilter::Secrets => Self::Category(SecretCategory::Secrets),
+            NookSecretTypeFilter::PersonalData => Self::Category(SecretCategory::PersonalData),
+            NookSecretTypeFilter::Person => Self::Only(SecretType::Person),
+            NookSecretTypeFilter::Address => Self::Only(SecretType::Address),
+            NookSecretTypeFilter::IdentityDocument => Self::Only(SecretType::IdentityDocument),
+            NookSecretTypeFilter::InternationalAccount => {
+                Self::Only(SecretType::InternationalAccount)
+            }
+            NookSecretTypeFilter::DomesticAccount => Self::Only(SecretType::DomesticAccount),
         }
     }
 }
@@ -82,14 +86,14 @@ impl NookSecretTypeFilter {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn secret_type_name(secret_type: nook_core::SecretType) -> String {
-    secret_type.as_str().to_owned()
+    <&str>::from(secret_type).to_owned()
 }
 
 /// Vault section (secrets or personal data) that lists and creates a type.
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn secret_type_category(secret_type: nook_core::SecretType) -> nook_core::SecretCategory {
-    secret_type.category()
+    secret_type.into()
 }
 
 /// Vault list filter for the records that can fill one personal field group.
@@ -99,13 +103,13 @@ impl NookSecretTypeFilter {
 #[wasm_bindgen]
 #[must_use]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn personal_fill_record_filter(group: nook_core::PersonalFieldGroup) -> NookSecretTypeFilter {
-    NookSecretTypeFilter::only(group.record_type())
+    NookSecretTypeFilter::from(group.record_type())
 }
 
 #[cfg(test)]
 mod personal_fill_filter_tests {
     use super::personal_fill_record_filter;
-    use nook_core::{PersonalFieldGroup, SecretType};
+    use nook_core::{PersonalFieldGroup, SecretType, SecretTypeFilter};
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -115,7 +119,7 @@ mod personal_fill_filter_tests {
             (PersonalFieldGroup::Address, SecretType::Address),
             (PersonalFieldGroup::Card, SecretType::CreditCard),
         ] {
-            let filter = personal_fill_record_filter(group).to_core();
+            let filter = SecretTypeFilter::from(personal_fill_record_filter(group));
             for candidate in [
                 SecretType::Person,
                 SecretType::Address,
@@ -152,12 +156,12 @@ impl NookSecretListItem {
 
     #[wasm_bindgen(getter, js_name = "type")]
     pub fn secret_type(&self) -> nook_core::SecretType {
-        self.item.secret_type()
+        SecretType::from(&self.item)
     }
 
     #[wasm_bindgen(getter, js_name = typeName)]
     pub fn secret_type_name(&self) -> String {
-        self.item.secret_type().as_str().to_owned()
+        <&str>::from(SecretType::from(&self.item)).to_owned()
     }
 
     #[wasm_bindgen(getter, js_name = displayTitle)]
@@ -373,15 +377,14 @@ impl NookSecretListItem {
 }
 
 /// Serialize validated form fields into the YAML payload expected by `add_secret`.
-impl NookSecretFormFields {
-    fn build_secret_yaml_inner(&self) -> Result<String, NookError> {
-        Ok(SecretFormFields::build_secret_yaml_from_form(&self.inner)?.into_inner())
-    }
-}
-
 #[wasm_bindgen]
-#[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn build_secret_yaml(fields: &NookSecretFormFields) -> Result<String, crate::NookRejection> {
-    (fields).build_secret_yaml_inner().map_err(Into::into)
+#[cfg_attr(
+    dylint_lib = "nook_domain_api",
+    expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
+)]
+pub fn build_secret_yaml(fields: &NookSecretFormFields) -> Result<String, crate::NookRejection> {
+    let payload = SecretPayloadYaml::try_from(&fields.inner).map_err(NookError::from)?;
+    Ok(payload.into_inner())
 }
 
 #[wasm_bindgen]
@@ -398,7 +401,7 @@ impl NookSecretFormFields {
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn preview_otpauth_uri(uri: &str) -> Result<types::NookOtpauthPreview, crate::NookRejection> {
     AuthenticatorSecret::preview_otpauth_uri(uri)
-        .map(NookOtpauthPreview::from_core)
+        .map(NookOtpauthPreview::from)
         .map_err(NookError::from)
         .map_err(Into::into)
 }
@@ -430,7 +433,7 @@ pub fn validate_reviewed_authenticator_labels(
     labels: &tsify::Ts<nook_core::NookReviewedAuthenticatorLabels>,
 ) -> Result<tsify::Ts<nook_core::NookReviewedAuthenticatorLabelsVerdict>, crate::NookRejection> {
     let labels = labels.decode()?;
-    Ok(labels.verdict().encode()?)
+    Ok(NookReviewedAuthenticatorLabelsVerdict::from(&labels).encode()?)
 }
 
 #[wasm_bindgen]
@@ -644,7 +647,7 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn credit_card_list_and_detail_keep_distinct_secret_boundaries() -> anyhow::Result<()> {
-        let card = CreditCardSecret::from_fields(CreditCardFields {
+        let card = CreditCardSecret::try_from(CreditCardFields {
             title: "Personal Visa",
             cardholder_name: "Ada Lovelace",
             number: "4111111111111111",
@@ -657,7 +660,8 @@ mod wasm_tests {
             id: SecretId::from_vault_record("secret_ccccccccccc"),
             data: SecretValue::CreditCard(card),
         };
-        let item = NookSecretListItem::from_core(record.list_item(), String::new());
+        let item =
+            NookSecretListItem::from_core(nook_core::SecretListItem::from(&record), String::new());
 
         assert_eq!(item.secret_type(), SecretType::CreditCard);
         assert_eq!(item.title(), "Personal Visa");
@@ -666,7 +670,7 @@ mod wasm_tests {
         assert_eq!(item.expiration_month(), "12");
         assert_eq!(item.expiration_year(), "2030");
 
-        let detail = NookSecretRecord::from_record(record);
+        let detail = NookSecretRecord::from(record);
         assert_eq!(detail.card_number(), "4111111111111111");
         assert_eq!(detail.cvv(), "123");
         assert_eq!(detail.notes(), "private billing note");
@@ -680,7 +684,7 @@ mod wasm_tests {
             AuthenticatorIssuerHosts::require_bundled()
                 .map(|catalog| catalog.mapped_host("OpenAI")),
             Ok(AuthenticatorHostResolution::Resolved(
-                WebsiteHost::normalize("openai.com")?
+                WebsiteHost::try_from("openai.com")?
             ))
         );
         assert_eq!(
@@ -691,7 +695,7 @@ mod wasm_tests {
                 })
             }),
             Ok(AuthenticatorHostResolution::Resolved(
-                WebsiteHost::normalize("github.com")?
+                WebsiteHost::try_from("github.com")?
             ))
         );
         assert_eq!(
@@ -708,7 +712,7 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn page_resolves_brand_authenticator_onto_site_host() -> anyhow::Result<()> {
-        let mut page = NookSecretPage::from_core(nook_core::SecretPage {
+        let mut page = NookSecretPage::try_from(nook_core::SecretPage {
             records: vec![
                 nook_core::SecretListItem {
                     id: SecretId::from_vault_record("secret_aaaaaaaaaaa"),
@@ -777,7 +781,7 @@ mod browser_projection_tests {
             NookSecretTypeFilter::InternationalAccount,
             NookSecretTypeFilter::DomesticAccount,
         ] {
-            let _ = filter.to_core();
+            let _ = SecretTypeFilter::from(filter);
         }
         for secret_type in [
             SecretType::Login,

@@ -36,7 +36,7 @@ mod diagnostics;
 mod event_write;
 mod namespace;
 mod publication;
-pub(crate) use publication::ICloudPublication;
+pub(crate) use publication::{ICloudFloorRef, ICloudPublication};
 mod vault_listing;
 pub(crate) use vault_listing::ICloudLocation;
 mod wire;
@@ -95,27 +95,18 @@ impl ICloudEventStore<'_> {
         )
     }
 
-    fn icloud_zone_id(target: &ICloudSharedTarget) -> ICloudZone {
-        ICloudZone {
-            zone_name: target.zone_name.clone(),
-            owner_record_name: target.owner_record_name.clone(),
-        }
-    }
-
-    fn with_icloud_zone<T: Serialize>(payload: T, target: &ICloudSharedTarget) -> ZoneRequest<T> {
+    fn with_icloud_zone<T: Serialize>(
+        payload: T,
+        target: &ICloudSharedTarget,
+    ) -> ZoneRequest<'_, T> {
         ZoneRequest {
             payload,
-            zone: Self::icloud_zone_id(target),
+            zone: ICloudZone::from(target),
         }
     }
 }
 
 impl ICloudEventStore<'_> {
-    /// The namespace tag every record of this store carries.
-    fn namespace(&self) -> String {
-        self.placed.cloudkit_tag()
-    }
-
     /// One record per event and log: the same event id never collides
     /// across namespaces.
     fn icloud_event_record_name(namespace: &str, event_id: &EventId) -> String {
@@ -131,7 +122,7 @@ impl ICloudEventStore<'_> {
     async fn lookup_record(&self, id: &EventId) -> Result<RecordLookup, NookError> {
         let target = self.target;
         let web_auth_token = self.web_auth_token;
-        let record_name = Self::icloud_event_record_name(&self.namespace(), id);
+        let record_name = Self::icloud_event_record_name(&self.placed.cloudkit_tag(), id);
         const PATH: &str = "records/lookup";
         let client = Client::new();
         let body = Self::with_icloud_zone(
@@ -156,7 +147,7 @@ impl ICloudEventStore<'_> {
     async fn list_icloud_event_ids(&self) -> Result<BTreeSet<EventId>, NookError> {
         let web_auth_token = self.web_auth_token;
         let target = self.target;
-        let namespace = self.namespace();
+        let namespace = self.placed.cloudkit_tag();
         let client = Client::new();
         let mut event_ids = BTreeSet::new();
         let mut pages = QueryPages::default();
@@ -197,7 +188,7 @@ impl ICloudEventStore<'_> {
                     return Err(operation.violation(code.into()));
                 }
             };
-            let records = records.into_rows();
+            let records = Vec::from(records);
             tracing::info!(
                 scope = "wasm-icloud",
                 operation = ?operation,
@@ -236,7 +227,7 @@ impl ICloudEventStore<'_> {
             RecordLookup::Loaded(record) => record,
             RecordLookup::Missing => return Ok(RemoteEventRead::Unavailable),
         };
-        if record.location() != FieldText::Text(self.namespace()) {
+        if record.location() != FieldText::Text(self.placed.cloudkit_tag()) {
             return Err(
                 ICloudRequest::RecordLookup.violation(ICloudViolation::EventLocationMismatch)
             );
@@ -280,9 +271,26 @@ impl EventStore for ICloudEventStore<'_> {
 }
 
 #[cfg(test)]
+struct SharedTargetFixture(ICloudSharedTarget);
+
+#[cfg(test)]
+impl TryFrom<ICloudShareRole> for SharedTargetFixture {
+    type Error = nook_core::ValidationError;
+
+    fn try_from(role: ICloudShareRole) -> Result<Self, Self::Error> {
+        Ok(Self(ICloudSharedTarget::new(
+            role,
+            "shared-zone",
+            "owner-record",
+            "shared-root",
+            "share-guid",
+        )?))
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::ICloudSharedTarget;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     /// `CloudKit`'s answers: a query page may omit its records and its marker,
@@ -298,7 +306,7 @@ mod tests {
     )]
     fn cloudkit_answers_decode_documented_absence_and_refuse_the_rest() -> anyhow::Result<()> {
         let last: ICloudQueryResponse = serde_json::from_str("{}")?;
-        assert!(last.records.into_rows().is_empty());
+        assert!(Vec::from(last.records).is_empty());
         assert_eq!(last.continuation_marker, QueryCompletion::Complete);
         let more: ICloudQueryResponse = serde_json::from_str(
             r#"{"records":[{"recordName":"r"}],"continuationMarker":"next"}"#,
@@ -307,7 +315,7 @@ mod tests {
             more.continuation_marker,
             QueryCompletion::Continue("next".to_owned())
         );
-        let rows = more.records.into_rows();
+        let rows = Vec::from(more.records);
         assert!(matches!(
             rows.first().map(|record| &record.fields),
             Some(RecordFields::Undisclosed)
@@ -325,20 +333,6 @@ mod tests {
         Ok(())
     }
 
-    struct SharedTargetFixture(ICloudSharedTarget);
-
-    impl SharedTargetFixture {
-        fn new(role: ICloudShareRole) -> anyhow::Result<Self> {
-            Ok(Self(ICloudSharedTarget::new(
-                role,
-                "shared-zone",
-                "owner-record",
-                "shared-root",
-                "share-guid",
-            )?))
-        }
-    }
-
     #[wasm_bindgen_test]
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -348,19 +342,16 @@ mod tests {
         )
     )]
     fn shared_database_scope_depends_on_account_role() -> anyhow::Result<()> {
+        let SharedTargetFixture(owner) = SharedTargetFixture::try_from(ICloudShareRole::Owner)?;
+        let SharedTargetFixture(participant) =
+            SharedTargetFixture::try_from(ICloudShareRole::Participant)?;
         assert!(
-            ICloudEventStore::icloud_database_url(
-                &SharedTargetFixture::new(ICloudShareRole::Owner)?.0,
-                "records/query"
-            )
-            .contains("/private/records/query")
+            ICloudEventStore::icloud_database_url(&owner, "records/query")
+                .contains("/private/records/query")
         );
         assert!(
-            ICloudEventStore::icloud_database_url(
-                &SharedTargetFixture::new(ICloudShareRole::Participant)?.0,
-                "records/query"
-            )
-            .contains("/shared/records/query")
+            ICloudEventStore::icloud_database_url(&participant, "records/query")
+                .contains("/shared/records/query")
         );
         Ok(())
     }
@@ -376,8 +367,9 @@ mod tests {
     fn icloud_helpers_cover_digest_scope_query_and_record_projection() -> anyhow::Result<()> {
         let digest = "ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0";
 
-        let shared = SharedTargetFixture::new(ICloudShareRole::Participant)?.0;
-        let zone = ICloudEventStore::icloud_zone_id(&shared);
+        let SharedTargetFixture(shared) =
+            SharedTargetFixture::try_from(ICloudShareRole::Participant)?;
+        let zone = ICloudZone::from(&shared);
         assert_eq!(zone.zone_name, "shared-zone");
         assert_eq!(zone.owner_record_name, "owner-record");
         let zoned = ICloudEventStore::with_icloud_zone(
@@ -462,7 +454,6 @@ mod tests {
 mod fetch_tests {
     use super::*;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::test_fixtures::WasmFixture;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const QUERY: &str = "records/query";
@@ -511,7 +502,7 @@ mod fetch_tests {
             FetchRoute::ok("POST", QUERY, &first),
             FetchRoute::ok("POST", QUERY, &second),
         ])?;
-        let web_token = WasmFixture::secret("web-token")?;
+        let web_token = ProviderSecretText::try_from("web-token".to_owned())?;
         let store = ICloudEventStore {
             web_auth_token: &web_token,
             target: &super::owner_share_fixture()?,
@@ -556,7 +547,7 @@ mod fetch_tests {
             nook_core::KeyringId::parse("idn_abcdefghijk")?,
             nook_core::StoreId::parse("store_abcdefghijk")?,
         );
-        let web_token = WasmFixture::secret("web-token")?;
+        let web_token = ProviderSecretText::try_from("web-token".to_owned())?;
         let store = ICloudEventStore {
             web_auth_token: &web_token,
             target: &super::owner_share_fixture()?,

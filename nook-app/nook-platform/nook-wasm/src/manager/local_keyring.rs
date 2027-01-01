@@ -23,6 +23,31 @@ use crate::IdbPutStringRequest;
 use crate::storage::keyring::{
     KeyringDbSaveProtectedMember, MemberSigner, NewKeyringScope, ProtectedKeyringTarget,
 };
+
+pub(super) struct LocalKeyringTarget<'a> {
+    pub(super) label: &'a str,
+    pub(super) target: ProtectedKeyringTarget<'a>,
+}
+
+impl<'a> From<&'a LocalKeyringCreation> for LocalKeyringTarget<'a> {
+    fn from(pending: &'a LocalKeyringCreation) -> Self {
+        match pending {
+            LocalKeyringCreation::Creating(label) => Self {
+                label,
+                target: ProtectedKeyringTarget::New(NewKeyringScope::Additional),
+            },
+            LocalKeyringCreation::BesideApplicant { label, applicant } => Self {
+                label,
+                target: ProtectedKeyringTarget::New(NewKeyringScope::BesideApplicant(applicant)),
+            },
+            LocalKeyringCreation::ExistingKeyring => Self {
+                label: DEFAULT_KEYRING_LABEL,
+                target: ProtectedKeyringTarget::Existing,
+            },
+        }
+    }
+}
+
 impl NookVaultManager {
     fn finish_local_keyring_activation(&mut self, app_id: &nook_core::AppId) {
         self.reset_local_keyring_session();
@@ -50,7 +75,7 @@ impl NookVaultManager {
         signer: MemberSigner<'_>,
     ) -> Result<String, NookError> {
         let pending_label = self.device.pending_local_keyring_label.clone();
-        let (label, target) = Self::keyring_target(&pending_label);
+        let LocalKeyringTarget { label, target } = LocalKeyringTarget::from(&pending_label);
         self.save_and_adopt_member(KeyringDbSaveProtectedMember {
             app_key: &app_key,
             record,
@@ -59,24 +84,6 @@ impl NookVaultManager {
             target,
         })
         .await
-    }
-
-    pub(in crate::manager) fn keyring_target(
-        pending: &LocalKeyringCreation,
-    ) -> (&str, ProtectedKeyringTarget<'_>) {
-        match pending {
-            LocalKeyringCreation::Creating(label) => (
-                label.as_str(),
-                ProtectedKeyringTarget::New(NewKeyringScope::Additional),
-            ),
-            LocalKeyringCreation::BesideApplicant { label, applicant } => (
-                label.as_str(),
-                ProtectedKeyringTarget::New(NewKeyringScope::BesideApplicant(applicant)),
-            ),
-            LocalKeyringCreation::ExistingKeyring => {
-                (DEFAULT_KEYRING_LABEL, ProtectedKeyringTarget::Existing)
-            }
-        }
     }
 
     /// Use the production passkey-backed keyring commit for browser tests.
@@ -108,7 +115,7 @@ impl NookVaultManager {
         &mut self,
         material: &nook_core::PasskeyDeviceIdentityMaterial,
     ) -> Result<(), NookError> {
-        let app_key = nook_core::AppKey::from_secret_str(material.identity_secret())?;
+        let app_key = nook_core::AppKey::try_from(material.identity_secret())?;
         self.save_and_adopt_member(KeyringDbSaveProtectedMember {
             app_key: &app_key,
             record: material.record(),
@@ -323,7 +330,7 @@ mod tests {
         manager.storage.provider =
             PreparedProvider::github_fixture("prior-keyring-token", "owner/repository")?;
         manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-            provider: manager.storage.provider.cache_ref(),
+            provider: (&manager.storage.provider).into(),
             connection: WasmFixture::github_connection("prior-outbox-token", "owner/repository")?,
         });
 

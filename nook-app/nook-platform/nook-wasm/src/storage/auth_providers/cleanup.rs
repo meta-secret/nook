@@ -86,7 +86,7 @@ pub mod tests {
     use super::super::{ProviderDbWriteSnapshotAt, ProviderSnapshotPublication};
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{ActiveVaultScope, AppKey, AuthProvidersSnapshot};
+    use nook_core::{ActiveVaultScope, AppKey, AuthProvidersSnapshot, MultiDeviceError};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn github_snapshot(pat: &str) -> anyhow::Result<AuthProvidersSnapshot> {
@@ -108,11 +108,11 @@ pub mod tests {
         .save()
         .await?;
         let sealed = github_snapshot("github_pat_kept")?
-            .seal_credentials(&kept)
-            .map_err(|rejection| rejection.into_cause())?;
+            .seal_credentials_for(&kept.public_key())
+            .map_err(MultiDeviceError::from)?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(kept.app_id()),
-            snapshot: &sealed,
+            snapshot: (&sealed).into(),
         })
         .await?;
 

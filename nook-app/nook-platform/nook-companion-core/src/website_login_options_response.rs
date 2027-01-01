@@ -73,6 +73,19 @@ pub struct WebsiteLoginAccountOption {
     pub website_host: String,
 }
 
+impl From<WebsiteLoginAccountWire> for WebsiteLoginAccountOption {
+    fn from(account: WebsiteLoginAccountWire) -> Self {
+        Self {
+            vault_store_id: account.vault_store_id,
+            vault_name: account.vault_name,
+            secret_id: account.secret_id,
+            username: account.username,
+            website_url: account.website_url,
+            website_host: account.website_host,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Tsify)]
 #[serde(untagged, rename_all_fields = "camelCase")]
 pub enum WebsiteLoginOptions {
@@ -121,7 +134,7 @@ impl TryFrom<&str> for WebsiteLoginOptions {
     fn try_from(serialized: &str) -> Result<Self, Self::Error> {
         let wire = serde_json::from_str::<WebsiteLoginOptionsWireValue>(serialized)
             .map_err(|_| WebsiteLoginOptionsDecodeError::Malformed)?;
-        wire.try_into()
+        Self::try_from(wire)
     }
 }
 
@@ -143,36 +156,29 @@ impl TryFrom<WebsiteLoginOptionsWireValue> for WebsiteLoginOptions {
                 {
                     return Err(WebsiteLoginOptionsDecodeError::Malformed);
                 }
-                Ok(WebsiteLoginOptions::Ready {
+                Ok(Self::Ready {
                     kind: WebsiteLoginOptionsKind::Ready,
                     authorization_generation,
                     accounts: accounts
                         .into_iter()
-                        .map(|account| WebsiteLoginAccountOption {
-                            vault_store_id: account.vault_store_id,
-                            vault_name: account.vault_name,
-                            secret_id: account.secret_id,
-                            username: account.username,
-                            website_url: account.website_url,
-                            website_host: account.website_host,
-                        })
+                        .map(WebsiteLoginAccountOption::from)
                         .collect(),
                 })
             }
             WebsiteLoginOptionsWire::Available(WebsiteLoginOptionsAvailableWire::Locked {
                 ok: true,
-            }) => Ok(WebsiteLoginOptions::Locked {
+            }) => Ok(Self::Locked {
                 kind: WebsiteLoginOptionsKind::Locked,
             }),
             WebsiteLoginOptionsWire::Available(WebsiteLoginOptionsAvailableWire::Unavailable {
                 ok: true,
-            }) => Ok(WebsiteLoginOptions::Unavailable {
+            }) => Ok(Self::Unavailable {
                 kind: WebsiteLoginOptionsKind::Unavailable,
             }),
             WebsiteLoginOptionsWire::Rejected(WebsiteLoginOptionsRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(WebsiteLoginOptions::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: WebsiteLoginOptionsKind::Rejected,
                 reason,
             }),
@@ -187,16 +193,16 @@ impl TryFrom<WebsiteLoginOptionsWireValue> for WebsiteLoginOptions {
 impl TryFrom<WebsiteLoginOptions> for WebsiteLoginMatchAvailability {
     type Error = WebsiteLoginOptionsDecodeError;
 
-    fn try_from(response: WebsiteLoginOptions) -> Result<Self, Self::Error> {
-        Ok(match response {
-            WebsiteLoginOptions::Ready { accounts, .. } => WebsiteLoginMatchAvailability::Ready {
+    fn try_from(options: WebsiteLoginOptions) -> Result<Self, Self::Error> {
+        Ok(match options {
+            WebsiteLoginOptions::Ready { accounts, .. } => Self::Ready {
                 count: u32::try_from(accounts.len())
                     .map_err(|_| WebsiteLoginOptionsDecodeError::Malformed)?
                     .into(),
             },
-            WebsiteLoginOptions::Locked { .. } => WebsiteLoginMatchAvailability::Locked,
+            WebsiteLoginOptions::Locked { .. } => Self::Locked,
             WebsiteLoginOptions::Unavailable { .. } | WebsiteLoginOptions::Rejected { .. } => {
-                WebsiteLoginMatchAvailability::Unavailable
+                Self::Unavailable
             }
         })
     }

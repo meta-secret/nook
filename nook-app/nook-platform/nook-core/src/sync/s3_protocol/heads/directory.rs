@@ -8,6 +8,7 @@ use super::{
     DigestKey, S3HeadNamespace, S3HeadPayload, S3HeadScope, S3ListObjects, S3ListPage,
     S3PublisherHeads, S3RequestFailure, S3Response, Validator,
 };
+use bytes::Bytes;
 use quick_xml::de;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,12 +76,12 @@ pub enum S3ManifestPage {
 
 impl S3ManifestPages {
     #[must_use]
-    pub fn listing(&self) -> S3ListObjects {
-        self.listing.clone()
+    pub const fn listing(&self) -> &S3ListObjects {
+        &self.listing
     }
 
     pub fn accept(mut self, response: S3Response) -> Result<S3ManifestPage, S3RequestFailure> {
-        let body = response.successful_body()?;
+        let body = Bytes::try_from(response)?;
         S3HeadPayload::Listing.check_chunk(&[], &body)?;
         let page: Listing =
             de::from_reader(body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)?;
@@ -111,13 +112,12 @@ impl S3ManifestPages {
     }
 }
 
-impl S3HeadNamespace<'_> {
-    #[must_use]
-    pub fn pages(self) -> S3ManifestPages {
+impl From<S3HeadNamespace<'_>> for S3ManifestPages {
+    fn from(namespace: S3HeadNamespace<'_>) -> Self {
         S3ManifestPages {
-            listing: self.listing(),
+            listing: namespace.listing(),
             seen: BTreeSet::new(),
-            scope: self.scope(),
+            scope: namespace.scope(),
             validators: BTreeMap::new(),
         }
     }
@@ -133,17 +133,19 @@ mod tests {
     fn full_directory_allows_updates_but_cannot_create_an_unreadable_extra_publisher()
     -> anyhow::Result<()> {
         let connection = S3Connection::fixture()?;
-        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?);
         let scope = S3HeadNamespace {
             connection: &connection,
             placed: &placed,
         };
         let known = AppId::parse("0123456789abcdef")?;
         let unknown = AppId::parse("fedcba9876543210")?;
-        let S3ManifestPage::Complete(mut full) = scope.pages().accept(S3Response {
-            status: StatusCode::OK,
-            body: "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>".into(),
-        })?
+        let S3ManifestPage::Complete(mut full) =
+            S3ManifestPages::from(scope).accept(S3Response {
+                status: StatusCode::OK,
+                body: "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"
+                    .into(),
+            })?
         else {
             anyhow::bail!("expected complete publisher inventory");
         };
@@ -167,7 +169,7 @@ mod tests {
     #[test]
     fn cycling_manifest_pages_never_return_partial_inventory() -> anyhow::Result<()> {
         let connection = S3Connection::fixture()?;
-        let placed = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?);
+        let placed = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?);
         let scope = S3HeadNamespace {
             connection: &connection,
             placed: &placed,
@@ -178,7 +180,7 @@ mod tests {
             body:format!("<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>{token}</NextContinuationToken></ListBucketResult>").into(),
         }
         };
-        let S3ManifestPage::More(next) = scope.pages().accept(page("one"))? else {
+        let S3ManifestPage::More(next) = S3ManifestPages::from(scope).accept(page("one"))? else {
             anyhow::bail!("missing continuation")
         };
         let S3ManifestPage::More(last) = next.accept(page("two"))? else {

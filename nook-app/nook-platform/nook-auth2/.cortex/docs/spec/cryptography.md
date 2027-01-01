@@ -73,7 +73,8 @@ Validate the inner numeric version independently of the outer tag.
 
 The Rust field `device_mode` uses `WrappedDeviceMode::AntiHacker`.
 Both records use `PasskeyKdf::HkdfSha256`. Only the wrapped record uses
-`DeviceCipher::Aes256Gcm`. Read the mode with `record.device_mode()`.
+`DeviceCipher::Aes256Gcm`. For a borrowed `record: &WrappedDeviceIdentity`,
+read the mode with `Option::<PasskeyDeviceProtectionMode>::from(record)`.
 Check the version and decoded lengths. Decoding alone cannot
 authenticate a record.
 

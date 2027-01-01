@@ -28,13 +28,16 @@ pub(super) struct RetiredLocalKeyring {
     pub(super) keyring_id: KeyringId,
     pub(super) app_id: AppId,
 }
-impl RecoveryScope {
-    pub(super) fn retired_installation(&self) -> RetiredInstallation {
-        match self {
-            Self::Installation { retired, .. } => retired.clone(),
-            Self::LocalKeyring(retired) => RetiredInstallation::App(retired.app_id.clone()),
+impl From<RecoveryScope> for RetiredInstallation {
+    fn from(scope: RecoveryScope) -> Self {
+        match scope {
+            RecoveryScope::Installation { retired, .. } => retired,
+            RecoveryScope::LocalKeyring(retired) => Self::App(retired.app_id),
         }
     }
+}
+
+impl RecoveryScope {
     pub(super) fn retired_profiles(&self) -> &[AppId] {
         match self {
             Self::Installation { profiles, .. } => profiles,

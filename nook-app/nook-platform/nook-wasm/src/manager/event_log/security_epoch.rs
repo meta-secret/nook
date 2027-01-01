@@ -35,7 +35,7 @@ struct RotationSnapshot {
 impl EpochRevocation {
     async fn snapshot(self, manager: &mut NookVaultManager) -> Result<RotationSnapshot, NookError> {
         let previous_key_epoch = manager.ensure_key_epoch().await?;
-        let mut graph = VaultEventPersistence::new(&manager.vault.store_id)
+        let mut graph = VaultEventPersistence::from(manager.vault.store_id.as_str())
             .strict_epoch_graph(&previous_key_epoch)
             .await?;
         let heads = graph.heads();
@@ -50,7 +50,7 @@ impl EpochRevocation {
                 let merged = manager
                     .append_observed_operations(Vec::new(), heads)
                     .await?;
-                graph = VaultEventPersistence::new(&manager.vault.store_id)
+                graph = VaultEventPersistence::from(manager.vault.store_id.as_str())
                     .strict_epoch_graph(&previous_key_epoch)
                     .await?;
                 merged
@@ -258,7 +258,7 @@ impl NookVaultManager {
         prepared: PreparedEpochRotation,
     ) -> Result<PersistedSecurityEpochRecoveryPlan, NookError> {
         let frontier = prepared.frontier;
-        let parents = VaultEventPersistence::new(&self.vault.store_id)
+        let parents = VaultEventPersistence::from(self.vault.store_id.as_str())
             .strict_epoch_heads(&frontier.previous_key_epoch)
             .await?;
         frontier.require_frontier(&parents)?;
@@ -298,7 +298,7 @@ impl NookVaultManager {
         };
         let plan_envelope = plan.seal_for(&self.device_identity()?)?;
         let store_id = StoreId::parse(&self.vault.store_id)?;
-        KeyringReconciliationStore::new(&store_id)
+        KeyringReconciliationStore::from(&store_id)
             .mark(ReconciliationIntent {
                 previous_key_epoch: &previous_key_epoch,
                 previous_checkpoint: &previous_checkpoint,
@@ -335,7 +335,7 @@ impl PersistedSecurityEpochRecoveryPlan {
     ) -> Result<CommittedSecurityEpochExecution, NookError> {
         let trigger = self.plan.recover_trigger(self.publication)?;
         let pair = RecoveredEpochPair::try_from(trigger)?;
-        let saved_heads = VaultEventPersistence::new(&manager.vault.store_id)
+        let saved_heads = VaultEventPersistence::from(manager.vault.store_id.as_str())
             .append_epoch_pair(EpochPairAppend {
                 trigger: EventAppend {
                     event: &pair.material.trigger_event.event,
@@ -350,7 +350,7 @@ impl PersistedSecurityEpochRecoveryPlan {
         manager.event_log.heads = match saved_heads {
             Ok(heads) => heads,
             Err(error) => {
-                KeyringReconciliationStore::new(&self.store_id)
+                KeyringReconciliationStore::from(&self.store_id)
                     .abort(&self.plan_envelope)
                     .await?;
                 return Err(NookError::Database(format!(
@@ -440,17 +440,17 @@ impl CommittedSecurityEpochExecution {
         let projection = nook_core::VaultProjection::from_graph(&graph, &manager.vault.store_id)?;
         match self.adoption(&projection) {
             EpochAdoption::Advanced(receipt) => {
-                let epoch_commit = KeyringReconciliationStore::new(&receipt.store_id)
+                let epoch_commit = KeyringReconciliationStore::from(&receipt.store_id)
                     .commit_epoch(&receipt.key_epoch)
                     .await?;
                 epoch_commit.commit_checkpoint(&receipt.checkpoint).await?;
-                VaultMetaGraphProjection::new(&graph).materialize(&mut manager.vault.meta)?;
+                VaultMetaGraphProjection::from(&graph).materialize(&mut manager.vault.meta)?;
                 manager.adopt_projected_security_epoch(&projection).await?;
                 manager.apply_event_projection_to_session().await?;
                 manager.persist_projection_cache().await?;
             }
             EpochAdoption::Prepared(receipt, material) => {
-                let epoch_commit = KeyringReconciliationStore::new(&receipt.store_id)
+                let epoch_commit = KeyringReconciliationStore::from(&receipt.store_id)
                     .commit_epoch(&receipt.key_epoch)
                     .await?;
                 manager.event_log.key_epoch =
@@ -493,7 +493,7 @@ impl NookVaultManager {
             return Ok(());
         }
         let store_id = StoreId::parse(&self.vault.store_id)?;
-        let pending = KeyringReconciliationStore::new(&store_id).load().await?;
+        let pending = KeyringReconciliationStore::from(&store_id).load().await?;
         let (plan_envelope, publication) = match pending {
             PendingKeyringRotation::Complete => return Ok(()),
             PendingKeyringRotation::Prepared { plan_envelope } => {
@@ -562,7 +562,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: StoreId::parse("store_epochstate1")?,
                     actor_id: signing.actor_id()?,
-                    actor_signing_public_key: signing.public_key(),
+                    actor_signing_public_key: (&signing).into(),
                     parents: Vec::new(),
                     created_at: IsoTimestamp::parse("2026-08-15T00:00:00Z")?,
                     key_epoch: EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?,
@@ -693,6 +693,27 @@ mod tests {
             KeyringVaultEventId::try_from(&pair.material.checkpoint_event.event.id()?)?
         );
         Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test callback"
+        )
+    )]
+    fn classified_rotation_failures_preserve_the_original_error() {
+        let before =
+            SecurityEpochRotationFailure::BeforeCommit(NookError::Database("before".to_owned()));
+        let after =
+            SecurityEpochRotationFailure::AfterCommit(NookError::Database("after".to_owned()));
+        assert!(
+            matches!(NookError::from(before), NookError::Database(message) if message == "before")
+        );
+        assert!(
+            matches!(NookError::from(after), NookError::Database(message) if message == "after")
+        );
     }
 
     #[wasm_bindgen_test]

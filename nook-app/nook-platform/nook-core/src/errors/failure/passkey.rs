@@ -91,12 +91,12 @@ impl CeremonyGuidance {
             }
         };
         let message_key = match surface {
-            CeremonySurface::Vault => MessageKey::of(match action {
+            CeremonySurface::Vault => MessageKey::from(match action {
                 PasskeyAction::Create => Key::PasskeyCreateNotAllowed,
                 PasskeyAction::Recover => Key::PasskeyRecoveryNotAllowed,
                 PasskeyAction::Unlock => Key::PasskeyUnlockNotAllowed,
             }),
-            CeremonySurface::Extension => MessageKey::of(match action {
+            CeremonySurface::Extension => MessageKey::from(match action {
                 PasskeyAction::Create => ExtensionKey::DeviceSetupPasskeyCreateNotAllowed,
                 PasskeyAction::Recover => ExtensionKey::DeviceSetupPasskeyUseNotAllowed,
                 PasskeyAction::Unlock => ExtensionKey::DeviceSetupPasskeyUnlockNotAllowed,
@@ -112,28 +112,34 @@ impl CeremonyGuidance {
 impl PasskeyFailureRequest {
     #[must_use]
     pub fn extension_report(self) -> PasskeyFailureReport {
-        self.guidance().present(CeremonySurface::Extension)
+        CeremonyGuidance::from(self).present(CeremonySurface::Extension)
     }
+}
 
-    #[must_use]
-    pub fn report(self) -> PasskeyFailureReport {
-        self.guidance().present(CeremonySurface::Vault)
+impl From<PasskeyFailureRequest> for PasskeyFailureReport {
+    fn from(request: PasskeyFailureRequest) -> Self {
+        CeremonyGuidance::from(request).present(CeremonySurface::Vault)
     }
+}
 
-    fn guidance(self) -> CeremonyGuidance {
-        let NookFailure::Refusal(Refusal::Passkey(refusal)) = self.failure.primary_cause() else {
-            let message_key = self
+impl From<PasskeyFailureRequest> for CeremonyGuidance {
+    fn from(request: PasskeyFailureRequest) -> Self {
+        let NookFailure::Refusal(Refusal::Passkey(refusal)) = request.failure.primary_cause()
+        else {
+            let message_key = request
                 .failure
-                .report(MessageKey::of(self.action.failed()))
+                .report(MessageKey::from(Key::from(request.action)))
                 .message_key;
             return CeremonyGuidance::Unchanged(message_key);
         };
         let key = match refusal {
-            PasskeyRefusal::CeremonyBlocked => match self.hostname {
+            PasskeyRefusal::CeremonyBlocked => match request.hostname {
                 CeremonyHost::LoopbackAddress => Key::PasskeyBlockedLoopback,
                 CeremonyHost::Other => Key::PasskeyBlocked,
             },
-            PasskeyRefusal::CeremonyNotAllowed => return CeremonyGuidance::NotAllowed(self.action),
+            PasskeyRefusal::CeremonyNotAllowed => {
+                return CeremonyGuidance::NotAllowed(request.action);
+            }
             PasskeyRefusal::Unavailable | PasskeyRefusal::PrfUnavailable => {
                 Key::PasskeyUnlockUnavailable
             }
@@ -150,18 +156,18 @@ impl PasskeyFailureRequest {
             | PasskeyRefusal::CredentialExcluded
             | PasskeyRefusal::CeremonyUnsupported
             | PasskeyRefusal::CeremonyConstraint
-            | PasskeyRefusal::AuthenticatorFailed => self.action.failed(),
+            | PasskeyRefusal::AuthenticatorFailed => Key::from(request.action),
         };
-        CeremonyGuidance::Unchanged(MessageKey::of(key))
+        CeremonyGuidance::Unchanged(MessageKey::from(key))
     }
 }
 
-impl PasskeyAction {
-    const fn failed(self) -> Key {
-        match self {
-            Self::Create => Key::PasskeyCreateFailed,
-            Self::Recover => Key::PasskeyUseFailed,
-            Self::Unlock => Key::PasskeyUnlockFailed,
+impl From<PasskeyAction> for Key {
+    fn from(action: PasskeyAction) -> Self {
+        match action {
+            PasskeyAction::Create => Self::PasskeyCreateFailed,
+            PasskeyAction::Recover => Self::PasskeyUseFailed,
+            PasskeyAction::Unlock => Self::PasskeyUnlockFailed,
         }
     }
 }
@@ -195,16 +201,16 @@ mod tests {
                 hostname: CeremonyHost::Other,
                 failure: NookFailure::Refusal(Refusal::Passkey(refusal)),
             };
-            let cancelled = failure(PasskeyRefusal::CeremonyNotAllowed).report();
+            let cancelled = PasskeyFailureReport::from(failure(PasskeyRefusal::CeremonyNotAllowed));
             let extension = failure(PasskeyRefusal::CeremonyNotAllowed).extension_report();
             assert_eq!(cancelled.disposition, PasskeyDisposition::NotAllowed);
-            assert_eq!(cancelled.message_key, MessageKey::of(vault_key));
+            assert_eq!(cancelled.message_key, MessageKey::from(vault_key));
             assert_eq!(extension.disposition, PasskeyDisposition::NotAllowed);
-            assert_eq!(extension.message_key, MessageKey::of(extension_key));
+            assert_eq!(extension.message_key, MessageKey::from(extension_key));
             for refusal in
                 PasskeyRefusal::iter().filter(|item| *item != PasskeyRefusal::CeremonyNotAllowed)
             {
-                let report = failure(refusal).report();
+                let report = PasskeyFailureReport::from(failure(refusal));
                 assert_eq!(report.disposition, PasskeyDisposition::Unchanged);
                 assert_eq!(
                     report.message_key,
@@ -213,8 +219,8 @@ mod tests {
             }
             for unsupported in [PasskeyRefusal::Unavailable, PasskeyRefusal::PrfUnavailable] {
                 assert_eq!(
-                    failure(unsupported).report().message_key,
-                    MessageKey::of(Key::PasskeyUnlockUnavailable)
+                    PasskeyFailureReport::from(failure(unsupported)).message_key,
+                    MessageKey::from(Key::PasskeyUnlockUnavailable)
                 );
             }
         }
@@ -230,13 +236,12 @@ mod tests {
             ("127.0.0.1.example", Key::PasskeyBlocked),
             ("nook.example", Key::PasskeyBlocked),
         ] {
-            let report = PasskeyFailureRequest {
+            let report = PasskeyFailureReport::from(PasskeyFailureRequest {
                 action: PasskeyAction::Unlock,
                 hostname: CeremonyHost::from(hostname.to_owned()),
                 failure: NookFailure::Refusal(Refusal::Passkey(PasskeyRefusal::CeremonyBlocked)),
-            }
-            .report();
-            assert_eq!(report.message_key, MessageKey::of(key));
+            });
+            assert_eq!(report.message_key, MessageKey::from(key));
             assert_eq!(report.disposition, PasskeyDisposition::Unchanged);
             assert!(!serde_json::to_string(&report)?.contains(hostname));
         }

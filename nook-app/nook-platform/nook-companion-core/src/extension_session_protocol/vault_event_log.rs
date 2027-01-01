@@ -77,12 +77,12 @@ pub struct ExtensionVaultEventLogResponseDecodeRequest {
     vault_store_id: StoreId,
 }
 
-impl ExtensionVaultEventLogResponseDecodeRequest {
-    pub fn decode(
-        self,
-    ) -> Result<ExtensionVaultEventLogResponse, ExtensionVaultEventLogResponseError> {
-        let ExtensionVaultEventLogResponseAdmission(response) = self.response;
-        response.admit(&self.vault_store_id)
+impl TryFrom<ExtensionVaultEventLogResponseDecodeRequest> for ExtensionVaultEventLogResponse {
+    type Error = ExtensionVaultEventLogResponseError;
+
+    fn try_from(request: ExtensionVaultEventLogResponseDecodeRequest) -> Result<Self, Self::Error> {
+        let ExtensionVaultEventLogResponseAdmission(response) = request.response;
+        response.admit(&request.vault_store_id)
     }
 }
 
@@ -159,11 +159,14 @@ pub struct ExtensionVaultEventLogGrantDecodeRequest {
     pub vault_store_id: StoreId,
 }
 
-impl ExtensionVaultEventLogGrantDecodeRequest {
-    pub fn decode(
-        self,
-    ) -> Result<ExtensionVaultEventLogGrantDecision, crate::GrantAuthorityResponseError> {
-        Ok(self.authority_response.decode(&self.vault_store_id)?.into())
+impl TryFrom<ExtensionVaultEventLogGrantDecodeRequest> for ExtensionVaultEventLogGrantDecision {
+    type Error = crate::GrantAuthorityResponseError;
+
+    fn try_from(request: ExtensionVaultEventLogGrantDecodeRequest) -> Result<Self, Self::Error> {
+        Ok(request
+            .authority_response
+            .decode(&request.vault_store_id)?
+            .into())
     }
 }
 
@@ -181,7 +184,7 @@ mod tests {
             vault_store_id: StoreId::parse("store_abcdefghijk")?,
             app_id: app.app_id().clone(),
             app_public_key: app.public_key(),
-            app_signing_public_key: signer.public_key(),
+            app_signing_public_key: (&signer).into(),
             queue: QueueDisposition::MessageDefault {},
         });
         let serialized = serde_json::to_string(&request)?;
@@ -190,7 +193,7 @@ mod tests {
             request
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(&serialized),
+            ExtensionSessionRequestValidation::from(serialized.as_str()),
             ExtensionSessionRequestValidation::Accepted
         );
         let invalid_queue = serialized.replace(
@@ -198,9 +201,7 @@ mod tests {
             r#""kind":"message-default","priority":"interactive""#,
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &invalid_queue
-            ),
+            ExtensionSessionRequestValidation::from(invalid_queue.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
         Ok(())
@@ -213,9 +214,7 @@ mod tests {
             r#"{"type":"ExportVaultEventLog","payload":{"vault_store_id":"store_abcdefghijk","app_id":"wrong","app_public_key":"wrong","app_signing_public_key":"wrong","queue":{"kind":"message-default"}}}"#,
         ] {
             assert_eq!(
-                ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                    malformed
-                ),
+                ExtensionSessionRequestValidation::from(malformed),
                 ExtensionSessionRequestValidation::Rejected
             );
         }
@@ -236,7 +235,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: store_id.clone(),
                     actor_id: signer.actor_id()?,
-                    actor_signing_public_key: signer.public_key(),
+                    actor_signing_public_key: (&signer).into(),
                     parents: Vec::new(),
                     created_at: IsoTimestamp::parse("2026-10-10T00:00:00Z")?,
                     key_epoch: EventId::from_sha256_hex(&"11".repeat(32))?,

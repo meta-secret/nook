@@ -43,8 +43,8 @@ mod tests {
     use crate::manager::{SearchCatalogState, VaultCryptoState};
     use nook_companion_core::SiteSecretKind;
     use nook_core::{
-        LoginSecret, SecretId, SecretSearchCatalog, SecretValue, StoredRecordPayload, VaultCrypto,
-        VaultKeys,
+        LoginSecret, SecretId, SecretPayloadYaml, SecretSearchCatalog, SecretType, SecretValue,
+        StoredRecordPayload, VaultCrypto, VaultKeys,
     };
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -59,15 +59,18 @@ mod tests {
             password: "never-projected".to_owned(),
             notes: String::new(),
         });
-        let ciphertext = crypto.encrypt_value(value.to_yaml()?.as_str())?;
+        let ciphertext = crypto.encrypt_value(SecretPayloadYaml::try_from(&value)?)?;
         manager.vault.meta.secrets.insert(
             SecretId::parse("secret_SMypl8K0w9a")?,
-            (value.secret_type(), StoredRecordPayload::from(ciphertext)),
+            (
+                SecretType::from(&value),
+                StoredRecordPayload::from(ciphertext),
+            ),
         );
         let mut catalog = SecretSearchCatalog::default();
         catalog.reconcile(&manager.vault.meta.secrets, &crypto, &keys.secrets_key)?;
         manager.vault.search_catalog = SearchCatalogState::Ready(catalog);
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
 
         let matches = manager.list_matching_site_secrets("https://www.namecheap.com")?;
         let [item] = matches.items.as_slice() else {

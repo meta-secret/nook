@@ -66,7 +66,7 @@ impl NookVaultManager {
         }
         .diagnose()?;
         report.warnings.extend(warnings);
-        Ok(NookVaultAccessReport::from_core(report)?)
+        Ok(NookVaultAccessReport::from(report))
     }
 }
 

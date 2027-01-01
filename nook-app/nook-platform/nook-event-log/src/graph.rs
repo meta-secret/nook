@@ -58,10 +58,9 @@ pub struct EventGraphRejection {
     #[source]
     pub cause: EventError,
 }
-impl EventGraphRejection {
-    #[must_use]
-    pub fn into_cause(self) -> EventError {
-        self.cause
+impl From<EventGraphRejection> for EventError {
+    fn from(rejected: EventGraphRejection) -> Self {
+        rejected.cause
     }
 }
 
@@ -482,7 +481,7 @@ mod tests {
     use super::*;
     use crate::EventResult;
     use crate::event::{VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation};
-    use crate::test_support::{ChildSecret, actor, public_key, signing_key, store};
+    use crate::test_support::{ChildSecret, actor, signing_key, store};
     use ed25519_dalek::SigningKey;
     use nook_auth2::{IsoTimestamp, Sha256Hex};
 
@@ -497,7 +496,7 @@ mod tests {
                 schema_version: VaultEventSchemaVersion::CURRENT,
                 store_id: store()?,
                 actor_id: actor(signing_key)?,
-                actor_signing_public_key: public_key(signing_key),
+                actor_signing_public_key: nook_auth2::DeviceSigningPublicKey::from(signing_key),
                 parents,
                 created_at: IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned()),
                 key_epoch,
@@ -706,7 +705,7 @@ mod tests {
                 event: genesis,
                 expected_store_id: EventGraph::FIXTURE_STORE_ID,
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
         assert!(matches!(
             graph.replacement_evidence(),
@@ -725,7 +724,7 @@ mod tests {
                 event: child,
                 expected_store_id: EventGraph::FIXTURE_STORE_ID,
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
         assert!(matches!(
             graph.replacement_evidence(),
@@ -743,7 +742,7 @@ mod tests {
                 event: pending,
                 expected_store_id: EventGraph::FIXTURE_STORE_ID,
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
         assert!(matches!(
             pending_graph.replacement_evidence(),

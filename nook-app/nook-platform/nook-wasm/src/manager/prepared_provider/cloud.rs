@@ -1,11 +1,11 @@
 //! Native change feeds propose a complete inventory. Only signed graph
 //! admission or a confirmed create can advance the durable rollback floor.
 use super::checkpoint::{CheckpointAction, Origin, Receipt};
-use super::{PreparedRemote, RemoteProvider};
+use super::{PreparedRemote, ProviderCacheRef, RemoteProvider};
 use crate::NookError;
 use crate::storage::ResumeRevision;
 use crate::storage::cloud_floor::{CloudFloor, CloudGuard};
-use crate::storage::icloud::ICloudLocation;
+use crate::storage::icloud::{ICloudFloorRef, ICloudLocation};
 use nook_core::{
     CloudInventory, CloudInventoryUpdate, EventId, EventLogLocation, PlacedNamespace, Sha256Hex,
 };
@@ -13,21 +13,36 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
-impl PreparedRemote {
-    pub(in crate::manager) fn floor_ref(&self) -> Result<String, NookError> {
-        match &self.provider {
-            RemoteProvider::Github(github) => Ok(format!(
+/// The durable rollback floor uses a case-insensitive GitHub repository name.
+pub(in crate::manager) struct ProviderFloorRef {
+    pub(in crate::manager) target: String,
+}
+
+impl TryFrom<&PreparedRemote> for ProviderFloorRef {
+    type Error = NookError;
+
+    fn try_from(remote: &PreparedRemote) -> Result<Self, Self::Error> {
+        let target = match &remote.provider {
+            RemoteProvider::Github(github) => format!(
                 "github:{}:",
-                github.repository.as_str().to_ascii_lowercase()
-            )),
-            RemoteProvider::ICloud(icloud) => ICloudLocation {
-                token: &icloud.token,
-                share: Cow::Borrowed(&icloud.share),
+                <&str>::from(&github.repository).to_ascii_lowercase()
+            ),
+            RemoteProvider::ICloud(icloud) => {
+                ICloudFloorRef::try_from(&ICloudLocation {
+                    token: &icloud.token,
+                    share: Cow::Borrowed(&icloud.share),
+                })?
+                .target
             }
-            .floor_ref(),
-            RemoteProvider::GoogleDrive(_) => Ok(self.cache_ref().as_str().to_owned()),
-            RemoteProvider::S3(_) => Err(NookError::Database("S3 uses publisher tips.".to_owned())),
-        }
+            RemoteProvider::GoogleDrive(_) => {
+                let ProviderCacheRef(name) = ProviderCacheRef::from(remote);
+                name
+            }
+            RemoteProvider::S3(_) => {
+                return Err(NookError::Database("S3 uses publisher tips.".to_owned()));
+            }
+        };
+        Ok(Self { target })
     }
 }
 

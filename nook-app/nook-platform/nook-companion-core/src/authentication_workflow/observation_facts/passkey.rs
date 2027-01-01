@@ -28,21 +28,28 @@ pub enum AuthenticationDetailedPasskeyControlCandidateObservation {
     ExplicitlyMarked(AuthenticationAdvanceControlObservation),
 }
 
-impl AuthenticationDetailedPasskeyControlCandidateObservation {
-    fn observation(&self) -> &AuthenticationAdvanceControlObservation {
-        match self {
-            Self::Labeled(observation) | Self::ExplicitlyMarked(observation) => observation,
+impl<'a> From<&'a AuthenticationDetailedPasskeyControlCandidateObservation>
+    for &'a AuthenticationAdvanceControlObservation
+{
+    fn from(candidate: &'a AuthenticationDetailedPasskeyControlCandidateObservation) -> Self {
+        match candidate {
+            AuthenticationDetailedPasskeyControlCandidateObservation::Labeled(observation)
+            | AuthenticationDetailedPasskeyControlCandidateObservation::ExplicitlyMarked(
+                observation,
+            ) => observation,
         }
     }
+}
 
+impl AuthenticationDetailedPasskeyControlCandidateObservation {
     fn is_safe(&self) -> bool {
-        (self.observation()).classify_authentication_passkey_control(
-            if matches!(self, Self::ExplicitlyMarked(_)) {
+        <&AuthenticationAdvanceControlObservation>::from(self)
+            .classify_authentication_passkey_control(if matches!(self, Self::ExplicitlyMarked(_)) {
                 PasskeyControlMarking::Explicit
             } else {
                 PasskeyControlMarking::Implicit
-            },
-        ) == PasskeyControlDecision::Assertion
+            })
+            == PasskeyControlDecision::Assertion
     }
 }
 
@@ -84,7 +91,7 @@ impl AuthenticationDetailedPasskeyControlObservation {
             || matches!(self, Self::Candidates(candidates)
                 if !candidates.is_empty()
                     && candidates.len() <= crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize
-                    && candidates.iter().all(|candidate| candidate.observation().is_bounded()))
+                    && candidates.iter().all(|candidate| <&AuthenticationAdvanceControlObservation>::from(candidate).is_bounded()))
     }
 
     pub(super) fn is_safe(&self) -> bool {
@@ -115,7 +122,7 @@ impl AuthenticationDetailedPasskeyControlObservation {
             self,
             Self::Candidates(candidates)
                 if candidates.iter().any(|candidate| {
-                    compatible(candidate.observation()) && candidate.is_safe()
+                    compatible(<&AuthenticationAdvanceControlObservation>::from(candidate)) && candidate.is_safe()
                 })
         )
     }

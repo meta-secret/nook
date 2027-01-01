@@ -30,7 +30,7 @@ impl NookVaultManager {
             crypto,
         }
         .read()?;
-        Ok(NookPasskeyDetails::from_core(details))
+        Ok(NookPasskeyDetails::from(details))
     }
 }
 
@@ -42,7 +42,7 @@ mod browser_tests {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use nook_core::{
         AppKey, LoginSecret, PasskeyRegistrationRequest, PasskeyRelyingParty, PasskeyUser,
-        PasskeyUserVerification, SecretType, SecretValue,
+        PasskeyUserVerification, SecretPayloadYaml, SecretType, SecretValue,
     };
     use wasm_bindgen_test::*;
 
@@ -102,10 +102,7 @@ mod browser_tests {
         let exported = extension.export_event_log_records().await?;
         let imported = exported
             .into_iter()
-            .map(|record| ExternalEventLogRecord {
-                event_id: record.event_id,
-                event: record.event,
-            })
+            .map(ExternalEventLogRecord::from)
             .collect();
         WasmFixture::js(
             website
@@ -170,7 +167,8 @@ mod browser_tests {
         let credential = request.prepare(&[])?.generate()?.credential;
         let credential_id = credential.credential_id.clone();
         let passkey_id = WasmFixture::js(manager.generate_secret_id())?;
-        let passkey_data = SecretValue::Passkey(credential).to_yaml()?.into_inner();
+        let passkey_data =
+            SecretPayloadYaml::try_from(&SecretValue::Passkey(credential))?.into_inner();
         WasmFixture::js(
             manager
                 .add_secret(passkey_id.clone(), SecretType::Passkey, passkey_data)
@@ -191,13 +189,12 @@ mod browser_tests {
         assert_eq!(details.signature_count(), 0);
 
         let login_id = WasmFixture::js(manager.generate_secret_id())?;
-        let login_data = SecretValue::Login(LoginSecret {
+        let login_data = SecretPayloadYaml::try_from(&SecretValue::Login(LoginSecret {
             website_url: "https://example.com".to_owned(),
             username: "alice".to_owned(),
             password: "login-password".to_owned(),
             notes: String::new(),
-        })
-        .to_yaml()?
+        }))?
         .into_inner();
         WasmFixture::js(
             manager

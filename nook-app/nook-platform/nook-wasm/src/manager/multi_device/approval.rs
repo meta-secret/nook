@@ -64,7 +64,7 @@ impl<'a> ApprovalSession<'a> {
         let graph = store.load_graph(store_id)?;
         let keys = manager.vault.crypto.keys()?;
         let mut projected = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&graph)
+        VaultMetaGraphProjection::from(&graph)
             .materialize_unlocked(&mut projected, &keys.members_key)?;
         let approved = match approval {
             JoinApproval::Pending(join) => {

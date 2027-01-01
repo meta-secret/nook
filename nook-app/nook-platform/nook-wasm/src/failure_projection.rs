@@ -202,10 +202,9 @@ impl<E: Into<NookError>> From<E> for NookRejection {
 }
 
 #[cfg(test)]
-impl NookRejection {
-    #[must_use]
-    pub(crate) fn failure(&self) -> NookFailure {
-        let error: &js_sys::Error = self;
+impl From<&NookRejection> for NookFailure {
+    fn from(rejection: &NookRejection) -> Self {
+        let error: &js_sys::Error = rejection;
         ThrownValue::from(error).into()
     }
 }
@@ -273,7 +272,7 @@ pub fn read_nook_failure(thrown: &js_sys::Error) -> Result<Ts<NookFailure>, crat
 pub fn failure_report(
     request: &Ts<FailureReportRequest>,
 ) -> Result<Ts<FailureReport>, crate::NookRejection> {
-    Ok(request.decode()?.report().encode()?)
+    Ok(FailureReport::from(request.decode()?).encode()?)
 }
 
 /// Whether a failed join ended its invite: only a new link helps.
@@ -283,7 +282,7 @@ pub fn failure_report(
     expect(unowned_function, reason = "FFI boundary: wasm-bindgen export")
 )]
 pub fn failure_ends_invite(failure: &Ts<NookFailure>) -> Result<bool, crate::NookRejection> {
-    Ok(failure.decode()?.invite_continuation() == InviteContinuation::Ends)
+    Ok(InviteContinuation::from(&failure.decode()?) == InviteContinuation::Ends)
 }
 
 /// The recovery ceremony required for this failure.
@@ -295,7 +294,7 @@ pub fn failure_ends_invite(failure: &Ts<NookFailure>) -> Result<bool, crate::Noo
 pub fn classify_vault_recovery_error(
     failure: &Ts<NookFailure>,
 ) -> Result<nook_core::VaultRecoveryErrorKind, crate::NookRejection> {
-    Ok(failure.decode()?.recovery_kind())
+    Ok((&failure.decode()?).into())
 }
 
 /// Whether a repository probe established that the repository was absent.
@@ -307,7 +306,7 @@ pub fn classify_vault_recovery_error(
 pub fn github_repository_outcome(
     failure: &Ts<NookFailure>,
 ) -> Result<nook_core::GitHubRepositoryOutcome, crate::NookRejection> {
-    Ok(failure.decode()?.github_repository())
+    Ok((&failure.decode()?).into())
 }
 
 /// Storage mode of a provider selected on the page.
@@ -319,7 +318,7 @@ pub fn github_repository_outcome(
 pub fn provider_storage_mode(
     kind: &Ts<nook_core::ProviderKind>,
 ) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
-    Ok(kind.decode()?.storage_mode().encode()?)
+    Ok(nook_core::StorageMode::from(kind.decode()?).encode()?)
 }
 
 /// Classify a browser HTTP response with the provider's exact status.
@@ -352,7 +351,7 @@ pub fn passkey_failure_report(
     let report = if ConfiguredVaultApplication::extension_configured() {
         request.extension_report()
     } else {
-        request.report()
+        request.into()
     };
     Ok(report.encode()?)
 }
@@ -366,7 +365,7 @@ pub fn passkey_failure_report(
 pub fn connection_storage_mode(
     connection: &Ts<crate::NookStorageConnection>,
 ) -> Result<Ts<nook_core::StorageMode>, crate::NookRejection> {
-    Ok(connection.decode()?.mode().encode()?)
+    Ok(nook_core::StorageMode::from(&connection.decode()?).encode()?)
 }
 
 /// Decode a browser ceremony rejected by the extension's credentials API.
@@ -378,8 +377,9 @@ pub fn connection_storage_mode(
 pub fn passkey_ceremony_failure(
     error: &js_sys::Error,
 ) -> Result<Ts<NookFailure>, crate::NookRejection> {
-    let object: &js_sys::Object = error;
-    Ok(NookFailure::from(&NookError::from(CeremonyException::from(object))).encode()?)
+    let exception: &js_sys::Object = error;
+    let rejection = NookError::from(CeremonyException::from(exception));
+    Ok(NookFailure::from(&rejection).encode()?)
 }
 
 #[cfg(test)]
@@ -459,7 +459,7 @@ mod tests {
             let failure = read_nook_failure(&rejection)?;
             assert_eq!(failure.decode()?, expected);
             assert!(!failure_ends_invite(&failure)?);
-            let operation = MessageKey::of(keys::AuthStorageKey::SyncFailed);
+            let operation = MessageKey::from(keys::AuthStorageKey::SyncFailed);
             let request = FailureReportRequest {
                 operation: operation.clone(),
                 failure: failure.decode()?,
@@ -469,7 +469,7 @@ mod tests {
             assert_eq!(report.failure, expected);
             assert_eq!(
                 report.message_key,
-                MessageKey::of(keys::AuthStorageKey::GoogleDriveSignInExpired)
+                MessageKey::from(keys::AuthStorageKey::GoogleDriveSignInExpired)
             );
         }
         Ok(())
@@ -485,10 +485,10 @@ mod tests {
         assert!(!failure_ends_invite(&failure)?);
         let report = failure
             .decode()?
-            .report(MessageKey::of(keys::AuthStorageKey::SyncFailed));
+            .report(MessageKey::from(keys::AuthStorageKey::SyncFailed));
         assert_eq!(
             report.message_key,
-            MessageKey::of(keys::ErrorsKey::IdentityJoinPasskeyInUse)
+            MessageKey::from(keys::ErrorsKey::IdentityJoinPasskeyInUse)
         );
         Ok(())
     }

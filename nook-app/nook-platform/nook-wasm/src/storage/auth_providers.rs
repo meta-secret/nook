@@ -10,8 +10,6 @@ mod publication;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::NookDatabase;
 use crate::NookError;
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
-use publication::ProviderSnapshotStore;
 pub(crate) use publication::{
     PresealedProviderMerge, PresealedProviderSnapshotPublication, ProviderSnapshotPublication,
 };
@@ -20,7 +18,7 @@ use rexie::{ObjectStore, Rexie, TransactionMode};
 use serde_json::Value;
 use std::ops::Deref;
 
-use nook_core::{AppKey, AuthProvidersSnapshot, ProviderCredentialRejection};
+use nook_core::{AppKey, AuthProvidersSnapshot, MultiDeviceError};
 
 pub(crate) struct AuthProviderDatabase {
     connection: Rexie,
@@ -87,7 +85,7 @@ impl AuthProviderDatabase {
 
     /// Decode a stored snapshot; anything but the current shape is rejected.
     fn decode_stored_snapshot(raw: Value) -> Result<AuthProvidersSnapshot, NookError> {
-        AuthProvidersSnapshot::from_storage(raw).map_err(|_| {
+        AuthProvidersSnapshot::try_from(raw).map_err(|_| {
             NookError::Serialization("Stored sync providers are unreadable".to_owned())
         })
     }
@@ -123,6 +121,9 @@ impl AuthProviderDatabase {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 impl AuthProviderDatabase {
     async fn write_snapshot_at(request: ProviderDbWriteSnapshotAt<'_>) -> Result<(), NookError> {
+        use serde::Serialize;
+        use serde_wasm_bindgen::Serializer;
+
         let ProviderDbWriteSnapshotAt {
             state_key,
             snapshot,
@@ -136,12 +137,13 @@ impl AuthProviderDatabase {
         let store = transaction
             .store(STORE)
             .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth store error", e)))?;
-        ProviderSnapshotStore {
-            store: &store,
-            state_key,
-        }
-        .write(snapshot)
-        .await?;
+        // Test-only corruption fixture. The production writer cannot take a raw snapshot.
+        let key = serde_wasm_bindgen::to_value(state_key)?;
+        let value = snapshot.serialize(&Serializer::json_compatible())?;
+        store
+            .put(&value, Some(&key))
+            .await
+            .map_err(|_| NookError::IndexedDb("nook_auth fixture write failed".to_owned()))?;
         transaction
             .done()
             .await
@@ -162,20 +164,22 @@ impl AuthProviderDatabase {
         let raw = AuthProviderDatabase::read_raw_snapshot_at(&state_key).await?;
         Ok(AuthProviderDatabase::decode_stored_snapshot(raw)?
             .open_credentials(identity)
-            .map_err(ProviderCredentialRejection::into_cause)?)
+            .map_err(MultiDeviceError::from)?
+            .into())
     }
 }
 
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod wasm_idb_tests {
     use nook_core::{
-        ActiveVaultScope, GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider,
-        IsoTimestamp, OAuthAccountIdentity, OAuthFileProvider, ProviderCredentialEncoding,
+        ActiveVaultScope, AgeArmoredCiphertext, GoogleDriveAuthorization, GoogleDriveFolderId,
+        GoogleDriveProvider, IsoTimestamp, OAuthAccountIdentity, OAuthFileProvider,
         ProviderVaultScope, StorageProvider, StoredProvider,
     };
 
     use super::*;
     use crate::test_fixtures::WasmFixture;
+    use nook_core::ProviderSecretText;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -197,7 +201,7 @@ mod wasm_idb_tests {
             "2026-06-24T00:00:00.000Z".to_owned(),
             StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(GoogleDriveProvider {
                 authorization: GoogleDriveAuthorization {
-                    access_token: WasmFixture::secret(access_token)?,
+                    access_token: ProviderSecretText::try_from(access_token.to_owned())?,
                     expires_at: IsoTimestamp::parse("2030-01-01T00:00:00Z")?,
                 },
                 account: OAuthAccountIdentity::Unknown,
@@ -300,10 +304,7 @@ mod wasm_idb_tests {
                 .pointer(pointer)
                 .and_then(Value::as_str)
                 .ok_or_else(|| anyhow::anyhow!("{pointer} should be a string"))?;
-            assert_eq!(
-                ProviderCredentialEncoding::observe(&WasmFixture::secret(sealed)?),
-                ProviderCredentialEncoding::ArmorMarked
-            );
+            AgeArmoredCiphertext::try_from(&ProviderSecretText::try_from(sealed.to_owned())?)?;
             assert!(!sealed.contains(plaintext));
         }
 

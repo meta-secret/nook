@@ -135,7 +135,7 @@ impl NookDatabase {
             )));
         }
         for raw_id in &ids {
-            let key = serde_wasm_bindgen::to_value(&NookDatabase::event_key(EventDbEventKey {
+            let key = serde_wasm_bindgen::to_value(&String::from(EventDbEventKey {
                 store_id,
                 event_id: raw_id,
             }))

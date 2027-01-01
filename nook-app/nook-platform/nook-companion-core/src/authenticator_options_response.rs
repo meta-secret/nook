@@ -114,7 +114,7 @@ impl TryFrom<WebsiteAuthenticatorOptionWire> for WebsiteAuthenticatorOption {
         {
             return Err(AuthenticatorOptionsResponseDecodeError);
         }
-        Ok(WebsiteAuthenticatorOption {
+        Ok(Self {
             vault_store_id: account.vault_store_id,
             vault_name: account.vault_name,
             secret_id: account.secret_id,
@@ -130,7 +130,7 @@ impl TryFrom<AuthenticatorOptionsResponseWire> for AuthenticatorOptionsResponse 
         match wire {
             AuthenticatorOptionsResponseWire::Available(
                 AuthenticatorOptionsAvailableWire::Ready { ok: true, accounts },
-            ) => Ok(AuthenticatorOptionsResponse::Ready {
+            ) => Ok(Self::Ready {
                 kind: AuthenticatorOptionsResponseKind::Ready,
                 accounts: accounts
                     .into_iter()
@@ -139,18 +139,18 @@ impl TryFrom<AuthenticatorOptionsResponseWire> for AuthenticatorOptionsResponse 
             }),
             AuthenticatorOptionsResponseWire::Available(
                 AuthenticatorOptionsAvailableWire::Locked { ok: true },
-            ) => Ok(AuthenticatorOptionsResponse::Locked {
+            ) => Ok(Self::Locked {
                 kind: AuthenticatorOptionsResponseKind::Locked,
             }),
             AuthenticatorOptionsResponseWire::Available(
                 AuthenticatorOptionsAvailableWire::Unavailable { ok: true },
-            ) => Ok(AuthenticatorOptionsResponse::Unavailable {
+            ) => Ok(Self::Unavailable {
                 kind: AuthenticatorOptionsResponseKind::Unavailable,
             }),
             AuthenticatorOptionsResponseWire::Rejected(AuthenticatorOptionsRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(AuthenticatorOptionsResponse::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorOptionsResponseKind::Rejected,
                 reason,
             }),

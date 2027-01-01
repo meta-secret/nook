@@ -331,13 +331,11 @@ impl ProtonPassVaultItem<'_> {
             primary_url: website_url.as_str(),
             username,
         });
-        if let Ok(name) = (SourceLabelMetadata {
+        if let Ok(name) = <(String, String)>::try_from(SourceLabelMetadata {
             key: "name",
             label: &item.data.metadata.name,
             website_url: website_url.as_str(),
-        })
-        .entry()
-        {
+        }) {
             metadata.insert(0, name);
         }
         let username = username.to_owned();
@@ -371,10 +369,9 @@ impl ProtonPassVaultItem<'_> {
         let item = &self.item;
 
         let content = &item.data.content;
-        let (expiration_month, expiration_year) = ProtonPassExpiration {
+        let (expiration_month, expiration_year) = <(String, String)>::from(ProtonPassExpiration {
             raw: &content.expiration_date,
-        }
-        .month_year();
+        });
         let mut metadata = self.metadata(&ProtonPassMetadataSelection {
             primary_url: "",
             username: "",
@@ -385,7 +382,7 @@ impl ProtonPassVaultItem<'_> {
         let mut notes = zeroize::Zeroizing::new(mem::take(&mut self.item.data.metadata.note));
         let content = &self.item.data.content;
         ProtonPassNotes { notes: &mut notes }.append(metadata);
-        CreditCardSecret::from_fields(CreditCardFields {
+        CreditCardSecret::try_from(CreditCardFields {
             title: self.item.data.metadata.name.trim(),
             cardholder_name: content.cardholder_name.trim(),
             number: content.number.trim(),
@@ -403,9 +400,9 @@ impl ProtonPassVaultItem<'_> {
 struct ProtonPassExpiration<'a> {
     raw: &'a str,
 }
-impl ProtonPassExpiration<'_> {
-    fn month_year(&self) -> (String, String) {
-        let trimmed = self.raw.trim();
+impl From<ProtonPassExpiration<'_>> for (String, String) {
+    fn from(expiry: ProtonPassExpiration<'_>) -> Self {
+        let trimmed = expiry.raw.trim();
         if let Some((year, month)) = trimmed.split_once('-') {
             return (month.trim().to_owned(), year.trim().to_owned());
         }
@@ -417,10 +414,12 @@ impl ProtonPassExpiration<'_> {
 }
 impl TryFrom<&str> for ProtonPassExport {
     type Error = ProtonPassImportError;
-    fn try_from(json: &str) -> Result<Self, ProtonPassImportError> {
+
+    fn try_from(json: &str) -> Result<Self, Self::Error> {
         serde_json::from_str(json).map_err(|_| ProtonPassImportError::InvalidData)
     }
 }
+
 impl ProtonPassExport {
     #[must_use]
     pub(super) fn plan(self) -> ProtonPassImportPlan {
@@ -438,7 +437,7 @@ impl ProtonPassExport {
                 let disposition = match item.item.data.item_type {
                     ProtonPassItemKind::Login => {
                         let keys = mem::take(&mut item.item.data.content.passkeys);
-                        let converted = keys.convert();
+                        let converted = passkeys::Converted::from(keys);
                         if converted.keep_login(&item.item.data) {
                             items.push(item.login());
                         }
@@ -561,7 +560,7 @@ mod tests {
             ("invalid", "", ""),
         ] {
             assert_eq!(
-                ProtonPassExpiration { raw }.month_year(),
+                <(String, String)>::from(ProtonPassExpiration { raw }),
                 (month.to_owned(), year.to_owned())
             );
         }

@@ -47,12 +47,11 @@ impl From<Observation> for Classification {
     }
 }
 
-impl Classification {
-    #[must_use]
-    pub const fn outcome(self) -> CredentialFillFieldClassificationOutcome {
-        match self {
-            Self::Ignored(_) => CredentialFillFieldClassificationOutcome::Ignored,
-            Self::Observed(_) => CredentialFillFieldClassificationOutcome::Observed,
+impl From<Classification> for CredentialFillFieldClassificationOutcome {
+    fn from(classification: Classification) -> Self {
+        match classification {
+            Classification::Ignored(_) => Self::Ignored,
+            Classification::Observed(_) => Self::Observed,
         }
     }
 }
@@ -73,7 +72,9 @@ impl Index {
                 read_only: false, ..
             } => Editability::Writable,
         };
-        match field.classify_authentication_input_role() {
+        match page_field_classification::AuthenticationInput::from(field)
+            .classify_authentication_input_role()
+        {
             page_field_classification::AuthenticationInputRole::OneTimeCode(_) => {
                 Observation::from(OneTimeCode::from(field_index)).into()
             }
@@ -98,9 +99,10 @@ impl Index {
                                 expected: AutocompleteDetail::CurrentPassword,
                             },
                         ) && (field.identity_text.is_empty()
-                            || AuthenticationControlText::new(
-                                &AuthenticationControlText::new(&field.identity_text)
-                                    .expand_identity_text(),
+                            || AuthenticationControlText::from(
+                                AuthenticationControlText::from(field.identity_text.as_str())
+                                    .expand_identity_text()
+                                    .as_str(),
                             )
                             .contains_word_phrase("password")) => {}
                     PageInputType::Text
@@ -269,7 +271,7 @@ mod tests {
         for (field, expected) in cases {
             assert_eq!(Index::ZERO.classify(&field), expected);
             assert_eq!(
-                expected.outcome(),
+                CredentialFillFieldClassificationOutcome::from(expected),
                 CredentialFillFieldClassificationOutcome::Observed
             );
         }
@@ -388,7 +390,7 @@ mod tests {
             let classification = Index::ZERO.classify(&field);
             assert_eq!(classification, Classification::Ignored(Index::ZERO.into()));
             assert_eq!(
-                classification.outcome(),
+                CredentialFillFieldClassificationOutcome::from(classification),
                 CredentialFillFieldClassificationOutcome::Ignored
             );
         }

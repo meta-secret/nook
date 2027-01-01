@@ -78,11 +78,7 @@ impl OnePasswordExport<'_> {
         OnePasswordArchive::try_from(self.bytes)?.check()?.plan()
     }
 }
-impl OnePasswordImportError {
-    fn archive(_: impl fmt::Display) -> Self {
-        Self::InvalidArchive("invalid export contents".to_owned())
-    }
-}
+
 #[cfg(test)]
 pub(super) mod tests {
     use std::io::Write;

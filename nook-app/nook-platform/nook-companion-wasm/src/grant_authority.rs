@@ -9,6 +9,12 @@ pub struct NookPairingVaultId {
     store_id: StoreId,
 }
 
+impl<'a> From<&'a NookPairingVaultId> for &'a StoreId {
+    fn from(id: &'a NookPairingVaultId) -> Self {
+        &id.store_id
+    }
+}
+
 #[wasm_bindgen]
 impl NookPairingVaultId {
     #[wasm_bindgen(constructor)]
@@ -40,7 +46,7 @@ pub fn decode_extension_grant_authority_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let result = response
-        .decode(&requested.store_id)
+        .decode(requested.into())
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }

@@ -111,7 +111,8 @@ pub fn extract_backup_code_candidates(
 pub fn authentication_username_evidence(
     field: &NookPageInputFieldObservation,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationUsernameEvidence>, wasm_bindgen::JsError> {
-    let result = { (field.as_core()).authentication_username_evidence() };
+    let result = <&nook_companion_core::PageInputFieldObservation>::from(field)
+        .authentication_username_evidence();
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
 
@@ -246,7 +247,8 @@ mod tests {
             String::new(),
         );
         assert_eq!(
-            field.as_core().authentication_username_evidence(),
+            <&nook_companion_core::PageInputFieldObservation>::from(&field)
+                .authentication_username_evidence(),
             AuthenticationUsernameEvidence::Strong
         );
         let tesla = NookPageInputFieldObservation::new(
@@ -262,7 +264,8 @@ mod tests {
             String::new(),
         );
         assert_eq!(
-            tesla.as_core().authentication_username_evidence(),
+            <&nook_companion_core::PageInputFieldObservation>::from(&tesla)
+                .authentication_username_evidence(),
             AuthenticationUsernameEvidence::WebAuthnEmail
         );
         let airbnb = NookPageInputFieldObservation::new(
@@ -278,7 +281,8 @@ mod tests {
             String::new(),
         );
         assert_eq!(
-            airbnb.as_core().authentication_username_evidence(),
+            <&nook_companion_core::PageInputFieldObservation>::from(&airbnb)
+                .authentication_username_evidence(),
             AuthenticationUsernameEvidence::MixedPhoneOrEmail
         );
         assert_eq!(
@@ -555,9 +559,11 @@ mod wasm_tests {
                 AuthenticationBackupCodesObservation::Present,
             ),
         ] {
-            let classified = AuthenticationBackupCodesObservation::classify_authentication_backup_codes_observation(
-                AuthenticationBackupCodesEvidence { text, candidate_presence: BackupCodeCandidatePresence::Absent }
-            );
+            let classified =
+                AuthenticationBackupCodesObservation::from(AuthenticationBackupCodesEvidence {
+                    text,
+                    candidate_presence: BackupCodeCandidatePresence::Absent,
+                });
             let js_value = serde_wasm_bindgen::to_value(&classified)?;
             let decoded: AuthenticationBackupCodesObservation =
                 serde_wasm_bindgen::from_value(js_value)?;

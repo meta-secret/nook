@@ -15,14 +15,16 @@ impl AuthenticationControlText<'_> {
     #[must_use]
     pub fn authentication_container_identity(&self) -> AuthenticationContainerIdentity {
         let identity = self.expand_identity_text();
-        match AuthenticationControlText::new(&identity).identity_phrase_evidence(&[
+        match AuthenticationControlText::from(identity.as_str()).identity_phrase_evidence(&[
             "login", "log in", "signin", "sign in", "signup", "sign up",
         ]) {
             AuthenticationIdentityPhraseEvidence::Found(_) => {
                 AuthenticationContainerIdentity::Authentication
             }
             AuthenticationIdentityPhraseEvidence::Absent => {
-                match AuthenticationRouteIdentity::new(&identity).password_recovery_evidence() {
+                match AuthenticationRouteIdentity::from(identity.as_str())
+                    .password_recovery_evidence()
+                {
                     AuthenticationPasswordRecoveryEvidence::Recovery => {
                         AuthenticationContainerIdentity::Authentication
                     }
@@ -51,7 +53,7 @@ mod tests {
             "password-recovery",
         ] {
             assert_eq!(
-                AuthenticationControlText::new(identity).authentication_container_identity(),
+                AuthenticationControlText::from(identity).authentication_container_identity(),
                 AuthenticationContainerIdentity::Authentication,
                 "{identity}"
             );
@@ -65,7 +67,7 @@ mod tests {
             "search",
         ] {
             assert_eq!(
-                AuthenticationControlText::new(identity).authentication_container_identity(),
+                AuthenticationControlText::from(identity).authentication_container_identity(),
                 AuthenticationContainerIdentity::Unrelated,
                 "{identity}"
             );

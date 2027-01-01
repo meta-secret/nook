@@ -18,14 +18,14 @@ pub enum NookExtensionConsentVaultReadiness {
     Ready,
 }
 
-impl NookExtensionConsentVaultReadiness {
-    const fn core(self) -> ExtensionConsentVaultReadiness {
-        match self {
-            Self::ManagerUnavailable => ExtensionConsentVaultReadiness::ManagerUnavailable,
-            Self::Locked => ExtensionConsentVaultReadiness::Locked,
-            Self::Verifying => ExtensionConsentVaultReadiness::Verifying,
-            Self::Saving => ExtensionConsentVaultReadiness::Saving,
-            Self::Ready => ExtensionConsentVaultReadiness::Ready,
+impl From<NookExtensionConsentVaultReadiness> for ExtensionConsentVaultReadiness {
+    fn from(vault: NookExtensionConsentVaultReadiness) -> Self {
+        match vault {
+            NookExtensionConsentVaultReadiness::ManagerUnavailable => Self::ManagerUnavailable,
+            NookExtensionConsentVaultReadiness::Locked => Self::Locked,
+            NookExtensionConsentVaultReadiness::Verifying => Self::Verifying,
+            NookExtensionConsentVaultReadiness::Saving => Self::Saving,
+            NookExtensionConsentVaultReadiness::Ready => Self::Ready,
         }
     }
 }
@@ -47,12 +47,12 @@ pub enum NookExtensionConsentEvent {
     AuthorizationSucceeded,
 }
 
-impl NookExtensionConsentEvent {
-    const fn core(self) -> ExtensionConsentEvent {
-        match self {
-            Self::AuthorizationStarted => ExtensionConsentEvent::AuthorizationStarted,
-            Self::AuthorizationFailed => ExtensionConsentEvent::AuthorizationFailed,
-            Self::AuthorizationSucceeded => ExtensionConsentEvent::AuthorizationSucceeded,
+impl From<NookExtensionConsentEvent> for ExtensionConsentEvent {
+    fn from(event: NookExtensionConsentEvent) -> Self {
+        match event {
+            NookExtensionConsentEvent::AuthorizationStarted => Self::AuthorizationStarted,
+            NookExtensionConsentEvent::AuthorizationFailed => Self::AuthorizationFailed,
+            NookExtensionConsentEvent::AuthorizationSucceeded => Self::AuthorizationSucceeded,
         }
     }
 }
@@ -112,13 +112,8 @@ impl NookExtensionConsentApprovalAvailability {
 }
 
 #[wasm_bindgen]
+#[derive(derive_more::From)]
 pub struct NookExtensionConsentPhase(ExtensionConsentPhase);
-
-impl NookExtensionConsentPhase {
-    const fn from_core(phase: ExtensionConsentPhase) -> Self {
-        Self(phase)
-    }
-}
 
 #[wasm_bindgen]
 impl NookExtensionConsentPhase {
@@ -146,10 +141,10 @@ impl NookExtensionConsentPhase {
     ) -> NookExtensionConsentApprovalAvailability {
         NookExtensionConsentApprovalAvailability(
             ExtensionConsentObservation {
-                vault: vault.core(),
+                vault: vault.into(),
                 phase: self.0,
             }
-            .approval_availability(),
+            .into(),
         )
     }
 
@@ -157,7 +152,7 @@ impl NookExtensionConsentPhase {
         NookExtensionConsentTransition(
             ExtensionConsentTransitionRequest {
                 phase: self.0,
-                event: event.core(),
+                event: event.into(),
             }
             .transition(),
         )
@@ -191,7 +186,7 @@ impl NookExtensionConsentTransition {
     pub fn phase(&self) -> Result<NookExtensionConsentPhase, crate::NookRejection> {
         match self.0 {
             ExtensionConsentTransitionOutcome::Transitioned { phase } => {
-                Ok(NookExtensionConsentPhase::from_core(phase))
+                Ok(NookExtensionConsentPhase::from(phase))
             }
             ExtensionConsentTransitionOutcome::Rejected { .. } => {
                 Err(NookError::invariant("extension consent transition was rejected").into())

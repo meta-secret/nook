@@ -20,10 +20,10 @@ use tsify::Tsify;
 use crate::errors::{VaultError, VaultResult};
 use crate::{
     AppKey, DeviceSigningPublicKey, EventError, KeyringControlLog, KeyringControlState,
-    KeyringDirectory, KeyringDirectoryRejection, KeyringId, KeyringMemberKind, KeyringPublicName,
-    KeyringSelection, KeyringWords, MultiDeviceError, ProviderKeyringLogEvents,
-    ReplicatedKeyringAddition, ReplicatedKeyringMembership, ReplicatedKeyringStanding,
-    ReplicatedMembershipRequest, SigningSeedHex, StoreId,
+    KeyringDirectory, KeyringId, KeyringMemberKind, KeyringPublicName, KeyringSelection,
+    KeyringWords, MultiDeviceError, ProviderKeyringLogEvents, ReplicatedKeyringAddition,
+    ReplicatedKeyringMembership, ReplicatedKeyringStanding, ReplicatedMembershipRequest,
+    SigningSeedHex, StoreId,
 };
 use nook_auth2::ProviderDisplayName;
 
@@ -91,7 +91,7 @@ impl<'a> TryFrom<PasskeyKeyringAddition<'a>> for RestorableKeyring<'a> {
             .find(|listed| &listed.keyring_id == request.keyring_id)
             .filter(|listed| !listed.events.is_empty())
             .ok_or_else(not_found)?;
-        let log = KeyringControlLog::new(request.keyring_id.clone())
+        let log = KeyringControlLog::from(request.keyring_id.clone())
             .union_storage_bytes(&listed.events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
@@ -177,7 +177,7 @@ impl RestorableKeyring<'_> {
                     removed_vaults: projection.removed_vaults,
                 },
             })
-            .map_err(KeyringDirectoryRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?;
         let selection = match existing.selection() {
             KeyringSelection::Empty => AddedKeyringSelection::InUse,
             KeyringSelection::Selected(_) => AddedKeyringSelection::BesideKeyringInUse,
@@ -222,7 +222,7 @@ mod tests {
                 anyhow::bail!("a passkey-derived app key derives its signer");
             };
             Ok(Self {
-                app_key: AppKey::from_secret_str(material.identity_secret())?,
+                app_key: AppKey::try_from(material.identity_secret())?,
                 signer,
             })
         }
@@ -257,14 +257,14 @@ mod tests {
             let epoch = EventId::from_sha256_hex(
                 nook_auth2::Sha256Hex::from_trusted("1".repeat(64)).as_str(),
             )?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: KeyringMemberKeys {
                         app_id: laptop.app_key.app_id().clone(),
                         encryption_public_key: laptop.app_key.public_key(),
-                        signing_public_key: signer.public_key(),
-                        label: MemberLabel::from_trusted("Laptop".to_owned()),
+                        signing_public_key: (&signer).into(),
+                        label: MemberLabel::from("Laptop".to_owned()),
                     },
                     signing: KeyringEventSigning {
                         signing_key: signer.signing_key(),

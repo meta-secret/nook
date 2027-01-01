@@ -44,7 +44,7 @@ pub enum AuthenticatorHostResolution {
 impl AuthenticatorWebsiteHostRequest<'_> {
     #[must_use]
     pub(crate) fn explicit_or_domain_host(&self) -> AuthenticatorHostResolution {
-        if let Ok(from_url) = WebsiteHost::normalize(self.website_url) {
+        if let Ok(from_url) = WebsiteHost::try_from(self.website_url) {
             return AuthenticatorHostResolution::Resolved(from_url);
         }
 
@@ -52,7 +52,7 @@ impl AuthenticatorWebsiteHostRequest<'_> {
         if issuer.is_empty() || !(issuer.contains("://") || issuer.contains('.')) {
             return AuthenticatorHostResolution::UnmappedIssuer;
         }
-        match WebsiteHost::normalize(issuer) {
+        match WebsiteHost::try_from(issuer) {
             Ok(host) => AuthenticatorHostResolution::Resolved(host),
             Err(_) => AuthenticatorHostResolution::UnmappedIssuer,
         }

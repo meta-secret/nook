@@ -84,8 +84,10 @@ pub enum ProviderSyncFreshness {
 #[error("unknown persisted device protection status")]
 pub struct InvalidDeviceProtectionStatus;
 
-impl DeviceProtectionStatus {
-    pub fn from_persisted(value: &str) -> Result<Self, InvalidDeviceProtectionStatus> {
+impl TryFrom<&str> for DeviceProtectionStatus {
+    type Error = InvalidDeviceProtectionStatus;
+
+    fn try_from(value: &str) -> Result<Self, InvalidDeviceProtectionStatus> {
         use serde::Deserialize;
         use serde::de::value::{Error, StrDeserializer};
 
@@ -95,11 +97,6 @@ impl DeviceProtectionStatus {
             Self::Missing | Self::Passkey | Self::DevicePassphrase => Ok(status),
             Self::Loading | Self::Unlocked | Self::Error => Err(InvalidDeviceProtectionStatus),
         }
-    }
-
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
     }
 }
 
@@ -133,17 +130,16 @@ pub enum VaultEditTranslation {
     Architecture(keys::ArchitectureModesKey),
 }
 
-impl VaultEditDecision {
-    #[must_use]
-    pub const fn translation_key(self) -> VaultEditTranslation {
-        match self {
-            Self::Allowed => VaultEditTranslation::Allowed,
-            Self::BlockedSecurityConflict => {
-                VaultEditTranslation::SecurityConflict(keys::AuthStorageKey::SecurityConflictEdits)
+impl From<VaultEditDecision> for VaultEditTranslation {
+    fn from(decision: VaultEditDecision) -> Self {
+        match decision {
+            VaultEditDecision::Allowed => Self::Allowed,
+            VaultEditDecision::BlockedSecurityConflict => {
+                Self::SecurityConflict(keys::AuthStorageKey::SecurityConflictEdits)
             }
-            Self::BlockedByArchitecture => VaultEditTranslation::Architecture(
-                keys::ArchitectureModesKey::SentinelSecretCreationBlocked,
-            ),
+            VaultEditDecision::BlockedByArchitecture => {
+                Self::Architecture(keys::ArchitectureModesKey::SentinelSecretCreationBlocked)
+            }
         }
     }
 }
@@ -191,11 +187,11 @@ impl VaultClientPolicy {
 
     #[must_use]
     pub fn edit_block_message(request: crate::EditBlockMessageRequest<'_>) -> VaultEditMessage {
-        let translation = Self::edit_block_reason(crate::EditBlockReasonRequest {
-            security_conflict_count: request.security_conflict_count,
-            architecture_allows_secret_creation: request.architecture_allows_secret_creation,
-        })
-        .translation_key();
+        let translation =
+            VaultEditTranslation::from(Self::edit_block_reason(crate::EditBlockReasonRequest {
+                security_conflict_count: request.security_conflict_count,
+                architecture_allows_secret_creation: request.architecture_allows_secret_creation,
+            }));
         match translation {
             VaultEditTranslation::Allowed => VaultEditMessage::Allowed,
             VaultEditTranslation::SecurityConflict(key) => request.blocked_message(key),
@@ -284,17 +280,17 @@ mod tests {
             VaultEditDecision::Allowed
         );
         assert_eq!(
-            VaultEditDecision::BlockedSecurityConflict.translation_key(),
+            VaultEditTranslation::from(VaultEditDecision::BlockedSecurityConflict),
             VaultEditTranslation::SecurityConflict(keys::AuthStorageKey::SecurityConflictEdits)
         );
         assert_eq!(
-            VaultEditDecision::BlockedByArchitecture.translation_key(),
+            VaultEditTranslation::from(VaultEditDecision::BlockedByArchitecture),
             VaultEditTranslation::Architecture(
                 keys::ArchitectureModesKey::SentinelSecretCreationBlocked
             )
         );
         assert_eq!(
-            VaultEditDecision::Allowed.translation_key(),
+            VaultEditTranslation::from(VaultEditDecision::Allowed),
             VaultEditTranslation::Allowed
         );
         assert!(VaultClientPolicy::edits_blocked(
@@ -449,27 +445,27 @@ mod tests {
     #[test]
     fn persisted_device_protection_status_is_parsed_once_in_core() {
         assert_eq!(
-            DeviceProtectionStatus::from_persisted("word-pin"),
+            DeviceProtectionStatus::try_from("word-pin"),
             Ok(DeviceProtectionStatus::DevicePassphrase)
         );
         assert_eq!(
-            DeviceProtectionStatus::DevicePassphrase.as_str(),
+            <&str>::from(DeviceProtectionStatus::DevicePassphrase),
             "word-pin"
         );
         assert_eq!(
-            DeviceProtectionStatus::from_persisted("device-passphrase"),
+            DeviceProtectionStatus::try_from("device-passphrase"),
             Err(InvalidDeviceProtectionStatus)
         );
         assert_eq!(
-            DeviceProtectionStatus::from_persisted("passkey"),
+            DeviceProtectionStatus::try_from("passkey"),
             Ok(DeviceProtectionStatus::Passkey)
         );
         assert_eq!(
-            DeviceProtectionStatus::from_persisted("pin"),
+            DeviceProtectionStatus::try_from("pin"),
             Err(InvalidDeviceProtectionStatus)
         );
         assert_eq!(
-            DeviceProtectionStatus::from_persisted("future"),
+            DeviceProtectionStatus::try_from("future"),
             Err(InvalidDeviceProtectionStatus)
         );
         for transient in [
@@ -478,13 +474,13 @@ mod tests {
             DeviceProtectionStatus::Error,
         ] {
             assert_eq!(
-                DeviceProtectionStatus::from_persisted(transient.as_str()),
+                DeviceProtectionStatus::try_from(<&str>::from(transient)),
                 Err(InvalidDeviceProtectionStatus)
             );
         }
-        assert_eq!(DeviceProtectionStatus::Unlocked.as_str(), "unlocked");
+        assert_eq!(<&str>::from(DeviceProtectionStatus::Unlocked), "unlocked");
         assert_eq!(DeviceProtectionStatus::Passkey as u32, 3);
-        assert!(DeviceProtectionStatus::from_persisted("plaintext").is_err());
+        assert!(DeviceProtectionStatus::try_from("plaintext").is_err());
         assert_eq!(DeviceProtectionStatus::Unlocked as u32, 6);
         assert_eq!(DeviceProtectionStatus::Error as u32, 7);
         assert!(serde_json::from_str::<DeviceProtectionStatus>(r#""pin-setup""#).is_err());

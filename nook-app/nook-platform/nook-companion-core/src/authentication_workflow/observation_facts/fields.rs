@@ -129,7 +129,7 @@ mod tests {
                 username_field_count: 1.into(),
                 ..Default::default()
             },
-            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::observed(
+            detailed_advance_control: AuthenticationDetailedAdvanceControlObservation::from(
                 AuthenticationAdvanceControlObservation {
                     actionability: PageControlActionability::Actionable,
                     ownership: PageControlOwnership::OwnedForm,

@@ -165,12 +165,13 @@ pub use records::{
     StoredSecretRecord,
 };
 pub use wire::{
-    AgeArmoredCiphertext, BlankKeyringName, CloudKitWebAuthToken, CredentialGeneration,
-    DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey, DeviceSigningPublicKey,
-    DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions, DriveEnrollmentHint,
-    EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId, MemberLabel, MemberSealedName,
-    OpaqueCiphertext, PasskeyObservedPlatform, ProjectedVaultName, ProviderDisplayName,
-    ProviderSecretText, SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
+    AgeArmoredCiphertext, ArmoredRecordSize, BlankKeyringName, CloudKitWebAuthToken,
+    CredentialGeneration, DecryptedPlaintext, DeviceIdentitySecret, DevicePublicKey,
+    DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
+    DriveEnrollmentHint, EpochRecoverySeal, IsoTimestamp, KeyringVaultEventId, MemberLabel,
+    MemberSealedName, OpaqueCiphertext, PasskeyObservedPlatform, ProjectedVaultName,
+    ProviderDisplayName, ProviderSecretText, SealableKeyringName, Sha256Hex, SigningSeedHex,
+    SymmetricKey,
 };
 
 pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;

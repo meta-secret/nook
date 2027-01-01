@@ -68,13 +68,12 @@ impl TryFrom<&str> for TotpAlgorithm {
     }
 }
 
-impl TotpAlgorithm {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sha1 => "SHA1",
-            Self::Sha256 => "SHA256",
-            Self::Sha512 => "SHA512",
+impl From<TotpAlgorithm> for &'static str {
+    fn from(value: TotpAlgorithm) -> Self {
+        match value {
+            TotpAlgorithm::Sha1 => "SHA1",
+            TotpAlgorithm::Sha256 => "SHA256",
+            TotpAlgorithm::Sha512 => "SHA512",
         }
     }
 }
@@ -179,21 +178,18 @@ impl TotpPeriod {
     #[must_use]
     pub fn autofill_delivery(self, since_epoch: Duration) -> TotpDelivery {
         // Reserve the final second for transport and page revalidation.
-        let elapsed = Duration::new(
-            since_epoch.as_secs() % self.duration().as_secs(),
-            since_epoch.subsec_nanos(),
-        );
-        let remaining = self.duration().saturating_sub(elapsed);
+        let elapsed = Duration::new(since_epoch.as_secs() % self.0, since_epoch.subsec_nanos());
+        let remaining = Duration::from(self).saturating_sub(elapsed);
         match remaining {
             delay if delay <= Duration::from_secs(1) => TotpDelivery::Wait(delay),
             _ => TotpDelivery::Ready,
         }
     }
+}
 
-    #[must_use]
-    pub const fn duration(self) -> Duration {
-        let Self(seconds) = self;
-        Duration::from_secs(seconds)
+impl From<TotpPeriod> for Duration {
+    fn from(TotpPeriod(seconds): TotpPeriod) -> Self {
+        Self::from_secs(seconds)
     }
 }
 
@@ -254,7 +250,7 @@ mod tests {
             serde_json::to_string(&BackupCodeAttachMode::Merge)?,
             r#""merge""#
         );
-        assert_eq!(TotpAlgorithm::Sha512.as_str(), "SHA512");
+        assert_eq!(<&str>::from(TotpAlgorithm::Sha512), "SHA512");
         for digits in [TotpDigits::Six, TotpDigits::Seven, TotpDigits::Eight] {
             let encoded = serde_json::to_string(&digits)?;
             assert_eq!(encoded, digits.to_string());
@@ -274,7 +270,7 @@ mod tests {
         }
         for period in [15, 30, 300] {
             assert_eq!(
-                TotpPeriod::try_from(period).map(TotpPeriod::duration),
+                TotpPeriod::try_from(period).map(Duration::from),
                 Ok(Duration::from_secs(period))
             );
         }
@@ -299,7 +295,7 @@ mod tests {
         ));
         assert!(matches!(
             serde_json::from_str::<TotpPeriod>("300"),
-            Ok(value) if value.duration() == Duration::from_mins(5)
+            Ok(value) if Duration::from(value) == Duration::from_mins(5)
         ));
         assert!(serde_json::from_str::<TotpDigits>("9").is_err());
         assert!(serde_json::from_str::<TotpPeriod>("301").is_err());

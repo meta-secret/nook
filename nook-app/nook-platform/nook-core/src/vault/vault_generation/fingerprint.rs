@@ -18,7 +18,7 @@ impl VaultGenerationImage {
         hash.update(b"nook/vault-generation-image/v1\0");
         // Every image contains these stores, including empty ones.
         for (store, records) in &self.stores {
-            Self::hash_field(&mut hash, store.as_str().as_bytes());
+            Self::hash_field(&mut hash, <&str>::from(store).as_bytes());
             hash.update((records.len() as u64).to_be_bytes());
             for (key, value) in records {
                 Self::hash_field(&mut hash, key.as_bytes());
@@ -71,7 +71,7 @@ mod tests {
                     .or_default()
                     .push((key.to_owned(), value));
             }
-            Ok(VaultGenerationImage::from_stores(stores)?.fingerprint())
+            Ok(VaultGenerationImage::try_from(stores)?.fingerprint())
         }
     }
 

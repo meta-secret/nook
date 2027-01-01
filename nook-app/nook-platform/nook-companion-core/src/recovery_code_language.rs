@@ -23,7 +23,7 @@ impl RecoveryCodeSubject {
         Self::ALL
             .into_iter()
             .map(Self::plural_phrase)
-            .map(AuthenticationControlText::new)
+            .map(AuthenticationControlText::from)
     }
 
     fn singular_phrase(self) -> &'static str {
@@ -41,7 +41,7 @@ impl RecoveryCodeSubject {
         }
     }
     fn matches_hint(self, normalized: &str) -> bool {
-        let text = AuthenticationControlText::new(normalized);
+        let text = AuthenticationControlText::from(normalized);
         text.contains_word_phrase(self.singular_phrase())
             || text.contains_word_phrase(self.plural_phrase())
     }
@@ -67,21 +67,27 @@ impl PreservationInstruction {
         Self::Copy,
         Self::Generated,
     ];
-    fn token(self) -> &'static str {
-        match self {
-            Self::Save => "save",
-            Self::Store => "store",
-            Self::Keep => "keep",
-            Self::Download => "download",
-            Self::Print => "print",
-            Self::Copy => "copy",
-            Self::Generated => "generated",
+}
+
+impl From<PreservationInstruction> for &'static str {
+    fn from(instruction: PreservationInstruction) -> Self {
+        match instruction {
+            PreservationInstruction::Save => "save",
+            PreservationInstruction::Store => "store",
+            PreservationInstruction::Keep => "keep",
+            PreservationInstruction::Download => "download",
+            PreservationInstruction::Print => "print",
+            PreservationInstruction::Copy => "copy",
+            PreservationInstruction::Generated => "generated",
         }
     }
+}
+
+impl PreservationInstruction {
     fn matches(self, normalized: &str) -> bool {
         normalized
             .split(|character: char| !character.is_ascii_alphanumeric())
-            .any(|token| token == self.token())
+            .any(|token| token == <&str>::from(self))
     }
 }
 
@@ -173,7 +179,7 @@ impl AuthenticationCodeSubject {
         Self::Authenticator,
     ];
     fn matches_hint(self, normalized: &str) -> bool {
-        let text = AuthenticationControlText::new(normalized);
+        let text = AuthenticationControlText::from(normalized);
         match self {
             Self::Recovery(subject) => subject.matches_hint(normalized),
             Self::OneTime => {
@@ -213,8 +219,8 @@ mod tests {
     #[test]
     fn preservation_actions_have_whole_token_boundaries() {
         for instruction in PreservationInstruction::ALL {
-            assert!(instruction.matches(&format!("({})!", instruction.token())));
-            assert!(!instruction.matches(&format!("x{}x", instruction.token())));
+            assert!(instruction.matches(&format!("({})!", <&str>::from(instruction))));
+            assert!(!instruction.matches(&format!("x{}x", <&str>::from(instruction))));
         }
     }
     #[test]

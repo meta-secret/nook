@@ -7,7 +7,9 @@ use nook_companion_core::{
     ConsumedCompanionPairingAuthority, ExtensionConnectScope,
 };
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
-use nook_core::{AuthProvidersSnapshot, VaultApplication, VaultType};
+use nook_core::{
+    AuthProvidersSnapshot, AuthenticatedRecipient, ProviderCredentials, VaultApplication, VaultType,
+};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod activation;
@@ -128,8 +130,9 @@ impl NookCompanionPairingApprovalAuthority {
         if approval.provider_manifest_digest != digest {
             return Err(CompanionPairingFailure::ProviderManifestMismatch);
         }
-        providers
-            .authenticate_credentials_for(&identity)
+        let providers = ProviderCredentials::try_from(providers)
+            .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?
+            .authenticate_for(&identity)
             .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?;
         Ok(NookPrevalidatedCompanionPairingApproval {
             binding: authorized.admit(),
@@ -159,7 +162,7 @@ impl From<CompanionPairingFailure> for NookError {
 #[wasm_bindgen]
 pub struct NookPrevalidatedCompanionPairingApproval {
     binding: AdmittedCompanionPairingApproval,
-    providers: AuthProvidersSnapshot,
+    providers: ProviderCredentials<AuthenticatedRecipient>,
 }
 
 #[cfg(test)]
@@ -171,7 +174,7 @@ mod tests {
         CompanionPairingProviderManifestDigest, ExtensionPairingVaultType,
     };
     #[cfg(test)]
-    use nook_core::ProviderCredentialRejection;
+    use nook_core::MultiDeviceError;
     use nook_core::StoreId;
     use nook_core::{ActiveVaultScope, AppKey, ProviderVaultScope};
     use tsify::Tsify;
@@ -198,7 +201,7 @@ mod tests {
             manager.vault.vault_name = VaultNameState::Named("Personal".to_owned());
             manager.device.id = identity.app_id().as_str().to_owned();
             manager.device.identity_private_key = identity.secret_string().into_inner().into();
-            manager.event_log.signing_public_key = signing.public_key();
+            manager.event_log.signing_public_key = (&signing).into();
 
             let mut providers = AuthProvidersSnapshot {
                 providers: Vec::new(),
@@ -215,7 +218,8 @@ mod tests {
                 providers.providers.push(provider);
                 providers = providers
                     .seal_credentials_for(&identity.public_key())
-                    .map_err(ProviderCredentialRejection::into_cause)?;
+                    .map_err(MultiDeviceError::from)?
+                    .into();
                 scopes.push(ExtensionConnectScope::SyncProviderCredentials);
             }
             let request = CompanionPairingRequest {
@@ -228,7 +232,8 @@ mod tests {
                     extension_runtime_id: "runtime-1".to_owned(),
                     app_id: identity.app_id().as_str().to_owned(),
                     encryption_public_key: String::from(identity.public_key()),
-                    signing_public_key: signing.public_key().as_str().to_owned(),
+                    signing_public_key: nook_core::DeviceSigningPublicKey::from(&signing)
+                        .to_string(),
                     installation_label: "Extension".to_owned(),
                 },
                 scopes,
@@ -338,14 +343,12 @@ mod tests {
                     &(fixture.providers).into_ts()?,
                 )
                 .map_err(|error| anyhow::anyhow!("unexpected rejection: {error:?}"))?;
+            let snapshot: &AuthProvidersSnapshot = (&admitted.providers).into();
             assert_eq!(
-                admitted.providers.active_vault_store_id,
+                snapshot.active_vault_store_id,
                 ActiveVaultScope::StoreId(StoreId::before_genesis_placeholder().into_inner())
             );
-            assert_eq!(
-                admitted.providers.providers.len(),
-                usize::from(with_provider)
-            );
+            assert_eq!(snapshot.providers.len(), usize::from(with_provider));
         }
         Ok(())
     }
@@ -467,7 +470,7 @@ mod tests {
         };
         assert_eq!(failure, CompanionPairingFailure::ProviderManifestMismatch);
         assert_eq!(
-            crate::NookRejection::from(failure).failure(),
+            nook_core::NookFailure::from(&crate::NookRejection::from(failure)),
             nook_core::NookFailure::Vault(nook_core::VaultFailure::CompanionPairing(
                 nook_companion_core::CompanionPairingErrorKind::ProviderManifestMismatch
             ))
@@ -498,7 +501,8 @@ mod tests {
             ProviderVaultScope::StoreId(StoreId::before_genesis_placeholder().into_inner());
         replacement = replacement
             .seal_credentials_for(&other.public_key())
-            .map_err(ProviderCredentialRejection::into_cause)?;
+            .map_err(MultiDeviceError::from)?
+            .into();
         fixture.providers = replacement;
         fixture.refresh_manifest()?;
         assert!(matches!(

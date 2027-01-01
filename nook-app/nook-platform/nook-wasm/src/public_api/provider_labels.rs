@@ -1,4 +1,5 @@
 use crate::TypedInput;
+use nook_i18n::keys::ToastsKey;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -16,7 +17,7 @@ pub fn wasm_storage_mode_for_provider(
     kind: &tsify::Ts<nook_core::ProviderKind>,
 ) -> Result<String, crate::NookRejection> {
     let kind = kind.decode()?;
-    Ok(kind.storage_mode().as_str().to_owned())
+    Ok(<&str>::from(nook_core::StorageMode::from(kind)).to_owned())
 }
 
 /// The label a row of `kind` takes from a detail: a folder name, a
@@ -56,7 +57,7 @@ pub fn provider_connected_toast_key(
     kind: &tsify::Ts<nook_core::ProviderKind>,
 ) -> Result<String, crate::NookRejection> {
     let kind = kind.decode()?;
-    Ok(kind.connected_toast_key().as_str().to_owned())
+    Ok(ToastsKey::from(kind).as_str().to_owned())
 }
 
 /// The name a setup heading gives a provider; this browser's own store takes
@@ -70,7 +71,7 @@ pub fn provider_setup_name_key(
     request: &tsify::Ts<nook_core::ProviderSetupNameRequest>,
 ) -> Result<String, crate::NookRejection> {
     let request = request.decode()?;
-    Ok(request.translation_key().to_owned())
+    Ok(<&str>::from(&request).to_owned())
 }
 
 #[cfg(test)]

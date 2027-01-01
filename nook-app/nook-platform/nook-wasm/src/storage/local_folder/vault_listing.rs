@@ -69,7 +69,7 @@ impl ProviderLocation for LocalFolderLocation {
         &self,
         keyring_id: &KeyringId,
     ) -> impl Future<Output = Result<PlacedNamespace, NookError>> {
-        future::ready(Ok(PlacedNamespace::keyring_log(keyring_id.clone())))
+        future::ready(Ok(PlacedNamespace::from(keyring_id.clone())))
     }
 
     async fn put_event(&self, write: CheckedKeyringWrite<'_>) -> Result<(), NookError> {

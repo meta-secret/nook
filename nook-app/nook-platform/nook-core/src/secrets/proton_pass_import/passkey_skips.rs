@@ -78,7 +78,8 @@ pub enum ProtonPassMessagePackFailure {
 }
 
 /// Known `MessagePack` member names in Proton Pass decoding failures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum ProtonPassPasskeyMember {
     V,
     C,
@@ -175,72 +176,96 @@ pub enum ProtonPassPasskeySkipDetail {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProtonPassProtocolIdentifier(&'static str);
 
-impl ProtonPassPasskeySkipReason {
-    #[must_use]
-    pub fn label(self) -> ProtonPassPasskeySkipLabel {
+impl From<ProtonPassPasskeySkipReason> for ProtonPassPasskeySkipLabel {
+    fn from(reason: ProtonPassPasskeySkipReason) -> Self {
         use ImportFeedbackKey as Key;
         use ProtonPassMessagePackFailure as Failure;
         use ProtonPassPasskeySkipLabel::Plain;
-        let detailed = |key, detail| ProtonPassPasskeySkipLabel::Detailed { key, detail };
-        match self {
-            Self::MalformedEntry => Plain(Key::PasskeyMalformedEntry),
-            Self::ContentTooLarge => Plain(Key::PasskeyContentTooLarge),
-            Self::Base64(field) => detailed(Key::PasskeyBase64, field.detail()),
-            Self::EnvelopeDecode(Failure::MissingMember(member)) => {
-                detailed(Key::PasskeyEnvelopeMissingMember, member.detail())
+        let detailed = |key, detail| Self::Detailed { key, detail };
+        match reason {
+            ProtonPassPasskeySkipReason::MalformedEntry => Plain(Key::PasskeyMalformedEntry),
+            ProtonPassPasskeySkipReason::ContentTooLarge => Plain(Key::PasskeyContentTooLarge),
+            ProtonPassPasskeySkipReason::Base64(field) => {
+                detailed(Key::PasskeyBase64, field.into())
             }
-            Self::EnvelopeDecode(Failure::DuplicateMember(member)) => {
-                detailed(Key::PasskeyEnvelopeDuplicateMember, member.detail())
+            ProtonPassPasskeySkipReason::EnvelopeDecode(Failure::MissingMember(member)) => {
+                detailed(Key::PasskeyEnvelopeMissingMember, member.into())
             }
-            Self::EnvelopeDecode(failure) => detailed(Key::PasskeyEnvelopeDecode, failure.detail()),
-            Self::EnvelopeVersion(version) => detailed(
+            ProtonPassPasskeySkipReason::EnvelopeDecode(Failure::DuplicateMember(member)) => {
+                detailed(Key::PasskeyEnvelopeDuplicateMember, member.into())
+            }
+            ProtonPassPasskeySkipReason::EnvelopeDecode(failure) => {
+                detailed(Key::PasskeyEnvelopeDecode, failure.into())
+            }
+            ProtonPassPasskeySkipReason::EnvelopeVersion(version) => detailed(
                 Key::PasskeyEnvelopeVersion,
                 ProtonPassPasskeySkipDetail::Version(version),
             ),
-            Self::CredentialDecode(Failure::MissingMember(member)) => {
-                detailed(Key::PasskeyCredentialMissingMember, member.detail())
+            ProtonPassPasskeySkipReason::CredentialDecode(Failure::MissingMember(member)) => {
+                detailed(Key::PasskeyCredentialMissingMember, member.into())
             }
-            Self::CredentialDecode(Failure::DuplicateMember(member)) => {
-                detailed(Key::PasskeyCredentialDuplicateMember, member.detail())
+            ProtonPassPasskeySkipReason::CredentialDecode(Failure::DuplicateMember(member)) => {
+                detailed(Key::PasskeyCredentialDuplicateMember, member.into())
             }
-            Self::CredentialDecode(failure) => {
-                detailed(Key::PasskeyCredentialDecode, failure.detail())
+            ProtonPassPasskeySkipReason::CredentialDecode(failure) => {
+                detailed(Key::PasskeyCredentialDecode, failure.into())
             }
-            Self::RpIdMismatch => Plain(Key::PasskeyRpIdMismatch),
-            Self::CredentialIdMismatch => Plain(Key::PasskeyCredentialIdMismatch),
-            Self::UserHandleMismatch => Plain(Key::PasskeyUserHandleMismatch),
-            Self::UserIdMismatch => Plain(Key::PasskeyUserIdMismatch),
-            Self::MissingUserHandle => Plain(Key::PasskeyMissingUserHandle),
-            Self::KeyType(kind) => detailed(Key::PasskeyKeyType, kind.detail()),
-            Self::InvalidKeyOperations => Plain(Key::PasskeyInvalidKeyOperations),
-            Self::SigningNotPermitted => Plain(Key::PasskeySigningNotPermitted),
-            Self::Algorithm(algorithm) => detailed(Key::PasskeyAlgorithm, algorithm.detail()),
-            Self::Curve(curve) => detailed(Key::PasskeyCurve, curve.detail()),
-            Self::MissingKeyParameter(parameter) => {
-                detailed(Key::PasskeyMissingKeyParameter, parameter.detail())
+            ProtonPassPasskeySkipReason::RpIdMismatch => Plain(Key::PasskeyRpIdMismatch),
+            ProtonPassPasskeySkipReason::CredentialIdMismatch => {
+                Plain(Key::PasskeyCredentialIdMismatch)
             }
-            Self::InvalidKeyParameter(parameter) => {
-                detailed(Key::PasskeyInvalidKeyParameter, parameter.detail())
+            ProtonPassPasskeySkipReason::UserHandleMismatch => {
+                Plain(Key::PasskeyUserHandleMismatch)
             }
-            Self::CounterExhausted => Plain(Key::PasskeyCounterExhausted),
-            Self::InvalidKey | Self::InvalidRecord(PasskeyRecordField::Key) => {
+            ProtonPassPasskeySkipReason::UserIdMismatch => Plain(Key::PasskeyUserIdMismatch),
+            ProtonPassPasskeySkipReason::MissingUserHandle => Plain(Key::PasskeyMissingUserHandle),
+            ProtonPassPasskeySkipReason::KeyType(kind) => {
+                detailed(Key::PasskeyKeyType, kind.into())
+            }
+            ProtonPassPasskeySkipReason::InvalidKeyOperations => {
+                Plain(Key::PasskeyInvalidKeyOperations)
+            }
+            ProtonPassPasskeySkipReason::SigningNotPermitted => {
+                Plain(Key::PasskeySigningNotPermitted)
+            }
+            ProtonPassPasskeySkipReason::Algorithm(algorithm) => {
+                detailed(Key::PasskeyAlgorithm, algorithm.into())
+            }
+            ProtonPassPasskeySkipReason::Curve(curve) => detailed(Key::PasskeyCurve, curve.into()),
+            ProtonPassPasskeySkipReason::MissingKeyParameter(parameter) => {
+                detailed(Key::PasskeyMissingKeyParameter, parameter.into())
+            }
+            ProtonPassPasskeySkipReason::InvalidKeyParameter(parameter) => {
+                detailed(Key::PasskeyInvalidKeyParameter, parameter.into())
+            }
+            ProtonPassPasskeySkipReason::CounterExhausted => Plain(Key::PasskeyCounterExhausted),
+            ProtonPassPasskeySkipReason::InvalidKey
+            | ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::Key) => {
                 Plain(Key::PasskeyInvalidKey)
             }
-            Self::UnsupportedExtension => Plain(Key::PasskeyUnsupportedExtension),
-            Self::PrfState => Plain(Key::PasskeyPrfState),
-            Self::InvalidRecord(PasskeyRecordField::RpId) => Plain(Key::PasskeyInvalidRpId),
-            Self::InvalidRecord(PasskeyRecordField::RpName) => Plain(Key::PasskeyInvalidRpName),
-            Self::InvalidRecord(PasskeyRecordField::CredentialId) => {
+            ProtonPassPasskeySkipReason::UnsupportedExtension => {
+                Plain(Key::PasskeyUnsupportedExtension)
+            }
+            ProtonPassPasskeySkipReason::PrfState => Plain(Key::PasskeyPrfState),
+            ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::RpId) => {
+                Plain(Key::PasskeyInvalidRpId)
+            }
+            ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::RpName) => {
+                Plain(Key::PasskeyInvalidRpName)
+            }
+            ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::CredentialId) => {
                 Plain(Key::PasskeyInvalidCredentialId)
             }
-            Self::InvalidRecord(PasskeyRecordField::UserHandle) => {
+            ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::UserHandle) => {
                 Plain(Key::PasskeyInvalidUserHandle)
             }
-            Self::InvalidRecord(PasskeyRecordField::UserName) => Plain(Key::PasskeyInvalidUserName),
-            Self::InvalidRecord(PasskeyRecordField::UserDisplayName) => {
+            ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::UserName) => {
+                Plain(Key::PasskeyInvalidUserName)
+            }
+            ProtonPassPasskeySkipReason::InvalidRecord(PasskeyRecordField::UserDisplayName) => {
                 Plain(Key::PasskeyInvalidUserDisplayName)
             }
-            Self::InvalidRecord(
+            ProtonPassPasskeySkipReason::InvalidRecord(
                 PasskeyRecordField::Discoverability | PasskeyRecordField::BackupState,
             ) => Plain(Key::PasskeyInvalidFlags),
         }
@@ -253,44 +278,55 @@ impl ProtonPassPasskeySkipDetail {
     }
 }
 
-impl ProtonPassPasskeyField {
+impl From<ProtonPassPasskeyField> for ProtonPassPasskeySkipDetail {
     /// The export member name written by `WebClients` `sanitizePasskey`.
-    const fn detail(self) -> ProtonPassPasskeySkipDetail {
-        ProtonPassPasskeySkipDetail::identifier(match self {
-            Self::Content => "content",
-            Self::CredentialId => "credentialId",
-            Self::UserHandle => "userHandle",
-            Self::UserId => "userId",
+    fn from(value: ProtonPassPasskeyField) -> Self {
+        Self::identifier(match value {
+            ProtonPassPasskeyField::Content => "content",
+            ProtonPassPasskeyField::CredentialId => "credentialId",
+            ProtonPassPasskeyField::UserHandle => "userHandle",
+            ProtonPassPasskeyField::UserId => "userId",
         })
     }
 }
 
-impl ProtonPassMessagePackFailure {
-    const fn detail(self) -> ProtonPassPasskeySkipDetail {
+impl From<ProtonPassMessagePackFailure> for ProtonPassPasskeySkipDetail {
+    fn from(value: ProtonPassMessagePackFailure) -> Self {
         use ImportFeedbackKey as Key;
-        match self {
-            Self::Truncated => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailTruncated),
-            Self::TypeMismatch => {
-                ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailTypeMismatch)
+        match value {
+            ProtonPassMessagePackFailure::Truncated => Self::Phrase(Key::PasskeyDetailTruncated),
+            ProtonPassMessagePackFailure::TypeMismatch => {
+                Self::Phrase(Key::PasskeyDetailTypeMismatch)
             }
-            Self::OutOfRange => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailOutOfRange),
-            Self::LengthMismatch => {
-                ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailLengthMismatch)
+            ProtonPassMessagePackFailure::OutOfRange => Self::Phrase(Key::PasskeyDetailOutOfRange),
+            ProtonPassMessagePackFailure::LengthMismatch => {
+                Self::Phrase(Key::PasskeyDetailLengthMismatch)
             }
-            Self::InvalidUtf8 => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailInvalidUtf8),
-            Self::DepthLimit => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailDepthLimit),
-            Self::TrailingBytes => {
-                ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailTrailingBytes)
+            ProtonPassMessagePackFailure::InvalidUtf8 => {
+                Self::Phrase(Key::PasskeyDetailInvalidUtf8)
             }
-            Self::MissingMember(member) | Self::DuplicateMember(member) => member.detail(),
-            Self::UnknownVariant => {
-                ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailUnknownVariant)
+            ProtonPassMessagePackFailure::DepthLimit => Self::Phrase(Key::PasskeyDetailDepthLimit),
+            ProtonPassMessagePackFailure::TrailingBytes => {
+                Self::Phrase(Key::PasskeyDetailTrailingBytes)
             }
-            Self::InvalidValue => {
-                ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailInvalidValue)
+            ProtonPassMessagePackFailure::MissingMember(member)
+            | ProtonPassMessagePackFailure::DuplicateMember(member) => {
+                ProtonPassPasskeySkipDetail::from(member)
             }
-            Self::Malformed => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailMalformed),
+            ProtonPassMessagePackFailure::UnknownVariant => {
+                Self::Phrase(Key::PasskeyDetailUnknownVariant)
+            }
+            ProtonPassMessagePackFailure::InvalidValue => {
+                Self::Phrase(Key::PasskeyDetailInvalidValue)
+            }
+            ProtonPassMessagePackFailure::Malformed => Self::Phrase(Key::PasskeyDetailMalformed),
         }
+    }
+}
+
+impl From<ProtonPassPasskeyMember> for ProtonPassPasskeySkipDetail {
+    fn from(value: ProtonPassPasskeyMember) -> Self {
+        Self::identifier(value.into())
     }
 }
 
@@ -307,145 +343,85 @@ impl ProtonPassPasskeyMember {
         Self::T,
         Self::HmacSecret,
     ];
+}
 
-    #[must_use]
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::V => "v",
-            Self::C => "c",
-            Self::Key => "key",
-            Self::Cid => "cid",
-            Self::Rid => "rid",
-            Self::Kty => "kty",
-            Self::Par => "par",
-            Self::Inner => "inner",
-            Self::T => "t",
-            Self::HmacSecret => "hmac_secret",
-        }
-    }
+impl TryFrom<&str> for ProtonPassPasskeyMember {
+    type Error = ProtonPassMessagePackFailure;
 
-    const fn detail(self) -> ProtonPassPasskeySkipDetail {
-        ProtonPassPasskeySkipDetail::identifier(self.wire_name())
-    }
-
-    pub(super) fn from_wire_name(name: &str) -> Result<Self, ProtonPassMessagePackFailure> {
+    fn try_from(name: &str) -> Result<Self, Self::Error> {
         Self::ALL
             .into_iter()
-            .find(|member| member.wire_name() == name)
+            .find(|member| <&str>::from(*member) == name)
             .ok_or(ProtonPassMessagePackFailure::Malformed)
     }
 }
 
-impl ProtonPassPasskeyKeyType {
-    /// Map a proton-pass-common `ProtonKeyType` variant name other than `EC2`.
-    pub(super) fn from_assigned(name: &str) -> Self {
-        match name {
-            "OKP" => Self::Okp,
-            "RSA" => Self::Rsa,
-            "Symmetric" => Self::Symmetric,
-            "AKP" => Self::Akp,
-            "HSS_LMS" => Self::HssLms,
-            "WalnutDSA" => Self::WalnutDsa,
-            "Reserved" => Self::Reserved,
-            _ => Self::Unrecognized,
-        }
-    }
-
+impl From<ProtonPassPasskeyKeyType> for ProtonPassPasskeySkipDetail {
     /// IANA COSE key type names; non-names are catalog phrases.
-    const fn detail(self) -> ProtonPassPasskeySkipDetail {
+    fn from(value: ProtonPassPasskeyKeyType) -> Self {
         use ImportFeedbackKey as Key;
-        match self {
-            Self::Okp => ProtonPassPasskeySkipDetail::identifier("OKP"),
-            Self::Rsa => ProtonPassPasskeySkipDetail::identifier("RSA"),
-            Self::Symmetric => ProtonPassPasskeySkipDetail::identifier("Symmetric"),
-            Self::Akp => ProtonPassPasskeySkipDetail::identifier("AKP"),
-            Self::HssLms => ProtonPassPasskeySkipDetail::identifier("HSS-LMS"),
-            Self::WalnutDsa => ProtonPassPasskeySkipDetail::identifier("WalnutDSA"),
-            Self::Reserved => ProtonPassPasskeySkipDetail::identifier("Reserved"),
-            Self::Text => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailTextLabel),
-            Self::Unrecognized => {
-                ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailUnrecognized)
-            }
+        match value {
+            ProtonPassPasskeyKeyType::Okp => Self::identifier("OKP"),
+            ProtonPassPasskeyKeyType::Rsa => Self::identifier("RSA"),
+            ProtonPassPasskeyKeyType::Symmetric => Self::identifier("Symmetric"),
+            ProtonPassPasskeyKeyType::Akp => Self::identifier("AKP"),
+            ProtonPassPasskeyKeyType::HssLms => Self::identifier("HSS-LMS"),
+            ProtonPassPasskeyKeyType::WalnutDsa => Self::identifier("WalnutDSA"),
+            ProtonPassPasskeyKeyType::Reserved => Self::identifier("Reserved"),
+            ProtonPassPasskeyKeyType::Text => Self::Phrase(Key::PasskeyDetailTextLabel),
+            ProtonPassPasskeyKeyType::Unrecognized => Self::Phrase(Key::PasskeyDetailUnrecognized),
         }
     }
 }
 
-impl ProtonPassPasskeyAlgorithm {
-    /// Map a proton-pass-common `ProtonAlgorithm` variant name Nook rejects.
-    pub(super) fn from_assigned(name: &str) -> Self {
-        match name {
-            "EdDSA" => Self::EdDsa,
-            "Ed25519" => Self::Ed25519,
-            "ES384" => Self::Es384,
-            "ES512" => Self::Es512,
-            "ES256K" => Self::Es256K,
-            "RS1" | "RS256" | "RS384" | "RS512" | "PS256" | "PS384" | "PS512" => Self::Rsa,
-            "ML_DSA_44" | "ML_DSA_65" | "ML_DSA_87" => Self::MlDsa,
-            _ => Self::Unrecognized,
-        }
-    }
-
+impl From<ProtonPassPasskeyAlgorithm> for ProtonPassPasskeySkipDetail {
     /// IANA COSE algorithm names; non-names are catalog phrases.
-    const fn detail(self) -> ProtonPassPasskeySkipDetail {
+    fn from(value: ProtonPassPasskeyAlgorithm) -> Self {
         use ImportFeedbackKey as Key;
-        match self {
-            Self::Absent => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailNone),
-            Self::EdDsa => ProtonPassPasskeySkipDetail::identifier("EdDSA"),
-            Self::Ed25519 => ProtonPassPasskeySkipDetail::identifier("Ed25519"),
-            Self::Es384 => ProtonPassPasskeySkipDetail::identifier("ES384"),
-            Self::Es512 => ProtonPassPasskeySkipDetail::identifier("ES512"),
-            Self::Es256K => ProtonPassPasskeySkipDetail::identifier("ES256K"),
-            Self::Rsa => ProtonPassPasskeySkipDetail::identifier("RSA"),
-            Self::MlDsa => ProtonPassPasskeySkipDetail::identifier("ML-DSA"),
-            Self::PrivateUse => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailPrivateUse),
-            Self::Text => ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailTextLabel),
-            Self::Unrecognized => {
-                ProtonPassPasskeySkipDetail::Phrase(Key::PasskeyDetailUnrecognized)
+        match value {
+            ProtonPassPasskeyAlgorithm::Absent => Self::Phrase(Key::PasskeyDetailNone),
+            ProtonPassPasskeyAlgorithm::EdDsa => Self::identifier("EdDSA"),
+            ProtonPassPasskeyAlgorithm::Ed25519 => Self::identifier("Ed25519"),
+            ProtonPassPasskeyAlgorithm::Es384 => Self::identifier("ES384"),
+            ProtonPassPasskeyAlgorithm::Es512 => Self::identifier("ES512"),
+            ProtonPassPasskeyAlgorithm::Es256K => Self::identifier("ES256K"),
+            ProtonPassPasskeyAlgorithm::Rsa => Self::identifier("RSA"),
+            ProtonPassPasskeyAlgorithm::MlDsa => Self::identifier("ML-DSA"),
+            ProtonPassPasskeyAlgorithm::PrivateUse => Self::Phrase(Key::PasskeyDetailPrivateUse),
+            ProtonPassPasskeyAlgorithm::Text => Self::Phrase(Key::PasskeyDetailTextLabel),
+            ProtonPassPasskeyAlgorithm::Unrecognized => {
+                Self::Phrase(Key::PasskeyDetailUnrecognized)
             }
         }
     }
 }
 
-impl ProtonPassPasskeyCurve {
-    /// Map a COSE curve identifier other than P-256 (1).
-    pub(super) fn from_cose(identifier: i128) -> Self {
-        match identifier {
-            2 => Self::P384,
-            3 => Self::P521,
-            4 => Self::X25519,
-            5 => Self::X448,
-            6 => Self::Ed25519,
-            7 => Self::Ed448,
-            8 => Self::Secp256k1,
-            _ => Self::Unrecognized,
-        }
-    }
-
+impl From<ProtonPassPasskeyCurve> for ProtonPassPasskeySkipDetail {
     /// IANA COSE curve names; non-names are catalog phrases.
-    const fn detail(self) -> ProtonPassPasskeySkipDetail {
-        match self {
-            Self::P384 => ProtonPassPasskeySkipDetail::identifier("P-384"),
-            Self::P521 => ProtonPassPasskeySkipDetail::identifier("P-521"),
-            Self::X25519 => ProtonPassPasskeySkipDetail::identifier("X25519"),
-            Self::X448 => ProtonPassPasskeySkipDetail::identifier("X448"),
-            Self::Ed25519 => ProtonPassPasskeySkipDetail::identifier("Ed25519"),
-            Self::Ed448 => ProtonPassPasskeySkipDetail::identifier("Ed448"),
-            Self::Secp256k1 => ProtonPassPasskeySkipDetail::identifier("secp256k1"),
-            Self::Unrecognized => {
-                ProtonPassPasskeySkipDetail::Phrase(ImportFeedbackKey::PasskeyDetailUnrecognized)
+    fn from(value: ProtonPassPasskeyCurve) -> Self {
+        match value {
+            ProtonPassPasskeyCurve::P384 => Self::identifier("P-384"),
+            ProtonPassPasskeyCurve::P521 => Self::identifier("P-521"),
+            ProtonPassPasskeyCurve::X25519 => Self::identifier("X25519"),
+            ProtonPassPasskeyCurve::X448 => Self::identifier("X448"),
+            ProtonPassPasskeyCurve::Ed25519 => Self::identifier("Ed25519"),
+            ProtonPassPasskeyCurve::Ed448 => Self::identifier("Ed448"),
+            ProtonPassPasskeyCurve::Secp256k1 => Self::identifier("secp256k1"),
+            ProtonPassPasskeyCurve::Unrecognized => {
+                Self::Phrase(ImportFeedbackKey::PasskeyDetailUnrecognized)
             }
         }
     }
 }
 
-impl ProtonPassPasskeyKeyParameter {
+impl From<ProtonPassPasskeyKeyParameter> for ProtonPassPasskeySkipDetail {
     /// COSE EC2 key parameter names.
-    const fn detail(self) -> ProtonPassPasskeySkipDetail {
-        ProtonPassPasskeySkipDetail::identifier(match self {
-            Self::Crv => "crv",
-            Self::X => "x",
-            Self::Y => "y",
-            Self::D => "d",
+    fn from(value: ProtonPassPasskeyKeyParameter) -> Self {
+        Self::identifier(match value {
+            ProtonPassPasskeyKeyParameter::Crv => "crv",
+            ProtonPassPasskeyKeyParameter::X => "x",
+            ProtonPassPasskeyKeyParameter::Y => "y",
+            ProtonPassPasskeyKeyParameter::D => "d",
         })
     }
 }
@@ -515,7 +491,11 @@ mod tests {
 
     fn assert_labels(table: &[(Reason, ProtonPassPasskeySkipLabel)]) {
         for &(reason, expected) in table {
-            assert_eq!(reason.label(), expected, "{reason:?}");
+            assert_eq!(
+                ProtonPassPasskeySkipLabel::from(reason),
+                expected,
+                "{reason:?}"
+            );
         }
     }
 
@@ -686,7 +666,7 @@ mod tests {
         ];
         assert_eq!(members.len(), Member::ALL.len());
         for (member, wire) in members {
-            assert_eq!(Member::from_wire_name(wire), Ok(member));
+            assert_eq!(Member::try_from(wire), Ok(member));
             let detail = ProtonPassPasskeySkipDetail::identifier(wire);
             assert_labels(&[
                 (
@@ -719,7 +699,7 @@ mod tests {
                 ),
             ]);
         }
-        assert_eq!(Member::from_wire_name("uhd"), Err(Failure::Malformed));
+        assert_eq!(Member::try_from("uhd"), Err(Failure::Malformed));
     }
 
     #[test]

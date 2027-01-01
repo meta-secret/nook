@@ -80,7 +80,7 @@ impl TryFrom<&AssertionCredential> for ReportedCredentialId {
 
 impl ReportedCredentialId {
     fn read(credential: &PublicKeyCredential) -> Result<Self, NookError> {
-        BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+        Vec::<u8>::try_from(BrowserPasskeyBuffer {
             value: &credential.raw_id(),
             name: "passkey rawId",
         })
@@ -157,9 +157,9 @@ pub(crate) struct BrowserPasskeyTrySignalCurrentUserDetails<'a> {
     pub(crate) passkey_label: &'a str,
 }
 
-/// Named values required by `BrowserPasskeyClient::bytes_from_buffer`.
+/// A browser buffer and the field name to report if the buffer is empty.
 #[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyBytesFromBuffer<'a> {
+pub(crate) struct BrowserPasskeyBuffer<'a> {
     pub(crate) value: &'a js_sys::ArrayBuffer,
     pub(crate) name: &'a str,
 }
@@ -303,7 +303,7 @@ impl TryFrom<&AssertionCredential> for ReportedUserHandle {
         let user_handle = response
             .user_handle()
             .ok_or_else(|| NookError::invariant("Missing passkey userHandle"))?;
-        BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+        Vec::<u8>::try_from(BrowserPasskeyBuffer {
             value: &user_handle,
             name: "passkey userHandle",
         })
@@ -472,9 +472,11 @@ impl BrowserPasskeyClient {
     }
 }
 
-impl BrowserPasskeyClient {
-    fn bytes_from_buffer(request: BrowserPasskeyBytesFromBuffer<'_>) -> Result<Vec<u8>, NookError> {
-        let BrowserPasskeyBytesFromBuffer { value, name } = request;
+impl TryFrom<BrowserPasskeyBuffer<'_>> for Vec<u8> {
+    type Error = NookError;
+
+    fn try_from(request: BrowserPasskeyBuffer<'_>) -> Result<Self, Self::Error> {
+        let BrowserPasskeyBuffer { value, name } = request;
         let bytes = Uint8Array::new(value);
         if bytes.length() == 0 {
             return Err(NookError::invariant(&format!("Empty {name}")));
@@ -580,7 +582,9 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn insecure_origins_block_the_passkey_ceremony() -> anyhow::Result<()> {
-        use nook_core::{NookFailure, PasskeyDisposition, PasskeyFailureRequest};
+        use nook_core::{
+            NookFailure, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest,
+        };
         let error = BrowserPasskeyClient::require_secure_context(false)
             .expect_err("insecure WebAuthn origin must be blocked");
         let failure = NookFailure::from(&error);
@@ -593,7 +597,7 @@ mod tests {
                 "action": action, "hostname": "untrusted.example", "failure": failure,
             }))?;
             assert_eq!(
-                PasskeyDisposition::from(request.report()),
+                PasskeyDisposition::from(PasskeyFailureReport::from(request)),
                 PasskeyDisposition::Unchanged
             );
         }
@@ -613,7 +617,8 @@ mod tests {
         ] {
             let error = js_sys::Error::new("SecurityError: secret origin, NotAllowedError");
             error.set_name(name);
-            let result = NookError::from(CeremonyException::from(error.unchecked_ref::<Object>()));
+            let exception: &Object = &error;
+            let result = NookError::from(CeremonyException::from(exception));
             assert_eq!(
                 nook_core::NookFailure::from(&result),
                 nook_core::NookFailure::Refusal(Refusal::Passkey(refusal))
@@ -633,7 +638,7 @@ mod browser_tests {
     #[wasm_bindgen_test]
     fn browser_helpers_cover_binary_and_reflected_option_shapes() -> Result<(), NookError> {
         let empty = ArrayBuffer::new(0);
-        let empty_error = BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+        let empty_error = Vec::<u8>::try_from(BrowserPasskeyBuffer {
             value: &empty,
             name: "passkey rawId",
         });
@@ -643,7 +648,7 @@ mod browser_tests {
         let bytes = Uint8Array::new(&buffer);
         bytes.copy_from(&[4, 8, 15]);
         assert_eq!(
-            BrowserPasskeyClient::bytes_from_buffer(BrowserPasskeyBytesFromBuffer {
+            Vec::<u8>::try_from(BrowserPasskeyBuffer {
                 value: &buffer,
                 name: "passkey rawId"
             })?,

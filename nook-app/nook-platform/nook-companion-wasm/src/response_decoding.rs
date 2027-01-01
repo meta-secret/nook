@@ -127,13 +127,15 @@ mod session_request_admission_tests {
             )
             .is_err()
         );
-        let Ok(decoded) = serde_json::from_str::<ExtensionSessionRequestAdmission>(
+        let Ok(ExtensionSessionRequestAdmission(request)) = serde_json::from_str::<
+            ExtensionSessionRequestAdmission,
+        >(
             r#"{"type":"nook:extension-session-status","payload":{"queue":{"kind":"message-default"}}}"#,
         ) else {
             panic!("valid status request must decode");
         };
         assert!(matches!(
-            ExtensionSessionRequest::from(decoded.0),
+            ExtensionSessionRequest::from(request),
             ExtensionSessionRequest::Status(_)
         ));
     }
@@ -191,7 +193,7 @@ pub fn decode_extension_session_status_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
     let result = {
         let ExtensionSessionStatusAdmission(response) = response;
-        ExtensionSessionStatusAvailability::from(response)
+        ExtensionSessionStatusAvailability::from(&response)
     };
     Ok(result)
 }
@@ -342,7 +344,7 @@ pub fn decode_authentication_outcome_response(
         .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
 
     let AuthenticationOutcomeAdmission(response) = response;
-    let result = AuthenticationOutcomeResponse::decode_authentication_outcome_response(response)
+    let result = AuthenticationOutcomeResponse::try_from(response)
         .map_err(|error| JsError::new(&error.to_string()))?;
     Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
 }
@@ -474,34 +476,50 @@ mod wasm_tests {
     struct ResponseWireFixture {
         value: JsValue,
     }
-    impl ResponseWireFixture {
-        fn parse(serialized: &str) -> Result<Self, JsError> {
+    impl TryFrom<&str> for ResponseWireFixture {
+        type Error = JsError;
+
+        fn try_from(serialized: &str) -> Result<Self, Self::Error> {
             let value: serde_json::Value = serde_json::from_str(serialized).map_err(js_error)?;
             let value = value
                 .serialize(&Serializer::json_compatible())
                 .map_err(js_error)?;
             Ok(Self { value })
         }
-        fn into_typed<T: Tsify>(self) -> tsify::Ts<T> {
-            Ts::new_unchecked(self.value)
+    }
+
+    impl<T: Tsify> From<ResponseWireFixture> for tsify::Ts<T> {
+        fn from(fixture: ResponseWireFixture) -> Self {
+            Ts::new_unchecked(fixture.value)
         }
-        fn from_typed<T: Tsify>(value: tsify::Ts<T>) -> Self {
+    }
+
+    impl<T: Tsify> From<tsify::Ts<T>> for ResponseWireFixture {
+        fn from(value: tsify::Ts<T>) -> Self {
             Self {
                 value: value.js_value(),
             }
         }
-        fn into_value(self) -> JsValue {
-            self.value
+    }
+
+    impl From<ResponseWireFixture> for JsValue {
+        fn from(fixture: ResponseWireFixture) -> Self {
+            fixture.value
         }
-        fn into_json(self) -> Result<serde_json::Value, JsError> {
-            serde_wasm_bindgen::from_value(self.value).map_err(js_error)
+    }
+
+    impl TryFrom<ResponseWireFixture> for serde_json::Value {
+        type Error = JsError;
+
+        fn try_from(fixture: ResponseWireFixture) -> Result<Self, Self::Error> {
+            serde_wasm_bindgen::from_value(fixture.value).map_err(js_error)
         }
     }
     #[wasm_bindgen_test]
     fn session_request_and_status_decoders_preserve_typed_states() -> Result<(), JsError> {
-        let request = ResponseWireFixture::parse(
+        let request = ResponseWireFixture::try_from(
             r#"{"type":"nook:extension-session-status","payload":{"queue":{"kind":"message-default"}}}"#,
-        )?.into_typed();
+        )?.into();
         assert_eq!(
             validate_extension_session_request(&request)?,
             ExtensionSessionRequestValidation::Accepted
@@ -523,7 +541,7 @@ mod wasm_tests {
         ] {
             assert_eq!(
                 decode_extension_session_status_response(
-                    &ResponseWireFixture::parse(serialized)?.into_typed()
+                    &ResponseWireFixture::try_from(serialized)?.into()
                 )?,
                 expected
             );
@@ -533,39 +551,38 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn website_login_and_passkey_decoders_reject_incomplete_identity() -> Result<(), JsError> {
-        let options = decode_website_login_options(&ResponseWireFixture::parse(
+        let options = decode_website_login_options(&ResponseWireFixture::try_from(
             r#"{"ok":true,"status":"ready","authorizationGeneration":"epoch-1","accounts":[{"vaultStoreId":"vault","vaultName":"Personal","secretId":"secret","username":"alice","websiteUrl":"https://example.test","websiteHost":"example.test"}]}"#,
-        )?.into_typed())?;
-        let actual = ResponseWireFixture::from_typed(options).into_json()?;
+        )?.into())?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(options))?;
         assert_eq!(actual["kind"], serde_json::json!(0));
         assert_eq!(actual["accounts"].as_array().map(Vec::len), Some(1));
         assert!(
             decode_website_login_options(
-                &ResponseWireFixture::parse(
+                &ResponseWireFixture::try_from(
                     r#"{"ok":true,"status":"ready","authorizationGeneration":" ","accounts":[]}"#,
                 )?
-                .into_typed()
+                .into()
             )
             .is_err()
         );
 
-        let accounts = decode_website_passkey_account_list(ResponseWireFixture::parse(
+        let accounts = decode_website_passkey_account_list(ResponseWireFixture::try_from(
             r#"{"ok":true,"accounts":[{"credentialId":"credential","userName":"alice@example.test","userDisplayName":"Alice"}]}"#,
-        )?.into_value())?;
-        let actual = ResponseWireFixture::from_typed(accounts).into_json()?;
+        )?.into())?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(accounts))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(WebsitePasskeyAccountListKind::Ready)?
         );
         assert_eq!(actual["accounts"].as_array().map(Vec::len), Some(1));
-        assert_eq!(ResponseWireFixture::from_typed(decode_website_passkey_account_list(ResponseWireFixture::parse(
+        assert_eq!(serde_json::Value::try_from(ResponseWireFixture::from(decode_website_passkey_account_list(ResponseWireFixture::try_from(
                 r#"{"ok":true,"accounts":[{"credentialId":" ","userName":"alice@example.test","userDisplayName":"Alice"}]}"#,
-            )?.into_value())?).into_json()?, serde_json::to_value(WebsitePasskeyAccountList::invalid())?);
+            )?.into())?))?, serde_json::to_value(WebsitePasskeyAccountList::invalid())?);
         assert_eq!(
-            ResponseWireFixture::from_typed(decode_website_passkey_account_list(
-                JsValue::from_str("not-an-object")
-            )?)
-            .into_json()?,
+            serde_json::Value::try_from(ResponseWireFixture::from(
+                decode_website_passkey_account_list(JsValue::from_str("not-an-object"))?
+            ))?,
             serde_json::to_value(WebsitePasskeyAccountList::invalid())?
         );
         Ok(())
@@ -573,7 +590,7 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn login_save_decoders_preserve_closed_success_and_rejection_states() -> Result<(), JsError> {
-        let offer = ResponseWireFixture::parse(
+        let offer = ResponseWireFixture::try_from(
             r#"{
                 "kind":"offer-available",
                 "offer":{
@@ -590,42 +607,42 @@ mod wasm_tests {
                 }
             }"#,
         )?
-        .into_typed();
+        .into();
         assert!(matches!(
             decode_website_login_save_offer_response(&offer)?.to_rust()?,
             WebsiteLoginSaveOfferResponse::OfferAvailable { .. }
         ));
         assert!(
             decode_website_login_save_offer_response(
-                &ResponseWireFixture::parse(r#"{"kind":"rejected","reason":" "}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"kind":"rejected","reason":" "}"#)?.into()
             )
             .is_err()
         );
 
         assert!(matches!(
             decode_website_login_save_pending_response(
-                &ResponseWireFixture::parse(r#"{"ok":true,"state":"unavailable"}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":true,"state":"unavailable"}"#)?.into()
             )?
             .to_rust()?,
             WebsiteLoginSavePendingResponse::Available(_)
         ));
         assert!(
             decode_website_login_save_pending_response(
-                &ResponseWireFixture::parse(r#"{"ok":false,"reason":" "}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":false,"reason":" "}"#)?.into()
             )
             .is_err()
         );
 
         assert!(matches!(
             decode_website_login_save_action_response(
-                &ResponseWireFixture::parse(r#"{"kind":"completed"}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"kind":"completed"}"#)?.into()
             )?
             .to_rust()?,
             WebsiteLoginSaveActionResponse::Completed {}
         ));
         assert!(
             decode_website_login_save_action_response(
-                &ResponseWireFixture::parse(r#"{"kind":"rejected","reason":" "}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"kind":"rejected","reason":" "}"#)?.into()
             )
             .is_err()
         );
@@ -634,29 +651,31 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn picker_and_outcome_decoders_preserve_success_and_failure() -> Result<(), JsError> {
-        let actual = ResponseWireFixture::from_typed(decode_login_picker_open_response(
-            &ResponseWireFixture::parse(
-                r#"{"ok":true,"status":"ready","requestId":"request","expiresAt":42}"#,
-            )?
-            .into_typed(),
-        )?)
-        .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_login_picker_open_response(
+                &ResponseWireFixture::try_from(
+                    r#"{"ok":true,"status":"ready","requestId":"request","expiresAt":42}"#,
+                )?
+                .into(),
+            )?,
+        ))?;
         assert_eq!(actual["kind"], serde_json::json!(1));
         assert_eq!(actual["requestId"], "request");
         assert!(
             decode_login_picker_open_response(
-                &ResponseWireFixture::parse(
+                &ResponseWireFixture::try_from(
                     r#"{"ok":true,"status":"ready","requestId":" ","expiresAt":42}"#
                 )?
-                .into_typed()
+                .into()
             )
             .is_err()
         );
 
-        let actual = ResponseWireFixture::from_typed(decode_authenticator_picker_open_response(
-            &ResponseWireFixture::parse(r#"{"ok":false,"reason":"picker-failed"}"#)?.into_typed(),
-        )?)
-        .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_authenticator_picker_open_response(
+                &ResponseWireFixture::try_from(r#"{"ok":false,"reason":"picker-failed"}"#)?.into(),
+            )?,
+        ))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(AuthenticatorPickerOpenResponseKind::Rejected)?
@@ -664,25 +683,26 @@ mod wasm_tests {
         assert_eq!(actual["reason"], "picker-failed");
         assert!(
             decode_authenticator_picker_open_response(
-                &ResponseWireFixture::parse(r#"{"ok":false,"reason":" "}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":false,"reason":" "}"#)?.into()
             )
             .is_err()
         );
 
-        let actual = ResponseWireFixture::from_typed(decode_authentication_outcome_response(
-            &ResponseWireFixture::parse(
-                r#"{"ok":true,"verdict":{"verdict":0,"allowsCredentialCommit":true}}"#,
-            )?
-            .into_typed(),
-        )?)
-        .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_authentication_outcome_response(
+                &ResponseWireFixture::try_from(
+                    r#"{"ok":true,"verdict":{"verdict":0,"allowsCredentialCommit":true}}"#,
+                )?
+                .into(),
+            )?,
+        ))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(AuthenticationOutcomeResponseKind::Completed)?
         );
         assert!(
             decode_authentication_outcome_response(
-                &ResponseWireFixture::parse(r#"{"ok":false,"reason":" "}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":false,"reason":" "}"#)?.into()
             )
             .is_err()
         );
@@ -691,26 +711,27 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn authenticator_mutation_decoders_reject_incomplete_outcomes() -> Result<(), JsError> {
-        let actual = ResponseWireFixture::from_typed(decode_authenticator_backup_attach_response(
-            &ResponseWireFixture::parse(r#"{"ok":true}"#)?.into_typed(),
-        )?)
-        .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_authenticator_backup_attach_response(
+                &ResponseWireFixture::try_from(r#"{"ok":true}"#)?.into(),
+            )?,
+        ))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(AuthenticatorBackupAttachResponseKind::Completed)?
         );
         assert!(
             decode_authenticator_backup_attach_response(
-                &ResponseWireFixture::parse(r#"{"ok":false}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":false}"#)?.into()
             )
             .is_err()
         );
 
-        let actual =
-            ResponseWireFixture::from_typed(decode_authenticator_enrollment_stage_response(
-                &ResponseWireFixture::parse(r#"{"ok":true,"stageId":"stage-1"}"#)?.into_typed(),
-            )?)
-            .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_authenticator_enrollment_stage_response(
+                &ResponseWireFixture::try_from(r#"{"ok":true,"stageId":"stage-1"}"#)?.into(),
+            )?,
+        ))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(AuthenticatorEnrollmentStageResponseKind::Staged)?
@@ -718,16 +739,16 @@ mod wasm_tests {
         assert_eq!(actual["stageId"], "stage-1");
         assert!(
             decode_authenticator_enrollment_stage_response(
-                &ResponseWireFixture::parse(r#"{"ok":true,"stageId":" "}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":true,"stageId":" "}"#)?.into()
             )
             .is_err()
         );
 
-        let actual =
-            ResponseWireFixture::from_typed(decode_authenticator_enrollment_confirm_response(
-                &ResponseWireFixture::parse(r#"{"ok":true,"secretId":"secret-1"}"#)?.into_typed(),
-            )?)
-            .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_authenticator_enrollment_confirm_response(
+                &ResponseWireFixture::try_from(r#"{"ok":true,"secretId":"secret-1"}"#)?.into(),
+            )?,
+        ))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(AuthenticatorEnrollmentConfirmResponseKind::Completed)?
@@ -735,7 +756,7 @@ mod wasm_tests {
         assert_eq!(actual["secretId"], "secret-1");
         assert!(
             decode_authenticator_enrollment_confirm_response(
-                &ResponseWireFixture::parse(r#"{"ok":true,"secretId":" "}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":true,"secretId":" "}"#)?.into()
             )
             .is_err()
         );
@@ -744,50 +765,53 @@ mod wasm_tests {
 
     #[wasm_bindgen_test]
     fn authenticator_read_decoders_preserve_available_and_invalid_states() -> Result<(), JsError> {
-        let actual = ResponseWireFixture::from_typed(decode_generated_password_response(
-            &ResponseWireFixture::parse(
-                r#"{"ok":true,"password":"correct horse battery staple"}"#,
-            )?
-            .into_typed(),
-        )?)
-        .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_generated_password_response(
+                &ResponseWireFixture::try_from(
+                    r#"{"ok":true,"password":"correct horse battery staple"}"#,
+                )?
+                .into(),
+            )?,
+        ))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(GeneratedPasswordResponseKind::Generated)?
         );
         assert!(
             decode_generated_password_response(
-                &ResponseWireFixture::parse(r#"{"ok":true,"password":""}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":true,"password":""}"#)?.into()
             )
             .is_err()
         );
 
-        let actual = ResponseWireFixture::from_typed(decode_authenticator_options_response(
-            &ResponseWireFixture::parse(r#"{"ok":true,"status":"unavailable"}"#)?.into_typed(),
-        )?)
-        .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_authenticator_options_response(
+                &ResponseWireFixture::try_from(r#"{"ok":true,"status":"unavailable"}"#)?.into(),
+            )?,
+        ))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(AuthenticatorOptionsResponseKind::Unavailable)?
         );
         assert!(
             decode_authenticator_options_response(
-                &ResponseWireFixture::parse(r#"{"ok":false,"status":"unavailable"}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":false,"status":"unavailable"}"#)?.into()
             )
             .is_err()
         );
 
-        let actual = ResponseWireFixture::from_typed(decode_authenticator_preview_response(
-            &ResponseWireFixture::parse(r#"{"ok":true,"status":"unavailable"}"#)?.into_typed(),
-        )?)
-        .into_json()?;
+        let actual = serde_json::Value::try_from(ResponseWireFixture::from(
+            decode_authenticator_preview_response(
+                &ResponseWireFixture::try_from(r#"{"ok":true,"status":"unavailable"}"#)?.into(),
+            )?,
+        ))?;
         assert_eq!(
             actual["kind"],
             serde_json::to_value(AuthenticatorPreviewResponseKind::Unavailable)?
         );
         assert!(
             decode_authenticator_preview_response(
-                &ResponseWireFixture::parse(r#"{"ok":false,"status":"unavailable"}"#)?.into_typed()
+                &ResponseWireFixture::try_from(r#"{"ok":false,"status":"unavailable"}"#)?.into()
             )
             .is_err()
         );
@@ -798,27 +822,27 @@ mod wasm_tests {
     fn authenticator_session_decoders_admit_complete_responses() -> Result<(), JsError> {
         assert!(
             decode_authenticator_code_session_response(
-                ResponseWireFixture::parse(
+                ResponseWireFixture::try_from(
                     r#"{"ok":true,"code":"012345","expiresAt":1700000030000}"#,
                 )?
-                .into_value()
+                .into()
             )
             .is_ok()
         );
-        assert!(decode_authenticator_preview_session_response(ResponseWireFixture::parse(
+        assert!(decode_authenticator_preview_session_response(ResponseWireFixture::try_from(
             r#"{"ok":true,"preview":{"issuer":"Example","account":"alice@example.com","websiteUrl":"https://example.com","algorithm":"SHA1","digits":6,"period":30}}"#,
-        )?.into_value())
+        )?.into())
         .is_ok());
         assert!(
             decode_authenticator_secret_session_response(
-                ResponseWireFixture::parse(r#"{"ok":true,"secretId":"authenticator-1"}"#,)?
-                    .into_value()
+                ResponseWireFixture::try_from(r#"{"ok":true,"secretId":"authenticator-1"}"#,)?
+                    .into()
             )
             .is_ok()
         );
-        assert!(decode_authenticator_backup_verification_session_response(ResponseWireFixture::parse(
+        assert!(decode_authenticator_backup_verification_session_response(ResponseWireFixture::try_from(
             r#"{"ok":true,"secretId":"authenticator-1","backupCodesVerified":true,"reviewedInputPersisted":true}"#,
-        )?.into_value())
+        )?.into())
         .is_ok());
         assert!(decode_authenticator_code_session_response(JsValue::from_str("invalid")).is_err());
         assert!(

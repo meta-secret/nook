@@ -207,15 +207,17 @@ impl NookVaultManager {
         else {
             return Ok(DeviceProtectionDeviceModeState::Missing);
         };
-        Ok(match identity.wrapped_identity.device_mode() {
-            None => DeviceProtectionDeviceModeState::DevicePassphrase,
-            Some(PasskeyDeviceProtectionMode::Standard) => {
-                DeviceProtectionDeviceModeState::Standard
-            }
-            Some(PasskeyDeviceProtectionMode::AntiHacker) => {
-                DeviceProtectionDeviceModeState::AntiHacker
-            }
-        })
+        Ok(
+            match Option::<PasskeyDeviceProtectionMode>::from(&identity.wrapped_identity) {
+                None => DeviceProtectionDeviceModeState::DevicePassphrase,
+                Some(PasskeyDeviceProtectionMode::Standard) => {
+                    DeviceProtectionDeviceModeState::Standard
+                }
+                Some(PasskeyDeviceProtectionMode::AntiHacker) => {
+                    DeviceProtectionDeviceModeState::AntiHacker
+                }
+            },
+        )
     }
 
     #[wasm_bindgen]
@@ -242,7 +244,7 @@ impl NookVaultManager {
         }
 
         let setup = DeviceKeyProtectionSetup::generate()?;
-        Ok(NookPasskeySetup::from_core(&setup))
+        Ok(NookPasskeySetup::from(setup))
     }
 }
 
@@ -521,7 +523,7 @@ impl NookVaultManager {
                 NookError::IndexedDb("No passkey-protected device identity found.".to_owned())
             }),
         }?;
-        Ok(NookPasskeyUnlockOptions::from_core(&record)?)
+        Ok(NookPasskeyUnlockOptions::try_from(&record)?)
     }
 
     #[wasm_bindgen]
@@ -590,7 +592,7 @@ impl NookVaultManager {
             stored_device_id: &stored_device_id,
             prf_output: &typed_prf_output,
         })?;
-        let app_key = AppKey::from_secret_str(&secret)?;
+        let app_key = AppKey::try_from(&secret)?;
         self.adopt_unlocked_local_keyring(app_key, &record).await
     }
 

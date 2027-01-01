@@ -877,7 +877,7 @@ mod tests {
     #[test]
     fn envelopes_bind_to_one_keyring_and_one_founder_genesis() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let other = KeyringControlLog::new(KeyringId::generate()?);
+        let other = KeyringControlLog::from(KeyringId::generate()?);
         let foreign = fixture.log.build_append(
             vec![rename(fixture.founder.app.app_id(), "Elsewhere")],
             &fixture.founder.signing(&fixture.at),
@@ -891,7 +891,7 @@ mod tests {
             signing: impostor.signing(&fixture.at),
         })?;
         assert!(
-            KeyringControlLog::new(fixture.keyring_id.clone())
+            KeyringControlLog::from(fixture.keyring_id.clone())
                 .insert(forged_genesis)
                 .is_err()
         );
@@ -914,7 +914,7 @@ mod tests {
             .collect::<Vec<_>>();
         let tampered = String::from_utf8(Vec::from(bytes.remove(0)))?.replace("Laptop", "Stolen");
         assert!(
-            KeyringControlLog::new(fixture.keyring_id.clone())
+            KeyringControlLog::from(fixture.keyring_id.clone())
                 .union_storage_bytes(&[tampered.into_bytes().into()])
                 .is_err()
         );

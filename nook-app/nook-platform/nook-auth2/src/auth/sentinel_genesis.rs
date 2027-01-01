@@ -82,14 +82,14 @@ pub struct CheckedSentinelGenesisResponse<'a> {
 /// ```
 /// use nook_auth2::{SentinelGenesisShareDelivery, SentinelGenesisDeliveryRecipient, MultiDeviceError};
 /// let accept = |delivery: &SentinelGenesisShareDelivery, recipient: &SentinelGenesisDeliveryRecipient<'_>|
-///     -> Result<_, MultiDeviceError> { delivery.check(recipient)?.into_record() };
+///     -> Result<_, MultiDeviceError> { nook_auth2::StoredSecretRecord::try_from(delivery.check(recipient)?) };
 /// ```
 ///
 /// ```compile_fail,E0382
 /// use nook_auth2::{CheckedSentinelGenesisDelivery, MultiDeviceError};
 /// let twice = |checked: CheckedSentinelGenesisDelivery<'_>| -> Result<_, MultiDeviceError> {
-///     checked.into_record()?;
-///     checked.into_record()
+///     nook_auth2::StoredSecretRecord::try_from(checked)?;
+///     nook_auth2::StoredSecretRecord::try_from(checked)
 /// };
 /// ```
 ///
@@ -99,7 +99,7 @@ pub struct CheckedSentinelGenesisResponse<'a> {
 ///     -> Result<_, MultiDeviceError> {
 ///     let checked = delivery.check(recipient)?;
 ///     delivery.signature.clear();
-///     checked.into_record()
+///     nook_auth2::StoredSecretRecord::try_from(checked)
 /// };
 /// ```
 ///
@@ -141,7 +141,7 @@ impl SentinelGenesisPublicKeyAnnouncement {
             label,
         } = responder;
         let encryption_public_key = identity.public_key();
-        let signing_public_key = DeviceSigningPublicKey::from_signing_key(signing_key);
+        let signing_public_key = DeviceSigningPublicKey::from(signing_key);
         let device_id = identity.app_id().clone();
         let fingerprint = ParticipantKeys {
             encryption: &encryption_public_key,
@@ -191,7 +191,7 @@ impl SentinelGenesisRequest {
             label,
         } = responder;
         let encryption_public_key = identity.public_key();
-        let signing_public_key = DeviceSigningPublicKey::from_signing_key(signing_key);
+        let signing_public_key = DeviceSigningPublicKey::from(signing_key);
         let participant = SentinelGenesisParticipant {
             device_id: identity.app_id().clone(),
             fingerprint: ParticipantKeys {
@@ -297,11 +297,15 @@ impl SentinelGenesisShareDelivery {
         }
     }
 }
-impl CheckedSentinelGenesisDelivery<'_> {
-    pub fn into_record(self) -> MultiDeviceResult<StoredSecretRecord> {
-        let delivery = self.delivery;
-        VaultMetaRecord::SentinelShare(delivery.device_id.clone(), delivery.share.clone())
-            .to_stored()
+impl TryFrom<CheckedSentinelGenesisDelivery<'_>> for StoredSecretRecord {
+    type Error = MultiDeviceError;
+
+    fn try_from(checked: CheckedSentinelGenesisDelivery<'_>) -> MultiDeviceResult<Self> {
+        let delivery = checked.delivery;
+        StoredSecretRecord::try_from(VaultMetaRecord::SentinelShare(
+            delivery.device_id.clone(),
+            delivery.share.clone(),
+        ))
     }
 }
 impl SentinelGenesisRequest {
@@ -622,11 +626,13 @@ mod tests {
             ptr::from_ref(checked.delivery),
             ptr::from_ref(delivery)
         ));
-        let record = checked.into_record()?;
+        let record = StoredSecretRecord::try_from(checked)?;
         assert_eq!(
             record,
-            VaultMetaRecord::SentinelShare(delivery.device_id.clone(), delivery.share.clone())
-                .to_stored()?
+            StoredSecretRecord::try_from(VaultMetaRecord::SentinelShare(
+                delivery.device_id.clone(),
+                delivery.share.clone()
+            ))?
         );
         let before = delivery.clone();
         {
@@ -736,8 +742,8 @@ mod tests {
         let (session, error) = session
             .collect_payload(&payload, "")
             .err()
-            .ok_or_else(|| IoError::other("announcement must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("announcement must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::StandaloneSentinelGenesisAnnouncementRejected
@@ -795,8 +801,8 @@ mod tests {
         let (retained, error) = session
             .collect(duplicate)
             .err()
-            .ok_or_else(|| IoError::other("duplicate must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("duplicate must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::DuplicateSentinelGenesisParticipant { .. }
@@ -831,8 +837,8 @@ mod tests {
         let (first, error) = first
             .collect(response)
             .err()
-            .ok_or_else(|| IoError::other("tampered signature must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("tampered signature must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::InvalidSentinelGenesisSignature
@@ -843,8 +849,8 @@ mod tests {
                 ..cross
             })
             .err()
-            .ok_or_else(|| IoError::other("cross-session response must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("cross-session response must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::InvalidSentinelGenesisSession
@@ -868,8 +874,8 @@ mod tests {
         let (_, error) = incomplete
             .prepare(&owner_signing)
             .err()
-            .ok_or_else(|| IoError::other("incomplete roster must be rejected"))?
-            .into_parts();
+            .map(<(_, _)>::from)
+            .ok_or_else(|| IoError::other("incomplete roster must be rejected"))?;
         assert!(matches!(
             error,
             MultiDeviceError::SentinelGenesisIncomplete { .. }
@@ -898,7 +904,7 @@ mod tests {
                 expected_request: &expected_request,
                 identity: &peer,
             })
-            .and_then(CheckedSentinelGenesisDelivery::into_record)?;
+            .and_then(StoredSecretRecord::try_from)?;
         assert!(issued.records.contains(&accepted));
         assert!(matches!(
             peer_delivery
@@ -906,7 +912,7 @@ mod tests {
                     expected_request: &expected_request,
                     identity: &owner
                 })
-                .and_then(CheckedSentinelGenesisDelivery::into_record),
+                .and_then(StoredSecretRecord::try_from),
             Err(MultiDeviceError::SentinelGenesisDeliveryRecipientMismatch)
         ));
         Ok(())
@@ -931,7 +937,10 @@ mod tests {
             .prepare(&owner_signing)?
             .issue(&StoreId::parse("store_AAAAAAAAAAA")?)?;
         for record in &issued.records {
-            assert!(!matches!((record).classify()?, VaultMetaRecord::Auth(..)));
+            assert!(!matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::Auth(..)
+            ));
         }
         let share_count = SentinelShareEnvelope::count_sentinel_share_records(&issued.records)?;
         assert_eq!(usize::from(share_count), 3);

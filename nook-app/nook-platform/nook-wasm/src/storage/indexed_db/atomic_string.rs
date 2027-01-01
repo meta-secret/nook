@@ -3,7 +3,7 @@ use super::{ReadStringRecordRequest, StoredStringRecord, TransactionMode};
 use crate::KeyringDbLocalKeyEntryForAppIdFromStore;
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::{NookDatabase, NookError};
-use nook_auth2::{CredentialFingerprint, CredentialLabel};
+use nook_auth2::{CredentialFingerprint, CredentialLabel, WebAuthnCredentialId};
 use nook_core::AppId;
 
 pub(crate) struct IndexedDbUpdate<'a, F> {
@@ -93,7 +93,7 @@ impl StringUpdateGuard<'_> {
                 }
             }
         };
-        let authorized = wrapped.credential_id().is_ok_and(|bytes| {
+        let authorized = WebAuthnCredentialId::try_from(&wrapped).is_ok_and(|bytes| {
             &CredentialLabel::from(CredentialFingerprint::from(&bytes)) == expected
         });
         Ok(if authorized {

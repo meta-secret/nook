@@ -20,7 +20,9 @@ impl NookLoginSubmissionField {
     #[must_use]
     pub fn new(field: &NookPageInputFieldObservation) -> Self {
         Self {
-            inner: LoginSubmissionField::from(field.as_core().clone()),
+            inner: LoginSubmissionField::from(
+                <&nook_companion_core::PageInputFieldObservation>::from(field).clone(),
+            ),
         }
     }
     #[must_use = "use the updated submission field"]

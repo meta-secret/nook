@@ -36,10 +36,7 @@ impl NookVaultManager {
     async fn connection_key(&self) -> Result<KeyringConnectionKey, NookError> {
         let app_key = self.unlocked_app_key()?;
         let directory = NookDatabase::load_keyring_directory().await?;
-        let local_log = match directory
-            .keyring_for_app_key(&app_key)
-            .map_err(NookDatabase::map_domain_error)?
-        {
+        let local_log = match directory.keyring_for_app_key(&app_key)? {
             AppKeyMembership::Unenrolled => LocalKeyringLog::Empty,
             AppKeyMembership::Enrolled(_) => Self::local_keyring_log(&app_key).await?,
         };
@@ -48,7 +45,7 @@ impl NookVaultManager {
                 app_key: &app_key,
                 local_log,
             })
-            .map_err(NookDatabase::map_domain_error)
+            .map_err(NookError::from)
     }
 }
 

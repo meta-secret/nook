@@ -485,16 +485,11 @@ impl From<ExtensionSessionRequestWire> for ExtensionSessionRequest {
     }
 }
 
-#[cfg(test)]
-impl ExtensionSessionRequestValidation {
-    #[must_use]
-    pub fn validate_extension_session_request_json(
-        serialized: &str,
-    ) -> ExtensionSessionRequestValidation {
-        if serde_json::from_str::<ExtensionSessionRequestWire>(serialized).is_ok() {
-            ExtensionSessionRequestValidation::Accepted
-        } else {
-            ExtensionSessionRequestValidation::Rejected
+impl From<&str> for ExtensionSessionRequestValidation {
+    fn from(serialized: &str) -> Self {
+        match serde_json::from_str::<ExtensionSessionRequestWire>(serialized) {
+            Ok(_) => Self::Accepted,
+            Err(_) => Self::Rejected,
         }
     }
 }
@@ -604,7 +599,7 @@ mod tests {
             r#"{"type":"nook:extension-session-unlock-pin","payload":{"pin":"123456","queue":{"kind":"message-default"}}}"#,
         ] {
             assert_eq!(
-                ExtensionSessionRequestValidation::validate_extension_session_request_json(request),
+                ExtensionSessionRequestValidation::from(request),
                 ExtensionSessionRequestValidation::Rejected
             );
         }
@@ -636,8 +631,7 @@ mod tests {
             let wire: ExtensionSessionRequestWire = serde_json::from_str(&serialized)?;
             assert!(!format!("{wire:?}").contains("one two"));
             let (ExtensionSessionRequest::FinishDevicePassphraseSetup(payload)
-            | ExtensionSessionRequest::UnlockDevicePassphrase(payload)) =
-                ExtensionSessionRequest::from(wire)
+            | ExtensionSessionRequest::UnlockDevicePassphrase(payload)) = wire.into()
             else {
                 anyhow::bail!("unexpected PIN operation");
             };
@@ -723,12 +717,12 @@ mod tests {
             r#""stored_json":"{}","active_vault":{"kind":"NoActiveVault"}"#,
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(&forged),
+            ExtensionSessionRequestValidation::from(forged.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
         let malformed = request.replace(r#""stored_json":"{}""#, r#""stored_json":42"#);
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(&malformed),
+            ExtensionSessionRequestValidation::from(malformed.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
         Ok(())
@@ -764,7 +758,7 @@ mod tests {
         });
         let valid = valid_request.to_string();
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(&valid),
+            ExtensionSessionRequestValidation::from(valid.as_str()),
             ExtensionSessionRequestValidation::Accepted
         );
 
@@ -783,18 +777,14 @@ mod tests {
             r#"{"githubPat":"secret"}"#,
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &malformed_provider
-            ),
+            ExtensionSessionRequestValidation::from(malformed_provider.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
 
         let valid_signature = format!(r#""signature":"ed25519:{}""#, "0".repeat(128));
         let malformed_event = valid.replace(&valid_signature, r#""signature":1"#);
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &malformed_event
-            ),
+            ExtensionSessionRequestValidation::from(malformed_event.as_str()),
             ExtensionSessionRequestValidation::Rejected
         );
         Ok(())
@@ -804,50 +794,39 @@ mod tests {
     fn validates_passkey_bytes_and_queue_metadata() {
         let valid = r#"{"type":"nook:extension-session-finish-passkey-setup","payload":{"credentialId":[1],"userHandle":[2],"prfInput":[3],"prfOutput":[4],"deviceMode":1,"passkeyLabel":"Extension","queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#;
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(valid),
+            ExtensionSessionRequestValidation::from(valid),
             ExtensionSessionRequestValidation::Accepted
         );
-        assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &valid.replace("[4]", "[256]")
-            ),
-            ExtensionSessionRequestValidation::Rejected
-        );
-        assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &valid.replace("interactive", "background")
-            ),
-            ExtensionSessionRequestValidation::Rejected
-        );
-        assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &valid.replace(r#""expiresAt":42"#, r#""expiresAt":null"#,),
-            ),
-            ExtensionSessionRequestValidation::Rejected
-        );
-        assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &valid.replace(r#""priority":"interactive""#, r#""priority":null"#),
-            ),
-            ExtensionSessionRequestValidation::Rejected
-        );
+        for malformed in [
+            valid.replace("[4]", "[256]"),
+            valid.replace("interactive", "background"),
+            valid.replace(r#""expiresAt":42"#, r#""expiresAt":null"#),
+            valid.replace(r#""priority":"interactive""#, r#""priority":null"#),
+        ] {
+            assert_eq!(
+                ExtensionSessionRequestValidation::from(malformed.as_str()),
+                ExtensionSessionRequestValidation::Rejected
+            );
+        }
         let ceremony = r#"{"type":"nook:extension-session-register-passkey","payload":{"vaultStoreId":"vault","deviceId":"device","devicePublicKey":"public","deviceSigningPublicKey":"signing","requestId":"request","requestJson":"{}","queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#;
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(ceremony),
+            ExtensionSessionRequestValidation::from(ceremony),
             ExtensionSessionRequestValidation::Accepted
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &ceremony.replace("interactive", "probe")
+            ExtensionSessionRequestValidation::from(
+                ceremony.replace("interactive", "probe").as_str()
             ),
             ExtensionSessionRequestValidation::Rejected
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &ceremony.replace(
-                    r#"{"kind":"deadline","expiresAt":42,"priority":"interactive"}"#,
-                    r#"{"kind":"message-default"}"#,
-                )
+            ExtensionSessionRequestValidation::from(
+                ceremony
+                    .replace(
+                        r#"{"kind":"deadline","expiresAt":42,"priority":"interactive"}"#,
+                        r#"{"kind":"message-default"}"#,
+                    )
+                    .as_str()
             ),
             ExtensionSessionRequestValidation::Rejected
         );
@@ -920,14 +899,12 @@ mod tests {
 
         for (family, valid, required_field) in cases {
             assert_eq!(
-                ExtensionSessionRequestValidation::validate_extension_session_request_json(valid),
+                ExtensionSessionRequestValidation::from(valid),
                 ExtensionSessionRequestValidation::Accepted,
                 "{family} request should be accepted"
             );
             assert_eq!(
-                ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                    &valid.replace(required_field, "")
-                ),
+                ExtensionSessionRequestValidation::from(valid.replace(required_field, "").as_str()),
                 ExtensionSessionRequestValidation::Rejected,
                 "{family} request should require its domain fields"
             );
@@ -938,12 +915,12 @@ mod tests {
     fn vault_summary_requires_its_vault_grant() {
         let valid = r#"{"type":"nook:extension-session-vault-summary","payload":{"vaultStoreId":"vault","appId":"app","appPublicKey":"public","appSigningPublicKey":"signing","queue":{"kind":"message-default"}}}"#;
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(valid),
+            ExtensionSessionRequestValidation::from(valid),
             ExtensionSessionRequestValidation::Accepted
         );
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &valid.replace(r#""vaultStoreId":"vault","#, "")
+            ExtensionSessionRequestValidation::from(
+                valid.replace(r#""vaultStoreId":"vault","#, "").as_str()
             ),
             ExtensionSessionRequestValidation::Rejected
         );
@@ -953,15 +930,19 @@ mod tests {
     fn rejects_open_ended_session_domain_values() {
         let passkey_setup = r#"{"type":"nook:extension-session-finish-passkey-setup","payload":{"credentialId":[1],"userHandle":[2],"prfInput":[3],"prfOutput":[4],"deviceMode":1,"passkeyLabel":"Extension","queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#;
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &passkey_setup.replace(r#""deviceMode":1"#, r#""deviceMode":2"#),
+            ExtensionSessionRequestValidation::from(
+                passkey_setup
+                    .replace(r#""deviceMode":1"#, r#""deviceMode":2"#)
+                    .as_str()
             ),
             ExtensionSessionRequestValidation::Rejected
         );
         let backup_attach = r#"{"type":"nook:extension-session-authenticator-backup-attach","payload":{"vaultStoreId":"vault","deviceId":"device","devicePublicKey":"public","deviceSigningPublicKey":"signing","secretId":"secret","codes":["backup"],"mode":"replace","queue":{"kind":"message-default"}}}"#;
         assert_eq!(
-            ExtensionSessionRequestValidation::validate_extension_session_request_json(
-                &backup_attach.replace(r#""mode":"replace""#, r#""mode":"append""#),
+            ExtensionSessionRequestValidation::from(
+                backup_attach
+                    .replace(r#""mode":"replace""#, r#""mode":"append""#)
+                    .as_str()
             ),
             ExtensionSessionRequestValidation::Rejected
         );
@@ -975,7 +956,7 @@ mod tests {
             r#"{"type":"nook:extension-session-status","payload":{"queue":{"kind":"message-default"}},"codes":["foreign"]}"#,
         ] {
             assert_eq!(
-                ExtensionSessionRequestValidation::validate_extension_session_request_json(request),
+                ExtensionSessionRequestValidation::from(request),
                 ExtensionSessionRequestValidation::Rejected
             );
         }
@@ -988,7 +969,7 @@ mod tests {
             r#"{"type":"nook:extension-session-cancel-passkey","payload":{"requestId":"request","queue":{"kind":"deadline","expiresAt":42,"priority":"interactive"}}}"#,
         ] {
             assert_eq!(
-                ExtensionSessionRequestValidation::validate_extension_session_request_json(request),
+                ExtensionSessionRequestValidation::from(request),
                 ExtensionSessionRequestValidation::Rejected
             );
         }

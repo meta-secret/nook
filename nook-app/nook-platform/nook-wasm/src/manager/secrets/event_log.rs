@@ -4,8 +4,8 @@ use super::super::event_log::{
 };
 use super::super::search_catalog::extension_hint::NookExtensionLocalEventLogUpdate;
 use super::NookVaultManager;
-use crate::NookSecurityConflict;
 use crate::{NookDatabase, NookReplacementConflict};
+use crate::{NookError, NookSecurityConflict};
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{ExtensionEventLogProjection, ImportedExtensionEventLogReceipt};
 use nook_core::StoreId;
@@ -23,8 +23,8 @@ pub struct NookEventLogRecords(Vec<EventLogStorageRecord>);
 impl NookEventLogRecords {
     #[wasm_bindgen]
     pub fn to_array(&self) -> Result<Vec<tsify::Ts<EventLogStorageRecord>>, crate::NookRejection> {
-        let result = { self.0.clone() };
-        Ok(result
+        let Self(records) = self;
+        Ok(records
             .iter()
             .map(TypedOutput::encode)
             .collect::<Result<Vec<_>, _>>()?)
@@ -120,7 +120,11 @@ impl NookVaultManager {
         &self,
         record: &NookEventLogStorageRecord,
     ) -> Result<String, crate::NookRejection> {
-        Ok(Self::serialize_event_log_storage_record(&record.0)?)
+        let NookEventLogStorageRecord(record) = record;
+        let write = nook_core::LocalEventWrite::try_from(record)?;
+        Ok(String::from_utf8(write.bytes.into()).map_err(|e| {
+            NookError::Serialization(format!("Event storage content is not UTF-8: {e}"))
+        })?)
     }
 
     #[wasm_bindgen]
@@ -198,8 +202,11 @@ impl NookVaultManager {
         &self,
     ) -> Result<Vec<crate::NookSecurityConflict>, crate::NookRejection> {
         let projection = self.load_projection_conflicts().await?;
-        NookSecurityConflict::security_conflicts_to_vec(projection.security_conflicts)
-            .map_err(Into::into)
+        Ok(projection
+            .security_conflicts
+            .into_iter()
+            .map(NookSecurityConflict::from)
+            .collect())
     }
 }
 
@@ -440,7 +447,7 @@ mod wasm_tests {
                 )
                 .await;
             assert!(result.is_err_and(|error| matches!(
-                error.failure(),
+                nook_core::NookFailure::from(&error),
                 nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
                     nook_core::EnginePrecondition::StateInvariant
                 ))

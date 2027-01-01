@@ -6,9 +6,8 @@
 mod harness;
 
 use anyhow::{Context, ensure};
-use harness::{
-    EventLogDevice, JoinApplicant, ProviderBuckets, push_device_outbox, union_device_from_providers,
-};
+pub(crate) use harness::{EventLogDevice, JoinApplicant};
+use harness::{ProviderBuckets, push_device_outbox, union_device_from_providers};
 use nook_core::{
     AppKey, EventId, LocalEventStore, VaultError, VaultMetaGraphProjection, VaultMetaState,
     VaultResult,
@@ -114,7 +113,7 @@ impl RecordedAnswer {
         } = observation;
         let graph = device.session.store.load_graph(device.store_id())?;
         let mut state = VaultMetaState::default();
-        VaultMetaGraphProjection::new(&graph)
+        VaultMetaGraphProjection::from(&graph)
             .materialize(&mut state)
             .map_err(VaultError::from)?;
         ensure!(

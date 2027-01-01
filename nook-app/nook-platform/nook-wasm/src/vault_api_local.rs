@@ -6,13 +6,13 @@ use crate::VaultSnapshotLookup;
 use crate::storage::indexed_db::VaultUnlockHistory;
 use crate::{ImportVaultBlobRequest, NookDatabase, SetLocalVaultLabelRequest};
 use nook_core::ActiveVaultScope;
-use nook_core::{VaultApplication, VaultConnectIntent, VaultType};
+use nook_core::{VaultApplication, VaultConnectIntent, VaultFormatDocument, VaultType};
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
 
 impl ConfiguredVaultApplication {
     fn validate_configured_application_for_content(content: &str) -> Result<(), crate::NookError> {
-        let architecture = nook_core::VaultFormatDocument::from(content).architecture()?;
+        let architecture = VaultFormatDocument::from(content).architecture()?;
         ConfiguredVaultApplication::configured_vault_application()
             .validate_session_access(architecture.vault_type)?;
         Ok(())
@@ -34,9 +34,7 @@ impl ConfiguredVaultApplication {
 /// Return the stable semantic application name used by browser debug hooks.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn configured_vault_application_name() -> String {
-    ConfiguredVaultApplication::configured_vault_application()
-        .as_str()
-        .to_owned()
+    <&str>::from(ConfiguredVaultApplication::configured_vault_application()).to_owned()
 }
 
 /// Return whether the configured application is the Simple Vault artifact.
@@ -91,7 +89,7 @@ impl ConfiguredVaultApplication {
 /// Validate extension pairing metadata through the Rust capability matrix.
 #[wasm_bindgen]
 #[rustfmt::skip] #[cfg_attr(dylint_lib = "nook_domain_api", expect(unowned_function, reason = "FFI boundary: wasm-bindgen export"))] pub fn validate_extension_pairing_vault_type(vault_type: &str) -> Result<(), crate::NookRejection> {
-    let vault_type = VaultType::parse(vault_type)?;
+    let vault_type = VaultType::try_from(vault_type)?;
     let application = ConfiguredVaultApplication::configured_vault_application();
     if application == VaultApplication::Extension {
         application.validate_session_access(vault_type)?;
@@ -109,7 +107,7 @@ impl ConfiguredVaultApplication {
         else {
             return Ok(false);
         };
-        let architecture = nook_core::VaultFormatDocument::from(content.as_str()).architecture()?;
+        let architecture = VaultFormatDocument::from(content.as_str()).architecture()?;
         Ok(ConfiguredVaultApplication::configured_vault_application()
             .permits_vault_type(architecture.vault_type))
     }

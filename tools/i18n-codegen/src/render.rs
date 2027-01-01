@@ -202,7 +202,7 @@ impl Catalogs {
 
     fn bootstrap_locale(&self, selection: Selection) -> Result<String, RenderError> {
         let messages = self.compose(selection);
-        let code = selection.locale.code();
+        let code = <&str>::from(selection.locale);
         let mut out = format!("  {code}: {{\n");
         for &(name, key) in BOOTSTRAP {
             let Lookup::Message(value) = messages.lookup(key) else {

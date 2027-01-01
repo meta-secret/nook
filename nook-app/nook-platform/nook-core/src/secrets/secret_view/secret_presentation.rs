@@ -4,7 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::{SecretListItem, SecretListItemData, SecretType, Url};
+use super::{SecretListItem, SecretListItemData, Url};
 use crate::secrets::authenticator_issuer_hosts::{
     AuthenticatorHostResolution, AuthenticatorIssuerHosts, AuthenticatorIssuerHostsError,
     AuthenticatorWebsiteHostRequest,
@@ -18,8 +18,16 @@ pub struct WebsiteHost(pub(crate) String);
 #[error("website value has no valid host")]
 pub struct WebsiteHostError;
 
-impl WebsiteHost {
-    pub fn normalize(raw: &str) -> Result<Self, WebsiteHostError> {
+impl From<WebsiteHost> for String {
+    fn from(WebsiteHost(host): WebsiteHost) -> Self {
+        host
+    }
+}
+
+impl TryFrom<&str> for WebsiteHost {
+    type Error = WebsiteHostError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
         let value = raw.trim();
         if value.is_empty() {
             return Err(WebsiteHostError);
@@ -44,7 +52,9 @@ impl WebsiteHost {
             Ok(Self(host))
         }
     }
+}
 
+impl WebsiteHost {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -53,11 +63,6 @@ impl WebsiteHost {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-
-    #[must_use]
-    pub fn into_string(self) -> String {
-        self.0
     }
 }
 
@@ -90,15 +95,9 @@ impl SecretTitle {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SecretGroupKey(String);
 
-impl SecretGroupKey {
-    #[must_use]
-    pub(crate) fn from_string(value: String) -> Self {
-        Self(value)
-    }
-
-    #[must_use]
-    pub fn into_string(self) -> String {
-        self.0
+impl From<SecretGroupKey> for String {
+    fn from(SecretGroupKey(key): SecretGroupKey) -> Self {
+        key
     }
 }
 
@@ -151,9 +150,29 @@ impl AuthenticatorGroupKeyRequest<'_> {
 
     pub fn resolve(&self) -> Result<String, AuthenticatorIssuerHostsError> {
         Ok(match self.website_host()? {
-            AuthenticatorHostResolution::Resolved(host) => host.into_string(),
+            AuthenticatorHostResolution::Resolved(host) => String::from(host),
             AuthenticatorHostResolution::UnmappedIssuer => self.issuer.trim().to_owned(),
         })
+    }
+}
+
+impl From<&SecretListItem> for nook_auth2::SecretTypeV1 {
+    fn from(item: &SecretListItem) -> Self {
+        match &item.data {
+            SecretListItemData::Login { .. } => Self::Login,
+            SecretListItemData::ApiKey { .. } => Self::ApiKey,
+            SecretListItemData::SeedPhrase { .. } => Self::SeedPhrase,
+            SecretListItemData::SecureNote { .. } => Self::SecureNote,
+            SecretListItemData::Passkey { .. } => Self::Passkey,
+            SecretListItemData::Authenticator { .. } => Self::Authenticator,
+            SecretListItemData::CreditCard { .. } => Self::CreditCard,
+            SecretListItemData::FileAttachment { .. } => Self::FileAttachment,
+            SecretListItemData::Person(_) => Self::Person,
+            SecretListItemData::Address(_) => Self::Address,
+            SecretListItemData::IdentityDocument(_) => Self::IdentityDocument,
+            SecretListItemData::InternationalAccount(_) => Self::InternationalAccount,
+            SecretListItemData::DomesticAccount(_) => Self::DomesticAccount,
+        }
     }
 }
 
@@ -238,25 +257,6 @@ impl SecretListItem {
             .join("\n")
     }
 
-    #[must_use]
-    pub fn secret_type(&self) -> SecretType {
-        match &self.data {
-            SecretListItemData::Login { .. } => SecretType::Login,
-            SecretListItemData::ApiKey { .. } => SecretType::ApiKey,
-            SecretListItemData::SeedPhrase { .. } => SecretType::SeedPhrase,
-            SecretListItemData::SecureNote { .. } => SecretType::SecureNote,
-            SecretListItemData::Passkey { .. } => SecretType::Passkey,
-            SecretListItemData::Authenticator { .. } => SecretType::Authenticator,
-            SecretListItemData::CreditCard { .. } => SecretType::CreditCard,
-            SecretListItemData::FileAttachment { .. } => SecretType::FileAttachment,
-            SecretListItemData::Person(_) => SecretType::Person,
-            SecretListItemData::Address(_) => SecretType::Address,
-            SecretListItemData::IdentityDocument(_) => SecretType::IdentityDocument,
-            SecretListItemData::InternationalAccount(_) => SecretType::InternationalAccount,
-            SecretListItemData::DomesticAccount(_) => SecretType::DomesticAccount,
-        }
-    }
-
     /// Normalized website host for URL-backed secrets.
     ///
     /// Returns an empty string when the item is not URL-backed or the stored
@@ -266,8 +266,8 @@ impl SecretListItem {
         match &self.data {
             SecretListItemData::Login { website_url, .. }
             | SecretListItemData::ApiKey { website_url, .. } => {
-                Ok(WebsiteHost::normalize(website_url)
-                    .map_or_else(|_| String::new(), WebsiteHost::into_string))
+                Ok(WebsiteHost::try_from(website_url.as_str())
+                    .map_or_else(|_| String::new(), String::from))
             }
             SecretListItemData::Authenticator {
                 website_url,
@@ -279,7 +279,7 @@ impl SecretListItem {
             }
             .website_host()
             .map(|resolution| match resolution {
-                AuthenticatorHostResolution::Resolved(host) => host.into_string(),
+                AuthenticatorHostResolution::Resolved(host) => String::from(host),
                 AuthenticatorHostResolution::UnmappedIssuer => String::new(),
             }),
             _ => Ok(String::new()),
@@ -314,8 +314,10 @@ impl SecretListItem {
     pub fn group_key(&self) -> String {
         match &self.data {
             SecretListItemData::Login { website_url, .. }
-            | SecretListItemData::ApiKey { website_url, .. } => WebsiteHost::normalize(website_url)
-                .map_or_else(|_| "No Website".to_owned(), WebsiteHost::into_string),
+            | SecretListItemData::ApiKey { website_url, .. } => {
+                WebsiteHost::try_from(website_url.as_str())
+                    .map_or_else(|_| "No Website".to_owned(), String::from)
+            }
             SecretListItemData::SeedPhrase { name, .. } => {
                 let name = name.trim();
                 if name.is_empty() {
@@ -519,7 +521,7 @@ impl SecretPage {
                     None => key.clone(),
                 }
             })
-            .map(SecretGroupKey::from_string)
+            .map(SecretGroupKey)
             .collect())
     }
 
@@ -568,7 +570,7 @@ mod tests {
         .entity_group_keys()
         .unwrap_or_else(|error| panic!("{error}"))
         .into_iter()
-        .map(SecretGroupKey::into_string)
+        .map(String::from)
         .collect()
     }
 
@@ -604,8 +606,8 @@ mod tests {
 
     #[test]
     fn website_host_normalization_rejects_empty_and_malformed_values() {
-        assert!(WebsiteHost::normalize("").is_err());
-        assert!(WebsiteHost::normalize("https://").is_err());
+        assert!(WebsiteHost::try_from("").is_err());
+        assert!(WebsiteHost::try_from("https://").is_err());
     }
 
     #[test]

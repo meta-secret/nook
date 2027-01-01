@@ -52,32 +52,33 @@ pub enum SentinelGenesisPhase {
     AwaitingCompletionCheck = 5,
 }
 
+impl From<&SentinelGenesisSession> for SentinelGenesisPhase {
+    fn from(session: &SentinelGenesisSession) -> Self {
+        match session.readiness() {
+            SentinelGenesisReadiness::Complete => SentinelGenesisPhase::ReadyToFinalize,
+            SentinelGenesisReadiness::Collecting => SentinelGenesisPhase::CollectingParticipants,
+        }
+    }
+}
+
+impl From<SentinelGenesisPhase> for keys::LoginKey {
+    fn from(phase: SentinelGenesisPhase) -> Self {
+        match phase {
+            SentinelGenesisPhase::Inactive => Self::SentinelGenesisPhaseInactive,
+            SentinelGenesisPhase::CollectingParticipants => {
+                Self::SentinelGenesisPhaseCollectingParticipants
+            }
+            SentinelGenesisPhase::ReadyToFinalize => Self::SentinelGenesisPhaseReadyToFinalize,
+            SentinelGenesisPhase::DeliveringShares => Self::SentinelGenesisPhaseDeliveringShares,
+            SentinelGenesisPhase::Complete => Self::SentinelGenesisPhaseComplete,
+            SentinelGenesisPhase::AwaitingCompletionCheck => {
+                Self::SentinelGenesisPhaseAwaitingCompletionCheck
+            }
+        }
+    }
+}
+
 impl SentinelGenesisPhase {
-    #[must_use]
-    pub fn from_session(session: &SentinelGenesisSession) -> Self {
-        if session.readiness() == SentinelGenesisReadiness::Complete {
-            Self::ReadyToFinalize
-        } else {
-            Self::CollectingParticipants
-        }
-    }
-
-    #[must_use]
-    pub const fn translation_key(self) -> keys::LoginKey {
-        match self {
-            Self::Inactive => keys::LoginKey::SentinelGenesisPhaseInactive,
-            Self::CollectingParticipants => {
-                keys::LoginKey::SentinelGenesisPhaseCollectingParticipants
-            }
-            Self::ReadyToFinalize => keys::LoginKey::SentinelGenesisPhaseReadyToFinalize,
-            Self::DeliveringShares => keys::LoginKey::SentinelGenesisPhaseDeliveringShares,
-            Self::Complete => keys::LoginKey::SentinelGenesisPhaseComplete,
-            Self::AwaitingCompletionCheck => {
-                keys::LoginKey::SentinelGenesisPhaseAwaitingCompletionCheck
-            }
-        }
-    }
-
     pub const fn complete_delivery(self) -> Result<Self, SentinelDeliveryNotPending> {
         if matches!(self, Self::DeliveringShares) {
             Ok(Self::Complete)
@@ -118,26 +119,23 @@ impl StartSentinelGenesisArgs {
     }
 }
 
-/// Generate keys, encrypted member rows, and the complete encrypted share set
-/// as one result after all `N` signed participant responses are verified.
-impl SentinelGenesisOutput {
-    /// Complete public genesis operations for an event-log root. Member
-    /// enrollment and encrypted shares are emitted together so event-only
-    /// materialization never loses the Sentinel roster.
-    #[must_use]
-    pub fn operations(&self) -> Vec<crate::VaultOperation> {
-        let mut operations = self
+/// Complete public genesis operations for an event-log root. Member
+/// enrollment and encrypted shares are emitted together so event-only
+/// materialization never loses the Sentinel roster.
+impl From<&SentinelGenesisOutput> for Vec<VaultOperation> {
+    fn from(output: &SentinelGenesisOutput) -> Self {
+        let mut operations = output
             .participants
             .iter()
             .map(|participant| VaultOperation::SentinelParticipantEnrolled {
                 device_id: participant.device_id.clone(),
                 encryption_public_key: participant.encryption_public_key.clone(),
                 signing_public_key: participant.signing_public_key.clone(),
-                label: MemberLabel::from_trusted(participant.label.clone()),
+                label: MemberLabel::from(participant.label.clone()),
             })
             .collect::<Vec<_>>();
         operations.push(VaultOperation::SentinelSharesIssued {
-            shares: self
+            shares: output
                 .participant_deliveries
                 .iter()
                 .map(|delivery| crate::SentinelShareIssuedPayload {
@@ -152,7 +150,11 @@ impl SentinelGenesisOutput {
         });
         operations
     }
+}
 
+impl SentinelGenesisOutput {
+    /// Generate keys, encrypted member rows, and the complete encrypted share set
+    /// as one result after all `N` signed participant responses are verified.
     pub fn from_ready(
         ready: ReadySentinelGenesis<'_>,
     ) -> Result<SentinelGenesisOutput, crate::MultiDeviceError> {
@@ -218,7 +220,7 @@ mod tests {
     #[test]
     fn core_finalization_has_no_full_key_envelope() -> crate::VaultResult<()> {
         assert_eq!(
-            SentinelGenesisPhase::CollectingParticipants.translation_key(),
+            keys::LoginKey::from(SentinelGenesisPhase::CollectingParticipants),
             keys::LoginKey::SentinelGenesisPhaseCollectingParticipants
         );
         assert_eq!(
@@ -238,7 +240,7 @@ mod tests {
         }
         .start(&owner, &owner_signing)?;
         assert_eq!(
-            SentinelGenesisPhase::from_session(&session),
+            SentinelGenesisPhase::from(&session),
             SentinelGenesisPhase::CollectingParticipants
         );
         let peer = AppKey::generate()?;
@@ -251,25 +253,29 @@ mod tests {
                 label: "Peer".to_owned(),
             })
             .and_then(CheckedSentinelGenesisResponse::sign)?;
-        let session = session
-            .collect(response)
-            .map_err(|rejected| rejected.into_parts().1)?;
+        let session = session.collect(response).map_err(|rejected| {
+            let (_, error) = <(_, _)>::from(rejected);
+            error
+        })?;
         assert_eq!(
-            SentinelGenesisPhase::from_session(&session),
+            SentinelGenesisPhase::from(&session),
             SentinelGenesisPhase::ReadyToFinalize
         );
         let output = SentinelGenesisOutput::from_ready(
             session
                 .prepare(owner_signing.signing_key())
-                .map_err(|rejected| rejected.into_parts().1)?,
+                .map_err(|rejected| {
+                    let (_, error) = <(_, _)>::from(rejected);
+                    error
+                })?,
         )?;
         assert_eq!(output.participant_deliveries.len(), 2);
-        let operations = output.operations();
+        let operations = Vec::from(&output);
         assert_eq!(operations.len(), 3);
         let mut materialized = VaultMetaState::default();
         let requested_at = IsoTimestamp::parse("2026-07-09T00:00:00Z")?;
         for operation in &operations {
-            VaultMetaOperationApplier::new(&mut materialized).apply(
+            VaultMetaOperationApplier::from(&mut materialized).apply(
                 &VaultMetaOperationRequest {
                     operation,
                     requested_at: &requested_at,
@@ -279,7 +285,10 @@ mod tests {
         assert_eq!(materialized.sentinel_participants.len(), 2);
         assert_eq!(materialized.sentinel_shares.len(), 2);
         for record in &output.stored_records {
-            assert!(!matches!((record).classify()?, VaultMetaRecord::Auth(..)));
+            assert!(!matches!(
+                VaultMetaRecord::try_from(record)?,
+                VaultMetaRecord::Auth(..)
+            ));
         }
         output
             .architecture

@@ -232,7 +232,7 @@ mod tests {
         let fixture = Fixture::small()?;
         let empty = CloudInventory::default();
         assert!(empty.bounded_checkpoint().is_err());
-        let ready = empty.observe(fixture.update())?;
+        let ready = empty.observe(CloudInventoryUpdate::from(&fixture))?;
         assert!(matches!(
             ready.save_with_budget(1)?,
             CloudInventorySave::TooLarge
@@ -247,23 +247,25 @@ mod tests {
         ids: BTreeSet<EventId>,
     }
 
+    impl<'a> From<&'a Fixture> for CloudInventoryUpdate<'a> {
+        fn from(fixture: &'a Fixture) -> Self {
+            Self {
+                scope: &fixture.target,
+                placement: &fixture.placement,
+                ids: &fixture.ids,
+            }
+        }
+    }
+
     impl Fixture {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
                 target: Sha256Hex::from_bytes(b"scoped account"),
-                placement: PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijk")?),
+                placement: PlacedNamespace::from(KeyringId::parse("idn_abcdefghijk")?),
                 ids: (0..1024)
                     .map(|n| EventId::from_sha256_hex(&format!("{n:064x}")))
                     .collect::<EventResult<_>>()?,
             })
-        }
-
-        fn update(&self) -> CloudInventoryUpdate<'_> {
-            CloudInventoryUpdate {
-                scope: &self.target,
-                placement: &self.placement,
-                ids: &self.ids,
-            }
         }
 
         fn small() -> anyhow::Result<Self> {
@@ -277,15 +279,18 @@ mod tests {
     fn checkpoint_restores_heads_and_supports_a_new_suffix_without_replaying_the_feed()
     -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let cold = CloudInventory::default().observe(fixture.update())?;
+        let cold = CloudInventory::default().observe(CloudInventoryUpdate::from(&fixture))?;
         let stored = serde_json::to_vec(&cold.checkpoint()?)?;
-        let restored = CloudInventory::restore(serde_json::from_slice(&stored)?, fixture.update())?;
+        let restored = CloudInventory::restore(
+            serde_json::from_slice(&stored)?,
+            CloudInventoryUpdate::from(&fixture),
+        )?;
         assert_eq!(restored.event_ids(), fixture.ids);
         assert_eq!(serde_json::to_vec(&restored.checkpoint()?)?, stored);
         let additions = BTreeSet::from([EventId::from_sha256_hex(&"ff".repeat(32))?]);
         let batch = CloudInventoryUpdate {
             ids: &additions,
-            ..fixture.update()
+            ..CloudInventoryUpdate::from(&fixture)
         };
         let warm = restored.append(batch)?;
         assert_eq!(
@@ -300,12 +305,12 @@ mod tests {
     fn restore_binds_scope_placement_shards_and_complete_membership() -> anyhow::Result<()> {
         let fixture = Fixture::small()?;
         let saved = CloudInventory::default()
-            .observe(fixture.update())?
+            .observe(CloudInventoryUpdate::from(&fixture))?
             .checkpoint()?;
-        let other = PlacedNamespace::keyring_log(KeyringId::parse("idn_abcdefghijl")?);
+        let other = PlacedNamespace::from(KeyringId::parse("idn_abcdefghijl")?);
         let wrong = CloudInventoryUpdate {
             placement: &other,
-            ..fixture.update()
+            ..CloudInventoryUpdate::from(&fixture)
         };
         assert!(CloudInventory::restore(saved.clone(), wrong).is_err());
         let mut swapped = saved.clone();
@@ -316,7 +321,7 @@ mod tests {
                 saved.clone(),
                 CloudInventoryUpdate {
                     scope: &Sha256Hex::from_bytes(b"other"),
-                    ..fixture.update()
+                    ..CloudInventoryUpdate::from(&fixture)
                 }
             )
             .is_err()
@@ -326,24 +331,24 @@ mod tests {
                 saved.clone(),
                 CloudInventoryUpdate {
                     ids: &BTreeSet::new(),
-                    ..fixture.update()
+                    ..CloudInventoryUpdate::from(&fixture)
                 }
             )
             .is_err()
         );
         let mut duplicate = saved.clone();
         duplicate.partitions.extend(saved.partitions.clone());
-        assert!(CloudInventory::restore(duplicate, fixture.update()).is_err());
+        assert!(CloudInventory::restore(duplicate, CloudInventoryUpdate::from(&fixture)).is_err());
         let mut missing = saved.clone();
         missing.partitions.clear();
-        assert!(CloudInventory::restore(missing, fixture.update()).is_err());
+        assert!(CloudInventory::restore(missing, CloudInventoryUpdate::from(&fixture)).is_err());
         let mut misplaced = saved;
         misplaced
             .partitions
             .first_mut()
             .ok_or(EventError::InvalidManifestChange)?
             .prefix = serde_json::from_str("[0,0]")?;
-        assert!(CloudInventory::restore(misplaced, fixture.update()).is_err());
+        assert!(CloudInventory::restore(misplaced, CloudInventoryUpdate::from(&fixture)).is_err());
         Ok(())
     }
 
@@ -364,7 +369,7 @@ mod tests {
             transaction.put(ROOT, key.as_str(), marker)?;
             transaction.commit();
             let mut saved = CloudInventory::default()
-                .observe(fixture.update())?
+                .observe(CloudInventoryUpdate::from(&fixture))?
                 .checkpoint()?;
             let shard = saved
                 .partitions
@@ -373,14 +378,14 @@ mod tests {
             let bytes = document.save_nocompress();
             shard.checksum = Sha256Hex::from_bytes(&bytes);
             shard.document = STANDARD.encode(bytes);
-            assert!(CloudInventory::restore(saved, fixture.update()).is_err());
+            assert!(CloudInventory::restore(saved, CloudInventoryUpdate::from(&fixture)).is_err());
         }
         let mut noncanonical = Automerge::new().with_actor(actor);
         let mut transaction = noncanonical.transaction();
         transaction.put(ROOT, format!(" {} ", key.as_str()), true)?;
         transaction.commit();
         let mut saved = CloudInventory::default()
-            .observe(fixture.update())?
+            .observe(CloudInventoryUpdate::from(&fixture))?
             .checkpoint()?;
         let shard = saved
             .partitions
@@ -389,7 +394,7 @@ mod tests {
         let bytes = noncanonical.save_nocompress();
         shard.checksum = Sha256Hex::from_bytes(&bytes);
         shard.document = STANDARD.encode(bytes);
-        assert!(CloudInventory::restore(saved, fixture.update()).is_err());
+        assert!(CloudInventory::restore(saved, CloudInventoryUpdate::from(&fixture)).is_err());
         Ok(())
     }
 
@@ -397,7 +402,7 @@ mod tests {
     fn restore_rejects_corruption_and_size_excess_before_document_reuse() -> anyhow::Result<()> {
         let fixture = Fixture::small()?;
         let saved = CloudInventory::default()
-            .observe(fixture.update())?
+            .observe(CloudInventoryUpdate::from(&fixture))?
             .checkpoint()?;
         for malformed in [
             "!".to_owned(),
@@ -411,7 +416,9 @@ mod tests {
                 .ok_or(EventError::InvalidManifestChange)?;
             shard.document = malformed;
             shard.checksum = Sha256Hex::from_bytes(b"invalid");
-            assert!(CloudInventory::restore(damaged, fixture.update()).is_err());
+            assert!(
+                CloudInventory::restore(damaged, CloudInventoryUpdate::from(&fixture)).is_err()
+            );
         }
         let mut oversized = saved;
         oversized.partitions = vec![
@@ -421,7 +428,7 @@ mod tests {
                 .ok_or(EventError::InvalidManifestChange)?;
             MAX_SHARDS + 1
         ];
-        assert!(CloudInventory::restore(oversized, fixture.update()).is_err());
+        assert!(CloudInventory::restore(oversized, CloudInventoryUpdate::from(&fixture)).is_err());
         Ok(())
     }
 }

@@ -170,9 +170,7 @@ impl CloudFloor {
         {
             let placed = match location {
                 EventLogLocation::Vault(store) => PlacedNamespace::vault(keyring, store.clone()),
-                EventLogLocation::Keyring(id) if id == &keyring => {
-                    PlacedNamespace::keyring_log(keyring)
-                }
+                EventLogLocation::Keyring(id) if id == &keyring => PlacedNamespace::from(keyring),
                 EventLogLocation::Keyring(_) => return Err(Self::rollback()),
             };
             let floor = Self::new(provider, &placed);

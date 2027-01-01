@@ -36,7 +36,7 @@ impl<'a> From<BrowserDeviceAccessSnapshotForSessionWithProtected<'a>> for Sessio
             protected,
         } = request;
         let session_device_id = session_device_id.trim();
-        let keyring_state = DeviceAccessKeyringObservation {
+        let keyring_state = DeviceAccessKeyringState::from(DeviceAccessKeyringObservation {
             session_device_id,
             session_unlocked,
             persisted_identity: match &protected {
@@ -45,8 +45,7 @@ impl<'a> From<BrowserDeviceAccessSnapshotForSessionWithProtected<'a>> for Sessio
                     PersistedDeviceIdentityState::NotEstablished
                 }
             },
-        }
-        .keyring_state();
+        });
         let source = match session_device_id {
             "" => match protected {
                 ProtectedKeyringLookup::Configured(keyring) => ProfileSource::Local(keyring),
@@ -92,7 +91,7 @@ enum CredentialEvidence {
 impl From<StoredCredential<'_>> for CredentialEvidence {
     fn from(stored: StoredCredential<'_>) -> Self {
         let StoredCredential { identity, recorded } = stored;
-        let Ok(id) = identity.credential_id() else {
+        let Ok(id) = nook_core::WebAuthnCredentialId::try_from(identity) else {
             return Self::Absent;
         };
         let fingerprint = CredentialLabel::from(CredentialFingerprint::from(&id));
@@ -169,7 +168,7 @@ impl SessionAccess<'_> {
                     recorded: profile.credential,
                 }
                 .into();
-                let user_handle = match wrapped_identity.user_handle() {
+                let user_handle = match nook_core::WebAuthnUserHandle::try_from(&wrapped_identity) {
                     Ok(id) => UserHandleFingerprint::from(&id).into(),
                     Err(_) => NookDeviceAccessText::UNKNOWN,
                 };
@@ -179,7 +178,7 @@ impl SessionAccess<'_> {
                 });
                 DeviceEvidence::Local {
                     app_id,
-                    protection: DeviceAccessProtectionKind::classify(&wrapped_identity),
+                    protection: DeviceAccessProtectionKind::from(&wrapped_identity),
                     credential,
                     user_handle,
                 }
@@ -331,7 +330,7 @@ impl NookDeviceAccessSnapshot {
         let CredentialEvidence::Matching(profile) = self.evidence.credential() else {
             return nook_core::PasskeyKeeperKind::Unknown;
         };
-        nook_core::PasskeyKeeperKind::classify(&profile.observation.aaguid)
+        nook_core::PasskeyKeeperKind::from(&profile.observation.aaguid)
     }
 
     #[wasm_bindgen(getter, js_name = observedBrowser)]

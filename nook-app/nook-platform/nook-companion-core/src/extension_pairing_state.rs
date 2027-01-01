@@ -20,6 +20,7 @@ pub use imported_event_log::*;
 pub use joined_keyring::*;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasher;
 pub use value_types::*;
 
 use crate::{ExtensionEventCount, ExtensionSyncProviderCount};
@@ -228,6 +229,29 @@ impl From<HashMap<String, ExtensionPairingRecord>> for ExtensionPairingState {
     }
 }
 
+impl<S: BuildHasher + Default> From<ExtensionPairingState>
+    for HashMap<String, ExtensionPairingRecord, S>
+{
+    fn from(state: ExtensionPairingState) -> Self {
+        state
+            .entries
+            .into_iter()
+            .map(|entry| (entry.key, entry.record))
+            .collect()
+    }
+}
+impl<'a, S: BuildHasher + Default> From<&'a ExtensionPairingState>
+    for HashMap<&'a String, &'a ExtensionPairingRecord, S>
+{
+    fn from(state: &'a ExtensionPairingState) -> Self {
+        state
+            .entries
+            .iter()
+            .map(|entry| (&entry.key, &entry.record))
+            .collect()
+    }
+}
+
 /// A storage snapshot checked for key uniqueness and record consistency.
 /// It grants no permission to access a vault or reveal a credential.
 #[derive(Debug)]
@@ -333,7 +357,7 @@ impl PairingDirectory<'_> {
             .find(|grant| &grant.vault_store_id != removed)
         {
             Some(grant) => ExtensionSetupAfterRemoval::Ready {
-                setup: grant.into(),
+                setup: ExtensionReadySetup::from(grant),
             },
             None => ExtensionSetupAfterRemoval::NoPairedVault,
         }
@@ -541,11 +565,7 @@ mod tests {
         let entries: HashMap<String, ExtensionPairingRecord> = serde_json::from_value(input)?;
         let state = ExtensionPairingState::from(entries);
         state.validate()?;
-        let stored: HashMap<_, _> = state
-            .entries
-            .into_iter()
-            .map(|entry| (entry.key, entry.record))
-            .collect();
+        let stored = HashMap::<_, _>::from(state);
         assert!(serde_json::to_value(stored)?.eq(&serde_json::to_value(expected)?));
         Ok(())
     }

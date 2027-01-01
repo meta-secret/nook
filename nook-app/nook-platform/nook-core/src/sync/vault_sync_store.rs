@@ -1,357 +1,537 @@
+//! Whole-blob synchronization for in-memory stores. A decision owns exactly
+//! the pair it inspected. Only push and adoption can write that pair.
 #![cfg_attr(
     dylint_lib = "nook_domain_api",
     forbid(invalid_unowned_function_suppression)
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-//! In-memory vault blob stores for sync orchestration and integration tests.
-//!
-//! [`VaultSyncPair`] compares two stores and prepares a single action that can
-//! only be committed to the same stores. [`VaultSyncFanOut`] applies that
-//! transition sequentially to every remote provider.
+use std::collections::BTreeMap;
+use thiserror::Error;
 
-use std::collections::{BTreeMap, HashMap};
-use std::{error, fmt};
+use crate::vault_sync::ProjectionMatch;
+use crate::{
+    CommonContentHash, LocalVaultBlob, ProviderId, RemoteVaultBlob, VaultSyncAction, VaultSyncBlob,
+    VaultSyncComparison, VaultSyncError, VaultSyncSnapshot,
+};
 
-use crate::errors::VaultSyncError;
-use crate::vault_sync::{CommonContentHash, VaultSyncAction, VaultSyncComparison};
+/// Opaque provider token. Only this in-memory provider generates `rev-N` tags.
+#[derive(Debug, Clone, PartialEq, Eq, derive_more::From)]
+pub struct RevisionTag(String);
 
-/// Provider revision state for stores that may not have been written remotely yet.
+impl From<&str> for RevisionTag {
+    fn from(tag: &str) -> Self {
+        Self(tag.to_owned())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum StoreRevision {
     #[default]
     Unversioned,
-    Version(String),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StoreRevisionRef<'a> {
-    Unversioned,
-    Version(&'a str),
+    Version(RevisionTag),
 }
 
 impl StoreRevision {
+    /// An unversioned store or a foreign tag starts the in-memory sequence.
     #[must_use]
-    pub fn as_ref(&self) -> StoreRevisionRef<'_> {
-        match self {
-            Self::Unversioned => StoreRevisionRef::Unversioned,
-            Self::Version(revision) => StoreRevisionRef::Version(revision),
-        }
-    }
-
-    /// Advance this revision using the in-memory provider revision format.
-    #[must_use]
-    pub fn next(&self) -> String {
-        self.as_ref().next()
-    }
-}
-
-impl StoreRevisionRef<'_> {
-    /// Advance this revision using the in-memory provider revision format.
-    #[must_use]
-    pub fn next(self) -> String {
-        let current_number = match self {
+    pub fn next(&self) -> RevisionTag {
+        let current = match self {
             Self::Unversioned => 0,
-            Self::Version(value) => value
+            Self::Version(RevisionTag(tag)) => tag
                 .strip_prefix("rev-")
                 .and_then(|number| number.parse::<u64>().ok())
                 .unwrap_or(0),
         };
-        let n = current_number.saturating_add(1);
-        format!("rev-{n}")
+        let next = current.saturating_add(1);
+        RevisionTag(format!("rev-{next}"))
     }
 }
 
-/// A single vault blob plus its explicit provider revision state.
+/// A snapshot, without permission to perform a synchronization action.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MemoryVaultStore {
-    blob: String,
-    revision: StoreRevision,
+    pub blob: VaultSyncSnapshot,
+    pub revision: StoreRevision,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RevisionGuardedWrite {
-    Written { revision: String },
-    AlreadyPresent { revision: StoreRevision },
-}
-
-impl MemoryVaultStore {
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    #[must_use]
-    pub fn with_blob(blob: impl Into<String>) -> Self {
+impl From<VaultSyncSnapshot> for MemoryVaultStore {
+    fn from(blob: VaultSyncSnapshot) -> Self {
         Self {
-            blob: blob.into(),
+            blob,
             revision: StoreRevision::Unversioned,
         }
     }
-
-    #[must_use]
-    pub fn with_blob_and_revision(blob: impl Into<String>, revision: impl Into<String>) -> Self {
-        Self {
-            blob: blob.into(),
-            revision: StoreRevision::Version(revision.into()),
-        }
-    }
-
-    #[must_use]
-    pub fn blob(&self) -> &str {
-        &self.blob
-    }
-
-    #[must_use]
-    pub fn revision(&self) -> StoreRevisionRef<'_> {
-        self.revision.as_ref()
-    }
-
-    #[must_use]
-    pub fn set_blob(mut self, blob: impl Into<String>) -> Self {
-        self.blob = blob.into();
-        self
-    }
-
-    #[must_use]
-    pub fn set_revision(mut self, revision: StoreRevision) -> Self {
-        self.revision = revision;
-        self
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.blob.trim().is_empty()
-    }
-
-    /// Provider-style guarded write.
-    ///
-    /// GitHub SHA, Drive revision, and `CloudKit` change-tag writes all have the
-    /// same race: the caller proposes content against a remembered revision,
-    /// then the provider may reject because the remote changed first. If the
-    /// fetched remote already equals the proposed content the retry is
-    /// idempotent; otherwise the caller must surface a sync conflict.
-    pub fn write_if_revision_matches_or_same_content(
-        mut self,
-        content: impl Into<String>,
-        expected_revision: StoreRevisionRef<'_>,
-    ) -> Result<GuardedVaultWrite, RejectedVaultWrite> {
-        let content = content.into();
-        if self.blob.trim() == content.trim() {
-            return Ok(GuardedVaultWrite {
-                outcome: RevisionGuardedWrite::AlreadyPresent {
-                    revision: self.revision.clone(),
-                },
-                store: self,
-            });
-        }
-        if self.revision.as_ref() != expected_revision {
-            return Err(RejectedVaultWrite {
-                store: self,
-                cause: VaultSyncError::RemoteChangedDuringWrite,
-            });
-        }
-        self.blob = content;
-        let next = self.revision.next();
-        self.revision = StoreRevision::Version(next.clone());
-        Ok(GuardedVaultWrite {
-            store: self,
-            outcome: RevisionGuardedWrite::Written { revision: next },
-        })
-    }
-
-    /// Resolve a conflict by replacing `remote` with this local store.
-    #[must_use]
-    pub fn keep_local(&self, mut remote: Self) -> Self {
-        remote.blob.clone_from(&self.blob);
-        remote.revision = StoreRevision::Version(remote.revision.next());
-        remote
-    }
-
-    /// Resolve a conflict by replacing this local store with `remote`.
-    #[must_use]
-    pub fn keep_remote(mut self, remote: &Self) -> Self {
-        self.blob.clone_from(&remote.blob);
-        self.revision.clone_from(&remote.revision);
-        self
-    }
 }
 
-/// Owned stores remain available after success or rejection.
-#[derive(Debug)]
-pub struct SyncedVaultStores {
-    pub local: MemoryVaultStore,
-    pub remote: MemoryVaultStore,
-    pub action: VaultSyncAction,
-}
-#[derive(Debug)]
-pub struct RejectedVaultSync {
-    pub local: MemoryVaultStore,
-    pub remote: MemoryVaultStore,
-    pub cause: VaultSyncError,
-}
-impl fmt::Display for RejectedVaultSync {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.cause.fmt(f)
-    }
-}
-impl error::Error for RejectedVaultSync {}
-#[derive(Debug)]
-pub struct GuardedVaultWrite {
+#[derive(Debug, Clone, PartialEq, Eq, Default, derive_more::From)]
+pub struct LocalVaultStore {
     pub store: MemoryVaultStore,
-    pub outcome: RevisionGuardedWrite,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, derive_more::From)]
+pub struct RemoteVaultStore {
+    pub store: MemoryVaultStore,
+}
+
+/// Absence is a storage observation, never content to write.
+///
+/// ```compile_fail,E0308
+/// use nook_core::{RevisionGuardedWrite, StoreRevision, VaultSyncSnapshot};
+/// let _ = RevisionGuardedWrite {
+///     content: VaultSyncSnapshot::Empty,
+///     expected_revision: StoreRevision::Unversioned,
+/// };
+/// ```
+pub struct RevisionGuardedWrite {
+    pub content: VaultSyncBlob,
+    pub expected_revision: StoreRevision,
+}
+
+/// A successful write always has a provider revision. An idempotent write
+/// preserves the original snapshot, including an absent provider revision.
 #[derive(Debug)]
+pub enum GuardedVaultWrite {
+    Written(WrittenVaultStore),
+    AlreadyPresent(ExistingVaultStore),
+}
+
+#[derive(Debug)]
+pub struct WrittenVaultStore {
+    blob: VaultSyncBlob,
+    revision: RevisionTag,
+}
+
+#[derive(Debug)]
+pub struct ExistingVaultStore(RemoteVaultStore);
+
+impl From<ExistingVaultStore> for RemoteVaultStore {
+    fn from(ExistingVaultStore(store): ExistingVaultStore) -> Self {
+        store
+    }
+}
+
+impl From<WrittenVaultStore> for RemoteVaultStore {
+    fn from(written: WrittenVaultStore) -> Self {
+        Self {
+            store: MemoryVaultStore {
+                blob: written.blob.into(),
+                revision: StoreRevision::Version(written.revision),
+            },
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+#[error("{cause}")]
 pub struct RejectedVaultWrite {
-    pub store: MemoryVaultStore,
+    pub store: RemoteVaultStore,
+    #[source]
     pub cause: VaultSyncError,
 }
-impl fmt::Display for RejectedVaultWrite {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.cause.fmt(f)
-    }
-}
-impl error::Error for RejectedVaultWrite {}
 
-pub struct VaultSyncPair<'a> {
-    local: MemoryVaultStore,
-    remote: MemoryVaultStore,
-    last_common_content_hash: CommonContentHash<'a>,
+enum WriteAdmission {
+    AlreadyPresent,
+    RevisionMatches,
 }
-impl<'a> VaultSyncPair<'a> {
-    #[must_use]
-    pub fn new(local: MemoryVaultStore, remote: MemoryVaultStore) -> Self {
-        Self::with_common(local, remote, CommonContentHash::Unknown)
-    }
-    #[must_use]
-    pub fn with_common(
-        local: MemoryVaultStore,
-        remote: MemoryVaultStore,
-        last_common_content_hash: CommonContentHash<'a>,
-    ) -> Self {
-        Self {
-            local,
-            remote,
-            last_common_content_hash,
+
+impl RemoteVaultStore {
+    fn admit(&self, proposal: &RevisionGuardedWrite) -> Result<WriteAdmission, VaultSyncError> {
+        if let VaultSyncSnapshot::Stored(current) = &self.store.blob
+            && let ProjectionMatch::Identical = proposal.content.compare(current)?
+        {
+            return Ok(WriteAdmission::AlreadyPresent);
+        }
+        match &self.store.revision {
+            current if current == &proposal.expected_revision => {
+                Ok(WriteAdmission::RevisionMatches)
+            }
+            StoreRevision::Version(_) | StoreRevision::Unversioned => {
+                Err(VaultSyncError::RemoteChangedDuringWrite)
+            }
         }
     }
-    #[allow(clippy::result_large_err)]
-    pub fn prepare(self) -> Result<PreparedVaultSync, RejectedVaultSync> {
-        let action = VaultSyncComparison::with_common(
-            self.local.blob(),
-            self.remote.blob(),
-            self.last_common_content_hash,
-        )
-        .decide();
-        match action {
-            Ok(action) => Ok(PreparedVaultSync {
-                local: self.local,
-                remote: self.remote,
-                action,
-            }),
-            Err(cause) => Err(RejectedVaultSync {
-                local: self.local,
-                remote: self.remote,
-                cause,
-            }),
+
+    /// Check content first so a stale, idempotent retry preserves the original bytes.
+    pub fn write_if_revision_matches_or_same_content(
+        self,
+        proposal: RevisionGuardedWrite,
+    ) -> Result<GuardedVaultWrite, RejectedVaultWrite> {
+        match self.admit(&proposal) {
+            Ok(WriteAdmission::AlreadyPresent) => {
+                Ok(GuardedVaultWrite::AlreadyPresent(ExistingVaultStore(self)))
+            }
+            Ok(WriteAdmission::RevisionMatches) => {
+                Ok(GuardedVaultWrite::Written(self.replace(proposal.content)))
+            }
+            Err(cause) => Err(RejectedVaultWrite { store: self, cause }),
+        }
+    }
+
+    fn replace(self, blob: VaultSyncBlob) -> WrittenVaultStore {
+        WrittenVaultStore {
+            blob,
+            revision: self.store.revision.next(),
         }
     }
 }
+
+/// Unbound inputs. The two store roles cannot be swapped accidentally.
+///
+/// ```compile_fail,E0308
+/// use nook_core::{LocalVaultStore, RemoteVaultStore, VaultSyncPair};
+/// let swapped = VaultSyncPair { local: RemoteVaultStore::default(), remote: LocalVaultStore::default() };
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct VaultSyncPair {
+    pub local: LocalVaultStore,
+    pub remote: RemoteVaultStore,
+}
+
+#[derive(Debug, Error)]
+#[error("{cause}")]
+pub struct RejectedVaultSync {
+    pub stores: VaultSyncPair,
+    #[source]
+    pub cause: VaultSyncError,
+}
+
+/// Equality returns the original pair. A conflict needs an explicit choice.
+/// Neither branch exposes a commit operation.
+///
+/// ```compile_fail,E0599
+/// use nook_core::PreparedVaultSync;
+/// let invalid = |result: PreparedVaultSync| {
+///     if let PreparedVaultSync::Unchanged(pair) = result { pair.commit(); }
+/// };
+/// ```
+/// ```compile_fail,E0599
+/// use nook_core::PreparedVaultSync;
+/// let invalid = |result: PreparedVaultSync| {
+///     if let PreparedVaultSync::Conflict(conflict) = result { conflict.commit(); }
+/// };
+/// ```
 #[derive(Debug)]
-pub struct PreparedVaultSync {
-    local: MemoryVaultStore,
-    remote: MemoryVaultStore,
-    action: VaultSyncAction,
+pub enum PreparedVaultSync {
+    Unchanged(VaultSync<Unchanged>),
+    Conflict(VaultSync<SyncConflict>),
+    PushLocal(VaultSync<PushLocal>),
+    AdoptRemote(VaultSync<AdoptRemote>),
 }
-impl PreparedVaultSync {
-    #[must_use]
-    pub fn action(&self) -> VaultSyncAction {
-        self.action
+
+#[derive(Debug)]
+pub struct Unchanged {
+    pair: VaultSyncPair,
+}
+
+#[derive(Debug)]
+pub struct SyncConflict {
+    comparison: VaultSyncComparison,
+}
+
+#[derive(Debug)]
+pub struct PushLocal {
+    source: LocalVaultBlob,
+    destination: RemoteVaultStore,
+}
+
+#[derive(Debug)]
+pub struct AdoptRemote {
+    source: RemoteVaultBlob,
+    destination: LocalVaultStore,
+}
+
+/// A single-use transition bound to the inspected stores. Callers cannot
+/// manufacture it, change its target, or apply the same transition twice.
+///
+/// ```compile_fail,E0451
+/// use nook_core::{LocalVaultBlob, PushLocal, RemoteVaultStore, VaultSync};
+/// let forge = |source: LocalVaultBlob, destination: RemoteVaultStore| VaultSync {
+///     step: PushLocal { source, destination },
+/// };
+/// ```
+/// ```compile_fail,E0382
+/// use nook_core::{SyncConflict, VaultSync};
+/// let choose_both = |conflict: VaultSync<SyncConflict>| {
+///     let push = conflict.keep_local();
+///     let adopt = conflict.keep_remote();
+/// };
+/// ```
+/// ```compile_fail,E0382
+/// use nook_core::{AdoptRemote, VaultSync};
+/// let twice = |adopt: VaultSync<AdoptRemote>| {
+///     let first = adopt.commit();
+///     let second = adopt.commit();
+/// };
+/// ```
+#[derive(Debug)]
+pub struct VaultSync<Step> {
+    step: Step,
+}
+
+impl From<LocalVaultBlob> for LocalVaultStore {
+    fn from(source: LocalVaultBlob) -> Self {
+        MemoryVaultStore {
+            blob: source.content.into(),
+            revision: source.revision,
+        }
+        .into()
     }
-    /// Return inspected stores without committing their prepared transition.
-    #[must_use]
-    pub fn cancel(self) -> SyncedVaultStores {
-        SyncedVaultStores {
-            local: self.local,
-            remote: self.remote,
-            action: self.action,
+}
+
+impl From<RemoteVaultBlob> for RemoteVaultStore {
+    fn from(source: RemoteVaultBlob) -> Self {
+        MemoryVaultStore {
+            blob: source.content.into(),
+            revision: source.revision,
+        }
+        .into()
+    }
+}
+
+impl From<VaultSyncComparison> for VaultSyncPair {
+    fn from(comparison: VaultSyncComparison) -> Self {
+        Self {
+            local: comparison.local.into(),
+            remote: comparison.remote.into(),
         }
     }
-    #[must_use]
-    pub fn commit(self) -> SyncedVaultStores {
-        let Self {
-            mut local,
-            mut remote,
-            action,
-        } = self;
-        match action {
-            VaultSyncAction::Unchanged | VaultSyncAction::Conflict => {}
-            VaultSyncAction::AdoptRemote => {
-                local = local.keep_remote(&remote);
+}
+
+impl VaultSyncPair {
+    /// Establish populated sources before offering any writable step.
+    pub fn prepare(
+        self,
+        common: CommonContentHash,
+    ) -> Result<PreparedVaultSync, Box<RejectedVaultSync>> {
+        let VaultSyncSnapshot::Stored(content) = self.local.store.blob else {
+            return Ok(match self.remote.store.blob {
+                VaultSyncSnapshot::Empty => PreparedVaultSync::Unchanged(VaultSync {
+                    step: Unchanged { pair: self },
+                }),
+                VaultSyncSnapshot::Stored(content) => PreparedVaultSync::AdoptRemote(VaultSync {
+                    step: AdoptRemote {
+                        source: RemoteVaultBlob {
+                            content,
+                            revision: self.remote.store.revision,
+                        },
+                        destination: self.local,
+                    },
+                }),
+            });
+        };
+        let local = LocalVaultBlob {
+            content,
+            revision: self.local.store.revision,
+        };
+        let VaultSyncSnapshot::Stored(content) = self.remote.store.blob else {
+            return Ok(PreparedVaultSync::PushLocal(VaultSync {
+                step: PushLocal {
+                    source: local,
+                    destination: self.remote,
+                },
+            }));
+        };
+        let remote = RemoteVaultBlob {
+            content,
+            revision: self.remote.store.revision,
+        };
+        VaultSyncComparison { local, remote }.prepare(common)
+    }
+}
+
+impl VaultSyncComparison {
+    fn prepare(
+        self,
+        common: CommonContentHash,
+    ) -> Result<PreparedVaultSync, Box<RejectedVaultSync>> {
+        match self.decide(common) {
+            Ok(VaultSyncAction::Unchanged) => Ok(PreparedVaultSync::Unchanged(VaultSync {
+                step: Unchanged { pair: self.into() },
+            })),
+            Ok(VaultSyncAction::Conflict) => Ok(PreparedVaultSync::Conflict(VaultSync {
+                step: SyncConflict { comparison: self },
+            })),
+            Ok(VaultSyncAction::PushLocal) => Ok(PreparedVaultSync::PushLocal(self.prepare_push())),
+            Ok(VaultSyncAction::AdoptRemote) => {
+                Ok(PreparedVaultSync::AdoptRemote(self.prepare_adoption()))
             }
-            VaultSyncAction::PushLocal => {
-                remote = local.keep_local(remote);
-            }
+            Err(cause) => Err(Box::new(RejectedVaultSync {
+                stores: self.into(),
+                cause,
+            })),
         }
-        SyncedVaultStores {
-            local,
+    }
+
+    fn prepare_push(self) -> VaultSync<PushLocal> {
+        VaultSync {
+            step: PushLocal {
+                source: self.local,
+                destination: self.remote.into(),
+            },
+        }
+    }
+
+    fn prepare_adoption(self) -> VaultSync<AdoptRemote> {
+        VaultSync {
+            step: AdoptRemote {
+                source: self.remote,
+                destination: self.local.into(),
+            },
+        }
+    }
+}
+
+impl VaultSync<Unchanged> {
+    /// Release both stores without changing either.
+    #[must_use]
+    pub fn cancel(self) -> VaultSyncPair {
+        self.step.pair
+    }
+}
+
+impl VaultSync<SyncConflict> {
+    /// Leave the conflict unresolved and release both stores.
+    #[must_use]
+    pub fn cancel(self) -> VaultSyncPair {
+        self.step.comparison.into()
+    }
+
+    #[must_use]
+    pub fn keep_local(self) -> VaultSync<PushLocal> {
+        self.step.comparison.prepare_push()
+    }
+
+    #[must_use]
+    pub fn keep_remote(self) -> VaultSync<AdoptRemote> {
+        self.step.comparison.prepare_adoption()
+    }
+}
+
+impl VaultSync<PushLocal> {
+    /// Release both stores without writing to the remote.
+    #[must_use]
+    pub fn cancel(self) -> VaultSyncPair {
+        VaultSyncPair {
+            local: self.step.source.into(),
+            remote: self.step.destination,
+        }
+    }
+
+    /// Copy the local bytes and advance only the remote provider revision.
+    #[must_use]
+    pub fn commit(self) -> VaultSyncPair {
+        let PushLocal {
+            source,
+            destination,
+        } = self.step;
+        let written = destination.replace(source.content.clone());
+        VaultSyncPair {
+            local: source.into(),
+            remote: written.into(),
+        }
+    }
+}
+
+impl VaultSync<AdoptRemote> {
+    /// Release both stores without replacing the local copy.
+    #[must_use]
+    pub fn cancel(self) -> VaultSyncPair {
+        VaultSyncPair {
+            local: self.step.destination,
+            remote: self.step.source.into(),
+        }
+    }
+
+    /// Adopt the remote bytes and their exact provider revision together.
+    #[must_use]
+    pub fn commit(self) -> VaultSyncPair {
+        let remote = RemoteVaultStore::from(self.step.source);
+        VaultSyncPair {
+            local: remote.store.clone().into(),
             remote,
-            action,
         }
     }
 }
+
+/// Provider order is also the order in which successful effects become visible.
 #[derive(Debug)]
 pub struct VaultSyncFanOut {
-    pub local: MemoryVaultStore,
-    pub remotes: HashMap<String, MemoryVaultStore>,
+    pub local: LocalVaultStore,
+    pub remotes: BTreeMap<ProviderId, RemoteVaultStore>,
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProviderSyncAction {
+    pub provider_id: ProviderId,
+    pub action: VaultSyncAction,
+}
+
 #[derive(Debug)]
 pub struct CompletedVaultFanOut {
     pub stores: VaultSyncFanOut,
-    pub actions: Vec<(String, VaultSyncAction)>,
+    pub actions: Vec<ProviderSyncAction>,
 }
-#[derive(Debug)]
+
+#[derive(Debug, Error)]
+#[error("{cause}")]
 pub struct RejectedVaultFanOut {
     pub stores: VaultSyncFanOut,
+    #[source]
     pub cause: VaultSyncError,
 }
-impl fmt::Display for RejectedVaultFanOut {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.cause.fmt(f)
+
+impl From<&PreparedVaultSync> for VaultSyncAction {
+    fn from(prepared: &PreparedVaultSync) -> Self {
+        match prepared {
+            PreparedVaultSync::Unchanged(_) => Self::Unchanged,
+            PreparedVaultSync::Conflict(_) => Self::Conflict,
+            PreparedVaultSync::PushLocal(_) => Self::PushLocal,
+            PreparedVaultSync::AdoptRemote(_) => Self::AdoptRemote,
+        }
     }
 }
-impl error::Error for RejectedVaultFanOut {}
+
 impl VaultSyncFanOut {
-    #[must_use]
-    pub fn new(local: MemoryVaultStore, remotes: HashMap<String, MemoryVaultStore>) -> Self {
-        Self { local, remotes }
-    }
-    #[allow(clippy::result_large_err)]
-    pub fn run(self) -> Result<CompletedVaultFanOut, RejectedVaultFanOut> {
-        let Self { mut local, remotes } = self;
-        let mut pending = remotes.into_iter().collect::<BTreeMap<_, _>>();
-        let mut completed = HashMap::new();
-        let mut actions = Vec::new();
-        while let Some((id, remote)) = pending.pop_first() {
-            match VaultSyncPair::new(local, remote).prepare() {
-                Ok(prepared) => {
-                    let next = prepared.commit();
-                    local = next.local;
-                    completed.insert(id.clone(), next.remote);
-                    actions.push((id, next.action));
-                }
+    /// Visit providers in key order. Stop on the first error, retaining earlier
+    /// effects, the rejected pair, and every provider yet to be visited.
+    pub fn run(self) -> Result<CompletedVaultFanOut, Box<RejectedVaultFanOut>> {
+        let Self {
+            mut local,
+            mut remotes,
+        } = self;
+        let mut completed = BTreeMap::new();
+        let mut actions = Vec::with_capacity(remotes.len());
+        while let Some((provider_id, remote)) = remotes.pop_first() {
+            let pair = VaultSyncPair { local, remote };
+            let prepared = match pair.prepare(CommonContentHash::Unknown) {
+                Ok(prepared) => prepared,
                 Err(rejected) => {
-                    completed.insert(id, rejected.remote);
-                    completed.extend(pending);
-                    return Err(RejectedVaultFanOut {
+                    let RejectedVaultSync { stores, cause } = *rejected;
+                    completed.insert(provider_id, stores.remote);
+                    completed.append(&mut remotes);
+                    return Err(Box::new(RejectedVaultFanOut {
                         stores: Self {
-                            local: rejected.local,
+                            local: stores.local,
                             remotes: completed,
                         },
-                        cause: rejected.cause,
-                    });
+                        cause,
+                    }));
                 }
-            }
+            };
+            let action = VaultSyncAction::from(&prepared);
+            let next = match prepared {
+                PreparedVaultSync::Unchanged(unchanged) => unchanged.cancel(),
+                PreparedVaultSync::Conflict(conflict) => conflict.cancel(),
+                PreparedVaultSync::PushLocal(push) => push.commit(),
+                PreparedVaultSync::AdoptRemote(adopt) => adopt.commit(),
+            };
+            local = next.local;
+            completed.insert(provider_id.clone(), next.remote);
+            actions.push(ProviderSyncAction {
+                provider_id,
+                action,
+            });
         }
         Ok(CompletedVaultFanOut {
             stores: Self {
@@ -366,149 +546,110 @@ impl VaultSyncFanOut {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::sample_vault_yaml as sample_yaml;
-    use crate::vault_sync::VaultRevision;
+    use crate::{StoreId, test_support::SampleVault};
 
     #[test]
-    fn reconcile_push_local_copies_blob_and_bumps_revision() -> anyhow::Result<()> {
-        let store_id = "store_AAAAAAAAAAA";
-        let local_blob = sample_yaml(3, store_id, "local")?;
-        let local = MemoryVaultStore::with_blob(local_blob);
-        let remote = MemoryVaultStore::with_blob_and_revision("", "rev-0");
-
-        let prepared = VaultSyncPair::new(local, remote).prepare()?;
-        assert_eq!(prepared.action(), VaultSyncAction::PushLocal);
-        let next = prepared.commit();
-        let (local, remote) = (next.local, next.remote);
-        assert_eq!(next.action, VaultSyncAction::PushLocal);
-        assert_eq!(remote.blob(), local.blob());
-        assert_eq!(remote.revision(), StoreRevisionRef::Version("rev-1"));
-        Ok(())
-    }
-
-    #[test]
-    fn reconcile_adopt_remote_updates_local() -> anyhow::Result<()> {
-        let store_id = "store_AAAAAAAAAAA";
-        let remote_blob = sample_yaml(5, store_id, "remote")?;
-        let local = MemoryVaultStore::with_blob(sample_yaml(2, store_id, "local")?);
-        let remote = MemoryVaultStore::with_blob_and_revision(remote_blob.clone(), "rev-9");
-
-        let next = VaultSyncPair::new(local, remote).prepare()?.commit();
-        let (local, action) = (next.local, next.action);
-        assert_eq!(action, VaultSyncAction::AdoptRemote);
-        assert_eq!(local.blob(), remote_blob);
-        assert_eq!(local.revision(), StoreRevisionRef::Version("rev-9"));
-        Ok(())
-    }
-
-    #[test]
-    fn reconcile_conflict_leaves_stores_unchanged() -> anyhow::Result<()> {
-        let store_id = "store_AAAAAAAAAAA";
-        let local_blob = sample_yaml(2, store_id, "a")?;
-        let remote_blob = sample_yaml(2, store_id, "b")?;
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remote = MemoryVaultStore::with_blob(remote_blob.clone());
-
-        let next = VaultSyncPair::new(local, remote).prepare()?.commit();
-        let (local, remote, action) = (next.local, next.remote, next.action);
-        assert_eq!(action, VaultSyncAction::Conflict);
-        assert_eq!(local.blob(), local_blob);
-        assert_eq!(remote.blob(), remote_blob);
-        Ok(())
-    }
-
-    #[test]
-    fn reconcile_with_common_hash_preserves_divergent_branches() -> anyhow::Result<()> {
-        let store_id = "store_AAAAAAAAAAA";
-        let base_blob = sample_yaml(2, store_id, "base")?;
-        let local_blob = sample_yaml(4, store_id, "local")?;
-        let remote_blob = sample_yaml(3, store_id, "remote")?;
-        let base_hash = VaultRevision::content_hash(&base_blob);
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remote = MemoryVaultStore::with_blob(remote_blob.clone());
-
-        let next = VaultSyncPair::with_common(local, remote, CommonContentHash::Known(&base_hash))
-            .prepare()?
-            .commit();
-        let (local, remote, action) = (next.local, next.remote, next.action);
-        assert_eq!(action, VaultSyncAction::Conflict);
-        assert_eq!(local.blob(), local_blob);
-        assert_eq!(remote.blob(), remote_blob);
-        Ok(())
-    }
-
-    #[test]
-    fn fan_out_pushes_to_multiple_remotes() -> anyhow::Result<()> {
-        let store_id = "store_AAAAAAAAAAA";
-        let local_blob = sample_yaml(4, store_id, "canonical")?;
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remotes = HashMap::from([
-            (
-                "github-a".to_owned(),
-                MemoryVaultStore::with_blob(sample_yaml(1, store_id, "stale-a")?),
-            ),
-            (
-                "github-b".to_owned(),
-                MemoryVaultStore::with_blob(String::new()),
-            ),
-        ]);
-
-        let completed = VaultSyncFanOut::new(local, remotes).run()?;
-        let (remotes, results) = (completed.stores.remotes, completed.actions);
-        assert_eq!(results.len(), 2);
-        assert!(
-            results
-                .iter()
-                .all(|(_, action)| *action == VaultSyncAction::PushLocal)
-        );
-        assert_eq!(
-            remotes.get("github-a").map(MemoryVaultStore::blob),
-            Some(local_blob.as_str())
-        );
-        assert_eq!(
-            remotes.get("github-b").map(MemoryVaultStore::blob),
-            Some(local_blob.as_str())
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn dropping_prepared_sync_does_not_mutate_stores() -> anyhow::Result<()> {
-        let store_id = "store_AAAAAAAAAAA";
-        let local_blob = sample_yaml(3, store_id, "local")?;
-        let remote_blob = sample_yaml(1, store_id, "remote")?;
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remote = MemoryVaultStore::with_blob(remote_blob.clone());
-
-        let next = VaultSyncPair::new(local, remote).prepare()?.cancel();
-        let (local, remote) = (next.local, next.remote);
-        assert_eq!(local.blob(), local_blob);
-        assert_eq!(remote.blob(), remote_blob);
-        Ok(())
-    }
-
-    #[test]
-    fn comparison_error_preserves_both_stores() -> anyhow::Result<()> {
-        let local_blob = sample_yaml(3, "store_AAAAAAAAAAA", "local")?;
-        let remote_blob = sample_yaml(4, "store_BBBBBBBBBBB", "remote")?;
-        let local = MemoryVaultStore::with_blob(local_blob.clone());
-        let remote = MemoryVaultStore::with_blob(remote_blob.clone());
-
-        let Err(rejected) = VaultSyncPair::new(local, remote).prepare() else {
-            return Err(anyhow::anyhow!("different stores must reject"));
+    fn cancellation_preserves_bytes_and_revisions_in_both_directions() -> anyhow::Result<()> {
+        let older = MemoryVaultStore {
+            blob: SampleVault::Remote.snapshot(1.into())?,
+            revision: StoreRevision::Version("rev-2".into()),
         };
-        let (local, remote) = (rejected.local, rejected.remote);
-        assert_eq!(local.blob(), local_blob);
-        assert_eq!(remote.blob(), remote_blob);
+        let newer = MemoryVaultStore {
+            blob: SampleVault::Local.snapshot(3.into())?,
+            revision: StoreRevision::Version("rev-8".into()),
+        };
+        let push = VaultSyncPair {
+            local: newer.clone().into(),
+            remote: older.clone().into(),
+        };
+        let adopt = VaultSyncPair {
+            local: older.clone().into(),
+            remote: newer.clone().into(),
+        };
+        let PreparedVaultSync::PushLocal(push) = push.prepare(CommonContentHash::Unknown)? else {
+            anyhow::bail!("local should be newer");
+        };
+        let PreparedVaultSync::AdoptRemote(adopt) = adopt.prepare(CommonContentHash::Unknown)?
+        else {
+            anyhow::bail!("remote should be newer");
+        };
+        let pushed = push.cancel();
+        let adopted = adopt.cancel();
+        assert_eq!(pushed.local.store, newer);
+        assert_eq!(pushed.remote.store, older);
+        assert_eq!(adopted.local.store, older);
+        assert_eq!(adopted.remote.store, newer);
         Ok(())
     }
 
     #[test]
-    fn revision_advancement_saturates_at_u64_max() {
+    fn divergence_from_common_ancestor_blocks_a_scalar_winner() -> anyhow::Result<()> {
+        let base = SampleVault::Local.snapshot(2.into())?;
+        let local = MemoryVaultStore {
+            blob: SampleVault::Local.snapshot(4.into())?,
+            revision: StoreRevision::Version("rev-3".into()),
+        };
+        let remote = MemoryVaultStore {
+            blob: SampleVault::Remote.snapshot(3.into())?,
+            revision: StoreRevision::Version("rev-5".into()),
+        };
+        for common in [
+            CommonContentHash::from(base.content_hash()),
+            CommonContentHash::from("  invalid  "),
+        ] {
+            let pair = VaultSyncPair {
+                local: local.clone().into(),
+                remote: remote.clone().into(),
+            };
+            let PreparedVaultSync::Conflict(conflict) = pair.prepare(common)? else {
+                anyhow::bail!("neither branch matches the checkpoint");
+            };
+            let original = conflict.cancel();
+            assert_eq!(original.local.store, local);
+            assert_eq!(original.remote.store, remote);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn mismatched_identities_reject_before_ancestry_and_return_both_stores() -> anyhow::Result<()> {
+        let local = MemoryVaultStore {
+            blob: SampleVault::Local.snapshot(3.into())?,
+            revision: StoreRevision::Version("rev-1".into()),
+        };
+        let remote = MemoryVaultStore {
+            blob: SampleVault::OtherStore.snapshot(4.into())?,
+            revision: StoreRevision::Version("rev-2".into()),
+        };
+        let common = CommonContentHash::from(local.blob.content_hash());
+        let pair = VaultSyncPair {
+            local: local.clone().into(),
+            remote: remote.clone().into(),
+        };
+        let Err(rejected) = pair.prepare(common) else {
+            anyhow::bail!("different identities must reject");
+        };
+        let VaultSyncError::StoreIdMismatch {
+            local_store,
+            remote_store,
+        } = rejected.cause
+        else {
+            anyhow::bail!("wrong rejection kind");
+        };
+        assert_eq!(local_store, StoreId::parse("store_AAAAAAAAAAA")?);
+        assert_eq!(remote_store, StoreId::parse("store_BBBBBBBBBBB")?);
+        assert_eq!(rejected.stores.local.store, local);
+        assert_eq!(rejected.stores.remote.store, remote);
+        Ok(())
+    }
+
+    #[test]
+    fn revision_advancement_starts_at_one_and_saturates() {
+        let max = RevisionTag::from("rev-18446744073709551615");
+        assert_eq!(StoreRevision::Version(max.clone()).next(), max);
         assert_eq!(
-            StoreRevisionRef::Version("rev-18446744073709551615").next(),
-            "rev-18446744073709551615"
+            StoreRevision::Unversioned.next(),
+            RevisionTag::from("rev-1")
         );
-        assert_eq!(StoreRevision::Unversioned.next(), "rev-1");
     }
 }

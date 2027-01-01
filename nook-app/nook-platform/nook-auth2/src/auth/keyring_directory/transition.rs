@@ -13,9 +13,9 @@ pub struct KeyringDirectoryRejection {
     #[source]
     pub cause: MultiDeviceError,
 }
-impl KeyringDirectoryRejection {
-    pub fn into_cause(self) -> MultiDeviceError {
-        self.cause
+impl From<KeyringDirectoryRejection> for MultiDeviceError {
+    fn from(rejected: KeyringDirectoryRejection) -> Self {
+        rejected.cause
     }
 }
 

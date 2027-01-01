@@ -3,7 +3,7 @@ use super::checked_event_write::CheckedEventWrite;
 use super::cloud_floor::CloudFloor;
 use super::drive_events::{DriveEventStore, DrivePublication};
 use super::github_events::{GitHubEventStore, GitHubPublication};
-use super::icloud::{ICloudEventStore, ICloudLocation, ICloudPublication};
+use super::icloud::{ICloudEventStore, ICloudFloorRef, ICloudLocation, ICloudPublication};
 use crate::NookError;
 use nook_core::{
     CloudInventory, CloudInventoryUpdate, EventId, EventStorageBytes, PlacedNamespace, Sha256Hex,
@@ -78,7 +78,7 @@ impl ICloudEventStore<'_> {
             share: Cow::Borrowed(self.target),
         };
         Ok(PublicationTarget {
-            provider: cloud.floor_ref()?,
+            provider: ICloudFloorRef::try_from(&cloud)?.target,
             placed: self.placed.clone(),
         }
         .pending(PublicationBatch {

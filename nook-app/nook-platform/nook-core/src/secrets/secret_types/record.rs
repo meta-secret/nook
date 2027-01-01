@@ -29,7 +29,7 @@ impl TryFrom<DeclaredRecord> for SecretRecord {
     type Error = MismatchedDeclaration;
 
     fn try_from(record: DeclaredRecord) -> Result<Self, Self::Error> {
-        let expected = record.data.secret_type();
+        let expected = SecretType::from(&record.data);
         (record.declared == expected)
             .then_some(Self {
                 id: record.id,
@@ -51,7 +51,7 @@ impl<'a> From<&'a SecretRecord> for EncodedRecord<'a> {
     fn from(record: &'a SecretRecord) -> Self {
         Self {
             id: &record.id,
-            declared: record.data.secret_type(),
+            declared: SecretType::from(&record.data),
             data: &record.data,
         }
     }

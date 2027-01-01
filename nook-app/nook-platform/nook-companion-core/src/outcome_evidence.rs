@@ -14,7 +14,7 @@ use crate::{AuthenticationOutcomeElapsedMilliseconds, AuthenticationOutcomeTimeo
 
 /// Default wall-clock budget while waiting for success evidence after submit.
 pub const DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS: AuthenticationOutcomeTimeoutMilliseconds =
-    AuthenticationOutcomeTimeoutMilliseconds::from_raw(8_000);
+    AuthenticationOutcomeTimeoutMilliseconds::DEFAULT_TIMEOUT;
 
 /// Bounded, non-secret observation collected after an authentication act.
 ///
@@ -108,17 +108,18 @@ pub enum AuthenticationOutcomeVerdict {
     Timeout,
 }
 
-impl AuthenticationOutcomeVerdict {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Sufficient => "sufficient",
-            Self::Insufficient => "insufficient",
-            Self::Conflicting => "conflicting",
-            Self::Timeout => "timeout",
+impl From<AuthenticationOutcomeVerdict> for &'static str {
+    fn from(verdict: AuthenticationOutcomeVerdict) -> Self {
+        match verdict {
+            AuthenticationOutcomeVerdict::Sufficient => "sufficient",
+            AuthenticationOutcomeVerdict::Insufficient => "insufficient",
+            AuthenticationOutcomeVerdict::Conflicting => "conflicting",
+            AuthenticationOutcomeVerdict::Timeout => "timeout",
         }
     }
+}
 
+impl AuthenticationOutcomeVerdict {
     /// Durable credential create/replace is allowed only for Sufficient.
     #[must_use]
     pub const fn allows_credential_commit(self) -> bool {
@@ -376,17 +377,20 @@ mod tests {
     #[test]
     fn verdict_names_are_stable() {
         assert_eq!(
-            AuthenticationOutcomeVerdict::Sufficient.as_str(),
+            <&str>::from(AuthenticationOutcomeVerdict::Sufficient),
             "sufficient"
         );
         assert_eq!(
-            AuthenticationOutcomeVerdict::Insufficient.as_str(),
+            <&str>::from(AuthenticationOutcomeVerdict::Insufficient),
             "insufficient"
         );
         assert_eq!(
-            AuthenticationOutcomeVerdict::Conflicting.as_str(),
+            <&str>::from(AuthenticationOutcomeVerdict::Conflicting),
             "conflicting"
         );
-        assert_eq!(AuthenticationOutcomeVerdict::Timeout.as_str(), "timeout");
+        assert_eq!(
+            <&str>::from(AuthenticationOutcomeVerdict::Timeout),
+            "timeout"
+        );
     }
 }

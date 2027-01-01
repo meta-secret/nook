@@ -121,7 +121,7 @@ impl SearchCatalogHintBody {
             .into_iter()
             .find(|member| member.device_id == self.issuer)
             .ok_or_else(SignedSearchCatalogHint::invalid)?;
-        if !EventGraphDeviceAccess::new(graph).has_access(&EventGraphDeviceAccessRequest {
+        if !EventGraphDeviceAccess::from(graph).has_access(&EventGraphDeviceAccessRequest {
             expected_device_id: &member.device_id,
             expected_public_key: &member.encryption_public_key,
             expected_signing_public_key: &member.signing_public_key,
@@ -132,12 +132,27 @@ impl SearchCatalogHintBody {
     }
 }
 
-/// Signed advisory data only. It carries no grant or credential authority.
+/// Untrusted wire data. Decoding checks the size and shape only.
+/// Admission verifies the signature and current graph before exposing buckets.
+/// A hint carries no grant or credential authority.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedSearchCatalogHint {
     body: SearchCatalogHintBody,
     signature: Ed25519Signature,
+}
+
+impl TryFrom<&EncodedSearchCatalogHint> for SignedSearchCatalogHint {
+    type Error = VaultError;
+
+    fn try_from(EncodedSearchCatalogHint(encoded): &EncodedSearchCatalogHint) -> VaultResult<Self> {
+        if encoded.len() > EncodedSearchCatalogHint::MAX_BYTES {
+            return Err(Self::invalid());
+        }
+        let signed: Self = serde_json::from_str(encoded).map_err(|_| Self::invalid())?;
+        signed.body.verify_shape()?;
+        Ok(signed)
+    }
 }
 
 impl SignedSearchCatalogHint {
@@ -164,7 +179,9 @@ impl SignedSearchCatalogHint {
             buckets,
         };
         body.verify_shape()?;
-        if body.heads.is_empty() || body.active_issuer_key(context.graph)? != signer.public_key() {
+        if body.heads.is_empty()
+            || body.active_issuer_key(context.graph)? != crate::DeviceSigningPublicKey::from(signer)
+        {
             return Err(Self::invalid());
         }
         let bytes = body.canonical_bytes()?;
@@ -188,7 +205,7 @@ impl SignedSearchCatalogHint {
         request: SearchCatalogHintAdmitRequest<'_>,
     ) -> VaultResult<Vec<EncryptedSearchCatalogBucket>> {
         let graph = request.context.graph;
-        Self::decode(request.encoded)?.verify(SearchCatalogHintVerification {
+        Self::try_from(request.encoded)?.verify(SearchCatalogHintVerification {
             context: request.context,
             heads: graph.heads().into(),
             epoch: graph.current_epoch_checkpoint()?,
@@ -200,9 +217,9 @@ impl SignedSearchCatalogHint {
     pub fn admit_published(
         request: PublishedSearchCatalogHintRequest<'_>,
     ) -> VaultResult<Vec<EncryptedSearchCatalogBucket>> {
-        let signed = Self::decode(request.hint.encoded)?;
+        let signed = Self::try_from(request.hint.encoded)?;
         let graph = request.hint.context.graph;
-        if !EventGraphDeviceAccess::new(graph).has_access(request.recipient)? {
+        if !EventGraphDeviceAccess::from(graph).has_access(request.recipient)? {
             return Err(Self::invalid());
         }
         let published = request.event_ids.iter().cloned().collect::<BTreeSet<_>>();
@@ -271,15 +288,6 @@ impl SignedSearchCatalogHint {
         })
     }
 
-    fn decode(encoded: &EncodedSearchCatalogHint) -> VaultResult<Self> {
-        if encoded.0.len() > EncodedSearchCatalogHint::MAX_BYTES {
-            return Err(Self::invalid());
-        }
-        let signed: Self = serde_json::from_str(&encoded.0).map_err(|_| Self::invalid())?;
-        signed.body.verify_shape()?;
-        Ok(signed)
-    }
-
     fn verify(
         self,
         request: SearchCatalogHintVerification<'_>,
@@ -317,8 +325,8 @@ impl SignedSearchCatalogHint {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, AuthEnvelopes, EventGraphInsert, EventGraphRejection, IsoTimestamp, MemberLabel,
-        Sha256Hex, VaultCrypto, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
+        AppKey, AuthEnvelopes, EventError, EventGraphInsert, IsoTimestamp, MemberLabel, Sha256Hex,
+        VaultCrypto, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultKeys,
         VaultOperation,
     };
 
@@ -352,7 +360,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: self.store_id.clone(),
                     actor_id: self.signing.actor_id()?,
-                    actor_signing_public_key: self.signing.public_key(),
+                    actor_signing_public_key: (&self.signing).into(),
                     parents: graph.heads(),
                     created_at: IsoTimestamp::parse("2026-10-07T00:00:00Z")?,
                     key_epoch: EventId::from_body_bytes(&CanonicalEventBodyBytes::from(
@@ -367,7 +375,7 @@ mod tests {
                     event,
                     expected_store_id: self.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph)
         }
 
@@ -386,8 +394,8 @@ mod tests {
                     VaultOperation::JoinApproved {
                         device_id: self.identity.app_id().clone(),
                         encryption_public_key: self.identity.public_key(),
-                        signing_public_key: self.signing.public_key(),
-                        label: MemberLabel::from_trusted("Owner".to_owned()),
+                        signing_public_key: (&self.signing).into(),
+                        label: MemberLabel::from("Owner".to_owned()),
                         secrets_key_ciphertext: envelopes.secrets_key,
                         members_key_ciphertext: envelopes.members_key,
                     },
@@ -410,8 +418,8 @@ mod tests {
             Ok(VaultOperation::JoinApproved {
                 device_id: recipient.identity.app_id().clone(),
                 encryption_public_key: recipient.identity.public_key(),
-                signing_public_key: recipient.signing.public_key(),
-                label: MemberLabel::from_trusted("Paired extension".to_owned()),
+                signing_public_key: (&recipient.signing).into(),
+                label: MemberLabel::from("Paired extension".to_owned()),
                 secrets_key_ciphertext: envelopes.secrets_key,
                 members_key_ciphertext: envelopes.members_key,
             })
@@ -541,7 +549,7 @@ mod tests {
         let publisher = CatalogPublisher::new()?;
         let recipient = CatalogPublisher::new()?;
         let recipient_key = recipient.identity.public_key();
-        let recipient_signer = recipient.signing.public_key();
+        let recipient_signer = crate::DeviceSigningPublicKey::from(&recipient.signing);
         let recipient_grant = EventGraphDeviceAccessRequest {
             expected_device_id: recipient.identity.app_id(),
             expected_public_key: &recipient_key,
@@ -585,7 +593,9 @@ mod tests {
                 recipient: &EventGraphDeviceAccessRequest {
                     expected_device_id: publisher.identity.app_id(),
                     expected_public_key: &publisher.identity.public_key(),
-                    expected_signing_public_key: &publisher.signing.public_key(),
+                    expected_signing_public_key: &crate::DeviceSigningPublicKey::from(
+                        &publisher.signing
+                    ),
                 },
             })
             .is_err()
@@ -632,7 +642,9 @@ mod tests {
                 recipient: &EventGraphDeviceAccessRequest {
                     expected_device_id: recipient.identity.app_id(),
                     expected_public_key: &recipient.identity.public_key(),
-                    expected_signing_public_key: &recipient.signing.public_key(),
+                    expected_signing_public_key: &crate::DeviceSigningPublicKey::from(
+                        &recipient.signing
+                    ),
                 },
             })
             .is_err()
@@ -655,8 +667,8 @@ mod tests {
             operations: vec![VaultOperation::JoinApproved {
                 device_id: device_id.clone(),
                 encryption_public_key: member.identity.public_key(),
-                signing_public_key: member.signing.public_key(),
-                label: MemberLabel::from_trusted("Second publisher".to_owned()),
+                signing_public_key: (&member.signing).into(),
+                label: MemberLabel::from("Second publisher".to_owned()),
                 secrets_key_ciphertext: envelopes.secrets_key,
                 members_key_ciphertext: envelopes.members_key,
             }],
@@ -681,11 +693,11 @@ mod tests {
                 device_id: device_id.clone(),
             }],
         })?;
-        assert!(!EventGraphDeviceAccess::new(&revoked).has_access(
+        assert!(!EventGraphDeviceAccess::from(&revoked).has_access(
             &EventGraphDeviceAccessRequest {
                 expected_device_id: device_id,
                 expected_public_key: &member.identity.public_key(),
-                expected_signing_public_key: &member.signing.public_key(),
+                expected_signing_public_key: &crate::DeviceSigningPublicKey::from(&member.signing),
             }
         )?);
         let mut signed: SignedSearchCatalogHint = serde_json::from_str(&encoded.0)?;

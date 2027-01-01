@@ -10,12 +10,12 @@
 //! a row whose sign-in named no account holds the old token, which a refresh
 //! has just replaced.
 
+use super::draft::SignInProjection;
 use serde::Deserialize;
 use tsify::Tsify;
 
 use crate::{
-    AuthProvidersSnapshot, GoogleDriveProvider, ICloudProvider, OAuthAccountIdentity,
-    OAuthFileProvider, ProviderDraft, StorageProvider, StoredProvider,
+    AuthProvidersSnapshot, OAuthAccountIdentity, OAuthFileProvider, ProviderDraft, StoredProvider,
 };
 
 /// A draft holding a fresh sign-in, and the saved rows it may belong to.
@@ -26,101 +26,67 @@ pub struct ProviderSignInUpdate {
     pub draft: ProviderDraft,
 }
 
-/// Whose sign-in a fresh account is, against a saved row's account.
-enum SignInAccount {
-    /// The row's own sign-in, keeping whichever account is known: the saved
-    /// one first, as a save's merge does.
-    Own(OAuthAccountIdentity),
-    /// Two different known accounts are two providers.
-    Other,
+/// A refresh can name several rows, including one without an account.
+enum SignInMatch {
+    Same,
+    AnotherTarget,
+    AnotherAccount,
 }
 
-impl SignInAccount {
-    fn between(saved: &OAuthAccountIdentity, fresh: &OAuthAccountIdentity) -> Self {
-        match (saved, fresh) {
+impl OAuthFileProvider {
+    fn sign_in_match(&self, fresh: &Self) -> SignInMatch {
+        match (self, fresh) {
+            (Self::GoogleDrive(saved), Self::GoogleDrive(new))
+                if saved.folder_id == new.folder_id => {}
+            (Self::ICloud(saved), Self::ICloud(new)) if saved.share_target == new.share_target => {}
+            (Self::GoogleDrive(_) | Self::ICloud(_), Self::GoogleDrive(_) | Self::ICloud(_)) => {
+                return SignInMatch::AnotherTarget;
+            }
+        }
+        match (self.account(), fresh.account()) {
+            (OAuthAccountIdentity::Email(saved), OAuthAccountIdentity::Email(new))
+                if saved.trim() != new.trim() =>
+            {
+                SignInMatch::AnotherAccount
+            }
             (
-                OAuthAccountIdentity::Email(saved_email),
-                OAuthAccountIdentity::Email(fresh_email),
-            ) if saved_email.trim() != fresh_email.trim() => Self::Other,
-            (OAuthAccountIdentity::Email(_), _) => Self::Own(saved.clone()),
-            (OAuthAccountIdentity::Unknown, _) => Self::Own(fresh.clone()),
+                OAuthAccountIdentity::Email(_) | OAuthAccountIdentity::Unknown,
+                OAuthAccountIdentity::Email(_) | OAuthAccountIdentity::Unknown,
+            ) => SignInMatch::Same,
         }
     }
 }
 
 impl ProviderSignInUpdate {
-    /// The snapshot with the draft's sign-in in every saved row of its
-    /// target and account. A draft that is not signed in, or not bound to
-    /// its target yet, belongs to no saved row and changes nothing.
+    /// Each row of this target and account gets the complete authorization.
+    /// Keep any account the row already knows. Only additional matches need
+    /// a second copy of the credential.
     #[must_use]
     pub fn apply(self) -> AuthProvidersSnapshot {
-        let Self { snapshot, draft } = self;
-        let fresh = match draft {
-            ProviderDraft::OauthFile(oauth) => match oauth.complete() {
-                Ok(fresh) => fresh,
-                Err(_) => return snapshot,
-            },
-            ProviderDraft::Local {}
-            | ProviderDraft::LocalFolder(_)
-            | ProviderDraft::Github(_)
-            | ProviderDraft::S3(_) => return snapshot,
+        let Self {
+            mut snapshot,
+            draft,
+        } = self;
+        let SignInProjection::Bound(fresh) = SignInProjection::from(draft) else {
+            return snapshot;
         };
-        AuthProvidersSnapshot {
-            providers: snapshot
-                .providers
-                .into_iter()
-                .map(|row| row.with_sign_in(&fresh))
-                .collect(),
-            active_vault_store_id: snapshot.active_vault_store_id,
-        }
-    }
-}
-
-impl StorageProvider {
-    fn with_sign_in(self, fresh: &OAuthFileProvider) -> Self {
-        match self.provider {
-            StoredProvider::OauthFile(saved) => Self {
-                provider: StoredProvider::OauthFile(saved.with_sign_in(fresh)),
-                ..self
-            },
-            other => Self {
-                provider: other,
-                ..self
-            },
-        }
-    }
-}
-
-impl OAuthFileProvider {
-    /// This saved provider after a fresh sign-in: one to its own target and
-    /// account replaces its authorization as one unit. One to another target
-    /// or another known account leaves it as it is.
-    fn with_sign_in(self, fresh: &Self) -> Self {
-        let account = match SignInAccount::between(self.account(), fresh.account()) {
-            SignInAccount::Own(account) => account,
-            SignInAccount::Other => return self,
+        let mut matching = snapshot.providers.iter_mut().filter_map(|row| {
+            let StoredProvider::OauthFile(saved) = &mut row.provider else {
+                return None;
+            };
+            match saved.sign_in_match(&fresh) {
+                SignInMatch::Same => Some(saved),
+                SignInMatch::AnotherTarget | SignInMatch::AnotherAccount => None,
+            }
+        });
+        let Some(first) = matching.next() else {
+            return snapshot;
         };
-        match (self, fresh) {
-            (Self::GoogleDrive(saved), Self::GoogleDrive(signed_in))
-                if saved.folder_id == signed_in.folder_id =>
-            {
-                Self::GoogleDrive(GoogleDriveProvider {
-                    authorization: signed_in.authorization.clone(),
-                    account,
-                    folder_id: saved.folder_id,
-                })
-            }
-            (Self::ICloud(saved), Self::ICloud(signed_in))
-                if saved.share_target == signed_in.share_target =>
-            {
-                Self::ICloud(ICloudProvider {
-                    web_auth_token: signed_in.web_auth_token.clone(),
-                    account,
-                    share_target: saved.share_target,
-                })
-            }
-            (saved, _) => saved,
+        for saved in matching {
+            *saved = fresh.clone().merged_into(saved);
         }
+        *first = fresh.merged_into(first);
+        snapshot
     }
 }
 
@@ -129,7 +95,8 @@ mod tests {
     use super::ProviderSignInUpdate;
     use crate::{
         ActiveVaultScope, AuthProvidersSnapshot, GoogleDriveAccess, GoogleDriveAuthorization,
-        GoogleDriveFolderId, ICloudAccess, ICloudShareTargetId, OAuthAccountIdentity,
+        GoogleDriveFolderBinding, GoogleDriveFolderId, GoogleDriveSignInRequest, ICloudAccess,
+        ICloudShareBinding, ICloudShareTargetId, ICloudSignInRequest, OAuthAccountIdentity,
         OAuthFilePreset, OAuthFileProvider, ProviderDraft, ProviderKind, ProviderSecretText,
         StorageProvider, StoredProvider,
     };
@@ -163,31 +130,28 @@ mod tests {
         }
     }
 
-    fn fresh_drive(account: OAuthAccountIdentity) -> anyhow::Result<GoogleDriveAccess> {
-        Ok(GoogleDriveAccess {
-            authorization: GoogleDriveAuthorization::fixture("TEST-ONLY-fresh-drive")?,
-            account,
-        })
+    impl GoogleDriveAccess {
+        fn refresh_fixture(account: OAuthAccountIdentity) -> anyhow::Result<Self> {
+            Ok(Self {
+                authorization: GoogleDriveAuthorization::fixture("TEST-ONLY-fresh-drive")?,
+                account,
+            })
+        }
     }
 
-    /// A Drive draft signed in afresh and bound to `folder_id`.
-    fn drive_draft(
-        folder_id: &str,
-        account: OAuthAccountIdentity,
-    ) -> anyhow::Result<ProviderDraft> {
-        Ok(
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive))
-                .with_google_drive_folder(GoogleDriveFolderId::parse(folder_id)?)?
-                .with_google_drive_access(fresh_drive(account)?),
-        )
-    }
-
-    fn drive_of(row: &StorageProvider) -> anyhow::Result<(&str, &OAuthAccountIdentity)> {
-        match &row.provider {
-            StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(drive)) => {
-                Ok((drive.authorization.access_token.expose(), &drive.account))
+    impl GoogleDriveFolderId {
+        fn signed_in_fixture(self, access: GoogleDriveAccess) -> anyhow::Result<ProviderDraft> {
+            Ok(GoogleDriveSignInRequest {
+                draft: GoogleDriveFolderBinding {
+                    draft: ProviderDraft::from(ProviderKind::OauthFile(
+                        OAuthFilePreset::GoogleDrive,
+                    )),
+                    folder_id: self,
+                }
+                .apply()?,
+                access,
             }
-            _ => anyhow::bail!("{} should be a Drive row", row.id),
+            .apply())
         }
     }
 
@@ -206,7 +170,8 @@ mod tests {
                 icloud.clone(),
                 github.clone(),
             ]),
-            draft: drive_draft("folder-1", email("a@b.c"))?,
+            draft: GoogleDriveFolderId::parse("folder-1")?
+                .signed_in_fixture(GoogleDriveAccess::refresh_fixture(email("a@b.c"))?)?,
         }
         .apply();
 
@@ -237,25 +202,40 @@ mod tests {
     fn a_sign_in_naming_no_account_keeps_each_rows_known_account() -> anyhow::Result<()> {
         let updated = ProviderSignInUpdate {
             snapshot: snapshot(vec![drive_row("named", "folder-1", email("a@b.c"))?]),
-            draft: drive_draft("folder-1", OAuthAccountIdentity::Unknown)?,
+            draft: GoogleDriveFolderId::parse("folder-1")?.signed_in_fixture(
+                GoogleDriveAccess::refresh_fixture(OAuthAccountIdentity::Unknown)?,
+            )?,
         }
         .apply();
         let [row] = updated.providers.as_slice() else {
             anyhow::bail!("the row stays");
         };
-        assert_eq!(drive_of(row)?, ("TEST-ONLY-fresh-drive", &email("a@b.c")));
+        let StoredProvider::OauthFile(OAuthFileProvider::GoogleDrive(drive)) = &row.provider else {
+            anyhow::bail!("the saved row remains a Drive row");
+        };
+        assert_eq!(
+            drive.authorization,
+            GoogleDriveAuthorization::fixture("TEST-ONLY-fresh-drive")?
+        );
+        assert_eq!(drive.account, email("a@b.c"));
         Ok(())
     }
 
     #[test]
     fn a_fresh_icloud_sign_in_reaches_the_rows_of_its_share() -> anyhow::Result<()> {
         let drive = drive_row("drive", "folder-1", OAuthAccountIdentity::Unknown)?;
-        let draft = ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::ICloud))
-            .with_icloud_share(ICloudShareTargetId::fixture()?)?
-            .with_icloud_access(ICloudAccess {
+        let draft = ICloudSignInRequest {
+            draft: ICloudShareBinding {
+                draft: ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::ICloud)),
+                share_target: ICloudShareTargetId::fixture()?,
+            }
+            .apply()?,
+            access: ICloudAccess {
                 web_auth_token: ProviderSecretText::try_from("TEST-ONLY-fresh-icloud".to_owned())?,
                 account: email("m@icloud.com"),
-            });
+            },
+        }
+        .apply();
         let updated = ProviderSignInUpdate {
             snapshot: snapshot(vec![
                 icloud_row("icloud", OAuthAccountIdentity::Unknown)?,
@@ -270,7 +250,10 @@ mod tests {
         let StoredProvider::OauthFile(OAuthFileProvider::ICloud(icloud)) = &icloud.provider else {
             anyhow::bail!("the first row should be an iCloud row");
         };
-        assert_eq!(icloud.web_auth_token.expose(), "TEST-ONLY-fresh-icloud");
+        assert_eq!(
+            icloud.web_auth_token,
+            ProviderSecretText::try_from("TEST-ONLY-fresh-icloud".to_owned())?
+        );
         assert_eq!(icloud.account, email("m@icloud.com"));
         assert_eq!(icloud.share_target, ICloudShareTargetId::fixture()?);
         assert_eq!(kept, &drive);
@@ -286,15 +269,22 @@ mod tests {
         let drive = ProviderKind::OauthFile(OAuthFilePreset::GoogleDrive);
         for draft in [
             // Bound to the folder, not signed in.
-            ProviderDraft::begin(drive)
-                .with_google_drive_folder(GoogleDriveFolderId::parse("folder-1")?)?,
+            GoogleDriveFolderBinding {
+                draft: ProviderDraft::from(drive),
+                folder_id: GoogleDriveFolderId::parse("folder-1")?,
+            }
+            .apply()?,
             // Signed in, with no folder yet.
-            ProviderDraft::begin(drive).with_google_drive_access(fresh_drive(email("a@b.c"))?),
-            ProviderDraft::begin(ProviderKind::OauthFile(OAuthFilePreset::ICloud)),
+            GoogleDriveSignInRequest {
+                draft: ProviderDraft::from(drive),
+                access: GoogleDriveAccess::refresh_fixture(email("a@b.c"))?,
+            }
+            .apply(),
+            ProviderDraft::from(ProviderKind::OauthFile(OAuthFilePreset::ICloud)),
             ProviderDraft::from(StoredProvider::github_fixture()?),
-            ProviderDraft::begin(ProviderKind::Local),
+            ProviderDraft::from(ProviderKind::Local),
         ] {
-            let kind = draft.kind();
+            let kind = ProviderKind::from(&draft);
             assert_eq!(
                 ProviderSignInUpdate {
                     snapshot: rows.clone(),

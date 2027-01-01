@@ -42,10 +42,7 @@ impl PendingSentinelGenesisFinalization {
         let yaml = nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
             &output.stored_records,
             VaultStoreIdentityRef::Assigned(&store_id),
-            match &vault_name {
-                VaultNameState::Unnamed => VaultNameRef::Unnamed,
-                VaultNameState::Named(name) => VaultNameRef::Named(name),
-            },
+            VaultNameRef::from(&vault_name),
             VaultVersionWrite::Initial,
             &output.architecture,
         )?;
@@ -195,7 +192,7 @@ impl NookVaultManager {
         let ready = match session.prepare(signing.signing_key()) {
             Ok(ready) => ready,
             Err(rejected) => {
-                let (session, error) = rejected.into_parts();
+                let (session, error) = <(_, _)>::from(rejected);
                 self.sentinel_genesis = GenesisCeremony::from(session);
                 return Err(error.into());
             }
@@ -228,7 +225,7 @@ impl NookVaultManager {
     ) -> Result<NookSentinelGenesisFinalizeResult, NookError> {
         let records = nook_core::VaultFormatDocument::from(pending.yaml.as_str()).read_records()?;
         pending.architecture.validate_records(&records)?;
-        let meta = VaultMetaState::from_stored_records(&records)?;
+        let meta = VaultMetaState::try_from(records.as_slice())?;
 
         NookDatabase::save_to_indexed_db(&pending.yaml).await?;
         self.vault.reset();
@@ -256,7 +253,7 @@ impl NookVaultManager {
                 expected_request: &pending.request,
                 identity: &identity,
             })
-            .and_then(nook_core::CheckedSentinelGenesisDelivery::into_record)?;
+            .and_then(nook_core::StoredSecretRecord::try_from)?;
         let stored_json = serde_json::to_string(&StoredSentinelGenesisDelivery {
             request: pending.request.clone(),
             delivery: own_delivery.clone(),
@@ -342,7 +339,7 @@ mod tests {
                 Ok(_) => return Err(anyhow::anyhow!("expected finalization failure")),
             };
             assert_eq!(
-                error.failure(),
+                nook_core::NookFailure::from(&error),
                 nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
                     nook_core::EnginePrecondition::SentinelGenesisInactive
                 ))

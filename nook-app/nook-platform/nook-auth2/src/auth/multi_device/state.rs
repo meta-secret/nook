@@ -49,7 +49,7 @@ pub struct SentinelParticipantEntry {
 /// Single classification site for the record kinds that share the
 /// `StoredSecretRecord { key, secret_type, value }` wire shape.
 ///
-/// `StoredSecretRecord::classify` decodes this outcome once. Consumers select
+/// `VaultMetaRecord::try_from` decodes this outcome once. Consumers select
 /// the typed variant rather than probing the raw record with boolean helpers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultMetaRecordV2 {
@@ -104,7 +104,7 @@ impl StoredSecretRecord {
     /// Check stored payload framing without claiming to authenticate any ciphertext.
     #[must_use]
     pub fn is_protected_for_storage(&self) -> bool {
-        let Ok(record) = self.classify() else {
+        let Ok(record) = VaultMetaRecord::try_from(self) else {
             return false;
         };
         match record {
@@ -121,45 +121,55 @@ impl StoredSecretRecord {
             }
         }
     }
+}
 
-    pub fn classify(&self) -> MultiDeviceResult<VaultMetaRecord> {
-        let record = self.classify_current()?;
-        Ok(VaultMetaRecordVersions::V2(record).curr())
+impl TryFrom<&StoredSecretRecord> for VaultMetaRecordV2 {
+    type Error = MultiDeviceError;
+
+    fn try_from(record: &StoredSecretRecord) -> MultiDeviceResult<Self> {
+        Ok(VaultMetaRecordVersions::try_from(record)?.curr())
     }
+}
 
-    fn classify_current(&self) -> MultiDeviceResult<VaultMetaRecordV2> {
-        let key = self.key.as_str();
-        if let RecordTypeDeclarationV1::Secret(kind) = self.secret_type {
-            return Ok(VaultMetaRecordV2::Secret(
+impl TryFrom<&StoredSecretRecord> for VaultMetaRecordVersions {
+    type Error = MultiDeviceError;
+
+    fn try_from(record: &StoredSecretRecord) -> MultiDeviceResult<Self> {
+        let key = record.key.as_str();
+        if let RecordTypeDeclarationV1::Secret(kind) = record.secret_type {
+            return Ok(Self::V2(VaultMetaRecordV2::Secret(
                 SecretId::parse(key)?,
                 kind,
-                self.value.clone(),
-            ));
+                record.value.clone(),
+            )));
         }
         if let Some(id) = key.strip_prefix(SENTINEL_SHARE_RECORD_PREFIX) {
-            return Ok(VaultMetaRecordV2::SentinelShare(
+            return Ok(Self::V2(VaultMetaRecordV2::SentinelShare(
                 AppId::parse(id)?,
-                SentinelShareEnvelope::parse_sentinel_share_envelope(self.value.as_str())?,
-            ));
+                SentinelShareEnvelope::parse_sentinel_share_envelope(record.value.as_str())?,
+            )));
         }
         if let Some(id) = key.strip_prefix(MEMBER_RECORD_PREFIX) {
-            return Ok(VaultMetaRecordV2::Member(
+            return Ok(Self::V2(VaultMetaRecordV2::Member(
                 AuthKeyId::parse(id)?,
-                self.value.clone(),
-            ));
+                record.value.clone(),
+            )));
         }
         if AuthKeyId::is_valid(key) {
-            return Ok(VaultMetaRecordV2::Auth(
+            return Ok(Self::V2(VaultMetaRecordV2::Auth(
                 AuthKeyId::parse(key)?,
-                AuthEnvelopes::parse(self.value.as_str())?,
-            ));
+                AuthEnvelopes::parse(record.value.as_str())?,
+            )));
         }
         if AppId::is_valid(key) {
-            let join = JoinRequest::parse_json(self.value.as_str())?;
+            let join = JoinRequest::parse_json(record.value.as_str())?;
             if join.device_id.as_str() != key {
                 return Err(MultiDeviceError::InvalidMemberId);
             }
-            return Ok(VaultMetaRecordV2::Join(join.device_id.clone(), join));
+            return Ok(Self::V2(VaultMetaRecordV2::Join(
+                join.device_id.clone(),
+                join,
+            )));
         }
         Err(MultiDeviceError::MissingSecretType {
             key: key.to_owned(),
@@ -167,47 +177,49 @@ impl StoredSecretRecord {
     }
 }
 
-impl VaultMetaRecordV2 {
-    /// Wire-boundary encoding back to the shared `StoredSecretRecord` shape.
-    pub fn to_stored(&self) -> MultiDeviceResult<StoredSecretRecord> {
-        Ok(match self {
-            Self::Secret(id, secret_type, payload) => StoredSecretRecord {
-                key: id.clone(),
-                secret_type: RecordTypeDeclarationV1::Secret(*secret_type),
-                value: payload.clone(),
+/// Encode a typed record into its storage representation.
+impl TryFrom<VaultMetaRecordV2> for StoredSecretRecord {
+    type Error = MultiDeviceError;
+
+    fn try_from(record: VaultMetaRecordV2) -> MultiDeviceResult<Self> {
+        Ok(match record {
+            VaultMetaRecordV2::Secret(id, secret_type, payload) => Self {
+                key: id,
+                secret_type: RecordTypeDeclarationV1::Secret(secret_type),
+                value: payload,
             },
-            Self::Auth(auth_id, envelopes) => StoredSecretRecord {
+            VaultMetaRecordV2::Auth(auth_id, envelopes) => Self {
                 key: SecretId::from_vault_record(auth_id.as_str()),
                 secret_type: RecordTypeDeclarationV1::Undeclared,
-                value: StoredRecordPayload::from_trusted(
-                    serde_json::to_string(envelopes)
+                value: StoredRecordPayload::from(
+                    serde_json::to_string(&envelopes)
                         .map_err(MultiDeviceError::AuthEnvelopesSerialize)?,
                 ),
             },
-            Self::Join(id, join) => {
+            VaultMetaRecordV2::Join(id, join) => {
                 join.validate()?;
-                if id != &join.device_id {
+                if id != join.device_id {
                     return Err(MultiDeviceError::InvalidMemberId);
                 }
-                StoredSecretRecord {
+                Self {
                     key: SecretId::from_vault_record(join.device_id.as_str()),
                     secret_type: RecordTypeDeclarationV1::Undeclared,
-                    value: StoredRecordPayload::from_trusted(
-                        serde_json::to_string(join)
+                    value: StoredRecordPayload::from(
+                        serde_json::to_string(&join)
                             .map_err(MultiDeviceError::JoinRequestSerialize)?,
                     ),
                 }
             }
-            Self::Member(auth_id, payload) => StoredSecretRecord {
+            VaultMetaRecordV2::Member(auth_id, payload) => Self {
                 key: SecretId::from_vault_record(&auth_id.member_record_key()),
                 secret_type: RecordTypeDeclarationV1::Undeclared,
-                value: payload.clone(),
+                value: payload,
             },
-            Self::SentinelShare(device_id, share) => StoredSecretRecord {
-                key: SecretId::from_vault_record(&AppId::sentinel_share_record_key(device_id)),
+            VaultMetaRecordV2::SentinelShare(device_id, share) => Self {
+                key: SecretId::from_vault_record(&AppId::sentinel_share_record_key(&device_id)),
                 secret_type: RecordTypeDeclarationV1::Undeclared,
-                value: StoredRecordPayload::from_trusted(
-                    serde_json::to_string(share)
+                value: StoredRecordPayload::from(
+                    serde_json::to_string(&share)
                         .map_err(MultiDeviceError::SentinelShareSerialize)?,
                 ),
             },
@@ -219,7 +231,7 @@ impl VaultMetaRecordV2 {
 /// one bucket per record kind instead of four implicit kinds sharing one map.
 ///
 /// Built from / flattened back to `StoredSecretRecord` rows at the wire
-/// boundary via [`VaultMetaState::from_stored_records`] /
+/// boundary via [`VaultMetaState::try_from`] /
 /// [`VaultMetaState::to_stored_records`] so on-disk YAML shape is
 /// unaffected — this type only changes how the meta cache is held and
 /// mutated in memory.
@@ -247,7 +259,7 @@ impl TryFrom<&[StoredSecretRecord]> for CheckedMemberRecords {
     fn try_from(records: &[StoredSecretRecord]) -> MultiDeviceResult<Self> {
         let mut members = HashMap::new();
         for record in records {
-            if let VaultMetaRecord::Member(auth_id, payload) = record.classify()? {
+            if let VaultMetaRecord::Member(auth_id, payload) = VaultMetaRecord::try_from(record)? {
                 members.insert(auth_id, payload);
             }
         }
@@ -258,6 +270,18 @@ impl TryFrom<&[StoredSecretRecord]> for CheckedMemberRecords {
 impl CheckedMemberRecords {
     pub(super) fn install(self, state: &mut VaultMetaState) {
         state.members = self.members;
+    }
+}
+
+impl TryFrom<&[StoredSecretRecord]> for VaultMetaState {
+    type Error = MultiDeviceError;
+
+    fn try_from(records: &[StoredSecretRecord]) -> MultiDeviceResult<Self> {
+        let mut state = Self::default();
+        for record in records {
+            state.apply_record(record)?;
+        }
+        Ok(state)
     }
 }
 
@@ -273,17 +297,9 @@ impl VaultMetaState {
             && self.sentinel_participants.is_empty()
     }
 
-    pub fn from_stored_records(records: &[StoredSecretRecord]) -> MultiDeviceResult<Self> {
-        let mut state = Self::default();
-        for record in records {
-            state.apply_record(record)?;
-        }
-        Ok(state)
-    }
-
     /// Insert or overwrite whichever bucket `record` classifies into.
     pub fn apply_record(&mut self, record: &StoredSecretRecord) -> MultiDeviceResult<()> {
-        match (record).classify()? {
+        match VaultMetaRecord::try_from(record)? {
             VaultMetaRecord::Secret(id, secret_type, payload) => {
                 self.secrets.insert(id, (secret_type, payload));
             }
@@ -351,16 +367,18 @@ impl VaultMetaState {
             });
         }
         for (auth_id, envelopes) in &self.auth {
-            if let Ok(record) =
-                VaultMetaRecord::Auth(auth_id.clone(), envelopes.clone()).to_stored()
-            {
+            if let Ok(record) = StoredSecretRecord::try_from(VaultMetaRecord::Auth(
+                auth_id.clone(),
+                envelopes.clone(),
+            )) {
                 records.push(record);
             }
         }
         for join in self.joins.values() {
-            if let Ok(record) =
-                VaultMetaRecord::Join(join.device_id.clone(), join.clone()).to_stored()
-            {
+            if let Ok(record) = StoredSecretRecord::try_from(VaultMetaRecord::Join(
+                join.device_id.clone(),
+                join.clone(),
+            )) {
                 records.push(record);
             }
         }
@@ -372,9 +390,10 @@ impl VaultMetaState {
             });
         }
         for (device_id, share) in &self.sentinel_shares {
-            if let Ok(record) =
-                VaultMetaRecord::SentinelShare(device_id.clone(), share.clone()).to_stored()
-            {
+            if let Ok(record) = StoredSecretRecord::try_from(VaultMetaRecord::SentinelShare(
+                device_id.clone(),
+                share.clone(),
+            )) {
                 records.push(record);
             }
         }
@@ -399,19 +418,23 @@ pub struct AppKey {
 }
 
 impl AppKey {
-    pub fn generate() -> MultiDeviceResult<Self> {
-        let identity = Identity::generate();
+    fn derive_app_id(identity: Identity) -> Self {
         let app_id = super::key_actions::AppKeyDerivation::app_id(&identity.to_public());
-        Ok(Self { identity, app_id })
+        Self { identity, app_id }
     }
+}
 
-    pub fn from_secret_str(secret: &DeviceIdentitySecret) -> MultiDeviceResult<Self> {
-        let identity = secret
-            .as_str()
-            .parse::<Identity>()
-            .map_err(|e| MultiDeviceError::InvalidDeviceIdentity(e.to_string()))?;
-        let app_id = super::key_actions::AppKeyDerivation::app_id(&identity.to_public());
-        Ok(Self { identity, app_id })
+impl TryFrom<&DeviceIdentitySecret> for AppKey {
+    type Error = MultiDeviceError;
+
+    fn try_from(secret: &DeviceIdentitySecret) -> MultiDeviceResult<Self> {
+        secret.parse_identity().map(Self::derive_app_id)
+    }
+}
+
+impl AppKey {
+    pub fn generate() -> MultiDeviceResult<Self> {
+        Ok(Self::derive_app_id(Identity::generate()))
     }
 
     #[must_use]
@@ -501,12 +524,12 @@ mod tests {
         let app = AppKey::generate()?;
         let row = app.auth_record(&SymmetricKey::generate()?, &SymmetricKey::generate()?)?;
         assert!(row.is_protected_for_storage());
-        let VaultMetaRecord::Auth(id, mut envelopes) = row.classify()? else {
+        let VaultMetaRecord::Auth(id, mut envelopes) = VaultMetaRecord::try_from(&row)? else {
             anyhow::bail!("expected auth row");
         };
         envelopes.secrets_key =
             AgeArmoredCiphertext::from_trusted("BEGIN AGE ENCRYPTED FILE".to_owned());
-        let malformed = VaultMetaRecord::Auth(id, envelopes).to_stored()?;
+        let malformed = StoredSecretRecord::try_from(VaultMetaRecord::Auth(id, envelopes))?;
         assert!(!malformed.is_protected_for_storage());
         Ok(())
     }
@@ -521,13 +544,13 @@ mod tests {
         let mut mislabeled = row.clone();
         mislabeled.secret_type = RecordTypeDeclarationV1::Secret(SecretType::Login);
         assert!(!mislabeled.is_protected_for_storage());
-        let current = row.classify()?;
+        let current = VaultMetaRecord::try_from(&row)?;
         let VaultMetaRecord::Join(_, request) = &current else {
             anyhow::bail!("expected a join request");
         };
         assert_eq!(request.signing_public_key, signer);
         assert_eq!(&JoinRequest::parse_json(row.value.as_str())?, request);
-        assert_eq!(current.to_stored()?, row);
+        assert_eq!(StoredSecretRecord::try_from(current)?, row);
         Ok(())
     }
 }

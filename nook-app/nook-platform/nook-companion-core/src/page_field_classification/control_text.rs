@@ -1,23 +1,14 @@
 //! Borrowed authentication text and its lexical matching vocabulary.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, derive_more::From)]
 #[serde(transparent)]
 pub struct AuthenticationControlText<'a> {
-    value: &'a str,
+    pub(super) value: &'a str,
 }
 
 /// The requested identity phrase found by lexical whole-word matching.
 pub(super) enum AuthenticationIdentityPhraseEvidence<'a> {
     Found(AuthenticationControlText<'a>),
     Absent,
-}
-impl<'a> AuthenticationControlText<'a> {
-    pub(super) fn as_str(&self) -> &'a str {
-        self.value
-    }
-    #[must_use]
-    pub fn new(value: &'a str) -> Self {
-        Self { value }
-    }
 }
 impl AuthenticationControlText<'_> {
     pub(super) fn identity_phrase_evidence<'a>(
@@ -28,9 +19,9 @@ impl AuthenticationControlText<'_> {
             .iter()
             .find(|phrase| self.contains_word_phrase(phrase))
         {
-            Some(phrase) => {
-                AuthenticationIdentityPhraseEvidence::Found(AuthenticationControlText::new(phrase))
-            }
+            Some(phrase) => AuthenticationIdentityPhraseEvidence::Found(
+                AuthenticationControlText::from(*phrase),
+            ),
             None => AuthenticationIdentityPhraseEvidence::Absent,
         }
     }
@@ -62,10 +53,9 @@ impl AuthenticationControlText<'_> {
             .to_ascii_lowercase()
     }
     pub(crate) fn contains_any_word(&self, needles: &[&str]) -> bool {
-        let haystack = self.value;
         needles
             .iter()
-            .any(|needle| AuthenticationControlText::new(haystack).contains_word_phrase(needle))
+            .any(|needle| self.contains_word_phrase(needle))
     }
     pub(crate) fn contains_word_phrase(&self, phrase: &str) -> bool {
         let haystack = self.value;

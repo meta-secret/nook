@@ -31,16 +31,9 @@ pub enum VaultAccessStatus {
     RemoteMissing,
 }
 
-impl VaultAccessStatus {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        self.into()
-    }
-}
-
 impl fmt::Display for VaultAccessStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        f.write_str((*self).into())
     }
 }
 
@@ -91,6 +84,7 @@ pub struct VaultContentMetadata {
 }
 
 /// Borrowed stored vault content awaiting a connect action.
+#[derive(derive_more::From)]
 pub struct VaultContent<'a> {
     document: VaultFormatDocument<'a>,
 }
@@ -113,7 +107,7 @@ impl TryFrom<&VaultContent<'_>> for ConnectProjection {
 
     fn try_from(content: &VaultContent<'_>) -> VaultResult<Self> {
         let records = content.document.read_records()?;
-        match VaultRecordView::new(&records).has_multi_device_records() {
+        match VaultRecordView::from(records.as_slice()).has_multi_device_records() {
             Ok(true) => Ok(Self::Existing(records)),
             Ok(false) => Ok(Self::NewVault),
             Err(cause) => Err(cause.into()),
@@ -145,15 +139,21 @@ impl VaultContent<'_> {
             .into()),
         }
     }
+}
+
+impl TryFrom<VaultContent<'_>> for VaultContentMetadata {
+    type Error = VaultError;
 
     /// Read all metadata from one validated projection without decrypting secrets.
-    pub fn capture_metadata(&self) -> VaultResult<VaultContentMetadata> {
+    fn try_from(content: VaultContent<'_>) -> VaultResult<Self> {
         Ok(VaultContentMetadata::try_from(
-            self.document.inspect(ProjectionRead::StoreId)?,
+            content.document.inspect(ProjectionRead::StoreId)?,
         )?)
     }
+}
 
-    /// Resolve both keys but retain only encrypted user records.
+impl VaultContent<'_> {
+    /// Resolve keys and retain encrypted records without decrypting user items.
     pub fn unlock(self, identity: &AppKey) -> VaultResult<UnlockedVault> {
         let projection = self.document.inspect(ProjectionRead::Architecture)?;
         DeviceRecords::try_from(projection)?
@@ -221,7 +221,7 @@ impl UnlockedVault {
     pub fn hydrate(self) -> VaultResult<LoadedVault> {
         let crypto = VaultCrypto::new(&self.secrets_key)?;
         let stored_records = self.meta.to_stored_records();
-        let user_records = VaultRecordView::new(&stored_records).user_records()?;
+        let user_records = VaultRecordView::from(stored_records.as_slice()).user_records()?;
         let db = Database::from_stored_records_with_crypto(&user_records, &crypto)?;
         Ok(LoadedVault {
             database: db,
@@ -245,14 +245,17 @@ mod tests {
 
     #[test]
     fn vault_access_status_labels_are_stable_across_host_bindings() {
-        assert_eq!(VaultAccessStatus::NewVault.as_str(), "new_vault");
-        assert_eq!(VaultAccessStatus::Ready.as_str(), "ready");
+        assert_eq!(<&str>::from(VaultAccessStatus::NewVault), "new_vault");
+        assert_eq!(<&str>::from(VaultAccessStatus::Ready), "ready");
         assert_eq!(
-            VaultAccessStatus::NeedsEnrollment.as_str(),
+            <&str>::from(VaultAccessStatus::NeedsEnrollment),
             "needs_enrollment"
         );
-        assert_eq!(VaultAccessStatus::JoinPending.as_str(), "join_pending");
-        assert_eq!(VaultAccessStatus::RemoteMissing.as_str(), "remote_missing");
+        assert_eq!(<&str>::from(VaultAccessStatus::JoinPending), "join_pending");
+        assert_eq!(
+            <&str>::from(VaultAccessStatus::RemoteMissing),
+            "remote_missing"
+        );
     }
     use crate::{
         DeviceMode, ReplicationType, SentinelPolicy, StoreId, VaultRecordSet, VaultResult,
@@ -263,13 +266,13 @@ mod tests {
         let record = StoredSecretRecord {
             key: SecretId::from_vault_record("secret_missingtype"),
             secret_type: RecordTypeDeclarationV1::Undeclared,
-            value: StoredRecordPayload::from_trusted(
+            value: StoredRecordPayload::from(
                 "-----BEGIN AGE ENCRYPTED FILE-----\ninvalid".to_owned(),
             ),
         };
 
         assert!(matches!(
-            record.classify(),
+            crate::VaultMetaRecord::try_from(&record),
             Err(MultiDeviceError::MissingSecretType { .. })
         ));
         assert!(VaultRecordSet::serialize_yaml(&[record]).is_err());

@@ -74,20 +74,24 @@ impl KnownSimpleVault {
             Self::Localhost => "https://localhost:5173/",
         }
     }
+}
 
-    /// Sentinel vault deployed beside this Simple vault.
-    ///
-    /// `meta-secret.io` has no Sentinel deployment; its Simple vault shares the
-    /// production Sentinel on `sentinel.nokey.sh`.
-    pub(crate) fn sentinel_vault_match(self) -> SentinelVaultMatch {
-        match self {
-            Self::Nokey | Self::MetaSecret => {
-                SentinelVaultMatch::MatchingBaseUrl(NOKEY_SENTINEL_VAULT_URL.to_owned())
+/// Sentinel vault deployed beside this Simple vault.
+///
+/// `meta-secret.io` has no Sentinel deployment; its Simple vault shares the
+/// production Sentinel on `sentinel.nokey.sh`.
+impl From<KnownSimpleVault> for SentinelVaultMatch {
+    fn from(known: KnownSimpleVault) -> Self {
+        match known {
+            KnownSimpleVault::Nokey | KnownSimpleVault::MetaSecret => {
+                Self::MatchingBaseUrl(NOKEY_SENTINEL_VAULT_URL.to_owned())
             }
-            Self::Localhost => SentinelVaultMatch::UnsupportedHost,
+            KnownSimpleVault::Localhost => Self::UnsupportedHost,
         }
     }
+}
 
+impl KnownSimpleVault {
     pub(crate) fn name_list() -> String {
         Self::ALL.map(Self::name).join(", ")
     }
@@ -116,15 +120,17 @@ impl SimpleVaultTarget {
     /// Download file-name suffix; an explicit URL keeps the unsuffixed names.
     #[must_use]
     pub fn downloads_suffix(&self) -> &'static str {
-        self.extension_identity_scope().downloads_suffix()
+        ExtensionIdentityScope::from(self).downloads_suffix()
     }
+}
 
-    /// Distribution of this build's package; an explicit URL keeps the channel rule.
-    #[must_use]
-    pub fn package_distribution(&self) -> ExtensionPackageDistribution {
-        self.extension_identity_scope().distribution()
+impl From<&SimpleVaultTarget> for ExtensionPackageDistribution {
+    fn from(target: &SimpleVaultTarget) -> Self {
+        ExtensionIdentityScope::from(target).into()
     }
+}
 
+impl SimpleVaultTarget {
     fn from_explicit_url(input: &str) -> Result<Self, SimpleVaultTargetError> {
         match Url::parse(input) {
             Ok(url) => SimpleVaultBaseUrl::try_from(url)
@@ -482,7 +488,7 @@ mod tests {
             let target = case.input.parse::<SimpleVaultTarget>()?;
             assert_eq!(target.downloads_suffix(), case.suffix, "{}", case.input);
             assert_eq!(
-                target.package_distribution(),
+                ExtensionPackageDistribution::from(&target),
                 case.distribution,
                 "{}",
                 case.input

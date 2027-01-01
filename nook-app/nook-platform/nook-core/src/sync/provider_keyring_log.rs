@@ -123,13 +123,12 @@ pub enum ListingKeyring {
     InUse(ListingAppKey),
 }
 
-impl ListingKeyring {
+impl From<&ListingKeyring> for KeyringSession {
     /// Whether a keyring is in use on this browser.
-    #[must_use]
-    pub fn session(&self) -> KeyringSession {
-        match self {
-            Self::NoKeyringInUse => KeyringSession::NoKeyring,
-            Self::InUse(_) => KeyringSession::KeyringInUse,
+    fn from(keyring: &ListingKeyring) -> Self {
+        match keyring {
+            ListingKeyring::NoKeyringInUse => KeyringSession::NoKeyring,
+            ListingKeyring::InUse(_) => KeyringSession::KeyringInUse,
         }
     }
 }
@@ -214,7 +213,7 @@ impl ProviderKeyringLogEvents {
                 },
             });
         }
-        let log = KeyringControlLog::new(keyring_id.clone())
+        let log = KeyringControlLog::from(keyring_id.clone())
             .union_storage_bytes(&events)
             .map_err(|rejection| rejection.cause)?;
         let verified = VerifiedKeyring::read(&log)?;
@@ -297,7 +296,7 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
+                signing_public_key: (&self.signer).into(),
                 label: MemberLabel::from(String::new()),
             }
         }
@@ -319,7 +318,7 @@ mod tests {
             keys: &keys,
         };
         let at_founding = founder.signing_at(&founding_time);
-        let mut log = KeyringControlLog::new(keyring_id.clone())
+        let mut log = KeyringControlLog::from(keyring_id.clone())
             .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                 keyring_id: &keyring_id,
                 founder: founder.keys(),
@@ -450,7 +449,7 @@ mod tests {
             let founder = Device::new()?;
             let at = IsoTimestamp::from_trusted("2026-10-28T08:00:00Z".to_owned());
             let keyring_id = KeyringId::generate()?;
-            let log = KeyringControlLog::new(keyring_id.clone())
+            let log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: founder.keys(),
@@ -834,7 +833,7 @@ mod tests {
                 signer: &self.signer,
             }
             .record(genesis)?;
-            Ok(KeyringControlLog::new(keyring_id).insert(recorded)?.log)
+            Ok(KeyringControlLog::from(keyring_id).insert(recorded)?.log)
         }
     }
 

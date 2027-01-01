@@ -339,6 +339,39 @@ mod tests {
     }
 
     #[test]
+    fn capture_validation_and_classification_reject_the_same_oversized_metadata()
+    -> anyhow::Result<()> {
+        let values =
+            LoginCapturedValueMatches::from(vec!["user".to_owned(), "password".to_owned()]);
+        let oversized = || "x".repeat(crate::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES + 1);
+        for (input_type, identity_text, autocomplete_tokens) in [
+            (oversized(), String::new(), Vec::new()),
+            (String::new(), oversized(), Vec::new()),
+            (String::new(), String::new(), vec![oversized()]),
+            (
+                String::new(),
+                String::new(),
+                vec![String::new(); crate::MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT as usize + 1],
+            ),
+        ] {
+            let mut capture = Fixture::capture()?;
+            let metadata = capture
+                .fields
+                .first_mut()
+                .ok_or_else(|| anyhow::anyhow!("username fixture"))?;
+            metadata.input_type = input_type;
+            metadata.identity_text = identity_text;
+            metadata.autocomplete_tokens = autocomplete_tokens;
+            let error = crate::LoginCaptureError::InvalidMetadata(
+                crate::LoginObservationError::FieldMetadataTooLong,
+            );
+            assert_eq!(capture.validate(), Err(error.clone()));
+            assert_eq!(capture.classify(&values), Err(error));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn first_ingress_rejects_mismatched_values_candidate_presence_and_origin() -> anyhow::Result<()>
     {
         let [request, ..] = Fixture::requests()?;

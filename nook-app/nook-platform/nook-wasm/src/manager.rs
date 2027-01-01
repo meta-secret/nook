@@ -27,14 +27,16 @@ struct StorageInstallation<'a> {
 use crate::AuthProviderDatabase;
 use crate::LoggerState;
 use crate::NookDatabase;
-use crate::VaultMemberProjectionRequest;
 use crate::storage::generation::SimpleGeneration;
 use crate::storage::local_folder::LocalFolderHandles;
 use nook_core::{
-    AppKey, DeviceIdentitySecret, MultiDeviceError, StorageConnection, SymmetricKey, VaultKeys,
-    VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef, VaultType, VaultVersionWrite,
+    AppKey, DeviceIdentitySecret, MultiDeviceError, StorageConnection, StorageMode, SymmetricKey,
+    VaultKeys, VaultNameRef, VaultSessionProjection, VaultStoreIdentityRef, VaultType,
+    VaultVersionWrite,
 };
-use nook_core::{VaultMetaState, VaultOperation};
+use nook_core::{
+    VaultContent, VaultContentMetadata, VaultMetaState, VaultOperation, VaultProjectionCache,
+};
 use secrecy::{ExposeSecret, SecretString};
 use std::mem;
 mod access_check;
@@ -88,10 +90,8 @@ pub use session::{NookVaultManager, NookVaultNameState};
 pub use status::{NookVaultStatusBatch, NookVaultStatusMessage, NookVaultStatusReceiver};
 mod grant_authority;
 
-#[cfg(test)]
-pub(in crate::manager) use prepared_provider::ProviderCacheRef;
 pub(in crate::manager) use prepared_provider::{
-    PreparedProvider, PreparedRemote, ProviderPreparation, ProviderSwitch,
+    PreparedProvider, PreparedRemote, ProviderCacheRef, ProviderPreparation, ProviderSwitch,
 };
 pub(in crate::manager) use session::{
     EventLogSessionState, OutboxTarget, RecoveryEnrollment, SearchCatalogRestore,
@@ -108,7 +108,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 impl NookVaultManager {
     #[wasm_bindgen(getter)]
     pub fn storage_mode(&self) -> String {
-        self.storage.mode().to_string()
+        StorageMode::from(&self.storage).to_string()
     }
 
     #[wasm_bindgen(getter, js_name = vaultApplication)]
@@ -142,7 +142,7 @@ impl NookVaultManager {
 
     #[wasm_bindgen(getter, js_name = vaultArchitecture)]
     pub fn vault_architecture(&self) -> NookVaultArchitecture {
-        NookVaultArchitecture::from_core(self.vault.architecture.clone())
+        NookVaultArchitecture::from(self.vault.architecture.clone())
     }
 
     #[wasm_bindgen]
@@ -150,12 +150,12 @@ impl NookVaultManager {
         &mut self,
         architecture: &NookVaultArchitecture,
     ) -> Result<(), crate::NookRejection> {
-        let architecture = architecture.to_core();
+        let architecture: &nook_core::VaultArchitecture = architecture.into();
         architecture.validate().map_err(NookError::from)?;
         self.application
             .validate_session_access(architecture.vault_type)
             .map_err(NookError::from)?;
-        if !self.vault.store_id.is_empty() && architecture != self.vault.architecture {
+        if !self.vault.store_id.is_empty() && architecture != &self.vault.architecture {
             return Err(NookError::invariant(
                 "Vault architecture is immutable after vault creation.",
             )
@@ -164,7 +164,7 @@ impl NookVaultManager {
         architecture
             .validate_records(&self.stored_records_snapshot())
             .map_err(NookError::from)?;
-        self.vault.architecture = architecture;
+        self.vault.architecture.clone_from(architecture);
         Ok(())
     }
 
@@ -177,10 +177,7 @@ impl NookVaultManager {
 
     #[wasm_bindgen(getter, js_name = vaultNameState)]
     pub fn vault_name_state(&self) -> NookVaultNameState {
-        match &self.vault.vault_name {
-            VaultNameState::Unnamed => NookVaultNameState::Unnamed,
-            VaultNameState::Named(_) => NookVaultNameState::Named,
-        }
+        (&self.vault.vault_name).into()
     }
 
     #[wasm_bindgen(getter, js_name = vaultName)]
@@ -202,7 +199,7 @@ impl NookVaultManager {
         self.ensure_vault_crypto_from_cache().await?;
         let ciphertext = self.vault.crypto.get()?.encrypt_value(trimmed)?;
         self.persist_vault_change(vec![VaultOperation::VaultNamed {
-            name: nook_core::OpaqueCiphertext::from_trusted(ciphertext.as_str().to_owned()),
+            name: nook_core::OpaqueCiphertext::from(ciphertext.as_str().to_owned()),
         }])
         .await?;
         Ok(())
@@ -229,7 +226,7 @@ impl NookVaultManager {
         }
         DeviceIdentitySecret::parse(self.device.identity_private_key.expose_secret())
             .ok()
-            .and_then(|secret| AppKey::from_secret_str(&secret).ok())
+            .and_then(|secret| AppKey::try_from(&secret).ok())
             .map(|identity| String::from(identity.public_key()))
             .unwrap_or_default()
     }
@@ -304,7 +301,7 @@ impl NookVaultManager {
         let offset = usize::try_from(offset).unwrap_or(usize::MAX);
         let limit = usize::try_from(limit).unwrap_or(nook_core::DEFAULT_SECRET_PAGE_SIZE);
         if let session::SessionCatalogAvailability::Ready(catalog) =
-            self.vault.catalog_availability()
+            session::SessionCatalogAvailability::from(&self.vault)
         {
             return Ok(catalog.query(query, secret_type_filter, offset.into(), limit.into()));
         }
@@ -321,29 +318,39 @@ impl NookVaultManager {
     /// Typed secret list for the active decrypted session.
     pub(crate) fn get_records(&self) -> Result<Vec<NookSecretRecord>, NookError> {
         let crypto = self.vault.crypto.get()?;
-        NookSecretRecord::records_to_vec(
-            self.vault
-                .meta
-                .secrets
-                .keys()
-                .map(|id| {
-                    nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto)
-                        .decrypt(id)
-                        .map_err(NookError::from)
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-        )
+        self.vault
+            .meta
+            .secrets
+            .keys()
+            .map(|id| {
+                nook_core::VaultSecretSession::new(&self.vault.meta.secrets, crypto)
+                    .decrypt(id)
+                    .map(NookSecretRecord::from)
+                    .map_err(NookError::from)
+            })
+            .collect()
     }
 
     pub(crate) fn pending_joins(&self) -> Result<Vec<NookJoinRequest>, NookError> {
-        NookJoinRequest::pending_joins_to_vec(&self.stored_records_snapshot())
+        Ok(
+            nook_core::VaultRecordView::from(self.stored_records_snapshot().as_slice())
+                .list_join_requests()?
+                .into_iter()
+                .map(NookJoinRequest::from)
+                .collect(),
+        )
     }
 
     pub(crate) fn vault_members(&self) -> Result<Vec<NookVaultMember>, NookError> {
-        NookVaultMember::vault_members_to_vec(VaultMemberProjectionRequest {
-            records: &self.stored_records_snapshot(),
-            members_key: &self.vault.crypto.keys()?.members_key,
-        })
+        Ok(
+            nook_core::VaultMember::resolve_member_roster(nook_core::ResolveMemberRosterRequest {
+                records: &self.stored_records_snapshot(),
+                members_key: &self.vault.crypto.keys()?.members_key,
+            })?
+            .into_iter()
+            .map(NookVaultMember::from)
+            .collect(),
+        )
     }
 
     pub(in crate::manager) fn serialize_current_projection_yaml(
@@ -359,10 +366,7 @@ impl NookVaultManager {
             nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
                 &records,
                 VaultStoreIdentityRef::Assigned(self.vault.store_id.as_str()),
-                match &self.vault.vault_name {
-                    VaultNameState::Unnamed => VaultNameRef::Unnamed,
-                    VaultNameState::Named(name) => VaultNameRef::Named(name),
-                },
+                VaultNameRef::from(&self.vault.vault_name),
                 VaultVersionWrite::Initial,
                 &self.vault.architecture,
             )?
@@ -370,12 +374,8 @@ impl NookVaultManager {
         )
     }
 
-    pub(in crate::manager) fn local_cache_ref(&self) -> String {
-        self.storage.provider.cache_ref().as_str().to_owned()
-    }
-
     pub(crate) fn device_identity(&self) -> Result<nook_core::AppKey, NookError> {
-        Ok(AppKey::from_secret_str(&DeviceIdentitySecret::parse(
+        Ok(AppKey::try_from(&DeviceIdentitySecret::parse(
             self.device.identity_private_key.expose_secret(),
         )?)?)
     }
@@ -410,7 +410,7 @@ impl NookVaultManager {
         &mut self,
         content: &str,
     ) -> Result<(), NookError> {
-        let metadata = nook_core::VaultContent::from(content).capture_metadata()?;
+        let metadata = VaultContentMetadata::try_from(VaultContent::from(content))?;
         self.application
             .validate_session_access(metadata.architecture.vault_type)?;
         self.vault.store_id = metadata.store_id;
@@ -424,7 +424,7 @@ impl NookVaultManager {
         &mut self,
         keys: VaultKeys,
     ) -> Result<(), NookError> {
-        let crypto = VaultCryptoState::unlock(keys)?;
+        let crypto = VaultCryptoState::try_from(keys)?;
         self.vault.projection = VaultSessionProjection::Unhydrated;
         self.event_log.checkpoint = event_log::PullCheckpoint::Unverified;
         self.vault.crypto = crypto;
@@ -468,7 +468,7 @@ impl NookVaultManager {
                 session_store = nook_core::StoreId::parse(self.vault.store_id.trim())?;
                 nook_core::ProjectionCacheScope::Vault(&session_store)
             };
-            Ok(nook_core::VaultProjectionCache::from(cache)
+            Ok(VaultProjectionCache::from(cache)
                 .bind(scope)?
                 .unlock(&identity)?)
         };
@@ -498,7 +498,7 @@ impl NookVaultManager {
         meta: &mut VaultMetaState,
         members_key: &SymmetricKey,
     ) -> Result<bool, NookError> {
-        match nook_core::VaultMetaGraphProjection::new(graph)
+        match nook_core::VaultMetaGraphProjection::from(graph)
             .project_member_records(meta, members_key)?
         {
             nook_core::MemberRecordProjection::Unchanged => Ok(false),
@@ -534,7 +534,7 @@ impl NookVaultManager {
 
     pub(in crate::manager) fn needs_genesis_persist(&self) -> Result<bool, NookError> {
         Ok(
-            !nook_core::VaultRecordView::new(&self.stored_records_snapshot())
+            !nook_core::VaultRecordView::from(self.stored_records_snapshot().as_slice())
                 .has_multi_device_records()?,
         )
     }
@@ -567,16 +567,15 @@ impl NookVaultManager {
             connection,
         } = installation;
         let previous = mem::replace(&mut self.storage.provider, prepared);
-        if let ProviderSwitch::OtherStorage = previous
-            .cache_ref()
-            .switch_to(&self.storage.provider.cache_ref())
+        if let ProviderSwitch::OtherStorage = ProviderCacheRef::from(&previous)
+            .switch_to(&ProviderCacheRef::from(&self.storage.provider))
         {
             self.clear_keyring_passkey_check();
             self.vault.vault_name = VaultNameState::Unnamed;
         }
         if let PreparedProvider::Remote(remote) = &self.storage.provider {
             self.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-                provider: remote.cache_ref(),
+                provider: remote.into(),
                 connection: connection.clone(),
             });
         }
@@ -608,7 +607,7 @@ impl NookVaultManager {
 mod tests {
     use super::*;
     use crate::test_fixtures::WasmFixture;
-    use nook_core::{StorageMode, VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite};
+    use nook_core::{VaultNameRef, VaultStoreIdentityRef, VaultVersionWrite};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -616,12 +615,22 @@ mod tests {
         let mut manager = NookVaultManager::new();
 
         manager.assign_vault_name("  Personal  ");
+        assert_eq!(manager.vault_name_state(), NookVaultNameState::Named);
+        assert_eq!(
+            VaultNameRef::from(&manager.vault.vault_name),
+            VaultNameRef::Named("Personal")
+        );
         assert!(matches!(
             manager.vault.vault_name,
             VaultNameState::Named(ref name) if name == "Personal"
         ));
 
         manager.assign_vault_name(" \t ");
+        assert_eq!(manager.vault_name_state(), NookVaultNameState::Unnamed);
+        assert_eq!(
+            VaultNameRef::from(&manager.vault.vault_name),
+            VaultNameRef::Unnamed
+        );
         assert!(matches!(manager.vault.vault_name, VaultNameState::Unnamed));
     }
 
@@ -650,7 +659,7 @@ mod tests {
             PreparedProvider::github_fixture("provider-token", "owner/repo")?;
         manager.vault.store_id = "store_sessionreset1".to_owned();
         manager.sync_outbox = SyncOutbox::Bound(OutboxTarget {
-            provider: manager.storage.provider.cache_ref(),
+            provider: (&manager.storage.provider).into(),
             connection: StorageConnection::Local,
         });
 
@@ -658,7 +667,10 @@ mod tests {
 
         assert_eq!(manager.device.id, "device-stable");
         assert!(manager.device.has_private_key());
-        assert_eq!(manager.local_cache_ref(), "github:owner/repo:");
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("github:owner/repo:")
+        );
         assert!(manager.vault.store_id.is_empty());
         assert!(matches!(manager.sync_outbox, SyncOutbox::Unbound));
         Ok(())
@@ -712,17 +724,29 @@ mod tests {
     /// The cache names stay the ones this browser has always stored under.
     fn local_cache_reference_names_each_prepared_storage() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
-        assert_eq!(manager.local_cache_ref(), "local");
-        manager.storage.provider = PreparedProvider::github_fixture("token", "owner/repo")?;
-        assert_eq!(manager.local_cache_ref(), "github:owner/repo:");
-        manager.storage.provider = PreparedProvider::drive_fixture("token", "folder-a")?;
-        assert_eq!(manager.local_cache_ref(), "drive:folder-a");
-        manager.storage.provider = PreparedProvider::drive_fixture("token", "folder-b")?;
-        assert_eq!(manager.local_cache_ref(), "drive:folder-b");
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
         assert_eq!(
-            manager.local_cache_ref(),
-            "s3:http://127.0.0.1:8333/nook-dev/e2e"
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("local")
+        );
+        manager.storage.provider = PreparedProvider::github_fixture("token", "owner/repo")?;
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("github:owner/repo:")
+        );
+        manager.storage.provider = PreparedProvider::drive_fixture("token", "folder-a")?;
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("drive:folder-a")
+        );
+        manager.storage.provider = PreparedProvider::drive_fixture("token", "folder-b")?;
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("drive:folder-b")
+        );
+        manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
+        assert_eq!(
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
         );
         Ok(())
     }
@@ -738,18 +762,21 @@ mod tests {
             .prepare_storage(&connection)
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(manager.storage.mode(), StorageMode::S3);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::S3);
         // The cache and the outbox name the location, never the key.
         assert_eq!(
-            manager.local_cache_ref(),
-            "s3:http://127.0.0.1:8333/nook-dev/e2e"
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
         );
         let SyncOutbox::Bound(target) = &manager.sync_outbox else {
             anyhow::bail!("preparing a provider binds the outbox");
         };
-        assert_eq!(target.provider.as_str(), manager.local_cache_ref());
+        assert_eq!(
+            target.provider,
+            ProviderCacheRef::from(&manager.storage.provider)
+        );
         assert_eq!(target.connection, connection);
-        assert!(!manager.local_cache_ref().contains("device-a"));
+        assert!(!<&str>::from(&target.provider).contains("device-a"));
 
         manager
             .prepare_storage(&StorageConnection::Local)
@@ -796,13 +823,13 @@ mod tests {
     async fn a_malformed_event_reaches_no_prepared_provider() -> anyhow::Result<()> {
         use crate::storage::fetch_stub::FetchStub;
         let mut manager = NookVaultManager::new();
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
+        manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         manager.vault.store_id = nook_core::StoreId::generate()?.as_str().to_owned();
         let stub = FetchStub::install(Vec::new()).map_err(|error| anyhow::anyhow!("{error}"))?;
         let event_id = nook_core::EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         match manager
             .publish_events_at(
-                &manager.current_vault_location()?,
+                &nook_core::EventLogLocation::try_from(&manager.vault)?,
                 super::event_log::ManifestWrite {
                     approved: &std::collections::BTreeSet::new(),
                     events: &[(event_id, b"not an event".to_vec().into())],
@@ -825,16 +852,16 @@ mod tests {
     async fn a_failed_prepare_keeps_the_previous_provider() -> anyhow::Result<()> {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         let mut manager = NookVaultManager::new();
-        manager.storage.provider = PreparedProvider::s3_fixture(WasmFixture::s3_connection()?);
+        manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         let _stub =
             FetchStub::install(vec![FetchRoute::failing("GET", "api.github.com/user", 401)])
                 .map_err(|error| anyhow::anyhow!("{error}"))?;
         let github = WasmFixture::github_connection("rejected-token", "repo")?;
         assert!(manager.prepare_storage(&github).await.is_err());
-        assert_eq!(manager.storage.mode(), StorageMode::S3);
+        assert_eq!(StorageMode::from(&manager.storage), StorageMode::S3);
         assert_eq!(
-            manager.local_cache_ref(),
-            "s3:http://127.0.0.1:8333/nook-dev/e2e"
+            ProviderCacheRef::from(&manager.storage.provider),
+            ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
         );
         Ok(())
     }

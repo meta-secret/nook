@@ -21,10 +21,11 @@ struct ApiKeyFixture<'a> {
     website_url: &'a str,
     key: &'a str,
 }
-impl ApiKeyFixture<'_> {
-    fn into_secret(self) -> SecretValue {
-        let Self { website_url, key } = self;
-        SecretValue::ApiKey(ApiKeySecret {
+
+impl From<ApiKeyFixture<'_>> for SecretValue {
+    fn from(fixture: ApiKeyFixture<'_>) -> Self {
+        let ApiKeyFixture { website_url, key } = fixture;
+        Self::ApiKey(ApiKeySecret {
             website_url: website_url.to_owned(),
             key: key.to_owned(),
             expires_at: String::new(),
@@ -45,7 +46,7 @@ fn main() -> Result<(), FixtureGenerationError> {
             website_url: "https://github.com",
             key: "hunter2",
         }
-        .into_secret(),
+        .into(),
     );
     db.insert(
         SecretId::from_vault_record("secret_ccccccccccc"),
@@ -53,7 +54,7 @@ fn main() -> Result<(), FixtureGenerationError> {
             website_url: "https://vpn.example.com",
             key: "token-abc",
         }
-        .into_secret(),
+        .into(),
     );
     db.insert(
         SecretId::from_vault_record("secret_bbbbbbbbbbb"),
@@ -61,7 +62,7 @@ fn main() -> Result<(), FixtureGenerationError> {
             website_url: "https://notes.example.com",
             key: "multiline\nsecret\nwith\ttabs",
         }
-        .into_secret(),
+        .into(),
     );
 
     let stored_yaml = db.to_stored_yaml(passphrase)?;

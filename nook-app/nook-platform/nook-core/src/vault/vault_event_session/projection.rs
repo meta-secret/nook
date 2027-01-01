@@ -58,7 +58,7 @@ impl VaultSessionProjection {
 mod tests {
     use super::*;
     use crate::{
-        AppKey, CanonicalEventBodyBytes, EventGraphInsert, EventGraphRejection, EventInsertStatus,
+        AppKey, CanonicalEventBodyBytes, EventError, EventGraphInsert, EventInsertStatus,
         IsoTimestamp, Sha256Hex, SigningIdentity, VaultEvent, VaultEventBody,
         VaultEventSchemaVersion, VaultOperation,
     };
@@ -98,7 +98,7 @@ mod tests {
                     schema_version: VaultEventSchemaVersion::CURRENT,
                     store_id: self.store_id.clone(),
                     actor_id: self.signing.actor_id()?,
-                    actor_signing_public_key: self.signing.public_key(),
+                    actor_signing_public_key: (&self.signing).into(),
                     parents,
                     created_at: IsoTimestamp::parse("2026-10-07T00:00:00Z")?,
                     key_epoch: EventId::from_body_bytes(&CanonicalEventBodyBytes::from(
@@ -118,7 +118,7 @@ mod tests {
                 store_id: &self.store_id,
                 app_id: self.app.app_id(),
                 encryption_public_key: &self.app.public_key(),
-                signing_public_key: &self.signing.public_key(),
+                signing_public_key: &crate::DeviceSigningPublicKey::from(&self.signing),
                 graph: observation.graph,
             })?)
         }
@@ -129,7 +129,7 @@ mod tests {
                     event,
                     expected_store_id: self.store_id.as_str(),
                 })
-                .map_err(EventGraphRejection::into_cause)?
+                .map_err(EventError::from)?
                 .graph)
         }
 
@@ -183,7 +183,7 @@ mod tests {
                 event: fixture.event(vec![root_id])?,
                 expected_store_id: fixture.store_id.as_str(),
             })
-            .map_err(EventGraphRejection::into_cause)?
+            .map_err(EventError::from)?
             .graph;
         assert!(matches!(
             fixture.observe(ProjectionFixtureObservation {
@@ -249,7 +249,7 @@ mod tests {
                 event: fixture.event(vec![missing])?,
                 expected_store_id: fixture.store_id.as_str(),
             })
-            .map_err(EventGraphRejection::into_cause)?;
+            .map_err(EventError::from)?;
         assert!(matches!(pending.status, EventInsertStatus::Pending(_)));
         assert!(matches!(
             fixture.observe(ProjectionFixtureObservation {

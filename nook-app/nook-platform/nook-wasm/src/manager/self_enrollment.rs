@@ -38,9 +38,9 @@ impl NookVaultManager {
         })?;
         let updated_roster = VaultMember::roster_add_member(RosterAddMemberRequest {
             roster: existing_roster,
-            member: VaultMember::member_from_identity(MemberFromIdentityRequest {
+            member: VaultMember::from(MemberFromIdentityRequest {
                 identity,
-                enrolled_at: &BrowserTimestamp::now().into_iso_string(),
+                enrolled_at: &String::from(BrowserTimestamp::now()),
             }),
         });
         let member_records = VaultMember::build_members_records(BuildMembersRecordsRequest {
@@ -58,7 +58,7 @@ impl NookVaultManager {
             device_id: identity.app_id().clone(),
             encryption_public_key: identity.public_key().clone(),
             signing_public_key: signing_pk,
-            label: MemberLabel::from_trusted(String::new()),
+            label: MemberLabel::from(String::new()),
             secrets_key_ciphertext: envelopes.secrets_key,
             members_key_ciphertext: envelopes.members_key,
         }])

@@ -9,11 +9,11 @@
 use crate::errors::VaultResult;
 use nook_auth2::{
     AppId, AppKey, AuthKeyId, KeyringDirectory, KeyringId, KeyringMember, KeyringPublicName,
-    MemberLabelState, MultiDeviceResult, ReplicatedVaultGrant, SealableKeyringName, StoreId,
+    MultiDeviceResult, ReplicatedVaultGrant, SealableKeyringName, StoreId,
 };
 use nook_event_log::{
-    KeyringControlMember, KeyringControlOperation, KeyringControlState, KeyringMemberKeys,
-    KeyringResealing, KeyringVaultDekLookup, VaultAuthorizedRoster,
+    KeyringControlMember, KeyringControlOperation, KeyringControlState, KeyringResealing,
+    KeyringVaultDekLookup, VaultAuthorizedRoster,
 };
 
 /// Replicated membership expressed in local directory terms.
@@ -57,16 +57,6 @@ pub struct ReplicatedMembershipRequest<'a> {
 }
 
 impl ReplicatedMembershipRequest<'_> {
-    fn local_member(keys: &KeyringMemberKeys) -> MultiDeviceResult<KeyringMember> {
-        Ok(KeyringMember {
-            app_id: keys.app_id.clone(),
-            auth_id: keys.encryption_public_key.auth_id()?,
-            public_key: keys.encryption_public_key.clone(),
-            signing_public_key: keys.signing_public_key.clone(),
-            label: MemberLabelState::from(&keys.label),
-        })
-    }
-
     /// Members, revocations, and this installation's envelope for each vault's
     /// current key epoch. A vault without a current envelope is omitted.
     pub fn project(&self) -> MultiDeviceResult<ReplicatedMembershipProjection> {
@@ -75,7 +65,7 @@ impl ReplicatedMembershipRequest<'_> {
         let members = self
             .state
             .app_members()
-            .map(|(member, _)| Self::local_member(&member.keys))
+            .map(|(member, _)| KeyringMember::try_from(&member.keys))
             .collect::<MultiDeviceResult<Vec<_>>>()?;
         let own_grants = self
             .state
@@ -333,7 +323,7 @@ mod tests {
     };
     use nook_auth2::KeyringId;
     use nook_auth2::{IsoTimestamp, MemberLabel, VaultKeys};
-    use nook_event_log::EventId;
+    use nook_event_log::{EventId, KeyringMemberKeys};
 
     struct Member {
         app: AppKey,
@@ -352,7 +342,7 @@ mod tests {
             KeyringMemberKeys {
                 app_id: self.app.app_id().clone(),
                 encryption_public_key: self.app.public_key(),
-                signing_public_key: self.signer.public_key(),
+                signing_public_key: (&self.signer).into(),
                 label: MemberLabel::from(label.to_owned()),
             }
         }
@@ -380,7 +370,7 @@ mod tests {
                 signing_key: founder.signer.signing_key(),
                 created_at: &at,
             };
-            let mut log = KeyringControlLog::new(keyring_id.clone())
+            let mut log = KeyringControlLog::from(keyring_id.clone())
                 .insert(KeyringEvent::genesis(KeyringGenesisRequest {
                     keyring_id: &keyring_id,
                     founder: founder.keys("Laptop"),
@@ -591,7 +581,7 @@ mod tests {
         let roster_member = |member: &Member| VaultRosterMember {
             device_id: member.app.app_id().clone(),
             encryption_public_key: member.app.public_key(),
-            signing_public_key: member.signer.public_key(),
+            signing_public_key: (&member.signer).into(),
             label: MemberLabel::from(String::new()),
         };
         let roster = VaultAuthorizedRoster {

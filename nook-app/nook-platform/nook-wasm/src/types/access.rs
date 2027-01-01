@@ -2,22 +2,13 @@ use crate::BrowserPasskeyRequestOptions;
 use crate::passkey_browser;
 use crate::{BrowserCredentialCreationOptions, BrowserCredentialRequestOptions};
 use crate::{BrowserPasskeyClient, BrowserPasskeyCreationOptions};
+use nook_core::PasskeyAssertionRequest;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, derive_more::From)]
 pub struct NookPasskeySetup {
-    user_handle: Vec<u8>,
-    prf_input: Vec<u8>,
-}
-
-impl NookPasskeySetup {
-    pub(crate) fn from_core(setup: &nook_core::DeviceKeyProtectionSetup) -> Self {
-        Self {
-            user_handle: setup.user_handle().as_ref().to_vec(),
-            prf_input: setup.prf_input().as_ref().to_vec(),
-        }
-    }
+    setup: nook_core::DeviceKeyProtectionSetup,
 }
 
 #[wasm_bindgen]
@@ -31,7 +22,7 @@ impl NookPasskeySetup {
         )
     )]
     pub fn user_handle(&self) -> Vec<u8> {
-        self.user_handle.clone()
+        self.setup.user_handle().as_ref().to_vec()
     }
 
     #[wasm_bindgen(getter, js_name = prfInput)]
@@ -43,7 +34,7 @@ impl NookPasskeySetup {
         )
     )]
     pub fn prf_input(&self) -> Vec<u8> {
-        self.prf_input.clone()
+        self.setup.prf_input().as_ref().to_vec()
     }
 
     #[wasm_bindgen]
@@ -56,8 +47,8 @@ impl NookPasskeySetup {
             rp_id,
             rp_name,
             passkey_label: passkey_browser::DEFAULT_PASSKEY_LABEL,
-            user_handle: &self.user_handle,
-            prf_input: &self.prf_input,
+            user_handle: self.setup.user_handle().as_ref(),
+            prf_input: self.setup.prf_input().as_ref(),
         })
         .map_err(Into::into)
     }
@@ -76,29 +67,24 @@ impl NookPasskeySetup {
             rp_id,
             rp_name,
             passkey_label,
-            user_handle: &self.user_handle,
-            prf_input: &self.prf_input,
+            user_handle: self.setup.user_handle().as_ref(),
+            prf_input: self.setup.prf_input().as_ref(),
         })
         .map_err(Into::into)
     }
 }
 
 #[wasm_bindgen]
-#[derive(Clone)]
+#[derive(Clone, derive_more::From)]
 pub struct NookPasskeyUnlockOptions {
-    credential_id: Vec<u8>,
-    prf_input: Vec<u8>,
+    request: PasskeyAssertionRequest,
 }
 
-impl NookPasskeyUnlockOptions {
-    pub(crate) fn from_core(
-        record: &nook_core::WrappedDeviceIdentity,
-    ) -> Result<Self, nook_core::DeviceKeyProtectionError> {
-        let request = record.assertion_request()?;
-        Ok(Self {
-            credential_id: request.credential_id().as_ref().to_vec(),
-            prf_input: request.prf_input().as_ref().to_vec(),
-        })
+impl TryFrom<&nook_auth2::WrappedDeviceIdentityV3> for NookPasskeyUnlockOptions {
+    type Error = nook_core::DeviceKeyProtectionError;
+
+    fn try_from(record: &nook_core::WrappedDeviceIdentity) -> Result<Self, Self::Error> {
+        PasskeyAssertionRequest::try_from(record).map(Self::from)
     }
 }
 
@@ -113,7 +99,7 @@ impl NookPasskeyUnlockOptions {
         )
     )]
     pub fn credential_id(&self) -> Vec<u8> {
-        self.credential_id.clone()
+        self.request.credential_id().as_ref().to_vec()
     }
 
     #[wasm_bindgen(getter, js_name = prfInput)]
@@ -125,7 +111,7 @@ impl NookPasskeyUnlockOptions {
         )
     )]
     pub fn prf_input(&self) -> Vec<u8> {
-        self.prf_input.clone()
+        self.request.prf_input().as_ref().to_vec()
     }
 
     #[wasm_bindgen]
@@ -135,8 +121,8 @@ impl NookPasskeyUnlockOptions {
     ) -> Result<BrowserCredentialRequestOptions, crate::NookRejection> {
         BrowserPasskeyClient::request_options(BrowserPasskeyRequestOptions {
             rp_id,
-            credential_id: &self.credential_id,
-            prf_input: &self.prf_input,
+            credential_id: self.request.credential_id().as_ref(),
+            prf_input: self.request.prf_input().as_ref(),
         })
         .map_err(Into::into)
     }
@@ -150,16 +136,18 @@ pub struct NookJoinRequest {
     requested_at: String,
 }
 
-#[wasm_bindgen]
-impl NookJoinRequest {
-    pub(crate) fn from_core(join: nook_core::JoinRequest) -> Self {
+impl From<nook_core::JoinRequest> for NookJoinRequest {
+    fn from(join: nook_core::JoinRequest) -> Self {
         Self {
             device_id: join.device_id.to_string(),
             public_key: String::from(join.public_key),
             requested_at: join.requested_at,
         }
     }
+}
 
+#[wasm_bindgen]
+impl NookJoinRequest {
     #[wasm_bindgen(getter, js_name = deviceId)]
     pub fn device_id(&self) -> String {
         self.device_id.clone()
@@ -186,18 +174,20 @@ pub struct NookVaultMember {
     label: String,
 }
 
-#[wasm_bindgen]
-impl NookVaultMember {
-    pub(crate) fn from_core(member: nook_core::VaultMember) -> Self {
+impl From<nook_core::VaultMember> for NookVaultMember {
+    fn from(member: nook_core::VaultMember) -> Self {
         Self {
             auth_id: member.auth_id.to_string(),
             device_id: member.device_id.to_string(),
             public_key: String::from(member.public_key),
             enrolled_at: member.enrolled_at,
-            label: member.label.into_display_text(),
+            label: String::from(member.label),
         }
     }
+}
 
+#[wasm_bindgen]
+impl NookVaultMember {
     #[wasm_bindgen(getter, js_name = authId)]
     pub fn auth_id(&self) -> String {
         self.auth_id.clone()
@@ -230,20 +220,20 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
-    fn access_wrappers_project_owned_bytes_and_metadata() {
-        let setup = NookPasskeySetup {
-            user_handle: vec![1, 2, 3],
-            prf_input: vec![4, 5],
-        };
-        assert_eq!(setup.user_handle(), vec![1, 2, 3]);
-        assert_eq!(setup.prf_input(), vec![4, 5]);
+    fn access_wrappers_project_owned_bytes_and_metadata() -> anyhow::Result<()> {
+        let setup = NookPasskeySetup::from(nook_core::DeviceKeyProtectionSetup::new(
+            vec![1; 32].try_into()?,
+            vec![4; 32].try_into()?,
+        )?);
+        assert_eq!(setup.user_handle(), vec![1; 32]);
+        assert_eq!(setup.prf_input(), vec![4; 32]);
 
-        let unlock = NookPasskeyUnlockOptions {
-            credential_id: vec![9, 8],
-            prf_input: vec![7, 6],
-        };
+        let unlock = NookPasskeyUnlockOptions::from(PasskeyAssertionRequest::new(
+            vec![9, 8].try_into()?,
+            vec![7; 32].try_into()?,
+        ));
         assert_eq!(unlock.credential_id(), vec![9, 8]);
-        assert_eq!(unlock.prf_input(), vec![7, 6]);
+        assert_eq!(unlock.prf_input(), vec![7; 32]);
 
         let join = NookJoinRequest {
             device_id: "device-1".into(),
@@ -266,5 +256,6 @@ mod tests {
         assert_eq!(member.public_key(), "public-key");
         assert_eq!(member.enrolled_at(), "2026-01-02");
         assert_eq!(member.label(), "Alice");
+        Ok(())
     }
 }

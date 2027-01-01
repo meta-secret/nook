@@ -232,6 +232,16 @@ impl VersionFamily for LocalKeyStoreVersions {
     }
 }
 
+impl TryFrom<Vec<LocalKeyStoreEntryV2>> for LocalKeyStoreV2 {
+    type Error = MultiDeviceError;
+
+    fn try_from(entries: Vec<LocalKeyStoreEntryV2>) -> MultiDeviceResult<Self> {
+        let key_store = Self { entries };
+        key_store.validate()?;
+        Ok(key_store)
+    }
+}
+
 impl LocalKeyStoreV2 {
     pub const CHANGE_HISTORY: &'static str =
         include_str!("../../format-history/local-identity-keyring.json");
@@ -244,12 +254,6 @@ impl LocalKeyStoreV2 {
         Self {
             entries: Vec::new(),
         }
-    }
-
-    pub fn from_entries(entries: Vec<LocalKeyStoreEntryV2>) -> MultiDeviceResult<Self> {
-        let key_store = Self { entries };
-        key_store.validate()?;
-        Ok(key_store)
     }
 
     pub fn validate(&self) -> MultiDeviceResult<()> {
@@ -487,7 +491,7 @@ mod tests {
     impl ProtectedEntryFixture {
         fn wrap(app_key: &AppKey) -> anyhow::Result<WrappedDeviceIdentity> {
             Ok(
-                DeviceIdentityProtection::new(&app_key.secret_string()).with_passkey(
+                DeviceIdentityProtection::from(&app_key.secret_string()).with_passkey(
                     &crate::PasskeyProtectionInput {
                         credential_id: &crate::WebAuthnCredentialId::try_from(vec![7; 48])?,
                         user_handle: &crate::WebAuthnUserHandle::try_from(vec![8; 32])?,
@@ -582,7 +586,7 @@ mod tests {
             ..
         } = ProtectedEntryFixture::new()?;
         let duplicate_keyring = first.clone();
-        assert!(LocalKeyStore::from_entries(vec![first.clone(), duplicate_keyring]).is_err());
+        assert!(LocalKeyStore::try_from(vec![first.clone(), duplicate_keyring]).is_err());
 
         let shared_app_key = app_key
             .prepare_local_protection(first.wrapped_app_key())?
@@ -591,7 +595,7 @@ mod tests {
                 keyring_id: KeyringId::generate()?,
                 seed: &SigningSeedHex::try_from("22".repeat(32))?,
             })?;
-        assert!(LocalKeyStore::from_entries(vec![first, shared_app_key]).is_err());
+        assert!(LocalKeyStore::try_from(vec![first, shared_app_key]).is_err());
         Ok(())
     }
 
@@ -602,7 +606,7 @@ mod tests {
             app_key,
             signing_public_key,
         } = ProtectedEntryFixture::new()?;
-        let key_store = LocalKeyStore::from_entries(vec![entry])?;
+        let key_store = LocalKeyStore::try_from(vec![entry])?;
         let encoded = serde_json::to_string(&LocalKeyStoreVersions::from(key_store))?;
         assert!(encoded.contains(r#""identityId":"idn_"#));
         assert!(
@@ -644,7 +648,7 @@ mod tests {
             anyhow::bail!("expected a derived signer")
         };
         let id = KeyringId::generate()?;
-        let app_key = AppKey::from_secret_str(material.identity_secret())?;
+        let app_key = AppKey::try_from(material.identity_secret())?;
         let entry = app_key
             .prepare_local_protection(material.record().clone())?
             .seal(KeyringSigningSeed {
@@ -672,7 +676,7 @@ mod tests {
             stored_device_id: entry.app_id(),
             prf_output: &output,
         })?;
-        let app_key = AppKey::from_secret_str(&secret)?;
+        let app_key = AppKey::try_from(&secret)?;
         assert_eq!(&entry.open_signing_seed(&app_key)?, seed);
         Ok(())
     }
@@ -783,7 +787,7 @@ mod tests {
             entry.signing_seed_envelope.as_str()
         ));
         assert!(matches!(
-            LocalKeyStore::from_entries(vec![entry]),
+            LocalKeyStore::try_from(vec![entry]),
             Err(MultiDeviceError::Validation(
                 ValidationError::AgeArmoredInvalid
             ))
@@ -844,7 +848,7 @@ mod tests {
         let entry = ProtectedEntryFixture::new()?.entry;
         let local = entry.keyring_id().clone();
         let replicated = KeyringId::generate()?;
-        let key_store = LocalKeyStore::from_entries(vec![entry])?;
+        let key_store = LocalKeyStore::try_from(vec![entry])?;
         let rebound = key_store.rebind_keyring(&local, &replicated)?;
         assert_eq!(rebound.entries().len(), 1);
         assert!(matches!(

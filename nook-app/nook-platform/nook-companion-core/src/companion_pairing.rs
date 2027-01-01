@@ -621,6 +621,36 @@ mod tests {
     }
 
     #[test]
+    fn manifest_digest_requires_exact_lowercase_hex_even_after_deserialization()
+    -> anyhow::Result<()> {
+        let encoded = "0123456789abcdef".repeat(4);
+        let digest = CompanionPairingProviderManifestDigest::try_from(encoded.clone())?;
+        assert_eq!(digest, Sha256Hex::try_from(encoded.clone())?);
+        assert_ne!(digest, Sha256Hex::try_from(encoded.to_ascii_uppercase())?);
+        assert_ne!(digest, Sha256Hex::try_from("a".repeat(64))?);
+
+        for invalid in [
+            "a".repeat(63),
+            "a".repeat(65),
+            "g".repeat(64),
+            encoded.to_ascii_uppercase(),
+            format!(" {encoded}"),
+        ] {
+            assert_eq!(
+                CompanionPairingProviderManifestDigest::try_from(invalid.clone()),
+                Err(CompanionPairingError::InvalidValue)
+            );
+            assert!(
+                serde_json::from_value::<CompanionPairingProviderManifestDigest>(
+                    serde_json::Value::String(invalid)
+                )
+                .is_err()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn real_endpoints_compose_without_transport() -> anyhow::Result<()> {
         let request = PairingFixture::request()?;
         let extension = CompanionExtensionPairingEndpoint::issue(request.clone())?;

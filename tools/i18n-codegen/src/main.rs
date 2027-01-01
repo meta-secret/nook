@@ -128,7 +128,10 @@ mod tests {
             Command::CheckSelector
         );
         for invalid in ["generate_selector", "anything-selector", "check "] {
-            assert!(Command::try_from(invalid.to_owned()).is_err());
+            assert!(matches!(
+                Command::try_from(invalid.to_owned()),
+                Err(CodegenError::UnknownCommand { raw, .. }) if raw == invalid
+            ));
         }
         Ok(())
     }

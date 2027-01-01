@@ -128,7 +128,8 @@ impl KeyringCreationEvidence<'_> {
         };
         match genesis.body.parents.as_slice() {
             [] if genesis.body.actor_signing_public_key == founder.signing_public_key
-                && self.signer.public_key() == founder.signing_public_key => {}
+                && crate::DeviceSigningPublicKey::from(self.signer)
+                    == founder.signing_public_key => {}
             _ => {
                 return Err(EventError::KeyringControlInvalid(
                     "expected the founding signer".to_owned(),
@@ -155,7 +156,7 @@ impl KeyringCreationEvidence<'_> {
         let VerifiedRegistration { event, audience } =
             match VerifiedRegistration::try_from(request)? {
                 registration
-                    if self.signer.public_key()
+                    if crate::DeviceSigningPublicKey::from(self.signer)
                         == registration.event.body.actor_signing_public_key =>
                 {
                     registration
@@ -262,39 +263,49 @@ mod tests {
                 time: IsoTimestamp::parse("2026-10-12T00:00:00Z")?,
             })
         }
+    }
 
-        fn keys(&self) -> KeyringMemberKeys {
-            KeyringMemberKeys {
-                app_id: self.key.app_id().clone(),
-                encryption_public_key: self.key.public_key(),
-                signing_public_key: self.signer.public_key(),
+    impl From<&App> for KeyringMemberKeys {
+        fn from(app: &App) -> Self {
+            Self {
+                app_id: app.key.app_id().clone(),
+                encryption_public_key: app.key.public_key(),
+                signing_public_key: (&app.signer).into(),
                 label: MemberLabel::from(String::new()),
             }
         }
+    }
 
-        fn signing(&self) -> KeyringEventSigning<'_> {
-            KeyringEventSigning {
-                signing_key: self.signer.signing_key(),
-                created_at: &self.time,
+    impl<'a> From<&'a App> for KeyringEventSigning<'a> {
+        fn from(app: &'a App) -> Self {
+            Self {
+                signing_key: app.signer.signing_key(),
+                created_at: &app.time,
             }
         }
+    }
 
-        fn evidence(&self) -> VaultResult<KeyringCreationEvidence<'_>> {
-            Ok(KeyringCreationEvidence {
+    impl<'a> TryFrom<&'a App> for KeyringCreationEvidence<'a> {
+        type Error = crate::VaultError;
+
+        fn try_from(app: &'a App) -> VaultResult<Self> {
+            Ok(Self {
                 origin: CreationOrigin::try_from("https://app.nokey.sh:8443".to_owned())?,
                 rp_id: CreationRpId::Observed(ObservedRpId::try_from("nokey.sh".to_owned())?),
                 platform: PasskeyObservedPlatform::Android,
-                signer: &self.signer,
+                signer: &app.signer,
             })
         }
+    }
 
+    impl App {
         fn genesis(&self) -> anyhow::Result<KeyringEvent> {
             let genesis = KeyringEvent::genesis(KeyringGenesisRequest {
                 keyring_id: &KeyringId::generate()?,
-                founder: self.keys(),
-                signing: self.signing(),
+                founder: self.into(),
+                signing: self.into(),
             })?;
-            Ok(self.evidence()?.record(genesis)?)
+            Ok(KeyringCreationEvidence::try_from(self)?.record(genesis)?)
         }
 
         fn open(&self, event: &KeyringEvent) -> CreatorDevice {
@@ -372,26 +383,25 @@ mod tests {
         let second = App::new()?;
         let genesis = founder.genesis()?;
         let epoch = genesis.id()?;
-        let mut log = KeyringControlLog::new(genesis.body.keyring_id.clone())
+        let mut log = KeyringControlLog::from(genesis.body.keyring_id.clone())
             .insert(genesis.clone())?
             .log;
         let add =
             KeyringControlState::project(&log)?.addition_operation(&KeyringMemberAddition {
-                member: &second.keys(),
+                member: &KeyringMemberKeys::from(&second),
                 device: &MemberDevice::Own,
                 vaults: &[],
             })?;
-        let event = log.build_append(vec![add], &founder.signing())?;
+        let event = log.build_append(vec![add], &KeyringEventSigning::from(&founder))?;
         log = log.insert(event)?.log;
         let recovery = RecoverySecret::generate()?;
-        let recovery_signer = SigningIdentity::try_from(recovery.signing_seed())?;
         let strength = RecoveryStrength::Standard;
         let recovery_ops = KeyringControlState::project(&log)?.recovery_addition_operations(
             &KeyringRecoveryAddition {
                 member: &KeyringMemberKeys {
                     app_id: recovery.app_key().app_id().clone(),
                     encryption_public_key: recovery.app_key().public_key(),
-                    signing_public_key: recovery_signer.public_key(),
+                    signing_public_key: recovery.signing_seed().try_into()?,
                     label: MemberLabel::from(String::new()),
                 },
                 sealed_secret: &recovery.seal(&RecoveryPhrase::generate(strength)?)?,
@@ -399,7 +409,7 @@ mod tests {
                 vaults: &[],
             },
         )?;
-        let event = log.build_append(recovery_ops, &founder.signing())?;
+        let event = log.build_append(recovery_ops, &KeyringEventSigning::from(&founder))?;
         log = log.insert(event)?.log;
         let state = KeyringControlState::project(&log)?;
         assert_eq!(state.recovery_members().count(), 1);
@@ -410,10 +420,10 @@ mod tests {
                 keys: &VaultKeys::generate()?,
             },
         })?;
-        let unsigned_evidence = log.build_append(vec![registration], &second.signing())?;
+        let unsigned_evidence =
+            log.build_append(vec![registration], &KeyringEventSigning::from(&second))?;
         assert!(
-            founder
-                .evidence()?
+            KeyringCreationEvidence::try_from(&founder)?
                 .register(VaultRegistrationEvidence {
                     event: genesis,
                     log: &log,
@@ -421,23 +431,22 @@ mod tests {
                 .is_err()
         );
         assert!(
-            founder
-                .evidence()?
+            KeyringCreationEvidence::try_from(&founder)?
                 .register(VaultRegistrationEvidence {
                     event: unsigned_evidence.clone(),
                     log: &log,
                 })
                 .is_err()
         );
-        let event = second.evidence()?.register(VaultRegistrationEvidence {
-            event: unsigned_evidence.clone(),
-            log: &log,
-        })?;
+        let event =
+            KeyringCreationEvidence::try_from(&second)?.register(VaultRegistrationEvidence {
+                event: unsigned_evidence.clone(),
+                log: &log,
+            })?;
         let parsed = KeyringEvent::parse_storage_bytes(&event.serialize_storage_yaml()?)?;
         let later = log.insert(parsed.clone())?.log;
         assert!(
-            second
-                .evidence()?
+            KeyringCreationEvidence::try_from(&second)?
                 .register(VaultRegistrationEvidence {
                     event: unsigned_evidence,
                     log: &later,

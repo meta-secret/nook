@@ -43,8 +43,10 @@ impl From<ScopedControl<'_>> for AuthenticationAdvanceControlDecision {
                         .observation
                         .semantic_submit_control_count
                         .is_single()
-                        || AuthenticationControlIdentity::new(&checked.observation.label)
-                            .is_explicit_advance()) =>
+                        || AuthenticationControlIdentity::from(
+                            checked.observation.label.as_str(),
+                        )
+                        .is_explicit_advance()) =>
             {
                 Self::AdvancesAuthentication
             }
@@ -53,8 +55,10 @@ impl From<ScopedControl<'_>> for AuthenticationAdvanceControlDecision {
                     &checked.observation.label,
                 )
                     && (checked.has_semantic_submit_ceremony()
-                        || AuthenticationControlIdentity::new(&checked.observation.label)
-                            .is_explicit_advance()) =>
+                        || AuthenticationControlIdentity::from(
+                            checked.observation.label.as_str(),
+                        )
+                        .is_explicit_advance()) =>
             {
                 Self::AdvancesAuthentication
             }
@@ -74,9 +78,9 @@ impl CheckedAuthenticationControl<'_> {
     }
 
     fn require_authentication_identity(&self) -> Result<(), InvalidAuthenticationControl> {
-        let label = AuthenticationControlIdentity::new(&self.observation.label);
-        let form = AuthenticationRouteIdentity::new(&self.observation.form_identity);
-        let destination = AuthenticationRouteIdentity::new(
+        let label = AuthenticationControlIdentity::from(self.observation.label.as_str());
+        let form = AuthenticationRouteIdentity::from(self.observation.form_identity.as_str());
+        let destination = AuthenticationRouteIdentity::from(
             self.destination.authentication_policy_route_identity(),
         );
         match self.observation {
@@ -115,8 +119,7 @@ impl CheckedAuthenticationControl<'_> {
             control
                 if control.new_password_field_count.is_zero()
                     && (label.is_registration()
-                        || AuthenticationControlText::new(
-                            &AuthenticationControlText::new(&control.label).expand_identity_text(),
+                        || AuthenticationControlText::from(AuthenticationControlText::from(control.label.as_str()).expand_identity_text().as_str(),
                         )
                         .contains_any_word(&["join"])
                         || label.is_password_recovery()

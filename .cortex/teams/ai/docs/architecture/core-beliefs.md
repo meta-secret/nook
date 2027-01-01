@@ -57,6 +57,9 @@ their obligations from the signature.
 - Apply [typed Rust errors](../../../dev-core/docs/architecture/typed-newtypes.md#typed-errors-in-rust)
   to production code, including build scripts and tools. Keep `anyhow`
   in tests only.
+- First [reject raw extraction from domain values](../../../dev-core/docs/architecture/typed-newtypes.md#keep-behavior-on-domain-types).
+  Then apply the [mandatory Rust conversion review](../../../dev-core/docs/architecture/typed-newtypes.md#use-from-and-tryfrom-for-conversions)
+  to every authored Rust function, including private helpers and constructors.
 - Put state-specific data on its enum variant, such as a rejection reason
   on `Rejected`. Use Rust typestate for legal transitions. For example,
   expose `submit(self)` only on `Request<Draft>` and return `Request<Submitted>`.

@@ -118,7 +118,7 @@ impl TryFrom<AuthenticatorPreviewResponseWire> for AuthenticatorPreviewResponse 
                 && !vault_store_id.trim().is_empty()
                 && !vault_name.trim().is_empty() =>
             {
-                Ok(AuthenticatorPreviewResponse::Ready {
+                Ok(Self::Ready {
                     kind: AuthenticatorPreviewResponseKind::Ready,
                     preview: AuthenticatorEnrollmentPreview {
                         issuer: preview.issuer,
@@ -133,13 +133,13 @@ impl TryFrom<AuthenticatorPreviewResponseWire> for AuthenticatorPreviewResponse 
             }
             AuthenticatorPreviewResponseWire::Available(
                 AuthenticatorPreviewAvailableWire::Unavailable { ok: true },
-            ) => Ok(AuthenticatorPreviewResponse::Unavailable {
+            ) => Ok(Self::Unavailable {
                 kind: AuthenticatorPreviewResponseKind::Unavailable,
             }),
             AuthenticatorPreviewResponseWire::Rejected(AuthenticatorPreviewRejectedWire {
                 ok: false,
                 reason,
-            }) if !reason.trim().is_empty() => Ok(AuthenticatorPreviewResponse::Rejected {
+            }) if !reason.trim().is_empty() => Ok(Self::Rejected {
                 kind: AuthenticatorPreviewResponseKind::Rejected,
                 reason,
             }),

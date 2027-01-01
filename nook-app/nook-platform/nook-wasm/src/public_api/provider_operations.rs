@@ -16,7 +16,7 @@ pub fn provider_wasm_args(
 ) -> Result<tsify::Ts<NookStorageConnection>, crate::NookRejection> {
     let provider = provider.decode()?;
 
-    Ok(provider.storage_connection().encode()?)
+    Ok(nook_core::StorageConnection::from(provider).encode()?)
 }
 
 #[wasm_bindgen]
@@ -31,7 +31,7 @@ pub fn active_vault_providers(
 ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
     let mut snapshot = snapshot.decode()?;
 
-    let active_store_id = match scope.as_core() {
+    let active_store_id = match ManagerStoreScopeRef::from(scope) {
         ManagerStoreScopeRef::Unscoped => ActiveVaultScope::Unselected,
         ManagerStoreScopeRef::Store(store_id) => ActiveVaultScope::StoreId(store_id.to_owned()),
     };
@@ -56,7 +56,7 @@ pub fn sync_providers_for_active_vault(
 ) -> Result<tsify::Ts<nook_core::AuthProvidersSnapshot>, crate::NookRejection> {
     let mut snapshot = snapshot.decode()?;
 
-    let active_store_id = match scope.as_core() {
+    let active_store_id = match ManagerStoreScopeRef::from(scope) {
         ManagerStoreScopeRef::Unscoped => ActiveVaultScope::Unselected,
         ManagerStoreScopeRef::Store(store_id) => ActiveVaultScope::StoreId(store_id.to_owned()),
     };
@@ -81,7 +81,7 @@ pub fn local_provider_for_active_vault(
 ) -> Result<NookProviderSelection, crate::NookRejection> {
     let snapshot = snapshot.decode()?;
 
-    let active_store_id = match scope.as_core() {
+    let active_store_id = match ManagerStoreScopeRef::from(scope) {
         ManagerStoreScopeRef::Unscoped => ActiveVaultScope::Unselected,
         ManagerStoreScopeRef::Store(store_id) => ActiveVaultScope::StoreId(store_id.to_owned()),
     };

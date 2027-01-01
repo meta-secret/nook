@@ -76,7 +76,7 @@ impl NookVaultManager {
 mod wasm_tests {
     use super::*;
     use crate::manager::VaultCryptoState;
-    use nook_core::{AuthenticatorSecret, StoredRecordPayload, VaultCrypto};
+    use nook_core::{AuthenticatorSecret, SecretPayloadYaml, StoredRecordPayload, VaultCrypto};
     use wasm_bindgen_test::*;
 
     fn insert_secret(
@@ -90,7 +90,7 @@ mod wasm_tests {
             SecretValue::SecureNote(_) => SecretType::SecureNote,
             _ => anyhow::bail!("unsupported test secret"),
         };
-        let yaml = value.to_yaml()?;
+        let yaml = SecretPayloadYaml::try_from(&value)?;
         let ciphertext = crypto.encrypt_value(yaml.as_str())?;
         manager.vault.meta.secrets.insert(
             SecretId::parse(id)?,
@@ -108,7 +108,7 @@ mod wasm_tests {
             &mut manager,
             &crypto,
             "secret_alpha_auth1",
-            SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(
+            SecretValue::Authenticator(AuthenticatorSecret::try_from(
                 "otpauth://totp/Alpha:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Alpha",
             )?),
         )?;
@@ -116,7 +116,7 @@ mod wasm_tests {
             &mut manager,
             &crypto,
             "secret_beta_auth01",
-            SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(
+            SecretValue::Authenticator(AuthenticatorSecret::try_from(
                 "otpauth://totp/Beta:bob@example.com?secret=KRSXG5DSNFXGOIDB&issuer=Beta",
             )?),
         )?;
@@ -129,7 +129,7 @@ mod wasm_tests {
                 note: "not an authenticator".to_owned(),
             }),
         )?;
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
 
         let all = manager.list_authenticator_accounts("")?;
         assert_eq!(all.len(), 2);
@@ -156,7 +156,7 @@ mod wasm_tests {
             &mut manager,
             &crypto,
             "secret_SMypl8K0w9a",
-            SecretValue::Authenticator(AuthenticatorSecret::from_otpauth_uri(
+            SecretValue::Authenticator(AuthenticatorSecret::try_from(
                 "otpauth://totp/Alpha:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Alpha",
             )?),
         )?;
@@ -169,7 +169,7 @@ mod wasm_tests {
                 note: "not a totp".to_owned(),
             }),
         )?;
-        manager.vault.crypto = VaultCryptoState::unlock(keys)?;
+        manager.vault.crypto = VaultCryptoState::try_from(keys)?;
 
         let AuthenticatorFill::Ready(code) = manager.authenticator_code_for_fill(
             "secret_SMypl8K0w9a",

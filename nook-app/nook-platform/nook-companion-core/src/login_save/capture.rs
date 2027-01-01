@@ -1,4 +1,5 @@
 //! First-message capture metadata; credential values remain in the session ingress.
+use super::submission::LoginFieldMetadata;
 use super::{
     LoginAuthFieldPresence, LoginCapturedFieldIndex, LoginCapturedValueMatches, LoginControlLabel,
     LoginObservationError, LoginPasswordFieldHistory, LoginSaveCaptureBaseline,
@@ -32,17 +33,23 @@ pub struct LoginSubmissionFieldMetadata {
     pub password_history: LoginPasswordFieldHistory,
 }
 
+impl LoginSubmissionFieldMetadata {
+    fn validate_input_type(&self) -> Result<(), LoginObservationError> {
+        match self.input_type.len() {
+            length if length > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES => {
+                Err(LoginObservationError::FieldMetadataTooLong)
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 impl TryFrom<LoginSubmissionFieldMetadata> for LoginSubmissionField {
     type Error = LoginObservationError;
 
     fn try_from(metadata: LoginSubmissionFieldMetadata) -> Result<Self, Self::Error> {
-        match metadata.input_type.len() {
-            length if length > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES => {
-                return Err(LoginObservationError::FieldMetadataTooLong);
-            }
-            _ => {}
-        }
-        Ok(LoginSubmissionField::from(PageInputFieldObservation {
+        metadata.validate_input_type()?;
+        Ok(Self::from(PageInputFieldObservation {
             input_type: PageInputType::parse(&metadata.input_type),
             disabled: metadata.disabled,
             read_only: metadata.read_only,
@@ -147,7 +154,7 @@ pub enum LoginCaptureError {
 }
 
 impl LoginSubmissionCapture {
-    fn observation(&self) -> Result<LoginSubmissionObservation, LoginCaptureError> {
+    fn validate_context(&self) -> Result<(), LoginCaptureError> {
         self.submitted_at
             .validate()
             .map_err(|_| LoginCaptureError::InvalidTimestamp)?;
@@ -160,16 +167,22 @@ impl LoginSubmissionCapture {
             }
             _ => {}
         }
-        let mut observation = LoginSubmissionObservation::try_from(self.intent.clone())
-            .map_err(|_| LoginCaptureError::InvalidContext)?;
-        for metadata in &self.fields {
-            observation = observation.add_field(metadata.clone().try_into()?)?;
-        }
-        Ok(observation)
+        let true = self
+            .intent
+            .context
+            .authentication_page_observation_facts_is_admissible()
+        else {
+            return Err(LoginCaptureError::InvalidContext);
+        };
+        Ok(())
     }
 
     pub fn validate(&self) -> Result<(), LoginCaptureError> {
-        self.observation()?;
+        self.validate_context()?;
+        for metadata in &self.fields {
+            metadata.validate_input_type()?;
+            LoginFieldMetadata::from(metadata).validate()?;
+        }
         Ok(())
     }
 
@@ -182,7 +195,12 @@ impl LoginSubmissionCapture {
         let true = values.len() == self.fields.len() else {
             return Err(LoginCaptureError::MismatchedValues);
         };
-        let decision = self.observation()?.classify(values);
+        self.validate_context()?;
+        let mut observation = LoginSubmissionObservation::try_from(self.intent)?;
+        for metadata in self.fields {
+            observation = observation.add_field(metadata.try_into()?)?;
+        }
+        let decision = observation.classify(values);
         match decision {
             LoginSubmissionDecision::Captured {
                 username_field_index,

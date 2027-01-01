@@ -89,11 +89,15 @@ impl TryFrom<ParameterText<'_>> for TotpPeriod {
 
 pub(super) struct OtpauthInput<'a>(pub &'a str);
 
-impl OtpauthInput<'_> {
-    pub(super) fn into_authenticator(self) -> Result<AuthenticatorSecret, ValidationError> {
-        self.decode()?.check()?.finish()
-    }
+impl TryFrom<OtpauthInput<'_>> for AuthenticatorSecret {
+    type Error = ValidationError;
 
+    fn try_from(input: OtpauthInput<'_>) -> Result<Self, Self::Error> {
+        input.decode()?.check()?.finish()
+    }
+}
+
+impl OtpauthInput<'_> {
     fn decode(self) -> Result<DecodedOtpauthInput, ValidationError> {
         let rest = self
             .0
@@ -223,7 +227,7 @@ mod tests {
     use super::{
         CheckedOtpauthInput, FormProtocolInput, OtpauthInput, ProtocolParameters, UriComponent,
     };
-    use crate::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, ValidationError};
+    use crate::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, ValidationError};
     use zeroize::{Zeroize, Zeroizing};
 
     struct UriFixture {
@@ -236,9 +240,11 @@ mod tests {
                 text: Zeroizing::new(format!("otpauth://totp/Label:account?{query}")),
             }
         }
+    }
 
-        fn input(&self) -> OtpauthInput<'_> {
-            OtpauthInput(&self.text)
+    impl<'a> From<&'a UriFixture> for OtpauthInput<'a> {
+        fn from(fixture: &'a UriFixture) -> Self {
+            Self(&fixture.text)
         }
     }
 
@@ -247,7 +253,7 @@ mod tests {
         let fixture = UriFixture::new(
             "secret=invalid&secret=JBSWY3DPEHPK3PXP&issuer=first&issuer=Query&digits=6&digits=8&&",
         );
-        let decoded = fixture.input().decode()?;
+        let decoded = OtpauthInput::from(&fixture).decode()?;
         assert_eq!(decoded.parameters.len(), 3);
         assert_eq!(decoded.parameters_named("issuer").next(), Some("Query"));
         let item = decoded.check()?.finish()?;
@@ -280,10 +286,9 @@ mod tests {
 
     #[test]
     fn admission_preserves_case_trim_and_first_equals_rules() -> anyhow::Result<()> {
-        let item = OtpauthInput(
+        let item = AuthenticatorSecret::try_from(OtpauthInput(
             " \n otpauth://totp/Label:account?secret=JBSWY3DPEHPK3PXP&issuer=Name=Suffix \n ",
-        )
-        .into_authenticator()?;
+        ))?;
         assert_eq!(item.issuer, "Name=Suffix");
         for uri in [
             "OTPAUTH://totp/x?secret=x",
@@ -308,7 +313,7 @@ mod tests {
             "otpauth://totp/Label?secret=invalid&missing_equals",
         ] {
             assert!(matches!(
-                OtpauthInput(uri).into_authenticator(),
+                AuthenticatorSecret::try_from(OtpauthInput(uri)),
                 Err(ValidationError::AuthenticatorUriInvalid)
             ));
         }
@@ -318,22 +323,22 @@ mod tests {
     fn missing_secret_precedes_protocol_but_present_invalid_secret_follows_it() {
         let missing = UriFixture::new("algorithm=invalid");
         assert!(matches!(
-            missing.input().into_authenticator(),
+            AuthenticatorSecret::try_from(OtpauthInput::from(&missing)),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
         let invalid_algorithm = UriFixture::new("secret=invalid&algorithm=invalid");
         assert!(matches!(
-            invalid_algorithm.input().into_authenticator(),
+            AuthenticatorSecret::try_from(OtpauthInput::from(&invalid_algorithm)),
             Err(ValidationError::AuthenticatorUriInvalid)
         ));
         let invalid_digits = UriFixture::new("secret=invalid&digits=5&period=10");
         assert!(matches!(
-            invalid_digits.input().into_authenticator(),
+            AuthenticatorSecret::try_from(OtpauthInput::from(&invalid_digits)),
             Err(ValidationError::AuthenticatorDigitsInvalid)
         ));
         let invalid_period = UriFixture::new("secret=invalid&period=10");
         assert!(matches!(
-            invalid_period.input().into_authenticator(),
+            AuthenticatorSecret::try_from(OtpauthInput::from(&invalid_period)),
             Err(ValidationError::AuthenticatorPeriodInvalid)
         ));
     }
@@ -346,7 +351,7 @@ mod tests {
             period: "\t",
         })?;
         assert_eq!(form.digits, TotpDigits::Six);
-        assert_eq!(form.period.duration().as_secs(), 30);
+        assert_eq!(form.period, TotpPeriod::try_from(30)?);
         let form = ProtocolParameters::try_from(&FormProtocolInput {
             algorithm: "SHA256",
             digits: " 8 ",
@@ -354,7 +359,7 @@ mod tests {
         })?;
         assert_eq!(form.algorithm, TotpAlgorithm::Sha256);
         assert_eq!(form.digits, TotpDigits::Eight);
-        assert_eq!(form.period.duration().as_secs(), 45);
+        assert_eq!(form.period, TotpPeriod::try_from(45)?);
         for query in [
             "secret=JBSWY3DPEHPK3PXP&digits=",
             "secret=JBSWY3DPEHPK3PXP&digits=%206%20",
@@ -362,7 +367,7 @@ mod tests {
             "secret=JBSWY3DPEHPK3PXP&period=%2030%20",
         ] {
             assert!(matches!(
-                UriFixture::new(query).input().into_authenticator(),
+                AuthenticatorSecret::try_from(OtpauthInput::from(&UriFixture::new(query))),
                 Err(ValidationError::AuthenticatorUriInvalid)
             ));
         }
@@ -385,7 +390,7 @@ mod tests {
         let fixture =
             UriFixture::new("secret=JBSWY3DPEHPK3PXP&algorithm=SHA512&digits=8&period=45");
         let before = fixture.text.clone();
-        let checked = fixture.input().decode()?.check()?;
+        let checked = OtpauthInput::from(&fixture).decode()?.check()?;
         let _: &Zeroizing<String> = &checked.decoded.label;
         let (_, secret) = checked
             .decoded
@@ -398,7 +403,7 @@ mod tests {
         let mut item = finish(checked)?;
         assert_eq!(item.algorithm, TotpAlgorithm::Sha512);
         assert_eq!(item.digits, TotpDigits::Eight);
-        assert_eq!(item.period.duration().as_secs(), 45);
+        assert_eq!(item.period, TotpPeriod::try_from(45)?);
         assert_eq!(item.secret.as_str(), "JBSWY3DPEHPK3PXP");
         item.zeroize();
         assert!(item.secret.as_str().is_empty());
@@ -410,13 +415,13 @@ mod tests {
     #[test]
     fn decoded_names_are_case_sensitive_and_malformed_percent_sequences_remain_literal()
     -> anyhow::Result<()> {
-        let item = UriFixture::new("secret=JBSWY3DPEHPK3PXP&Issuer=ignored&issuer=Literal%GG")
-            .input()
-            .into_authenticator()?;
+        let item = AuthenticatorSecret::try_from(OtpauthInput::from(&UriFixture::new(
+            "secret=JBSWY3DPEHPK3PXP&Issuer=ignored&issuer=Literal%GG",
+        )))?;
         assert_eq!(item.issuer, "Literal%GG");
         let missing = UriFixture::new("Secret=JBSWY3DPEHPK3PXP");
         assert!(matches!(
-            missing.input().into_authenticator(),
+            AuthenticatorSecret::try_from(OtpauthInput::from(&missing)),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
         Ok(())
@@ -426,7 +431,7 @@ mod tests {
     fn percent_encoded_duplicate_names_replace_prior_values() -> anyhow::Result<()> {
         let fixture =
             UriFixture::new("secret=invalid&%73ecret=JBSWY3DPEHPK3PXP&issuer=First&%69ssuer=Final");
-        let decoded = fixture.input().decode()?;
+        let decoded = OtpauthInput::from(&fixture).decode()?;
         assert_eq!(decoded.parameters.len(), 2);
         let checked = decoded.check()?;
         assert_eq!(checked.secret.as_str(), "JBSWY3DPEHPK3PXP");
@@ -438,12 +443,12 @@ mod tests {
     fn explicit_empty_secret_does_not_take_the_missing_secret_path() {
         let fixture = UriFixture::new("secret=&digits=5");
         assert!(matches!(
-            fixture.input().into_authenticator(),
+            AuthenticatorSecret::try_from(OtpauthInput::from(&fixture)),
             Err(ValidationError::AuthenticatorDigitsInvalid)
         ));
         let fixture = UriFixture::new("secret=");
         assert!(matches!(
-            fixture.input().into_authenticator(),
+            AuthenticatorSecret::try_from(OtpauthInput::from(&fixture)),
             Err(ValidationError::AuthenticatorSecretInvalid)
         ));
     }
@@ -452,7 +457,7 @@ mod tests {
     fn malformed_later_parameter_is_not_hidden_by_an_earlier_valid_secret() {
         let fixture = UriFixture::new("secret=JBSWY3DPEHPK3PXP&issuer=%FF&issuer=Later");
         assert!(matches!(
-            fixture.input().into_authenticator(),
+            AuthenticatorSecret::try_from(OtpauthInput::from(&fixture)),
             Err(ValidationError::AuthenticatorUriInvalid)
         ));
     }

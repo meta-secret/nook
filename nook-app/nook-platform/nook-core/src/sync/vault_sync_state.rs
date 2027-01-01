@@ -46,6 +46,7 @@ mod tests {
     #[test]
     fn sync_timestamp_preserves_scalar_serialization() -> serde_json::Result<()> {
         let timestamp = VaultSyncUnixMilliseconds::from(1_754_041_200_000);
+        assert_eq!(u64::from(timestamp), 1_754_041_200_000);
         let encoded = serde_json::to_string(&timestamp)?;
         assert_eq!(encoded, "1754041200000");
         assert_eq!(

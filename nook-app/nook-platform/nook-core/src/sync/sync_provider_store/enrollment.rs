@@ -13,7 +13,7 @@ use crate::{
     EnrollmentProvider, GithubEnrollmentToken, GithubPat, GithubProvider, GithubRepoName,
     OAuthFileEnrollment, OAuthFilePreset, OAuthFileProvider, OnboardingType,
     PersonalEnrollmentProvider, ProviderCredentialEncoding, ProviderKind, ProviderSecretText,
-    ReplicationType, S3Connection, S3EnrollmentConnection, S3EnrollmentKey,
+    ReplicationType, S3Connection, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
     SharedEnrollmentProvider, SharedGrantProviderOutcome, SharedStorageTargetSelection,
     StorageProvider, StoredProvider, VaultArchitecture,
 };
@@ -42,9 +42,7 @@ impl EnrollmentCredentialChoice {
     fn github_token(&self, row: &GithubProvider) -> ValidationResult<GithubEnrollmentToken> {
         match self {
             Self::Inviter => Ok(GithubEnrollmentToken::Included {
-                pat: ProviderSecretText::try_from(
-                    GithubPat::parse(row.token.expose())?.into_inner(),
-                )?,
+                pat: ProviderSecretText::try_from(GithubPat::try_from(&row.token)?)?,
             }),
             Self::SavedKey { .. } => Err(ValidationError::EnrollmentCredentialMismatch),
             Self::JoinerProvides => Ok(GithubEnrollmentToken::JoinerProvides),
@@ -54,18 +52,27 @@ impl EnrollmentCredentialChoice {
     /// The key an S3 invite carries for this choice.
     fn s3_key(&self, row: &S3Connection) -> ValidationResult<S3EnrollmentKey> {
         match self {
-            Self::Inviter => Ok(row.enrollment_key()),
+            Self::Inviter => Ok(S3EnrollmentKey::from(row)),
             Self::SavedKey { access_key_id } => row.spare_enrollment_key(access_key_id),
             Self::JoinerProvides => Ok(S3EnrollmentKey::JoinerProvides),
         }
     }
 
-    /// Whether the invite reads a secret the row saves.
-    const fn reads_row_secret(&self) -> bool {
+    /// A joiner can use a sealed row's location without reading its secrets.
+    fn check_row_credentials(&self, provider: &StoredProvider) -> ValidationResult<()> {
         match self {
-            Self::Inviter | Self::SavedKey { .. } => true,
-            Self::JoinerProvides => false,
+            Self::JoinerProvides => return Ok(()),
+            Self::Inviter | Self::SavedKey { .. } => {}
         }
+        for secret in provider.secrets() {
+            match ProviderCredentialEncoding::from(secret) {
+                ProviderCredentialEncoding::Unsealed(_) => {}
+                ProviderCredentialEncoding::RecipientEnvelope(_) => {
+                    return Err(ValidationError::ProviderCredentialSealed);
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -127,7 +134,7 @@ impl<'a> ProviderEnrollmentRequest<'a> {
     /// credential-free grant. Only the same-browser companion handoff of a
     /// personal-replication vault may transfer this browser's OAuth session.
     fn admit(self) -> ValidationResult<CheckedProviderEnrollment<'a>> {
-        let onboarding = match (&self.audience, self.provider.kind()) {
+        let onboarding = match (&self.audience, ProviderKind::from(self.provider)) {
             (EnrollmentAudience::Personal(_), ProviderKind::OauthFile(_))
                 if self.architecture.replication_type == ReplicationType::Personal =>
             {
@@ -177,7 +184,9 @@ impl SharedGrantProviderSelection<'_> {
                 return false;
             };
             match (target, oauth) {
-                (SharedStorageTargetSelection::Create, oauth) => oauth.preset() == preset,
+                (SharedStorageTargetSelection::Create, oauth) => {
+                    OAuthFilePreset::from(oauth) == preset
+                }
                 (
                     SharedStorageTargetSelection::Existing(target_id),
                     OAuthFileProvider::GoogleDrive(drive),
@@ -208,7 +217,7 @@ impl StorageProvider {
         architecture: &VaultArchitecture,
     ) -> ValidationResult<OnboardingType> {
         architecture.validate()?;
-        let effective_replication = match self.kind() {
+        let effective_replication = match ProviderKind::from(self) {
             ProviderKind::OauthFile(_) => ReplicationType::Shared,
             ProviderKind::Local
             | ProviderKind::LocalFolder
@@ -228,9 +237,8 @@ impl StorageProvider {
 /// Credential-bearing provider variants are restricted to trusted-device
 /// onboarding. Shared-target variants contain no provider credential fields and
 /// always require the joining device to authenticate independently.
-impl OnboardingType {
-    #[must_use]
-    pub const fn from_enrollment(provider: &EnrollmentProvider) -> Self {
+impl From<&EnrollmentProvider> for OnboardingType {
+    fn from(provider: &EnrollmentProvider) -> Self {
         match provider {
             EnrollmentProvider::PersonalCredentialTransfer(_) => {
                 OnboardingType::PersonalCredentialTransfer
@@ -240,7 +248,7 @@ impl OnboardingType {
     }
 }
 
-/// Build only the credential-bearing enrollment typestate. Its return value
+/// Build a personal enrollment provider. Its return value
 /// cannot be wrapped as a shared-provider payload. A row whose credential is
 /// still sealed at rest fails closed before any payload is built.
 impl CheckedProviderEnrollment<'_> {
@@ -252,16 +260,7 @@ impl CheckedProviderEnrollment<'_> {
         let EnrollmentAudience::Personal(choice) = audience else {
             return Err(ValidationError::EnrollmentCredentialMismatch);
         };
-        // A key left to the joiner reads no saved secret: a sealed row still
-        // names its location.
-        if choice.reads_row_secret()
-            && provider.provider.secrets().into_iter().any(|secret| {
-                ProviderCredentialEncoding::observe(secret)
-                    == ProviderCredentialEncoding::ArmorMarked
-            })
-        {
-            return Err(ValidationError::ProviderCredentialSealed);
-        }
+        choice.check_row_credentials(&provider.provider)?;
         Ok(match (&provider.provider, &choice) {
             (
                 StoredProvider::Local {} | StoredProvider::LocalFolder(_),
@@ -274,7 +273,7 @@ impl CheckedProviderEnrollment<'_> {
             // The location travels with the chosen key, like the GitHub token.
             (StoredProvider::S3(connection), choice) => {
                 PersonalEnrollmentProvider::from(S3EnrollmentConnection {
-                    location: connection.enrollment_location(),
+                    location: S3EnrollmentLocation::from(connection),
                     key: choice.s3_key(connection)?,
                 })
             }
@@ -307,7 +306,7 @@ impl CheckedProviderEnrollment<'_> {
     }
 }
 
-/// Build only the credential-free shared-provider typestate. Even though the
+/// Build a credential-free shared provider grant. Even though the
 /// saved row contains this browser's credential, this return type has no
 /// credential fields or credential-bearing constructors. The invite carries
 /// the provider's shared target and the authorized account the new device
@@ -351,9 +350,10 @@ mod tests {
         AppKey, EnrollmentProvider, EnrollmentProviderDataRef, GithubEnrollmentToken,
         GithubProvider, OAuthFileEnrollment, OAuthFilePreset, OnboardingType,
         PersonalEnrollmentProvider, PersonalEnrollmentProviderData, ProviderSecretText,
-        ReplicationType, S3EnrollmentConnection, S3EnrollmentKey, S3KeyDraft, S3SpareKeyAddition,
-        S3SpareKeyRequest, SharedEnrollmentProvider, SharedStorageTargetSelection, StorageProvider,
-        StoredProvider, VaultArchitecture, VaultType,
+        ReplicationType, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, S3KeyDraft,
+        S3SpareKeyAddition, S3SpareKeyRequest, SharedEnrollmentProvider,
+        SharedStorageTargetSelection, StorageProvider, StoredProvider, VaultArchitecture,
+        VaultType,
     };
 
     fn inviter() -> EnrollmentAudience<'static> {
@@ -512,8 +512,8 @@ mod tests {
         assert_eq!(
             build(&s3, &personal, inviter())?,
             EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
-                location: connection.enrollment_location(),
-                key: connection.enrollment_key(),
+                location: S3EnrollmentLocation::from(connection),
+                key: S3EnrollmentKey::from(connection),
             }))
         );
         let icloud = row(StoredProvider::icloud_fixture()?);
@@ -527,25 +527,25 @@ mod tests {
     }
 
     #[test]
-    fn a_sealed_row_never_becomes_a_personal_invite() -> anyhow::Result<()> {
+    fn a_sealed_row_can_provide_only_the_joiners_location() -> anyhow::Result<()> {
         let identity = AppKey::generate()?;
+        let architecture = VaultArchitecture::default();
         for provider in [
             StoredProvider::github_fixture()?,
             StoredProvider::s3_fixture()?,
         ] {
             let sealed = row(provider.transition_secrets(|secret| {
-                ProviderSecretText::try_from(
-                    identity
-                        .public_key()
-                        .seal_bytes(secret.expose().as_bytes())?
-                        .into_inner(),
-                )
-                .map_err(anyhow::Error::from)
+                ProviderSecretText::try_from(secret.seal_for(&identity.public_key())?)
+                    .map_err(anyhow::Error::from)
             })?);
-            assert_eq!(
-                build(&sealed, &VaultArchitecture::default(), inviter()),
-                Err(ValidationError::ProviderCredentialSealed)
-            );
+            for choice in [inviter(), saved_key("missing")] {
+                assert_eq!(
+                    build(&sealed, &architecture, choice),
+                    Err(ValidationError::ProviderCredentialSealed)
+                );
+            }
+            let joiner = EnrollmentAudience::Personal(EnrollmentCredentialChoice::JoinerProvides);
+            build(&sealed, &architecture, joiner)?;
         }
         Ok(())
     }
@@ -560,7 +560,7 @@ mod tests {
         assert_eq!(
             build(&s3, &personal, saved_key(" device-b "))?,
             EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
-                location: connection.enrollment_location(),
+                location: S3EnrollmentLocation::from(connection),
                 key: S3EnrollmentKey::Included {
                     access_key_id: "device-b".to_owned(),
                     secret_access_key: ProviderSecretText::try_from(
@@ -672,7 +672,7 @@ mod tests {
         assert_eq!(
             payload,
             EnrollmentProvider::from(PersonalEnrollmentProvider::from(S3EnrollmentConnection {
-                location: connection.enrollment_location(),
+                location: S3EnrollmentLocation::from(connection),
                 key: S3EnrollmentKey::JoinerProvides,
             }))
         );

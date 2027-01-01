@@ -244,7 +244,7 @@ impl PreparedLocalKeyringRecovery {
         let keys = deletion.keys();
         let state = deletion.state;
         let recovery = LocalKeyringRecovery {
-            retired_app_id: state.scope.retired_installation(),
+            retired_app_id: state.scope.into(),
             has_remaining_local_keyrings: !state.key_store.entries().is_empty(),
         };
         let publication = async {

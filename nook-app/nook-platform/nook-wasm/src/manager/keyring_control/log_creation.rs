@@ -130,7 +130,7 @@ impl NookVaultManager {
             super::CreationSite::Website(evidence) => evidence.record(genesis)?,
             super::CreationSite::Unavailable => genesis,
         };
-        let mut log = KeyringControlLog::new(keyring_id.clone())
+        let mut log = KeyringControlLog::from(keyring_id.clone())
             .insert(genesis)
             .map_err(|rejection| rejection.cause)?
             .log;
@@ -247,9 +247,9 @@ impl NookVaultManager {
                     Self::apply_keyring_state_locally(&app_key, &state).await?;
                 }
                 _ => {
-                    return Err(NookDatabase::map_domain_error(
-                        MultiDeviceError::KeyringAlreadyInUse { keyring_id },
-                    )
+                    return Err(NookError::from(MultiDeviceError::KeyringAlreadyInUse {
+                        keyring_id,
+                    })
                     .into());
                 }
             }

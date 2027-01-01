@@ -78,7 +78,7 @@ impl<'a> VerifiedStage<'a> {
         } = self;
         // All reads and the single publication write are native requests in
         // one transaction over the entire source. No cross-database await.
-        let product_stores = VaultGenerationStore::ALL.map(VaultGenerationStore::as_str);
+        let product_stores = VaultGenerationStore::ALL.map(<&str>::from);
         let stores: &[&str] = match layout {
             SourceLayout::Baseline => &product_stores,
             SourceLayout::Managed => &ALL_STORES,

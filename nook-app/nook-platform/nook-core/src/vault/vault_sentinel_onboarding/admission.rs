@@ -1,9 +1,8 @@
 //! Signed-share admission followed by provider snapshot decryption.
 use super::{AcceptedSentinelOnboarding, OnboardingDelivery, SentinelOnboardingPackage};
 use crate::{
-    ActiveVaultScope, AppKey, AuthProvidersSnapshot, CheckedSentinelGenesisDelivery,
-    MultiDeviceError, ProviderVaultScope, SentinelGenesisDeliveryRecipient, StorageProvider,
-    StoredSecretRecord,
+    ActiveVaultScope, AppKey, AuthProvidersSnapshot, MultiDeviceError, ProviderVaultScope,
+    SentinelGenesisDeliveryRecipient, StorageProvider, StoredSecretRecord,
 };
 
 /// Exact package and recipient observations for a consuming admission attempt.
@@ -47,7 +46,7 @@ impl<'a> SentinelOnboardingRecipient<'a> {
                 expected_request: &package.request,
                 identity: self.identity,
             })
-            .and_then(CheckedSentinelGenesisDelivery::into_record)?;
+            .and_then(StoredSecretRecord::try_from)?;
         Ok(CheckedOnboardingRecipient {
             recipient: self,
             share_record,

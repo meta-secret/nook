@@ -77,7 +77,7 @@ impl GenerationRoute {
             plan: source
                 .migration_to(target)
                 .map_err(|_| SimpleGeneration::failure())?,
-            locator_key: GenerationDatabase::for_format(target).locator_key()?,
+            locator_key: GenerationDatabase::from(target).locator_key()?,
             layout: source.into(),
         })
     }
@@ -100,8 +100,7 @@ impl GenerationRoute {
             if format == VaultGenerationFormat::Baseline {
                 return Ok((format, SimpleGeneration::baseline_reader().await?));
             }
-            let db =
-                NookDatabase::open_named_database(GenerationDatabase::for_format(format)).await?;
+            let db = NookDatabase::open_named_database(GenerationDatabase::from(format)).await?;
             match SimpleGeneration::durable_state(&db).await? {
                 GenerationState::Active | GenerationState::Retained(_) => return Ok((format, db)),
                 GenerationState::Staged
@@ -136,8 +135,7 @@ impl GenerationRoute {
             let source = match origin {
                 VaultGenerationFormat::Baseline => SimpleGeneration::baseline_reader().await?,
                 VaultGenerationFormat::Isolated => {
-                    NookDatabase::open_named_database(GenerationDatabase::for_format(origin))
-                        .await?
+                    NookDatabase::open_named_database(GenerationDatabase::from(origin)).await?
                 }
             };
             Ok((Self::between(origin, target)?, source))
@@ -175,7 +173,7 @@ impl GenerationRoute {
             VaultGenerationFormat::Isolated,
         ]
         .into_iter()
-        .find(|format| GenerationDatabase::for_format(*format).name() == name)
+        .find(|format| <&str>::from(GenerationDatabase::from(*format)) == name)
         .ok_or_else(SimpleGeneration::failure)
     }
 
@@ -286,7 +284,7 @@ impl GenerationRoute {
             .map_err(|_| SimpleGeneration::failure())?;
         match &converted {
             candidate
-                if GenerationDatabase::for_format(candidate.destination()).locator_key()?
+                if GenerationDatabase::from(candidate.destination()).locator_key()?
                     == self.locator_key =>
             {
                 self.layout.require_origin(candidate.source())?;
@@ -486,7 +484,7 @@ mod tests {
             })
             .map_err(|rejection| rejection.cause)?;
         let setup = DeviceKeyProtectionSetup::generate()?;
-        let wrapped = DeviceIdentityProtection::new(&app.secret_string()).with_passkey(
+        let wrapped = DeviceIdentityProtection::from(&app.secret_string()).with_passkey(
             &PasskeyProtectionInput {
                 credential_id: &WebAuthnCredentialId::try_from(vec![7; 32])?,
                 user_handle: setup.user_handle(),

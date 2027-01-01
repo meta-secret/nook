@@ -3,7 +3,7 @@
 use crate::canonical::Ed25519Signature;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult, VaultEvent, VaultEventBody};
 use ed25519_dalek::{SigningKey, VerifyingKey};
-use nook_auth2::{AuthKeyId, DeviceSigningPublicKey, SigningSeedHex};
+use nook_auth2::{AuthKeyId, DeviceSigningPublicKeyV1, SigningSeedHex};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use zeroize::Zeroizing;
@@ -19,6 +19,12 @@ pub struct SigningIdentity {
 impl fmt::Debug for SigningIdentity {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("SigningIdentity([REDACTED])")
+    }
+}
+
+impl From<&SigningIdentity> for DeviceSigningPublicKeyV1 {
+    fn from(identity: &SigningIdentity) -> Self {
+        Self::from(&identity.signing_key)
     }
 }
 
@@ -52,7 +58,9 @@ impl SigningIdentity {
 
     /// Sign a prepared body only for this identity's own actor and public key.
     pub fn sign_event(&self, body: VaultEventBody) -> EventResult<VaultEvent> {
-        if body.actor_signing_public_key != self.public_key() || body.actor_id != self.actor_id()? {
+        if body.actor_signing_public_key != DeviceSigningPublicKeyV1::from(self)
+            || body.actor_id != self.actor_id()?
+        {
             return Err(EventError::ActorSigningPublicKeyInvalid);
         }
         VaultEvent::sign(body, &self.signing_key)
@@ -61,16 +69,6 @@ impl SigningIdentity {
     #[must_use]
     pub fn verifying_key(&self) -> VerifyingKey {
         self.signing_key.verifying_key()
-    }
-
-    #[must_use]
-    pub fn public_key_hex(&self) -> String {
-        hex::encode(self.verifying_key().as_bytes())
-    }
-
-    #[must_use]
-    pub fn public_key(&self) -> DeviceSigningPublicKey {
-        DeviceSigningPublicKey::from(&self.verifying_key())
     }
 
     #[must_use]
@@ -128,6 +126,10 @@ mod tests {
     fn signing_identity_roundtrip() -> EventResult<()> {
         let (identity, seed) = SigningIdentity::generate()?;
         let restored = SigningIdentity::try_from(&seed)?;
+        assert_eq!(
+            DeviceSigningPublicKeyV1::from(&identity),
+            DeviceSigningPublicKeyV1::try_from(&seed)?
+        );
         assert_eq!(identity.actor_id()?, restored.actor_id()?);
         let body = b"event-body".to_vec().into();
         let sig = identity.sign_bytes(&body);

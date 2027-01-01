@@ -31,9 +31,7 @@ impl NookVaultManager {
         let label = PublicKeyringLabel::parse(label).map_err(NookError::from)?;
         let key = self.unlocked_app_key()?;
         let directory = NookDatabase::load_keyring_directory().await?;
-        let record = directory
-            .selected()
-            .map_err(NookDatabase::map_domain_error)?;
+        let record = directory.selected().map_err(NookError::from)?;
         if !record.has_app_id(key.app_id()) {
             return Err(NookError::invariant("The selected keyring changed during setup.").into());
         }
@@ -72,7 +70,7 @@ impl NookVaultManager {
             return Err(NookError::invariant("No protected applicant.").into());
         };
         let record = entry.wrapped_app_key();
-        let options = NookPasskeyUnlockOptions::from_core(&record)?.request_options(rp_id)?;
+        let options = NookPasskeyUnlockOptions::try_from(&record)?.request_options(rp_id)?;
         let credential = BrowserPasskeyClient::get_credential(&options).await?;
         let material = {
             let prf = WebAuthnPrfOutput::try_from(&credential)?;
@@ -81,14 +79,14 @@ impl NookVaultManager {
                 prf_output: &prf,
             })?;
             PasskeyRegistration::from(PasskeyRegistrationInput {
-                credential_id: &record.credential_id()?,
-                user_handle: &record.user_handle()?,
-                prf_input: &record.prf_input()?,
+                credential_id: &nook_core::WebAuthnCredentialId::try_from(&record)?,
+                user_handle: &nook_core::WebAuthnUserHandle::try_from(&record)?,
+                prf_input: &nook_core::WebAuthnPrfInput::try_from(&record)?,
                 mode: PasskeyDeviceProtectionMode::AntiHacker,
             })
             .complete(&prf)?
         };
-        let app_key = AppKey::from_secret_str(material.identity_secret())?;
+        let app_key = AppKey::try_from(material.identity_secret())?;
         let ceremony_rp = BrowserPasskeyClient::ceremony_rp(rp_id);
         self.persist_and_adopt_local_keyring(
             app_key,

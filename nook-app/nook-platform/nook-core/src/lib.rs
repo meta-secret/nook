@@ -70,6 +70,12 @@ pub use device_access::{
 pub use nook_auth2::MemberLabelState;
 pub use nook_auth2::SecretCategory;
 pub use nook_auth2::{RecordTypeDeclaration, RecordTypeDeclarationV1};
+pub use secrets::secret_fingerprint::import::{
+    CoalescedSecretImport, ImportCatalog, ImportCatalogMode, ImportProjection, ImportTarget,
+    IncomingSecretImport, LiveSecretIndex, PreparedSecretImport, SecretImportChanges,
+    SecretImportDuplicateCount, SecretImportError, SecretImportStep,
+};
+pub use secrets::secret_fingerprint::{IdentityFingerprint, VersionFingerprint};
 pub(crate) use secrets::{
     apple_passwords_import, authenticator, authenticator_issuer_hosts, bip39, bitwarden_import,
     chrome_passwords_import, credit_card, dashlane_import, google_authenticator_import,
@@ -94,7 +100,8 @@ pub use vault::passkey_detail_read::{
 };
 pub use vault::secret_history::{
     SecretHistory, SecretHistoryDevice, SecretHistoryError, SecretHistoryErrorKind,
-    SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretRevision,
+    SecretHistoryLocalSigner, SecretHistoryOrigin, SecretHistoryRequest, SecretOriginDevice,
+    SecretRevision,
 };
 pub use vault::vault_generation::{
     SimpleVaultSchema, VaultGenerationFormat, VaultGenerationFormatV1,
@@ -388,8 +395,8 @@ pub use nook_event_log::{
     ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
     RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
     SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
-    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultOperation,
-    VaultProjection,
+    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
+    VaultOperation, VaultProjection,
 };
 pub use nook_event_log::{
     CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,
@@ -479,9 +486,10 @@ pub use session::{
     ReviewedAuthenticatorPayload, ReviewedBackupAttachment, SecretAdditionInput,
     SecretReplacementContent, SecretReplacementInput, SelectedAuthenticator,
 };
+pub(crate) use sync_provider_credentials::ProviderCredentialEncoding;
 pub use sync_provider_credentials::{
-    AGE_ARMOR_MARKER, ProviderCredentialEncoding, ProviderCredentialRejection,
-    ProviderCredentialStorageAdmission,
+    AGE_ARMOR_MARKER, AdmittedProviderRow, AuthenticatedRecipient, OpenedCredentials,
+    ProviderCredentialRejection, ProviderCredentials, RecipientEnvelopes,
 };
 pub use sync_provider_store::{
     ActiveProviderCredentialsRequest, ActiveProviderLoginSetup, ActiveVaultProviderRows,
@@ -492,19 +500,20 @@ pub use sync_provider_store::{
     GoogleDriveAccess, GoogleDriveAuthorization, GoogleDriveAuthorizationCheck,
     GoogleDriveAuthorizationFreshness, GoogleDriveDraft, GoogleDriveFolder,
     GoogleDriveFolderBinding, GoogleDriveProvider, GoogleDriveSignIn, GoogleDriveSignInRequest,
-    ICloudAccess, ICloudDraft, ICloudProvider, ICloudShare, ICloudShareBinding, ICloudSignIn,
-    ICloudSignInRequest, KeyringMountCapability, KeyringVaultReach, LocalFolderDraft,
-    LocalFolderHandleId, LocalFolderName, LocalFolderProvider, LocalProviderRowChange,
-    LocalProviderRowOutcome, LocalProviderRowRequest, LocalProviderSelection, ManagerStoreScopeRef,
-    OAuthFileDraft, OAuthFileProvider, ProviderCredentialReadiness, ProviderDraft,
-    ProviderDraftGap, ProviderDraftMismatch, ProviderEnrollmentRequest, ProviderEventFlushTarget,
-    ProviderId, ProviderLabelLabels, ProviderReplicationTarget, ProviderRowLookup, ProviderRows,
-    ProviderSaveOutcome, ProviderSaveRequest, ProviderSaveSetup, ProviderSelection,
-    ProviderSelectionPolicy, ProviderSelectionRequest, ProviderSignInUpdate,
-    ProviderStorageDetailLabels, ProviderSyncCheckpoint, ProviderSyncRevision,
-    ProviderSyncRevisionRef, ProviderSyncedVaultVersion, ProviderVaultPlacement,
-    ProviderVaultScope, RemoteEventFlushProviderRequest, S3Draft, S3SpareKeyAddition,
-    S3SpareKeyRemoval, S3SpareKeyRequest, SharedEnrollmentAudience, SharedGrantProviderSelection,
+    GuidedInviteSnapshot, ICloudAccess, ICloudDraft, ICloudProvider, ICloudShare,
+    ICloudShareBinding, ICloudSignIn, ICloudSignInRequest, KeyringMountCapability,
+    KeyringVaultReach, LocalFolderDraft, LocalFolderHandleId, LocalFolderName, LocalFolderProvider,
+    LocalProviderRowChange, LocalProviderRowOutcome, LocalProviderRowRequest,
+    LocalProviderSelection, ManagerStoreScopeRef, OAuthFileDraft, OAuthFileProvider,
+    ProviderCredentialReadiness, ProviderDraft, ProviderDraftGap, ProviderDraftMismatch,
+    ProviderEnrollmentRequest, ProviderEventFlushTarget, ProviderId, ProviderLabelLabels,
+    ProviderReplicationTarget, ProviderRowNotFound, ProviderRows, ProviderSaveOutcome,
+    ProviderSaveRequest, ProviderSaveSetup, ProviderSelection, ProviderSelectionPolicy,
+    ProviderSelectionRequest, ProviderSetup, ProviderSignInUpdate, ProviderStorageDetailLabels,
+    ProviderSyncCheckpoint, ProviderSyncMetadata, ProviderSyncRevision, ProviderSyncRevisionRef,
+    ProviderSyncTimestamp, ProviderSyncedVaultVersion, ProviderVaultPlacement, ProviderVaultScope,
+    RemoteEventFlushProviderRequest, S3Draft, S3SpareKeyAddition, S3SpareKeyRemoval,
+    S3SpareKeyRequest, SharedEnrollmentAudience, SharedGrantProviderSelection,
     StagedStorageConnection, StorageConnection, StorageProvider, StoredGithubRepository,
     StoredProvider,
 };
@@ -548,7 +557,7 @@ pub use vault_connect::{
     LoadedVault, UnlockedVault, UnlockedVaultMaterial, VaultAccessStatus, VaultContent,
     VaultContentMetadata,
 };
-pub use vault_crypto::VaultCrypto;
+pub use vault_crypto::{VaultCrypto, VaultSessionCrypto};
 pub(crate) use vault_epoch_crypto::{EpochCheckpointContents, VaultMetaRecordRewrap};
 pub use vault_epoch_crypto::{
     RotatedVaultSecrets, SecretEpochReencryption, SignedRotationEvents, VaultKeyRotation,
@@ -594,12 +603,16 @@ pub use vault_session::{
 };
 pub use vault_session_cache::{BoundProjectionCache, ProjectionCacheScope, VaultProjectionCache};
 pub use vault_sync::{
-    CommonContentHash, VaultRevision, VaultRevisionStore, VaultSyncAction, VaultSyncComparison,
+    CommonContentHash, LocalVaultBlob, ProviderCheckpointText, RemoteVaultBlob,
+    StoredCheckpointText, VaultContentHash, VaultSyncAction, VaultSyncBlob, VaultSyncComparison,
+    VaultSyncSnapshot,
 };
 pub use vault_sync_store::{
-    CompletedVaultFanOut, GuardedVaultWrite, MemoryVaultStore, PreparedVaultSync,
-    RejectedVaultFanOut, RejectedVaultSync, RejectedVaultWrite, RevisionGuardedWrite,
-    StoreRevision, StoreRevisionRef, SyncedVaultStores, VaultSyncFanOut, VaultSyncPair,
+    AdoptRemote, CompletedVaultFanOut, ExistingVaultStore, GuardedVaultWrite, LocalVaultStore,
+    MemoryVaultStore, PreparedVaultSync, ProviderSyncAction, PushLocal, RejectedVaultFanOut,
+    RejectedVaultSync, RejectedVaultWrite, RemoteVaultStore, RevisionGuardedWrite, RevisionTag,
+    StoreRevision, SyncConflict, Unchanged, VaultSync, VaultSyncFanOut, VaultSyncPair,
+    WrittenVaultStore,
 };
 #[cfg_attr(
     dylint_lib = "nook_domain_api",
@@ -617,26 +630,41 @@ pub use vault_wire::{
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)]
 mod test_support {
-    use crate::{VaultStoreIdentityRef, VaultVersionWrite};
-
     use crate::{
-        AppKey, GenesisMembersRecordsRequest, RecordTypeDeclarationV1, SecretId, StoreId,
-        StoredRecordPayload, StoredVaultYaml, VaultKeys, VaultMember, VaultRecordSet, VaultResult,
+        AppKey, GenesisMembersRecordsRequest, StoreId, StoredVaultYaml, VaultKeys, VaultMember,
+        VaultNameRef, VaultRecordSet, VaultResult, VaultStoreIdentityRef, VaultSyncBlob,
+        VaultSyncSnapshot, VaultVersion, VaultVersionWrite,
     };
 
-    pub(crate) fn sample_vault_yaml(
-        version: u64,
-        store_id: &str,
-        armor_line: &str,
-    ) -> VaultResult<String> {
-        Ok(VaultRecordSet::serialize_yaml_with_store(&[crate::StoredSecretRecord {
-                key: SecretId::from_vault_record("secret_SMypl8K0w9Y"),
-                secret_type: RecordTypeDeclarationV1::Secret(crate::SecretType::Login),
-                value: StoredRecordPayload::from_trusted(format!(
-                    "-----BEGIN AGE ENCRYPTED FILE-----\n{armor_line}\n-----END AGE ENCRYPTED FILE-----"
-                )),
-            }], VaultStoreIdentityRef::Assigned(store_id), VaultVersionWrite::Version(version.into()))?
-        .into_inner())
+    /// Real named projections distinguish independent edits without secret rows.
+    #[derive(Clone, Copy)]
+    pub(crate) enum SampleVault {
+        Local,
+        Remote,
+        OtherStore,
+    }
+
+    impl SampleVault {
+        pub(crate) const STORE: VaultStoreIdentityRef<'static> =
+            VaultStoreIdentityRef::Assigned("store_AAAAAAAAAAA");
+
+        pub(crate) fn snapshot(self, version: VaultVersion) -> VaultResult<VaultSyncSnapshot> {
+            let store = match self {
+                Self::Local | Self::Remote => Self::STORE,
+                Self::OtherStore => VaultStoreIdentityRef::Assigned("store_BBBBBBBBBBB"),
+            };
+            let name = match self {
+                Self::Local => VaultNameRef::Named("Local"),
+                Self::Remote | Self::OtherStore => VaultNameRef::Named("Remote"),
+            };
+            let yaml = VaultRecordSet::serialize_yaml_with_name(
+                &[],
+                store,
+                name,
+                VaultVersionWrite::Version(version),
+            )?;
+            Ok(VaultSyncBlob::try_from(yaml)?.into())
+        }
     }
 
     pub(crate) fn simple_genesis_projection() -> VaultResult<(VaultKeys, AppKey, StoredVaultYaml)> {

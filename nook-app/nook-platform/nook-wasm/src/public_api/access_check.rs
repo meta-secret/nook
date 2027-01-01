@@ -72,10 +72,10 @@ impl SourceContents {
     ) -> Result<tsify::Ts<CredentialCheckReport>, NookError> {
         let assertion = CheckedPasskey { rp_id }.assertion().await?;
         let store = NookDatabase::load_local_key_store().await?;
-        let local_keys = assertion.input().local_access_keys(&store)?;
+        let local_keys = PasskeyRecoveryInput::from(&assertion).local_access_keys(&store)?;
         // The same credential may also own a legacy, deterministic membership.
         // Neither proof needs an event signer or an unlocked session.
-        let legacy_key = AppKey::from_secret_str(
+        let legacy_key = AppKey::try_from(
             &assertion
                 .user_handle
                 .derive_identity(&assertion.prf_output)?,
@@ -120,13 +120,15 @@ impl NookRemoteSource {
                 share_target,
             } => OpenedLocation::ICloud(ICloudLocation {
                 token,
-                share: Cow::Owned(share_target.target()?),
+                share: Cow::Owned(nook_core::ICloudSharedTarget::try_from(share_target)?),
             }),
             Self::GoogleDrive { access_token } => OpenedLocation::GoogleDrive(DriveVaultListing {
                 token: access_token,
-                root: DriveStorageClient::new(access_token)
-                    .existing_nook_root()
-                    .await?,
+                root: Cow::Owned(
+                    DriveStorageClient::new(access_token)
+                        .existing_nook_root()
+                        .await?,
+                ),
             }),
             Self::LocalFolder { handle_id } => OpenedLocation::LocalFolder(LocalFolderLocation {
                 folder: LocalFolderHandles::current()
@@ -203,12 +205,12 @@ struct AccessAssertion {
     prf_output: WebAuthnPrfOutput,
 }
 
-impl AccessAssertion {
-    fn input(&self) -> PasskeyRecoveryInput<'_> {
-        PasskeyRecoveryInput {
-            credential_id: &self.credential_id,
-            user_handle: &self.user_handle,
-            prf_output: &self.prf_output,
+impl<'a> From<&'a AccessAssertion> for PasskeyRecoveryInput<'a> {
+    fn from(assertion: &'a AccessAssertion) -> Self {
+        Self {
+            credential_id: &assertion.credential_id,
+            user_handle: &assertion.user_handle,
+            prf_output: &assertion.prf_output,
         }
     }
 }
@@ -242,7 +244,8 @@ impl CheckedPasskey<'_> {
     /// Only a recoverable membership can supply a signer for the keyring picker.
     pub(crate) async fn derive(&self) -> Result<DerivedPasskey, NookError> {
         let assertion = self.assertion().await?;
-        let material = PasskeyRecoveryRequest::deterministic().recover(&assertion.input())?;
+        let material = PasskeyRecoveryRequest::deterministic()
+            .recover(&PasskeyRecoveryInput::from(&assertion))?;
         let PasskeyMemberSigner::Derived(signer) = material.signer() else {
             return Err(NookError::invariant(
                 "A passkey-derived app key must derive its member signer.",
@@ -251,7 +254,7 @@ impl CheckedPasskey<'_> {
         Ok(DerivedPasskey {
             ceremony_rp: BrowserPasskeyClient::ceremony_rp(self.rp_id),
             fingerprint: assertion.fingerprint,
-            app_key: AppKey::from_secret_str(material.identity_secret())?,
+            app_key: AppKey::try_from(material.identity_secret())?,
             signer: signer.clone(),
             record: material.record().clone(),
         })
@@ -328,11 +331,11 @@ mod browser_tests {
         let user = || FetchRoute::ok("GET", USER, r#"{"login":"owner","node_id":"MDQ6VXNlcjE="}"#);
         let repo = || FetchRoute::ok("GET", REPO, r#"{"default_branch":"main"}"#);
         let source = NookRemoteSource::Github {
-            token: WasmFixture::secret("test-token")?,
+            token: ProviderSecretText::try_from("test-token".to_owned())?,
             repo: "chosen".to_owned(),
         }
         .encode()?;
-        use nook_core::GitHubRepositoryOutcome;
+        use nook_core::{GitHubRepositoryOutcome, NookFailure};
         for (failure, expected) in [
             (
                 vec![FetchRoute::failing("GET", REPO, 404)],
@@ -359,7 +362,10 @@ mod browser_tests {
             let Err(error) = list_remote_vaults(&source, "").await else {
                 anyhow::bail!("an unreadable repository or tree cannot be reported empty");
             };
-            assert_eq!(error.failure().github_repository(), expected);
+            assert_eq!(
+                GitHubRepositoryOutcome::from(&NookFailure::from(&error)),
+                expected
+            );
             assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         }
         let mut routes = vec![user()];
@@ -423,8 +429,8 @@ mod browser_tests {
             "guid",
         )?;
         let source = NookRemoteSource::ICloud {
-            token: WasmFixture::secret("test-token")?,
-            share_target: target.to_storage_id()?.try_into()?,
+            token: ProviderSecretText::try_from("test-token".to_owned())?,
+            share_target: String::try_from(&target)?.try_into()?,
         }
         .encode()?;
         const QUERY: &str = "/shared/records/query";

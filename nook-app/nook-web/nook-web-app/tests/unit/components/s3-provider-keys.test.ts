@@ -3,12 +3,16 @@ import { fireEvent, render, waitFor } from '@testing-library/svelte'
 import {
   NookVaultManager,
   NookProviderSyncRevision,
+  vault_content_hash,
   type AuthProvidersSnapshot,
+  type ProviderSyncCheckpoint,
 } from '$app-wasm'
 import type { ComponentProps } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { S3Connection } from '$app-wasm'
 import type { StorageProvider } from '$lib/auth/providers'
+import type { ProviderSyncMetadataRequest } from '$lib/vault/action-contexts'
+import projection from '../../../../../nook-platform/nook-core/fixtures/nook-projection.example.yaml?raw'
 import { I18N_KEYS } from '../../../../nook-web-shared/src/generated/i18n-keys'
 import S3ProviderKeys from '../../../../nook-web-shared/src/vault-app/lib/components/S3ProviderKeys.svelte'
 import {
@@ -63,6 +67,12 @@ class KeysFixture {
     return new KeysFixture(
       ProviderRowFixture.s3(ProviderRowFixture.unscoped('s3-row')),
     )
+  }
+
+  metadataRequest(
+    revision: NookProviderSyncRevision,
+  ): ProviderSyncMetadataRequest {
+    return { providerId: this.row.id, yaml: projection, revision }
   }
 
   connection(row: StorageProvider): S3Connection {
@@ -210,17 +220,20 @@ test('a metadata update and a simultaneous spare-key edit each start from the la
     view.getByTestId('s3-add-key-secret-access-key-input'),
     { target: { value: SPARE_SECRET } },
   )
-  const sync = vault.updateProviderSyncMetadata({
-    providerId: fixture.row.id,
-    yaml: 'version: 1',
-    revision: NookProviderSyncRevision.tracked('revision-one'),
-  })
+  const sync = vault.updateProviderSyncMetadata(
+    fixture.metadataRequest(NookProviderSyncRevision.tracked('revision-one')),
+  )
   await fireEvent.click(view.getByTestId('s3-add-key-save'))
   expect((await sync).isOk()).toBe(true)
   await waitFor(() => expect(view.queryByTestId('s3-add-key-form')).toBeFalsy())
   const [first] = fixture.stored.providers
   if (!first) throw Error('Missing stored provider')
-  expect(first.syncCheckpoint.state).toBe('synced')
+  const firstCheckpoint: Partial<ProviderSyncCheckpoint> = {
+    state: 'synced',
+    revision: { state: 'revision', revision: 'revision-one' },
+    common_content_hash: vault_content_hash(projection),
+  }
+  expect(first.syncCheckpoint).toMatchObject(firstCheckpoint)
   expect(
     fixture.connection(first).spareKeys.map((key) => key.accessKeyId),
   ).toEqual(['device-b'])
@@ -229,14 +242,17 @@ test('a metadata update and a simultaneous spare-key edit each start from the la
     elsewhere.id,
   ])
   vault.providers = [fixture.row]
-  const next = await vault.updateProviderSyncMetadata({
-    providerId: fixture.row.id,
-    yaml: 'version: 2',
-    revision: NookProviderSyncRevision.tracked('revision-two'),
-  })
+  const next = await vault.updateProviderSyncMetadata(
+    fixture.metadataRequest(NookProviderSyncRevision.tracked('revision-two')),
+  )
   expect(next.isOk()).toBe(true)
   const [latest] = vault.providers
   if (!latest) throw Error('Missing provider after sync')
+  const latestCheckpoint: Partial<ProviderSyncCheckpoint> = {
+    ...firstCheckpoint,
+    revision: { state: 'revision', revision: 'revision-two' },
+  }
+  expect(latest.syncCheckpoint).toMatchObject(latestCheckpoint)
   expect(
     fixture.connection(latest).spareKeys.map((key) => key.accessKeyId),
   ).toEqual(['device-b'])
@@ -285,11 +301,9 @@ test('a vault switch during the snapshot read discards pending sync metadata', a
   vi.spyOn(fixture.manager, 'load_auth_providers_snapshot').mockReturnValueOnce(
     pending,
   )
-  const update = fixture.vault.updateProviderSyncMetadata({
-    providerId: fixture.row.id,
-    yaml: 'version: 1',
-    revision: NookProviderSyncRevision.untracked(),
-  })
+  const update = fixture.vault.updateProviderSyncMetadata(
+    fixture.metadataRequest(NookProviderSyncRevision.untracked()),
+  )
   await vi.waitFor(() =>
     expect(fixture.manager.load_auth_providers_snapshot).toHaveBeenCalledOnce(),
   )
