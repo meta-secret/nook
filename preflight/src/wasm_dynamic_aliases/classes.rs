@@ -14,12 +14,24 @@ pub(super) enum RootClass {
     Unbound,
 }
 
-impl RootClass {
-    pub(super) fn lookup(
-        site: Assignment<'_>,
-        classes: &HashMap<JavaScriptName, JavaScriptName>,
-    ) -> Self {
-        let Assignment { reference, source } = site;
+pub(super) struct RootClassQuery<'a> {
+    pub(super) source: &'a CheckedSource,
+    pub(super) reference: Node<'a>,
+    pub(super) classes: &'a HashMap<JavaScriptName, JavaScriptName>,
+}
+
+pub(super) struct NamedReference<'a> {
+    pub(super) node: Node<'a>,
+    pub(super) name: JavaScriptName,
+}
+
+impl From<RootClassQuery<'_>> for RootClass {
+    fn from(query: RootClassQuery<'_>) -> Self {
+        let RootClassQuery {
+            reference,
+            source,
+            classes,
+        } = query;
         // A qualified root import is indexed by the whole path, but its
         // visibility is determined by the namespace that introduces that path.
         let ReferenceName::Static(full_name) = source.name(reference) else {
@@ -28,8 +40,14 @@ impl RootClass {
         let Some(class) = classes.get(&full_name) else {
             return Self::Unbound;
         };
-        let (binding, root) = match reference.kind() {
-            "identifier" => (reference, full_name),
+        let NamedReference {
+            node: binding,
+            name: root,
+        } = match reference.kind() {
+            "identifier" => NamedReference {
+                node: reference,
+                name: full_name,
+            },
             "member_expression" | "subscript_expression" => {
                 let Some(object) = reference.child_by_field_name("object") else {
                     return Self::Unbound;
@@ -37,7 +55,10 @@ impl RootClass {
                 let ReferenceName::Static(owner) = source.name(object) else {
                     return Self::Unbound;
                 };
-                (object, owner)
+                NamedReference {
+                    node: object,
+                    name: owner,
+                }
             }
             _ => return Self::Unbound,
         };
@@ -46,6 +67,11 @@ impl RootClass {
             false => Self::Shadowed,
         }
     }
+}
+
+struct ClassExport<'a> {
+    module: &'a ModuleSpecifier,
+    class: JavaScriptName,
 }
 
 pub(crate) struct ClassScope<'a> {
@@ -117,14 +143,17 @@ impl ClassScope<'_> {
             return Err(AliasResolutionFailure::MissingMember);
         };
         let module = self.namespace(namespace)?;
-        self.exported_class(&module, class)
+        self.exported_class(ClassExport {
+            module: &module,
+            class,
+        })
     }
 
     fn exported_class(
         &self,
-        module: &ModuleSpecifier,
-        class: JavaScriptName,
+        export: ClassExport<'_>,
     ) -> Result<JavaScriptName, AliasResolutionFailure> {
+        let ClassExport { module, class } = export;
         match self.types.get(&class) {
             Some(name) if WasmModuleSources::is_wasm_export(module, name, self.source_path) => {
                 Ok(class)
@@ -217,12 +246,21 @@ impl<'tree> From<Assignment<'tree>> for ClassPattern<'tree> {
 enum CopyTarget<'tree> {
     Declaration(ClassCopy<'tree>),
     Assignment(ClassCopy<'tree>),
-    Destructuring {
-        pattern: Node<'tree>,
-        namespace: Node<'tree>,
-    },
+    Destructuring(ClassDestructuring<'tree>),
     OtherPattern,
     Incomplete,
+}
+
+struct ClassDestructuring<'tree> {
+    pattern: Node<'tree>,
+    namespace: Node<'tree>,
+    declaration_end: usize,
+}
+
+struct ClassDeclaration<'tree> {
+    binding: Node<'tree>,
+    class: JavaScriptName,
+    declaration_end: usize,
 }
 
 struct ClassCopy<'tree> {
@@ -255,10 +293,11 @@ impl<'tree> From<Assignment<'tree>> for CopyTarget<'tree> {
         match binding.kind() {
             "identifier" => {}
             "object_pattern" if node.kind() == "variable_declarator" => {
-                return Self::Destructuring {
+                return Self::Destructuring(ClassDestructuring {
                     pattern: binding,
                     namespace: value,
-                };
+                    declaration_end: node.end_byte(),
+                });
             }
             _ => return Self::OtherPattern,
         }
@@ -290,9 +329,15 @@ impl ClassSearch<'_> {
             source: self.scope.source,
         });
         let candidate = match target {
-            CopyTarget::Declaration(copy) if copy.bound == self.name => self
-                .copied_class(copy.value)
-                .and_then(|class| self.declared_class(copy.binding, class, node.end_byte())),
+            CopyTarget::Declaration(copy) if copy.bound == self.name => {
+                self.copied_class(copy.value).and_then(|class| {
+                    self.declared_class(ClassDeclaration {
+                        binding: copy.binding,
+                        class,
+                        declaration_end: node.end_byte(),
+                    })
+                })
+            }
             CopyTarget::Assignment(copy) if copy.bound == self.name => {
                 self.copied_class(copy.value).and_then(|class| {
                     Ok(ScopedBinding::try_from(ValueAssignment {
@@ -304,10 +349,7 @@ impl ClassSearch<'_> {
                     })?)
                 })
             }
-            CopyTarget::Destructuring { pattern, namespace } => self
-                .scope
-                .namespace(namespace)
-                .and_then(|module| self.destructured(pattern, &module, node.end_byte())),
+            CopyTarget::Destructuring(declaration) => self.destructured(declaration),
             CopyTarget::Declaration(_)
             | CopyTarget::Assignment(_)
             | CopyTarget::Incomplete
@@ -341,14 +383,11 @@ impl ClassSearch<'_> {
     }
 
     fn copied_class(&self, value: Node<'_>) -> Result<JavaScriptName, AliasResolutionFailure> {
-        let source = self.scope.source;
-        match RootClass::lookup(
-            Assignment {
-                reference: value,
-                source,
-            },
-            self.scope.classes,
-        ) {
+        match RootClass::from(RootClassQuery {
+            reference: value,
+            source: self.scope.source,
+            classes: self.scope.classes,
+        }) {
             RootClass::Visible(class) => Ok(class),
             RootClass::Unbound | RootClass::Shadowed => Err(AliasResolutionFailure::UnknownClass),
         }
@@ -356,10 +395,13 @@ impl ClassSearch<'_> {
 
     fn declared_class(
         &self,
-        binding: Node<'_>,
-        class: JavaScriptName,
-        declaration_end: usize,
+        declaration: ClassDeclaration<'_>,
     ) -> Result<ScopedBinding, AliasResolutionFailure> {
+        let ClassDeclaration {
+            binding,
+            class,
+            declaration_end,
+        } = declaration;
         let mut scoped = ScopedBinding::from_declaration(
             binding,
             self.scope.source,
@@ -371,10 +413,14 @@ impl ClassSearch<'_> {
 
     fn destructured(
         &self,
-        pattern: Node<'_>,
-        module: &ModuleSpecifier,
-        declaration_end: usize,
+        declaration: ClassDestructuring<'_>,
     ) -> Result<ScopedBinding, AliasResolutionFailure> {
+        let ClassDestructuring {
+            pattern,
+            namespace,
+            declaration_end,
+        } = declaration;
+        let module = self.scope.namespace(namespace)?;
         let mut cursor = pattern.walk();
         for reference in pattern.named_children(&mut cursor) {
             let site = Assignment {
@@ -390,8 +436,15 @@ impl ClassSearch<'_> {
                 | ClassPattern::Incomplete
                 | ClassPattern::Other => continue,
             };
-            let class = self.scope.exported_class(module, pair.exported)?;
-            return self.declared_class(pair.binding, class, declaration_end);
+            let class = self.scope.exported_class(ClassExport {
+                module: &module,
+                class: pair.exported,
+            })?;
+            return self.declared_class(ClassDeclaration {
+                binding: pair.binding,
+                class,
+                declaration_end,
+            });
         }
         Err(AliasResolutionFailure::UnknownClass)
     }

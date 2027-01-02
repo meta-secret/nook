@@ -191,6 +191,31 @@ impl ResolvedScript<'_> {
     }
 }
 
+pub(super) struct AliasSpelling<'a> {
+    pub(super) original: &'a JavaScriptName,
+    pub(super) local: &'a JavaScriptName,
+    pub(super) line: usize,
+}
+
+pub(super) enum Rename {
+    Original,
+    At(usize),
+}
+
+impl From<AliasSpelling<'_>> for Rename {
+    fn from(spelling: AliasSpelling<'_>) -> Self {
+        let AliasSpelling {
+            original,
+            local,
+            line,
+        } = spelling;
+        match local == original {
+            true => Self::Original,
+            false => Self::At(line),
+        }
+    }
+}
+
 #[derive(Default)]
 struct DynamicScopeInventory {
     namespaces: Vec<ScopedBinding>,

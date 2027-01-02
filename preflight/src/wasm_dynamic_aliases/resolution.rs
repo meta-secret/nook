@@ -1,4 +1,4 @@
-use super::classes::{ClassScope, RootClass};
+use super::classes::{ClassScope, NamedReference, RootClass};
 use super::factory_members::{FactoryOwner, RuntimeReceiver};
 use super::imports::ExportedSymbol;
 use super::{
@@ -182,6 +182,10 @@ impl DynamicScopeInventory {
             reference: request.binding,
             source: request.source,
         };
+        let resolve = |provenance| {
+            ScopedBinding::try_from(ValueAssignment { target, provenance })
+                .map_err(AliasResolutionFailure::from)
+        };
         if let "identifier" = request.binding.kind() {
             let namespace = DynamicWasmAliases::wasm_module_specifier(
                 request.value,
@@ -191,24 +195,16 @@ impl DynamicScopeInventory {
                 &self.namespaces,
             )
             .map(BindingProvenance::Module);
-            self = self.record_binding(target, namespace);
+            self = self.record_binding(namespace.and_then(resolve));
         }
         let instance = request
             .instance(InstanceScope::from(&self))
             .map(BindingProvenance::Class);
-        self.record_binding(target, instance)
+        self.record_binding(instance.and_then(resolve))
     }
 
     #[must_use]
-    fn record_binding(
-        mut self,
-        target: Assignment<'_>,
-        role: Result<BindingProvenance, AliasResolutionFailure>,
-    ) -> Self {
-        let binding = role.and_then(|provenance| {
-            ScopedBinding::try_from(ValueAssignment { target, provenance })
-                .map_err(AliasResolutionFailure::from)
-        });
+    fn record_binding(mut self, binding: Result<ScopedBinding, AliasResolutionFailure>) -> Self {
         match binding {
             Ok(scoped) => match scoped.provenance {
                 BindingProvenance::Module(_) => self.namespaces.push(scoped),
@@ -371,7 +367,10 @@ impl BindingAliasObservation<'_> {
             }
             _ => {}
         }
-        match self.scoped_factory(function, &name) {
+        match self.scoped_factory(NamedReference {
+            node: function,
+            name,
+        }) {
             FactoryOwner::Class(class) => Ok(class),
             FactoryOwner::DifferentBinding => Err(AliasResolutionFailure::WrongBindingProvenance),
             FactoryOwner::OutsideScope => Err(AliasResolutionFailure::UnknownInstance),

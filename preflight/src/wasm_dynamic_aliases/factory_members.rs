@@ -1,5 +1,5 @@
-use super::classes::RootClass;
-use super::{BindingAliasObservation, CallableAliasInventory};
+use super::classes::{NamedReference, RootClass, RootClassQuery};
+use super::{AliasSpelling, BindingAliasObservation, CallableAliasInventory, Rename};
 use crate::javascript_references::{JavaScriptName, ReferenceName};
 use crate::javascript_scopes::{
     Assignment, BindingProvenance, ScopeAdmissionFailure, ScopedBinding, VisibleBinding,
@@ -136,39 +136,27 @@ pub(super) enum FactoryAlias {
     Property(Rename),
 }
 
-pub(super) enum Rename {
-    Original,
-    At(usize),
-}
-
-impl Rename {
-    fn at(local: &JavaScriptName, method: &JavaScriptName, line: usize) -> Self {
-        match local == method {
-            true => Self::Original,
-            false => Self::At(line),
-        }
-    }
-}
-
 impl BindingAliasObservation<'_> {
     pub(super) fn root_factory(&self, function: Node<'_>) -> RootClass {
-        RootClass::lookup(
-            Assignment {
-                reference: function,
-                source: self.source,
-            },
-            self.wasm_instance_factories,
-        )
+        RootClass::from(RootClassQuery {
+            source: self.source,
+            reference: function,
+            classes: self.wasm_instance_factories,
+        })
     }
 
-    pub(super) fn scoped_factory(&self, function: Node<'_>, name: &JavaScriptName) -> FactoryOwner {
+    pub(super) fn scoped_factory(&self, callee: NamedReference<'_>) -> FactoryOwner {
+        let NamedReference {
+            node: function,
+            name,
+        } = callee;
         // A member such as sdk.make has no lexical binding named make.
         let "identifier" = function.kind() else {
             return FactoryOwner::DifferentBinding;
         };
         FactoryOwner::from(ScopedBinding::visible_scoped_binding(
             function,
-            name,
+            &name,
             self.source,
             self.scoped_wasm_factories,
         ))
@@ -200,7 +188,10 @@ impl BindingAliasObservation<'_> {
         let class = match self.root_factory(function) {
             RootClass::Visible(class) => class,
             RootClass::Shadowed | RootClass::Unbound => {
-                match self.scoped_factory(function, &name) {
+                match self.scoped_factory(NamedReference {
+                    node: function,
+                    name,
+                }) {
                     FactoryOwner::Class(class) => class,
                     FactoryOwner::OutsideScope => return FactoryMember::OutsideScope,
                     FactoryOwner::DifferentBinding => return FactoryMember::DifferentBinding,
@@ -228,11 +219,11 @@ impl BindingAliasObservation<'_> {
             else {
                 return FactoryMember::Incomplete;
             };
-            let rename = Rename::at(
-                &local,
-                method,
-                self.first_line + target.start_position().row,
-            );
+            let rename = Rename::from(AliasSpelling {
+                original: method,
+                local: &local,
+                line: self.first_line + target.start_position().row,
+            });
             return FactoryMember::Known(FactoryAlias::Property(rename));
         }
         let scoped = match ScopedBinding::from_declaration(
@@ -248,11 +239,11 @@ impl BindingAliasObservation<'_> {
                 | ScopeAdmissionFailure::NoEnclosingScope,
             ) => return FactoryMember::Incomplete,
         };
-        let rename = Rename::at(
-            &scoped.name,
-            method,
-            self.first_line + self.binding.start_position().row,
-        );
+        let rename = Rename::from(AliasSpelling {
+            original: method,
+            local: &scoped.name,
+            line: self.first_line + self.binding.start_position().row,
+        });
         FactoryMember::Known(FactoryAlias::Local { scoped, rename })
     }
 }
