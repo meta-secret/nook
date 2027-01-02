@@ -18,7 +18,7 @@ impl VerifiedVaultAccessUpdate<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        let profile_key = DeviceAccessProfileKey::for_verified_app_id(device_id.as_str()).await?;
+        let profile_key = DeviceAccessProfileKey::for_verified_app_id(device_id).await?;
         profile_key
             .update(DeviceAccessProfileMutation {
                 guard: StringUpdateGuard::Unconditional,
@@ -49,14 +49,10 @@ mod tests {
     async fn concurrent_verified_access_updates_preserve_both_relationships()
     -> Result<(), NookError> {
         DeviceAccessProfileKey::clear_companion().await?;
-        let device_a = AppId::parse("0123456789abcdef")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let device_b = AppId::parse("fedcba9876543210")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let store_a = StoreId::parse("store_testtoken11")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let store_b = StoreId::parse("store_testtoken12")
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let device_a = AppId::parse("0123456789abcdef")?;
+        let device_b = AppId::parse("fedcba9876543210")?;
+        let store_a = StoreId::parse("store_testtoken11")?;
+        let store_b = StoreId::parse("store_testtoken12")?;
         let (first, second) = future::join(
             VerifiedVaultAccessUpdate {
                 device_id: &device_a,
@@ -75,7 +71,7 @@ mod tests {
 
         // Read the profile both updates wrote to, not whichever identity another
         // test left selected in the shared database.
-        let profile = DeviceAccessProfileKey::for_verified_app_id(device_a.as_str())
+        let profile = DeviceAccessProfileKey::for_verified_app_id(&device_a)
             .await?
             .load()
             .await?;

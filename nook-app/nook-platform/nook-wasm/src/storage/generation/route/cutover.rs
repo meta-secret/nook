@@ -5,6 +5,7 @@ use super::{
     ALL_STORES, GenerationRoute, GenerationState, JsString, NookDatabase, NookError,
     SimpleGeneration, SourceLayout, TransactionMode, VaultGenerationImage,
 };
+use crate::storage::{StorageError, error::StoreOperation};
 
 pub(in crate::storage::generation) struct GenerationCopy<'a> {
     pub(in crate::storage::generation) source: &'a NookDatabase,
@@ -89,7 +90,7 @@ impl<'a> VerifiedStage<'a> {
         let result = async {
             original
                 .verify(&SimpleGeneration::read(&tx).await?)
-                .map_err(|_| SimpleGeneration::failure())?;
+                .map_err(StorageError::Migration)?;
             match layout {
                 SourceLayout::Baseline => {}
                 SourceLayout::Managed => {
@@ -108,7 +109,7 @@ impl<'a> VerifiedStage<'a> {
                 .map_err(SimpleGeneration::database_error)?
                 .add(
                     &serde_wasm_bindgen::to_value(&locator)
-                        .map_err(|_| SimpleGeneration::failure())?,
+                        .map_err(|source| StoreOperation::GenerationVerify.failed(source))?,
                     Some(&JsString::from(locator_key)),
                 )
                 .await

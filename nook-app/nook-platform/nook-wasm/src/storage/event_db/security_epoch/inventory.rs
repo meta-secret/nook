@@ -1,5 +1,6 @@
 //! One read-only snapshot of what is actually present, not just advertised in the index.
 use super::{EventString, VaultEventPersistence};
+use crate::storage::error::StoreOperation;
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::{NookDatabase, NookError};
 use nook_core::{EventId, Sha256Hex};
@@ -43,7 +44,7 @@ impl VaultEventPersistence<'_> {
         let start = self.event_key("");
         let key = |text: &str| {
             serde_wasm_bindgen::to_value(text)
-                .map_err(|_| NookError::IndexedDb("Unable to encode inventory key.".to_owned()))
+                .map_err(|source| StoreOperation::EncodeInventoryKey.failed(source))
         };
         KeyRange::bound(
             &key(after)?,
@@ -51,13 +52,12 @@ impl VaultEventPersistence<'_> {
             Some(true),
             None,
         )
-        .map_err(|_| NookError::IndexedDb("Invalid event inventory range.".to_owned()))
+        .map_err(|source| StoreOperation::InvalidEventInventoryRange.failed(source))
     }
 
     pub(crate) async fn inventory(&self) -> Result<LocalInventory, NookError> {
         let db = NookDatabase::open_nook_database().await?;
-        let failure =
-            |_| NookError::IndexedDb("Unable to read the vault event inventory.".to_owned());
+        let failure = |source| StoreOperation::ReadInventory.failed(source);
         let transaction = db
             .transaction(&["events", "projections"], TransactionMode::ReadOnly)
             .map_err(failure)?;
@@ -148,8 +148,9 @@ impl EventString<'_> {
     async fn list(&self) -> Result<Vec<String>, NookError> {
         match self.read().await? {
             StoredStringRecord::MissingKey => Ok(Vec::new()),
-            StoredStringRecord::Stored(json) => serde_json::from_str(&json)
-                .map_err(|error| NookError::Serialization(error.to_string())),
+            StoredStringRecord::Stored(json) => {
+                serde_json::from_str(&json).map_err(NookError::from)
+            }
         }
     }
 }

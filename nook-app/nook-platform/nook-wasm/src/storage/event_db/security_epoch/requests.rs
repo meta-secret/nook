@@ -1,4 +1,5 @@
 use super::{AdmittedEventRow, AdmittedEventRows};
+use crate::storage::StorageError;
 use crate::{NookDatabase, NookError};
 use nook_core::{
     EventGraph, EventId, EventLookup, EventStorageBytes, EventStorageDocument, VaultEvent,
@@ -39,8 +40,8 @@ impl<'a> TryFrom<EventAppend<'a>> for MatchedEventDocument<'a> {
                 "Stored bytes do not match the admitted event".to_owned(),
             ));
         }
-        let document = EventStorageDocument::try_from(request.bytes)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let document =
+            EventStorageDocument::try_from(request.bytes).map_err(StorageError::EventText)?;
         Ok(Self {
             event: request.event,
             document,

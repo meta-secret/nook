@@ -3,6 +3,7 @@ use super::{ReadStringRecordRequest, StoredStringRecord, TransactionMode};
 #[cfg(test)]
 use crate::IdbPutStringRequest;
 use crate::KeyringDbLocalKeyEntryForAppIdFromStore;
+use crate::storage::error::StoreOperation;
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::{NookDatabase, NookError};
 use nook_auth2::{CredentialFingerprint, CredentialLabel, WebAuthnCredentialId};
@@ -52,12 +53,10 @@ impl StringUpdateGuard<'_> {
         // from reading the same profile and later overwriting each other's update.
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Atomic string update transaction error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Atomic string update store error: {error:?}"))
-        })?;
+            .map_err(|source| StoreOperation::AtomicStringUpdateTransaction.failed(source))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|source| StoreOperation::AtomicStringUpdateStore.failed(source))?;
         let (wrapped, expected) = match self {
             StringUpdateGuard::Unconditional => {
                 return Ok(StringAdmission::Authorized(AuthorizedStringUpdate {
@@ -125,9 +124,10 @@ impl AtomicStringWrite {
         let IndexedDbUpdate { key, guard, update } = request;
         let admitted = match guard.authorize(key).await? {
             StringAdmission::Rejected(transaction) => {
-                transaction.done().await.map_err(|error| {
-                    NookError::IndexedDb(format!("Atomic string guard completion error: {error:?}"))
-                })?;
+                transaction
+                    .done()
+                    .await
+                    .map_err(|source| StoreOperation::AtomicStringGuardCompletion.failed(source))?;
                 return Ok(StringUpdateResult::GuardRejected);
             }
             StringAdmission::Authorized(admitted) => admitted,
@@ -138,9 +138,8 @@ impl AtomicStringWrite {
             transaction,
             store,
         } = admitted;
-        let id_key = serde_wasm_bindgen::to_value(key).map_err(|error| {
-            NookError::IndexedDb(format!("Atomic string update key error: {error:?}"))
-        })?;
+        let id_key = serde_wasm_bindgen::to_value(key)
+            .map_err(|source| StoreOperation::AtomicStringUpdateKey.failed(source))?;
         let current = NookDatabase::read_string_record(ReadStringRecordRequest {
             store: &store,
             key,
@@ -148,22 +147,17 @@ impl AtomicStringWrite {
         })
         .await?;
         let Self(updated) = update(current)?;
-        let updated_value = serde_wasm_bindgen::to_value(&updated).map_err(|error| {
-            NookError::IndexedDb(format!("Atomic string update encode error: {error:?}"))
-        })?;
+        let updated_value = serde_wasm_bindgen::to_value(&updated)
+            .map_err(|source| StoreOperation::AtomicStringUpdateEncode.failed(source))?;
         store
             .put(&updated_value, Some(&id_key))
             .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Atomic string update write error: {error:?}"))
-            })?;
+            .map_err(|source| StoreOperation::AtomicStringUpdateWrite.failed(source))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Atomic string update completion error: {error:?}"))
-            })?;
+            .map_err(|source| StoreOperation::AtomicStringUpdateCompletion.failed(source))?;
         Ok(StringUpdateResult::Applied)
     }
 }
@@ -189,13 +183,12 @@ mod tests {
     use super::*;
     use crate::NookVaultManager;
     use nook_core::{NookFailure, ValidationKind};
-    use rexie::Rexie;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
     async fn invalid_app_id_precedes_name_validation_and_preserves_atomic_write()
     -> Result<(), crate::NookError> {
-        let _ = Rexie::delete("nook_db").await;
+        crate::NookDatabase::reset_fixture_database().await?;
         assert_eq!(
             AtomicStringWrite::update(IndexedDbUpdate {
                 key: "device_access_profile",

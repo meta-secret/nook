@@ -6,6 +6,7 @@ use super::{
     SimpleVaultMigrationStatus, Transaction, TransactionMode, VaultGenerationFormat,
     VaultGenerationImage,
 };
+use crate::storage::StorageError;
 use nook_core::{VaultGenerationFormatV1, VaultGenerationMigrationError, VaultMigrationPlan};
 
 mod cutover;
@@ -113,7 +114,7 @@ impl GenerationRoute {
         Ok(Self {
             plan: source
                 .migration_to(target)
-                .map_err(|_| SimpleGeneration::failure())?,
+                .map_err(StorageError::Migration)?,
             locator_key: GenerationDatabase::from(target).locator_key()?,
             layout: source.into(),
         })
@@ -273,7 +274,7 @@ impl GenerationRoute {
             Err(VaultGenerationMigrationError::PendingOutbox) => {
                 return Ok(SimpleVaultMigrationStatus::PendingOutbox);
             }
-            Err(_) => return Err(SimpleGeneration::failure()),
+            Err(source) => return Err(StorageError::Migration(source).into()),
         }
         SimpleGeneration::validate_pending_rows(&original)?;
         if !original.is_empty() && matches!(choice, MigrationChoice::Inspect) {
@@ -305,9 +306,9 @@ impl GenerationRoute {
             .map(|value| {
                 let text = value
                     .dyn_into::<JsString>()
-                    .map_err(|_| SimpleGeneration::failure())?;
+                    .map_err(|_value| StorageError::GenerationLocator)?;
                 nook_core::Sha256Hex::parse(&SimpleGeneration::text(&text)?)
-                    .map_err(|_| SimpleGeneration::failure())
+                    .map_err(|source| NookError::Storage(StorageError::GenerationSeal(source)))
             })
             .transpose()?;
         SimpleGeneration::finish(tx).await?;
@@ -322,7 +323,7 @@ impl GenerationRoute {
         let converted = self
             .plan
             .execute(original)
-            .map_err(|_| SimpleGeneration::failure())?;
+            .map_err(StorageError::Migration)?;
         match &converted {
             candidate
                 if GenerationDatabase::from(candidate.destination()).locator_key()?
@@ -337,7 +338,7 @@ impl GenerationRoute {
         converted
             .candidate()
             .verify(&reopened)
-            .map_err(|_| SimpleGeneration::failure())?;
+            .map_err(StorageError::Migration)?;
         Ok(reopened.fingerprint())
     }
 }
