@@ -1,0 +1,309 @@
+use super::ExportResolutionFailure;
+use super::bindings::ImportOrigin;
+use super::exports::ExportForm;
+use super::inputs::{ModuleSource, ParsedModule};
+use super::traversal::{FactoryQuery, SymbolQuery, SymbolTraversal};
+use crate::javascript_references::{JavaScriptName, ReferenceName, TypeAnnotation};
+use crate::scan_error::SyntaxSearch;
+use std::collections::HashSet;
+use tree_sitter::Node;
+
+#[derive(Clone, Copy)]
+struct FactorySearch<'scan> {
+    module: &'scan ParsedModule,
+    source_path: &'scan ModuleSource<'scan>,
+    target: FactoryTarget<'scan>,
+    wasm_type_names: &'scan HashSet<JavaScriptName>,
+}
+
+#[derive(Clone, Copy)]
+enum FactoryTarget<'scan> {
+    Default,
+    Named(&'scan JavaScriptName),
+}
+
+impl<'scan> From<&'scan JavaScriptName> for FactoryTarget<'scan> {
+    fn from(name: &'scan JavaScriptName) -> Self {
+        match name {
+            name if name == &"default" => Self::Default,
+            name => Self::Named(name),
+        }
+    }
+}
+
+enum FactoryCandidate {
+    Definition,
+    DefaultIdentifier(JavaScriptName),
+    Unrelated,
+    Incomplete,
+}
+
+#[derive(Clone, Copy)]
+enum ValueContext {
+    Expression,
+    Returned,
+}
+
+struct FactoryValue<'tree> {
+    node: Node<'tree>,
+    context: ValueContext,
+}
+
+impl FactoryQuery<'_> {
+    pub(super) fn local(
+        &self,
+        path: &ModuleSource<'_>,
+    ) -> Result<JavaScriptName, ExportResolutionFailure> {
+        let module = path.inputs.module(path.path)?;
+        FactorySearch {
+            module: &module,
+            source_path: path,
+            target: self.symbol.exported_name.into(),
+            wasm_type_names: self.wasm_type_names,
+        }
+        .find(module.tree.root_node())
+    }
+}
+
+impl FactorySearch<'_> {
+    fn find(&self, node: Node<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
+        let mut failure = ExportResolutionFailure::NoMatchingFactory;
+        match self.candidate(node) {
+            FactoryCandidate::DefaultIdentifier(local) => {
+                return FactorySearch {
+                    target: FactoryTarget::Named(&local),
+                    ..*self
+                }
+                .find(self.module.tree.root_node());
+            }
+            FactoryCandidate::Definition => match self.return_type(node) {
+                Ok(name) => return Ok(name),
+                Err(error) => failure = failure.retain_cause(error),
+            },
+            FactoryCandidate::Unrelated | FactoryCandidate::Incomplete => {}
+        }
+        let mut cursor = node.walk();
+        failure.first_match(
+            node.named_children(&mut cursor)
+                .map(|child| self.find(child)),
+        )
+    }
+
+    fn candidate(&self, node: Node<'_>) -> FactoryCandidate {
+        match node.kind() {
+            "export_statement" if matches!(self.target, FactoryTarget::Default) => {
+                let ExportForm::Default(value) = ExportForm::from(node) else {
+                    return FactoryCandidate::Unrelated;
+                };
+                return self.default_identifier(value);
+            }
+            "function_declaration"
+            | "generator_function_declaration"
+            | "function_expression"
+            | "generator_function"
+            | "arrow_function" => {}
+            _ => return FactoryCandidate::Unrelated,
+        }
+        match self.target {
+            FactoryTarget::Default => match node.parent() {
+                Some(parent)
+                    if parent.kind() == "export_statement"
+                        && matches!(ExportForm::from(parent), ExportForm::Default(_)) =>
+                {
+                    FactoryCandidate::Definition
+                }
+                Some(_) | None => FactoryCandidate::Unrelated,
+            },
+            FactoryTarget::Named(target) => match self.callable_name(node) {
+                ReferenceName::Static(name) if &name == target => FactoryCandidate::Definition,
+                ReferenceName::Incomplete => FactoryCandidate::Incomplete,
+                ReferenceName::Static(_) | ReferenceName::Dynamic | ReferenceName::Unsupported => {
+                    FactoryCandidate::Unrelated
+                }
+            },
+        }
+    }
+
+    fn default_identifier(&self, value: Node<'_>) -> FactoryCandidate {
+        let "identifier" = value.kind() else {
+            return FactoryCandidate::Unrelated;
+        };
+        match self.module.source.name(value) {
+            ReferenceName::Static(name) => FactoryCandidate::DefaultIdentifier(name),
+            ReferenceName::Incomplete => FactoryCandidate::Incomplete,
+            ReferenceName::Dynamic | ReferenceName::Unsupported => FactoryCandidate::Unrelated,
+        }
+    }
+
+    fn callable_name(&self, node: Node<'_>) -> ReferenceName {
+        if let Some(name) = node.child_by_field_name("name") {
+            return self.module.source.name(name);
+        }
+        let Some(declarator) = node.parent() else {
+            return ReferenceName::Unsupported;
+        };
+        match declarator.kind() {
+            "variable_declarator" => match declarator.child_by_field_name("name") {
+                Some(name) => self.module.source.name(name),
+                None => ReferenceName::Incomplete,
+            },
+            _ => ReferenceName::Unsupported,
+        }
+    }
+
+    fn return_type(&self, node: Node<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
+        if let Some(annotation) = node.child_by_field_name("return_type") {
+            match self.annotation(annotation) {
+                Ok(name) => return Ok(name),
+                Err(ExportResolutionFailure::NoMatchingFactory) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let Some(body) = node.child_by_field_name("body") else {
+            return Err(ExportResolutionFailure::NoMatchingFactory);
+        };
+        let context = match body.kind() {
+            "statement_block" => ValueContext::Expression,
+            _ => ValueContext::Returned,
+        };
+        self.infer(FactoryValue {
+            node: body,
+            context,
+        })
+    }
+
+    fn annotation(&self, annotation: Node<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
+        let local = match self.module.source.annotation(annotation) {
+            TypeAnnotation::Plain(name) | TypeAnnotation::Promise(name) => name,
+            TypeAnnotation::Other | TypeAnnotation::Incomplete => {
+                return Err(ExportResolutionFailure::NoMatchingFactory);
+            }
+        };
+        match self.module.imports.get(&local) {
+            Some(origin) => self.imported_type(origin),
+            None => self
+                .wasm_type_names
+                .get(&local)
+                .cloned()
+                .ok_or(ExportResolutionFailure::NoMatchingFactory),
+        }
+    }
+
+    fn imported_type(
+        &self,
+        origin: &ImportOrigin,
+    ) -> Result<JavaScriptName, ExportResolutionFailure> {
+        let ImportOrigin::Named(member) = origin else {
+            return Err(ExportResolutionFailure::NoMatchingFactory);
+        };
+        let Some(name) = self.wasm_type_names.get(&member.imported) else {
+            return Err(ExportResolutionFailure::NoMatchingFactory);
+        };
+        let (_, found) = SymbolTraversal::default().symbol(SymbolQuery {
+            module: &member.module,
+            exported_name: name,
+            source_path: self.source_path,
+        });
+        match found {
+            Ok(()) => Ok(name.clone()),
+            Err(
+                ExportResolutionFailure::NoMatchingExport | ExportResolutionFailure::RepeatedExport,
+            ) => Err(ExportResolutionFailure::NoMatchingFactory),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn infer(&self, value: FactoryValue<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
+        let FactoryValue { node, context } = value;
+        let failure = ExportResolutionFailure::NoMatchingFactory;
+        match node.kind() {
+            "function_declaration"
+            | "function_expression"
+            | "generator_function_declaration"
+            | "generator_function"
+            | "arrow_function"
+            | "method_definition" => return Err(failure),
+            // Only the constructed value is returned. Constructor arguments
+            // cannot establish the outer expression's class.
+            "new_expression" if matches!(context, ValueContext::Returned) => {
+                return self.constructor(node);
+            }
+            _ => {}
+        }
+        let context = match node.kind() {
+            "return_statement" => ValueContext::Returned,
+            _ => context,
+        };
+        let mut cursor = node.walk();
+        failure.first_match(
+            node.named_children(&mut cursor)
+                .map(|node| self.infer(FactoryValue { node, context })),
+        )
+    }
+
+    fn constructor(&self, node: Node<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
+        let Some(constructor) = node.child_by_field_name("constructor") else {
+            return Err(ExportResolutionFailure::NoMatchingFactory);
+        };
+        let ReferenceName::Static(name) = self.module.source.name(constructor) else {
+            return Err(ExportResolutionFailure::NoMatchingFactory);
+        };
+        match self.module.imports.get(&name) {
+            Some(origin) => self.imported_type(origin),
+            None => Err(ExportResolutionFailure::NoMatchingFactory),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExportResolutionFailure, HashSet, JavaScriptName};
+    use crate::wasm_module_sources::WasmModuleSources;
+    use crate::wasm_module_sources::inputs::ModuleInputs;
+    use std::fs;
+
+    #[test]
+    fn imported_factories_require_a_returned_constructor_not_a_nested_one() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("factories.ts"),
+            r#"import { NookVaultManager as Vault } from "$app-wasm";
+               export function object() { return { create() { return new Vault(); } }; }
+               export function wrapped() { return new Other(new Vault()); }
+               export function direct(flag) {
+                   if (flag) return new Other(new Vault());
+                   return new Vault();
+               }"#,
+        )?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        let classes = HashSet::from([JavaScriptName::from("NookVaultManager")]);
+        for name in ["object", "wrapped"] {
+            assert!(
+                matches!(
+                    WasmModuleSources::wasm_factory_return_type(
+                        &"./factories".into(),
+                        &name.into(),
+                        &source,
+                        &classes,
+                    ),
+                    Err(ExportResolutionFailure::NoMatchingExport)
+                ),
+                "{name} does not return a Vault"
+            );
+        }
+        assert_eq!(
+            WasmModuleSources::wasm_factory_return_type(
+                &"./factories".into(),
+                &"direct".into(),
+                &source,
+                &classes,
+            )?,
+            JavaScriptName::from("NookVaultManager")
+        );
+        inputs.finish()?;
+        Ok(())
+    }
+}

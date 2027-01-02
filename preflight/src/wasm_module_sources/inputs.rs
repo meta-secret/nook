@@ -1,9 +1,13 @@
+use super::bindings::{ImportOrigin, ModuleBindings, ModuleSyntax};
+use super::exports::ExportCollector;
 use super::local_resolution::ModuleResolver;
 #[cfg(test)]
 use super::projects::{WebSurface, WebWorkspace};
 use super::{ExportResolutionFailure, ForwardedExport, GENERATED_WASM_PATHS, WasmModuleSources};
 use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure};
-use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier};
+#[cfg(test)]
+use crate::javascript_references::ModuleSpecifier;
+use crate::javascript_references::{CheckedSource, JavaScriptName};
 use crate::rust_wasm_names::IndexedExports;
 use crate::wasm_dynamic_aliases::WasmScript;
 use crate::wasm_web_sources::WebSourceInventory;
@@ -37,7 +41,7 @@ pub(crate) struct ModuleSource<'scan> {
 pub(super) struct ParsedModule {
     pub(super) source: CheckedSource,
     pub(super) tree: tree_sitter::Tree,
-    pub(super) imports: HashMap<JavaScriptName, (ModuleSpecifier, JavaScriptName)>,
+    pub(super) imports: HashMap<JavaScriptName, ImportOrigin>,
     pub(super) exports: Vec<ForwardedExport>,
 }
 
@@ -103,14 +107,17 @@ impl ParsedModule {
             node: tree.root_node(),
             source: &source,
         })?;
-        let imports =
-            WasmModuleSources::collect_imported_bindings(tree.root_node(), &source, HashMap::new());
-        let exports = WasmModuleSources::collect_forwarded_exports(
-            tree.root_node(),
-            &source,
-            &imports,
-            Vec::new(),
-        );
+        let bindings = ModuleBindings::from(ModuleSyntax {
+            node: tree.root_node(),
+            source: &source,
+        });
+        let exports = ExportCollector {
+            bindings: &bindings,
+            exports: Vec::new(),
+        }
+        .collect(tree.root_node())
+        .exports;
+        let imports = bindings.imports;
         Ok(Self {
             source,
             tree,
@@ -219,9 +226,15 @@ impl ModuleInputs {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModuleInputs, ModuleSource, ModuleSpecifier, WebSurface, WebWorkspace};
-    use crate::wasm_module_sources::WasmModuleSources;
+    use super::{
+        ModuleInputs, ModuleReadFailure, ModuleSource, ModuleSpecifier, ParsedModule, WebSurface,
+        WebWorkspace,
+    };
+    use crate::javascript_literals::JavaScriptLiteralFailure;
+    use crate::javascript_references::JavaScriptName;
+    use crate::wasm_module_sources::bindings::{ForwardedMember, ImportOrigin};
     use crate::wasm_module_sources::local_resolution::ModuleResolutionFailure;
+    use crate::wasm_module_sources::{ExportResolutionFailure, ForwardedExport, WasmModuleSources};
     use std::cell::OnceCell;
     use std::collections::{BTreeMap, HashSet};
     use std::error::Error;
@@ -285,6 +298,327 @@ mod tests {
             )?;
             Ok(())
         }
+    }
+
+    #[test]
+    fn namespace_forwarding_distinguishes_a_quoted_star_from_a_namespace() -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let bridge = fixture.root.join("bridge.ts");
+        fs::write(
+            &bridge,
+            r#"import { "*" as literal } from "$app-wasm";
+               import * as namespace from "$app-wasm";
+               export const fake = literal.generate_secret_id;
+               export { namespace as api };"#,
+        )?;
+        let inputs = fixture.inputs(&[bridge])?;
+        let consumer = fixture.consumer();
+        let source = inputs.source(&consumer);
+        assert!(!WasmModuleSources::is_wasm_callable_export(
+            &"./bridge".into(),
+            &"fake".into(),
+            &source,
+        ));
+        let namespace = WasmModuleSources::wasm_namespace_export_source(
+            &"./bridge".into(),
+            &"api".into(),
+            &source,
+        )?;
+        assert_eq!(
+            namespace.resolve(&source)?,
+            ModuleSpecifier::from("$app-wasm").resolve(&source)?,
+        );
+        inputs.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn empty_clause_and_explicit_local_exports_do_not_forward_wildcards() -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let empty = fixture.root.join("empty.ts");
+        let bridge = fixture.root.join("bridge.ts");
+        fs::write(&empty, "export {} from '$app-wasm';")?;
+        fs::write(
+            &bridge,
+            "export * from '$app-wasm'; const local = 0; export { local as connect }; export const generate_secret_id = 0;",
+        )?;
+        let inputs = fixture.inputs(&[empty, bridge])?;
+        let consumer = fixture.consumer();
+        let source = inputs.source(&consumer);
+        assert!(!WasmModuleSources::is_wasm_callable_export(
+            &"./empty".into(),
+            &"connect".into(),
+            &source,
+        ));
+        for name in ["connect", "generate_secret_id"] {
+            assert!(!WasmModuleSources::is_wasm_callable_export(
+                &"./bridge".into(),
+                &name.into(),
+                &source,
+            ));
+        }
+        assert!(WasmModuleSources::is_wasm_callable_export(
+            &"./bridge".into(),
+            &"other".into(),
+            &source,
+        ));
+        inputs.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_explicit_names_and_sources_retain_the_literal_cause() -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let bridge = fixture.root.join("bridge.ts");
+        for text in [
+            r#"export { entry as "bad\uD800" } from "$app-wasm";"#,
+            r#"import { entry } from "$app-wasm"; export { entry } from "bad\uD800";"#,
+            r#"import * as api from "$app-wasm"; export default api["bad\uD800"];"#,
+            r#"module.exports = { good: api.f, bad: api["bad\uD800"] };"#,
+            r#"module.exports.named = require("bad\uD800").f;"#,
+        ] {
+            fs::write(&bridge, text)?;
+            let Err(
+                error @ ModuleReadFailure::StaticReference(JavaScriptLiteralFailure::QuotedLiteral(
+                    _,
+                )),
+            ) = ParsedModule::read(&bridge)
+            else {
+                anyhow::bail!("expected a static module reference failure");
+            };
+            assert!(matches!(
+                error.source().and_then(Error::source),
+                Some(cause) if cause.is::<serde_json::Error>()
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn checked_declarators_keep_their_member_origins_and_independent_siblings() -> anyhow::Result<()>
+    {
+        let fixture = SourceFixture::create()?;
+        let bridge = fixture.root.join("bridge.ts");
+        fs::write(
+            &bridge,
+            r#"
+            import * as api from "./library";
+            export const { a } = api, local = 7, dynamic = api[index], picked = api["f\x6fo"];
+            export let missing, last = api.bar;
+            export { picked as renamed, last as last };
+            export function* sequence() {}
+            export class Local {}
+        "#,
+        )?;
+        let module = ParsedModule::read(&bridge)?;
+        let library = ModuleSpecifier::from("./library");
+        assert_eq!(
+            module.imports.get(&"picked".into()),
+            Some(&ImportOrigin::Named(ForwardedMember {
+                imported: "foo".into(),
+                module: library.clone()
+            }))
+        );
+        assert_eq!(
+            module.exports,
+            [
+                ForwardedExport::Local {
+                    exported: "local".into()
+                },
+                ForwardedExport::Local {
+                    exported: "dynamic".into()
+                },
+                ForwardedExport::Named {
+                    exported: "picked".into(),
+                    imported: "foo".into(),
+                    module: library.clone()
+                },
+                ForwardedExport::Named {
+                    exported: "last".into(),
+                    imported: "bar".into(),
+                    module: library.clone()
+                },
+                ForwardedExport::Named {
+                    exported: "renamed".into(),
+                    imported: "foo".into(),
+                    module: library.clone()
+                },
+                ForwardedExport::Named {
+                    exported: "last".into(),
+                    imported: "bar".into(),
+                    module: library
+                },
+                ForwardedExport::Local {
+                    exported: "sequence".into()
+                },
+                ForwardedExport::Local {
+                    exported: "Local".into()
+                },
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn common_js_shares_member_evidence_without_leaking_nested_or_dynamic_requires()
+    -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let bridge = fixture.root.join("bridge.cjs");
+        fs::write(
+            &bridge,
+            r#"
+            const api = require("./library");
+            const shorthand = api.foo;
+            const dynamic = require(name);
+            function inspect(require) {
+                const other = require("nook-wasm");
+                module.exports.shadow = require("nook-wasm").shadow;
+            }
+            function setup(api) { exports.shadow = api.shadow; }
+            function nested() { const hidden = require("other"); }
+            module.exports = {
+                local, unknown: other.fn, [name]: api.computed, ...rest, first: api.foo,
+                ignored: api[key], hidden: hidden.fn, dynamic: dynamic.fn, shorthand
+            };
+            module.exports.latest = require("./another").bar;
+            exports["last"] = api.last;
+            exports.unrelated = local;
+            module.exports = api;
+        "#,
+        )?;
+        let module = ParsedModule::read(&bridge)?;
+        let library = ModuleSpecifier::from("./library");
+        assert_eq!(
+            module.imports.get(&"api".into()),
+            Some(&ImportOrigin::Namespace(library.clone()))
+        );
+        assert_eq!(
+            module.exports,
+            [
+                ForwardedExport::Named {
+                    exported: "first".into(),
+                    imported: "foo".into(),
+                    module: library.clone()
+                },
+                ForwardedExport::Named {
+                    exported: "shorthand".into(),
+                    imported: "foo".into(),
+                    module: library.clone()
+                },
+                ForwardedExport::Named {
+                    exported: "latest".into(),
+                    imported: "bar".into(),
+                    module: "./another".into()
+                },
+                ForwardedExport::Named {
+                    exported: "last".into(),
+                    imported: "last".into(),
+                    module: library.clone()
+                },
+                ForwardedExport::CommonJs { module: library },
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn default_exports_follow_only_the_matching_syntax_and_import() -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let bridge = fixture.root.join("bridge.ts");
+        for source in [
+            "const fn = 0; export default fn;",
+            "export default class {};",
+            "export default function* () {};",
+            "export default function named() {};",
+            "export default unknown.foo;",
+            "import * as api from './library'; export default api[index];",
+        ] {
+            fs::write(&bridge, source)?;
+            assert_eq!(
+                ParsedModule::read(&bridge)?.exports,
+                [ForwardedExport::Local {
+                    exported: "default".into()
+                }]
+            );
+        }
+        for source in [
+            "import { foo as local } from './library'; export default local;",
+            "import * as api from './library'; export default api.foo;",
+            "module.exports = require('./library').foo;",
+        ] {
+            fs::write(&bridge, source)?;
+            assert_eq!(
+                ParsedModule::read(&bridge)?.exports,
+                [ForwardedExport::Named {
+                    exported: "default".into(),
+                    imported: "foo".into(),
+                    module: "./library".into()
+                }]
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_alias_and_source_never_select_a_local_import() -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let bridge = fixture.root.join("bridge.ts");
+        for statement in ["export { entry as };", "export { entry } from ;"] {
+            fs::write(
+                &bridge,
+                format!(
+                    "import {{ entry }} from './library'; {statement} export {{ entry as valid }};"
+                ),
+            )?;
+            let module = ParsedModule::read(&bridge)?;
+            assert_eq!(
+                module.exports,
+                [ForwardedExport::Named {
+                    exported: "valid".into(),
+                    imported: "entry".into(),
+                    module: "./library".into(),
+                }],
+                "{}",
+                module.tree.root_node().to_sexp()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wildcard_does_not_forward_a_default_but_common_js_replaces_the_whole_module()
+    -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let wildcard = fixture.root.join("star.ts");
+        let replaced = fixture.root.join("replaced.cjs");
+        let bridge = fixture.root.join("bridge.ts");
+        fs::write(&bridge, "export { entry as default } from '$app-wasm';")?;
+        fs::write(&wildcard, "export * from './bridge';")?;
+        fs::write(&replaced, "module.exports = require('./bridge');")?;
+        let inputs = fixture.inputs(&[wildcard, replaced, bridge])?;
+        let consumer = fixture.consumer();
+        let source = inputs.source(&consumer);
+        let callable = HashSet::from(["entry".into()]);
+        assert!(matches!(
+            WasmModuleSources::wasm_callable_export_name(
+                &"./star".into(),
+                &"default".into(),
+                &source,
+                &callable,
+            ),
+            Err(ExportResolutionFailure::NoMatchingExport)
+        ));
+        assert_eq!(
+            WasmModuleSources::wasm_callable_export_name(
+                &"./replaced.cjs".into(),
+                &"default".into(),
+                &source,
+                &callable,
+            )?,
+            JavaScriptName::from("entry")
+        );
+        inputs.finish()?;
+        Ok(())
     }
 
     #[test]

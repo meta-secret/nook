@@ -33,6 +33,81 @@ pub(super) struct FactoryQuery<'a> {
     pub(super) wasm_type_names: &'a HashSet<JavaScriptName>,
 }
 
+enum ExportPrecedence {
+    Explicit,
+    Wildcard,
+}
+
+struct ExportSelection<'query> {
+    name: &'query JavaScriptName,
+    precedence: ExportPrecedence,
+}
+
+enum SymbolOrigin<'export> {
+    Member {
+        module: &'export ModuleSpecifier,
+        imported: &'export JavaScriptName,
+    },
+    Namespace(&'export ModuleSpecifier),
+    Local,
+    Unrelated,
+}
+
+impl<'query> SymbolQuery<'query> {
+    fn select(&self, exports: &[ForwardedExport]) -> ExportSelection<'query> {
+        let name = self.exported_name;
+        let precedence = match exports.iter().any(|export| {
+            matches!(export, ForwardedExport::Local { exported }
+                | ForwardedExport::Named { exported, .. }
+                | ForwardedExport::Namespace { exported, .. } if exported == name)
+        }) {
+            true => ExportPrecedence::Explicit,
+            false => ExportPrecedence::Wildcard,
+        };
+        ExportSelection { name, precedence }
+    }
+}
+
+impl ExportSelection<'_> {
+    fn origin<'export>(&'export self, export: &'export ForwardedExport) -> SymbolOrigin<'export> {
+        match export {
+            ForwardedExport::Named {
+                exported,
+                imported,
+                module,
+            } if exported == self.name => SymbolOrigin::Member { module, imported },
+            ForwardedExport::Namespace { exported, module } if exported == self.name => {
+                SymbolOrigin::Namespace(module)
+            }
+            ForwardedExport::Local { exported } if exported == self.name => SymbolOrigin::Local,
+            // An ES star export never includes the default binding. CommonJS
+            // replaces the whole object and can forward its callable default.
+            ForwardedExport::All { module }
+                if self.name != &"default"
+                    && matches!(self.precedence, ExportPrecedence::Wildcard) =>
+            {
+                SymbolOrigin::Member {
+                    module,
+                    imported: self.name,
+                }
+            }
+            ForwardedExport::CommonJs { module }
+                if matches!(self.precedence, ExportPrecedence::Wildcard) =>
+            {
+                SymbolOrigin::Member {
+                    module,
+                    imported: self.name,
+                }
+            }
+            ForwardedExport::All { .. }
+            | ForwardedExport::CommonJs { .. }
+            | ForwardedExport::Local { .. }
+            | ForwardedExport::Named { .. }
+            | ForwardedExport::Namespace { .. } => SymbolOrigin::Unrelated,
+        }
+    }
+}
+
 impl ModuleTraversal {
     /// Return the resolved namespace of this import, even when the WASM
     /// export was reached through another module lower in the graph.
@@ -62,6 +137,7 @@ impl ModuleTraversal {
             let module = match export {
                 ForwardedExport::Local { .. } => continue,
                 ForwardedExport::All { module }
+                | ForwardedExport::CommonJs { module }
                 | ForwardedExport::Named { module, .. }
                 | ForwardedExport::Namespace { module, .. } => module,
             };
@@ -113,20 +189,11 @@ impl SymbolTraversal {
             Ok(exports) => exports,
             Err(error) => return (self, Err(error)),
         };
-        let explicit = exports.iter().any(|export| matches!(export, ForwardedExport::Named { exported, .. } | ForwardedExport::Local {exported} if exported == exported_name));
+        let selection = query.select(&exports);
         let mut failure = ExportResolutionFailure::NoMatchingExport;
         for export in &exports {
-            let (module, imported): (&ModuleSpecifier, &JavaScriptName) = match export {
-                ForwardedExport::Named {
-                    exported,
-                    imported,
-                    module,
-                } if exported == exported_name => (module, imported),
-                ForwardedExport::All { module } if !explicit => (module, exported_name),
-                ForwardedExport::Local { .. }
-                | ForwardedExport::Named { .. }
-                | ForwardedExport::All { .. }
-                | ForwardedExport::Namespace { .. } => continue,
+            let SymbolOrigin::Member { module, imported } = selection.origin(export) else {
+                continue;
             };
             let found;
             (self, found) = self.symbol(SymbolQuery {
@@ -179,20 +246,11 @@ impl SymbolTraversal {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
         };
-        let explicit = exports.iter().any(|export| matches!(export, ForwardedExport::Named { exported, .. } | ForwardedExport::Local {exported} if exported == exported_name));
+        let selection = query.symbol.select(&exports);
         let mut failure = ExportResolutionFailure::NoMatchingExport;
         for export in &exports {
-            let (module, imported): (&ModuleSpecifier, &JavaScriptName) = match export {
-                ForwardedExport::Named {
-                    exported,
-                    imported,
-                    module,
-                } if exported == exported_name => (module, imported),
-                ForwardedExport::All { module } if !explicit => (module, exported_name),
-                ForwardedExport::Local { .. }
-                | ForwardedExport::Named { .. }
-                | ForwardedExport::All { .. }
-                | ForwardedExport::Namespace { .. } => continue,
+            let SymbolOrigin::Member { module, imported } = selection.origin(export) else {
+                continue;
             };
             let found;
             (self, found) = self.callable(CallableQuery {
@@ -236,36 +294,24 @@ impl SymbolTraversal {
             Err(failure) => return (self, Err(failure)),
         };
         let mut failure = ExportResolutionFailure::NoMatchingExport;
-        for export in exports {
+        let selection = query.select(&exports);
+        for export in &exports {
             let found;
-            match export {
-                ForwardedExport::Namespace { exported, module } if exported == *exported_name => {
+            match selection.origin(export) {
+                SymbolOrigin::Namespace(module) => {
                     (_, found) = ModuleTraversal::default().any(&WasmModuleSources {
-                        module: &module,
+                        module,
                         source_path: &next,
                     });
                 }
-                ForwardedExport::Named {
-                    exported,
-                    imported,
-                    module,
-                } if exported == *exported_name => {
+                SymbolOrigin::Member { module, imported } => {
                     (self, found) = self.namespace(SymbolQuery {
-                        module: &module,
-                        exported_name: &imported,
+                        module,
+                        exported_name: imported,
                         source_path: &next,
                     });
                 }
-                ForwardedExport::All { module } => {
-                    (self, found) = self.namespace(SymbolQuery {
-                        module: &module,
-                        exported_name,
-                        source_path: &next,
-                    });
-                }
-                ForwardedExport::Local { .. }
-                | ForwardedExport::Named { .. }
-                | ForwardedExport::Namespace { .. } => continue,
+                SymbolOrigin::Local | SymbolOrigin::Unrelated => continue,
             }
             match found {
                 Ok(found) => return (self, Ok(found)),
@@ -299,11 +345,7 @@ impl SymbolTraversal {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
         let next = source_path.inputs.source(&resolved);
-        let mut failure = match WasmModuleSources::local_factory_return_type(
-            &next,
-            exported_name,
-            wasm_type_names,
-        ) {
+        let mut failure = match query.local(&next) {
             Ok(found) => return (self, Ok(found)),
             Err(error) => ExportResolutionFailure::NoMatchingExport.retain_cause(error),
         };
@@ -311,37 +353,20 @@ impl SymbolTraversal {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
         };
-        for export in exports {
+        let selection = query.symbol.select(&exports);
+        for export in &exports {
+            let SymbolOrigin::Member { module, imported } = selection.origin(export) else {
+                continue;
+            };
             let found;
-            match export {
-                ForwardedExport::All { module } => {
-                    (self, found) = self.factory(FactoryQuery {
-                        symbol: SymbolQuery {
-                            module: &module,
-                            exported_name,
-                            source_path: &next,
-                        },
-                        wasm_type_names,
-                    });
-                }
-                ForwardedExport::Named {
-                    exported,
-                    imported,
+            (self, found) = self.factory(FactoryQuery {
+                symbol: SymbolQuery {
                     module,
-                } if exported == *exported_name => {
-                    return self.factory(FactoryQuery {
-                        symbol: SymbolQuery {
-                            module: &module,
-                            exported_name: &imported,
-                            source_path: &next,
-                        },
-                        wasm_type_names,
-                    });
-                }
-                ForwardedExport::Local { .. }
-                | ForwardedExport::Named { .. }
-                | ForwardedExport::Namespace { .. } => continue,
-            }
+                    exported_name: imported,
+                    source_path: &next,
+                },
+                wasm_type_names,
+            });
             match found {
                 Ok(found) => return (self, Ok(found)),
                 Err(error) => failure = failure.retain_cause(error),
