@@ -1,5 +1,6 @@
 use super::svelte_fragments::SvelteDocument;
 use super::{DiscriminantSource, DiscriminantTraversal, TypeScriptApplicationState};
+use crate::ScanError;
 use crate::Violation;
 use std::collections::HashMap;
 use std::fs;
@@ -93,7 +94,7 @@ impl<'a> TryFrom<ScriptFragment<'a>> for ParsedScript<'a> {
         let mut parser = Parser::new();
         parser
             .set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
-            .map_err(io::Error::other)?;
+            .map_err(ScanError::Language)?;
         let tree = parser
             .parse(fragment.source, None)
             .ok_or(io::ErrorKind::InvalidData)?;

@@ -1,9 +1,9 @@
 use super::{RepositoryFixture, RepositoryPathRead};
 
 #[test]
-fn kubernetes_cache_proof_reuses_production_workloads() {
-    let overlay =
-        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/kustomization.yaml");
+fn kubernetes_cache_proof_reuses_production_workloads() -> anyhow::Result<()> {
+    let overlay = RepositoryFixture::repository_root()
+        .read("infra/sim/kubernetes-cache/kustomization.yaml")?;
     for required in [
         "../../k0s/manifests/namespaces.yaml",
         "../../k0s/manifests/registry/zot.yaml",
@@ -23,15 +23,16 @@ fn kubernetes_cache_proof_reuses_production_workloads() {
         !overlay.contains("apiVersion: apps/v1"),
         "the simulation must patch production workloads instead of copying them"
     );
+    Ok(())
 }
 
 #[test]
-fn kubernetes_cache_cluster_is_pinned_isolated_and_bounded() {
+fn kubernetes_cache_cluster_is_pinned_isolated_and_bounded() -> anyhow::Result<()> {
     let contracts =
-        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/contracts.ts");
+        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/contracts.ts")?;
     let runtime =
-        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/runtime.ts");
-    let proof = RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/prove.ts");
+        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/runtime.ts")?;
+    let proof = RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/prove.ts")?;
     for required in [
         "k3d version ${K3D_VERSION}",
         "refusing to replace existing k3d cluster",
@@ -70,16 +71,17 @@ fn kubernetes_cache_cluster_is_pinned_isolated_and_bounded() {
             "k3d proof must not broaden its runtime authority: {forbidden}"
         );
     }
+    Ok(())
 }
 
 #[test]
-fn kubernetes_cache_clients_prove_security_and_portability() {
+fn kubernetes_cache_clients_prove_security_and_portability() -> anyhow::Result<()> {
     let contracts =
-        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/contracts.ts");
-    let jobs = RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/jobs.ts");
-    let proof = RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/prove.ts");
+        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/contracts.ts")?;
+    let jobs = RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/jobs.ts")?;
+    let proof = RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/prove.ts")?;
     let platform =
-        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/platform.ts");
+        RepositoryFixture::repository_root().read("infra/sim/kubernetes-cache/platform.ts")?;
     for required in [
         "automountServiceAccountToken: false",
         "allowPrivilegeEscalation: false",
@@ -149,18 +151,21 @@ fn kubernetes_cache_clients_prove_security_and_portability() {
         allowed < denied,
         "authorized service access must pass before denial"
     );
+    Ok(())
 }
 
 #[test]
-fn kubernetes_cache_proof_has_one_local_entrypoint() {
-    let task = RepositoryFixture::repository_root().read("infra/tasks/kubernetes-cache.yml");
-    let batch = RepositoryFixture::repository_root().read(".github/scripts/remote-task-batch.sh");
-    let workflow = RepositoryFixture::repository_root().read(".github/workflows/remote.yml");
-    let root_readme = RepositoryFixture::repository_root().read("README.md");
+fn kubernetes_cache_proof_has_one_local_entrypoint() -> anyhow::Result<()> {
+    let task = RepositoryFixture::repository_root().read("infra/tasks/kubernetes-cache.yml")?;
+    let batch =
+        RepositoryFixture::repository_root().read(".github/scripts/remote-task-batch.sh")?;
+    let workflow = RepositoryFixture::repository_root().read(".github/workflows/remote.yml")?;
+    let root_readme = RepositoryFixture::repository_root().read("README.md")?;
     assert!(task.contains("bun run infra/sim/kubernetes-cache/prove.ts"));
     assert!(root_readme.contains("task infra:kubernetes-cache:prove"));
     assert!(
         !batch.contains("kubernetes-cache:prove") && !workflow.contains("Kubernetes cache proof"),
         "the local k3d runtime proof must not change hosted or ARC execution"
     );
+    Ok(())
 }

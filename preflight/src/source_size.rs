@@ -1,3 +1,4 @@
+use crate::ScanError;
 #[derive(derive_more::From)]
 pub struct SourceRepository<'a> {
     root: &'a Path,
@@ -107,7 +108,7 @@ impl SourceRepository<'_> {
 
         for entry in entries {
             let path = entry.path();
-            let relative_path = path.strip_prefix(root).map_err(io::Error::other)?;
+            let relative_path = path.strip_prefix(root).map_err(ScanError::RelativePath)?;
             let file_type = entry.file_type()?;
 
             if file_type.is_dir() {
@@ -149,7 +150,7 @@ impl SourceRepository<'_> {
 
         for entry in entries {
             let path = entry.path();
-            let relative_path = path.strip_prefix(root).map_err(io::Error::other)?;
+            let relative_path = path.strip_prefix(root).map_err(ScanError::RelativePath)?;
             let file_type = entry.file_type()?;
 
             if file_type.is_dir() {
@@ -169,8 +170,7 @@ impl SourceRepository<'_> {
             }
 
             let source = fs::read_to_string(&path)?;
-            let syntax = syn::parse_file(&source)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            let syntax = syn::parse_file(&source).map_err(ScanError::UnitTestSyntax)?;
             SourceRepository::collect_external_unit_test_modules(
                 crate::source_size::UnitTestModuleTraversal {
                     root,
@@ -204,6 +204,7 @@ impl SourceRepository<'_> {
                 Item::Mod(module) => {
                     let module_test_context = if matches!(test_context, RustModuleContext::Test)
                         || SourceRepository::is_cfg_test(&module.attrs)
+                            .map_err(ScanError::UnitTestSyntax)?
                     {
                         RustModuleContext::Test
                     } else {
@@ -232,9 +233,10 @@ impl SourceRepository<'_> {
                     }
                 }
                 Item::Macro(item_macro)
-                    if (matches!(test_context, RustModuleContext::Test)
-                        || SourceRepository::is_cfg_test(&item_macro.attrs))
-                        && item_macro.mac.path.is_ident("include") =>
+                    if item_macro.mac.path.is_ident("include")
+                        && (matches!(test_context, RustModuleContext::Test)
+                            || SourceRepository::is_cfg_test(&item_macro.attrs)
+                                .map_err(ScanError::UnitTestSyntax)?) =>
                 {
                     if let Ok(path) =
                         SourceRepository::included_source_path(include_directory, item_macro)
@@ -269,7 +271,7 @@ impl SourceRepository<'_> {
                 line,
                 test_module: test_module
                     .strip_prefix(root)
-                    .map_err(io::Error::other)?
+                    .map_err(ScanError::RelativePath)?
                     .to_path_buf(),
             });
         }
@@ -288,34 +290,46 @@ impl SourceRepository<'_> {
 }
 
 impl SourceRepository<'_> {
-    fn is_cfg_test(attributes: &[Attribute]) -> bool {
-        attributes.iter().any(|attribute| {
-            attribute.path().is_ident("cfg")
-                && SourceRepository::meta_contains_test(&attribute.meta)
-        })
-    }
-}
-
-impl SourceRepository<'_> {
-    fn meta_contains_test(meta: &Meta) -> bool {
-        SourceRepository::meta_contains_test_with_polarity(meta, false)
-    }
-}
-
-impl SourceRepository<'_> {
-    fn meta_contains_test_with_polarity(meta: &Meta, negated: bool) -> bool {
-        match meta {
-            Meta::Path(path) => path.is_ident("test") && !negated,
-            Meta::NameValue(_) => false,
-            Meta::List(list) => list
-                .parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-                .is_ok_and(|nested| {
-                    let nested_negated = negated ^ list.path.is_ident("not");
-                    nested.iter().any(|meta| {
-                        SourceRepository::meta_contains_test_with_polarity(meta, nested_negated)
-                    })
-                }),
+    fn is_cfg_test(attributes: &[Attribute]) -> syn::Result<bool> {
+        for attribute in attributes {
+            if attribute.path().is_ident("cfg")
+                && CfgPolarity::Positive.contains_test(&attribute.meta)?
+            {
+                return Ok(true);
+            }
         }
+        Ok(false)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CfgPolarity {
+    Positive,
+    Negated,
+}
+
+impl CfgPolarity {
+    fn contains_test(self, meta: &Meta) -> syn::Result<bool> {
+        match meta {
+            Meta::Path(path) => Ok(path.is_ident("test") && matches!(self, Self::Positive)),
+            Meta::NameValue(_) => Ok(false),
+            Meta::List(list) => self.contains_nested_test(list),
+        }
+    }
+
+    fn contains_nested_test(self, list: &syn::MetaList) -> syn::Result<bool> {
+        let nested = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
+        let polarity = match (self, list.path.is_ident("not")) {
+            (Self::Positive, true) => Self::Negated,
+            (Self::Negated, true) => Self::Positive,
+            (polarity, false) => polarity,
+        };
+        for item in &nested {
+            if polarity.contains_test(item)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 
@@ -424,7 +438,21 @@ mod tests {
     };
     use std::path::PathBuf;
 
+    use std::error::Error;
     use std::fs;
+
+    #[test]
+    fn malformed_cfg_cannot_hide_a_test_module() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        fs::create_dir_all(root.join("crate/src"))?;
+        fs::write(root.join("crate/src/lib.rs"), "#[cfg(test, =)] mod tests;")?;
+        let Err(error) = SourceRepository::from(root).external_rust_unit_test_modules() else {
+            anyhow::bail!("invalid test metadata must fail the scan");
+        };
+        assert!(error.source().is_some_and(<dyn Error>::is::<syn::Error>));
+        Ok(())
+    }
 
     #[test]
     fn applies_one_hard_limit_to_every_authored_language() -> anyhow::Result<()> {

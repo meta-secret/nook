@@ -24,8 +24,8 @@ impl RepositoryFixture {
 }
 
 #[test]
-fn remote_workflow_uses_only_scoped_external_credentials() {
-    let workflow = RepositoryFixture::repository_root().read(".github/workflows/remote.yml");
+fn remote_workflow_uses_only_scoped_external_credentials() -> anyhow::Result<()> {
+    let workflow = RepositoryFixture::repository_root().read(".github/workflows/remote.yml")?;
     for required in [
         "registry-username: ${{ secrets.NOOK_REGISTRY_REMOTE_USERNAME }}",
         "registry-password: ${{ secrets.NOOK_REGISTRY_REMOTE_PASSWORD }}",
@@ -60,13 +60,15 @@ fn remote_workflow_uses_only_scoped_external_credentials() {
             .count();
     assert_eq!(secret_refs, allowed_secret_refs);
     assert!(!workflow.contains("${{ inputs.command }}"));
+    Ok(())
 }
 
 #[test]
-fn focused_build_images_seal_source_and_dependency_artifacts() {
+fn focused_build_images_seal_source_and_dependency_artifacts() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let dockerfile = root.read("nook-app/nook-platform/docker/rust/base/Dockerfile");
-    let dockerignore = root.read("nook-app/nook-platform/docker/rust/base/Dockerfile.dockerignore");
+    let dockerfile = root.read("nook-app/nook-platform/docker/rust/base/Dockerfile")?;
+    let dockerignore =
+        root.read("nook-app/nook-platform/docker/rust/base/Dockerfile.dockerignore")?;
     for ignored in [
         "**/docker-bake.hcl",
         "**/target",
@@ -95,11 +97,12 @@ fn focused_build_images_seal_source_and_dependency_artifacts() {
     }
     assert!(dockerfile.contains("FROM builder-wasm-build AS focused-web-artifacts-source"));
     assert!(dockerfile.contains("FROM scratch AS focused-web-artifacts"));
+    Ok(())
 }
 
 #[test]
-fn pull_request_cache_credentials_cannot_write_main_scopes() {
-    let pr = RepositoryFixture::repository_root().read(".github/workflows/pr.yml");
+fn pull_request_cache_credentials_cannot_write_main_scopes() -> anyhow::Result<()> {
+    let pr = RepositoryFixture::repository_root().read(".github/workflows/pr.yml")?;
     assert!(!pr.contains("secrets.NOOK_REGISTRY_USERNAME"));
     assert!(!pr.contains("secrets.NOOK_REGISTRY_PASSWORD"));
     assert!(pr.contains("secrets.NOOK_REGISTRY_REMOTE_USERNAME"));
@@ -109,4 +112,5 @@ fn pull_request_cache_credentials_cannot_write_main_scopes() {
         .count();
     assert_eq!(pr.matches("cache-write: \"false\"").count(), docker_setups);
     assert_eq!(pr.matches("isolated-cache-write: \"true\"").count(), 0);
+    Ok(())
 }

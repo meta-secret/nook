@@ -7,9 +7,8 @@ impl TypeScriptApplicationState<'_> {
         if !TypeScriptApplicationState::is_string_literal_expression(node) {
             return LiteralValue::Nonliteral;
         }
-        match node
-            .utf8_text(source.as_bytes())
-            .ok()
+        match source
+            .get(node.byte_range())
             .and_then(|text| text.get(1..text.len().saturating_sub(1)))
         {
             Some(text) => LiteralValue::Text(text),
@@ -79,7 +78,7 @@ impl TypeScriptApplicationState<'_> {
         let utility_name = generic_type
             .child_by_field_name("name")
             .or_else(|| generic_type.named_child(0))
-            .and_then(|name| name.utf8_text(source.as_bytes()).ok());
+            .and_then(|name| source.get(name.byte_range()));
         utility_name.is_some_and(|name| {
             matches!(
                 name.trim(),

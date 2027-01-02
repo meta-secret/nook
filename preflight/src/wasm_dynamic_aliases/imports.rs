@@ -16,7 +16,7 @@ impl DynamicWasmAliases<'_> {
             if let Some(binding) = node
                 .named_children(&mut cursor)
                 .find(|child| child.kind() == "identifier")
-                .and_then(|child| child.utf8_text(source.as_bytes()).ok())
+                .and_then(|child| source.get(child.byte_range()))
             {
                 wasm_namespace_bindings.insert(binding.to_owned(), module.to_owned());
             }
@@ -34,7 +34,7 @@ impl DynamicWasmAliases<'_> {
                 WasmModuleSources::wasm_namespace_export_source(module, &imported_name, source_path)
         {
             let binding = node.child_by_field_name("alias").unwrap_or(imported);
-            if let Ok(binding_name) = binding.utf8_text(source.as_bytes()) {
+            if let Some(binding_name) = source.get(binding.byte_range()) {
                 wasm_namespace_bindings.insert(binding_name.to_owned(), namespace_source);
             }
             return wasm_namespace_bindings;
@@ -94,7 +94,7 @@ impl DynamicWasmAliases<'_> {
             && WasmModuleSources::is_wasm_export(module, &imported_name, source_path)
         {
             let binding = node.child_by_field_name("alias").unwrap_or(imported);
-            if let Ok(binding_name) = binding.utf8_text(source.as_bytes()) {
+            if let Some(binding_name) = source.get(binding.byte_range()) {
                 wasm_class_bindings.insert(binding_name.to_owned(), imported_name);
             }
             return wasm_class_bindings;

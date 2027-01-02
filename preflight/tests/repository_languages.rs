@@ -1,6 +1,7 @@
 #[path = "support/repository.rs"]
 mod repository;
 
+use anyhow::Context;
 use regex::RegexSet;
 use repository::RepositoryFixture;
 use std::{
@@ -15,6 +16,7 @@ use std::{
     str,
     sync::OnceLock,
 };
+use thiserror::Error;
 
 fn is_generated_repository_component(component: &OsStr) -> bool {
     matches!(
@@ -203,55 +205,80 @@ fn prohibited_content() -> &'static Result<RegexSet, regex::Error> {
     })
 }
 
-fn repository_language_violations(
-    root: &Path,
-    source_context: bool,
-) -> anyhow::Result<Vec<String>> {
-    let mut violations = Vec::new();
-    let patterns = prohibited_content()
-        .as_ref()
-        .map_err(|error| anyhow::anyhow!("invalid repository language pattern: {error}"))?;
+#[derive(Debug, Error)]
+#[error("invalid repository language pattern: {0}")]
+struct InvalidLanguagePattern(#[from] regex::Error);
 
-    for path in repository_paths(root, source_context)? {
-        let relative = path.strip_prefix(root).unwrap_or(&path);
-        if prohibited_path(relative) {
-            violations.push(format!("{}: prohibited authored file", relative.display()));
-            continue;
+enum RepositoryScan {
+    Checkout,
+    SourceContext,
+}
+
+impl RepositoryScan {
+    fn language_violations(self, root: &Path) -> anyhow::Result<Vec<String>> {
+        let mut violations = Vec::new();
+        let patterns = prohibited_content()
+            .as_ref()
+            .map_err(regex::Error::clone)
+            .map_err(InvalidLanguagePattern::from)?;
+
+        for path in repository_paths(root, matches!(self, Self::SourceContext))? {
+            let relative = path.strip_prefix(root).unwrap_or(&path);
+            if prohibited_path(relative) {
+                violations.push(format!("{}: prohibited authored file", relative.display()));
+                continue;
+            }
+            if !content_scan_candidate(relative) {
+                continue;
+            }
+            if fs::symlink_metadata(&path)?.file_type().is_symlink() {
+                violations.push(format!(
+                    "{}: automation symlinks are prohibited",
+                    relative.display()
+                ));
+                continue;
+            }
+            let bytes = fs::read(&path)?;
+            let source = str::from_utf8(&bytes).with_context(|| {
+                format!(
+                    "{}: automation source is not valid UTF-8",
+                    relative.display()
+                )
+            })?;
+            if patterns.is_match(source) {
+                violations.push(format!(
+                    "{}: prohibited runtime, dependency, or script reference",
+                    relative.display()
+                ));
+            }
         }
-        if !content_scan_candidate(relative) {
-            continue;
-        }
-        if fs::symlink_metadata(&path)?.file_type().is_symlink() {
-            violations.push(format!(
-                "{}: automation symlinks are prohibited",
-                relative.display()
-            ));
-            continue;
-        }
-        let bytes = fs::read(&path)?;
-        let source = str::from_utf8(&bytes).map_err(|_| {
-            anyhow::anyhow!(
-                "{}: automation source is not valid UTF-8",
-                relative.display()
-            )
-        })?;
-        if patterns.is_match(source) {
-            violations.push(format!(
-                "{}: prohibited runtime, dependency, or script reference",
-                relative.display()
-            ));
-        }
+        Ok(violations)
     }
-    Ok(violations)
+}
+
+#[test]
+fn invalid_automation_source_keeps_the_encoding_failure() -> anyhow::Result<()> {
+    let fixture = tempfile::tempdir()?;
+    fs::write(fixture.path().join("run.sh"), [0xff])?;
+    let Err(error) = RepositoryScan::Checkout.language_violations(fixture.path()) else {
+        anyhow::bail!("invalid automation source must fail");
+    };
+    assert_eq!(
+        error.to_string(),
+        "run.sh: automation source is not valid UTF-8"
+    );
+    assert!(error.root_cause().is::<str::Utf8Error>());
+    Ok(())
 }
 
 #[test]
 fn repository_automation_uses_only_typescript_rust_and_taskfiles() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let violations = repository_language_violations(
-        &root,
-        env::var_os("NOOK_REPOSITORY_SOURCE_CONTEXT").is_some(),
-    )?;
+    let scan = match env::var_os("NOOK_REPOSITORY_SOURCE_CONTEXT") {
+        Some(_) => RepositoryScan::SourceContext,
+        None => RepositoryScan::Checkout,
+    };
+    let violations = scan.language_violations(&root)?;
     assert!(
         violations.is_empty(),
         "P1 repository language violation. Automation must use Bun/TypeScript, Rust, or Taskfiles.\n{}",
@@ -383,7 +410,7 @@ fn language_gate_rejects_files_and_direct_invocations() -> anyhow::Result<()> {
         fixture.path().join("scripts/install.sh"),
         "pip install package\nuv sync\n",
     )?;
-    let violations = repository_language_violations(fixture.path(), false)?;
+    let violations = RepositoryScan::Checkout.language_violations(fixture.path())?;
     assert_eq!(violations.len(), 6);
     Ok(())
 }
@@ -396,7 +423,11 @@ fn content_scan_avoids_product_code_false_positives() -> anyhow::Result<()> {
         fixture.path().join("product/view.ts"),
         "const pip = pictureInPicture; const value = score > metrics.py;\n",
     )?;
-    assert!(repository_language_violations(fixture.path(), false)?.is_empty());
+    assert!(
+        RepositoryScan::Checkout
+            .language_violations(fixture.path())?
+            .is_empty()
+    );
     Ok(())
 }
 
@@ -418,7 +449,9 @@ fn content_scan_covers_nested_scripts_rust_and_yaml_vectors() -> anyhow::Result<
         "tasks:\n  install:\n    cmd:\n      - pip\n      - install\n      - package\n",
     )?;
     assert_eq!(
-        repository_language_violations(fixture.path(), false)?.len(),
+        RepositoryScan::Checkout
+            .language_violations(fixture.path())?
+            .len(),
         3
     );
     Ok(())
@@ -430,7 +463,7 @@ fn automation_symlinks_fail_closed() -> anyhow::Result<()> {
     let fixture = tempfile::tempdir()?;
     fs::write(fixture.path().join("target"), "#!/usr/bin/env bash\n")?;
     unix_fs::symlink("target", fixture.path().join("linked-script"))?;
-    let violations = repository_language_violations(fixture.path(), false)?;
+    let violations = RepositoryScan::Checkout.language_violations(fixture.path())?;
     assert_eq!(violations.len(), 1);
     assert!(
         violations

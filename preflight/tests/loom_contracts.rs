@@ -4,8 +4,8 @@ mod repository_files;
 use repository_files::{RepositoryFixture, RepositoryPathRead};
 
 #[test]
-fn preflight_pins_downloaded_toolchain_artifacts() {
-    let dockerfile = RepositoryFixture::repository_root().read("preflight/Dockerfile");
+fn preflight_pins_downloaded_toolchain_artifacts() -> anyhow::Result<()> {
+    let dockerfile = RepositoryFixture::repository_root().read("preflight/Dockerfile")?;
     assert!(
         dockerfile.contains("mise_version=v2026.9.13")
             && dockerfile.contains(
@@ -34,18 +34,19 @@ fn preflight_pins_downloaded_toolchain_artifacts() {
     );
     assert_eq!(
         RepositoryFixture::repository_root()
-            .read(".meta-cortex-version")
+            .read(".meta-cortex-version")?
             .trim(),
         "0.21.0",
         "Meta-Cortex project wrapper must pin the official 0.21.0 release"
     );
+    Ok(())
 }
 
 #[test]
-fn repository_policy_pins_meta_cortex_library_to_the_selected_commit() {
+fn repository_policy_pins_meta_cortex_library_to_the_selected_commit() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let workflow = root.read(".github/workflows/repository-policy.yml");
-    let taskfile = root.read(".task/ci-workflows.yml");
+    let workflow = root.read(".github/workflows/repository-policy.yml")?;
+    let taskfile = root.read(".task/ci-workflows.yml")?;
     let expected_commit = "9d00b7d1a600446233c37b2434aba907272ab6cb";
     let workflow_checkout = format!(
         "          repository: ai-ai-ai-ai-ai-ai-ai/meta-cortex\n          ref: {expected_commit}\n          path: .meta-cortex-source"
@@ -61,4 +62,5 @@ fn repository_policy_pins_meta_cortex_library_to_the_selected_commit() {
         taskfile.contains(&task_checkout),
         "repository policy staging must require the selected Meta-Cortex library commit"
     );
+    Ok(())
 }

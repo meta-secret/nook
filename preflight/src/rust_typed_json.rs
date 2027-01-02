@@ -1,7 +1,7 @@
 pub struct RustTestSources<'scan> {
     pub root: &'scan Path,
 }
-use crate::Violation;
+use crate::{ScanError, Violation};
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -31,11 +31,9 @@ impl RustTestSources<'_> {
         let mut violations = Vec::new();
         for path in files {
             let source = fs::read_to_string(&path)?;
-            let syntax = syn::parse_file(&source).map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("failed to parse authored Rust {}: {error}", path.display()),
-                )
+            let syntax = syn::parse_file(&source).map_err(|source| ScanError::AuthoredRust {
+                path: path.clone(),
+                source,
             })?;
             let mut visitor = TypedJsonAssertionVisitor {
                 in_test: path
