@@ -441,7 +441,8 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn oauth_origin_and_vault_host_wasm_exports_match_core_policy() {
+    fn oauth_origin_and_vault_host_wasm_exports_match_core_policy()
+    -> Result<(), crate::NookRejection> {
         let supported = resolve_oauth_origin_support(
             BrowserOAuthProvider::GoogleDrive,
             "https://simple.nokey.sh",
@@ -452,10 +453,9 @@ mod tests {
 
         assert!(VaultHostObservation::from("simple.dev.nokey.sh").is_simple_vault_hostname());
         assert!(VaultHostObservation::from("sentinel.nokey.sh").is_sentinel_vault_hostname());
-        match normalize_simple_vault_base_url("https://simple.nokey.sh") {
-            Ok(normalized) => assert_eq!(normalized.js_value(), "https://simple.nokey.sh/"),
-            Err(error) => panic!("normalize failed: {error:?}"),
-        }
+        let normalized = normalize_simple_vault_base_url("https://simple.nokey.sh")?;
+        assert_eq!(normalized.js_value(), "https://simple.nokey.sh/");
+        Ok(())
     }
 
     #[wasm_bindgen_test]

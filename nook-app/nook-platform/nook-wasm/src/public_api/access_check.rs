@@ -294,6 +294,10 @@ mod browser_tests {
     async fn addressed_inventory_existing_drive_binding_never_creates_a_replacement_folder()
     -> anyhow::Result<()> {
         use crate::public_api::existing_google_drive_vault_folder_id;
+        use nook_core::{
+            DriveRequest, NookFailure, ProtocolViolation, ProviderFailure, ProviderFailureCause,
+            ProviderRequest, ValidationKind,
+        };
         const READ: &str = "drive/v3/files?";
         let folder = serde_json::json!({
             "name": nook_core::DriveVaultFolderLookup::root_name(),
@@ -301,14 +305,28 @@ mod browser_tests {
             "id": "selected-folder",
         });
         for (files, expected) in [
-            (vec![], None),
-            (vec![folder.clone()], Some("selected-folder")),
-            (vec![folder.clone(), folder], None),
+            (
+                vec![],
+                Err(NookFailure::Provider(ProviderFailure {
+                    request: ProviderRequest::GoogleDrive(DriveRequest::VaultFolderList),
+                    cause: ProviderFailureCause::Protocol(ProtocolViolation::MissingNamespace),
+                })),
+            ),
+            (vec![folder.clone()], Ok("selected-folder".to_owned())),
+            (
+                vec![folder.clone(), folder],
+                Err(NookFailure::Validation(
+                    ValidationKind::GoogleDriveVaultFolderAmbiguous,
+                )),
+            ),
         ] {
             let response = serde_json::json!({ "files": files }).to_string();
             let stub = FetchStub::install(vec![FetchRoute::ok("GET", READ, &response)])?;
             let result = existing_google_drive_vault_folder_id("test-token").await;
-            assert_eq!(result.ok().as_deref(), expected);
+            assert_eq!(
+                result.map_err(|rejection| NookFailure::from(&rejection)),
+                expected
+            );
             assert_eq!(stub.calls().len(), 1);
             assert!(stub.calls().iter().all(|call| call.starts_with("GET ")));
         }

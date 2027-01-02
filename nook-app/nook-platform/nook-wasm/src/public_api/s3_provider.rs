@@ -100,7 +100,7 @@ mod tests {
         NookAccessCheckSource, NookRemoteSource, NookStagedStorageArgsState, draft_storage_args,
         provider_draft_label, s3_provider_draft, staged_storage_args,
     };
-    use crate::test_fixtures::WasmFixture;
+    use crate::test_fixtures::{FixtureFailure, WasmFixture};
     use crate::{TypedInput, TypedOutput};
     use nook_core::{DraftStorageConnection, ProviderDraft, ProviderKind, StorageConnection};
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -149,13 +149,10 @@ mod tests {
     )]
     fn an_s3_draft_stages_its_connect_arguments_once_ready() -> anyhow::Result<()> {
         let ready = s3_provider_draft(&WasmFixture::s3_connection()?.encode()?)
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-        let staged = staged_storage_args(&ready).map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
+        let staged = staged_storage_args(&ready).map_err(FixtureFailure::from)?;
         assert_eq!(staged.state(), NookStagedStorageArgsState::Ready);
-        let args = staged
-            .args()
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?
-            .decode()?;
+        let args = staged.args().map_err(FixtureFailure::from)?.decode()?;
         assert_eq!(
             args,
             StorageConnection::S3 {
@@ -163,7 +160,7 @@ mod tests {
             }
         );
         let awaiting = staged_storage_args(&ProviderDraft::from(ProviderKind::S3).encode()?)
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert_eq!(awaiting.state(), NookStagedStorageArgsState::Incomplete);
         Ok(())
     }
@@ -178,17 +175,17 @@ mod tests {
     )]
     fn an_s3_draft_reports_its_label_detail_and_connect_arguments() -> anyhow::Result<()> {
         let ready = s3_provider_draft(&WasmFixture::s3_connection()?.encode()?)
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert_eq!(
-            provider_draft_label(&ready).map_err(|error| anyhow::anyhow!("{error:?}"))?,
+            provider_draft_label(&ready).map_err(FixtureFailure::from)?,
             "S3 · nook-dev/e2e"
         );
         let detail = staged_s3_provider_detail(&WasmFixture::s3_connection()?.encode()?)
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert_eq!(detail, "127.0.0.1:8333 · device-a");
         assert!(!detail.contains(WasmFixture::S3_SECRET));
         let args = draft_storage_args(&ready)
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?
+            .map_err(FixtureFailure::from)?
             .decode()?;
         assert_eq!(
             args,
@@ -223,8 +220,7 @@ mod browser_tests {
         )
     )]
     async fn a_403_from_the_server_rejects_the_listing_as_a_refused_key() -> anyhow::Result<()> {
-        let _stub = FetchStub::install(vec![FetchRoute::failing("GET", "127.0.0.1:8333", 403)])
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let _stub = FetchStub::install(vec![FetchRoute::failing("GET", "127.0.0.1:8333", 403)])?;
         let configuration = WasmFixture::s3_connection()?;
         let rejected = list_s3_vaults(&configuration.encode()?, "").await;
         let Err(failure) = rejected else {

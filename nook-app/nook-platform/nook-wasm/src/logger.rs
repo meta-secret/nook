@@ -25,13 +25,14 @@
 use crate::NookDatabase;
 use crate::NookError;
 use crate::TypedOutput;
+use crate::storage::BrowserStoreFailure;
 use js_sys::Date;
 use nook_core::IsoTimestamp;
-use rexie::{ObjectStore, Rexie, TransactionMode};
+use rexie::{ObjectStore, Rexie, TransactionMode, TransactionResult};
+use serde_json::{Map, Value};
 use serde_wasm_bindgen::from_value;
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
 use std::{fmt, mem};
 use tracing::field::{Field, Visit};
 use tracing::{Level, subscriber};
@@ -40,7 +41,7 @@ use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::format::DefaultFields;
 use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::registry::Registry;
-use tracing_subscriber::reload::Layer as ReloadLayer;
+use tracing_subscriber::reload::{self, Layer as ReloadLayer};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 const LOG_DB_NAME: &str = "nook_logs";
@@ -74,7 +75,7 @@ impl LogMetadata {
 }
 enum LogFilterInstallation {
     NotInstalled,
-    Installed(Box<dyn Fn(LevelFilter)>),
+    Installed(Box<dyn Fn(LevelFilter) -> Result<(), reload::Error>>),
 }
 #[derive(Default)]
 enum LogScope {
@@ -136,6 +137,64 @@ impl NookLogEntries {
     }
 }
 
+/// Only the operation and safe store classification survive an IndexedDB
+/// failure. Neither the JS exception nor a serialized log row is retained.
+#[derive(Debug, thiserror::Error)]
+pub enum LogStoreError {
+    #[error("logs db build error: {0}")]
+    Open(#[source] BrowserStoreFailure),
+    #[error("logs transaction error: {0}")]
+    Transaction(#[source] BrowserStoreFailure),
+    #[error("logs store error: {0}")]
+    Store(#[source] BrowserStoreFailure),
+    #[error("logs serialize error: {0}")]
+    Encode(#[source] BrowserStoreFailure),
+    #[error("logs add error: {0}")]
+    Append(#[source] BrowserStoreFailure),
+    #[error("logs count error: {0}")]
+    Count(#[source] BrowserStoreFailure),
+    #[error("logs keys error: {0}")]
+    Keys(#[source] BrowserStoreFailure),
+    #[error("logs delete error: {0}")]
+    Trim(#[source] BrowserStoreFailure),
+    #[error("logs transaction done error: {0}")]
+    Complete(#[source] BrowserStoreFailure),
+    #[error("logs get_all error: {0}")]
+    Read(#[source] BrowserStoreFailure),
+    #[error("logs clear error: {0}")]
+    Clear(#[source] BrowserStoreFailure),
+    #[error("logs clear transaction error: {0}")]
+    ClearTransaction(#[source] BrowserStoreFailure),
+    #[error("logs clear store error: {0}")]
+    ClearStore(#[source] BrowserStoreFailure),
+    #[error("logs clear completion error: {0}")]
+    ClearCompletion(#[source] BrowserStoreFailure),
+}
+
+impl LogStoreError {
+    fn require_commit(result: rexie::Result<TransactionResult>) -> Result<(), Self> {
+        result
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| Self::Complete(error.into()))
+    }
+}
+
+/// The log is diagnostic history. A damaged individual row must not prevent
+/// retrieval of unrelated entries. The decoder may hold arbitrary JS values.
+enum StoredLogRow {
+    Readable(LogEntry),
+    Malformed,
+}
+
+impl From<Result<LogEntry, serde_wasm_bindgen::Error>> for StoredLogRow {
+    fn from(result: Result<LogEntry, serde_wasm_bindgen::Error>) -> Self {
+        match result {
+            Ok(entry) => Self::Readable(entry),
+            Err(_) => Self::Malformed,
+        }
+    }
+}
+
 pub(crate) struct LoggerState {
     level: Level,
     /// Write-behind queue drained by [`log_flush`].
@@ -166,7 +225,7 @@ impl LogEntry {
     fn parse_level(raw: &str) -> Result<Level, NookError> {
         raw.trim()
             .parse::<Level>()
-            .map_err(|_| NookError::UnknownLogLevel)
+            .map_err(NookError::UnknownLogLevel)
     }
 
     /// The lowercase name the log store and the log viewer keep.
@@ -262,19 +321,20 @@ impl FieldVisitor {
     }
 }
 
-impl TryFrom<&FieldVisitor> for LogMetadata {
-    type Error = serde_json::Error;
-
-    fn try_from(visitor: &FieldVisitor) -> Result<Self, Self::Error> {
+impl From<&FieldVisitor> for LogMetadata {
+    fn from(visitor: &FieldVisitor) -> Self {
         if visitor.fields.is_empty() {
-            return Ok(LogMetadata::NoFields);
+            return Self::NoFields;
         }
-        let map: BTreeMap<&str, &str> = visitor
+        // All tracing fields have already been rendered to strings.
+        let mut metadata: Map<String, Value> = visitor
             .fields
             .iter()
-            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .map(|(key, value)| (key.clone(), Value::String(value.clone())))
             .collect();
-        serde_json::to_string(&map).map(LogMetadata::Json)
+        // The previous ordered map sorted keys and kept the last value.
+        metadata.sort_keys();
+        Self::Json(Value::Object(metadata).to_string())
     }
 }
 
@@ -304,12 +364,7 @@ impl<S: tracing::Subscriber> Layer<S> for IndexedDbLayer {
             LogScope::EventTarget => meta.target().to_owned(),
             LogScope::Explicit(scope) => scope.clone(),
         };
-        // String-map serialization failure has historically omitted metadata only.
-        // Classify that boundary failure explicitly without exposing event data.
-        let data = match LogMetadata::try_from(&visitor) {
-            Ok(data) => data,
-            Err(_) => LogMetadata::NoFields,
-        };
+        let data = LogMetadata::from(&visitor);
 
         LoggerState::console_echo(LoggerConsoleEcho {
             level,
@@ -334,7 +389,8 @@ impl LoggerState {
             .add_object_store(ObjectStore::new(LOG_STORE).auto_increment(true))
             .build()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("logs db build error: {:?}", e)))
+            .map_err(|error| LogStoreError::Open(error.into()))
+            .map_err(Into::into)
     }
 }
 
@@ -349,43 +405,39 @@ impl LoggerState {
         let db = LoggerState::logs_db().await?;
         let transaction = db
             .transaction(&[LOG_STORE], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("logs transaction error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Transaction(error.into()))?;
         let store = transaction
             .store(LOG_STORE)
-            .map_err(|e| NookError::IndexedDb(format!("logs store error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Store(error.into()))?;
 
         for entry in &batch {
             let value = serde_wasm_bindgen::to_value(entry)
-                .map_err(|e| NookError::IndexedDb(format!("logs serialize error: {:?}", e)))?;
+                .map_err(|error| LogStoreError::Encode(error.into()))?;
             store
                 .add(&value, None)
                 .await
-                .map_err(|e| NookError::IndexedDb(format!("logs add error: {:?}", e)))?;
+                .map_err(|error| LogStoreError::Append(error.into()))?;
         }
 
         let count = store
             .count(None)
             .await
-            .map_err(|e| NookError::IndexedDb(format!("logs count error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Count(error.into()))?;
         if count > LOG_MAX_ENTRIES + LOG_TRIM_SLACK {
             let excess = count - LOG_MAX_ENTRIES;
             let keys = store
                 .get_all_keys(None, Some(excess))
                 .await
-                .map_err(|e| NookError::IndexedDb(format!("logs keys error: {:?}", e)))?;
+                .map_err(|error| LogStoreError::Keys(error.into()))?;
             for key in keys {
                 store
                     .delete(key)
                     .await
-                    .map_err(|e| NookError::IndexedDb(format!("logs delete error: {:?}", e)))?;
+                    .map_err(|error| LogStoreError::Trim(error.into()))?;
             }
         }
 
-        transaction
-            .done()
-            .await
-            .and_then(NookDatabase::require_commit)
-            .map_err(|e| NookError::IndexedDb(format!("logs transaction done error: {:?}", e)))?;
+        LogStoreError::require_commit(transaction.done().await)?;
         Ok(())
     }
 }
@@ -402,23 +454,25 @@ impl LoggerState {
         let db = LoggerState::logs_db().await?;
         let transaction = db
             .transaction(&[LOG_STORE], TransactionMode::ReadOnly)
-            .map_err(|e| NookError::IndexedDb(format!("logs transaction error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Transaction(error.into()))?;
         let store = transaction
             .store(LOG_STORE)
-            .map_err(|e| NookError::IndexedDb(format!("logs store error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Store(error.into()))?;
         let values = store
             .get_all(None, None)
             .await
-            .map_err(|e| NookError::IndexedDb(format!("logs get_all error: {:?}", e)))?;
-        transaction
-            .done()
-            .await
-            .map_err(|e| NookError::IndexedDb(format!("logs transaction done error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Read(error.into()))?;
+        LogStoreError::require_commit(transaction.done().await)?;
 
         let filtered = min_level.admitted(
             values
                 .into_iter()
-                .filter_map(|value| from_value::<LogEntry>(value).ok())
+                .map(from_value::<LogEntry>)
+                .map(StoredLogRow::from)
+                .filter_map(|row| match row {
+                    StoredLogRow::Readable(entry) => Some(entry),
+                    StoredLogRow::Malformed => None,
+                })
                 .collect(),
         )?;
 
@@ -476,9 +530,8 @@ impl LoggerState {
         // Ignore an existing default (e.g. across HMR reloads); the INIT_DONE guard
         // already prevents re-entrancy on this thread.
         if subscriber::set_global_default(subscriber).is_ok() {
-            let setter = Box::new(move |level: LevelFilter| {
-                drop(handle.modify(|current| *current = level));
-            });
+            let setter =
+                Box::new(move |level: LevelFilter| handle.modify(|current| *current = level));
             LOGGER.with(|logger| {
                 logger.borrow_mut().set_filter = LogFilterInstallation::Installed(setter);
             });
@@ -503,12 +556,12 @@ impl LoggerState {
         let level = LogEntry::parse_level(level)?;
         LOGGER.with(|logger| {
             let mut state = logger.borrow_mut();
-            state.level = level;
             if let LogFilterInstallation::Installed(set_filter) = &state.set_filter {
-                set_filter(LevelFilter::from_level(level));
+                set_filter(LevelFilter::from_level(level))?;
             }
-        });
-        Ok(())
+            state.level = level;
+            Ok(())
+        })
     }
 }
 
@@ -694,18 +747,15 @@ impl LoggerState {
         let db = LoggerState::logs_db().await?;
         let transaction = db
             .transaction(&[LOG_STORE], TransactionMode::ReadOnly)
-            .map_err(|e| NookError::IndexedDb(format!("logs transaction error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Transaction(error.into()))?;
         let store = transaction
             .store(LOG_STORE)
-            .map_err(|e| NookError::IndexedDb(format!("logs store error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Store(error.into()))?;
         let count = store
             .count(None)
             .await
-            .map_err(|e| NookError::IndexedDb(format!("logs count error: {:?}", e)))?;
-        transaction
-            .done()
-            .await
-            .map_err(|e| NookError::IndexedDb(format!("logs transaction done error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Count(error.into()))?;
+        LogStoreError::require_commit(transaction.done().await)?;
         Ok(count)
     }
 }
@@ -725,19 +775,15 @@ impl LoggerState {
         let db = LoggerState::logs_db().await?;
         let transaction = db
             .transaction(&[LOG_STORE], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("logs transaction error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Transaction(error.into()))?;
         let store = transaction
             .store(LOG_STORE)
-            .map_err(|e| NookError::IndexedDb(format!("logs store error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Store(error.into()))?;
         store
             .clear()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("logs clear error: {:?}", e)))?;
-        transaction
-            .done()
-            .await
-            .and_then(NookDatabase::require_commit)
-            .map_err(|e| NookError::IndexedDb(format!("logs transaction done error: {:?}", e)))?;
+            .map_err(|error| LogStoreError::Clear(error.into()))?;
+        LogStoreError::require_commit(transaction.done().await)?;
         Ok(())
     }
 }
@@ -748,18 +794,18 @@ impl LoggerState {
         let db = LoggerState::logs_db().await?;
         let transaction = db
             .transaction(&[LOG_STORE], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("logs clear transaction error: {e:?}")))?;
+            .map_err(|error| LogStoreError::ClearTransaction(error.into()))?;
         transaction
             .store(LOG_STORE)
-            .map_err(|e| NookError::IndexedDb(format!("logs clear store error: {e:?}")))?
+            .map_err(|error| LogStoreError::ClearStore(error.into()))?
             .clear()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("logs clear error: {e:?}")))?;
+            .map_err(|error| LogStoreError::Clear(error.into()))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| NookError::IndexedDb(format!("logs clear completion error: {e:?}")))?;
+            .map_err(|error| LogStoreError::ClearCompletion(error.into()))?;
         Ok(())
     }
 }
@@ -799,6 +845,37 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
+    async fn damaged_rows_do_not_hide_valid_log_entries() -> Result<(), crate::NookRejection> {
+        log_clear().await?;
+        log_set_level("info")?;
+        log_record("info", "test", "before")?;
+        log_flush().await?;
+        let db = LoggerState::logs_db().await?;
+        let tx = db
+            .transaction(&[LOG_STORE], TransactionMode::ReadWrite)
+            .map_err(|error| LogStoreError::Transaction(error.into()))?;
+        let store = tx
+            .store(LOG_STORE)
+            .map_err(|error| LogStoreError::Store(error.into()))?;
+        store
+            .add(&"private malformed row".into(), None)
+            .await
+            .map_err(|error| LogStoreError::Append(error.into()))?;
+        LogStoreError::require_commit(tx.done().await)?;
+        log_record("info", "test", "after")?;
+        log_flush().await?;
+        assert_eq!(log_count().await?, 3);
+        let entries = log_dump().await?.to_array()?;
+        let [first, last] = entries.as_slice() else {
+            return Err(NookError::invariant("expected two readable log entries").into());
+        };
+        assert_eq!(first.to_rust()?.message, "before");
+        assert_eq!(last.to_rust()?.message, "after");
+        log_clear().await?;
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     async fn unknown_levels_are_refused_at_every_export() -> Result<(), crate::NookRejection> {
         log_set_level("info")?;
         assert!(log_set_level("verbose").is_err());
@@ -813,6 +890,8 @@ mod browser_tests {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
     use super::*;
+    use nook_core::{EngineFailure, LocalStoreFailure, NookFailure};
+    use std::{error::Error, str::FromStr};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn entry(level: &str) -> LogEntry {
@@ -826,6 +905,24 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
+    fn aborted_log_reads_preserve_the_store_failure() -> anyhow::Result<()> {
+        use anyhow::Context as _;
+        let Err(aborted) = LogStoreError::require_commit(Ok(TransactionResult::Aborted)) else {
+            anyhow::bail!("aborted log transaction reported success");
+        };
+        let error = NookError::from(aborted);
+        let store = error.source().context("missing log operation")?;
+        assert!(store.is::<LogStoreError>());
+        let driver = store.source().context("missing driver cause")?;
+        assert!(driver.is::<BrowserStoreFailure>());
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::LocalStore(LocalStoreFailure::Transaction)
+        );
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
     fn levels_parse_by_name_in_any_case_or_by_tracing_number() -> anyhow::Result<()> {
         assert_eq!(LogEntry::parse_level(" Warn ")?, Level::WARN);
         assert_eq!(LogEntry::parse_level("TRACE")?, Level::TRACE);
@@ -833,11 +930,34 @@ mod tests {
         assert_eq!(LogEntry::parse_level("1")?, Level::ERROR);
         assert_eq!(LogEntry::parse_level("5")?, Level::TRACE);
         for unknown in ["verbose", "", "0", "6", "warning"] {
-            assert!(matches!(
-                LogEntry::parse_level(unknown),
-                Err(NookError::UnknownLogLevel)
-            ));
+            let Err(failure) = LogEntry::parse_level(unknown) else {
+                anyhow::bail!("unexpectedly accepted an unknown log level");
+            };
+            assert!(matches!(failure, NookError::UnknownLogLevel(_)));
+            assert!(
+                failure
+                    .source()
+                    .is_some_and(|cause| cause.is::<<Level as FromStr>::Err>())
+            );
+            assert_eq!(
+                NookFailure::from(&failure),
+                NookFailure::Engine(EngineFailure::Input)
+            );
         }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn metadata_preserves_order_escaping_and_the_last_value() -> anyhow::Result<()> {
+        let mut fields = FieldVisitor::default();
+        assert!(matches!(LogMetadata::from(&fields), LogMetadata::NoFields));
+        fields.push("z", "old".to_owned());
+        fields.push("a", "a\"b".to_owned());
+        fields.push("z", "new".to_owned());
+        let LogMetadata::Json(json) = LogMetadata::from(&fields) else {
+            anyhow::bail!("missing metadata");
+        };
+        assert_eq!(json, r#"{"a":"a\"b","z":"new"}"#);
         Ok(())
     }
 
@@ -867,7 +987,7 @@ mod tests {
         let entries = vec![entry("info"), entry("verbose")];
         assert!(matches!(
             LogThreshold::AllLevels.admitted(entries),
-            Err(NookError::UnknownLogLevel)
+            Err(NookError::UnknownLogLevel(_))
         ));
     }
 }

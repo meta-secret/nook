@@ -2,7 +2,7 @@
 
 use super::{NookError, NookJoinRequest, NookSecretRecord, NookVaultManager, NookVaultMember};
 use crate::TypedOutput;
-use nook_core::OnboardingType;
+use nook_core::{EnrollmentField, KeyringId, OnboardingType};
 use nook_core::{
     EnrollmentProvider, EnrollmentProviderDataRef, EnrollmentProviders, GithubEnrollmentToken,
     OAuthFileEnrollment, OAuthFilePreset, PersonalEnrollmentProvider,
@@ -300,11 +300,8 @@ impl NookEnrollmentIssueInput {
             invite,
             providers: self.providers.clone(),
             keyring: nook_core::EnrollmentKeyringTarget {
-                keyring_id: nook_core::KeyringId::parse(&self.keyring_id).map_err(|_| {
-                    nook_core::EnrollmentError::MissingField {
-                        field: nook_core::EnrollmentField::KeyringId,
-                    }
-                })?,
+                keyring_id: KeyringId::parse(&self.keyring_id)
+                    .map_err(EnrollmentField::KeyringId)?,
                 label: self.keyring_label.clone(),
             },
             entry_id: self.entry_id.clone(),
@@ -476,8 +473,8 @@ impl NookVaultSyncResult {
             changed,
             access_status: VaultSyncAccessAssessment::NotAssessed,
             secrets: Vec::new(),
-            pending_joins: manager.pending_joins().unwrap_or_default(),
-            vault_members: manager.vault_members().unwrap_or_default(),
+            pending_joins: manager.pending_joins()?,
+            vault_members: manager.sync_vault_members()?,
         })
     }
 }
@@ -578,6 +575,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn enrollment_inputs_keep_typed_values() -> anyhow::Result<()> {
+        use crate::test_fixtures::FixtureFailure;
         let invite = || -> anyhow::Result<nook_core::EnrollmentInvite> {
             Ok(nook_core::EnrollmentInvite {
                 invite_id: nook_core::KeyringInviteId::generate()?,
@@ -586,11 +584,11 @@ mod tests {
             })
         };
         let provider = NookEnrollmentProvider::github("repo".into(), "pat".into())
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert!(
             NookEnrollmentIssueInput::for_keyring(
                 Vec::new(),
-                nook_core::KeyringId::generate()?.to_string(),
+                KeyringId::generate()?.to_string(),
                 "Personal".into(),
                 "entry-0".into(),
                 "2026-01-01".into(),
@@ -604,16 +602,16 @@ mod tests {
             "entry-1".into(),
             "2026-01-01".into(),
         )
-        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        .map_err(FixtureFailure::from)?;
         assert_eq!(malformed.entry_id(), "entry-1");
         assert_eq!(malformed.issued_at(), "2026-01-01");
         assert!(matches!(
             malformed.to_core(invite()?),
             Err(nook_core::EnrollmentError::MissingField {
-                field: nook_core::EnrollmentField::KeyringId
+                field: EnrollmentField::KeyringId(_)
             })
         ));
-        let keyring_id = nook_core::KeyringId::generate()?;
+        let keyring_id = KeyringId::generate()?;
         let named = NookEnrollmentIssueInput::for_keyring(
             vec![provider, NookEnrollmentProvider::local()],
             keyring_id.to_string(),
@@ -621,7 +619,7 @@ mod tests {
             "entry-2".into(),
             "2026-01-02".into(),
         )
-        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        .map_err(FixtureFailure::from)?;
         assert_eq!(named.providers().len(), 2);
         assert_eq!(named.to_core(invite()?)?.keyring.keyring_id, keyring_id);
         assert_eq!(named.to_core(invite()?)?.keyring.label, "Personal");
@@ -641,10 +639,10 @@ mod tests {
         assert_eq!(payload.keyring_id(), keyring_id.to_string());
         assert_eq!(payload.entry_id(), "entry-3");
         assert_eq!(payload.issued_at(), "2026-01-03");
-        let [provider] = payload
-            .providers()
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("the payload carries its one provider"))?;
+        let providers = payload.providers();
+        let [provider] = providers.as_slice() else {
+            anyhow::bail!("the payload must carry one provider");
+        };
         assert!(matches!(
             provider.onboarding_type(),
             OnboardingType::PersonalCredentialTransfer

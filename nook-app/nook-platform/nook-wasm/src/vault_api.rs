@@ -524,9 +524,7 @@ pub fn compare_vault_sync(
         local: MemoryVaultStore::from(VaultSyncSnapshot::try_from(local)?).into(),
         remote: MemoryVaultStore::from(VaultSyncSnapshot::try_from(remote)?).into(),
     };
-    let prepared = pair
-        .prepare(CommonContentHash::Unknown)
-        .map_err(|error| error.cause)?;
+    let prepared = pair.prepare(CommonContentHash::Unknown)?;
     Ok(VaultSyncAction::from(&prepared).encode()?)
 }
 
