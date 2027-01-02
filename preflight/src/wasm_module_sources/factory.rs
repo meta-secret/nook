@@ -215,7 +215,7 @@ impl FactorySearch<'_> {
 
     fn infer(&self, value: FactoryValue<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
         let FactoryValue { node, context } = value;
-        let mut failure = ExportResolutionFailure::NoMatchingFactory;
+        let failure = ExportResolutionFailure::NoMatchingFactory;
         match node.kind() {
             "function_declaration"
             | "function_expression"
@@ -223,11 +223,10 @@ impl FactorySearch<'_> {
             | "generator_function"
             | "arrow_function"
             | "method_definition" => return Err(failure),
+            // Only the constructed value is returned. Constructor arguments
+            // cannot establish the outer expression's class.
             "new_expression" if matches!(context, ValueContext::Returned) => {
-                match self.constructor(node) {
-                    Ok(name) => return Ok(name),
-                    Err(error) => failure = failure.retain_cause(error),
-                }
+                return self.constructor(node);
             }
             _ => {}
         }
@@ -253,5 +252,58 @@ impl FactorySearch<'_> {
             Some(origin) => self.imported_type(origin),
             None => Err(ExportResolutionFailure::NoMatchingFactory),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExportResolutionFailure, HashSet, JavaScriptName};
+    use crate::wasm_module_sources::WasmModuleSources;
+    use crate::wasm_module_sources::inputs::ModuleInputs;
+    use std::fs;
+
+    #[test]
+    fn imported_factories_require_a_returned_constructor_not_a_nested_one() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("factories.ts"),
+            r#"import { NookVaultManager as Vault } from "$app-wasm";
+               export function object() { return { create() { return new Vault(); } }; }
+               export function wrapped() { return new Other(new Vault()); }
+               export function direct(flag) {
+                   if (flag) return new Other(new Vault());
+                   return new Vault();
+               }"#,
+        )?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        let classes = HashSet::from([JavaScriptName::from("NookVaultManager")]);
+        for name in ["object", "wrapped"] {
+            assert!(
+                matches!(
+                    WasmModuleSources::wasm_factory_return_type(
+                        &"./factories".into(),
+                        &name.into(),
+                        &source,
+                        &classes,
+                    ),
+                    Err(ExportResolutionFailure::NoMatchingExport)
+                ),
+                "{name} does not return a Vault"
+            );
+        }
+        assert_eq!(
+            WasmModuleSources::wasm_factory_return_type(
+                &"./factories".into(),
+                &"direct".into(),
+                &source,
+                &classes,
+            )?,
+            JavaScriptName::from("NookVaultManager")
+        );
+        inputs.finish()?;
+        Ok(())
     }
 }
