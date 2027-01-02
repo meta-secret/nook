@@ -5,7 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::storage::indexed_db::{ReadStringRecordRequest, StoredStringRecord};
+use crate::storage::indexed_db::{ReadStringRecordRequest, RecordContext, StoredStringRecord};
 use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
 use crate::{NookDatabase, NookError};
 use nook_app_common::{
@@ -88,7 +88,7 @@ impl LocalKeyringRecoveryV1 {
         match NookDatabase::read_string_record(ReadStringRecordRequest {
             store,
             key: PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
-            context: "Recovery cleanup",
+            context: RecordContext::RecoveryCleanup,
         })
         .await?
         {

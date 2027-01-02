@@ -401,7 +401,7 @@ mod tests {
             NookDatabase::read_string_record(indexed_db::ReadStringRecordRequest {
                 store: &store,
                 key: LOCAL_KEY_STORE_KEY,
-                context: "Test keyring"
+                context: indexed_db::RecordContext::TestKeyring,
             })
             .await?,
             original_key_store
@@ -410,7 +410,7 @@ mod tests {
             NookDatabase::read_string_record(indexed_db::ReadStringRecordRequest {
                 store: &store,
                 key: keyring::KEYRING_DIRECTORY_KEY,
-                context: "Test directory"
+                context: indexed_db::RecordContext::TestDirectory,
             })
             .await?,
             original_directory
