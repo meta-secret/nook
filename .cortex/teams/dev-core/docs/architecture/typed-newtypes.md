@@ -229,6 +229,100 @@ constants, a string newtype or a conversion back to text.
   [numeric and boolean JavaScript contracts](../../../../../nook-app/nook-platform/.cortex/docs/spec/rust-wasm.md#closed-choices-at-the-wasm-boundary).
   Verify those contracts independently when changing a Rust type.
 
+## Typed outcomes in Rust
+
+Every meaningful computational outcome must have an explicit typed representation.
+A caller may deliberately converge multiple outcomes only at the boundary that owns that decision.
+Validation must produce evidence of successful admission that subsequent stages consume.
+
+- Apply this rule throughout Nook Rust, including probes, private helpers,
+  collectors, tools and tests. Use [named alternatives](#closed-sets-in-rust)
+  for expected outcomes such as absence or exclusion. Propagate genuine
+  failures with their [safe typed causes](#typed-errors-in-rust).
+- Use [`TryFrom`](#use-from-and-tryfrom-for-conversions) for fallible conversions.
+  Keep construction private to the validating owner. Require the checked
+  value in later stages. Returning `()` or a flag leaves callers to
+  repeat the same check on the original input.
+- Never use `.ok()` or `Result::ok`. Reject equivalent erasure through
+  `if let Ok`, `let Ok(...) else`, `.is_ok()`, `Err(_) => None`,
+  `filter_map` or `unwrap_or_default` when they hide an outcome. At the owning
+  boundary, name each case that shares a decision.
+
+These illustrative fragments check identifier names in a static JavaScript
+import. `BindingName::try_from` decodes each token or returns
+`JavaScriptLiteralFailure`. Two `BindingName` values compare equal
+when their decoded names match.
+
+**Prohibited.** This can compile, but a malformed alias produces no finding.
+
+```rust
+let report = match SpecifierName::try_from(specifier).ok() {
+    Some(SpecifierName::Renamed(local)) => report.flag(&local),
+    _ => report,
+};
+```
+
+**Required.** Only an omitted alias selects `Original`. A decoding failure
+reaches the scanner before registration or reporting.
+
+```rust
+enum SpecifierName {
+    Original(BindingName),
+    Repeated(BindingName),
+    Renamed(BindingName),
+}
+
+impl TryFrom<ImportSpecifier> for SpecifierName {
+    type Error = JavaScriptLiteralFailure;
+
+    fn try_from(specifier: ImportSpecifier) -> Result<Self, Self::Error> {
+        let imported = BindingName::try_from(specifier.name)?;
+        match specifier.alias {
+            AliasSyntax::Omitted => Ok(Self::Original(imported)),
+            AliasSyntax::Explicit(token) => {
+                let local = BindingName::try_from(token)?;
+                match local == imported {
+                    true => Ok(Self::Repeated(local)),
+                    false => Ok(Self::Renamed(local)),
+                }
+            }
+        }
+    }
+}
+
+impl RenameReport {
+    #[must_use]
+    fn inspect(self, name: &SpecifierName) -> Self {
+        match name {
+            SpecifierName::Original(_) | SpecifierName::Repeated(_) => self,
+            SpecifierName::Renamed(local) => self.flag(local),
+        }
+    }
+}
+
+// In the scanner, register accepts only a checked &SpecifierName.
+let name = SpecifierName::try_from(specifier).map_err(ScanError::StaticReference)?;
+let bindings = bindings.register(&name);
+let report = report.inspect(&name);
+```
+
+Test each outcome at admission. Check that omitted and repeated names
+both leave the report unchanged. A renamed import must flag the local name.
+Skip a runtime test only when Rust prevents the call, such as passing an
+unchecked token to `register`. Keep tests for malformed input, as in
+these alternative assertions.
+
+```rust
+// Prohibited. Any rejection satisfies this assertion.
+assert!(SpecifierName::try_from(bad_escape).is_err());
+
+// Required. Check the precise cause at the same boundary.
+assert!(matches!(
+    SpecifierName::try_from(bad_escape),
+    Err(JavaScriptLiteralFailure::InvalidEscape)
+));
+```
+
 ## Typed errors in Rust
 
 Use `Result<T, E>` for fallible operations throughout Nook. Define domain
