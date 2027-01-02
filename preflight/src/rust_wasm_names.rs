@@ -199,12 +199,14 @@ import { generate_secret_id as forwarded } from "./bridge";
 const wasm = await import("$app\u{2d}wasm");
 const renamed = wasm["generate_\x73ecret_id"];
 import legacy = require("nook\x2dwasm");
-const legacyAlias = legacy.generate_secret_id;"#,
+const legacyAlias = legacy.generate_secret_id;
+import n\u006fok = require("nook\x2dwasm");
+const escapedAlias = n\u006fok.generate_secret_id;"#,
         )?;
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(
             violations.iter().map(|v| v.line).collect::<Vec<_>>(),
-            [1, 2, 4, 6]
+            [1, 2, 4, 6, 8]
         );
         Ok(())
     }

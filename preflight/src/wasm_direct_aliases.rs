@@ -159,7 +159,12 @@ impl DirectWasmAliases<'_> {
             .named_children(&mut cursor)
             .find(|child| child.kind() == "identifier")
             .ok_or(ImportSyntaxFailure::MissingAssignment)?;
-        let binding = JavaScriptLiteral { node: name, source }.semantic_javascript_name()?;
+        // Namespace lookup uses the identifier spelling from the source tree.
+        // Only the module specifier is a decoded string literal.
+        let binding = name
+            .utf8_text(source.as_bytes())
+            .map_err(JavaScriptLiteralFailure::from)?
+            .to_owned();
         let module = Self::module_specifier(clause, source)?;
         Ok(ImportEqualsBinding { binding, module })
     }
