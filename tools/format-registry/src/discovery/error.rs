@@ -104,6 +104,10 @@ pub enum DiscoveryError {
     RustdocFormat,
     #[error("missing rustdoc index")]
     MissingIndex,
+    // Retain the required path diagnostic while distinguishing an absent ID
+    // from an invalid list in a present path entry.
+    #[error("expected compiler list")]
+    UnlistedRustdocPath,
     #[error("expected compiler list")]
     ExpectedList,
     #[error("expected compiler string")]
