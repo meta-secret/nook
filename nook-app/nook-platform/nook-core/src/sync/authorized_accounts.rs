@@ -628,17 +628,29 @@ mod tests {
     #[test]
     fn icloud_access_lists_named_participants_and_pending_invites() -> anyhow::Result<()> {
         for owner_permission in [ReadWrite, ICloudParticipantPermission::Unknown] {
+            let mut owner = participant(
+                ICloudParticipantType::Owner,
+                owner_permission,
+                Accepted,
+                "owner@icloud.com",
+            );
+            let mut pending = participant(
+                PrivateUser,
+                ReadWrite,
+                ICloudAcceptanceStatus::Pending,
+                "joiner@example.com",
+            );
+            if let ICloudParticipantPermission::Unknown = owner_permission {
+                // The iCloud adapter sends empty strings for absent participant IDs.
+                owner.participant_id.clear();
+                pending.participant_id.clear();
+            }
             let list = AuthorizedAccountList::from(vec![
                 participant(PrivateUser, ReadWrite, Invited, "new@icloud.com"),
                 participant(PrivateUser, ReadOnly, Accepted, "viewer@icloud.com"),
                 participant(PrivateUser, ReadWrite, Removed, "left@icloud.com"),
                 participant(PrivateUser, ReadWrite, Accepted, ""),
-                participant(
-                    PrivateUser,
-                    ReadWrite,
-                    ICloudAcceptanceStatus::Pending,
-                    "joiner@example.com",
-                ),
+                pending,
                 participant(
                     ICloudParticipantType::Owner,
                     ICloudParticipantPermission::Unknown,
@@ -651,12 +663,7 @@ mod tests {
                     ICloudAcceptanceStatus::Pending,
                     "unverified@example.com",
                 ),
-                participant(
-                    ICloudParticipantType::Owner,
-                    owner_permission,
-                    Accepted,
-                    "owner@icloud.com",
-                ),
+                owner,
             ]);
             assert_eq!(
                 emails(&list),
