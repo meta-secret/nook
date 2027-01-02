@@ -10,7 +10,6 @@ use crate::wasm_factories::values::{FactoryResult, FactorySite};
 use std::collections::HashSet;
 use tree_sitter::Node;
 
-#[derive(Clone, Copy)]
 struct FactorySearch<'scan> {
     module: &'scan ParsedModule,
     source_path: &'scan ModuleSource<'scan>,
@@ -35,7 +34,6 @@ impl<'scan> From<&'scan JavaScriptName> for FactoryTarget<'scan> {
 
 enum FactoryCandidate {
     Definition,
-    DefaultIdentifier(JavaScriptName),
     Unrelated,
     Incomplete,
 }
@@ -70,13 +68,6 @@ impl FactorySearch<'_> {
     fn find(&self, node: Node<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
         let mut failure = ExportResolutionFailure::NoMatchingFactory;
         match self.candidate(node) {
-            FactoryCandidate::DefaultIdentifier(local) => {
-                return FactorySearch {
-                    target: FactoryTarget::Named(&local),
-                    ..*self
-                }
-                .find(self.module.tree.root_node());
-            }
             FactoryCandidate::Definition => match self.return_type(node) {
                 Ok(name) => return Ok(name),
                 Err(error) => failure = failure.retain_cause(error),
@@ -102,12 +93,6 @@ impl FactorySearch<'_> {
 
     fn candidate(&self, node: Node<'_>) -> FactoryCandidate {
         match node.kind() {
-            "export_statement" if matches!(self.target, FactoryTarget::Default) => {
-                let ExportForm::Default(value) = ExportForm::from(node) else {
-                    return FactoryCandidate::Unrelated;
-                };
-                return self.default_identifier(value);
-            }
             "function_declaration"
             | "generator_function_declaration"
             | "function_expression"
@@ -132,17 +117,6 @@ impl FactorySearch<'_> {
                     FactoryCandidate::Unrelated
                 }
             },
-        }
-    }
-
-    fn default_identifier(&self, value: Node<'_>) -> FactoryCandidate {
-        let "identifier" = value.kind() else {
-            return FactoryCandidate::Unrelated;
-        };
-        match self.module.source.name(value) {
-            ReferenceName::Static(name) => FactoryCandidate::DefaultIdentifier(name),
-            ReferenceName::Incomplete => FactoryCandidate::Incomplete,
-            ReferenceName::Dynamic | ReferenceName::Unsupported => FactoryCandidate::Unrelated,
         }
     }
 

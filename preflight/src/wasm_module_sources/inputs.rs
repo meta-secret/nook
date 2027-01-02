@@ -630,6 +630,18 @@ mod tests {
         let bridge = fixture.root.join("bridge.ts");
         for source in [
             "const fn = 0; export default fn;",
+            "const fn = 0; export { fn as default };",
+        ] {
+            fs::write(&bridge, source)?;
+            assert_eq!(
+                ParsedModule::read(&bridge)?.exports,
+                [ForwardedExport::LocalBinding {
+                    exported: "default".into(),
+                    local: "fn".into(),
+                }]
+            );
+        }
+        for source in [
             "export default class {};",
             "export default function* () {};",
             "export default function named() {};",

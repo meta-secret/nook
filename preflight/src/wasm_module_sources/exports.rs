@@ -101,7 +101,7 @@ impl<'tree> From<ModuleSyntax<'tree>> for DeclarationExport<'tree> {
 }
 
 enum DefaultTarget {
-    Identifier(BindingOrigin),
+    Identifier(JavaScriptName),
     Member(MemberOrigin),
     Other,
     Incomplete,
@@ -169,7 +169,13 @@ impl<'tree> ExportCollector<'_, 'tree> {
     #[must_use]
     pub(super) fn collect(mut self, node: Node<'tree>) -> Self {
         match node.kind() {
-            "export_statement" => return self.statement(node),
+            "export_statement"
+                if node
+                    .parent()
+                    .is_some_and(|parent| parent.kind() == "program") =>
+            {
+                return self.statement(node);
+            }
             "assignment_expression" => return self.common_js(node),
             _ => {}
         }
@@ -316,19 +322,16 @@ impl<'tree> ExportCollector<'_, 'tree> {
     fn default_export(mut self, value: Node<'tree>) -> Self {
         let exported = JavaScriptName::from("default");
         let entry = match self.bindings.default_target(value) {
-            DefaultTarget::Identifier(BindingOrigin::Imported(origin)) => {
-                origin.forward_as(exported)
+            DefaultTarget::Identifier(name) => {
+                self.bindings.forward_local(LocalExport { name, exported })
             }
             DefaultTarget::Member(MemberOrigin::Imported(member)) => {
                 ImportOrigin::Named(member).forward_as(exported)
             }
-            DefaultTarget::Incomplete
-            | DefaultTarget::Identifier(BindingOrigin::Incomplete)
-            | DefaultTarget::Member(MemberOrigin::Incomplete) => return self,
-            DefaultTarget::Identifier(
-                BindingOrigin::Unbound | BindingOrigin::Shadowed | BindingOrigin::Other,
-            )
-            | DefaultTarget::Member(
+            DefaultTarget::Incomplete | DefaultTarget::Member(MemberOrigin::Incomplete) => {
+                return self;
+            }
+            DefaultTarget::Member(
                 MemberOrigin::Shadowed
                 | MemberOrigin::Unbound
                 | MemberOrigin::Required(_)
@@ -357,7 +360,11 @@ impl ModuleBindings<'_> {
 
     fn default_target(&self, node: Node<'_>) -> DefaultTarget {
         match node.kind() {
-            "identifier" => DefaultTarget::Identifier(self.binding_origin(node)),
+            "identifier" => match self.source.name(node) {
+                ReferenceName::Static(name) => DefaultTarget::Identifier(name),
+                ReferenceName::Incomplete => DefaultTarget::Incomplete,
+                ReferenceName::Dynamic | ReferenceName::Unsupported => DefaultTarget::Other,
+            },
             "member_expression" | "subscript_expression" => {
                 DefaultTarget::Member(self.member_origin(node))
             }
@@ -429,6 +436,7 @@ mod tests {
             root.join("bridge.ts"),
             r#"
             export * from "$app-wasm";
+            namespace Helpers { export const generate_secret_id = 0; }
             export let noValue;
             export const { connect, nested: { source: alias = fallback }, ...rest } = socket;
             export const [first, , second = other, ...remaining] = values;
@@ -455,7 +463,13 @@ mod tests {
                 "{exported} is local"
             );
         }
-        for exported in ["nested", "source", "fallback", "other"] {
+        for exported in [
+            "nested",
+            "source",
+            "fallback",
+            "other",
+            "generate_secret_id",
+        ] {
             assert!(
                 WasmModuleSources::is_wasm_callable_export(
                     &"./bridge".into(),
