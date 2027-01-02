@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use super::rust_wasm_attributes;
-use syn::{Attribute, ImplItem, Item};
+use super::rust_wasm_attributes::{RustWasmAttributes, WasmAttributeRule};
+use syn::{ImplItem, Item};
 
 #[derive(Default)]
 pub(super) struct WasmTypeInventory {
@@ -10,27 +10,8 @@ pub(super) struct WasmTypeInventory {
     pub(super) free_returns: HashMap<String, String>,
 }
 
-impl WasmTypeInventory {
-    fn has_wasm_bindgen(attributes: &[Attribute], aliases: &HashSet<String>) -> bool {
-        attributes.iter().any(|attribute| {
-            rust_wasm_attributes::RustWasmAttributes { attribute, aliases }
-                .attribute_has_wasm_bindgen_with_aliases()
-        })
-    }
-}
-
-impl WasmTypeInventory {
-    fn is_wasm_accessor(attributes: &[Attribute], aliases: &HashSet<String>) -> bool {
-        attributes.iter().any(|attribute| {
-            rust_wasm_attributes::RustWasmAttributes::attribute_is_wasm_accessor_with_aliases(
-                attribute, aliases,
-            )
-        })
-    }
-}
-
 impl WasmInventory {
-    pub(super) fn collect(mut self, request: WasmInventoryCollection<'_>) -> Self {
+    pub(super) fn collect(mut self, request: WasmInventoryCollection<'_>) -> syn::Result<Self> {
         let WasmInventoryCollection {
             items,
             enclosing_wasm_impl,
@@ -38,15 +19,23 @@ impl WasmInventory {
         } = request;
 
         let mut aliases = inherited_aliases.clone();
-        aliases.extend(
-            rust_wasm_attributes::RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(items),
-        );
+        aliases.extend(RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(
+            items,
+        ));
+        let binding = RustWasmAttributes {
+            aliases: &aliases,
+            rule: WasmAttributeRule::Binding,
+        };
+        let accessor = RustWasmAttributes {
+            aliases: &aliases,
+            rule: WasmAttributeRule::Accessor,
+        };
         for item in items {
             match item {
                 Item::Fn(function) => {
                     if matches!(function.vis, syn::Visibility::Public(_))
-                        && WasmTypeInventory::has_wasm_bindgen(&function.attrs, &aliases)
-                        && !WasmTypeInventory::is_wasm_accessor(&function.attrs, &aliases)
+                        && binding.matches(&function.attrs)?
+                        && !accessor.matches(&function.attrs)?
                     {
                         let name = function.sig.ident.to_string();
                         self.callable_names.insert(name.clone());
@@ -57,17 +46,15 @@ impl WasmInventory {
                         }
                     }
                 }
-                Item::Struct(item)
-                    if WasmTypeInventory::has_wasm_bindgen(&item.attrs, &aliases) =>
-                {
+                Item::Struct(item) if binding.matches(&item.attrs)? => {
                     self.type_names.insert(item.ident.to_string());
                 }
-                Item::Enum(item) if WasmTypeInventory::has_wasm_bindgen(&item.attrs, &aliases) => {
+                Item::Enum(item) if binding.matches(&item.attrs)? => {
                     self.type_names.insert(item.ident.to_string());
                 }
                 Item::Impl(implementation) => {
                     let wasm_impl = if matches!(enclosing_wasm_impl, WasmImplContext::Inside)
-                        || WasmTypeInventory::has_wasm_bindgen(&implementation.attrs, &aliases)
+                        || binding.matches(&implementation.attrs)?
                     {
                         WasmImplContext::Inside
                     } else {
@@ -78,8 +65,8 @@ impl WasmInventory {
                         if let ImplItem::Fn(function) = item
                             && matches!(function.vis, syn::Visibility::Public(_))
                             && (matches!(wasm_impl, WasmImplContext::Inside)
-                                || WasmTypeInventory::has_wasm_bindgen(&function.attrs, &aliases))
-                            && !WasmTypeInventory::is_wasm_accessor(&function.attrs, &aliases)
+                                || binding.matches(&function.attrs)?)
+                            && !accessor.matches(&function.attrs)?
                         {
                             let name = function.sig.ident.to_string();
                             self.callable_names.insert(name.clone());
@@ -104,13 +91,13 @@ impl WasmInventory {
                             items: nested,
                             enclosing_wasm_impl,
                             inherited_aliases: &aliases,
-                        });
+                        })?;
                     }
                 }
                 _ => {}
             }
         }
-        self
+        Ok(self)
     }
 }
 
@@ -219,7 +206,7 @@ impl api::Vault {
             items: &syntax.items,
             enclosing_wasm_impl: WasmImplContext::Outside,
             inherited_aliases: &HashSet::new(),
-        });
+        })?;
         assert_eq!(
             inventory
                 .types
@@ -260,7 +247,7 @@ impl VaultManager {
             items: &syntax.items,
             enclosing_wasm_impl: WasmImplContext::Outside,
             inherited_aliases: &HashSet::new(),
-        });
+        })?;
         assert_eq!(
             inventory.callable_names,
             HashSet::from(["connect".to_owned(), "generate_secret_id".to_owned()])

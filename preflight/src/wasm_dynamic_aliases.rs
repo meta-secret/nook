@@ -152,6 +152,12 @@ impl<'a> TryFrom<WasmScript<'a>> for ParsedScript<'a> {
         let tree = parser
             .parse(source, None)
             .ok_or(io::ErrorKind::InvalidData)?;
+        JavaScriptLiteral {
+            node: tree.root_node(),
+            source,
+        }
+        .check_static_references()
+        .map_err(ScanError::StaticReference)?;
         Ok(Self {
             source,
             source_path,

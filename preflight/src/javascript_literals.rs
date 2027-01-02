@@ -1,3 +1,4 @@
+use crate::javascript_scopes::ScopedBinding;
 use std::str::Utf8Error;
 pub struct JavaScriptLiteral<'scan> {
     pub node: tree_sitter::Node<'scan>,
@@ -17,9 +18,10 @@ impl JavaScriptLiteral<'_> {
         }
         let literal = node.utf8_text(source.as_bytes())?;
         let delimiter = match literal.chars().next() {
-            Some('"') if literal.ends_with('"') => {
+            Some('"') if literal.ends_with('"') && !Self::has_javascript_escape(literal) => {
                 return Ok(serde_json::from_str(literal)?);
             }
+            Some('"') if literal.ends_with('"') => '"',
             Some(quote @ ('\'' | '`')) if literal.ends_with(quote) => quote,
             _ => return Err(JavaScriptLiteralFailure::InvalidDelimiter),
         };
@@ -74,6 +76,94 @@ impl JavaScriptLiteral<'_> {
 }
 
 impl JavaScriptLiteral<'_> {
+    // A tree may be searched many times and stop at the first matching alias.
+    // Validate its static reference tokens before an unrelated match can win.
+    pub(super) fn check_static_references(self) -> Result<(), JavaScriptLiteralFailure> {
+        let node = self.node;
+        let source = self.source;
+        if matches!(node.kind(), "identifier" | "property_identifier")
+            && node.parent().is_some_and(|parent| {
+                matches!(
+                    parent.kind(),
+                    "import_specifier" | "export_specifier" | "member_expression"
+                )
+            })
+            && source
+                .get(node.byte_range())
+                .is_some_and(|name| name.contains('\\'))
+        {
+            self.semantic_javascript_name()?;
+            return Ok(());
+        }
+        if matches!(node.kind(), "string" | "template_string")
+            && !node.is_missing()
+            && self.is_reference_token()
+            && !self.contains_template_substitution()
+        {
+            match self.decode_static_literal() {
+                Ok(_) => return Ok(()),
+                Err(JavaScriptLiteralFailure::InvalidDelimiter) if node.has_error() => {
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            Self {
+                node: child,
+                source,
+            }
+            .check_static_references()?;
+        }
+        Ok(())
+    }
+
+    fn is_reference_token(&self) -> bool {
+        let Some(parent) = self.node.parent() else {
+            return false;
+        };
+        match parent.kind() {
+            "import_statement"
+            | "export_statement"
+            | "import_require_clause"
+            | "import_specifier"
+            | "export_specifier" => true,
+            "subscript_expression" => parent
+                .child_by_field_name("index")
+                .is_some_and(|index| index.id() == self.node.id()),
+            "arguments" => {
+                let Some(function) = parent
+                    .parent()
+                    .and_then(|call| call.child_by_field_name("function"))
+                else {
+                    return false;
+                };
+                function.kind() == "import"
+                    || (self.source.get(function.byte_range()) == Some("require")
+                        && ScopedBinding::root_binding_is_visible(function, "require", self.source))
+            }
+            _ => false,
+        }
+    }
+
+    // Decide which grammar applies before decoding. JSON-compatible strings
+    // retain serde_json's Unicode handling and original decoder diagnostics.
+    fn has_javascript_escape(literal: &str) -> bool {
+        let mut chars = literal.chars();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                continue;
+            }
+            match chars.next() {
+                Some('u') if chars.clone().next() == Some('{') => return true,
+                Some('u' | '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't') | None => {}
+                Some(_) => return true,
+            }
+        }
+        false
+    }
+
     fn decode_javascript_escapes(source: &str) -> Result<String, JavaScriptLiteralFailure> {
         let mut decoded = String::with_capacity(source.len());
         let mut chars = source.chars();
@@ -97,7 +187,10 @@ impl JavaScriptLiteral<'_> {
                 't' => decoded.push('\t'),
                 'v' => decoded.push('\u{000b}'),
                 '0' => decoded.push('\0'),
-                'x' => decoded.push(JavaScriptLiteral::decode_fixed_hex(&mut chars, 2)?),
+                'x' => decoded.push(
+                    char::from_u32(Self::decode_fixed_hex(&mut chars, 2)?)
+                        .ok_or(JavaScriptLiteralFailure::InvalidCodePoint)?,
+                ),
                 'u' => decoded.push(JavaScriptLiteral::decode_unicode_escape(&mut chars)?),
                 '\n' => {}
                 '\r' => {
@@ -140,7 +233,19 @@ impl JavaScriptLiteral<'_> {
                 digits += 1;
             }
         }
-        JavaScriptLiteral::decode_fixed_hex(chars, 4)
+        let first = Self::decode_fixed_hex(chars, 4)?;
+        if !(0xd800..=0xdbff).contains(&first) {
+            return char::from_u32(first).ok_or(JavaScriptLiteralFailure::InvalidCodePoint);
+        }
+        if chars.next() != Some('\\') || chars.next() != Some('u') {
+            return Err(JavaScriptLiteralFailure::InvalidCodePoint);
+        }
+        let second = Self::decode_fixed_hex(chars, 4)?;
+        if !(0xdc00..=0xdfff).contains(&second) {
+            return Err(JavaScriptLiteralFailure::InvalidCodePoint);
+        }
+        let scalar = 0x1_0000 + ((first - 0xd800) << 10) + second - 0xdc00;
+        char::from_u32(scalar).ok_or(JavaScriptLiteralFailure::InvalidCodePoint)
     }
 }
 
@@ -148,7 +253,7 @@ impl JavaScriptLiteral<'_> {
     fn decode_fixed_hex(
         chars: &mut Chars<'_>,
         digits: usize,
-    ) -> Result<char, JavaScriptLiteralFailure> {
+    ) -> Result<u32, JavaScriptLiteralFailure> {
         let mut value = 0_u32;
         for _ in 0..digits {
             value = value
@@ -163,7 +268,7 @@ impl JavaScriptLiteral<'_> {
                 )
                 .ok_or(JavaScriptLiteralFailure::InvalidCodePoint)?;
         }
-        char::from_u32(value).ok_or(JavaScriptLiteralFailure::InvalidCodePoint)
+        Ok(value)
     }
 }
 
@@ -198,11 +303,12 @@ mod tests {
     fn static_literals_decode_escapes_and_reject_template_expressions() -> anyhow::Result<()> {
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let source = r#""a\u002db"; 'c\x2dd'; `e-f`; `g-${name}`;"#;
+        let source =
+            r#""a\u002db"; 'c\x2dd'; `e-f`; "a\x2d\uD83D\uDD10"; "\uD83D\uDD10"; `g-${name}`;"#;
         let tree = parser.parse(source, None).context("literal source")?;
         let mut cursor = tree.walk();
         let mut statements = tree.root_node().named_children(&mut cursor);
-        for expected in ["a-b", "c-d", "e-f"] {
+        for expected in ["a-b", "c-d", "e-f", "a-🔐", "🔐"] {
             let expression = statements.next().context("static expression")?;
             let node = expression.named_child(0).context("static literal")?;
             assert_eq!(

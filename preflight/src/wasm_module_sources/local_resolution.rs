@@ -230,7 +230,11 @@ impl ModuleSource<'_> {
                 return Ok(target);
             }
         }
-        let target = resolver.resolver.resolve(parent, module)?.into_path_buf();
+        let target = resolver
+            .resolver
+            .resolve(parent, module)
+            .inspect_err(|error| self.inputs.observe_resolution(error))?
+            .into_path_buf();
         if target.starts_with(&resolver.workspace.root) {
             Ok(target)
         } else {

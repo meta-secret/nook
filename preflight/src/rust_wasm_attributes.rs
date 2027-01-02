@@ -1,6 +1,12 @@
-pub struct RustWasmAttributes<'scan> {
-    pub attribute: &'scan Attribute,
-    pub aliases: &'scan HashSet<String>,
+pub(super) struct RustWasmAttributes<'scan> {
+    pub(super) aliases: &'scan HashSet<String>,
+    pub(super) rule: WasmAttributeRule,
+}
+
+pub(super) enum WasmAttributeRule {
+    Binding,
+    Accessor,
+    CallableRename,
 }
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -14,64 +20,55 @@ use syn::{Attribute, ImplItem, Item, Meta, Token, UseTree, punctuated::Punctuate
 use crate::Violation;
 
 impl RustWasmAttributes<'_> {
-    pub fn attribute_has_wasm_bindgen_with_aliases(self) -> bool {
-        let Self { attribute, aliases } = self;
-        RustWasmAttributes::meta_contains_wasm_bindgen(&attribute.meta, aliases)
-    }
-}
-
-impl RustWasmAttributes<'_> {
-    pub(super) fn attribute_is_wasm_accessor_with_aliases(
-        attribute: &Attribute,
-        aliases: &HashSet<String>,
-    ) -> bool {
-        RustWasmAttributes::meta_is_wasm_accessor(&attribute.meta, aliases)
-    }
-}
-
-impl RustWasmAttributes<'_> {
-    fn meta_is_wasm_accessor(meta: &Meta, aliases: &HashSet<String>) -> bool {
-        let Meta::List(list) = meta else {
-            return false;
-        };
-        let Ok(options) = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-        else {
-            return false;
-        };
-        if meta.path().segments.last().is_some_and(|segment| {
-            segment.ident == "wasm_bindgen" || aliases.contains(&segment.ident.to_string())
-        }) {
-            return options.iter().any(|option| {
-                option.path().is_ident("getter") || option.path().is_ident("setter")
-            });
+    pub(super) fn matches(&self, attributes: &[Attribute]) -> syn::Result<bool> {
+        for attribute in attributes {
+            if self.matches_meta(&attribute.meta)? {
+                return Ok(true);
+            }
         }
-        meta.path().is_ident("cfg_attr")
-            && options
-                .iter()
-                .any(|option| RustWasmAttributes::meta_is_wasm_accessor(option, aliases))
+        Ok(false)
     }
-}
 
-impl RustWasmAttributes<'_> {
-    fn meta_contains_wasm_bindgen(meta: &Meta, aliases: &HashSet<String>) -> bool {
-        if meta.path().segments.last().is_some_and(|segment| {
-            segment.ident == "wasm_bindgen" || aliases.contains(&segment.ident.to_string())
-        }) {
-            return true;
+    fn matches_meta(&self, meta: &Meta) -> syn::Result<bool> {
+        let binding = meta.path().segments.last().is_some_and(|segment| {
+            segment.ident == "wasm_bindgen" || self.aliases.contains(&segment.ident.to_string())
+        });
+        if binding {
+            return self.matches_binding(meta);
         }
         if !meta.path().is_ident("cfg_attr") {
-            return false;
+            return Ok(false);
         }
         let Meta::List(list) = meta else {
-            return false;
+            return Ok(false);
         };
-        let Ok(nested) = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-        else {
-            return false;
+        let nested = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
+        for attribute in &nested {
+            if self.matches_meta(attribute)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn matches_binding(&self, meta: &Meta) -> syn::Result<bool> {
+        let Meta::List(list) = meta else {
+            return Ok(matches!(self.rule, WasmAttributeRule::Binding));
         };
-        nested
+        let options = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
+        let accessor = options
             .iter()
-            .any(|nested_meta| RustWasmAttributes::meta_contains_wasm_bindgen(nested_meta, aliases))
+            .any(|option| option.path().is_ident("getter") || option.path().is_ident("setter"));
+        Ok(match self.rule {
+            WasmAttributeRule::Binding => true,
+            WasmAttributeRule::Accessor => accessor,
+            WasmAttributeRule::CallableRename => {
+                !accessor
+                    && options
+                        .iter()
+                        .any(|option| option.path().is_ident("js_name"))
+            }
+        })
     }
 }
 
@@ -104,7 +101,7 @@ impl RustWasmAttributes<'_> {
         path: &Path,
         inherited_aliases: &HashSet<String>,
         violations: &mut Vec<Violation>,
-    ) {
+    ) -> syn::Result<()> {
         let mut aliases = inherited_aliases.clone();
         aliases.extend(RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(
             items,
@@ -117,7 +114,7 @@ impl RustWasmAttributes<'_> {
                         path,
                         &aliases,
                         violations,
-                    );
+                    )?;
                 }
                 Item::Impl(implementation) => {
                     for item in &implementation.items {
@@ -127,7 +124,7 @@ impl RustWasmAttributes<'_> {
                                 path,
                                 &aliases,
                                 violations,
-                            );
+                            )?;
                         }
                     }
                 }
@@ -135,12 +132,13 @@ impl RustWasmAttributes<'_> {
                     if let Some((_, nested)) = &module.content {
                         RustWasmAttributes::collect_item_violations(
                             nested, path, &aliases, violations,
-                        );
+                        )?;
                     }
                 }
                 _ => {}
             }
         }
+        Ok(())
     }
 }
 
@@ -150,65 +148,20 @@ impl RustWasmAttributes<'_> {
         path: &Path,
         wasm_bindgen_aliases: &HashSet<String>,
         violations: &mut Vec<Violation>,
-    ) {
+    ) -> syn::Result<()> {
+        let callable_rename = RustWasmAttributes {
+            aliases: wasm_bindgen_aliases,
+            rule: WasmAttributeRule::CallableRename,
+        };
         for attribute in attributes {
-            if RustWasmAttributes::wasm_bindgen_callable_has_js_name_with_aliases(
-                attribute,
-                wasm_bindgen_aliases,
-            ) {
+            if callable_rename.matches_meta(&attribute.meta)? {
                 violations.push(Violation {
                     path: path.to_path_buf(),
                     line: attribute.span().start().line,
                 });
             }
         }
-    }
-}
-
-impl RustWasmAttributes<'_> {
-    pub(super) fn wasm_bindgen_callable_has_js_name_with_aliases(
-        attribute: &Attribute,
-        wasm_bindgen_aliases: &HashSet<String>,
-    ) -> bool {
-        RustWasmAttributes::meta_has_callable_js_name(&attribute.meta, wasm_bindgen_aliases)
-    }
-}
-
-impl RustWasmAttributes<'_> {
-    fn meta_has_callable_js_name(meta: &Meta, wasm_bindgen_aliases: &HashSet<String>) -> bool {
-        let is_wasm_bindgen_attribute = meta.path().segments.last().is_some_and(|segment| {
-            segment.ident == "wasm_bindgen"
-                || wasm_bindgen_aliases.contains(&segment.ident.to_string())
-        });
-        if is_wasm_bindgen_attribute {
-            let Meta::List(list) = meta else {
-                return false;
-            };
-            let Ok(options) = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-            else {
-                return false;
-            };
-            let has_js_name = options
-                .iter()
-                .any(|option| option.path().is_ident("js_name"));
-            let property_accessor = options
-                .iter()
-                .any(|option| option.path().is_ident("getter") || option.path().is_ident("setter"));
-            return has_js_name && !property_accessor;
-        }
-        if !meta.path().is_ident("cfg_attr") {
-            return false;
-        }
-        let Meta::List(list) = meta else {
-            return false;
-        };
-        let Ok(nested) = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-        else {
-            return false;
-        };
-        nested.iter().any(|nested_meta| {
-            RustWasmAttributes::meta_has_callable_js_name(nested_meta, wasm_bindgen_aliases)
-        })
+        Ok(())
     }
 }
 

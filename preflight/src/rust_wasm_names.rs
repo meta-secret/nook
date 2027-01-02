@@ -58,16 +58,19 @@ impl RustWasmNames<'_> {
                 relative_path,
                 &attribute_aliases,
                 &mut violations,
-            );
+            )
+            .map_err(ScanError::BoundarySyntax)?;
             match relative_path {
                 path if path.starts_with("nook-app/nook-platform/nook-wasm/src")
                     || path.starts_with("nook-app/nook-platform/nook-companion-wasm/src") =>
                 {
-                    inventory = inventory.collect(WasmInventoryCollection {
-                        items: &syntax.items,
-                        enclosing_wasm_impl: WasmImplContext::Outside,
-                        inherited_aliases: &HashSet::new(),
-                    });
+                    inventory = inventory
+                        .collect(WasmInventoryCollection {
+                            items: &syntax.items,
+                            enclosing_wasm_impl: WasmImplContext::Outside,
+                            inherited_aliases: &HashSet::new(),
+                        })
+                        .map_err(ScanError::BoundarySyntax)?;
                 }
                 _ => {}
             }
@@ -168,8 +171,138 @@ impl InspectedConsumer<'_> {
 #[cfg(test)]
 mod tests {
     use super::RustWasmNames;
+    use crate::javascript_literals::JavaScriptLiteralFailure;
+    use oxc_resolver::ResolveError;
     use std::error::Error;
     use std::{fs, io};
+
+    #[test]
+    fn javascript_escapes_cannot_hide_wasm_callable_renames() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&rust)?;
+        fs::create_dir_all(&web)?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub fn generate_secret_id() {}",
+        )?;
+        fs::write(
+            web.join("bridge.ts"),
+            r#"export { generate_secret_id } from "$app\x2dwasm";"#,
+        )?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"import { generate_secret_id as direct } from "$app\x2dwasm";
+import { generate_secret_id as forwarded } from "./bridge";
+const wasm = await import("$app\u{2d}wasm");
+const renamed = wasm["generate_\x73ecret_id"];"#,
+        )?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations.iter().map(|v| v.line).collect::<Vec<_>>(),
+            [1, 2, 4]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_static_references_reach_the_public_scanner() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&web)?;
+        fs::write(
+            root.join("nook-app/bridge.ts"),
+            r#"export * from "private-module\uD800"; export * from "$app-wasm";"#,
+        )?;
+        for source in [
+            r#"import * as api from "private-module\uD800";"#,
+            r#"import * as api from "../bridge";"#,
+            r#"const api = await import("private-module\uD800");"#,
+            r#"import * as api from "$app-wasm"; const renamed = api["private-module\uD800"];"#,
+        ] {
+            fs::write(web.join("consumer.ts"), source)?;
+            let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
+                anyhow::bail!("a failed static reference must not publish findings");
+            };
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(
+                error
+                    .source()
+                    .is_some_and(<dyn Error>::is::<JavaScriptLiteralFailure>)
+            );
+            assert!(
+                error
+                    .source()
+                    .and_then(Error::source)
+                    .is_some_and(<dyn Error>::is::<serde_json::Error>)
+            );
+            assert!(!format!("{error:?}").contains("private-module"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bad_local_package_is_fatal_but_external_resolution_misses_are_expected() -> anyhow::Result<()>
+    {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(web.join("local"))?;
+        let consumer = web.join("consumer.ts");
+        fs::write(
+            &consumer,
+            r#"import * as socket from "third-party"; const other = import(name);"#,
+        )?;
+        assert!(
+            (RustWasmNames { root })
+                .rust_wasm_callable_name_overrides()?
+                .is_empty()
+        );
+        fs::write(web.join("local/package.json"), r#"{"private-package":"#)?;
+        fs::write(
+            &consumer,
+            "import * as api from './local'; import * as wasm from '$app-wasm';",
+        )?;
+        let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
+            anyhow::bail!("the malformed package must abort the scan");
+        };
+        assert!(error.source().is_some_and(<dyn Error>::is::<ResolveError>));
+        assert!(!format!("{error:?}").contains("private-package"));
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_wasm_metadata_retains_syn_errors_and_unrelated_macros_are_ignored()
+    -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&rust)?;
+        let module = rust.join("lib.rs");
+        fs::write(
+            &module,
+            "#[other(key => expr)] #[wasm_bindgen] pub fn run() {}",
+        )?;
+        assert!(
+            (RustWasmNames { root })
+                .rust_wasm_callable_name_overrides()?
+                .is_empty()
+        );
+        for attr in [
+            "wasm_bindgen(js_name =)",
+            "cfg_attr(test, wasm_bindgen(js_name =))",
+        ] {
+            fs::write(&module, format!("#[{attr}] pub fn run() {{}}"))?;
+            let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
+                anyhow::bail!("malformed wasm metadata must fail");
+            };
+            assert!(error.source().is_some_and(<dyn Error>::is::<syn::Error>));
+        }
+        Ok(())
+    }
 
     #[test]
     fn rejects_an_unreadable_resolved_bridge_outside_the_web_tree() -> io::Result<()> {

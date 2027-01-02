@@ -438,7 +438,7 @@ mod tests {
 
     #[test]
     fn malformed_module_literals_retain_the_decoder_failure() -> anyhow::Result<()> {
-        let source = r#"await (import("private-module\x20"));"#;
+        let source = r#"await (import("private-module\uD800"));"#;
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
         let tree = parser.parse(source, None).context("module fixture")?;

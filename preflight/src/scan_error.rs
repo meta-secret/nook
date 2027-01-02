@@ -1,3 +1,4 @@
+use crate::javascript_literals::JavaScriptLiteralFailure;
 use oxc_resolver::ResolveError;
 use std::error::Error as StdError;
 use std::io;
@@ -49,6 +50,8 @@ pub(super) enum ScanError {
     Language(#[source] LanguageError),
     #[error("{0}")]
     ScriptText(#[source] Utf8Error),
+    #[error("invalid static module reference")]
+    StaticReference(#[source] JavaScriptLiteralFailure),
     #[error("{}: {source}", .path.display())]
     TypeScriptProject { path: PathBuf, source: ResolveError },
 }
@@ -58,6 +61,7 @@ impl From<ScanError> for io::Error {
         match error {
             ScanError::RustFile { .. }
             | ScanError::AuthoredRust { .. }
+            | ScanError::StaticReference(_)
             | ScanError::UnitTestSyntax(_) => Self::new(io::ErrorKind::InvalidData, error),
             ScanError::BoundarySyntax(_)
             | ScanError::RelativePath(_)

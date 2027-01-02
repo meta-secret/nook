@@ -2,7 +2,9 @@ use super::local_resolution::ModuleResolver;
 #[cfg(test)]
 use super::projects::{WebSurface, WebWorkspace};
 use super::{ExportResolutionFailure, ForwardedExport, GENERATED_WASM_PATHS, WasmModuleSources};
+use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure};
 use crate::wasm_web_sources::WebSourceInventory;
+use oxc_resolver::ResolveError;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -47,14 +49,22 @@ pub(crate) enum ModuleReadFailure {
     },
     #[error("missing syntax tree for {}", .path.display())]
     ParseUnavailable { path: PathBuf },
+    #[error("invalid static module reference")]
+    StaticReference(#[from] JavaScriptLiteralFailure),
+    #[error("cannot resolve an authored module")]
+    Resolution(#[source] ResolveError),
+    #[error("invalid package target")]
+    InvalidPackageTarget,
 }
 
 impl From<&ModuleReadFailure> for io::ErrorKind {
     fn from(cause: &ModuleReadFailure) -> Self {
         match cause {
             ModuleReadFailure::SourceRead { source, .. } => source.kind(),
-            ModuleReadFailure::Language { .. } => Self::Other,
-            ModuleReadFailure::ParseUnavailable { .. } => Self::InvalidData,
+            ModuleReadFailure::Language { .. } | ModuleReadFailure::Resolution(_) => Self::Other,
+            ModuleReadFailure::ParseUnavailable { .. }
+            | ModuleReadFailure::StaticReference(_)
+            | ModuleReadFailure::InvalidPackageTarget => Self::InvalidData,
         }
     }
 }
@@ -86,6 +96,11 @@ impl ParsedModule {
                 .ok_or_else(|| ModuleReadFailure::ParseUnavailable {
                     path: path.to_path_buf(),
                 })?;
+        JavaScriptLiteral {
+            node: tree.root_node(),
+            source: &source,
+        }
+        .check_static_references()?;
         let imports =
             WasmModuleSources::collect_imported_bindings(tree.root_node(), &source, HashMap::new());
         let exports = WasmModuleSources::collect_forwarded_exports(
@@ -148,6 +163,27 @@ impl ModuleInputs {
             self.unreadable.get_or_init(|| Arc::clone(&cause));
         }
         Err(ExportResolutionFailure::Read(cause))
+    }
+
+    // Per-symbol searches legitimately miss external packages and unrelated
+    // bindings. A resolver failure must still abort publication of findings.
+    pub(super) fn observe_resolution(&self, error: &ResolveError) {
+        let failure = match error {
+            ResolveError::Ignored(_)
+            | ResolveError::NotFound(_)
+            | ResolveError::MatchedAliasNotFound(..)
+            | ResolveError::Builtin { .. }
+            | ResolveError::ExtensionAlias(..)
+            | ResolveError::Specifier(_)
+            | ResolveError::PathNotSupported(_)
+            | ResolveError::InvalidModuleSpecifier(..)
+            | ResolveError::PackagePathNotExported { .. }
+            | ResolveError::PackageImportNotDefined(..) => return,
+            // This variant embeds the authored target text.
+            ResolveError::InvalidPackageTarget(..) => ModuleReadFailure::InvalidPackageTarget,
+            other => ModuleReadFailure::Resolution(other.clone()),
+        };
+        self.unreadable.get_or_init(|| Arc::new(failure));
     }
 
     pub(crate) fn finish(self) -> Result<(), Arc<ModuleReadFailure>> {
