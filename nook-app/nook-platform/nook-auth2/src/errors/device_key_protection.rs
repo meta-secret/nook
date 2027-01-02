@@ -23,7 +23,7 @@ pub enum EncodedDeviceKeyProtectionField {
 }
 
 /// Only the name of the rejected field enters the public diagnostic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DeviceKeyProtectionField {
     #[error("protection")]
     Protection,
@@ -37,7 +37,7 @@ pub enum DeviceKeyProtectionField {
 }
 
 /// Base64 errors can contain the rejected byte, symbol or offset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ProtectionFieldError {
     #[error("Invalid base64url byte.")]
     InvalidByte,
@@ -46,11 +46,16 @@ pub enum ProtectionFieldError {
     #[error("Invalid final base64url symbol.")]
     InvalidLastSymbol,
     #[error("Invalid base64url padding.")]
-    InvalidPadding,
+    #[non_exhaustive]
+    InvalidPadding(#[source] base64::DecodeError),
+    #[error("Invalid base64url padding.")]
+    #[non_exhaustive]
+    SlicePadding(#[source] base64::DecodeSliceError),
     #[error("Decoded field is too short.")]
     TooShort,
     #[error("Decoded field is too long.")]
-    TooLong,
+    #[non_exhaustive]
+    TooLong(#[source] base64::DecodeSliceError),
 }
 
 impl From<base64::DecodeError> for ProtectionFieldError {
@@ -59,7 +64,7 @@ impl From<base64::DecodeError> for ProtectionFieldError {
             base64::DecodeError::InvalidByte(..) => Self::InvalidByte,
             base64::DecodeError::InvalidLength(_) => Self::InvalidLength,
             base64::DecodeError::InvalidLastSymbol { .. } => Self::InvalidLastSymbol,
-            base64::DecodeError::InvalidPadding => Self::InvalidPadding,
+            base64::DecodeError::InvalidPadding => Self::InvalidPadding(error),
         }
     }
 }
@@ -67,8 +72,11 @@ impl From<base64::DecodeError> for ProtectionFieldError {
 impl From<base64::DecodeSliceError> for ProtectionFieldError {
     fn from(error: base64::DecodeSliceError) -> Self {
         match error {
+            base64::DecodeSliceError::DecodeError(base64::DecodeError::InvalidPadding) => {
+                Self::SlicePadding(error)
+            }
             base64::DecodeSliceError::DecodeError(error) => error.into(),
-            base64::DecodeSliceError::OutputSliceTooSmall => Self::TooLong,
+            base64::DecodeSliceError::OutputSliceTooSmall => Self::TooLong(error),
         }
     }
 }

@@ -187,9 +187,7 @@ impl KeyringDirectoryV1 {
                 .iter()
                 .any(|record| &record.keyring_id == keyring_id)
             {
-                return Err(MultiDeviceError::KeyringNotFound {
-                    keyring_id: keyring_id.clone(),
-                });
+                return Err(MultiDeviceError::KeyringNotFound);
             }
             self.selection = KeyringSelection::Selected(keyring_id.clone());
             Ok(())
@@ -266,9 +264,7 @@ impl KeyringDirectoryV1 {
             .keyrings
             .iter()
             .find(|keyring| keyring.keyring_id == *request.keyring_id)
-            .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: request.keyring_id.clone(),
-            })?;
+            .ok_or(MultiDeviceError::KeyringNotFound)?;
         owner.open_vault_dek(request.vault)
     }
 

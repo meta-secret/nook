@@ -7,7 +7,7 @@ use super::{
     CompressedPayloadError, DeviceIdentityFailure, JsonInputError, PayloadWriteError,
     SentinelPayloadError, SentinelShareError, SentinelSignatureError, SentinelThresholdError,
 };
-use crate::{KeyringId, SentinelParticipantCount, SentinelShareCount, SentinelThreshold};
+use crate::{SentinelParticipantCount, SentinelShareCount, SentinelThreshold};
 use std::num::TryFromIntError;
 use thiserror::Error;
 
@@ -47,9 +47,9 @@ pub enum MultiDeviceError {
     #[strum_discriminants(serde(rename = "duplicateIdentity"))]
     DuplicateKeyring,
 
-    #[error("Keyring {keyring_id} was not found.")]
+    #[error("The keyring was not found.")]
     #[strum_discriminants(serde(rename = "identityNotFound"))]
-    KeyringNotFound { keyring_id: KeyringId },
+    KeyringNotFound,
 
     #[error("App key must be explicitly enrolled before it can join this keyring.")]
     #[strum_discriminants(serde(rename = "identityEnrollmentRequired"))]
@@ -61,30 +61,28 @@ pub enum MultiDeviceError {
     #[error("Vault {store_id} is already associated with another keyring.")]
     DuplicateVaultOwnership { store_id: String },
 
-    #[error("This app key was revoked from keyring {keyring_id}.")]
+    #[error("This app key was revoked from this keyring.")]
     #[strum_discriminants(serde(rename = "appKeyRevokedFromIdentity"))]
-    AppKeyRevokedFromKeyring { keyring_id: String },
+    AppKeyRevokedFromKeyring,
 
-    #[error("This app key is not a member of keyring {keyring_id}.")]
+    #[error("This app key is not a member of this keyring.")]
     #[strum_discriminants(serde(rename = "appKeyNotIdentityMember"))]
-    AppKeyNotKeyringMember { keyring_id: KeyringId },
+    AppKeyNotKeyringMember,
 
-    #[error("Keyring {keyring_id} is already in use; it keeps its name.")]
+    #[error("This keyring is already in use and keeps its name.")]
     #[strum_discriminants(serde(rename = "identityAlreadyInUse"))]
-    KeyringAlreadyInUse { keyring_id: KeyringId },
+    KeyringAlreadyInUse,
 
-    #[error("Keyring {keyring_id} lists a signer for this key that its passkey does not derive.")]
-    PasskeySignerNotListed { keyring_id: String },
+    #[error("This keyring lists a signer for this key that its passkey does not derive.")]
+    PasskeySignerNotListed,
 
-    #[error("Keyring {keyring_id} already exists on this installation.")]
+    #[error("This keyring already exists on this installation.")]
     #[strum_discriminants(serde(rename = "replicatedIdentityAlreadyLocal"))]
-    ReplicatedKeyringAlreadyLocal { keyring_id: KeyringId },
+    ReplicatedKeyringAlreadyLocal,
 
-    #[error(
-        "This key already belongs to keyring {keyring_id}; join another keyring with its own key."
-    )]
+    #[error("This key already belongs to another keyring. Join each keyring with its own key.")]
     #[strum_discriminants(serde(rename = "appKeyBelongsToAnotherIdentity"))]
-    AppKeyBelongsToAnotherKeyring { keyring_id: KeyringId },
+    AppKeyBelongsToAnotherKeyring,
 
     #[error("Vault DEK epoch is stale: expected {expected}, found {actual}.")]
     StaleVaultDekEpoch { expected: String, actual: String },
@@ -96,9 +94,9 @@ pub enum MultiDeviceError {
     #[strum_discriminants(serde(rename = "invalidIdentitySelection"))]
     InvalidKeyringSelection,
 
-    #[error("Keyring {keyring_id} changed while staged vault ownership was pending.")]
+    #[error("The keyring changed while staged vault ownership was pending.")]
     #[strum_discriminants(serde(rename = "stagedIdentityConflict"))]
-    StagedKeyringConflict { keyring_id: String },
+    StagedKeyringConflict,
 
     #[error("Provider credential is not age-encrypted.")]
     UnsealedProviderCredential(#[source] ValidationError),

@@ -368,9 +368,7 @@ impl LocalKeyStoreV2 {
                 let Some(existing) = self.entries.get_mut(index) else {
                     return Err(LocalKeyStoreRejection {
                         key_store: self,
-                        cause: MultiDeviceError::KeyringNotFound {
-                            keyring_id: entry.keyring_id().clone(),
-                        },
+                        cause: MultiDeviceError::KeyringNotFound,
                     });
                 };
                 *existing = entry;
@@ -383,12 +381,10 @@ impl LocalKeyStoreV2 {
         entry.validate_for_storage()?;
         self.validate()?;
         let index = self.entry_index(entry.keyring_id())?;
-        let existing =
-            self.entries
-                .get(index)
-                .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: entry.keyring_id().clone(),
-                })?;
+        let existing = self
+            .entries
+            .get(index)
+            .ok_or(MultiDeviceError::KeyringNotFound)?;
         if existing.app_id() != entry.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
                 crate::DeviceIdentityFailure::ReplacementAppId,
@@ -401,9 +397,7 @@ impl LocalKeyStoreV2 {
         self.entries
             .iter()
             .position(|entry| entry.keyring_id() == keyring_id)
-            .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: keyring_id.clone(),
-            })
+            .ok_or(MultiDeviceError::KeyringNotFound)
     }
 
     /// Rebind a protected entry to the replicated keyring it was adopted into.
@@ -418,9 +412,7 @@ impl LocalKeyStoreV2 {
                 .iter()
                 .any(|entry| entry.keyring_id() == replicated_keyring_id)
             {
-                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: replicated_keyring_id.clone(),
-                });
+                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal);
             }
             self.entry_index(local_keyring_id)
         });
@@ -432,9 +424,7 @@ impl LocalKeyStoreV2 {
                 }
                 None => Err(LocalKeyStoreRejection {
                     key_store: self,
-                    cause: MultiDeviceError::KeyringNotFound {
-                        keyring_id: local_keyring_id.clone(),
-                    },
+                    cause: MultiDeviceError::KeyringNotFound,
                 }),
             },
             Err(cause) => Err(LocalKeyStoreRejection {
