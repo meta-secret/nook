@@ -36,7 +36,7 @@ impl<'a> LocalKeyProtection<'a> {
         match self {
             Self::Protected(entry) => Ok(entry),
             Self::Unprotected => Err(MultiDeviceError::InvalidDeviceIdentity(
-                "Keyring has no protected local key store entry".to_owned(),
+                crate::DeviceIdentityFailure::Unprotected,
             )),
         }
     }
@@ -56,9 +56,9 @@ pub struct LocalKeyStoreEntryV2 {
 
 impl LocalKeyStoreEntryV2 {
     fn validate_protection(key: &WrappedDeviceIdentity) -> MultiDeviceResult<()> {
-        key.validate_for_storage().map_err(|_| {
-            MultiDeviceError::InvalidDeviceIdentity("invalid wrapped app key metadata".to_owned())
-        })
+        key.validate_for_storage()
+            .map_err(crate::DeviceIdentityFailure::Protection)
+            .map_err(MultiDeviceError::InvalidDeviceIdentity)
     }
 
     fn validate_for_storage(&self) -> MultiDeviceResult<()> {
@@ -116,7 +116,7 @@ impl LocalKeyStoreEntryV2 {
             return Err(LocalKeyStoreEntryRejection {
                 entry: self,
                 cause: MultiDeviceError::InvalidDeviceIdentity(
-                    "cannot replace a wrapped app key owned by a different app id".to_owned(),
+                    crate::DeviceIdentityFailure::ReplacementOwner,
                 ),
             });
         }
@@ -130,7 +130,7 @@ impl LocalKeyStoreEntryV2 {
     fn require_matching_app_key(&self, app_key: &AppKey) -> MultiDeviceResult<()> {
         if self.app_id != *app_key.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "local key store app id does not match the unlocked app key".to_owned(),
+                crate::DeviceIdentityFailure::AppIdMismatch,
             ));
         }
         Ok(())
@@ -167,7 +167,7 @@ impl LocalKeyProtectionRequest<'_> {
     pub fn seal(self, signer: KeyringSigningSeed<'_>) -> MultiDeviceResult<LocalKeyStoreEntryV2> {
         if signer.app_id != self.app_key.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "local key store app id does not match the unlocked app key".to_owned(),
+                crate::DeviceIdentityFailure::AppIdMismatch,
             ));
         }
         let public_key = DeviceSigningPublicKey::try_from(signer.seed)?;
@@ -179,7 +179,7 @@ impl LocalKeyProtectionRequest<'_> {
         };
         if entry.signing_public_key(self.app_key)? != public_key {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "protected signing seed verification failed".to_owned(),
+                crate::DeviceIdentityFailure::SigningSeed,
             ));
         }
         Ok(entry)
@@ -262,9 +262,7 @@ impl LocalKeyStoreV2 {
         for entry in &self.entries {
             entry.validate_for_storage()?;
             if !keyring_ids.insert(entry.keyring_id()) {
-                return Err(MultiDeviceError::DuplicateKeyring {
-                    keyring_id: entry.keyring_id().to_string(),
-                });
+                return Err(MultiDeviceError::DuplicateKeyring);
             }
             if !app_ids.insert(entry.app_id()) {
                 return Err(MultiDeviceError::DuplicateAppKeyOwnership {
@@ -310,7 +308,7 @@ impl LocalKeyStoreV2 {
             None => Err(LocalKeyStoreRejection {
                 key_store: self,
                 cause: MultiDeviceError::InvalidDeviceIdentity(
-                    "wrapped app key has no local key store owner".to_owned(),
+                    crate::DeviceIdentityFailure::MissingOwner,
                 ),
             }),
             Some(index) => {
@@ -318,7 +316,7 @@ impl LocalKeyStoreV2 {
                     return Err(LocalKeyStoreRejection {
                         key_store: self,
                         cause: MultiDeviceError::InvalidDeviceIdentity(
-                            "wrapped app key has no local key store owner".to_owned(),
+                            crate::DeviceIdentityFailure::MissingOwner,
                         ),
                     });
                 };
@@ -344,9 +342,7 @@ impl LocalKeyStoreV2 {
     fn admit_insertion(&self, entry: &LocalKeyStoreEntryV2) -> MultiDeviceResult<()> {
         entry.validate_for_storage()?;
         match self.entry(entry.keyring_id()) {
-            LocalKeyProtection::Protected(_) => Err(MultiDeviceError::DuplicateKeyring {
-                keyring_id: entry.keyring_id().to_string(),
-            }),
+            LocalKeyProtection::Protected(_) => Err(MultiDeviceError::DuplicateKeyring),
             LocalKeyProtection::Unprotected => {
                 if self
                     .entries
@@ -395,7 +391,7 @@ impl LocalKeyStoreV2 {
                 })?;
         if existing.app_id() != entry.app_id() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "cannot replace a local key store entry with a different app id".to_owned(),
+                crate::DeviceIdentityFailure::ReplacementAppId,
             ));
         }
         Ok(index)
@@ -528,7 +524,7 @@ mod tests {
         ) -> anyhow::Result<()> {
             match result {
                 Err(MultiDeviceError::InvalidDeviceIdentity(message)) => {
-                    assert_eq!(message, expected);
+                    assert_eq!(message.to_string(), expected);
                     Ok(())
                 }
                 Err(error) => Err(error.into()),

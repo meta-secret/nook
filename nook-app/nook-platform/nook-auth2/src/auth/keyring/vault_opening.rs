@@ -70,7 +70,7 @@ impl Keyring {
             return Err(KeyringRejection {
                 keyring: self,
                 cause: MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring must have at least one app key before creating a vault".to_owned(),
+                    crate::DeviceIdentityFailure::VaultNeedsApp,
                 ),
             });
         };
@@ -78,7 +78,7 @@ impl Keyring {
             KeyringVaultBinding::Bound(_) => Err(KeyringRejection {
                 keyring: self,
                 cause: MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring already holds a DEK for this vault".to_owned(),
+                    crate::DeviceIdentityFailure::VaultKeyExists,
                 ),
             }),
             KeyringVaultBinding::Unbound => VacantVault {
@@ -101,7 +101,7 @@ impl Keyring {
             .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
         if let KeyringMemberKeyBinding::DifferentKeyMaterial = member.binding_to_app_key(app_key) {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "existing app id has different key material".to_owned(),
+                crate::DeviceIdentityFailure::AppKeyMismatch,
             ));
         }
         let KeyringVaultBinding::Bound(grant) = self.vault_dek(&store_id) else {

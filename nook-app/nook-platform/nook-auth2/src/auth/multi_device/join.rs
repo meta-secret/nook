@@ -120,7 +120,7 @@ impl JoinRequestApproval<'_> {
         let state = &*destination.state;
         let member = VaultMember::try_from(self.join.clone())?;
         let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-            records: &state.to_stored_records(),
+            records: &state.to_stored_records()?,
             members_key: &self.keys.members_key,
         })?;
         let approver_id = self.approver.auth_id();

@@ -106,8 +106,7 @@ impl GeneratedDevicePassphrase {
             | crate::RecoveryPassphraseError::WordCount { .. } => {
                 DeviceKeyDecryptionError::WordCount(error)
             }
-            // Unknown words can carry the user's input.
-            other => DeviceKeyDecryptionError::Words(other.into()),
+            other => DeviceKeyDecryptionError::Words(other),
         })?;
         Ok(Zeroizing::new(phrase.words().join(" ")))
     }
@@ -305,10 +304,15 @@ mod tests {
         assert!(matches!(
             cause.downcast_ref::<DeviceKeyDecryptionError>(),
             Some(DeviceKeyDecryptionError::Words(
-                crate::RecoveryPassphraseErrorKind::UnknownWords
+                crate::RecoveryPassphraseError::UnknownWords(_)
             ))
         ));
-        assert!(cause.source().is_none());
+        assert!(matches!(
+            cause
+                .source()
+                .and_then(|error| error.downcast_ref::<crate::RecoveryPassphraseError>()),
+            Some(crate::RecoveryPassphraseError::UnknownWords(_))
+        ));
         assert!(!format!("{error:?} {error} {cause:?} {cause}").contains("123456"));
         let another = GeneratedDevicePassphrase::generate()?;
         let different = GeneratedDevicePassphrase::generate()?;

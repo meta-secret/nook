@@ -3,7 +3,9 @@ use std::{
     iter,
 };
 
-use crate::errors::{VaultCryptoError, VaultCryptoResult};
+use crate::errors::{
+    AgeHeaderError, VaultCryptoError, VaultCryptoResult, VaultDecryptionSetupError,
+};
 use crate::wire::DecryptedBytes;
 use crate::{AgeArmoredCiphertext, DecryptedPlaintext, SymmetricKey};
 use age::scrypt;
@@ -111,25 +113,29 @@ impl VaultCrypto {
 
         let encryptor =
             age::Encryptor::with_recipients(iter::once(&self.recipient as &dyn age::Recipient))
-                .map_err(|e| VaultCryptoError::EncryptSetup(e.to_string()))?;
+                .map_err(VaultCryptoError::EncryptSetup)?;
 
         let mut armored = Vec::new();
         let armor_writer = ArmoredWriter::wrap_output(&mut armored, Format::AsciiArmor)
-            .map_err(|e| VaultCryptoError::ArmorWrap(e.to_string()))?;
+            .map_err(VaultCryptoError::ArmorWrap)?;
         let mut writer = encryptor
             .wrap_output(armor_writer)
-            .map_err(|e| VaultCryptoError::Encrypt(e.to_string()))?;
+            .map_err(VaultCryptoError::Encrypt)?;
         writer
             .write_all(plaintext.as_ref().as_bytes())
-            .map_err(|e| VaultCryptoError::Write(e.to_string()))?;
+            .map_err(VaultCryptoError::Write)?;
         writer
             .finish()
-            .map_err(|e| VaultCryptoError::Finish(e.to_string()))?
+            .map_err(VaultCryptoError::Finish)?
             .finish()
-            .map_err(|e| VaultCryptoError::ArmorFinish(e.to_string()))?;
+            .map_err(VaultCryptoError::ArmorFinish)?;
 
-        let armored = String::from_utf8(armored)
-            .map_err(|e| VaultCryptoError::InvalidUtf8Armor(e.to_string()))?;
+        let armored = String::from_utf8(armored).map_err(|error| {
+            use zeroize::Zeroize;
+            let reason = error.utf8_error();
+            error.into_bytes().zeroize();
+            VaultCryptoError::InvalidUtf8Armor(reason)
+        })?;
         Ok(AgeArmoredCiphertext::from_trusted_armored(armored))
     }
 
@@ -141,23 +147,26 @@ impl VaultCrypto {
 
         let decryptor =
             age::Decryptor::new_buffered(ArmoredReader::new(armored.as_str().as_bytes()))
-                .map_err(|e| VaultCryptoError::DecryptSetup(e.to_string()))?;
+                .map_err(AgeHeaderError::from)
+                .map_err(VaultDecryptionSetupError::Header)
+                .map_err(VaultCryptoError::DecryptSetup)?;
 
         let mut reader = decryptor
             .decrypt(iter::once(&self.identity as &dyn age::Identity))
-            .map_err(|e| VaultCryptoError::Decrypt(e.to_string()))?;
+            .map_err(VaultCryptoError::Decrypt)?;
 
         let mut decrypted = zeroize::Zeroizing::new(Vec::new());
         reader
             .read_to_end(&mut decrypted)
-            .map_err(|e| VaultCryptoError::Read(e.to_string()))?;
+            .map_err(|error| VaultCryptoError::Read(error.into()))?;
         DecryptedPlaintext::try_from(DecryptedBytes(decrypted))
-            .map_err(|e| VaultCryptoError::Read(e.to_string()))
+            .map_err(|error| VaultCryptoError::Read(error.into()))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
     use std::time;
 
     use super::*;
@@ -167,6 +176,29 @@ mod tests {
         Ok(SymmetricKey::parse(
             "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
         )?)
+    }
+
+    #[test]
+    fn rejected_armor_retains_the_reason_without_the_offending_byte() -> anyhow::Result<()> {
+        let crypto = VaultCrypto::new(&test_key()?)?;
+        let invalid = AgeArmoredCiphertext::from_trusted_armored(format!(
+            "-----BEGIN AGE ENCRYPTED FILE-----\n{}\n-----END AGE ENCRYPTED FILE-----\n",
+            "!".repeat(64)
+        ));
+        let Err(error) = crypto.decrypt_value(&invalid) else {
+            anyhow::bail!("malformed armor decrypted");
+        };
+        assert!(matches!(error, VaultCryptoError::DecryptSetup(_)));
+        let cause = error
+            .source()
+            .and_then(Error::source)
+            .and_then(Error::source)
+            .and_then(|failure| failure.downcast_ref::<crate::Base64Failure>());
+        assert_eq!(cause, Some(&crate::Base64Failure::InvalidByte));
+        let diagnostic = format!("{error:?} {error}");
+        assert!(!diagnostic.contains("InvalidByte("));
+        assert!(!diagnostic.contains("33"));
+        Ok(())
     }
 
     #[test]

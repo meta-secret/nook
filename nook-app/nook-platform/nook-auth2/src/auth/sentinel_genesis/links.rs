@@ -66,9 +66,13 @@ impl SentinelGenesisLinkInput<'_> {
         let input = self.input;
         let json = (SentinelGenesisLinkInput { input }).decode(SentinelLinkKind::Request)?;
         let request: SentinelGenesisRequest = serde_json::from_str(&json)
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(crate::JsonInputError::from)
+            .map_err(crate::SentinelPayloadError::Json)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         request.validate()?;
-        serde_json::to_string(&request).map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+        serde_json::to_string(&request)
+            .map_err(crate::SentinelPayloadError::Serialize)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 impl SentinelGenesisLinkInput<'_> {
@@ -92,7 +96,8 @@ impl SentinelGenesisLinkInput<'_> {
         let json = (SentinelGenesisLinkInput { input }).decode(SentinelLinkKind::Response)?;
         let response = SentinelGenesisParticipantResponse::try_from(String::as_str(&json))?;
         serde_json::to_string(&response)
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+            .map_err(crate::SentinelPayloadError::Serialize)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 impl SentinelGenesisLinkInput<'_> {
@@ -106,14 +111,18 @@ impl SentinelGenesisLinkInput<'_> {
             {
                 let announcement: SentinelGenesisPublicKeyAnnouncement =
                     serde_json::from_str(trimmed)
-                        .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+                        .map_err(crate::JsonInputError::from)
+                        .map_err(crate::SentinelPayloadError::Json)
+                        .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
                 announcement.validate()?;
                 return Ok(announcement.fingerprint);
             }
         }
         let canonical = (SentinelGenesisLinkInput { input }).canonical_response()?;
         let response: SentinelGenesisParticipantResponse = serde_json::from_str(&canonical)
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(crate::JsonInputError::from)
+            .map_err(crate::SentinelPayloadError::Json)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         Ok(response.participant.fingerprint)
     }
 }
@@ -122,7 +131,9 @@ impl SentinelGenesisLinkInput<'_> {
         let input = self.input;
         let trimmed = input.trim();
         if trimmed.is_empty() || trimmed.len() > MAX_SENTINEL_LINK_PAYLOAD_BYTES {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                crate::SentinelPayloadError::Size,
+            ));
         }
         if trimmed.starts_with('{') {
             return Ok(trimmed.to_owned());
@@ -131,22 +142,33 @@ impl SentinelGenesisLinkInput<'_> {
         let encoded = (SentinelGenesisLinkInput { input: trimmed }).extract(kind)?;
         let decoded = percent_encoding::percent_decode_str(encoded)
             .decode_utf8()
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(crate::SentinelPayloadError::Text)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         if decoded.starts_with('{') {
             return Ok(decoded.into_owned());
         }
         let bytes = URL_SAFE_NO_PAD
             .decode(decoded.as_bytes())
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(crate::Base64Failure::from)
+            .map_err(crate::SentinelPayloadError::Base64)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         match kind {
             SentinelLinkKind::Request => String::from_utf8(bytes)
-                .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload),
+                .map_err(|error| {
+                    use zeroize::Zeroize;
+                    let reason = error.utf8_error();
+                    error.into_bytes().zeroize();
+                    crate::SentinelPayloadError::Text(reason)
+                })
+                .map_err(MultiDeviceError::InvalidSentinelGenesisPayload),
             SentinelLinkKind::Response => {
                 let json = DeflatedJson::inflate::<MAX_SENTINEL_LINK_PAYLOAD_BYTES>(&bytes)
-                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+                    .map_err(crate::SentinelPayloadError::Compression)
+                    .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
                 str::from_utf8(&json)
                     .map(str::to_owned)
-                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+                    .map_err(crate::SentinelPayloadError::Text)
+                    .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
             }
         }
     }
@@ -173,7 +195,9 @@ impl<'a> SentinelGenesisLinkInput<'a> {
                 return Ok(value);
             }
         }
-        Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+        Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+            crate::SentinelPayloadError::Invalid,
+        ))
     }
 }
 impl SentinelPublicLink<'_> {
@@ -190,12 +214,15 @@ impl SentinelPublicLink<'_> {
             SentinelLinkKind::Request => URL_SAFE_NO_PAD.encode(payload.as_bytes()),
             SentinelLinkKind::Response => URL_SAFE_NO_PAD.encode(
                 DeflatedJson::compress(payload.as_bytes())
-                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?,
+                    .map_err(crate::SentinelPayloadError::Compression)
+                    .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?,
             ),
         };
         let link = format!("{base}{hash_prefix}{encoded}");
         if link.len() > MAX_SENTINEL_LINK_PAYLOAD_BYTES {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                crate::SentinelPayloadError::Size,
+            ));
         }
         Ok(link)
     }
@@ -255,7 +282,7 @@ mod tests {
                 let (_, error) = <(_, _)>::from(rejected);
                 assert!(matches!(
                     error,
-                    MultiDeviceError::InvalidSentinelGenesisSignature
+                    MultiDeviceError::InvalidSentinelGenesisSignature(_)
                 ));
             }
             Ok(_) => anyhow::bail!("normalization must not replace signature admission"),
@@ -289,7 +316,7 @@ mod tests {
                 input: &conflicting
             })
             .canonical_response(),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
         ));
         let percent_json =
             percent_encoding::utf8_percent_encode(&json, percent_encoding::NON_ALPHANUMERIC)
@@ -321,7 +348,7 @@ mod tests {
         let json = serde_json::to_string(&request)?;
         assert!(matches!(
             (SentinelGenesisLinkInput { input: &json }).canonical_request(),
-            Err(MultiDeviceError::InvalidSentinelGenesisSignature)
+            Err(MultiDeviceError::InvalidSentinelGenesisSignature(_))
         ));
         let oversized = "x".repeat(MAX_SENTINEL_LINK_PAYLOAD_BYTES + 1);
         for input in [
@@ -334,7 +361,7 @@ mod tests {
         ] {
             assert!(matches!(
                 (SentinelGenesisLinkInput { input }).canonical_response(),
-                Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+                Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
             ));
         }
         Ok(())
@@ -346,7 +373,7 @@ mod tests {
         let oversized_base = "a".repeat(MAX_SENTINEL_LINK_PAYLOAD_BYTES);
         assert!(matches!(
             (SentinelGenesisLinkInput { input: &json }).response_link(&oversized_base),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
         ));
         let mut compressed = DeflatedJson::compress(json.as_bytes())?;
         let mut padded = json.clone();
@@ -366,7 +393,7 @@ mod tests {
             let link = format!("#sentinel-response={}", URL_SAFE_NO_PAD.encode(bytes));
             assert!(matches!(
                 (SentinelGenesisLinkInput { input: &link }).canonical_response(),
-                Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+                Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
             ));
         }
         Ok(())
@@ -512,7 +539,7 @@ mod tests {
                 input: &serde_json::to_string(&tampered)?
             })
             .reported_fingerprint(),
-            Err(MultiDeviceError::InvalidSentinelGenesisSignature)
+            Err(MultiDeviceError::InvalidSentinelGenesisSignature(_))
         ));
         Ok(())
     }

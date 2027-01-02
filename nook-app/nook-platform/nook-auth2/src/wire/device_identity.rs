@@ -26,6 +26,15 @@ impl TryFrom<DecryptedBytes> for UnlockedDeviceIdentity {
     }
 }
 
+impl TryFrom<DeviceIdentitySecret> for UnlockedDeviceIdentity {
+    type Error = DeviceIdentityError;
+
+    fn try_from(mut secret: DeviceIdentitySecret) -> Result<Self, Self::Error> {
+        let DeviceIdentitySecret(encoded) = &mut secret;
+        Self::try_from(Zeroizing::new(mem::take(encoded)))
+    }
+}
+
 impl TryFrom<Zeroizing<String>> for UnlockedDeviceIdentity {
     type Error = DeviceIdentityError;
 

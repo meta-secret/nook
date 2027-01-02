@@ -251,7 +251,9 @@ impl SentinelGenesisShareDelivery {
         if self.device_id != self.encryption_public_key.try_app_id()?
             || !crate::AgeArmoredCiphertext::is_recipient_envelope(self.share.ciphertext.as_str())
         {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                crate::SentinelPayloadError::Invalid,
+            ));
         }
         GenesisSignature {
             public_key: &self.initiator_signing_public_key,
@@ -291,7 +293,9 @@ impl SentinelGenesisShareDelivery {
                 .share_index
                 .belongs_to(self.policy.participant_count)
         {
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                crate::SentinelPayloadError::Invalid,
+            ))
         } else {
             Ok(())
         }
@@ -334,7 +338,8 @@ impl SentinelGenesisRequest {
             &request.initiator_device_id,
             &request.initiator_signing_public_key,
         ))
-        .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+        .map_err(crate::SentinelPayloadError::Serialize)
+        .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 impl SentinelGenesisParticipant {
@@ -349,7 +354,9 @@ impl SentinelGenesisParticipant {
                 })
                 .in_session(session_id)
         {
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                crate::SentinelPayloadError::Invalid,
+            ))
         } else {
             Ok(())
         }
@@ -382,7 +389,8 @@ impl SentinelGenesisParticipant {
             session_id,
         } = context;
         serde_json::to_vec(&(version, session_id, participant))
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+            .map_err(crate::SentinelPayloadError::Serialize)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 impl SentinelGenesisShareDelivery {
@@ -398,7 +406,8 @@ impl SentinelGenesisShareDelivery {
             &delivery.share,
             &delivery.initiator_signing_public_key,
         ))
-        .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+        .map_err(crate::SentinelPayloadError::Serialize)
+        .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 impl GenesisSignature<'_> {
@@ -408,9 +417,11 @@ impl GenesisSignature<'_> {
             signature,
             bytes,
         } = self;
-        public_key.verify_signature(signature, bytes, || {
-            MultiDeviceError::InvalidSentinelGenesisSignature
-        })
+        public_key.verify_signature(
+            signature,
+            bytes,
+            MultiDeviceError::InvalidSentinelGenesisSignature,
+        )
     }
 }
 impl ParticipantKeys<'_> {
@@ -447,7 +458,9 @@ impl SentinelGenesisPublicKeyAnnouncement {
     fn validate(&self) -> MultiDeviceResult<()> {
         let announcement = self;
         if announcement.version != GENESIS_VERSION || announcement.signing_public_key.is_empty() {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                crate::SentinelPayloadError::Invalid,
+            ));
         }
         if announcement.encryption_public_key.try_app_id()? != announcement.device_id
             || announcement.fingerprint
@@ -457,7 +470,9 @@ impl SentinelGenesisPublicKeyAnnouncement {
                 })
                 .standalone()
         {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                crate::SentinelPayloadError::Invalid,
+            ));
         }
         GenesisSignature {
             public_key: &announcement.signing_public_key,
@@ -491,7 +506,8 @@ impl AnnouncementSigningData<'_> {
             signing_public_key,
             label,
         ))
-        .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+        .map_err(crate::SentinelPayloadError::Serialize)
+        .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 #[cfg(test)]
@@ -546,7 +562,7 @@ mod tests {
         }) {
             Err(error) => assert!(matches!(
                 error,
-                MultiDeviceError::InvalidSentinelGenesisSignature
+                MultiDeviceError::InvalidSentinelGenesisSignature(_)
             )),
             Ok(_) => anyhow::bail!("invalid request reached signing state"),
         }
@@ -616,7 +632,7 @@ mod tests {
             crate::AgeArmoredCiphertext::from_trusted("plaintext".to_owned());
         assert!(matches!(
             unsealed.validate_for_storage(&request),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
         ));
         let checked = delivery.check(&SentinelGenesisDeliveryRecipient {
             expected_request: &request,
@@ -661,7 +677,7 @@ mod tests {
         }) {
             Err(error) => assert!(matches!(
                 error,
-                MultiDeviceError::InvalidSentinelGenesisSignature
+                MultiDeviceError::InvalidSentinelGenesisSignature(_)
             )),
             Ok(_) => anyhow::bail!("tampered delivery reached record state"),
         }
@@ -841,7 +857,7 @@ mod tests {
             .ok_or_else(|| IoError::other("tampered signature must be rejected"))?;
         assert!(matches!(
             error,
-            MultiDeviceError::InvalidSentinelGenesisSignature
+            MultiDeviceError::InvalidSentinelGenesisSignature(_)
         ));
         let (retained, error) = first
             .collect(SentinelGenesisParticipantResponse {

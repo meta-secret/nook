@@ -180,7 +180,7 @@ impl TryFrom<VaultMetaRecordV2> for StoredSecretRecord {
                 secret_type: RecordTypeDeclarationV1::Undeclared,
                 value: StoredRecordPayload::from(
                     serde_json::to_string(&envelopes)
-                        .map_err(MultiDeviceError::AuthEnvelopesSerialize)?,
+                        .map_err(|error| MultiDeviceError::AuthEnvelopesSerialize(error.into()))?,
                 ),
             },
             VaultMetaRecordV2::Join(id, join) => {
@@ -337,8 +337,8 @@ impl VaultMetaState {
         self.secrets.remove(&SecretId::from_vault_record(key));
     }
 
-    #[must_use]
-    pub fn to_stored_records(&self) -> Vec<StoredSecretRecord> {
+    /// A rejected row fails the whole snapshot to prevent silent data loss.
+    pub fn to_stored_records(&self) -> MultiDeviceResult<Vec<StoredSecretRecord>> {
         let mut records = Vec::with_capacity(
             self.secrets.len()
                 + self.auth.len()
@@ -354,20 +354,16 @@ impl VaultMetaState {
             });
         }
         for (auth_id, envelopes) in &self.auth {
-            if let Ok(record) = StoredSecretRecord::try_from(VaultMetaRecord::Auth(
+            records.push(StoredSecretRecord::try_from(VaultMetaRecord::Auth(
                 auth_id.clone(),
                 envelopes.clone(),
-            )) {
-                records.push(record);
-            }
+            ))?);
         }
         for join in self.joins.values() {
-            if let Ok(record) = StoredSecretRecord::try_from(VaultMetaRecord::Join(
+            records.push(StoredSecretRecord::try_from(VaultMetaRecord::Join(
                 join.device_id.clone(),
                 join.clone(),
-            )) {
-                records.push(record);
-            }
+            ))?);
         }
         for (auth_id, payload) in &self.members {
             records.push(StoredSecretRecord {
@@ -377,15 +373,12 @@ impl VaultMetaState {
             });
         }
         for (device_id, share) in &self.sentinel_shares {
-            if let Ok(record) = StoredSecretRecord::try_from(VaultMetaRecord::SentinelShare(
-                device_id.clone(),
-                share.clone(),
-            )) {
-                records.push(record);
-            }
+            records.push(StoredSecretRecord::try_from(
+                VaultMetaRecord::SentinelShare(device_id.clone(), share.clone()),
+            )?);
         }
         records.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
-        records
+        Ok(records)
     }
 }
 
@@ -472,6 +465,8 @@ mod tests {
     use super::*;
     use crate::{JoinRequestIssuance, SymmetricKeyError, ValidationError};
     use std::cmp::Ordering;
+    use std::error::Error;
+    use std::str::Utf8Error;
 
     #[test]
     fn sealed_text_is_redacted_and_invalid_utf8_does_not_echo_plaintext() -> anyhow::Result<()> {
@@ -493,7 +488,14 @@ mod tests {
         let Err(error) = key.open_utf8(&invalid) else {
             anyhow::bail!("invalid UTF-8 was admitted");
         };
-        assert!(!format!("{error:?} {error}").contains(marker));
+        let cause = error
+            .source()
+            .and_then(Error::source)
+            .and_then(Error::source)
+            .and_then(|failure| failure.downcast_ref::<Utf8Error>())
+            .ok_or_else(|| anyhow::anyhow!("missing UTF-8 validation error"))?;
+        assert_eq!(cause.valid_up_to(), marker.len());
+        assert!(!format!("{error:?} {error} {cause:?} {cause}").contains(marker));
         Ok(())
     }
 
@@ -509,6 +511,29 @@ mod tests {
             AgeArmoredCiphertext::from_trusted("BEGIN AGE ENCRYPTED FILE".to_owned());
         let malformed = StoredSecretRecord::try_from(VaultMetaRecord::Auth(id, envelopes))?;
         assert!(!malformed.is_protected_for_storage());
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_join_rejects_the_snapshot_instead_of_omitting_its_row() -> anyhow::Result<()> {
+        let app = AppKey::generate();
+        let auth = app.auth_record(&SymmetricKey::generate()?, &SymmetricKey::generate()?)?;
+        let signer = DeviceSigningPublicKey::parse(&"ab".repeat(32))?;
+        let join =
+            JoinRequestIssuance::with_signing_key(&app, "2026-06-21T00:00:00Z", &signer).issue()?;
+        let mut state = VaultMetaState::try_from([auth, join].as_slice())?;
+        assert_eq!(state.to_stored_records()?.len(), 2);
+        state
+            .joins
+            .get_mut(app.app_id())
+            .ok_or_else(|| anyhow::anyhow!("missing join"))?
+            .signing_public_key = DeviceSigningPublicKey::Unavailable;
+        assert!(matches!(
+            state.to_stored_records(),
+            Err(MultiDeviceError::Validation(
+                ValidationError::DeviceSigningPublicKeyInvalid
+            ))
+        ));
         Ok(())
     }
 

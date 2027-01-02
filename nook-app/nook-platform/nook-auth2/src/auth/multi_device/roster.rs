@@ -153,7 +153,8 @@ impl MemberEntry {
             members_key,
         } = request;
         let json = VaultCrypto::new(members_key)?.decrypt_value(ciphertext)?;
-        serde_json::from_str(json.as_str()).map_err(|_| MultiDeviceError::MemberEntryJson)
+        serde_json::from_str(json.as_str())
+            .map_err(|error| MultiDeviceError::MemberEntryJson(error.into()))
     }
 }
 

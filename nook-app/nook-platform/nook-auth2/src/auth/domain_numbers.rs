@@ -3,7 +3,6 @@ use std::{
     num::TryFromIntError,
 };
 
-use crate::{EnrollmentError, EnrollmentResult};
 use aes_gcm::{Aes256Gcm, aead::KeyInit};
 use pbkdf2::{pbkdf2_hmac, sha2::Sha256};
 use serde::{Deserialize, Serialize};
@@ -76,7 +75,7 @@ impl EnrollmentKeyDerivationIterations {
 
     /// Keep the wire count private and initialize the cipher before the
     /// derived bytes leave this scope.
-    pub(super) fn cipher(self, input: EnrollmentKeyDerivation<'_>) -> EnrollmentResult<Aes256Gcm> {
+    pub(super) fn cipher(self, input: EnrollmentKeyDerivation<'_>) -> Aes256Gcm {
         let Self(iterations) = self;
         let mut key = zeroize::Zeroizing::new([0u8; 32]);
         pbkdf2_hmac::<Sha256>(
@@ -85,8 +84,7 @@ impl EnrollmentKeyDerivationIterations {
             iterations,
             key.as_mut_slice(),
         );
-        Aes256Gcm::new_from_slice(key.as_slice())
-            .map_err(|_| EnrollmentError::UnsupportedEncryptionParameters)
+        Aes256Gcm::new((&*key).into())
     }
 }
 

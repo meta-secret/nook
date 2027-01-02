@@ -95,7 +95,7 @@ mod fixtures {
                 approver,
                 join,
             })?;
-            Ok(state.to_stored_records())
+            Ok(state.to_stored_records()?)
         }
     }
 
@@ -220,7 +220,7 @@ mod tests {
             "a".repeat(64)
         );
 
-        let flattened = state.to_stored_records();
+        let flattened = state.to_stored_records()?;
         assert_eq!(VaultMetaState::try_from(flattened.as_slice())?, state);
         assert_eq!(
             VaultRecordView::from(flattened.as_slice()).user_records()?,
@@ -315,7 +315,7 @@ mod tests {
             vec![fresh_joiner.app_id()]
         );
         assert_eq!(
-            VaultRecordView::from(state.to_stored_records().as_slice()).secrets_key(&genesis)?,
+            VaultRecordView::from(state.to_stored_records()?.as_slice()).secrets_key(&genesis)?,
             keys.secrets_key
         );
         Ok(())

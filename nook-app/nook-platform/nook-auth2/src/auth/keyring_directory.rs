@@ -95,15 +95,13 @@ impl KeyringDirectoryV1 {
         let retired: HashSet<_> = self.retired_app_ids.iter().collect();
         if retired.len() != self.retired_app_ids.len() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "keyring directory contains duplicate retired app ids".to_owned(),
+                crate::DeviceIdentityFailure::DuplicateRetiredApps,
             ));
         }
         let mut app_ids = HashSet::new();
         for record in &self.keyrings {
             if !ids.insert(record.keyring_id.clone()) {
-                return Err(MultiDeviceError::DuplicateKeyring {
-                    keyring_id: record.keyring_id.to_string(),
-                });
+                return Err(MultiDeviceError::DuplicateKeyring);
             }
             if record
                 .members
@@ -324,7 +322,7 @@ impl KeyringDirectoryV1 {
             .ok_or(MultiDeviceError::KeyringEnrollmentRequired)?;
         if member.auth_id != app_key.auth_id() || member.public_key != app_key.public_key() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "existing app id has different key material".to_owned(),
+                crate::DeviceIdentityFailure::AppKeyMismatch,
             ));
         }
         Ok(())
@@ -343,14 +341,14 @@ impl KeyringDirectoryV1 {
             };
             if member.auth_id != app_key.auth_id() || member.public_key != app_key.public_key() {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "existing app id has different key material".to_owned(),
+                    crate::DeviceIdentityFailure::AppKeyMismatch,
                 ));
             }
             matches.push(keyring.keyring_id.clone());
         }
         if matches.len() > 1 {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "app key belongs to multiple local keyrings".to_owned(),
+                crate::DeviceIdentityFailure::MultipleKeyrings,
             ));
         }
         Ok(match matches.pop() {
@@ -550,8 +548,17 @@ mod tests {
             KeyringDirectory::try_from(KeyringDirectoryV1::decode(&serde_json::to_string(
                 &invalid
             )?)?),
-            Err(MultiDeviceError::DuplicateKeyring { .. })
+            Err(MultiDeviceError::DuplicateKeyring)
         ));
+        let private = "untrusted-keyring-name";
+        let invalid_wire =
+            serde_json::to_string(&invalid)?.replace(record.keyring_id.as_str(), private);
+        let Err(error) = KeyringDirectory::try_from(KeyringDirectoryV1::decode(&invalid_wire)?)
+        else {
+            anyhow::bail!("accepted duplicate ids");
+        };
+        assert!(matches!(error, MultiDeviceError::DuplicateKeyring));
+        assert!(!format!("{error} {error:?}").contains(private));
         let duplicate = record.clone();
         assert!(
             KeyringDirectory::from_records(vec![record, duplicate], KeyringSelection::Empty,)

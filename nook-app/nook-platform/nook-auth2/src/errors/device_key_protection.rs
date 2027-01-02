@@ -1,6 +1,6 @@
 //! Passkey-PRF device-key wrapping errors.
 
-use crate::{DeviceKeyProtectionVersion, RecoveryPassphraseError, RecoveryPassphraseErrorKind};
+use crate::{DeviceKeyProtectionVersion, RecoveryPassphraseError};
 use bech32::primitives::hrp::Error as HrpError;
 use scrypt::errors::{InvalidOutputLen, InvalidParams};
 use std::array::TryFromSliceError;
@@ -98,7 +98,7 @@ pub enum DeviceKeyDecryptionError {
     #[error("Device passphrase input is too long.")]
     TooLong,
     #[error("Invalid device passphrase words.")]
-    Words(RecoveryPassphraseErrorKind),
+    Words(#[source] RecoveryPassphraseError),
     /// Only input-free parser failures may remain in the source chain.
     #[non_exhaustive]
     #[error("Invalid device passphrase word count.")]

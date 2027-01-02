@@ -6,6 +6,7 @@
 )]
 
 use super::{AgeArmoredCiphertext, DecryptedPlaintext, OpaqueCiphertext, ProviderDisplayName};
+use crate::VaultDecryptionSetupError;
 use crate::{AppId, AppKey, MultiDeviceResult, VaultCrypto, VaultCryptoError, VaultCryptoResult};
 use serde::{Deserialize, Serialize};
 
@@ -57,7 +58,8 @@ impl ProjectedVaultName {
             return Ok(ProviderDisplayName::default());
         };
         let armored = AgeArmoredCiphertext::try_from(encrypted)
-            .map_err(|error| VaultCryptoError::DecryptSetup(error.to_string()))?;
+            .map_err(VaultDecryptionSetupError::Armor)
+            .map_err(VaultCryptoError::DecryptSetup)?;
         // The decryptor checks the age header and authenticates the payload.
         Ok(crypto.decrypt_value(&armored)?.publish_name())
     }

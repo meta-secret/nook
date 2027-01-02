@@ -110,7 +110,7 @@ impl Sha256Hex {
     /// different entry identifier select this invitation.
     fn check_entry(&self, envelope: &crate::EnrollmentCodeEnvelope) -> crate::EnrollmentResult<()> {
         if self.0 != envelope.entry_id {
-            return Err(crate::EnrollmentError::InvalidCode);
+            return Err(crate::EnrollmentCodeError::Invalid.into());
         }
         Ok(())
     }

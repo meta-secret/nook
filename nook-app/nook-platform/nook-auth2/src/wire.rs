@@ -22,7 +22,9 @@ mod provider_credentials;
 mod provider_names;
 mod sealed_payload;
 pub(crate) use device_identity::UnlockedDeviceIdentity;
-pub use keyring::{BlankKeyringName, PasskeyObservedPlatform, SealableKeyringName};
+pub use keyring::{
+    BlankKeyringName, PasskeyObservedPlatform, SealableKeyringName, UnreadableCreatorPlatform,
+};
 pub use metadata::{
     DeviceSigningPublicKey, DeviceSigningPublicKeyV1, DeviceSigningPublicKeyVersions,
     DriveEnrollmentHint, IsoTimestamp, KeyringVaultEventId, Sha256Hex,
@@ -73,9 +75,9 @@ impl SymmetricKey {
     }
 
     /// Callers supply their own domain separation and canonical message framing.
-    pub fn hmac_sha256(&self) -> ValidationResult<Hmac<Sha256>> {
+    pub fn hmac_sha256(&self) -> Result<Hmac<Sha256>, SymmetricKeyError> {
         let Self(material) = self;
-        Ok(Hmac::<Sha256>::new_from_slice(material.as_bytes()).map_err(SymmetricKeyError::Hmac)?)
+        Hmac::<Sha256>::new_from_slice(material.as_bytes()).map_err(SymmetricKeyError::Hmac)
     }
 
     /// Independent roles must not reuse the same bytes under different hex casing.
@@ -235,7 +237,7 @@ impl DevicePublicKey {
         let key = raw.trim();
         key.parse::<Recipient>()
             .map(|_| Self(key.to_owned()))
-            .map_err(|_| ValidationError::DevicePublicKeyInvalid)
+            .map_err(|_static_label| ValidationError::DevicePublicKeyInvalid)
     }
 
     /// Authorization requires the exact wire value, without trimming or re-encoding.
@@ -261,7 +263,7 @@ impl DevicePublicKey {
         let Self(encoded) = self;
         encoded
             .parse::<Recipient>()
-            .map_err(|error| MultiDeviceError::InvalidRecipientPublicKey(error.to_string()))
+            .map_err(|_static_label| MultiDeviceError::InvalidRecipientPublicKey)
     }
 }
 
@@ -545,7 +547,9 @@ impl TryFrom<&DeviceIdentitySecret> for crate::AppKey {
         encoded
             .parse::<Identity>()
             .map(Self::derive_app_id)
-            .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))
+            .map_err(|_static_label| {
+                MultiDeviceError::InvalidDeviceIdentity(crate::DeviceIdentityFailure::Age)
+            })
     }
 }
 
@@ -558,7 +562,7 @@ impl DeviceIdentitySecret {
         secret
             .parse::<Identity>()
             .map(|_| secret)
-            .map_err(|_| ValidationError::DeviceIdentitySecretInvalid)
+            .map_err(|_static_label| ValidationError::DeviceIdentitySecretInvalid)
     }
 }
 

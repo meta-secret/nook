@@ -277,7 +277,7 @@ impl Keyring {
                 .any(|existing| existing.app_id == member.app_id)
             {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "app key is already a member of this keyring".to_owned(),
+                    crate::DeviceIdentityFailure::AlreadyMember,
                 ));
             }
             self.members.push(member);
@@ -330,12 +330,12 @@ impl Keyring {
                 .position(|member| &member.app_id == app_id)
             else {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "app key is not a member of this keyring".to_owned(),
+                    crate::DeviceIdentityFailure::NotMember,
                 ));
             };
             if self.members.len() == 1 {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring must keep at least one app key".to_owned(),
+                    crate::DeviceIdentityFailure::LastApp,
                 ));
             }
             for vault_dek in &mut self.vault_deks {

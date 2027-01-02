@@ -342,16 +342,12 @@ pub struct EnrollmentKeyringTarget {
 }
 
 impl EnrollmentKeyringTarget {
-    fn check(&self) -> EnrollmentResult<()> {
+    fn check(&self) -> Result<(), EnrollmentField> {
         self.keyring_id
             .check_encoding()
-            .map_err(|_| EnrollmentError::MissingField {
-                field: EnrollmentField::IdentityId,
-            })?;
+            .map_err(EnrollmentField::IdentityId)?;
         if self.label.trim().is_empty() {
-            return Err(EnrollmentError::MissingField {
-                field: EnrollmentField::IdentityLabel,
-            });
+            return Err(EnrollmentField::IdentityLabel);
         }
         Ok(())
     }
@@ -522,14 +518,14 @@ pub enum EnrollmentKdf {
     Pbkdf2Sha256,
     #[strum(disabled)]
     #[serde(skip_serializing)]
-    Unsupported,
+    Unsupported(strum::ParseError),
 }
 
 impl From<String> for EnrollmentKdf {
     fn from(value: String) -> Self {
         match value.parse() {
             Ok(algorithm) => algorithm,
-            Err(_) => Self::Unsupported,
+            Err(error) => Self::Unsupported(error),
         }
     }
 }
@@ -542,14 +538,14 @@ pub enum EnrollmentCipher {
     AesGcm256,
     #[strum(disabled)]
     #[serde(skip_serializing)]
-    Unsupported,
+    Unsupported(strum::ParseError),
 }
 
 impl From<String> for EnrollmentCipher {
     fn from(value: String) -> Self {
         match value.parse() {
             Ok(algorithm) => algorithm,
-            Err(_) => Self::Unsupported,
+            Err(error) => Self::Unsupported(error),
         }
     }
 }
@@ -602,7 +598,9 @@ impl EnrollmentProvider {
                 }
                 .check_plausibility()?;
                 match storage_target_id.trim() {
-                    "" => Err(EnrollmentError::MalformedSharedProviderGrant),
+                    "" => Err(EnrollmentError::MalformedSharedProviderGrant(
+                        crate::SharedGrantError::Invalid,
+                    )),
                     _ => Ok(()),
                 }
             }
@@ -616,7 +614,9 @@ impl EnrollmentProvider {
                 .check_plausibility()?;
                 match storage_target_id.trim().strip_prefix("icloud-share-v1:") {
                     Some(_) => Ok(()),
-                    None => Err(EnrollmentError::MalformedSharedProviderGrant),
+                    None => Err(EnrollmentError::MalformedSharedProviderGrant(
+                        crate::SharedGrantError::Invalid,
+                    )),
                 }
             }
         }
@@ -629,9 +629,15 @@ pub struct EnrollmentEmail<'a> {
 }
 impl EnrollmentEmail<'_> {
     pub fn check_plausibility(self) -> EnrollmentResult<()> {
+        self.validate()
+            .map_err(crate::SharedGrantError::Account)
+            .map_err(EnrollmentError::MalformedSharedProviderGrant)
+    }
+
+    pub fn validate(self) -> crate::ValidationResult<()> {
         let trimmed = self.value.trim();
         let Some((local, domain)) = trimmed.split_once('@') else {
-            return Err(EnrollmentError::MalformedSharedProviderGrant);
+            return Err(crate::ValidationError::SharedJoinerIdentityInvalid);
         };
         if !local.is_empty()
             && domain.contains('.')
@@ -641,7 +647,7 @@ impl EnrollmentEmail<'_> {
         {
             Ok(())
         } else {
-            Err(EnrollmentError::MalformedSharedProviderGrant)
+            Err(crate::ValidationError::SharedJoinerIdentityInvalid)
         }
     }
 }
@@ -756,7 +762,7 @@ mod tests {
         ] {
             assert!(matches!(
                 EnrollmentEmail { value }.check_plausibility(),
-                Err(EnrollmentError::MalformedSharedProviderGrant)
+                Err(EnrollmentError::MalformedSharedProviderGrant(_))
             ));
         }
     }
@@ -788,7 +794,7 @@ mod tests {
         ));
         assert!(matches!(
             missing_target.validate(),
-            Err(EnrollmentError::MalformedSharedProviderGrant)
+            Err(EnrollmentError::MalformedSharedProviderGrant(_))
         ));
         // Enrollment checks this prefix; parsing the share target belongs elsewhere.
         EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
@@ -802,7 +808,7 @@ mod tests {
         ));
         assert!(matches!(
             wrong_case.validate(),
-            Err(EnrollmentError::MalformedSharedProviderGrant)
+            Err(EnrollmentError::MalformedSharedProviderGrant(_))
         ));
         // The invite names the authorized iCloud account the new device uses.
         let missing_account = EnrollmentProvider::from(SharedEnrollmentProvider::icloud(
@@ -811,7 +817,7 @@ mod tests {
         ));
         assert!(matches!(
             missing_account.validate(),
-            Err(EnrollmentError::MalformedSharedProviderGrant)
+            Err(EnrollmentError::MalformedSharedProviderGrant(_))
         ));
         Ok(())
     }

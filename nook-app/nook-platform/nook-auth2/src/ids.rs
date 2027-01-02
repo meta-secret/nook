@@ -320,7 +320,7 @@ impl TryFrom<&SecretId> for VaultMetadataKey {
         if let Ok(id) = AppId::parse(key) {
             return Ok(Self::Join(id));
         }
-        Err(crate::MultiDeviceError::MissingSecretType { key: key.clone() })
+        Err(crate::MultiDeviceError::MissingSecretType)
     }
 }
 

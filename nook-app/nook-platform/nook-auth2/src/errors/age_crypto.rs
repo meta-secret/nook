@@ -1,5 +1,7 @@
 //! Shared age crate encryption/decryption errors (age PQ and scrypt).
 
+use super::{AgeHeaderError, AgeReadError};
+use std::{io, str::Utf8Error};
 use thiserror::Error;
 
 #[derive(Debug, Error, strum::EnumDiscriminants)]
@@ -9,62 +11,62 @@ use thiserror::Error;
 #[strum_discriminants(doc = "Which age operation failed, without its library message.")]
 pub enum AgeCryptoError {
     #[error("Age encryption setup error: {0}")]
-    EncryptSetup(String),
+    EncryptSetup(#[source] age::EncryptError),
 
     #[error("Age armor wrap error: {0}")]
-    ArmorWrap(String),
+    ArmorWrap(#[source] io::Error),
 
     #[error("Age encryption error: {0}")]
-    Encrypt(String),
+    Encrypt(#[source] io::Error),
 
     #[error("Age write error: {0}")]
-    Write(String),
+    Write(#[source] io::Error),
 
     #[error("Age finish error: {0}")]
-    Finish(String),
+    Finish(#[source] io::Error),
 
     #[error("Age armor finish error: {0}")]
-    ArmorFinish(String),
+    ArmorFinish(#[source] io::Error),
 
     #[error("Invalid UTF-8 age armor: {0}")]
-    InvalidUtf8Armor(String),
+    InvalidUtf8Armor(#[source] Utf8Error),
 
     #[error("Age decryption setup error: {0}")]
-    DecryptSetup(String),
+    DecryptSetup(#[source] AgeHeaderError),
 
     #[error("Age decryption error: {0}")]
-    Decrypt(String),
+    Decrypt(#[source] age::DecryptError),
 
     #[error("Age read error: {0}")]
-    Read(String),
+    Read(#[source] AgeReadError),
 
     #[error("Envelope encryption setup error: {0}")]
-    EnvelopeEncryptSetup(String),
+    EnvelopeEncryptSetup(#[source] age::EncryptError),
 
     #[error("Envelope armor wrap error: {0}")]
-    EnvelopeArmorWrap(String),
+    EnvelopeArmorWrap(#[source] io::Error),
 
     #[error("Envelope encryption error: {0}")]
-    EnvelopeEncrypt(String),
+    EnvelopeEncrypt(#[source] io::Error),
 
     #[error("Envelope write error: {0}")]
-    EnvelopeWrite(String),
+    EnvelopeWrite(#[source] io::Error),
 
     #[error("Envelope finish error: {0}")]
-    EnvelopeFinish(String),
+    EnvelopeFinish(#[source] io::Error),
 
     #[error("Envelope armor finish error: {0}")]
-    EnvelopeArmorFinish(String),
+    EnvelopeArmorFinish(#[source] io::Error),
 
     #[error("Envelope armor is not UTF-8: {0}")]
-    EnvelopeInvalidUtf8(String),
+    EnvelopeInvalidUtf8(#[source] Utf8Error),
 
     #[error("Envelope decryption setup error: {0}")]
-    EnvelopeDecryptSetup(String),
+    EnvelopeDecryptSetup(#[source] AgeHeaderError),
 
     #[error("Envelope decryption error (wrong password?): {0}")]
-    EnvelopeDecrypt(String),
+    EnvelopeDecrypt(#[source] age::DecryptError),
 
     #[error("Envelope read error: {0}")]
-    EnvelopeRead(String),
+    EnvelopeRead(#[source] AgeReadError),
 }

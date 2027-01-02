@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::{RecoveryPassphraseError, RecoveryPhrase};
+use crate::RecoverySealError;
+use crate::wire::UnlockedDeviceIdentity;
 use crate::{AgeArmoredCiphertext, AppKey, DeviceIdentitySecret, SigningSeedHex};
 
 /// The scrypt work factor (log2 N) of a recovery seal.
@@ -99,30 +101,33 @@ impl RecoverySecret {
                 encryption_secret: self.app_key.secret_string(),
                 signing_seed: &self.signing_seed,
             })
-            .map_err(|error| RecoveryPassphraseError::Unreadable(error.to_string()))?,
+            .map_err(RecoverySealError::Serialize)?,
         );
         let ScryptWorkFactor(work_factor) = ScryptWorkFactor::RECOVERY;
         let mut recipient = scrypt::Recipient::new(phrase.scrypt_passphrase());
         recipient.set_work_factor(work_factor);
-        let seal_failed =
-            |error: &dyn fmt::Display| RecoveryPassphraseError::Unreadable(error.to_string());
         let encryptor =
             age::Encryptor::with_recipients(iter::once(&recipient as &dyn age::Recipient))
-                .map_err(|error| seal_failed(&error))?;
+                .map_err(RecoverySealError::EncryptSetup)?;
         let mut armored = Vec::new();
         let armor = ArmoredWriter::wrap_output(&mut armored, Format::AsciiArmor)
-            .map_err(|error| seal_failed(&error))?;
+            .map_err(RecoverySealError::Write)?;
         let mut writer = encryptor
             .wrap_output(armor)
-            .map_err(|error| seal_failed(&error))?;
+            .map_err(RecoverySealError::Write)?;
         writer
             .write_all(&plaintext)
-            .map_err(|error| seal_failed(&error))?;
+            .map_err(RecoverySealError::Write)?;
         writer
             .finish()
             .and_then(ArmoredWriter::finish)
-            .map_err(|error| seal_failed(&error))?;
-        let text = String::from_utf8(armored).map_err(|error| seal_failed(&error))?;
+            .map_err(RecoverySealError::Write)?;
+        let text = String::from_utf8(armored).map_err(|error| {
+            use zeroize::Zeroize;
+            let reason = error.utf8_error();
+            error.into_bytes().zeroize();
+            RecoverySealError::Text(reason)
+        })?;
         Ok(RecoverySealedSecret(
             AgeArmoredCiphertext::from_trusted_armored(text),
         ))
@@ -147,28 +152,27 @@ impl RecoverySealedSecret {
         let ScryptWorkFactor(work_factor) = ScryptWorkFactor::RECOVERY;
         let mut identity = scrypt::Identity::new(phrase.scrypt_passphrase());
         identity.set_max_work_factor(work_factor);
-        let unreadable =
-            |error: &dyn fmt::Display| RecoveryPassphraseError::Unreadable(error.to_string());
         let decryptor =
             age::Decryptor::new_buffered(ArmoredReader::new(ciphertext.as_str().as_bytes()))
-                .map_err(|error| unreadable(&error))?;
+                .map_err(|error| RecoverySealError::Header(error.into()))?;
         let mut reader = decryptor
             .decrypt(iter::once(&identity as &dyn age::Identity))
             .map_err(|error| match error {
                 DecryptError::DecryptionFailed | DecryptError::NoMatchingKeys => {
-                    RecoveryPassphraseError::WrongWords
+                    RecoveryPassphraseError::WrongWords(error)
                 }
-                other => unreadable(&other),
+                other => RecoverySealError::Decrypt(other).into(),
             })?;
         let mut plaintext = Zeroizing::new(Vec::new());
         reader
             .read_to_end(&mut plaintext)
-            .map_err(|error| unreadable(&error))?;
-        let keys: RecoveredKeys = serde_json::from_slice(&plaintext).map_err(|_| {
-            RecoveryPassphraseError::Unreadable("invalid recovery key payload".to_owned())
-        })?;
-        let app_key =
-            AppKey::try_from(&keys.encryption_secret).map_err(|error| unreadable(&error))?;
+            .map_err(|error| RecoverySealError::Read(error.into()))?;
+        let keys: RecoveredKeys = serde_json::from_slice(&plaintext)
+            .map_err(|error| RecoverySealError::Payload(error.into()))?;
+        let app_key = AppKey::from(
+            UnlockedDeviceIdentity::try_from(keys.encryption_secret)
+                .map_err(RecoverySealError::Identity)?,
+        );
         Ok(RecoverySecret {
             app_key,
             signing_seed: keys.signing_seed,
@@ -180,6 +184,7 @@ impl RecoverySealedSecret {
 mod tests {
     use super::*;
     use crate::{RecoveryStrength, TypedRecoveryWords};
+    use std::error::Error;
 
     #[test]
     fn the_words_open_the_seal_and_other_words_fail_closed() -> anyhow::Result<()> {
@@ -201,9 +206,15 @@ mod tests {
         assert_eq!(opened.signing_seed(), secret.signing_seed());
 
         let other = RecoveryPhrase::generate(RecoveryStrength::Standard)?;
+        let Err(error) = sealed.unseal(&other) else {
+            anyhow::bail!("wrong recovery words opened the seal");
+        };
+        assert!(matches!(error, RecoveryPassphraseError::WrongWords(_)));
         assert!(matches!(
-            sealed.unseal(&other),
-            Err(RecoveryPassphraseError::WrongWords)
+            error
+                .source()
+                .and_then(|cause| cause.downcast_ref::<DecryptError>()),
+            Some(DecryptError::NoMatchingKeys | DecryptError::DecryptionFailed)
         ));
         Ok(())
     }

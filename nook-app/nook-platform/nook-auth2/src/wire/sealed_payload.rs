@@ -8,12 +8,12 @@ use crate::{
     EnrollmentKeyringTarget, EnrollmentProviders, EnrollmentResult, InviteSigningSeed,
     KeyringInviteId, KeyringVaultEventId, MultiDeviceError, MultiDeviceResult, StoreId,
 };
+use crate::{EnrollmentDecryptionError, PayloadWriteError};
 use aes_gcm::{
     Aes256Gcm,
     aead::{AeadInOut, Nonce, Tag},
 };
 use serde::Serialize;
-use serde_json::Error as JsonError;
 use std::io::{self, ErrorKind, Write};
 use zeroize::Zeroizing;
 
@@ -63,20 +63,18 @@ enum PayloadBuffer {
 }
 
 impl PayloadBuffer {
-    fn encode(self, payload: &impl Serialize) -> serde_json::Result<Zeroizing<Vec<u8>>> {
+    fn encode(self, payload: &impl Serialize) -> Result<Zeroizing<Vec<u8>>, PayloadWriteError> {
         let mut size = PayloadLength::default();
         serde_json::to_writer(&mut size, payload)?;
         let PayloadLength(length) = size;
         let capacity = match self {
             Self::Enrollment => length
                 .checked_add(Tag::<Aes256Gcm>::default().len())
-                .ok_or_else(|| JsonError::io(ErrorKind::FileTooLarge.into()))?,
+                .ok_or(PayloadWriteError::TooLarge)?,
             Self::EpochRecovery => length,
         };
         let mut plaintext = Zeroizing::new(Vec::new());
-        plaintext
-            .try_reserve_exact(capacity)
-            .map_err(|_| JsonError::io(ErrorKind::OutOfMemory.into()))?;
+        plaintext.try_reserve_exact(capacity)?;
         plaintext.resize(length, 0);
         serde_json::to_writer(plaintext.as_mut_slice(), payload)?;
         Ok(plaintext)
@@ -149,7 +147,7 @@ impl EnrollmentTransfer<'_> {
         encryption
             .cipher
             .encrypt_in_place(encryption.nonce, &[], &mut *buffer)
-            .map_err(|_| EnrollmentError::WrongPassword)?;
+            .map_err(EnrollmentDecryptionError::Encrypt)?;
         Ok(buffer)
     }
 }

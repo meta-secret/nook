@@ -123,7 +123,7 @@ impl DetachedKeyring {
             return Err(KeyringDirectoryRejection {
                 directory,
                 cause: MultiDeviceError::InvalidDeviceIdentity(
-                    "retired app key does not belong to the selected keyring".to_owned(),
+                    crate::DeviceIdentityFailure::RetiredApp,
                 ),
             });
         };

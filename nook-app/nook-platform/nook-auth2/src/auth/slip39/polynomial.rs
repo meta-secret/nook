@@ -33,7 +33,9 @@ impl SecretPolynomial {
             || secret.len() < 16
             || !secret.len().is_multiple_of(2)
         {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         if threshold == 1 {
             return Ok((0..share_count)
@@ -50,8 +52,7 @@ impl SecretPolynomial {
             let mut value = Zeroizing::new(vec![0_u8; secret.len()]);
             RandomBytes::fill(&mut value)?;
             shares.push(RawShare {
-                index: u8::try_from(index)
-                    .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?,
+                index: u8::try_from(index).map_err(crate::SentinelShareError::Index)?,
                 value,
             });
         }
@@ -74,8 +75,7 @@ impl SecretPolynomial {
         });
 
         for index in random_share_count..usize::from(share_count) {
-            let index =
-                u8::try_from(index).map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
+            let index = u8::try_from(index).map_err(crate::SentinelShareError::Index)?;
             shares.push(RawShare {
                 index,
                 value: Self::interpolate(&base_points, index)?,
@@ -95,37 +95,39 @@ impl SecretPolynomial {
             });
         }
         if threshold == 1 {
-            return shares
-                .first()
-                .map(|share| share.value.clone())
-                .ok_or(MultiDeviceError::InvalidSentinelShareEncoding);
+            return shares.first().map(|share| share.value.clone()).ok_or(
+                MultiDeviceError::InvalidSentinelShareEncoding(crate::SentinelShareError::Invalid),
+            );
         }
 
         let secret = Self::interpolate(shares, SECRET_INDEX)?;
         let digest_share = Self::interpolate(shares, DIGEST_INDEX)?;
-        let digest = digest_share
-            .get(..DIGEST_BYTES)
-            .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
-        let random_part = digest_share
-            .get(DIGEST_BYTES..)
-            .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+        let digest = digest_share.get(..DIGEST_BYTES).ok_or(
+            MultiDeviceError::InvalidSentinelShareEncoding(crate::SentinelShareError::Invalid),
+        )?;
+        let random_part = digest_share.get(DIGEST_BYTES..).ok_or(
+            MultiDeviceError::InvalidSentinelShareEncoding(crate::SentinelShareError::Invalid),
+        )?;
         if digest != ShareDigest::new(random_part, &secret).compute() {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         Ok(secret)
     }
 
     fn interpolate(shares: &[RawShare], target: u8) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
-        let length = shares
-            .first()
-            .map(|share| share.value.len())
-            .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+        let length = shares.first().map(|share| share.value.len()).ok_or(
+            MultiDeviceError::InvalidSentinelShareEncoding(crate::SentinelShareError::Invalid),
+        )?;
         let indexes = shares
             .iter()
             .map(|share| share.index)
             .collect::<BTreeSet<_>>();
         if indexes.len() != shares.len() || shares.iter().any(|share| share.value.len() != length) {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         if let Some(share) = shares.iter().find(|share| share.index == target) {
             return Ok(share.value.clone());
@@ -259,7 +261,9 @@ impl FieldElement {
 
     fn divide(numerator: u8, denominator: u8) -> MultiDeviceResult<u8> {
         if denominator == 0 {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         if numerator == 0 {
             return Ok(0);

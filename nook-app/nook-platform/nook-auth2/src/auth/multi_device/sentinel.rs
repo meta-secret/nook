@@ -110,7 +110,8 @@ pub struct CreateSentinelRootShareRecordsForRecipientsRequest<'a> {
 
 impl SentinelShareEnvelope {
     pub fn parse_sentinel_share_envelope(value: &str) -> MultiDeviceResult<SentinelShareEnvelope> {
-        serde_json::from_str(value).map_err(MultiDeviceError::SentinelShareJson)
+        serde_json::from_str(value)
+            .map_err(|error| MultiDeviceError::SentinelShareJson(error.into()))
     }
 }
 
@@ -140,16 +141,19 @@ impl SentinelShareEnvelope {
             threshold,
         } = request;
         let required_participants = SentinelParticipantCount::from(
-            u8::try_from(recipients.len())
-                .map_err(|_| MultiDeviceError::InvalidSentinelThreshold)?,
+            u8::try_from(recipients.len()).map_err(crate::SentinelThresholdError::Count)?,
         );
         if !threshold.is_valid_for(required_participants) {
-            return Err(MultiDeviceError::InvalidSentinelThreshold);
+            return Err(MultiDeviceError::InvalidSentinelThreshold(
+                crate::SentinelThresholdError::Policy,
+            ));
         }
         let mut participants = BTreeSet::new();
         for (device_id, public_key) in recipients {
             if public_key.try_app_id()? != *device_id {
-                return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+                return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                    crate::SentinelPayloadError::Invalid,
+                ));
             }
             if !participants.insert(device_id) {
                 return Err(MultiDeviceError::DuplicateSentinelGenesisParticipant {
@@ -173,8 +177,7 @@ impl SentinelShareEnvelope {
             .enumerate()
             .map(|(offset, ((device_id, public_key), share))| {
                 let share_index = SentinelShareIndex::from(
-                    u8::try_from(offset + 1)
-                        .map_err(|_| MultiDeviceError::InvalidSentinelThreshold)?,
+                    u8::try_from(offset + 1).map_err(crate::SentinelThresholdError::Count)?,
                 );
                 let plaintext = SentinelSharePlaintext {
                     version: SentinelShareVersion::CURRENT,
@@ -185,7 +188,8 @@ impl SentinelShareEnvelope {
                 };
                 let json = Zeroizing::new(
                     serde_json::to_vec(&plaintext)
-                        .map_err(|_| MultiDeviceError::SentinelSharePayload)?,
+                        .map_err(crate::SentinelPayloadError::Serialize)
+                        .map_err(MultiDeviceError::SentinelSharePayload)?,
                 );
                 let envelope = SentinelShareEnvelope {
                     version: SentinelShareVersion::CURRENT,
@@ -284,7 +288,7 @@ mod tests {
                     threshold: 2.into(),
                 },
             ),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
         ));
     }
 
@@ -382,7 +386,7 @@ mod tests {
         .reconstruct();
         assert!(matches!(
             rejected,
-            Err(MultiDeviceError::InvalidSentinelShareEncoding)
+            Err(MultiDeviceError::InvalidSentinelShareEncoding(_))
         ));
 
         let reconstructed = SentinelKeyReconstruction::from_opened(

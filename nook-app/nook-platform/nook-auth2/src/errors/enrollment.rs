@@ -1,6 +1,53 @@
 //! Enrollment-code envelope and crypto errors.
 
+use super::{JsonInputError, PayloadWriteError, ProtectionFieldError, ValidationError};
 use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum EnrollmentParameterError {
+    #[error("Unsupported enrollment key derivation algorithm.")]
+    Kdf(#[source] strum::ParseError),
+    #[error("Unsupported enrollment cipher.")]
+    Cipher(#[source] strum::ParseError),
+    #[error("Unsupported enrollment work factor.")]
+    WorkFactor,
+}
+
+#[derive(Debug, Error)]
+pub enum EnrollmentCodeError {
+    #[error("The enrollment code does not match the requested entry.")]
+    Invalid,
+    #[error("The enrollment code is empty.")]
+    Empty,
+    #[error("Invalid enrollment code encoding.")]
+    Encoding(#[source] ProtectionFieldError),
+    #[error("Invalid enrollment code JSON.")]
+    Json(#[source] JsonInputError),
+    #[error("Invalid enrollment initialization vector length.")]
+    IvLength,
+}
+
+#[derive(Debug, Error)]
+pub enum EnrollmentDecryptionError {
+    #[error("Invalid enrollment payload.")]
+    Payload,
+    #[error("Failed to decode the enrollment payload.")]
+    Decode(#[source] JsonInputError),
+    #[error("Invalid enrollment keyring.")]
+    Keyring(#[source] EnrollmentField),
+    #[error("Enrollment encryption failed.")]
+    Encrypt(#[source] aes_gcm::Error),
+    #[error("Enrollment authentication failed.")]
+    Decrypt(#[source] aes_gcm::Error),
+}
+
+#[derive(Debug, Error)]
+pub enum SharedGrantError {
+    #[error("Invalid shared provider grant.")]
+    Invalid,
+    #[error("Invalid shared provider account.")]
+    Account(#[source] ValidationError),
+}
 
 pub type EnrollmentResult<T> = Result<T, EnrollmentError>;
 
@@ -15,7 +62,7 @@ pub enum EnrollmentRandomError {
 }
 
 /// Stable enrollment diagnostics distinguish the stored identity from the keyring input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[derive(Debug, PartialEq, Eq, Error, strum::Display)]
 #[strum(serialize_all = "snake_case")]
 pub enum EnrollmentField {
     Salt,
@@ -24,10 +71,10 @@ pub enum EnrollmentField {
     #[strum(serialize = "ct")]
     Ciphertext,
     IssuedAt,
-    IdentityId,
+    IdentityId(#[source] ValidationError),
     IdentityLabel,
     InviteVaults,
-    KeyringId,
+    KeyringId(#[source] ValidationError),
 }
 
 #[derive(Debug, Error, strum::EnumDiscriminants)]
@@ -46,10 +93,10 @@ pub enum EnrollmentError {
     DecryptPasswordRequired,
 
     #[error("Invalid enrollment code.")]
-    InvalidCode,
+    InvalidCode(#[from] EnrollmentCodeError),
 
     #[error("Unsupported enrollment encryption parameters.")]
-    UnsupportedEncryptionParameters,
+    UnsupportedEncryptionParameters(#[from] EnrollmentParameterError),
 
     #[error("Enrollment code is missing KDF parameters.")]
     MissingKdfParameters,
@@ -61,7 +108,10 @@ pub enum EnrollmentError {
     InvalidEntryLabel,
 
     #[error("Enrollment code is missing {field}.")]
-    MissingField { field: EnrollmentField },
+    MissingField {
+        #[from]
+        field: EnrollmentField,
+    },
 
     #[error("Enrollment code is missing provider details.")]
     MissingProviderDetails,
@@ -76,22 +126,22 @@ pub enum EnrollmentError {
     MalformedS3Provider,
 
     #[error("Shared provider grant in enrollment code is malformed.")]
-    MalformedSharedProviderGrant,
+    MalformedSharedProviderGrant(#[from] SharedGrantError),
 
     #[error("Unsupported provider type: {provider_type}")]
     UnsupportedProviderType { provider_type: String },
 
     #[error("This passphrase does not decrypt this enrollment code.")]
-    WrongPassword,
+    WrongPassword(#[from] EnrollmentDecryptionError),
 
     #[error("Failed to generate enrollment random bytes: {0}")]
     RandomBytes(#[from] EnrollmentRandomError),
 
     #[error("Failed to serialize enrollment code")]
-    Serialize(#[source] serde_json::Error),
+    Serialize(#[source] PayloadWriteError),
 
     #[error("Failed to parse enrollment code JSON")]
-    Json(#[source] serde_json::Error),
+    Json(#[source] JsonInputError),
 }
 
 #[cfg(test)]

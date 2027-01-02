@@ -104,7 +104,7 @@ impl Keyring {
             KeyringMemberKeyBinding::DifferentKeyMaterial
         ) {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "existing app id has different key material".to_owned(),
+                crate::DeviceIdentityFailure::AppKeyMismatch,
             ));
         }
         let mut changed = false;
@@ -129,7 +129,7 @@ impl Keyring {
                         KeyringMemberKeyBinding::DifferentKeyMaterial
                     ) {
                         return Err(MultiDeviceError::InvalidDeviceIdentity(
-                            "replicated member has different key material".to_owned(),
+                            crate::DeviceIdentityFailure::ReplicatedKeyMismatch,
                         ));
                     }
                     if local.signing_public_key != replicated.signing_public_key

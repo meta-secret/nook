@@ -69,7 +69,9 @@ impl SentinelUnlockPolicy {
         if !self.threshold.is_valid_for(self.required_participants)
             || !self.required_participants.is_supported_quorum()
         {
-            return Err(MultiDeviceError::InvalidSentinelThreshold);
+            return Err(MultiDeviceError::InvalidSentinelThreshold(
+                crate::SentinelThresholdError::Policy,
+            ));
         }
         Ok(())
     }
@@ -383,7 +385,9 @@ impl ContextBoundSentinelUnlock<'_> {
             response.verify_signature()?;
             let plaintext = requester_identity.open_utf8(&response.ciphertext)?;
             let contribution: SentinelUnlockContribution = serde_json::from_str(plaintext.as_str())
-                .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)?;
+                .map_err(crate::JsonInputError::from)
+                .map_err(crate::SentinelPayloadError::Json)
+                .map_err(MultiDeviceError::InvalidSentinelUnlockPayload)?;
             if contribution.version != response.version
                 || contribution.session_id != response.session_id
                 || contribution.store_id != response.store_id
@@ -399,7 +403,9 @@ impl ContextBoundSentinelUnlock<'_> {
                 || !device_ids.insert(contribution.participant_device_id.clone())
                 || !share_indices.insert(contribution.opened_share.share_index)
             {
-                return Err(MultiDeviceError::InvalidSentinelUnlockPayload);
+                return Err(MultiDeviceError::InvalidSentinelUnlockPayload(
+                    crate::SentinelPayloadError::Invalid,
+                ));
             }
             opened.push(contribution.opened_share);
         }
@@ -419,7 +425,7 @@ impl SentinelUnlockRequest {
         self.requester_signing_public_key.verify_signature(
             &self.signature,
             &self.signing_bytes()?,
-            || MultiDeviceError::InvalidSentinelUnlockSignature,
+            MultiDeviceError::InvalidSentinelUnlockSignature,
         )
     }
     fn signing_bytes(&self) -> MultiDeviceResult<Vec<u8>> {
@@ -432,7 +438,8 @@ impl SentinelUnlockRequest {
             &self.requester_encryption_public_key,
             &self.requester_signing_public_key,
         ))
-        .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)
+        .map_err(crate::SentinelPayloadError::Serialize)
+        .map_err(MultiDeviceError::InvalidSentinelUnlockPayload)
     }
 }
 
@@ -616,7 +623,7 @@ mod tests {
         tampered_request.policy.threshold = 3.into();
         assert!(matches!(
             tampered_request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing)),
-            Err(MultiDeviceError::InvalidSentinelUnlockSignature)
+            Err(MultiDeviceError::InvalidSentinelUnlockSignature(_))
         ));
 
         let response = fixture.response(&first_request, 0)?;
@@ -635,7 +642,7 @@ mod tests {
             Fixture::rejected_collection(first_session, tampered_response)?;
         assert!(matches!(
             error,
-            MultiDeviceError::InvalidSentinelUnlockSignature
+            MultiDeviceError::InvalidSentinelUnlockSignature(_)
         ));
         assert_eq!(usize::from(first_session.status().collected), 0);
         Ok(())
@@ -657,7 +664,7 @@ mod tests {
 
         assert!(matches!(
             request.check(&DeviceSigningPublicKey::from(&fixture.requester_signing)),
-            Err(MultiDeviceError::InvalidSentinelUnlockPayload)
+            Err(MultiDeviceError::InvalidSentinelUnlockPayload(_))
         ));
         Ok(())
     }
@@ -671,17 +678,17 @@ mod tests {
         invalid_policy.policy.threshold = 1.into();
         assert!(matches!(
             invalid_policy.check(&wrong_key),
-            Err(MultiDeviceError::InvalidSentinelThreshold)
+            Err(MultiDeviceError::InvalidSentinelThreshold(_))
         ));
         let mut invalid_signature = request.clone();
         invalid_signature.signature = "00".to_owned();
         assert!(matches!(
             invalid_signature.check(&wrong_key),
-            Err(MultiDeviceError::InvalidSentinelUnlockSignature)
+            Err(MultiDeviceError::InvalidSentinelUnlockSignature(_))
         ));
         assert!(matches!(
             request.check(&wrong_key),
-            Err(MultiDeviceError::InvalidSentinelUnlockPayload)
+            Err(MultiDeviceError::InvalidSentinelUnlockPayload(_))
         ));
         Ok(())
     }
@@ -725,7 +732,7 @@ mod tests {
                     .ok_or_else(|| anyhow::anyhow!("fixture must contain its first participant"))?,
                 &Fixture::signing_key(1)
             ),
-            Err(MultiDeviceError::InvalidSentinelUnlockPayload)
+            Err(MultiDeviceError::InvalidSentinelUnlockPayload(_))
         ));
         Ok(())
     }

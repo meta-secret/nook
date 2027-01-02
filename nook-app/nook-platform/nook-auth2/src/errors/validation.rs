@@ -1,8 +1,10 @@
 //! Input validation and prefixed vault identifier errors.
 
 use hmac::digest::InvalidLength;
+use nook_authenticator_domain::AuthenticatorDomainError;
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
+use std::{num::ParseIntError, ptr, str::Utf8Error};
 use strum::EnumDiscriminants;
 use thiserror::Error;
 use tsify::Tsify;
@@ -38,6 +40,53 @@ pub enum SymmetricKeyError {
     InviteSeed(#[source] SigningSeedError),
 }
 
+#[derive(Debug, PartialEq, Eq, Error)]
+pub enum AuthenticatorSecretError {
+    #[error("Invalid authenticator secret.")]
+    Invalid,
+    #[error("Invalid authenticator key length.")]
+    Hmac(#[source] InvalidLength),
+}
+
+#[derive(Debug, PartialEq, Eq, Error)]
+pub enum AuthenticatorUriError {
+    #[error("Invalid otpauth URI syntax.")]
+    Syntax,
+    #[error("{0}")]
+    Algorithm(#[from] AuthenticatorDomainError),
+    #[error("{0}")]
+    Number(#[from] ParseIntError),
+    #[error("{0}")]
+    Text(#[from] Utf8Error),
+}
+
+#[derive(Debug, Clone, Copy, Error)]
+pub enum AuthenticatorIssuerHostsError {
+    #[error("Bundled authenticator issuer catalog is invalid.")]
+    InvalidBundledCatalog(#[source] &'static serde_json::Error),
+}
+
+impl PartialEq for AuthenticatorIssuerHostsError {
+    fn eq(&self, other: &Self) -> bool {
+        let Self::InvalidBundledCatalog(left) = self;
+        let Self::InvalidBundledCatalog(right) = other;
+        ptr::eq(*left, *right)
+    }
+}
+impl Eq for AuthenticatorIssuerHostsError {}
+
+#[derive(Debug, PartialEq, Eq, Error)]
+pub enum CreditCardExpirationError {
+    #[error("Invalid credit card expiration.")]
+    Invalid,
+    #[error("Invalid credit card expiration number.")]
+    Number(#[source] ParseIntError),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("Expected a real calendar date written as YYYY-MM-DD.")]
+pub struct CalendarDateError;
+
 /// Why an input was rejected. [`ValidationKind`] names the same reason
 /// without the rejected text, so it can cross the WASM boundary and be logged.
 #[derive(Debug, Error, PartialEq, Eq, EnumDiscriminants)]
@@ -46,17 +95,17 @@ pub enum SymmetricKeyError {
 #[strum_discriminants(serde(rename_all = "camelCase"))]
 #[strum_discriminants(doc = "Why an input was rejected, without the rejected text.")]
 pub enum ValidationError {
-    #[error("{}:{mode}", keys::ErrorsKey::ValidationUnknownStorageMode)]
-    UnknownStorageMode { mode: String },
+    #[error("{}", keys::ErrorsKey::ValidationUnknownStorageMode)]
+    UnknownStorageMode,
 
-    #[error("{}:{mode}", keys::ErrorsKey::ValidationUnknownDeviceMode)]
-    UnknownDeviceMode { mode: String },
+    #[error("{}", keys::ErrorsKey::ValidationUnknownDeviceMode)]
+    UnknownDeviceMode,
 
-    #[error("{}:{vault_type}", keys::ErrorsKey::ValidationUnknownVaultType)]
-    UnknownVaultType { vault_type: String },
+    #[error("{}", keys::ErrorsKey::ValidationUnknownVaultType)]
+    UnknownVaultType,
 
-    #[error("{}:{application}", keys::ErrorsKey::ValidationUnknownVaultApplication)]
-    UnknownVaultApplication { application: String },
+    #[error("{}", keys::ErrorsKey::ValidationUnknownVaultApplication)]
+    UnknownVaultApplication(#[source] strum::ParseError),
 
     #[error(
         "{}:{application}:{vault_type}",
@@ -76,11 +125,8 @@ pub enum ValidationError {
     )]
     ExtensionApprovalApplicationForbidden { application: String },
 
-    #[error(
-        "{}:{replication_type}",
-        keys::ErrorsKey::ValidationUnknownReplicationType
-    )]
-    UnknownReplicationType { replication_type: String },
+    #[error("{}", keys::ErrorsKey::ValidationUnknownReplicationType)]
+    UnknownReplicationType,
 
     /// The provider is a kind label: `github`, `google-drive`, `s3`, and so on.
     #[error(
@@ -255,19 +301,19 @@ pub enum ValidationError {
     AuthenticatorIssuerRequired,
 
     #[error("{}", keys::ErrorsKey::ValidationAuthenticatorSecretInvalid)]
-    AuthenticatorSecretInvalid,
+    AuthenticatorSecretInvalid(#[from] AuthenticatorSecretError),
 
     #[error("{}", keys::ErrorsKey::ValidationAuthenticatorIssuerCatalogInvalid)]
-    AuthenticatorIssuerCatalogInvalid,
+    AuthenticatorIssuerCatalogInvalid(#[from] AuthenticatorIssuerHostsError),
 
     #[error("{}", keys::ErrorsKey::ValidationAuthenticatorDigitsInvalid)]
-    AuthenticatorDigitsInvalid,
+    AuthenticatorDigitsInvalid(#[source] AuthenticatorDomainError),
 
     #[error("{}", keys::ErrorsKey::ValidationAuthenticatorPeriodInvalid)]
-    AuthenticatorPeriodInvalid,
+    AuthenticatorPeriodInvalid(#[source] AuthenticatorDomainError),
 
     #[error("{}", keys::ErrorsKey::ValidationAuthenticatorUriInvalid)]
-    AuthenticatorUriInvalid,
+    AuthenticatorUriInvalid(#[from] AuthenticatorUriError),
 
     #[error("{}", keys::ErrorsKey::ValidationAuthenticatorBackupCodesInvalid)]
     AuthenticatorBackupCodesInvalid,
@@ -279,7 +325,7 @@ pub enum ValidationError {
     CreditCardNumberInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationCreditCardExpirationInvalid)]
-    CreditCardExpirationInvalid,
+    CreditCardExpirationInvalid(#[from] CreditCardExpirationError),
 
     #[error("{}", keys::ErrorsKey::ValidationCreditCardCvvInvalid)]
     CreditCardCvvInvalid,
@@ -291,7 +337,7 @@ pub enum ValidationError {
     PersonNameRequired,
 
     #[error("{}", keys::ErrorsKey::ValidationPersonBirthDateInvalid)]
-    PersonBirthDateInvalid,
+    PersonBirthDateInvalid(#[source] CalendarDateError),
 
     #[error("{}", keys::ErrorsKey::ValidationPersonEmailInvalid)]
     PersonEmailInvalid,
@@ -306,7 +352,7 @@ pub enum ValidationError {
     IdentityDocumentNumberRequired,
 
     #[error("{}", keys::ErrorsKey::ValidationIdentityDocumentDateInvalid)]
-    IdentityDocumentDateInvalid,
+    IdentityDocumentDateInvalid(#[source] CalendarDateError),
 
     #[error("{}", keys::ErrorsKey::ValidationIdentityDocumentSsnInvalid)]
     IdentityDocumentSsnInvalid,
@@ -343,7 +389,7 @@ pub enum ValidationError {
     KeyringInviteIdInvalid,
 
     #[error("{}", keys::ErrorsKey::ValidationSecretFingerprintKeyInvalid)]
-    SecretFingerprintKeyInvalid,
+    SecretFingerprintKeyInvalid(#[source] SymmetricKeyError),
 
     #[error("{}", keys::ErrorsKey::ValidationAgeArmoredInvalid)]
     AgeArmoredInvalid,
@@ -616,9 +662,7 @@ mod tests {
     fn a_rejection_names_its_message_without_the_rejected_text() -> anyhow::Result<()> {
         for (error, kind, key) in [
             (
-                ValidationError::UnknownVaultApplication {
-                    application: "private-app".to_owned(),
-                },
+                ValidationError::UnknownVaultApplication(strum::ParseError::VariantNotFound),
                 ValidationKind::UnknownVaultApplication,
                 keys::ErrorsKey::ValidationUnknownVaultApplication,
             ),

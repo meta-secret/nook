@@ -27,8 +27,7 @@ use zeroize::Zeroizing;
 pub use seal::{RecoverySealedSecret, RecoverySecret};
 pub use words::{
     RecoveryWord, RecoveryWordCount, RecoveryWordDraw, RecoveryWordPosition, RecoveryWordSample,
-    RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWord, TypedRecoveryWords,
-    UnknownRecoveryWord,
+    RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWords, UnknownRecoveryWord,
 };
 
 /// How many words a recovery passphrase has.
@@ -104,9 +103,9 @@ pub enum RecoveryPassphraseError {
     NotTheShownWords,
     /// Every word is a list word, but they do not open this passphrase.
     #[error("These words do not open this recovery passphrase.")]
-    WrongWords,
+    WrongWords(#[source] age::DecryptError),
     #[error("The recovery passphrase is unreadable: {0}")]
-    Unreadable(String),
+    Unreadable(#[from] crate::RecoverySealError),
     #[error("Generating a recovery passphrase failed: {0}")]
     Random(#[from] getrandom::Error),
 }
@@ -219,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn standard_has_four_words_and_high_has_five() -> Result<(), RecoveryPassphraseError> {
+    fn standard_has_four_words_and_high_has_five() -> anyhow::Result<()> {
         assert_eq!(
             RecoveryPhrase::generate(RecoveryStrength::Standard)?
                 .words()
@@ -232,10 +231,7 @@ mod tests {
                 .len(),
             5
         );
-        assert_eq!(
-            serde_json::to_string(&RecoveryStrength::High).ok(),
-            Some("\"high\"".to_owned())
-        );
+        assert_eq!(serde_json::to_string(&RecoveryStrength::High)?, "\"high\"");
         Ok(())
     }
 
