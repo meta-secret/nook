@@ -734,38 +734,14 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    fn filenames_preserve_digest_and_reject_non_event_entries() -> anyhow::Result<()> {
-        let id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-        let filename = format!("{}.yaml", "A".repeat(43));
-        assert_eq!(
-            serde_json::to_value(LocalFolderEventName::from(&id).file)?,
-            filename
-        );
-        assert!(
-            matches!(EventFile::from(filename.as_str()), EventFile::Event(actual) if actual == id)
-        );
-        assert!(matches!(
-            EventFile::from(".yaml"),
-            EventFile::InvalidDigest(_)
-        ));
-        for name in ["event.json", "../event.yaml", "README"] {
-            assert!(matches!(EventFile::from(name), EventFile::Other));
-        }
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
     async fn entries_and_values_filter_event_files_and_sort_records() -> anyhow::Result<()> {
         let first = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let second = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
         let first_name = format!("{}.yaml", "A".repeat(43));
+        assert_eq!(
+            serde_json::to_value(LocalFolderEventName::from(&first).file)?,
+            first_name
+        );
         let second_name = "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo.yaml".to_owned();
         for method in ["entries", "values"] {
             let fixture = EventFixture::new(StreamOutcome::Success)?;

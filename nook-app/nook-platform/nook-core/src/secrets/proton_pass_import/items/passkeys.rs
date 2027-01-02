@@ -452,21 +452,23 @@ mod tests {
 
         fn assert_skipped(cases: impl IntoIterator<Item = (Value, Reason)>) -> anyhow::Result<()> {
             for (entry, reason) in cases {
-                let plan = Self::plan(&[entry])?;
-                assert!(plan.items.is_empty(), "{reason:?} imported");
-                assert_eq!(Vec::from(&plan), [(reason, 1.into())]);
-                assert_eq!(plan.skipped_unsupported, 1.into());
+                Self::plan(&[entry])?.assert_only_skip(reason);
             }
             Ok(())
         }
     }
 
-    impl From<&ProtonPassImportPlan> for Vec<(Reason, crate::SecretImportUnsupportedRecordCount)> {
-        fn from(plan: &ProtonPassImportPlan) -> Self {
-            plan.passkey_skips
-                .counts()
-                .map(|skip| (skip.reason, skip.count))
-                .collect()
+    impl ProtonPassImportPlan {
+        fn assert_only_skip(&self, reason: Reason) {
+            assert!(self.items.is_empty(), "{reason:?} imported");
+            assert_eq!(
+                self.passkey_skips.counts().collect::<Vec<_>>(),
+                [ProtonPassPasskeySkip {
+                    reason,
+                    count: 1.into()
+                }]
+            );
+            assert_eq!(self.skipped_unsupported, 1.into());
         }
     }
 
@@ -543,7 +545,7 @@ mod tests {
             assert!(
                 matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]),
                 "{:?}",
-                Vec::from(&plan)
+                plan.passkey_skips
             );
         }
         let counted =
@@ -609,8 +611,10 @@ mod tests {
         };
         let mut wrong_version = base()?;
         wrong_version.version = 2;
+        for malformed in [json!({}), json!({"rpId":"example.com"})] {
+            UpstreamPasskey::plan(&[malformed])?.assert_only_skip(Reason::MalformedEntry);
+        }
         let cases = [
-            (json!({"rpId":"example.com"}), Reason::MalformedEntry),
             (content("a".repeat(25 * 1024))?, Reason::ContentTooLarge),
             (
                 content("not base64!".to_owned())?,
@@ -850,11 +854,20 @@ mod tests {
         ])?;
         assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
         assert_eq!(
-            Vec::from(&plan),
+            plan.passkey_skips.counts().collect::<Vec<_>>(),
             [
-                (Reason::MalformedEntry, 1.into()),
-                (Reason::KeyType(KeyType::Okp), 1.into()),
-                (Reason::PrfState, 2.into()),
+                ProtonPassPasskeySkip {
+                    reason: Reason::MalformedEntry,
+                    count: 1.into()
+                },
+                ProtonPassPasskeySkip {
+                    reason: Reason::KeyType(KeyType::Okp),
+                    count: 1.into()
+                },
+                ProtonPassPasskeySkip {
+                    reason: Reason::PrfState,
+                    count: 2.into()
+                },
             ]
         );
         assert_eq!(plan.passkey_skips.total(), 4.into());
@@ -885,8 +898,11 @@ mod tests {
             })
         );
         assert_eq!(
-            Vec::from(&plan),
-            [(Reason::Algorithm(Algorithm::Es384), 1.into())]
+            plan.passkey_skips.counts().collect::<Vec<_>>(),
+            [ProtonPassPasskeySkip {
+                reason: Reason::Algorithm(Algorithm::Es384),
+                count: 1.into()
+            }]
         );
         Ok(())
     }
@@ -962,15 +978,6 @@ mod tests {
                 count: 1.into(),
             }]
         );
-        assert_eq!(plan.skipped_unsupported, 1.into());
-        Ok(())
-    }
-
-    #[test]
-    fn malformed_passkey_only_item_is_counted_once() -> anyhow::Result<()> {
-        let plan = UpstreamPasskey::plan(&[json!({})])?;
-        assert!(plan.items.is_empty());
-        assert_eq!(Vec::from(&plan), [(Reason::MalformedEntry, 1.into())]);
         assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }

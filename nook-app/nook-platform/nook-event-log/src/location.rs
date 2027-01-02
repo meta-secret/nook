@@ -499,6 +499,13 @@ mod tests {
     #[test]
     fn event_filenames_preserve_digest_errors_and_trailing_whitespace_recognition()
     -> anyhow::Result<()> {
+        assert!(matches!(
+            EventFile::from(".yaml"),
+            EventFile::InvalidDigest(EventDigestError::EncodedLength)
+        ));
+        for name in ["event.json", "../event.yaml", "README"] {
+            assert!(matches!(EventFile::from(name), EventFile::Other));
+        }
         let EventFile::InvalidDigest(error) =
             EventFile::from("!j6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0.yaml")
         else {

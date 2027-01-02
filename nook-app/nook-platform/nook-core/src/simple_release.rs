@@ -715,6 +715,25 @@ mod tests {
 
     #[test]
     fn channel_versions_report_the_release_base_and_exact_source_revision() {
+        let unrecorded = json!({"channel":"development","commit":SHA,"baseTag":null});
+        assert_eq!(
+            view(&unrecorded, &[], "/").build,
+            SimpleReleaseBuild::Development {
+                commit: SHA.into(),
+                version: SimpleBuildVersion::Unknown,
+            }
+        );
+        let baseline = json!({"channel":"development","commit":SHA,"baseTag":"v3.0.1"});
+        assert_eq!(
+            view(&baseline, &[], "/").build,
+            SimpleReleaseBuild::Development {
+                commit: SHA.into(),
+                version: SimpleBuildVersion::Known {
+                    display: "3.0.1".into(),
+                    full: "3.0.1+git.26cd6aac9ffd".into(),
+                },
+            }
+        );
         for tag in ["v3.2.0-rc.1+vendor", "not-a-tag"] {
             for stamp in [
                 json!({"channel":"preview","preview":"pr-1","commit":SHA,"baseTag":tag}),

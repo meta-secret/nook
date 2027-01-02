@@ -689,7 +689,6 @@ mod tests {
         assert_eq!(auth.to_string(), auth.as_str());
         assert_eq!(auth.clone().into_inner(), auth.as_str());
 
-        assert_eq!(AuthKeyId::from_digest_hex(DIGEST)?, auth);
         assert!(AuthKeyId::parse(DIGEST).is_err());
         assert_eq!(AuthKeyId::parse(auth.as_str())?, auth);
         assert!(AuthKeyId::parse(&format!(" key_{DIGEST} ")).is_err());

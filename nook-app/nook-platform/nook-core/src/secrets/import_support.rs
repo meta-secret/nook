@@ -501,46 +501,25 @@ mod tests {
 
     #[test]
     fn metadata_filters_empty_values_without_trimming_retained_entries() {
-        let mut notes = " original \n".to_owned();
+        let mut notes = " original 初 \n".to_owned();
+        let long = " 🗝️ ".repeat(128);
+        let expected = format!(
+            " original 初 \n\n\n##  Provider coffre-fort 🔒 \n-  first clé :  value \nsecond {long}\n- second 漢字: two été"
+        );
         ImportMetadata {
-            heading: " Provider ",
+            heading: " Provider coffre-fort 🔒 ",
             entries: [
                 ImportMetadataEntry {
                     key: "omit".to_owned().into(),
                     value: " \t\n".to_owned().into(),
                 },
                 ImportMetadataEntry {
-                    key: " first ".to_owned().into(),
-                    value: " value \nsecond ".to_owned().into(),
+                    key: " first clé ".to_owned().into(),
+                    value: format!(" value \nsecond {long}").into(),
                 },
                 ImportMetadataEntry {
-                    key: "second".to_owned().into(),
-                    value: "two".to_owned().into(),
-                },
-            ],
-        }
-        .append_to(&mut notes);
-        assert_eq!(
-            notes,
-            " original \n\n\n##  Provider \n-  first :  value \nsecond \n- second: two"
-        );
-    }
-
-    #[test]
-    fn metadata_preserves_multibyte_note_heading_keys_and_values() {
-        let mut notes = "初".to_owned();
-        let long = " 🗝️ ".repeat(128);
-        let expected = format!("初\n\n## coffre-fort 🔒\n- clé: {long}\n- 漢字: été");
-        ImportMetadata {
-            heading: "coffre-fort 🔒",
-            entries: [
-                ImportMetadataEntry {
-                    key: "clé".to_owned().into(),
-                    value: long.into(),
-                },
-                ImportMetadataEntry {
-                    key: "漢字".to_owned().into(),
-                    value: "été".to_owned().into(),
+                    key: "second 漢字".to_owned().into(),
+                    value: "two été".to_owned().into(),
                 },
             ],
         }
