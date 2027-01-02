@@ -1,6 +1,6 @@
+use crate::WasmValueError;
 use nook_companion_core::AuthenticationObservationBindingToken;
 use tsify::Tsify;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Bind the exact ordered browser facts through Rust's canonical representation.
@@ -16,13 +16,10 @@ pub fn bind_authentication_page_observation_facts(
     tsify::Ts<nook_companion_core::AuthenticationObservationBindingToken>,
     wasm_bindgen::JsError,
 > {
-    let facts = facts
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let facts = facts.to_rust().map_err(WasmValueError::decode)?;
 
-    let result = AuthenticationObservationBindingToken::try_from(&facts)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = AuthenticationObservationBindingToken::try_from(&facts)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 /// Require current browser facts to equal the exact Rust-issued binding.
@@ -36,12 +33,8 @@ pub fn authentication_page_observation_facts_match_binding(
     binding: &tsify::Ts<nook_companion_core::AuthenticationObservationBindingToken>,
     facts: &tsify::Ts<nook_companion_core::AuthenticationPageObservationFactsBatch>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let binding = binding
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
-    let facts = facts
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let binding = binding.to_rust().map_err(WasmValueError::decode)?;
+    let facts = facts.to_rust().map_err(WasmValueError::decode)?;
     let result = {
         AuthenticationObservationBindingToken::authentication_page_observation_facts_match_binding(
             &binding, &facts,
@@ -52,7 +45,7 @@ pub fn authentication_page_observation_facts_match_binding(
 
 #[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
-    use std::fmt;
+    use crate::WasmValueError;
     use tsify::{Ts, Tsify};
     use wasm_bindgen::JsError;
 
@@ -63,10 +56,6 @@ mod tests {
         PageControlSubmissionMethod,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
-
-    fn js_error(error: impl fmt::Display) -> wasm_bindgen::JsError {
-        JsError::new(&error.to_string())
-    }
 
     fn password_facts(
         method: PageControlSubmissionMethod,
@@ -96,7 +85,7 @@ mod tests {
     fn bridge_round_trips_js_facts_and_rejects_route_drift() -> Result<(), wasm_bindgen::JsError> {
         let approved_js =
             serde_wasm_bindgen::to_value(&password_facts(PageControlSubmissionMethod::Post))
-                .map_err(js_error)?;
+                .map_err(WasmValueError::serialize)?;
         let approved = Ts::new_unchecked(approved_js);
         let binding = super::bind_authentication_page_observation_facts(&approved)?;
         let binding_js = binding.js_value();
@@ -105,7 +94,7 @@ mod tests {
 
         let unchanged_js =
             serde_wasm_bindgen::to_value(&password_facts(PageControlSubmissionMethod::Post))
-                .map_err(js_error)?;
+                .map_err(WasmValueError::serialize)?;
         let unchanged = Ts::new_unchecked(unchanged_js);
         assert!(super::authentication_page_observation_facts_match_binding(
             &binding.clone(),
@@ -114,7 +103,7 @@ mod tests {
 
         let get_js =
             serde_wasm_bindgen::to_value(&password_facts(PageControlSubmissionMethod::Get))
-                .map_err(js_error)?;
+                .map_err(WasmValueError::serialize)?;
         let get = Ts::new_unchecked(get_js);
         assert!(!super::authentication_page_observation_facts_match_binding(
             &binding, &get,
@@ -130,7 +119,7 @@ mod tests {
                     observations: Vec::new(),
                 }
                 .into_ts()
-                .map_err(js_error)?
+                .map_err(WasmValueError::encode)?
             )
             .is_err()
         );

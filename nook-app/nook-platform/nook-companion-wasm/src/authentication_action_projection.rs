@@ -1,4 +1,5 @@
 //! Typed action projections executed in the extension-owned WASM runtime.
+use crate::WasmValueError;
 use nook_companion_core::{
     AuthenticationBackupCodeExtraction, AuthenticationBackupCodeExtractionRequest,
     AuthenticationNavigationPathProjection, AuthenticationNavigationPathRequest,
@@ -16,11 +17,11 @@ pub fn extract_authentication_backup_code_candidates(
 ) -> Result<Ts<AuthenticationBackupCodeExtraction>, JsError> {
     let request = request
         .to_rust()
-        .map_err(|_| JsError::new("Invalid bounded backup-code extraction request."))?;
+        .map_err(|_: tsify::Error| WasmValueError::BackupCodeRequest)?;
     request
         .extract()
         .into_ts()
-        .map_err(|_| JsError::new("Backup-code projection could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::BackupCodeProjection.into())
 }
 #[wasm_bindgen]
 #[cfg_attr(
@@ -32,10 +33,10 @@ pub fn project_authentication_navigation_path(
 ) -> Result<Ts<AuthenticationNavigationPathProjection>, JsError> {
     let request = request
         .to_rust()
-        .map_err(|_| JsError::new("Invalid bounded pathname request."))?;
+        .map_err(|_: tsify::Error| WasmValueError::NavigationRequest)?;
     AuthenticationNavigationPathProjection::from(request)
         .into_ts()
-        .map_err(|_| JsError::new("Navigation projection could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::NavigationProjection.into())
 }
 #[cfg(test)]
 mod tests {
@@ -89,14 +90,21 @@ mod wasm_tests {
             serde_json::from_str(&serde_json::to_string(&BackupActionFixture {
                 text: "A1B2-C3D4-E5F6",
             })?)?;
-        let actual = extract_authentication_backup_code_candidates(&backup.into_ts()?)?;
-        let serialized: BackupCodesProjection = serde_wasm_bindgen::from_value(actual.js_value())?;
+        let actual = extract_authentication_backup_code_candidates(
+            &backup.into_ts().map_err(WasmValueError::encode)?,
+        )?;
+        let serialized: BackupCodesProjection = serde_wasm_bindgen::from_value(actual.js_value())
+            .map_err(WasmValueError::deserialize)?;
         assert!(serialized.codes == ["A1B2-C3D4-E5F6"]);
         let navigation: AuthenticationNavigationPathRequest =
             serde_json::from_str(&serde_json::to_string(&NavigationActionFixture {
                 pathname: "/account/login",
             })?)?;
-        let actual = project_authentication_navigation_path(&navigation.into_ts()?)?.to_rust()?;
+        let actual = project_authentication_navigation_path(
+            &navigation.into_ts().map_err(WasmValueError::encode)?,
+        )?
+        .to_rust()
+        .map_err(WasmValueError::decode)?;
         let expected: AuthenticationNavigationPathRequest =
             serde_json::from_str(&serde_json::to_string(&NavigationActionFixture {
                 pathname: "/account/login",
@@ -111,7 +119,8 @@ mod wasm_tests {
     fn action_projection_typed_bridge_rejects_invalid_and_overbound_js_inputs()
     -> Result<(), JsError> {
         for text in [Value::Bool(false), Value::String("é".repeat(32_769))] {
-            let value = serde_wasm_bindgen::to_value(&serde_json::json!({"text": text}))?;
+            let value = serde_wasm_bindgen::to_value(&serde_json::json!({"text": text}))
+                .map_err(WasmValueError::serialize)?;
             assert!(
                 extract_authentication_backup_code_candidates(&Ts::new_unchecked(value)).is_err()
             );
@@ -119,13 +128,17 @@ mod wasm_tests {
         for pathname in ["/login?secret=value".to_owned(), "/".repeat(4097)] {
             let value = serde_wasm_bindgen::to_value(&NavigationActionFixture {
                 pathname: &pathname,
-            })?;
+            })
+            .map_err(WasmValueError::serialize)?;
             assert!(project_authentication_navigation_path(&Ts::new_unchecked(value)).is_err());
         }
         let request: AuthenticationNavigationPathRequest =
             serde_json::from_str(r#"{"pathname":"/ordinary"}"#)?;
-        let result = project_authentication_navigation_path(&request.into_ts()?)?;
-        let actual: serde_json::Value = serde_wasm_bindgen::from_value(result.js_value())?;
+        let result = project_authentication_navigation_path(
+            &request.into_ts().map_err(WasmValueError::encode)?,
+        )?;
+        let actual: serde_json::Value = serde_wasm_bindgen::from_value(result.js_value())
+            .map_err(WasmValueError::deserialize)?;
         assert_eq!(actual, serde_json::json!({"observation":"Unrelated"}));
         Ok(())
     }

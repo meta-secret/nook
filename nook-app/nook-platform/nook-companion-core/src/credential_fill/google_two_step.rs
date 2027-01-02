@@ -47,8 +47,7 @@ impl TryFrom<String> for GoogleLoginPageUrl {
             1..=crate::MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES => {}
             _ => return Err(GoogleLoginContinuationError::InvalidObservation),
         }
-        let url =
-            Url::parse(&value).map_err(|_| GoogleLoginContinuationError::InvalidObservation)?;
+        let url = Url::parse(&value)?;
         match url {
             url if url.username().is_empty()
                 && url.password().is_none()
@@ -165,6 +164,8 @@ pub struct GoogleLoginStartRequest {
 pub enum GoogleLoginContinuationError {
     #[error("invalid Google login observation")]
     InvalidObservation,
+    #[error("invalid Google login observation")]
+    PageUrl(#[from] url::ParseError),
     #[error("selected login cannot begin Google two-step continuation")]
     IneligibleSelection,
     #[error("Google password continuation is unavailable")]
@@ -391,6 +392,7 @@ mod tests {
         PageControlOwnership, PageControlSemantics, PageControlSubmissionDestinationSource,
         PageControlSubmissionMethod,
     };
+    use url::ParseError;
 
     struct GoogleLoginFixture;
 
@@ -803,7 +805,9 @@ mod tests {
         );
         assert_eq!(
             GoogleLoginPageUrl::try_from("not a URL".to_owned()),
-            Err(GoogleLoginContinuationError::InvalidObservation)
+            Err(GoogleLoginContinuationError::PageUrl(
+                ParseError::RelativeUrlWithoutBase
+            ))
         );
         assert_eq!(
             GoogleLoginPageUrl::try_from(

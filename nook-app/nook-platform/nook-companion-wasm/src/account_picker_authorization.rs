@@ -1,10 +1,10 @@
+use crate::WasmValueError;
 use nook_companion_core::{
     AccountPickerAuthorizationLifecycle as CoreLifecycle,
     AccountPickerAuthorizationTransition as CoreTransition, CleanupEvidence,
     CleanupTransitionOutcome,
 };
 use tsify::Tsify;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -21,7 +21,7 @@ pub struct AccountPickerAuthorizationTransition {
 impl AccountPickerAuthorizationTransition {
     pub fn outcome(&self) -> Result<tsify::Ts<CleanupTransitionOutcome>, wasm_bindgen::JsError> {
         let result = CleanupTransitionOutcome::from(&self.inner);
-        Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        Tsify::into_ts(&result).map_err(WasmValueError::output)
     }
 
     #[must_use]

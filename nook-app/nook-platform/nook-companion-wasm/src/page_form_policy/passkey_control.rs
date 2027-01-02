@@ -1,7 +1,7 @@
 //! Typed boundary for portable passkey control admission.
 
+use crate::WasmValueError;
 use nook_companion_core::AuthenticationAdvanceControlObservation;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -15,9 +15,7 @@ pub fn authentication_passkey_control_candidate_is_safe(
         nook_companion_core::AuthenticationDetailedPasskeyControlCandidateObservation,
     >,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let candidate = candidate
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let candidate = candidate.to_rust().map_err(WasmValueError::decode)?;
     let result = { candidate.authentication_passkey_control_candidate_is_safe() };
     Ok(result)
 }
@@ -31,9 +29,7 @@ pub fn authentication_passkey_control_candidate_is_safe(
 pub fn authentication_passkey_control_evidence_is_safe(
     evidence: &tsify::Ts<nook_companion_core::AuthenticationDetailedPasskeyControlObservation>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let evidence = evidence
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let evidence = evidence.to_rust().map_err(WasmValueError::decode)?;
     let result = { evidence.authentication_passkey_control_evidence_is_safe() };
     Ok(result)
 }
@@ -61,6 +57,7 @@ mod tests {
         PageControlSubmissionDestinationSource, PageControlSubmissionMethod,
     };
     use tsify::{Ts, Tsify};
+    use wasm_bindgen::JsError;
     use wasm_bindgen::JsValue;
     use wasm_bindgen_test::wasm_bindgen_test;
     #[wasm_bindgen_test]
@@ -86,16 +83,18 @@ mod tests {
         let candidate =
             AuthenticationDetailedPasskeyControlCandidateObservation::Labeled(control.clone());
         assert!(authentication_passkey_control_candidate_is_safe(
-            &candidate.into_ts()?
+            &candidate.into_ts().map_err(WasmValueError::encode)?
         )?);
         assert!(authentication_passkey_control_evidence_is_safe(
             &AuthenticationDetailedPasskeyControlObservation::Observed(control.clone())
-                .into_ts()?
+                .into_ts()
+                .map_err(WasmValueError::encode)?
         )?);
         control.label = "Delete passkey".into();
         assert!(!authentication_passkey_control_candidate_is_safe(
             &AuthenticationDetailedPasskeyControlCandidateObservation::Labeled(control)
-                .into_ts()?
+                .into_ts()
+                .map_err(WasmValueError::encode)?
         )?);
         assert!(looks_like_passkey_control_label("Use passkey"));
         assert!(looks_like_passkey_enrollment_or_management_label(

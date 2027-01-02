@@ -102,17 +102,24 @@ struct WebTabAddress {
 
 #[derive(Debug, thiserror::Error)]
 #[error("browser tab has no usable web address")]
-struct NonWebTab;
+enum NonWebTab {
+    Address(#[from] url::ParseError),
+    Scheme(#[from] strum::ParseError),
+    MissingHost,
+}
 
 impl TryFrom<BrowserTabUrl> for WebTabAddress {
     type Error = NonWebTab;
 
     fn try_from(BrowserTabUrl(text): BrowserTabUrl) -> Result<Self, Self::Error> {
-        let url = Url::parse(&text).map_err(|_| NonWebTab)?;
-        url.scheme().parse::<WebScheme>().map_err(|_| NonWebTab)?;
-        let host = url.host_str().ok_or(NonWebTab)?.trim_end_matches('.');
+        let url = Url::parse(&text)?;
+        url.scheme().parse::<WebScheme>()?;
+        let host = url
+            .host_str()
+            .ok_or(NonWebTab::MissingHost)?
+            .trim_end_matches('.');
         if host.is_empty() {
-            return Err(NonWebTab);
+            return Err(NonWebTab::MissingHost);
         }
         Ok(Self {
             origin: WebTabOrigin(url.origin().ascii_serialization()),

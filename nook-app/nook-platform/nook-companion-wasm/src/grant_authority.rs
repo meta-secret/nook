@@ -1,3 +1,4 @@
+use crate::WasmValueError;
 use nook_companion_core::StoreId;
 use nook_companion_core::{ExtensionGrantAuthority, ExtensionGrantAuthorityRequest};
 use tsify::Tsify;
@@ -21,14 +22,12 @@ impl NookPairingVaultId {
     pub fn new(value: &str) -> Result<Self, JsError> {
         StoreId::try_from(value.to_owned())
             .map(|store_id| Self { store_id })
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(JsError::from)
     }
 
     #[wasm_bindgen(getter)]
     pub fn value(&self) -> Result<tsify::Ts<StoreId>, JsError> {
-        self.store_id
-            .into_ts()
-            .map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        self.store_id.into_ts().map_err(WasmValueError::output)
     }
 }
 
@@ -41,14 +40,10 @@ pub fn decode_extension_grant_authority_response(
     response: &tsify::Ts<nook_companion_core::GrantAuthorityResponseJson>,
     requested: &NookPairingVaultId,
 ) -> Result<tsify::Ts<ExtensionGrantAuthority>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
-    let result = response
-        .decode(requested.into())
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = response.decode(requested.into())?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -60,11 +55,9 @@ pub fn decode_extension_grant_authority_response(
 pub fn classify_extension_grant_authority(
     request: &tsify::Ts<ExtensionGrantAuthorityRequest>,
 ) -> Result<tsify::Ts<ExtensionGrantAuthority>, wasm_bindgen::JsError> {
-    let request = request
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let request = request.to_rust().map_err(WasmValueError::decode)?;
     let result = { request.classify() };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -80,16 +73,19 @@ mod tests {
     struct GrantAuthorityFixture;
 
     impl GrantAuthorityFixture {
-        fn assert_missing(result: Ts<ExtensionGrantAuthority>) -> Result<(), JsError> {
+        fn assert_missing(
+            result: Ts<ExtensionGrantAuthority>,
+        ) -> Result<(), crate::BridgeTestError> {
             // This output intentionally has no Deserialize implementation: inspect its wire.
             assert_eq!(
-                serde_wasm_bindgen::from_value::<serde_json::Value>(result.js_value())?,
+                serde_wasm_bindgen::from_value::<serde_json::Value>(result.js_value())
+                    .map_err(WasmValueError::deserialize)?,
                 serde_json::to_value(ExtensionGrantAuthority::MissingActiveAuthority)?,
             );
             Ok(())
         }
 
-        fn active_request() -> Result<Ts<ExtensionGrantAuthorityRequest>, JsError> {
+        fn active_request() -> Result<Ts<ExtensionGrantAuthorityRequest>, WasmValueError> {
             // Deserialize-only input remains an untrusted JS fixture at the export edge.
             Ok(Ts::new_unchecked(
                 serde_json::json!({
@@ -99,7 +95,8 @@ mod tests {
                         vault_store_id: StoreId::before_genesis_placeholder(),
                     }),
                 })
-                .serialize(&Serializer::json_compatible())?,
+                .serialize(&Serializer::json_compatible())
+                .map_err(WasmValueError::serialize)?,
             ))
         }
     }
@@ -142,7 +139,7 @@ mod tests {
     fn generated_classifier_admission_validates_store_ids() -> Result<(), JsError> {
         let request = GrantAuthorityFixture::active_request()?;
         // Keep direct decoder admission as well as the actual exported classification.
-        request.to_rust()?;
+        request.to_rust().map_err(WasmValueError::decode)?;
         GrantAuthorityFixture::assert_missing(classify_extension_grant_authority(&request)?)?;
         let malformed: Ts<ExtensionGrantAuthorityRequest> = Ts::new_unchecked(
             serde_json::json!({
@@ -150,7 +147,8 @@ mod tests {
                 "vault_store_id": "not-a-store-id",
                 "active_vault": { "kind": "NoActiveVault" },
             })
-            .serialize(&Serializer::json_compatible())?,
+            .serialize(&Serializer::json_compatible())
+            .map_err(WasmValueError::serialize)?,
         );
         assert!(malformed.to_rust().is_err());
         assert!(classify_extension_grant_authority(&malformed).is_err());

@@ -1,5 +1,6 @@
-use serde::de::value::{Error as DecodeError, StrDeserializer};
+use serde::de::{self, value::StrDeserializer};
 use serde::{Deserialize, Serialize};
+use std::fmt::Display;
 use tsify::Tsify;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Tsify)]
@@ -15,11 +16,18 @@ pub enum ExtensionConnectScope {
 #[error("unsupported extension connection scope")]
 pub struct UnknownExtensionConnectScope;
 
+// Serde's unknown-variant diagnostic quotes the browser-provided value.
+// Reject it at the deserializer without ever constructing that message.
+impl de::Error for UnknownExtensionConnectScope {
+    fn custom<T: Display>(_: T) -> Self {
+        Self
+    }
+}
+
 impl TryFrom<&str> for ExtensionConnectScope {
     type Error = UnknownExtensionConnectScope;
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Self::deserialize(StrDeserializer::<DecodeError>::new(value))
-            .map_err(|_| UnknownExtensionConnectScope)
+        Self::deserialize(StrDeserializer::<Self::Error>::new(value))
     }
 }
 
@@ -33,11 +41,18 @@ pub enum ExtensionPairingVaultType {
 #[error("unsupported extension pairing vault type")]
 pub struct UnknownExtensionPairingVaultType;
 
+// Serde's unknown-variant diagnostic quotes the browser-provided value.
+// Reject it at the deserializer without ever constructing that message.
+impl de::Error for UnknownExtensionPairingVaultType {
+    fn custom<T: Display>(_: T) -> Self {
+        Self
+    }
+}
+
 impl TryFrom<&str> for ExtensionPairingVaultType {
     type Error = UnknownExtensionPairingVaultType;
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Self::deserialize(StrDeserializer::<DecodeError>::new(value))
-            .map_err(|_| UnknownExtensionPairingVaultType)
+        Self::deserialize(StrDeserializer::<Self::Error>::new(value))
     }
 }
 

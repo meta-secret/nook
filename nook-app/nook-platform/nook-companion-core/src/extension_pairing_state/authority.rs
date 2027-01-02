@@ -239,6 +239,7 @@ mod tests {
 
     #[test]
     fn generated_contract_preserves_names_and_authorized_payload() -> anyhow::Result<()> {
+        use std::error::Error;
         for variant in [
             "NoMatchingAuthority",
             "MissingActiveAuthority",
@@ -261,11 +262,17 @@ mod tests {
                 .decode(&StoreId::before_genesis_placeholder())?,
             outcome
         );
-        assert!(
-            GrantAuthorityResponseJson::from(response)
-                .decode(&StoreId::parse("store_lmnopqrstuv")?)
-                .is_err()
-        );
+        let Err(error) = GrantAuthorityResponseJson::from(response)
+            .decode(&StoreId::parse("store_lmnopqrstuv")?)
+        else {
+            anyhow::bail!("authority for an unrelated store accepted");
+        };
+        assert!(matches!(
+            error
+                .source()
+                .and_then(|cause| cause.downcast_ref::<ExtensionPairingStateError>()),
+            Some(ExtensionPairingStateError::InvalidGrant)
+        ));
         Ok(())
     }
 }

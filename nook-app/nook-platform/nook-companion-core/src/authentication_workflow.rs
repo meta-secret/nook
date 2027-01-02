@@ -836,7 +836,9 @@ mod evidence;
 use evidence::AuthenticationWorkflowEvidence;
 
 mod progress;
-pub use progress::{AuthenticationWorkflowProgress, AuthenticatorEnrollmentProgress};
+pub use progress::{
+    AuthenticationWorkflowProgress, AuthenticatorEnrollmentProgress, InvalidWorkflowProgress,
+};
 
 mod activity_presentation;
 mod login_checklist;

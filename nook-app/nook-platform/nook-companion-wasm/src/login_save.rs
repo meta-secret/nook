@@ -1,5 +1,6 @@
 //! Typed browser edges for submitted-login capture and save eligibility.
 use crate::NookPageInputFieldObservation;
+use crate::WasmValueError;
 use nook_companion_core::{
     LoginCapturedValueMatches, LoginPasswordFieldHistory, LoginSaveCaptureDecision,
     LoginSaveOutcomeDecision, LoginSaveOutcomeObservation, LoginSubmissionCapture,
@@ -30,7 +31,9 @@ impl NookLoginSubmissionField {
         mut self,
         history: &Ts<LoginPasswordFieldHistory>,
     ) -> Result<Self, JsError> {
-        self.inner = self.inner.with_password_history(history.to_rust()?);
+        self.inner = self
+            .inner
+            .with_password_history(history.to_rust().map_err(WasmValueError::decode)?);
         Ok(self)
     }
 }
@@ -45,7 +48,9 @@ impl NookLoginSubmissionObservation {
     #[wasm_bindgen(constructor)]
     pub fn new(intent: &Ts<LoginSubmissionIntent>) -> Result<Self, JsError> {
         Ok(Self {
-            inner: LoginSubmissionObservation::try_from(intent.to_rust()?)?,
+            inner: LoginSubmissionObservation::try_from(
+                intent.to_rust().map_err(WasmValueError::decode)?,
+            )?,
         })
     }
     #[must_use = "use the updated submission observation"]
@@ -68,7 +73,11 @@ pub fn classify_companion_login_submission(
     captured_values: Vec<String>,
 ) -> Result<Ts<LoginSubmissionDecision>, JsError> {
     let values = LoginCapturedValueMatches::from(captured_values);
-    Ok(observation.inner.classify(&values).into_ts()?)
+    observation
+        .inner
+        .classify(&values)
+        .into_ts()
+        .map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -82,7 +91,12 @@ pub fn classify_companion_login_submission(
 pub fn classify_companion_login_save_outcome(
     observation: &Ts<LoginSaveOutcomeObservation>,
 ) -> Result<Ts<LoginSaveOutcomeDecision>, JsError> {
-    Ok(observation.to_rust()?.classify()?.into_ts()?)
+    observation
+        .to_rust()
+        .map_err(WasmValueError::decode)?
+        .classify()?
+        .into_ts()
+        .map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -98,7 +112,12 @@ pub fn classify_companion_login_save_capture(
     captured_values: Vec<String>,
 ) -> Result<Ts<LoginSaveCaptureDecision>, JsError> {
     let values = LoginCapturedValueMatches::from(captured_values);
-    Ok(capture.to_rust()?.classify(&values)?.into_ts()?)
+    capture
+        .to_rust()
+        .map_err(WasmValueError::decode)?
+        .classify(&values)?
+        .into_ts()
+        .map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -112,8 +131,12 @@ pub fn classify_companion_login_save_capture(
 pub fn compare_login_save_sender_scope(
     request: &Ts<LoginSaveSenderScopeComparison>,
 ) -> Result<Ts<nook_companion_core::LoginSaveScopeMatch>, JsError> {
-    let request = request.to_rust()?;
-    Ok(request.expected.compare_scope(request.current).into_ts()?)
+    let request = request.to_rust().map_err(WasmValueError::decode)?;
+    request
+        .expected
+        .compare_scope(request.current)
+        .into_ts()
+        .map_err(WasmValueError::encode)
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Tsify)]
@@ -172,15 +195,18 @@ mod tests {
             -1,
             String::new(),
         );
-        let request = NookLoginSubmissionObservation::new(&intent.into_ts()?)?
-            .add_field(&NookLoginSubmissionField::new(&username))?
-            .add_field(&NookLoginSubmissionField::new(&password))?;
+        let request = NookLoginSubmissionObservation::new(
+            &intent.into_ts().map_err(WasmValueError::encode)?,
+        )?
+        .add_field(&NookLoginSubmissionField::new(&username))?
+        .add_field(&NookLoginSubmissionField::new(&password))?;
         assert!(matches!(
             classify_companion_login_submission(
                 &request,
                 vec!["user".to_owned(), "pw".to_owned()]
             )?
-            .to_rust()?,
+            .to_rust()
+            .map_err(WasmValueError::decode)?,
             LoginSubmissionDecision::Captured { .. }
         ));
         assert!(NookLoginSubmissionObservation::new(&Ts::new_unchecked(JsValue::NULL)).is_err());
@@ -224,7 +250,7 @@ mod tests {
             explicit_candidate: LoginExplicitCandidatePresence::Absent,
         };
         assert!(
-            matches!(classify_companion_login_save_capture(&capture.clone().into_ts()?, vec!["user".to_owned(), "pw".to_owned()])?.to_rust()?,
+            matches!(classify_companion_login_save_capture(&capture.clone().into_ts().map_err(WasmValueError::encode)?, vec!["user".to_owned(), "pw".to_owned()])?.to_rust().map_err(WasmValueError::decode)?,
             LoginSaveCaptureDecision::SubmittedLogin { baseline, .. }
             if baseline.source == LoginSaveCaptureSource::SubmittedLogin)
         );
@@ -235,7 +261,7 @@ mod tests {
             .identity_text = "x".repeat(513);
         assert!(
             classify_companion_login_save_capture(
-                &capture.into_ts()?,
+                &capture.into_ts().map_err(WasmValueError::encode)?,
                 vec!["user".to_owned(), "pw".to_owned()]
             )
             .is_err()

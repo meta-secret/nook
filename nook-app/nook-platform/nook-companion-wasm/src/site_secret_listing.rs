@@ -1,5 +1,6 @@
 //! Typed exports of the Rust-owned "This site" page need and listing.
 
+use crate::WasmValueError;
 use nook_companion_core::{
     AuthenticationWorkflowMatch, SitePageNeed, SiteSecretListing, SiteSecretListingRequest,
     SiteSecretVaults,
@@ -19,7 +20,7 @@ pub fn site_page_need(
     workflow_match
         .to_rust()
         .map(SitePageNeed::from)
-        .map_err(|_| JsError::new("Invalid authentication workflow match."))
+        .map_err(|_: tsify::Error| WasmValueError::WorkflowMatch.into())
 }
 
 /// Presents one keyring:vault section per paired vault, with each vault's
@@ -35,17 +36,18 @@ pub fn present_site_secret_listing(
 ) -> Result<Ts<SiteSecretListing>, JsError> {
     let vaults = vaults
         .to_rust()
-        .map_err(|_| JsError::new("Invalid site secret vault matches."))?;
+        .map_err(|_: tsify::Error| WasmValueError::VaultMatches)?;
     SiteSecretListingRequest { page_need, vaults }
         .present()
         .into_ts()
-        .map_err(|_| JsError::new("Site secret listing could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::SecretListing.into())
 }
 
 #[cfg(test)]
 mod tests {
     #[cfg(target_arch = "wasm32")]
     use super::JsError;
+    use crate::WasmValueError;
     use nook_companion_core::{
         SiteSecretItem, SiteSecretListing, SiteSecretListingSummary, SiteSecretMatches,
         SiteSecretRow, SiteSecretSection, SiteSecretSectionContent, SiteSecretVault,
@@ -86,8 +88,9 @@ mod tests {
                 ..AuthenticationPageObservation::default()
             }],
         };
-        let workflow =
-            authentication_workflow::classify_companion_authentication_workflow(&page.into_ts()?)?;
+        let workflow = authentication_workflow::classify_companion_authentication_workflow(
+            &page.into_ts().map_err(WasmValueError::encode)?,
+        )?;
         let need = super::site_page_need(&workflow)?;
         assert_eq!(need, SitePageNeed::OneTimeCode);
 
@@ -117,8 +120,12 @@ mod tests {
                 },
             }],
         };
-        let listing = super::present_site_secret_listing(need, &matches.into_ts()?)?;
-        let panel: Panel = serde_wasm_bindgen::from_value(listing.js_value())?;
+        let listing = super::present_site_secret_listing(
+            need,
+            &matches.into_ts().map_err(WasmValueError::encode)?,
+        )?;
+        let panel: Panel = serde_wasm_bindgen::from_value(listing.js_value())
+            .map_err(WasmValueError::deserialize)?;
         let [vault] = panel.sections.as_slice() else {
             return Err(JsError::new("Expected one paired vault."));
         };

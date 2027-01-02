@@ -18,12 +18,12 @@ impl<'a> TryFrom<CheckedAuthenticationControl<'a>> for ScopedControl<'a> {
 
     fn try_from(checked: CheckedAuthenticationControl<'a>) -> Result<Self, Self::Error> {
         let PageControlActionability::Actionable = checked.observation.actionability else {
-            return Err(InvalidAuthenticationControl);
+            return Err(InvalidAuthenticationControl::Untrusted);
         };
         let (PageControlOwnership::OwnedForm | PageControlOwnership::LocallyScoped) =
             checked.observation.ownership
         else {
-            return Err(InvalidAuthenticationControl);
+            return Err(InvalidAuthenticationControl::Untrusted);
         };
         checked.require_authentication_identity()?;
         match checked.observation.semantics {
@@ -71,9 +71,10 @@ impl CheckedAuthenticationControl<'_> {
     pub(super) fn classify(self) -> AuthenticationAdvanceControlDecision {
         match ScopedControl::try_from(self) {
             Ok(scoped) => scoped.into(),
-            Err(InvalidAuthenticationControl) => {
-                AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
-            }
+            Err(
+                InvalidAuthenticationControl::Untrusted
+                | InvalidAuthenticationControl::Destination(_),
+            ) => AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication,
         }
     }
 
@@ -87,7 +88,7 @@ impl CheckedAuthenticationControl<'_> {
             _ if self.has_unconditional_veto_identity()
                 || self.one_time_code_control_lacks_authentication_context() =>
             {
-                Err(InvalidAuthenticationControl)
+                Err(InvalidAuthenticationControl::Untrusted)
             }
             control
                 if control.new_password_field_count.is_zero()
@@ -96,7 +97,7 @@ impl CheckedAuthenticationControl<'_> {
                         || (control.password_field_count.is_nonzero()
                             && !self.has_positive_login_identity())) =>
             {
-                Err(InvalidAuthenticationControl)
+                Err(InvalidAuthenticationControl::Untrusted)
             }
             control
                 if AuthenticationAdvanceControlObservation::looks_like_non_authentication_submit_control_label(
@@ -106,7 +107,7 @@ impl CheckedAuthenticationControl<'_> {
                         &control.label,
                     )) =>
             {
-                Err(InvalidAuthenticationControl)
+                Err(InvalidAuthenticationControl::Untrusted)
             }
             control
                 if label.is_alternate_authentication_route()
@@ -114,7 +115,7 @@ impl CheckedAuthenticationControl<'_> {
                     || (control.one_time_code_field_count.is_nonzero()
                         && label.is_one_time_code_resend()) =>
             {
-                Err(InvalidAuthenticationControl)
+                Err(InvalidAuthenticationControl::Untrusted)
             }
             control
                 if control.new_password_field_count.is_zero()
@@ -125,12 +126,12 @@ impl CheckedAuthenticationControl<'_> {
                         || label.is_password_recovery()
                         || form.indicates_non_authentication()) =>
             {
-                Err(InvalidAuthenticationControl)
+                Err(InvalidAuthenticationControl::Untrusted)
             }
             _ if destination.indicates_non_authentication()
                 && !self.credential_update_destination() =>
             {
-                Err(InvalidAuthenticationControl)
+                Err(InvalidAuthenticationControl::Untrusted)
             }
             _ => Ok(()),
         }

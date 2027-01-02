@@ -28,14 +28,13 @@ impl<'a> TryFrom<&'a AuthenticationPageObservationFactsBatch> for BoundedFacts<'
     fn try_from(batch: &'a AuthenticationPageObservationFactsBatch) -> Result<Self, Self::Error> {
         let observations = batch.observations.as_slice();
         match observations.len() {
-            1..=MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS
-                if observations
+            1..=MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS => {
+                observations
                     .iter()
-                    .all(AuthenticationPageObservationFacts::is_bounded) =>
-            {
+                    .try_for_each(AuthenticationPageObservationFacts::validate_bounds)?;
                 Ok(Self { observations })
             }
-            _ => Err(AuthenticationObservationBindingError),
+            _ => Err(AuthenticationObservationBindingError::Rejected),
         }
     }
 }
@@ -44,12 +43,10 @@ impl<'a> TryFrom<&'a AuthenticationPageObservationFacts> for BoundedFacts<'a> {
     type Error = AuthenticationObservationBindingError;
 
     fn try_from(facts: &'a AuthenticationPageObservationFacts) -> Result<Self, Self::Error> {
-        match facts {
-            page if page.is_bounded() => Ok(Self {
-                observations: slice::from_ref(page),
-            }),
-            _ => Err(AuthenticationObservationBindingError),
-        }
+        facts.validate_bounds()?;
+        Ok(Self {
+            observations: slice::from_ref(facts),
+        })
     }
 }
 
@@ -91,7 +88,7 @@ impl<'a> TryFrom<BoundedFacts<'a>> for SelectedFacts<'a> {
 
     fn try_from(batch: BoundedFacts<'a>) -> Result<Self, Self::Error> {
         let AuthenticationWorkflowMatch::Matched(snapshot) = batch.classify() else {
-            return Err(AuthenticationObservationBindingError);
+            return Err(AuthenticationObservationBindingError::Rejected);
         };
         let index = snapshot.observation_index;
         Ok(Self {
@@ -123,11 +120,11 @@ impl SelectedFacts<'_> {
             .fields
             .approved_role_compatibility(approved.fields);
         let (Unchanged, Unchanged, Unchanged) = (scope, roles, semantics) else {
-            return Err(AuthenticationObservationBindingError);
+            return Err(AuthenticationObservationBindingError::Rejected);
         };
         let binding = AuthenticationObservationBindingToken::try_from(live)?;
         (binding == AuthenticationObservationBindingToken::try_from(expected)?)
             .then_some(self.index)
-            .ok_or(AuthenticationObservationBindingError)
+            .ok_or(AuthenticationObservationBindingError::Rejected)
     }
 }

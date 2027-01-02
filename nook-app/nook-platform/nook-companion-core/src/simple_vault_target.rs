@@ -135,9 +135,10 @@ impl SimpleVaultTarget {
         match Url::parse(input) {
             Ok(url) => SimpleVaultBaseUrl::try_from(url)
                 .map(Self::from)
-                .map_err(|reason| SimpleVaultTargetError::rejected_url(input, reason)),
-            Err(_) => Err(SimpleVaultTargetError::UnknownTarget {
+                .map_err(|reason| SimpleVaultTargetInput::from(input).rejected(reason)),
+            Err(source) => Err(SimpleVaultTargetError::UnknownTarget {
                 input: SimpleVaultTargetInput::from(input),
+                source,
             }),
         }
     }
@@ -207,7 +208,10 @@ pub enum SimpleVaultTargetError {
         "Unknown {input}: use one of {known}, or an absolute Simple vault URL.",
         known = KnownSimpleVault::name_list()
     )]
-    UnknownTarget { input: SimpleVaultTargetInput },
+    UnknownTarget {
+        input: SimpleVaultTargetInput,
+        source: url::ParseError,
+    },
     #[error(
         "{input} is not a usable Simple vault URL ({reason}): use one of {known}, or an absolute Simple vault URL.",
         known = KnownSimpleVault::name_list()
@@ -222,16 +226,18 @@ pub enum SimpleVaultTargetError {
         "The Simple vault target URL must not contain a username or password: use one of {known}, or an absolute Simple vault URL.",
         known = KnownSimpleVault::name_list()
     )]
-    EmbeddedCredentials,
+    EmbeddedCredentials(#[source] VaultHostPolicyError),
 }
 
-impl SimpleVaultTargetError {
-    fn rejected_url(input: &str, reason: VaultHostPolicyError) -> Self {
+impl SimpleVaultTargetInput {
+    fn rejected(self, reason: VaultHostPolicyError) -> SimpleVaultTargetError {
         match reason {
-            VaultHostPolicyError::EmbeddedCredentials => Self::EmbeddedCredentials,
-            VaultHostPolicyError::InsecureNonLocalhost | VaultHostPolicyError::InvalidUrl(_) => {
-                Self::RejectedUrl {
-                    input: SimpleVaultTargetInput::from(input),
+            VaultHostPolicyError::EmbeddedCredentials => {
+                SimpleVaultTargetError::EmbeddedCredentials(reason)
+            }
+            VaultHostPolicyError::InsecureNonLocalhost(_) | VaultHostPolicyError::InvalidUrl(_) => {
+                SimpleVaultTargetError::RejectedUrl {
+                    input: self,
                     reason,
                 }
             }
@@ -242,6 +248,8 @@ impl SimpleVaultTargetError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::VaultSchemeError;
+    use url::ParseError;
 
     struct KnownTargetCase {
         name: &'static str,
@@ -360,16 +368,15 @@ mod tests {
                 input.parse::<SimpleVaultTarget>(),
                 Err(SimpleVaultTargetError::UnknownTarget {
                     input: SimpleVaultTargetInput::from(input),
+                    source: ParseError::RelativeUrlWithoutBase,
                 }),
                 "{input}"
             );
         }
-        assert_eq!(
-            "prod"
-                .parse::<SimpleVaultTarget>()
-                .map_err(|error| error.to_string()),
-            Err("Unknown Simple vault target \"prod\": use one of nokey, meta-secret, localhost, or an absolute Simple vault URL.".to_owned())
-        );
+        assert!(matches!(
+            "prod".parse::<SimpleVaultTarget>(),
+            Err(error) if error.to_string() == "Unknown Simple vault target \"prod\": use one of nokey, meta-secret, localhost, or an absolute Simple vault URL."
+        ));
     }
 
     #[test]
@@ -379,17 +386,17 @@ mod tests {
                 input.parse::<SimpleVaultTarget>(),
                 Err(SimpleVaultTargetError::RejectedUrl {
                     input: SimpleVaultTargetInput::from(input),
-                    reason: VaultHostPolicyError::InsecureNonLocalhost,
+                    reason: VaultHostPolicyError::InsecureNonLocalhost(
+                        VaultSchemeError::RemoteHttp
+                    ),
                 }),
                 "{input}"
             );
         }
-        assert_eq!(
-            "http://example.com/"
-                .parse::<SimpleVaultTarget>()
-                .map_err(|error| error.to_string()),
-            Err("Simple vault target [redacted] is not a usable Simple vault URL (The Simple Vault URL must use HTTPS, except for localhost development.): use one of nokey, meta-secret, localhost, or an absolute Simple vault URL.".to_owned())
-        );
+        assert!(matches!(
+            "http://example.com/".parse::<SimpleVaultTarget>(),
+            Err(error) if error.to_string() == "Simple vault target [redacted] is not a usable Simple vault URL (The Simple Vault URL must use HTTPS, except for localhost development.): use one of nokey, meta-secret, localhost, or an absolute Simple vault URL."
+        ));
     }
 
     #[test]
@@ -401,25 +408,27 @@ mod tests {
             let parsed = input.parse::<SimpleVaultTarget>();
             assert_eq!(
                 parsed,
-                Err(SimpleVaultTargetError::EmbeddedCredentials),
+                Err(SimpleVaultTargetError::EmbeddedCredentials(
+                    VaultHostPolicyError::EmbeddedCredentials
+                )),
                 "{input}"
             );
-            let message = parsed.map_err(|error| error.to_string());
-            assert!(
-                matches!(&message, Err(text) if !text.contains("u:p") && !text.contains("u@")),
-                "{message:?}"
-            );
+            assert!(matches!(
+                parsed, Err(error) if !error.to_string().contains("u:p") && !error.to_string().contains("u@")
+            ));
         }
     }
 
     #[test]
     fn target_diagnostics_never_retain_rejected_url_secrets() -> anyhow::Result<()> {
+        use std::error::Error;
         let malformed = SimpleVaultTargetError::UnknownTarget {
             input: SimpleVaultTargetInput(TargetDiagnostic::Redacted),
+            source: ParseError::InvalidIpv6Address,
         };
         let insecure = SimpleVaultTargetError::RejectedUrl {
             input: SimpleVaultTargetInput(TargetDiagnostic::Redacted),
-            reason: VaultHostPolicyError::InsecureNonLocalhost,
+            reason: VaultHostPolicyError::InsecureNonLocalhost(VaultSchemeError::RemoteHttp),
         };
         for (input, expected) in [
             ("https://sensitive:password@[bad-host/", &malformed),
@@ -435,7 +444,10 @@ mod tests {
                 .err()
                 .ok_or_else(|| anyhow::anyhow!("rejected target expected"))?;
             assert_eq!(&error, expected);
-            assert!(!format!("{error} {error:?}").contains("sensitive"));
+            let Some(source) = error.source() else {
+                anyhow::bail!("missing vault target rejection cause");
+            };
+            assert!(!format!("{error} {error:?} {source} {source:?}").contains("sensitive"));
         }
         Ok(())
     }

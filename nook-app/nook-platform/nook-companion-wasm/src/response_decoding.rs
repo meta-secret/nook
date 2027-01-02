@@ -1,5 +1,6 @@
 //! WASM exports that decode session and response wire contracts.
 
+use crate::WasmValueError;
 #[cfg(all(test, target_arch = "wasm32"))]
 use nook_companion_core::AuthenticationOutcomeResponseKind;
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -44,7 +45,7 @@ use nook_companion_core::{
 };
 use serde::Deserialize;
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Deserialize, Tsify)]
 #[serde(transparent)]
@@ -117,7 +118,7 @@ mod session_request_admission_tests {
     use nook_companion_core::ExtensionSessionRequest;
 
     #[test]
-    fn chrome_session_request_admission_is_unknown_and_schema_checked() {
+    fn chrome_session_request_admission_is_unknown_and_schema_checked() -> serde_json::Result<()> {
         assert!(ExtensionSessionRequestAdmission::DECL.ends_with(" = unknown;"));
         assert!(ExtensionSessionRequest::DECL.contains("nook:extension-session-status"));
         assert!(serde_json::from_str::<ExtensionSessionRequestAdmission>("null").is_err());
@@ -127,17 +128,16 @@ mod session_request_admission_tests {
             )
             .is_err()
         );
-        let Ok(ExtensionSessionRequestAdmission(request)) = serde_json::from_str::<
+        let ExtensionSessionRequestAdmission(request) = serde_json::from_str::<
             ExtensionSessionRequestAdmission,
         >(
             r#"{"type":"nook:extension-session-status","payload":{"queue":{"kind":"message-default"}}}"#,
-        ) else {
-            panic!("valid status request must decode");
-        };
+        )?;
         assert!(matches!(
             ExtensionSessionRequest::from(request),
             ExtensionSessionRequest::Status(_)
         ));
+        Ok(())
     }
 }
 
@@ -149,9 +149,7 @@ mod session_request_admission_tests {
 pub fn validate_extension_session_request(
     request: &tsify::Ts<ExtensionSessionRequestAdmission>,
 ) -> Result<nook_companion_core::ExtensionSessionRequestValidation, wasm_bindgen::JsError> {
-    let request = request
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let request = request.to_rust().map_err(WasmValueError::decode)?;
     let result = {
         let ExtensionSessionRequestAdmission(request) = request;
         drop(request);
@@ -169,14 +167,12 @@ pub fn validate_extension_session_request(
 pub fn decode_extension_session_request(
     request: &tsify::Ts<ExtensionSessionRequestAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::ExtensionSessionRequest>, wasm_bindgen::JsError> {
-    let request = request
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let request = request.to_rust().map_err(WasmValueError::decode)?;
     let result = {
         let ExtensionSessionRequestAdmission(request) = request;
         nook_companion_core::ExtensionSessionRequest::from(request)
     };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -188,9 +184,7 @@ pub fn decode_extension_session_request(
 pub fn decode_extension_session_status_response(
     response: &tsify::Ts<ExtensionSessionStatusAdmission>,
 ) -> Result<nook_companion_core::ExtensionSessionStatusAvailability, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
     let result = {
         let ExtensionSessionStatusAdmission(response) = response;
         ExtensionSessionStatusAvailability::from(&response)
@@ -206,14 +200,11 @@ pub fn decode_extension_session_status_response(
 pub fn decode_website_login_options(
     response: &tsify::Ts<WebsiteLoginOptionsAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::WebsiteLoginOptions>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let WebsiteLoginOptionsAdmission(response) = response;
-    let result = WebsiteLoginOptions::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = WebsiteLoginOptions::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -225,6 +216,7 @@ pub fn decode_website_passkey_account_list(
     response: wasm_bindgen::JsValue,
 ) -> Result<tsify::Ts<nook_companion_core::WebsitePasskeyAccountList>, wasm_bindgen::JsError> {
     let result = {
+        // Untrusted JS exceptions are not part of the account-list contract.
         serde_wasm_bindgen::from_value::<nook_companion_core::WebsitePasskeyAccountListWire>(
             response,
         )
@@ -233,7 +225,7 @@ pub fn decode_website_passkey_account_list(
             WebsitePasskeyAccountList::from,
         )
     };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -244,15 +236,11 @@ pub fn decode_website_passkey_account_list(
 pub fn decode_website_login_save_offer_response(
     response: &tsify::Ts<WebsiteLoginSaveOfferAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::WebsiteLoginSaveOfferResponse>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let WebsiteLoginSaveOfferAdmission(response) = response;
-    let result = response
-        .validate()
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = response.validate()?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -264,15 +252,11 @@ pub fn decode_website_login_save_pending_response(
     response: &tsify::Ts<WebsiteLoginSavePendingAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::WebsiteLoginSavePendingResponse>, wasm_bindgen::JsError>
 {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let WebsiteLoginSavePendingAdmission(response) = response;
-    let result = response
-        .validate()
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = response.validate()?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -283,15 +267,11 @@ pub fn decode_website_login_save_pending_response(
 pub fn decode_website_login_save_action_response(
     response: &tsify::Ts<WebsiteLoginSaveActionAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::WebsiteLoginSaveActionResponse>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let WebsiteLoginSaveActionAdmission(response) = response;
-    let result = response
-        .validate()
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = response.validate()?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -302,14 +282,11 @@ pub fn decode_website_login_save_action_response(
 pub fn decode_login_picker_open_response(
     response: &tsify::Ts<LoginPickerOpenAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::LoginPickerOpenResponse>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let LoginPickerOpenAdmission(response) = response;
-    let result = LoginPickerOpenResponse::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = LoginPickerOpenResponse::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -321,14 +298,11 @@ pub fn decode_authenticator_picker_open_response(
     response: &tsify::Ts<AuthenticatorPickerOpenAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticatorPickerOpenResponse>, wasm_bindgen::JsError>
 {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let AuthenticatorPickerOpenAdmission(response) = response;
-    let result = AuthenticatorPickerOpenResponse::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = AuthenticatorPickerOpenResponse::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -339,14 +313,11 @@ pub fn decode_authenticator_picker_open_response(
 pub fn decode_authentication_outcome_response(
     response: &tsify::Ts<AuthenticationOutcomeAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationOutcomeResponse>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let AuthenticationOutcomeAdmission(response) = response;
-    let result = AuthenticationOutcomeResponse::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = AuthenticationOutcomeResponse::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -357,14 +328,11 @@ pub fn decode_authentication_outcome_response(
 pub fn decode_generated_password_response(
     response: &tsify::Ts<GeneratedPasswordAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::GeneratedPasswordResponse>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let GeneratedPasswordAdmission(response) = response;
-    let result = GeneratedPasswordResponse::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = GeneratedPasswordResponse::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -375,14 +343,11 @@ pub fn decode_generated_password_response(
 pub fn decode_authenticator_options_response(
     response: &tsify::Ts<AuthenticatorOptionsAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticatorOptionsResponse>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let AuthenticatorOptionsAdmission(response) = response;
-    let result = AuthenticatorOptionsResponse::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = AuthenticatorOptionsResponse::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -393,14 +358,11 @@ pub fn decode_authenticator_options_response(
 pub fn decode_authenticator_preview_response(
     response: &tsify::Ts<AuthenticatorPreviewAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticatorPreviewResponse>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let AuthenticatorPreviewAdmission(response) = response;
-    let result = AuthenticatorPreviewResponse::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = AuthenticatorPreviewResponse::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[cfg(test)]
@@ -469,21 +431,17 @@ mod wasm_tests {
 
     use super::*;
 
-    fn js_error(error: impl std::fmt::Display) -> JsError {
-        JsError::new(&error.to_string())
-    }
-
     struct ResponseWireFixture {
         value: JsValue,
     }
     impl TryFrom<&str> for ResponseWireFixture {
-        type Error = JsError;
+        type Error = crate::BridgeTestError;
 
         fn try_from(serialized: &str) -> Result<Self, Self::Error> {
-            let value: serde_json::Value = serde_json::from_str(serialized).map_err(js_error)?;
+            let value: serde_json::Value = serde_json::from_str(serialized)?;
             let value = value
                 .serialize(&Serializer::json_compatible())
-                .map_err(js_error)?;
+                .map_err(WasmValueError::serialize)?;
             Ok(Self { value })
         }
     }
@@ -509,10 +467,10 @@ mod wasm_tests {
     }
 
     impl TryFrom<ResponseWireFixture> for serde_json::Value {
-        type Error = JsError;
+        type Error = WasmValueError;
 
         fn try_from(fixture: ResponseWireFixture) -> Result<Self, Self::Error> {
-            serde_wasm_bindgen::from_value(fixture.value).map_err(js_error)
+            serde_wasm_bindgen::from_value(fixture.value).map_err(WasmValueError::deserialize)
         }
     }
     #[wasm_bindgen_test]
@@ -609,7 +567,9 @@ mod wasm_tests {
         )?
         .into();
         assert!(matches!(
-            decode_website_login_save_offer_response(&offer)?.to_rust()?,
+            decode_website_login_save_offer_response(&offer)?
+                .to_rust()
+                .map_err(WasmValueError::decode)?,
             WebsiteLoginSaveOfferResponse::OfferAvailable { .. }
         ));
         assert!(
@@ -623,7 +583,8 @@ mod wasm_tests {
             decode_website_login_save_pending_response(
                 &ResponseWireFixture::try_from(r#"{"ok":true,"state":"unavailable"}"#)?.into()
             )?
-            .to_rust()?,
+            .to_rust()
+            .map_err(WasmValueError::decode)?,
             WebsiteLoginSavePendingResponse::Available(_)
         ));
         assert!(
@@ -637,7 +598,8 @@ mod wasm_tests {
             decode_website_login_save_action_response(
                 &ResponseWireFixture::try_from(r#"{"kind":"completed"}"#)?.into()
             )?
-            .to_rust()?,
+            .to_rust()
+            .map_err(WasmValueError::decode)?,
             WebsiteLoginSaveActionResponse::Completed {}
         ));
         assert!(
@@ -869,10 +831,9 @@ pub fn decode_authenticator_code_session_response(
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticatorCodeSessionResponse>, wasm_bindgen::JsError>
 {
     let wire: nook_companion_core::AuthenticatorCodeSessionWire =
-        serde_wasm_bindgen::from_value(value)
-            .map_err(|_| JsError::new("Extension session returned an invalid response."))?;
+        serde_wasm_bindgen::from_value(value).map_err(WasmValueError::session_response)?;
     let result = AuthenticatorCodeSessionResponse::try_from(wire)?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -887,10 +848,9 @@ pub fn decode_authenticator_preview_session_response(
     wasm_bindgen::JsError,
 > {
     let wire: nook_companion_core::AuthenticatorPreviewSessionWire =
-        serde_wasm_bindgen::from_value(value)
-            .map_err(|_| JsError::new("Extension session returned an invalid response."))?;
+        serde_wasm_bindgen::from_value(value).map_err(WasmValueError::session_response)?;
     let result = AuthenticatorPreviewSessionResponse::try_from(wire)?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -903,10 +863,9 @@ pub fn decode_authenticator_secret_session_response(
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticatorSecretSessionResponse>, wasm_bindgen::JsError>
 {
     let wire: nook_companion_core::AuthenticatorSecretSessionWire =
-        serde_wasm_bindgen::from_value(value)
-            .map_err(|_| JsError::new("Extension session returned an invalid response."))?;
+        serde_wasm_bindgen::from_value(value).map_err(WasmValueError::session_response)?;
     let result = AuthenticatorSecretSessionResponse::try_from(wire)?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -921,10 +880,9 @@ pub fn decode_authenticator_backup_verification_session_response(
     wasm_bindgen::JsError,
 > {
     let wire: nook_companion_core::AuthenticatorBackupVerificationSessionWire =
-        serde_wasm_bindgen::from_value(value)
-            .map_err(|_| JsError::new("Extension session returned an invalid response."))?;
+        serde_wasm_bindgen::from_value(value).map_err(WasmValueError::session_response)?;
     let result = VerifiedAuthenticatorBackupAttachResponse::try_from(wire)?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[cfg(all(test, target_arch = "wasm32"))]

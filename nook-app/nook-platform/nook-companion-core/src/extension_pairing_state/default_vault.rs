@@ -47,7 +47,7 @@ mod tests {
     fn two_vault_state() -> anyhow::Result<(ExtensionPairingState, StoredExtensionPairingGrant)> {
         let selected = Fixture::grant();
         let mut other = Fixture::grant();
-        other.vault_store_id = Fixture::other_store();
+        other.vault_store_id = Fixture::other_store()?;
         other.vault_name = "Work".to_owned();
         other.approved_at = Fixture::approved_at("1753488000000")?;
         let state = ExtensionPairingState {
@@ -73,7 +73,7 @@ mod tests {
     fn the_chosen_default_vault_leads_the_list_and_is_selected() -> anyhow::Result<()> {
         let (state, other) = two_vault_state()?;
         let written =
-            PairingDirectory::try_from(&state)?.select_default_vault(&Fixture::other_store())?;
+            PairingDirectory::try_from(&state)?.select_default_vault(&Fixture::other_store()?)?;
         assert_eq!(
             written.entries,
             vec![ExtensionPairingEntry {
@@ -109,7 +109,7 @@ mod tests {
         let (state, _) = two_vault_state()?;
 
         assert_eq!(
-            PairingDirectory::try_from(&state)?.select_default_vault(&Fixture::newer_store()),
+            PairingDirectory::try_from(&state)?.select_default_vault(&Fixture::newer_store()?),
             Err(ExtensionPairingStateError::VaultNotPaired)
         );
         Ok(())

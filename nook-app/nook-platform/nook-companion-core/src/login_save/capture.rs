@@ -100,12 +100,14 @@ pub enum LoginSaveCaptureSelection {
     ExplicitAuthentication,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum LoginSaveSelectionError {
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LoginSaveSelectionError {
     #[error("login selection source differs from capture")]
     SourceMismatch,
     #[error("login selection indices are invalid")]
     InvalidIndices,
+    #[error("login selection indices are invalid")]
+    OutOfScope(#[from] LoginObservationError),
 }
 
 impl LoginSaveCaptureSelection {
@@ -128,7 +130,7 @@ impl LoginSaveCaptureSelection {
                 [username_field_index, password_field_index]
                     .into_iter()
                     .try_for_each(LoginCapturedFieldIndex::require_in_scope)
-                    .map_err(|_| LoginSaveSelectionError::InvalidIndices)
+                    .map_err(Into::into)
             }
             (Self::ExplicitAuthentication, LoginSaveCaptureSource::ExplicitAuthentication) => {
                 Ok(())
@@ -144,20 +146,18 @@ impl LoginSaveCaptureSelection {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LoginCaptureError {
     #[error("invalid login capture timestamp")]
-    InvalidTimestamp,
+    InvalidTimestamp(#[from] crate::InvalidCompanionEpochMilliseconds),
     #[error("invalid login capture context")]
     InvalidContext,
     #[error("login capture values do not match its fields")]
     MismatchedValues,
-    #[error(transparent)]
+    #[error("{0}")]
     InvalidMetadata(#[from] LoginObservationError),
 }
 
 impl LoginSubmissionCapture {
     fn validate_context(&self) -> Result<(), LoginCaptureError> {
-        self.submitted_at
-            .validate()
-            .map_err(|_| LoginCaptureError::InvalidTimestamp)?;
+        self.submitted_at.validate()?;
         if let 65.. = self.controls.len() {
             return Err(LoginObservationError::TooManyControls.into());
         }
