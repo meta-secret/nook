@@ -1,10 +1,12 @@
 //! Local storage errors retain safe causes until the public failure projection.
-use super::{BrowserStoreFailure, checked_event_write::EventWriteProvider};
+use super::{
+    BrowserStoreFailure, checked_event_write::EventWriteProvider, indexed_db::RecordContext,
+};
 use crate::NookError;
 use nook_core::{
     DeviceAccessProfileTransitionError, DeviceAccessProviderLabelError, EngineFailure,
-    EnginePrecondition, EventError, FormatFailure, JsonInputError, LocalStoreFailure, NookFailure,
-    ValidationError, VaultFormatError, VaultGenerationMigrationError,
+    EnginePrecondition, EventError, EventId, FormatFailure, JsonInputError, LocalStoreFailure,
+    NookFailure, ValidationError, VaultFormatError, VaultGenerationMigrationError,
 };
 use std::{fmt, str::Utf8Error};
 use thiserror::Error;
@@ -20,6 +22,8 @@ pub enum StorageError {
         #[source]
         source: BrowserStoreFailure,
     },
+    #[error("IndexedDB error: {0} decode error")]
+    InvalidRecordType(RecordContext),
     #[error("{primary}")]
     Rollback {
         #[source]
@@ -38,6 +42,8 @@ pub enum StorageError {
         first: BrowserStoreFailure,
         additional: Vec<BrowserStoreFailure>,
     },
+    #[error("IndexedDB error: Event index references missing event {0}.")]
+    MissingIndexedEvent(EventId),
     #[error("IndexedDB error: Event index references missing event.")]
     InvalidMissingEvent(#[source] EventError),
     #[error("IndexedDB error: Event row is missing from the index.")]
@@ -180,6 +186,8 @@ impl From<&StorageError> for NookFailure {
             | Storage::FixtureText(_)
             | Storage::FixtureIndex(_) => invariant,
             Storage::Browser { .. }
+            | Storage::InvalidRecordType(_)
+            | Storage::MissingIndexedEvent(_)
             | Storage::InvalidMissingEvent(_)
             | Storage::InvalidUnindexedRow(_)
             | Storage::Clear { .. }

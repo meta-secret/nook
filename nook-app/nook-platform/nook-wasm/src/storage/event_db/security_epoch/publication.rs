@@ -6,6 +6,7 @@ use super::{
 };
 use crate::NookError;
 use crate::storage::StorageError;
+use crate::storage::indexed_db::RecordContext;
 use nook_core::{EventGraph, EventId, EventStorageText, LocalEventBytes, LocalEventStore};
 use std::slice;
 
@@ -47,7 +48,7 @@ impl PreparedEventAppend<'_> {
                 EventString {
                     store: events,
                     key: &key,
-                    context: "Epoch event",
+                    context: RecordContext::EpochEvent,
                 }
                 .put(document)
                 .await?;
@@ -60,14 +61,14 @@ impl PreparedEventAppend<'_> {
             EventString {
                 store: events,
                 key: &vault.index_key(),
-                context: "Epoch index",
+                context: RecordContext::EpochIndex,
             }
             .put(&serde_json::to_string(&index).map_err(NookError::JsonEncoding)?)
             .await?;
             EventString {
                 store: projections,
                 key: &vault.heads_key(),
-                context: "Epoch heads",
+                context: RecordContext::EpochHeads,
             }
             .write_heads(&graph)
             .await
@@ -104,7 +105,7 @@ impl PreparedRemoteUnion<'_> {
                 EventString {
                     store: events,
                     key: &IndexName::Appended(&event_id).record_key(vault.store_id),
-                    context: "Remote event",
+                    context: RecordContext::RemoteEvent,
                 }
                 .put(&value)
                 .await?;
@@ -125,14 +126,14 @@ impl PreparedRemoteUnion<'_> {
             EventString {
                 store: events,
                 key: &vault.index_key(),
-                context: "Remote event index",
+                context: RecordContext::RemoteEventIndex,
             }
             .put(&serde_json::to_string(&ids).map_err(NookError::JsonEncoding)?)
             .await?;
             EventString {
                 store: projections,
                 key: &vault.heads_key(),
-                context: "Remote event heads",
+                context: RecordContext::RemoteEventHeads,
             }
             .write_heads(&graph)
             .await

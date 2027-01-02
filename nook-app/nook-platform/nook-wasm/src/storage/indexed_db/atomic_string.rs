@@ -1,5 +1,5 @@
 //! Guarded string updates run inside one database transaction.
-use super::{ReadStringRecordRequest, StoredStringRecord, TransactionMode};
+use super::{ReadStringRecordRequest, RecordContext, StoredStringRecord, TransactionMode};
 #[cfg(test)]
 use crate::IdbPutStringRequest;
 use crate::KeyringDbLocalKeyEntryForAppIdFromStore;
@@ -144,7 +144,7 @@ impl AtomicStringWrite {
         let current = NookDatabase::read_string_record(ReadStringRecordRequest {
             store: &store,
             key,
-            context: "Atomic string update",
+            context: RecordContext::AtomicStringUpdate,
         })
         .await?;
         let Self(updated) = update(current)?;

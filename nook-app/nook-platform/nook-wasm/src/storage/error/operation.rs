@@ -2,6 +2,8 @@
 //! never derived from database names, keys or browser exceptions.
 use super::{BrowserStoreFailure, StorageError};
 use crate::NookError;
+use crate::storage::{event_db::AppendOperation, indexed_db::RecordContext};
+use nook_core::VaultGenerationStore;
 
 #[derive(Debug, strum::Display)]
 pub enum StoreOperation {
@@ -104,17 +106,17 @@ pub enum StoreOperation {
     #[strum(to_string = "Invalid event inventory range.")]
     InvalidEventInventoryRange,
     #[strum(to_string = "{0}")]
-    Append(&'static str),
+    Append(AppendOperation),
     #[strum(to_string = "{0} key error")]
-    RecordKey(&'static str),
+    RecordKey(RecordContext),
     #[strum(to_string = "{0} read error")]
-    RecordRead(&'static str),
+    RecordRead(RecordContext),
     #[strum(to_string = "{0} decode error")]
-    RecordDecode(&'static str),
+    RecordDecode(RecordContext),
     #[strum(to_string = "{0} encode error")]
-    RecordEncode(&'static str),
+    RecordEncode(RecordContext),
     #[strum(to_string = "{0} write error")]
-    RecordWrite(&'static str),
+    RecordWrite(RecordContext),
     #[strum(to_string = "Remote event key error")]
     RemoteEventKey,
     #[strum(to_string = "Remote event delete error")]
@@ -144,15 +146,15 @@ pub enum StoreOperation {
     #[strum(to_string = "nook_extension put error")]
     ExtensionPut,
     #[strum(to_string = "nook_db {0} clear transaction error")]
-    VaultClearTransaction(&'static str),
+    VaultClearTransaction(VaultGenerationStore),
     #[strum(to_string = "nook_db {0} store error")]
-    VaultStore(&'static str),
+    VaultStore(VaultGenerationStore),
     #[strum(to_string = "nook_db {0} clear error")]
-    VaultClear(&'static str),
+    VaultClear(VaultGenerationStore),
     #[strum(to_string = "nook_db {0} clear completion error")]
-    VaultClearCompletion(&'static str),
+    VaultClearCompletion(VaultGenerationStore),
     #[strum(to_string = "{0} invalid key")]
-    RecordInvalidKey(&'static str),
+    RecordInvalidKey(RecordContext),
     #[strum(to_string = "Atomic string update transaction error")]
     AtomicStringUpdateTransaction,
     #[strum(to_string = "Atomic string update store error")]

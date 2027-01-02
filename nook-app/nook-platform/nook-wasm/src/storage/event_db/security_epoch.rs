@@ -21,6 +21,7 @@ mod requests;
 use requests::{CheckedEpochPair, CheckedEventAppend, EpochPairDocuments, MatchedEventDocument};
 mod transaction;
 pub(crate) use requests::{EpochPairAppend, EventAppend, RemoteEventUnion};
+pub(in crate::storage) use transaction::AppendOperation;
 use transaction::{
     AppendKind, EventString, EventTransaction, PersistedEventIds, TransactionEvents,
 };
@@ -215,6 +216,7 @@ impl<'a> VaultEventPersistence<'a> {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser {
     use super::*;
+    use crate::storage::indexed_db::RecordContext;
     use nook_core::{
         AppId, EpochMetadataState, GenesisImportPayload, IsoTimestamp, LocalEventBytes, Sha256Hex,
         SigningIdentity, StoreId, VaultEvent, VaultEventBody, VaultEventSchemaVersion,
@@ -344,14 +346,14 @@ mod browser {
             let index = EventString {
                 store: &transaction.events,
                 key: &vault.index_key(),
-                context: "Test index",
+                context: RecordContext::TestIndex,
             }
             .read()
             .await?;
             let heads = EventString {
                 store: &transaction.projections,
                 key: &vault.heads_key(),
-                context: "Test heads",
+                context: RecordContext::TestHeads,
             }
             .read()
             .await?;
@@ -361,7 +363,7 @@ mod browser {
                     EventString {
                         store: &transaction.events,
                         key: &vault.event_key(record.event.id()?.as_str()),
-                        context: "Test event",
+                        context: RecordContext::TestEvent,
                     }
                     .read()
                     .await?,
@@ -376,7 +378,7 @@ mod browser {
             EventString {
                 store: &transaction.events,
                 key: &VaultEventPersistence::from(&self.store_id).index_key(),
-                context: "Test index",
+                context: RecordContext::TestIndex,
             }
             .put(&serde_json::to_string(&ids)?)
             .await?;
@@ -466,7 +468,7 @@ mod browser {
             EventString {
                 store: &transaction.events,
                 key: &vault.event_key(unauthorized.event.id()?.as_str()),
-                context: "Test unauthorized event",
+                context: RecordContext::TestUnauthorizedEvent,
             }
             .read()
             .await?,
@@ -624,21 +626,21 @@ mod browser {
         EventString {
             store: &transaction.events,
             key: &format!("event:{}:{}", vault.store_id, trigger.event_id),
-            context: "Test staged trigger",
+            context: RecordContext::TestStagedTrigger,
         }
         .put(&trigger.document)
         .await?;
         EventString {
             store: &transaction.projections,
             key: &vault.heads_key(),
-            context: "Test staged heads",
+            context: RecordContext::TestStagedHeads,
         }
         .put(&serde_json::to_string(&prepared.graph.heads())?)
         .await?;
         EventString {
             store: &transaction.events,
             key: &vault.index_key(),
-            context: "Test malformed index",
+            context: RecordContext::TestMalformedIndex,
         }
         .put("[")
         .await?;
@@ -762,7 +764,7 @@ mod browser {
             EventString {
                 store: &transaction.events,
                 key: &vault.event_key(id.as_str()),
-                context: "Test inventory row",
+                context: RecordContext::TestInventoryRow,
             }
             .put(&ordinal.to_string())
             .await?;
@@ -809,7 +811,7 @@ mod browser {
         EventString {
             store: &transaction.events,
             key: &row_key,
-            context: "Test padded row",
+            context: RecordContext::TestPaddedRow,
         }
         .put(document)
         .await?;
@@ -826,7 +828,7 @@ mod browser {
         let body = EventString {
             store: &transaction.events,
             key: &row_key,
-            context: "Test padded row",
+            context: RecordContext::TestPaddedRow,
         }
         .read()
         .await?;

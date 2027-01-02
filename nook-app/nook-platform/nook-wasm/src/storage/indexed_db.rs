@@ -37,10 +37,12 @@ pub(crate) use membership::MembershipTransaction;
 #[path = "sentinel_storage.rs"]
 mod sentinel_storage;
 
-use crate::storage::{StorageError, error::StoreOperation};
+use crate::storage::{StorageError, error::StoreOperation, generation::PRODUCT_STORES};
 use crate::{NookDatabase, NookError};
 use js_sys::Date;
-use nook_core::{IsoTimestamp, VaultGenerationImage, VaultName, VaultStoreIdentity};
+use nook_core::{
+    IsoTimestamp, VaultGenerationImage, VaultGenerationStore, VaultName, VaultStoreIdentity,
+};
 use rexie::TransactionMode;
 use std::fmt;
 
@@ -103,10 +105,81 @@ pub(crate) enum SecretSearchBucketKeyRequest<'a> {
     },
 }
 
-/// Named values required by `NookDatabase::clear_vault_store`.
-pub(crate) struct ClearVaultStoreRequest<'a> {
-    pub(crate) rexie: &'a rexie::Rexie,
-    pub(crate) store_name: &'static str,
+/// The row or record operation, independent of its private database key.
+#[derive(Clone, Copy, Debug, strum::Display)]
+pub enum RecordContext {
+    #[strum(to_string = "Stored string")]
+    StoredString,
+    #[strum(to_string = "Vault cleanup")]
+    VaultCleanup,
+    #[strum(to_string = "Atomic string update")]
+    AtomicStringUpdate,
+    #[strum(to_string = "Local key store")]
+    LocalKeyStore,
+    #[strum(to_string = "Pending Simple genesis")]
+    PendingSimpleGenesis,
+    #[strum(to_string = "Pending Sentinel genesis")]
+    PendingSentinelGenesis,
+    #[strum(to_string = "Pending keyring recovery cleanup")]
+    PendingKeyringRecoveryCleanup,
+    #[strum(to_string = "Keyring reconciliation")]
+    KeyringReconciliation,
+    #[strum(to_string = "Recovery cleanup")]
+    RecoveryCleanup,
+    #[strum(to_string = "Epoch event")]
+    EpochEvent,
+    #[strum(to_string = "Epoch index")]
+    EpochIndex,
+    #[strum(to_string = "Epoch heads")]
+    EpochHeads,
+    #[strum(to_string = "Remote event")]
+    RemoteEvent,
+    #[strum(to_string = "Remote event index")]
+    RemoteEventIndex,
+    #[strum(to_string = "Remote event heads")]
+    RemoteEventHeads,
+    #[strum(to_string = "Event index")]
+    EventIndex,
+    #[strum(to_string = "Event heads")]
+    EventHeads,
+    #[strum(to_string = "Event epoch")]
+    EventEpoch,
+    #[cfg(test)]
+    #[strum(to_string = "Test pending")]
+    TestPending,
+    #[cfg(test)]
+    #[strum(to_string = "Test keyring")]
+    TestKeyring,
+    #[cfg(test)]
+    #[strum(to_string = "Test directory")]
+    TestDirectory,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test index")]
+    TestIndex,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test heads")]
+    TestHeads,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test event")]
+    TestEvent,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test unauthorized event")]
+    TestUnauthorizedEvent,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test staged trigger")]
+    TestStagedTrigger,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test staged heads")]
+    TestStagedHeads,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test malformed index")]
+    TestMalformedIndex,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test inventory row")]
+    TestInventoryRow,
+    #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
+    #[strum(to_string = "Test padded row")]
+    TestPaddedRow,
 }
 
 /// `IndexedDB` string rows retain key absence independently from empty text.
@@ -129,7 +202,7 @@ impl fmt::Debug for StoredStringRecord {
 pub(crate) struct ReadStringRecordRequest<'a> {
     pub(crate) store: &'a rexie::Store,
     pub(crate) key: &'a str,
-    pub(crate) context: &'static str,
+    pub(crate) context: RecordContext,
 }
 
 /// Named values required by `NookDatabase::idb_put_string`.
@@ -161,47 +234,38 @@ impl From<SecretSearchBucketKeyRequest<'_>> for VaultCacheKey {
 
 impl NookDatabase {
     pub(crate) async fn clear_vault_db() -> Result<(), NookError> {
-        const STORES: [&str; 5] = [
-            "vault",
-            "events",
-            "projections",
-            "provider_receipts",
-            "outbox",
-        ];
         let rexie = NookDatabase::open_nook_database().await?;
         let mut errors = Vec::new();
-        for store_name in STORES {
-            if let Err(error) = NookDatabase::clear_vault_store(ClearVaultStoreRequest {
-                rexie: &rexie,
-                store_name,
-            })
-            .await
-            {
+        for name in PRODUCT_STORES {
+            // The wire name belongs to the driver. Diagnostics retain the
+            // corresponding domain store even when a later clear also fails.
+            let result = async {
+                let store = name
+                    .parse::<VaultGenerationStore>()
+                    .map_err(StorageError::GenerationStore)?;
+                let transaction = rexie
+                    .transaction(&[name], TransactionMode::ReadWrite)
+                    .map_err(|source| {
+                        StoreOperation::VaultClearTransaction(store).failed(source)
+                    })?;
+                transaction
+                    .store(name)
+                    .map_err(|source| StoreOperation::VaultStore(store).failed(source))?
+                    .clear()
+                    .await
+                    .map_err(|source| StoreOperation::VaultClear(store).failed(source))?;
+                transaction
+                    .done()
+                    .await
+                    .and_then(NookDatabase::require_commit)
+                    .map_err(|source| StoreOperation::VaultClearCompletion(store).failed(source))
+            }
+            .await;
+            if let Err(error) = result {
                 errors.push(error);
             }
         }
         StorageError::cleared(errors)
-    }
-}
-
-impl NookDatabase {
-    async fn clear_vault_store(request: ClearVaultStoreRequest<'_>) -> Result<(), NookError> {
-        let ClearVaultStoreRequest { rexie, store_name } = request;
-        let transaction = rexie
-            .transaction(&[store_name], TransactionMode::ReadWrite)
-            .map_err(|source| StoreOperation::VaultClearTransaction(store_name).failed(source))?;
-        transaction
-            .store(store_name)
-            .map_err(|source| StoreOperation::VaultStore(store_name).failed(source))?
-            .clear()
-            .await
-            .map_err(|source| StoreOperation::VaultClear(store_name).failed(source))?;
-        transaction
-            .done()
-            .await
-            .and_then(NookDatabase::require_commit)
-            .map_err(|source| StoreOperation::VaultClearCompletion(store_name).failed(source))?;
-        Ok(())
     }
 }
 
@@ -229,7 +293,7 @@ impl NookDatabase {
             Some(value) => value
                 .as_string()
                 .map(StoredStringRecord::Stored)
-                .ok_or_else(|| NookError::IndexedDb(format!("{context} decode error"))),
+                .ok_or(NookError::Storage(StorageError::InvalidRecordType(context))),
         }
     }
 }
@@ -246,7 +310,7 @@ impl NookDatabase {
         let record = Self::read_string_record(ReadStringRecordRequest {
             store: &store,
             key,
-            context: "Stored string",
+            context: RecordContext::StoredString,
         })
         .await?;
         transaction
@@ -342,6 +406,19 @@ mod unit_tests {
     use super::*;
     use nook_core::ActiveVaultScope;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[test]
+    fn clearing_each_store_keeps_its_driver_name_in_the_diagnostic() -> anyhow::Result<()> {
+        for (name, expected) in PRODUCT_STORES.into_iter().zip(VaultGenerationStore::ALL) {
+            let store = name.parse::<VaultGenerationStore>()?;
+            assert_eq!(store, expected);
+            assert_eq!(
+                StoreOperation::VaultClear(store).to_string(),
+                format!("nook_db {name} clear error")
+            );
+        }
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     fn stored_string_diagnostics_do_not_disclose_the_value() {

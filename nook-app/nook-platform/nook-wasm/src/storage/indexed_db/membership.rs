@@ -2,8 +2,8 @@
 //! Otherwise a failed cleanup loses the old grants that authorize a retry.
 
 use super::{
-    ACTIVE_VAULT_KEY, ReadStringRecordRequest, StoredStringRecord, VAULT_REGISTRY_KEY,
-    VaultCacheKey, VaultRegistry,
+    ACTIVE_VAULT_KEY, ReadStringRecordRequest, RecordContext, StoredStringRecord,
+    VAULT_REGISTRY_KEY, VaultCacheKey, VaultRegistry,
 };
 use crate::storage::error::StoreOperation;
 use crate::storage::event_db::STORE_PROJECTIONS;
@@ -71,7 +71,7 @@ impl MembershipTransaction {
         NookDatabase::read_string_record(ReadStringRecordRequest {
             store: &self.vault,
             key,
-            context: "Vault cleanup",
+            context: RecordContext::VaultCleanup,
         })
         .await
     }

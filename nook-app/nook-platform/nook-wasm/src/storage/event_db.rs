@@ -13,6 +13,7 @@ mod witness;
 
 use rexie::TransactionMode;
 
+pub(super) use security_epoch::AppendOperation;
 pub(crate) use security_epoch::{
     EpochPairAppend, EventAppend, InventoryCoverage, LocalInventory, RemoteEventUnion,
     VaultEventPersistence,
@@ -615,6 +616,10 @@ mod tests {
             ));
         };
         assert!(error.to_string().contains("references missing event"));
+        let missing = EventId::parse(event_id)?;
+        assert!(
+            matches!(error, NookError::Storage(crate::storage::StorageError::MissingIndexedEvent(id)) if id == missing)
+        );
         Ok(())
     }
 
