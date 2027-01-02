@@ -6,7 +6,7 @@ use nook_core::{
     EnginePrecondition, EventError, FormatFailure, JsonInputError, LocalStoreFailure, NookFailure,
     ValidationError, VaultFormatError, VaultGenerationMigrationError,
 };
-use std::fmt;
+use std::{fmt, str::Utf8Error};
 use thiserror::Error;
 
 mod operation;
@@ -121,7 +121,7 @@ pub enum StorageError {
     #[error("Serialization error: Invalid indexed event id: {0}")]
     IndexedEventId(#[source] EventError),
     #[error("Serialization error: {0}")]
-    EventText(#[source] std::str::Utf8Error),
+    EventText(#[source] Utf8Error),
 
     #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
     #[error("Database error: fetch is unavailable")]
@@ -140,7 +140,7 @@ pub enum StorageError {
     FirstProfile(#[source] nook_core::PasskeyMetadataUnrecorded),
     #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
     #[error("Database error: Invalid fixture text")]
-    FixtureText(#[source] std::str::Utf8Error),
+    FixtureText(#[source] Utf8Error),
     #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
     #[error("Database error: Invalid fixture index")]
     FixtureIndex(#[source] serde_json::Error),

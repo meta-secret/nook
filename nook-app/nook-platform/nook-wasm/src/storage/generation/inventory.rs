@@ -176,12 +176,14 @@ impl GenerationConnection<'_> {
 
 impl DeviceInventory {
     async fn open_existing(name: &str) -> Result<Database, InventoryError> {
+        use std::{cell::Cell, rc::Rc};
+
         let mut request = Factory::new()
             .map_err(|source| InventoryError::Open(source.into()))?
             .open(name, None)
             .map_err(|source| InventoryError::Open(source.into()))?;
-        let upgrade = std::rc::Rc::new(std::cell::Cell::new(Ok(())));
-        let status = std::rc::Rc::clone(&upgrade);
+        let upgrade = Rc::new(Cell::new(Ok(())));
+        let status = Rc::clone(&upgrade);
         request.on_upgrade_needed(move |event| {
             // Enumeration is a snapshot. If another tab deleted this database,
             // abort the native creation transaction synchronously, including on timeout.
