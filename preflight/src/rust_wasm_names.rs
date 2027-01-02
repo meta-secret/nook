@@ -174,7 +174,7 @@ mod tests {
             web.join("consumer.ts"),
             r#"let api = socket;
 async function l\u006fad() { api = await import("$app-wasm"); }
-"load"(); object.load(); other();
+"load"(); object.load(); other(); const shadowed = load => load();
 function shadow(l\u006fad: Call) { load(); }
 const before = api.connect;
 load();
@@ -196,6 +196,8 @@ load();
         fs::write(
             web.join("consumer.ts"),
             r#"function local(r\u0065quire: Loader) { require("private-module\uD800"); }
+const nested = require => require("private-module\uD800");
+function later() { require("private-module\uD800"); const require = helper; }
 import(target, "private-options\uD800");
 const unrelated = "private-value\uD800";"#,
         )?;
@@ -203,6 +205,56 @@ const unrelated = "private-value\uD800";"#,
             (RustWasmNames { root })
                 .rust_wasm_callable_name_overrides()?
                 .is_empty()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_runtime_bindings_can_shadow_the_commonjs_loader() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&web)?;
+        fs::create_dir_all(&rust)?;
+        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        for (file, binding) in [
+            ("ambient.ts", ""),
+            ("local.ts", r#"const r\u0065quire = local;"#),
+            ("function.ts", "function require() { return local; }"),
+            ("exported.ts", "export const require = local;"),
+            (
+                "alias.ts",
+                r#"import { custom as require } from "third-party";"#,
+            ),
+            ("namespace.ts", r#"import * as require from "third-party";"#),
+            ("default.ts", r#"import require from "third-party";"#),
+            (
+                "renamed.ts",
+                r#"import { require as custom } from "third-party";"#,
+            ),
+            ("type.ts", r#"import type { require } from "third-party";"#),
+            (
+                "type-specifier.ts",
+                r#"import { type require } from "third-party";"#,
+            ),
+        ] {
+            fs::write(
+                web.join(file),
+                format!(
+                    "{binding}\nconst api = require(\"nook-wasm\");\nconst renamed = api.connect;"
+                ),
+            )?;
+        }
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations,
+            ["ambient.ts", "renamed.ts", "type-specifier.ts", "type.ts"].map(|file| {
+                crate::Violation {
+                    path: std::path::Path::new("nook-app/nook-web").join(file),
+                    line: 3,
+                }
+            })
         );
         Ok(())
     }
@@ -280,7 +332,13 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             root.join("nook-app/bridge.ts"),
             r#"export * from "private-module\uD800"; export * from "$app-wasm";"#,
         )?;
+        fs::write(
+            root.join("nook-app/later.ts"),
+            r#"export * from "$app-wasm"; await (import("private-module\uD800"));"#,
+        )?;
         for source in [
+            r#"import * as api from "../later";"#,
+            r#"import { generate_secret_id as renamed } from "$app-wasm"; await (import("private-module\uD800"));"#,
             r#"import * as api from "private-module\uD800";"#,
             r#"export * from "private-module\uD800";"#,
             r#"import * as api from "../bridge";"#,
@@ -309,6 +367,26 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             );
             assert!(!format!("{error:?}").contains("private-module"));
         }
+        fs::remove_file(web.join("consumer.ts"))?;
+        let component = web.join("Consumer.svelte");
+        fs::write(
+            &component,
+            r#"<script lang="ts">const wasm = await import("private-module\uD800");</script>"#,
+        )?;
+        let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
+            anyhow::bail!("an invalid Svelte reference must abort the scan");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(matches!(
+            error
+                .get_ref()
+                .and_then(|cause| cause.downcast_ref::<crate::ScanError>()),
+            Some(crate::ScanError::StaticReference(
+                JavaScriptLiteralFailure::QuotedLiteral(_)
+            ))
+        ));
+        assert!(!format!("{error:?}").contains("private-module"));
+        fs::remove_file(component)?;
         let mut missed = Vec::new();
         for (index, source) in [
             r#"import * as wasm from "$app-wasm"; const bad\u{110000} = wasm.generate_secret_id;"#,
@@ -319,6 +397,7 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             r#"export const factory = function bad\u{110000}() {};"#,
             r#"export const factory = function* bad\u{110000}() {};"#,
             r#"const { generate_secret_id: bad\u{110000} } = await import("$app-wasm");"#,
+            r#"function load() { } bad\u{110000}();"#,
             r#"import * as bad\u{110000} from "$app-wasm";"#,
         ].into_iter().enumerate() {
             fs::write(web.join("consumer.ts"), source)?;

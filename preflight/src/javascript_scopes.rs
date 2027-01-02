@@ -1,5 +1,9 @@
-use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier, ReferenceName};
+use crate::javascript_references::{
+    CheckedSource, JavaScriptName, ModuleSpecifier, NamespaceImport, ReferenceName,
+};
+use crate::typescript_runtime::TypeScriptRuntimeNode;
 use tree_sitter::Node;
+
 pub(super) struct ScopedBinding {
     pub(super) name: JavaScriptName,
     pub(super) scope_start: usize,
@@ -310,6 +314,9 @@ impl ScopedBinding {
         {
             return true;
         }
+        if let Some(parameter) = scope.child_by_field_name("parameter") {
+            return ScopedBinding::binding_pattern_declares(parameter, name, source);
+        }
         scope
             .child_by_field_name("parameters")
             .is_some_and(|parameters| {
@@ -327,29 +334,126 @@ impl ScopedBinding {
         if !matches!(scope.kind(), "statement_block" | "switch_body") {
             return false;
         }
+        let query = BindingQuery { name, source };
         let mut cursor = scope.walk();
         scope
             .named_children(&mut cursor)
-            .any(|statement| match statement.kind() {
-                "lexical_declaration" | "variable_declaration" => {
-                    ScopedBinding::declaration_declares(statement, name, source)
+            .any(|statement| matches!(query.declared_by(statement), Declaration::Bound))
+    }
+}
+
+pub(super) enum RequireOrigin {
+    Ambient,
+    Local,
+}
+
+// A root declaration is visible to ordinary alias searches. The CommonJS
+// loader is ambient, so a runtime declaration in the program also shadows it.
+impl CheckedSource {
+    pub(super) fn require_origin(&self, program: Node<'_>) -> RequireOrigin {
+        let query = BindingQuery {
+            name: &"require".into(),
+            source: self,
+        };
+        let mut cursor = program.walk();
+        for statement in program.named_children(&mut cursor) {
+            let declaration = match statement.kind() {
+                "export_statement" => match statement.child_by_field_name("declaration") {
+                    Some(declaration) => query.declared_by(declaration),
+                    None => Declaration::Unrelated,
+                },
+                "import_statement" => query.imported_by(statement),
+                _ => query.declared_by(statement),
+            };
+            match declaration {
+                Declaration::Bound => return RequireOrigin::Local,
+                Declaration::TypeOnly | Declaration::Unrelated | Declaration::Incomplete => {}
+            }
+        }
+        RequireOrigin::Ambient
+    }
+}
+
+enum Declaration {
+    Bound,
+    TypeOnly,
+    Unrelated,
+    Incomplete,
+}
+
+struct BindingQuery<'scan> {
+    name: &'scan JavaScriptName,
+    source: &'scan CheckedSource,
+}
+
+impl BindingQuery<'_> {
+    fn declared_by(&self, statement: Node<'_>) -> Declaration {
+        let Self { name, source } = *self;
+        match statement.kind() {
+            "lexical_declaration" | "variable_declaration"
+                if ScopedBinding::declaration_declares(statement, name, source) =>
+            {
+                Declaration::Bound
+            }
+            "function_declaration" | "generator_function_declaration" | "class_declaration" => {
+                match statement.child_by_field_name("name") {
+                    Some(binding) => self.matches(source.name(binding)),
+                    None => Declaration::Incomplete,
                 }
-                "function_declaration" | "generator_function_declaration" | "class_declaration" => {
-                    statement
-                        .child_by_field_name("name")
-                        .is_some_and(|binding| {
-                            ScopedBinding::binding_matches(binding, name, source)
-                        })
+            }
+            "switch_case" | "switch_default" => {
+                let mut cursor = statement.walk();
+                match statement.named_children(&mut cursor).any(|child| {
+                    matches!(child.kind(), "lexical_declaration" | "variable_declaration")
+                        && ScopedBinding::declaration_declares(child, name, source)
+                }) {
+                    true => Declaration::Bound,
+                    false => Declaration::Unrelated,
                 }
-                "switch_case" | "switch_default" => {
-                    let mut cursor = statement.walk();
-                    statement.named_children(&mut cursor).any(|child| {
-                        matches!(child.kind(), "lexical_declaration" | "variable_declaration")
-                            && ScopedBinding::declaration_declares(child, name, source)
-                    })
+            }
+            _ => Declaration::Unrelated,
+        }
+    }
+
+    fn matches(&self, local: ReferenceName) -> Declaration {
+        match local {
+            ReferenceName::Static(name) if &name == self.name => Declaration::Bound,
+            ReferenceName::Incomplete => Declaration::Incomplete,
+            ReferenceName::Static(_) | ReferenceName::Dynamic | ReferenceName::Unsupported => {
+                Declaration::Unrelated
+            }
+        }
+    }
+
+    fn imported_by(&self, node: Node<'_>) -> Declaration {
+        match node.kind() {
+            _ if node.is_type_only_import() => Declaration::TypeOnly,
+            "import_statement" | "import_clause" | "named_imports" => {
+                let mut cursor = node.walk();
+                for child in node.named_children(&mut cursor) {
+                    if let Declaration::Bound = self.imported_by(child) {
+                        return Declaration::Bound;
+                    }
                 }
-                _ => false,
-            })
+                Declaration::Unrelated
+            }
+            "import_specifier" if node.has_error() => Declaration::Incomplete,
+            "import_specifier" => match node
+                .child_by_field_name("alias")
+                .or_else(|| node.child_by_field_name("name"))
+            {
+                Some(local) => self.matches(self.source.name(local)),
+                None => Declaration::Incomplete,
+            },
+            "namespace_import" => match self.source.namespace_import(node) {
+                NamespaceImport::Bound(local) if &local == self.name => Declaration::Bound,
+                NamespaceImport::Bound(_) => Declaration::Unrelated,
+                NamespaceImport::Incomplete => Declaration::Incomplete,
+            },
+            "identifier" => self.matches(self.source.name(node)),
+            "import_require_clause" => self.matches(self.source.identifier_child(node)),
+            _ => Declaration::Unrelated,
+        }
     }
 }
 
@@ -497,7 +601,7 @@ impl ScopedBinding {
         name: &JavaScriptName,
         source: &CheckedSource,
     ) -> bool {
-        matches!(source.name(binding),ReferenceName::Static(binding_name) if &binding_name == name)
+        matches!(source.name(binding), ReferenceName::Static(binding_name) if &binding_name == name)
     }
 }
 
@@ -538,10 +642,12 @@ pub(super) enum VisibleBinding<'scope> {
     Visible(&'scope ScopedBinding),
     OutsideScope,
 }
+
 enum DeferredContext<'tree> {
     Immediate,
     Function(NamedFunction<'tree>),
 }
+
 pub(super) enum Invocation {
     Immediate,
     NotObserved,
@@ -586,8 +692,13 @@ impl ScopedBinding {
             let Some(name) = node.child_by_field_name("name") else {
                 continue;
             };
-            if let ReferenceName::Static(name) = assignment.source.name(name) {
-                return DeferredContext::Function(NamedFunction { node, name });
+            match assignment.source.name(name) {
+                ReferenceName::Static(name) => {
+                    return DeferredContext::Function(NamedFunction { node, name });
+                }
+                ReferenceName::Dynamic | ReferenceName::Incomplete | ReferenceName::Unsupported => {
+                    continue;
+                }
             }
         }
         DeferredContext::Immediate
@@ -644,20 +755,16 @@ impl NamedFunction<'_> {
             | CallTarget::Incomplete => {}
         }
         let mut cursor = node.walk();
-        let mut earliest = Invocation::NotObserved;
+        // Sibling spans are in source order. All tokens are admitted before
+        // this search, including those following the earliest visible call.
         for child in node.named_children(&mut cursor) {
-            let found = self.search(Assignment {
+            if let found @ Invocation::CompletesAt(_) = self.search(Assignment {
                 reference: child,
                 source,
-            });
-            earliest = match found {
-                Invocation::CompletesAt(end) if matches!(earliest, Invocation::CompletesAt(previous) if previous <= end) => {
-                    earliest
-                }
-                Invocation::CompletesAt(_) => found,
-                Invocation::NotObserved | Invocation::Immediate => earliest,
-            };
+            }) {
+                return found;
+            }
         }
-        earliest
+        Invocation::NotObserved
     }
 }

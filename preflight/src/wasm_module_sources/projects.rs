@@ -116,7 +116,8 @@ impl WebWorkspace {
 #[cfg(test)]
 mod tests {
     use super::WebWorkspace;
-    use crate::javascript_references::ModuleSpecifier;
+    use crate::javascript_references::{ModuleSpecifier, ReferenceName};
+    use anyhow::Context;
     use std::collections::BTreeSet;
     use std::env;
     use std::fs;
@@ -305,16 +306,24 @@ mod tests {
                 .parent()
                 .ok_or_else(|| anyhow::anyhow!("missing artifact parent"))?,
         )?;
-        fs::write(
-            &artifact,
-            "export declare function generate_secret_id(): string;",
-        )?;
+        let declaration = "export declare function generate_secret_id(): string;";
+        fs::write(&artifact, declaration)?;
         fs::write(&source, "")?;
         let projects = checkout.collect(vec![source.clone()])?;
         fs::remove_file(&artifact)?;
         for project in projects {
             let installed = project.inputs.module(&artifact)?;
-            assert_eq!(installed.tree.root_node().named_child_count(), 1);
+            let name = "generate_secret_id";
+            let start = declaration.find(name).context("function name in fixture")?;
+            let identifier = installed
+                .tree
+                .root_node()
+                .descendant_for_byte_range(start, start + name.len())
+                .context("installed function name")?;
+            assert_eq!(
+                installed.source.name(identifier),
+                ReferenceName::Static(name.into())
+            );
         }
         for project in checkout.collect(vec![source])? {
             assert!(project.inputs.module(&artifact).is_err());

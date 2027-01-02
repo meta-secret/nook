@@ -1,20 +1,91 @@
-use std::str::Utf8Error;
+use crate::javascript_references::{ModuleSpecifier, ReferenceName};
+use std::str::{Chars, Utf8Error};
+
 pub struct JavaScriptLiteral<'scan> {
     pub node: tree_sitter::Node<'scan>,
     pub source: &'scan str,
 }
-use std::str::Chars;
+
+/// Only the decoder owns the text. Each grammar role admits it into its own key.
+#[derive(Debug, Eq, PartialEq)]
+enum LiteralValue {
+    Static(String),
+    Dynamic,
+    Incomplete,
+}
+
+pub(super) enum ModuleArgument {
+    Static(ModuleSpecifier),
+    Dynamic,
+    Incomplete,
+}
+
+impl TryFrom<JavaScriptLiteral<'_>> for ModuleArgument {
+    type Error = JavaScriptLiteralFailure;
+    fn try_from(token: JavaScriptLiteral<'_>) -> Result<Self, Self::Error> {
+        Ok(match LiteralValue::try_from(token)? {
+            LiteralValue::Static(text) => Self::Static(text.into()),
+            LiteralValue::Dynamic => Self::Dynamic,
+            LiteralValue::Incomplete => Self::Incomplete,
+        })
+    }
+}
+
+impl TryFrom<JavaScriptLiteral<'_>> for ReferenceName {
+    type Error = JavaScriptLiteralFailure;
+    fn try_from(token: JavaScriptLiteral<'_>) -> Result<Self, Self::Error> {
+        let JavaScriptLiteral { node, source } = token;
+        match node.kind() {
+            "identifier"
+            | "property_identifier"
+            | "private_property_identifier"
+            | "shorthand_property_identifier"
+            | "shorthand_property_identifier_pattern"
+            | "type_identifier"
+            | "this" => {
+                let text = match node.is_missing() {
+                    true => return Ok(Self::Incomplete),
+                    false => node.utf8_text(source.as_bytes())?,
+                };
+                Ok(Self::Static(
+                    JavaScriptLiteral::decode_javascript_escapes(text)?.into(),
+                ))
+            }
+            "string" | "template_string" => token.quoted_name(),
+            _ => Ok(Self::Unsupported),
+        }
+    }
+}
+
+impl TryFrom<JavaScriptLiteral<'_>> for LiteralValue {
+    type Error = JavaScriptLiteralFailure;
+    fn try_from(token: JavaScriptLiteral<'_>) -> Result<Self, Self::Error> {
+        let node = token.node;
+        let mut cursor = node.walk();
+        match node.kind() {
+            _ if node.is_missing() || node.is_error() => Ok(Self::Incomplete),
+            "template_string"
+                if node
+                    .named_children(&mut cursor)
+                    .any(|child| child.kind() == "template_substitution") =>
+            {
+                Ok(Self::Dynamic)
+            }
+            "string" | "template_string" => match token.decode_static_literal() {
+                Ok(text) => Ok(Self::Static(text)),
+                Err(JavaScriptLiteralFailure::InvalidDelimiter) if node.has_error() => {
+                    Ok(Self::Incomplete)
+                }
+                Err(error) => Err(error),
+            },
+            _ => Ok(Self::Dynamic),
+        }
+    }
+}
 
 impl JavaScriptLiteral<'_> {
-    /// Parse a source span as a static string, rejecting interpolation before decoding escapes.
-    pub(super) fn decode_static_literal(self) -> Result<String, JavaScriptLiteralFailure> {
+    fn decode_static_literal(self) -> Result<String, JavaScriptLiteralFailure> {
         let Self { node, source } = self;
-        match node.kind() {
-            "template_string" if self.contains_template_substitution() => {
-                return Err(JavaScriptLiteralFailure::DynamicTemplate);
-            }
-            _ => {}
-        }
         let literal = node.utf8_text(source.as_bytes())?;
         let delimiter = match literal.chars().next() {
             Some('"') if literal.ends_with('"') && !Self::has_javascript_escape(literal) => {
@@ -33,23 +104,21 @@ impl JavaScriptLiteral<'_> {
 }
 
 impl JavaScriptLiteral<'_> {
-    pub(super) fn semantic_javascript_name(self) -> Result<String, JavaScriptLiteralFailure> {
-        let Self { node, source } = self;
-        let text = node.utf8_text(source.as_bytes())?;
-        if matches!(node.kind(), "string" | "template_string") {
-            self.decode_static_literal()
-        } else {
-            JavaScriptLiteral::decode_javascript_escapes(text)
+    fn quoted_name(self) -> Result<ReferenceName, JavaScriptLiteralFailure> {
+        let Some(parent) = self.node.parent() else {
+            return Ok(ReferenceName::Unsupported);
+        };
+        match parent.kind() {
+            "import_specifier" | "export_specifier" | "namespace_export" => {}
+            "pair" | "pair_pattern" if parent.child_by_field_name("key") == Some(self.node) => {}
+            "subscript_expression" if parent.child_by_field_name("index") == Some(self.node) => {}
+            _ => return Ok(ReferenceName::Unsupported),
         }
-    }
-}
-
-impl JavaScriptLiteral<'_> {
-    pub(super) fn contains_template_substitution(&self) -> bool {
-        let node = self.node;
-        let mut cursor = node.walk();
-        node.named_children(&mut cursor)
-            .any(|child| child.kind() == "template_substitution")
+        Ok(match LiteralValue::try_from(self)? {
+            LiteralValue::Static(text) => ReferenceName::Static(text.into()),
+            LiteralValue::Dynamic => ReferenceName::Dynamic,
+            LiteralValue::Incomplete => ReferenceName::Incomplete,
+        })
     }
 }
 
@@ -181,8 +250,6 @@ impl JavaScriptLiteral<'_> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum JavaScriptLiteralFailure {
-    #[error("template contains a dynamic substitution")]
-    DynamicTemplate,
     #[error("invalid UTF-8 source span")]
     InvalidSource(#[from] Utf8Error),
     #[error("invalid string delimiter")]
@@ -199,7 +266,7 @@ pub enum JavaScriptLiteralFailure {
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaScriptLiteral, JavaScriptLiteralFailure};
+    use super::{JavaScriptLiteral, JavaScriptLiteralFailure, LiteralValue};
     use anyhow::Context;
 
     #[test]
@@ -215,16 +282,16 @@ mod tests {
             let expression = statements.next().context("static expression")?;
             let node = expression.named_child(0).context("static literal")?;
             assert_eq!(
-                JavaScriptLiteral { node, source }.decode_static_literal()?,
-                expected
+                LiteralValue::try_from(JavaScriptLiteral { node, source })?,
+                LiteralValue::Static(expected.into())
             );
         }
         let expression = statements.next().context("dynamic expression")?;
         let node = expression.named_child(0).context("dynamic literal")?;
-        assert!(matches!(
-            JavaScriptLiteral { node, source }.decode_static_literal(),
-            Err(JavaScriptLiteralFailure::DynamicTemplate)
-        ));
+        assert_eq!(
+            LiteralValue::try_from(JavaScriptLiteral { node, source })?,
+            LiteralValue::Dynamic
+        );
         Ok(())
     }
 
