@@ -165,6 +165,7 @@ mod tests {
 async function l\u006fad() { api = await import("$app-wasm"); }
 "load"(); object.load(); other(); const shadowed = load => load();
 function shadow(l\u006fad: Call) { load(); }
+class C { static { var load = other; load(); } }
 const before = api.connect;
 load();
 const after = api.connect;
@@ -172,7 +173,7 @@ load();
 "#,
         )?;
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
-        assert_eq!(violations.iter().map(|v| v.line).collect::<Vec<_>>(), [7]);
+        assert_eq!(violations.iter().map(|v| v.line).collect::<Vec<_>>(), [8]);
         Ok(())
     }
 
@@ -381,6 +382,10 @@ const unrelated = "private-value\uD800";"#,
         fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
         for (file, binding) in [
             ("ambient.ts", ""),
+            (
+                "class-static.ts",
+                r#"class C { static { for (var require of loaders) { require("private-module\uD800"); } } }"#,
+            ),
             ("default-use.ts", "const [load = require] = [];"),
             ("hoisted-var.ts", "{ var require = local; }"),
             ("hoisted-loop.ts", "for (var require of loaders) {}"),
@@ -419,6 +424,7 @@ const unrelated = "private-value\uD800";"#,
             violations,
             [
                 "ambient.ts",
+                "class-static.ts",
                 "default-use.ts",
                 "namespace-body.ts",
                 "renamed.ts",

@@ -546,6 +546,7 @@ impl ScopedBinding {
                 | "generator_function"
                 | "arrow_function"
                 | "method_definition"
+                | "class_static_block"
                 | "internal_module"
                 | "module"
         ) {
