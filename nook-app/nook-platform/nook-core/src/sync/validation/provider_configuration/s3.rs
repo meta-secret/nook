@@ -667,7 +667,7 @@ mod tests {
                         );
                     }
                     ProviderValidationError::SecretAccessKey(cause) => {
-                        assert_eq!(cause, &ValidationError::ProviderSecretRequired)
+                        assert_eq!(cause, &ValidationError::ProviderSecretRequired);
                     }
                     _ => anyhow::bail!("unexpected provider validation error"),
                 }
