@@ -1,6 +1,8 @@
 use super::*;
 use crate::storage::local_folder::{LocalFolderEventWrite, LocalFolderHandles};
+use crate::test_fixtures::FixtureFailure;
 use crate::{NookRemoteSource, TypedOutput};
+use anyhow::Context as _;
 use nook_core::{PlacedNamespace, VaultEvent};
 
 impl ImportFixture {
@@ -93,7 +95,8 @@ async fn listed_vault_opens_only_the_selected_stores_signed_grant() -> anyhow::R
     let page = manager
         .open_listed_vault(&source, target.as_str(), 20)
         .await
-        .map_err(|error| anyhow::anyhow!("open signed device grant: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("open signed device grant")?;
     assert_eq!(page.total(), 0);
     assert_eq!(manager.vault.store_id, target.as_str());
     assert!(manager.vault.crypto.is_unlocked());

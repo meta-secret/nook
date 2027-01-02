@@ -24,11 +24,11 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         let store_id = StoreId::parse(&store_id)?;
         let state = self.current_keyring_state().await?;
-        let open_store_id = StoreId::parse(self.vault.store_id.trim()).ok();
+        let open_store_id = (self.vault.store_id.trim() == store_id.as_str()).then_some(&store_id);
         match (VaultDeletionRequest {
             state: &state,
             store_id: &store_id,
-            open_store_id: open_store_id.as_ref(),
+            open_store_id,
         })
         .plan()
         {
@@ -76,9 +76,20 @@ impl NookVaultManager {
                 .await
         }
         .await;
-        if restore_local {
-            self.prepare_storage_preserving_vault_metadata(&nook_core::StorageConnection::Local)
-                .await?;
+        if restore_local
+            && let Err(restore) = self
+                .prepare_storage_preserving_vault_metadata(&nook_core::StorageConnection::Local)
+                .await
+        {
+            return Err(match result {
+                Ok(_) => restore,
+                Err(operation) => crate::manager::ManagerError::ProviderRestore {
+                    restore: Box::new(restore),
+                    operation: Box::new(operation),
+                }
+                .into(),
+            }
+            .into());
         }
         Ok(result?)
     }

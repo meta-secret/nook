@@ -125,7 +125,7 @@ impl NookVaultManager {
         &mut self,
         join_device_id: String,
     ) -> Result<(), crate::NookRejection> {
-        let records = self.stored_records_snapshot();
+        let records = self.stored_records_snapshot()?;
         let join_device = AppId::parse(&join_device_id)?;
         if !records.iter().any(|record| {
             nook_core::JoinRequest::parse_json(record.value.as_str())
@@ -147,6 +147,7 @@ impl NookVaultManager {
 mod browser_tests {
     use super::*;
     use crate::NookDatabase;
+    use crate::test_fixtures::FixtureFailure;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{AppKey, EventId, JoinRequest, SigningIdentity};
     use wasm_bindgen_test::*;
@@ -288,14 +289,14 @@ mod browser_tests {
         manager
             .create_join_request("2026-09-07T00:00:00Z".to_owned())
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         let pending = WasmFixture::js(manager.list_pending_joins())?;
         assert_eq!(pending.len(), 1);
         let owner_join_device = pending[0].device_id();
         manager
             .deny_join_request(owner_join_device)
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
 
         let joiner = manager.signed_applicant().await?;
@@ -304,7 +305,7 @@ mod browser_tests {
         manager
             .approve_join_request(joiner.device.id.clone())
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
         let members = WasmFixture::js(manager.list_vault_members())?;
         assert_eq!(members.len(), 2);
@@ -316,7 +317,7 @@ mod browser_tests {
         manager
             .rename_vault_member(owner_auth_id.clone(), "Work laptop".to_owned())
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         let renamed = WasmFixture::js(manager.list_vault_members())?
             .into_iter()
             .find(|member| member.auth_id() == owner_auth_id)

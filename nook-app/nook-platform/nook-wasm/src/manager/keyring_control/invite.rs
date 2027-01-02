@@ -270,7 +270,7 @@ pub struct NookDriveInvite {
 impl NookDriveInvite {
     #[wasm_bindgen(getter, js_name = cleanupWarning)]
     pub fn cleanup_warning(&self) -> bool {
-        self.cleanup == InviteCleanup::PreviousFileRetained
+        matches!(&self.cleanup, InviteCleanup::PreviousFileRetained(_))
     }
 
     #[wasm_bindgen(getter)]

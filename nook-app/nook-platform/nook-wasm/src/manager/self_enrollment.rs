@@ -68,6 +68,7 @@ impl NookVaultManager {
 mod browser_tests {
     use super::*;
     use crate::NookDatabase;
+    use anyhow::Context as _;
 
     use nook_core::AppKey;
     use wasm_bindgen_test::*;
@@ -84,12 +85,12 @@ mod browser_tests {
         manager.protect_test_identity(&owner_identity).await?;
         manager.apply_genesis_vault_keys(&owner_identity, keys)?;
         manager.bootstrap_event_log_genesis().await?;
-        let records = manager.vault.meta.to_stored_records();
+        let records = manager.stored_records_snapshot()?;
 
         manager
             .persist_self_enrolled_membership(&records, &joiner_identity)
             .await
-            .map_err(|error| anyhow::anyhow!("membership persistence failed: {error:?}"))?;
+            .context("membership persistence failed")?;
         let graph = NookDatabase::load_local_event_store(&manager.vault.store_id)
             .await?
             .load_graph(&manager.vault.store_id)?;

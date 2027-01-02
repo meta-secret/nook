@@ -122,9 +122,8 @@ impl NookVaultManager {
     ) -> Result<String, crate::NookRejection> {
         let NookEventLogStorageRecord(record) = record;
         let write = nook_core::LocalEventWrite::try_from(record)?;
-        Ok(String::from_utf8(write.bytes.into()).map_err(|e| {
-            NookError::Serialization(format!("Event storage content is not UTF-8: {e}"))
-        })?)
+        Ok(String::from_utf8(write.bytes.into())
+            .map_err(|error| crate::manager::ManagerError::EventStorageUtf8(error.utf8_error()))?)
     }
 
     #[wasm_bindgen]
@@ -276,7 +275,7 @@ mod wasm_tests {
         let event = nook_core::VaultEvent::from(signed);
         let event_id = event.id().map_err(NookError::from)?.to_string();
         let content = String::from_utf8(bytes.into())
-            .map_err(|_| NookError::invariant("invalid UTF-8 fixture"))?;
+            .map_err(|error| crate::manager::ManagerError::EventStorageUtf8(error.utf8_error()))?;
         Ok((event, event_id, content))
     }
 

@@ -337,7 +337,8 @@ async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -
         .await;
     assert!(matches!(
         rejected,
-        Err(NookError::Serialization(message)) if message == "Invalid stored vault event"
+        Err(error @ NookError::Storage(crate::storage::StorageError::StoredEvent(_)))
+        if error.to_string() == "Serialization error: Invalid stored vault event"
     ));
     assert!(
         NookDatabase::load_outbox("local-outbox-test")

@@ -39,11 +39,11 @@ struct PreparedEventGraph {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum CompanionPairingPreparationFailure {
+pub enum CompanionPairingPreparationFailure {
     #[error("invalid event record")]
-    RecordInvalid,
+    RecordInvalid(#[source] nook_core::EventError),
     #[error("invalid event identifier")]
-    IdentifierInvalid,
+    IdentifierInvalid(#[source] nook_core::EventError),
     #[error("duplicate event")]
     DuplicateEvent,
     #[error("event identifier mismatch")]
@@ -52,6 +52,16 @@ enum CompanionPairingPreparationFailure {
     VaultMismatch,
     #[error("invalid event graph")]
     GraphInvalid,
+    #[error("invalid event graph")]
+    Graph(#[source] nook_core::EventError),
+    #[error("invalid event graph")]
+    Materialization(#[source] nook_core::VaultError),
+    #[error("recipient authorization mismatch")]
+    RecipientKey(#[source] nook_core::ValidationError),
+    #[error("recipient authorization mismatch")]
+    ActiveEnvelopes(#[source] nook_core::VaultError),
+    #[error("recipient authorization mismatch")]
+    AuthId(#[source] nook_core::MultiDeviceError),
     #[error("event graph has pending history")]
     GraphPending,
     #[error("event graph has quarantined history")]
@@ -66,22 +76,7 @@ enum CompanionPairingPreparationFailure {
 
 impl From<CompanionPairingPreparationFailure> for NookError {
     fn from(failure: CompanionPairingPreparationFailure) -> Self {
-        let message = match failure {
-            CompanionPairingPreparationFailure::RecordInvalid
-            | CompanionPairingPreparationFailure::IdentifierInvalid
-            | CompanionPairingPreparationFailure::DuplicateEvent
-            | CompanionPairingPreparationFailure::EventIdMismatch
-            | CompanionPairingPreparationFailure::VaultMismatch
-            | CompanionPairingPreparationFailure::GraphInvalid
-            | CompanionPairingPreparationFailure::GraphPending
-            | CompanionPairingPreparationFailure::GraphQuarantined
-            | CompanionPairingPreparationFailure::ProjectionConflict
-            | CompanionPairingPreparationFailure::UnsupportedVaultArchitecture
-            | CompanionPairingPreparationFailure::RecipientAuthorizationMismatch => {
-                "pairing event authorization rejected"
-            }
-        };
-        Self::invariant(message)
+        Self::from(crate::manager::ManagerError::PairingGraph(failure))
     }
 }
 
@@ -95,22 +90,22 @@ impl NookPrevalidatedCompanionPairingApproval {
         let mut event_store = LocalEventStore::new();
         for record in &records.0 {
             let event_id = EventId::parse(&record.event_id)
-                .map_err(|_| CompanionPairingPreparationFailure::IdentifierInvalid)?;
+                .map_err(CompanionPairingPreparationFailure::IdentifierInvalid)?;
             if !unique.insert(event_id.clone()) {
                 return Err(CompanionPairingPreparationFailure::DuplicateEvent);
             }
             if record
                 .event
                 .id()
-                .map_err(|_| CompanionPairingPreparationFailure::RecordInvalid)?
+                .map_err(CompanionPairingPreparationFailure::RecordInvalid)?
                 != event_id
             {
                 return Err(CompanionPairingPreparationFailure::EventIdMismatch);
             }
             let bytes = VaultEvent::serialize_event_storage_yaml(&record.event)
-                .map_err(|_| CompanionPairingPreparationFailure::RecordInvalid)?;
+                .map_err(CompanionPairingPreparationFailure::RecordInvalid)?;
             let checked = CheckedRemoteEvent::parse(&event_id, &bytes)
-                .map_err(|_| CompanionPairingPreparationFailure::RecordInvalid)?;
+                .map_err(CompanionPairingPreparationFailure::RecordInvalid)?;
             if checked.store_id() != &store_id {
                 return Err(CompanionPairingPreparationFailure::VaultMismatch);
             }
@@ -121,7 +116,7 @@ impl NookPrevalidatedCompanionPairingApproval {
         }
         let graph = event_store
             .load_graph(store_id.as_str())
-            .map_err(|_| CompanionPairingPreparationFailure::GraphInvalid)?;
+            .map_err(CompanionPairingPreparationFailure::Graph)?;
         if graph.classify_vault_architecture() == EventGraphVaultArchitecture::Sentinel {
             return Err(CompanionPairingPreparationFailure::UnsupportedVaultArchitecture);
         }
@@ -133,26 +128,26 @@ impl NookPrevalidatedCompanionPairingApproval {
         }
         graph
             .validate_authorizations()
-            .map_err(|_| CompanionPairingPreparationFailure::GraphInvalid)?;
+            .map_err(CompanionPairingPreparationFailure::Graph)?;
         let projection = VaultProjection::from_graph(&graph, store_id.as_str())
-            .map_err(|_| CompanionPairingPreparationFailure::GraphInvalid)?;
+            .map_err(CompanionPairingPreparationFailure::Graph)?;
         if !projection.security_conflicts.is_empty() {
             return Err(CompanionPairingPreparationFailure::ProjectionConflict);
         }
         let installation = &self.binding.approval().request.installation;
         let device_id = AppId::parse(&installation.app_id)
-            .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
+            .map_err(CompanionPairingPreparationFailure::RecipientKey)?;
         let public_key = DevicePublicKey::try_from(installation.encryption_public_key.clone())
-            .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
+            .map_err(CompanionPairingPreparationFailure::RecipientKey)?;
         let signing_public_key = DeviceSigningPublicKey::parse(&installation.signing_public_key)
-            .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?;
+            .map_err(CompanionPairingPreparationFailure::RecipientKey)?;
         let envelopes = match EventGraphDeviceAccess::from(&graph)
             .active_envelopes(&EventGraphDeviceAccessRequest {
                 expected_device_id: &device_id,
                 expected_public_key: &public_key,
                 expected_signing_public_key: &signing_public_key,
             })
-            .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?
+            .map_err(CompanionPairingPreparationFailure::ActiveEnvelopes)?
         {
             DeviceAuthorization::Granted(envelopes) => envelopes,
             DeviceAuthorization::NotGranted => {
@@ -162,11 +157,11 @@ impl NookPrevalidatedCompanionPairingApproval {
         let mut meta = VaultMetaState::default();
         VaultMetaGraphProjection::from(&graph)
             .materialize(&mut meta)
-            .map_err(|_| CompanionPairingPreparationFailure::GraphInvalid)?;
+            .map_err(CompanionPairingPreparationFailure::Materialization)?;
         if !meta.auth.contains_key(
             &public_key
                 .auth_id()
-                .map_err(|_| CompanionPairingPreparationFailure::RecipientAuthorizationMismatch)?,
+                .map_err(CompanionPairingPreparationFailure::AuthId)?,
         ) {
             return Err(CompanionPairingPreparationFailure::RecipientAuthorizationMismatch);
         }
@@ -211,6 +206,7 @@ mod tests {
         NookCompanionPairingExtensionEndpoint, NookVaultManager, VaultNameState,
         event_log::ExternalEventLogRecord,
     };
+    use crate::test_fixtures::FixtureFailure;
     use nook_companion_core::{
         CompanionExtensionPairingEndpoint, CompanionPairingApproval,
         CompanionPairingApprovalAttempt, CompanionPairingEpochMilliseconds,
@@ -292,19 +288,15 @@ mod tests {
             let endpoint = NookCompanionPairingExtensionEndpoint {
                 inner: CompanionExtensionPairingEndpoint::issue(request)?,
             };
-            let authority = endpoint
-                .take_authority()
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-            let capability = authority
-                .prevalidate_inner(
-                    &manager,
-                    CompanionPairingApprovalAttempt {
-                        approval,
-                        observed_at: Self::epoch("150")?,
-                    },
-                    providers,
-                )
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            let authority = endpoint.take_authority().map_err(FixtureFailure::from)?;
+            let capability = authority.prevalidate_inner(
+                &manager,
+                CompanionPairingApprovalAttempt {
+                    approval,
+                    observed_at: Self::epoch("150")?,
+                },
+                providers,
+            )?;
             let records = Self::access_records(&AccessRecordsRequest {
                 manager: &manager,
                 identity: &identity,
@@ -539,7 +531,7 @@ mod tests {
             .event_id = "not-an-event-identifier".to_owned();
         assert!(matches!(
             fixture.prepare(),
-            Err(CompanionPairingPreparationFailure::IdentifierInvalid)
+            Err(CompanionPairingPreparationFailure::IdentifierInvalid(_))
         ));
         Ok(())
     }
@@ -572,7 +564,7 @@ mod tests {
             .signature = other_record.event.signature;
         assert!(matches!(
             fixture.prepare(),
-            Err(CompanionPairingPreparationFailure::RecordInvalid)
+            Err(CompanionPairingPreparationFailure::RecordInvalid(_))
         ));
         Ok(())
     }

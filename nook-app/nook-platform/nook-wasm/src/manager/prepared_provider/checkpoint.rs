@@ -160,12 +160,30 @@ impl LocalCoverage<'_> {
             EventLogLocation::Vault(id) => {
                 let local = match NookDatabase::load_local_event_store_strict(id.as_str()).await {
                     Ok(local) => local,
-                    Err(error @ NookError::IndexedDb(_)) => {
+                    Err(error)
+                        if matches!(
+                            nook_core::NookFailure::from(&error),
+                            nook_core::NookFailure::LocalStore(
+                                nook_core::LocalStoreFailure::Transaction
+                            )
+                        ) =>
+                    {
                         // A missing indexed body requires ordinary authenticated
                         // repair. Never restore a cursor over a partial log.
-                        let inventory = crate::storage::event_db::VaultEventPersistence::from(id)
-                            .inventory()
-                            .await?;
+                        let inventory =
+                            match crate::storage::event_db::VaultEventPersistence::from(id)
+                                .inventory()
+                                .await
+                            {
+                                Ok(inventory) => inventory,
+                                Err(inventory) => {
+                                    return Err(crate::manager::ManagerError::ResumeInventory {
+                                        inventory: Box::new(inventory),
+                                        read: Box::new(error),
+                                    }
+                                    .into());
+                                }
+                            };
                         if !self.ids.iter().all(|id| inventory.bodies.contains_key(id)) {
                             return Ok(false);
                         }
@@ -206,7 +224,9 @@ impl LocalCoverage<'_> {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
+    use crate::test_fixtures::FixtureFailure;
     use crate::{EventDbRemoveEventFixture, NookVaultManager};
+    use anyhow::Context as _;
     use nook_core::StoreId;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -224,11 +244,13 @@ mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|_| anyhow::anyhow!("clean fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("clean fixture")?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|_| anyhow::anyhow!("protect fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect fixture")?;
         let device = manager.device_identity()?;
         manager.initialize_genesis_vault(&device)?;
         let id = StoreId::generate()?;
@@ -263,7 +285,8 @@ mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|_| anyhow::anyhow!("clear fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear fixture")?;
         Ok(())
     }
 }

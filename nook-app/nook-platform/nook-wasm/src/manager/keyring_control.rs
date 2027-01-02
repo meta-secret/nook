@@ -130,9 +130,20 @@ impl NookVaultManager {
             Ok::<_, NookError>(outcome)
         }
         .await;
-        if restore_local {
-            self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
-                .await?;
+        if restore_local
+            && let Err(restore) = self
+                .prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
+                .await
+        {
+            return Err(match result {
+                Ok(_) => restore,
+                Err(operation) => crate::manager::ManagerError::ProviderRestore {
+                    restore: Box::new(restore),
+                    operation: Box::new(operation),
+                }
+                .into(),
+            }
+            .into());
         }
         Ok(result?.encode()?)
     }
@@ -261,8 +272,7 @@ mod browser_tests {
                     label: MemberLabel::from(String::new()),
                 },
             }
-            .operation()
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .operation()?;
             let event = log.build_append(
                 vec![operation],
                 &KeyringEventSigning {

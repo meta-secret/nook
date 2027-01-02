@@ -6,7 +6,6 @@ use crate::{NookError, TypedOutput};
 use nook_core::{
     AuthenticatorEnrollmentSave, AuthenticatorSecret, BackupCodeAttachMode,
     NookReviewedAuthenticatorLabels, SecretId, SecretPayloadYaml, SecretType, SecretValue,
-    ValidationError,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
@@ -60,7 +59,7 @@ impl NookVaultManager {
         mode: &str,
     ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
         let mode = BackupCodeAttachMode::try_from(mode)
-            .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
+            .map_err(crate::manager::ManagerError::BackupAttachment)?;
         let review = nook_core::ReviewedBackupAttachment::try_from(nook_core::BackupCodeReview {
             codes: nook_core::BackupCodeInput::from(codes.as_slice()),
             mode,
@@ -95,6 +94,8 @@ impl NookVaultManager {
 mod wasm_tests {
     use super::*;
     use crate::TypedInput;
+    use crate::test_fixtures::FixtureFailure;
+    use anyhow::Context as _;
     use nook_core::{AuthenticatorSecret, VaultApplication};
     use wasm_bindgen_test::*;
 
@@ -108,11 +109,13 @@ mod wasm_tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear browser data")?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|error| anyhow::anyhow!("protect extension identity: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect extension identity")?;
         let identity = manager.device_identity()?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
@@ -127,7 +130,7 @@ mod wasm_tests {
         manager
             .persist_authenticator_yaml(original_id.clone(), authenticator_yaml)
             .await
-            .map_err(|error| anyhow::anyhow!("persist authenticator fixture: {error:?}"))?;
+            .context("persist authenticator fixture")?;
         let event_count_before_rejection = manager.export_event_log_records().await?.len();
 
         let invalid_codes = vec!["x".repeat(nook_core::MAX_AUTHENTICATOR_BACKUP_CODE_LEN + 1)];
@@ -161,7 +164,7 @@ mod wasm_tests {
                 "replace",
             )
             .await
-            .map_err(|error| anyhow::anyhow!("attach reviewed codes: {error:?}"))?;
+            .context("attach reviewed codes")?;
         assert!(proof.backup_codes_verified());
         assert!(proof.reviewed_input_persisted());
         assert_eq!(
@@ -171,7 +174,8 @@ mod wasm_tests {
 
         let encoded_id = proof
             .secret_id()
-            .map_err(|error| anyhow::anyhow!("encode receipt ID: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("encode receipt ID")?;
         assert!(encoded_id.js_value().is_string());
         let replacement_id = encoded_id.decode()?;
         assert_eq!(replacement_id, proof.secret_id);

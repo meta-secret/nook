@@ -7,10 +7,12 @@ use crate::manager::search_catalog::extension_hint::{
 };
 use crate::manager::{NookExternalEventLogRecords, OutboxTarget, ProviderCacheRef, SyncOutbox};
 use crate::storage::keyring::StoredKeyringProtection;
+use crate::test_fixtures::FixtureFailure;
 use crate::test_fixtures::WasmFixture;
 use crate::{
     DeviceProtectionDeviceModeState, IdbPutStringRequest, ImportVaultBlobRequest, NookDatabase,
 };
+use anyhow::Context as _;
 use nook_core::ActiveVaultScope;
 use nook_core::AppKeyMembership;
 
@@ -61,7 +63,8 @@ async fn passkey_protection_bootstraps_the_initial_keyring() -> anyhow::Result<(
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     let setup = DeviceKeyProtectionSetup::generate()?;
 
     manager
@@ -73,31 +76,36 @@ async fn passkey_protection_bootstraps_the_initial_keyring() -> anyhow::Result<(
             DeviceMode::Standard,
         )
         .await
-        .map_err(|error| anyhow::anyhow!("protect device with passkey: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect device with passkey")?;
     assert_eq!(
         WasmFixture::js(manager.device_protection_device_mode().await)?,
         DeviceProtectionDeviceModeState::AntiHacker
     );
     let request = manager
         .keyring_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build keyring snapshot request: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("build keyring snapshot request")?;
     let snapshot = request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("resolve keyring snapshot")?;
 
     assert_eq!(snapshot.length(), 1);
     assert_eq!(
         snapshot
             .keyring(0)
-            .map_err(|error| anyhow::anyhow!("read initial keyring: {error:?}"))?
+            .map_err(FixtureFailure::from)
+            .context("read initial keyring")?
             .label(),
         "Personal"
     );
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     Ok(())
 }
 
@@ -107,18 +115,22 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect first keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect first keyring")?;
     let first_request = manager
         .keyring_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build first keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("build first keyring snapshot")?;
     let first_snapshot = first_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve first keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("resolve first keyring snapshot")?;
     assert_eq!(first_snapshot.length(), 1);
     assert_eq!(
         first_snapshot.selection_kind(),
@@ -126,7 +138,8 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
     );
     let first_keyring = first_snapshot
         .keyring(0)
-        .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("read first keyring")?;
     assert_eq!(first_keyring.label(), "Personal");
     let first_keyring_id = first_keyring.keyring_id();
     let first_app_id = manager.device_id();
@@ -136,36 +149,44 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
     manager
         .begin_local_keyring_creation("Work")
         .await
-        .map_err(|error| anyhow::anyhow!("begin second keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("begin second keyring")?;
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect second keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect second keyring")?;
     let second_request = manager
         .keyring_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build second keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("build second keyring snapshot")?;
     let second_snapshot = second_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve second keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("resolve second keyring snapshot")?;
     let second_keyring_id: String = second_snapshot
         .selected_keyring_id()
-        .map_err(|error| anyhow::anyhow!("read second keyring: {error:?}"))?
+        .map_err(FixtureFailure::from)
+        .context("read second keyring")?
         .into();
     let second_app_id = manager.device_id();
 
     let observer = NookVaultManager::new();
     let observer_request = observer
         .keyring_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build observer keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("build observer keyring snapshot")?;
     let observer_snapshot = observer_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve observer keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("resolve observer keyring snapshot")?;
     assert_eq!(
         observer_snapshot
             .selected_keyring_id()
-            .map_err(|error| anyhow::anyhow!("read observer keyring: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read observer keyring")?,
         second_keyring_id
     );
     assert_eq!(
@@ -173,7 +194,8 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
             .device_access()
             .device_id()
             .value()
-            .map_err(|error| anyhow::anyhow!("read observer app id: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read observer app id")?,
         second_app_id
     );
     let second_signing_public_key =
@@ -183,20 +205,23 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
     manager
         .activate_local_keyring(first_keyring_id.clone())
         .await
-        .map_err(|error| anyhow::anyhow!("select first keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("select first keyring")?;
     assert_eq!(manager.device_id(), first_app_id);
     NookDatabase::select_local_keyring(KeyringId::parse(&second_keyring_id)?).await?;
     assert_eq!(
         manager
             .local_keyring_recovery_app_id()
             .await
-            .map_err(|error| anyhow::anyhow!("read first recovery app id: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read first recovery app id")?,
         first_app_id
     );
     manager
         .unlock_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("unlock first keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("unlock first keyring")?;
     assert_eq!(
         nook_core::DeviceSigningPublicKey::from(&manager.ensure_signing_identity().await?),
         first_signing_public_key
@@ -207,19 +232,22 @@ async fn local_keyrings_reopen_only_their_own_protected_signer() -> anyhow::Resu
         manager
             .local_keyring_recovery_app_id()
             .await
-            .map_err(|error| anyhow::anyhow!("read retained recovery app id: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read retained recovery app id")?,
         first_app_id
     );
     manager
         .unlock_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("unlock retained first keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("unlock retained first keyring")?;
     assert_eq!(manager.device_id(), first_app_id);
 
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     Ok(())
 }
 
@@ -230,11 +258,13 @@ async fn simple_genesis_uses_the_tabs_app_key_after_another_tab_switches_keyring
     first_tab
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     first_tab
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect first keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect first keyring")?;
     let first_key = first_tab.device_identity()?;
     let first_keyring_id = match NookDatabase::load_keyring_directory()
         .await?
@@ -250,11 +280,13 @@ async fn simple_genesis_uses_the_tabs_app_key_after_another_tab_switches_keyring
     second_tab
         .begin_local_keyring_creation("Work")
         .await
-        .map_err(|error| anyhow::anyhow!("begin second keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("begin second keyring")?;
     second_tab
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect second keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect second keyring")?;
     let selected_by_second_tab = NookDatabase::load_keyring_directory()
         .await?
         .selected()?
@@ -274,7 +306,8 @@ async fn simple_genesis_uses_the_tabs_app_key_after_another_tab_switches_keyring
     first_tab
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     Ok(())
 }
 
@@ -284,7 +317,8 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     let first_credential = vec![7u8; 32];
     let first_user_handle = vec![8u8; 32];
     let first_prf_input = vec![9u8; 32];
@@ -297,61 +331,75 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
             first_prf_output.clone(),
         )
         .await
-        .map_err(|error| anyhow::anyhow!("protect first passkey keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect first passkey keyring")?;
     let first_app_id = manager.device_id();
     let first_request = manager
         .keyring_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build first keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("build first keyring snapshot")?;
     let first_snapshot = first_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve first keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("resolve first keyring snapshot")?;
     let first_keyring_id: String = first_snapshot
         .selected_keyring_id()
-        .map_err(|error| anyhow::anyhow!("read first keyring: {error:?}"))?
+        .map_err(FixtureFailure::from)
+        .context("read first keyring")?
         .into();
 
     manager
         .begin_local_keyring_creation("Work")
         .await
-        .map_err(|error| anyhow::anyhow!("begin second keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("begin second keyring")?;
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect second wrapped passkey keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect second wrapped passkey keyring")?;
     let second_request = manager
         .keyring_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build second keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("build second keyring snapshot")?;
     let second_snapshot = second_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve second keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("resolve second keyring snapshot")?;
     let second_keyring_id: String = second_snapshot
         .selected_keyring_id()
-        .map_err(|error| anyhow::anyhow!("read second keyring: {error:?}"))?
+        .map_err(FixtureFailure::from)
+        .context("read second keyring")?
         .into();
 
     manager
         .activate_local_keyring(first_keyring_id.clone())
         .await
-        .map_err(|error| anyhow::anyhow!("select first passkey keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("select first passkey keyring")?;
     manager
         .unlock_device_identity(first_prf_output.clone())
         .await
-        .map_err(|error| anyhow::anyhow!("unlock first passkey keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("unlock first passkey keyring")?;
     NookDatabase::select_local_keyring(KeyringId::parse(&second_keyring_id)?).await?;
     manager.lock_device_identity();
     let retained_request = manager
         .keyring_directory_snapshot_request()
-        .map_err(|error| anyhow::anyhow!("build retained keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("build retained keyring snapshot")?;
     let retained_snapshot = retained_request
         .resolve()
         .await
-        .map_err(|error| anyhow::anyhow!("resolve retained keyring snapshot: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("resolve retained keyring snapshot")?;
     assert_eq!(
         retained_snapshot
             .selected_keyring_id()
-            .map_err(|error| anyhow::anyhow!("read retained keyring: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read retained keyring")?,
         first_keyring_id
     );
     assert_eq!(
@@ -359,7 +407,8 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
             .device_access()
             .device_id()
             .value()
-            .map_err(|error| anyhow::anyhow!("read retained app id: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read retained app id")?,
         first_app_id
     );
     assert_eq!(
@@ -371,20 +420,23 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
         manager
             .device_protection_status()
             .await
-            .map_err(|error| anyhow::anyhow!("read retained protection: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read retained protection")?,
         DeviceProtectionStatus::Passkey
     );
     assert_eq!(
         manager
             .device_protection_device_mode()
             .await
-            .map_err(|error| anyhow::anyhow!("read retained device mode: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read retained device mode")?,
         DeviceProtectionDeviceModeState::AntiHacker
     );
     let options = manager
         .passkey_unlock_options()
         .await
-        .map_err(|error| anyhow::anyhow!("read retained passkey options: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("read retained passkey options")?;
     assert_eq!(
         WasmFixture::js(options.credential_id())?.to_vec(),
         first_credential
@@ -397,19 +449,22 @@ async fn locked_passkey_tab_ignores_another_tabs_selection() -> anyhow::Result<(
         manager
             .local_keyring_recovery_app_id()
             .await
-            .map_err(|error| anyhow::anyhow!("read retained recovery app id: {error:?}"))?,
+            .map_err(FixtureFailure::from)
+            .context("read retained recovery app id")?,
         first_app_id
     );
     manager
         .unlock_device_identity(first_prf_output)
         .await
-        .map_err(|error| anyhow::anyhow!("unlock retained passkey keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("unlock retained passkey keyring")?;
     assert_eq!(manager.device_id(), first_app_id);
 
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     Ok(())
 }
 
@@ -419,11 +474,13 @@ async fn simple_genesis_preserves_the_keyrings_signer() -> anyhow::Result<()> {
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect keyring")?;
     let app_key = manager.device_identity()?;
     let pending = manager
         .initialize_genesis_vault_with_keyring(&app_key)
@@ -444,7 +501,8 @@ async fn simple_genesis_preserves_the_keyrings_signer() -> anyhow::Result<()> {
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     Ok(())
 }
 
@@ -454,11 +512,13 @@ async fn failed_reprotection_zeroizes_the_existing_local_app_key() -> anyhow::Re
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     manager
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect keyring")?;
     NookDatabase::idb_put_string(IdbPutStringRequest {
         key: keyring::PENDING_SIMPLE_GENESIS_KEY,
         value: "pending",
@@ -480,16 +540,16 @@ async fn failed_reprotection_zeroizes_the_existing_local_app_key() -> anyhow::Re
         manager
             .device_protection_status()
             .await
-            .map_err(|error| anyhow::anyhow!(
-                "read protection after failed replacement: {error:?}"
-            ))?,
+            .map_err(FixtureFailure::from)
+            .context("read protection after failed replacement")?,
         DeviceProtectionStatus::Passkey
     );
     NookDatabase::idb_delete_key(keyring::PENDING_SIMPLE_GENESIS_KEY).await?;
     manager
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     Ok(())
 }
 
@@ -509,11 +569,13 @@ async fn import_fixture(with_update: bool) -> anyhow::Result<ImportFixture> {
     source
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser-WASM keyring fixture: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser-WASM keyring fixture")?;
     source
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect extension device identity: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect extension device identity")?;
     let app_key = source.device_identity()?;
     source.initialize_genesis_vault(&app_key)?;
     source.vault.store_id = nook_core::StoreId::generate()?.to_string();
@@ -523,7 +585,7 @@ async fn import_fixture(with_update: bool) -> anyhow::Result<ImportFixture> {
         source
             .append_vault_operations(vec![VaultOperation::VaultCleared])
             .await
-            .map_err(|error| anyhow::anyhow!("append candidate update: {error}"))?;
+            .context("append candidate update")?;
     }
     let signer = source.ensure_signing_identity().await?;
     let signing_public_key = nook_core::DeviceSigningPublicKey::from(&signer);
@@ -670,11 +732,13 @@ async fn extension_import_rejects_a_grant_for_an_inactive_keyring() -> anyhow::R
     other_keyring
         .begin_local_keyring_creation("Other")
         .await
-        .map_err(|error| anyhow::anyhow!("begin other keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("begin other keyring")?;
     other_keyring
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect other keyring: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect other keyring")?;
     let selected_device_id = other_keyring.device.id.clone();
     let selected_device_secret = other_keyring.device.identity_private_key.clone();
     assert_ne!(selected_device_id, fixture.device_id);
@@ -708,7 +772,8 @@ async fn extension_import_rejects_a_grant_for_an_inactive_keyring() -> anyhow::R
     importer
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     Ok(())
 }
 
@@ -754,12 +819,14 @@ async fn invalid_encrypted_catalog_keeps_signed_extension_update_receipt() -> an
         .with_local_update(&Ts::<NookExtensionLocalEventLogUpdate>::new_unchecked(
             update,
         ))
-        .map_err(|error| anyhow::anyhow!("decode typed event update fixture: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("decode typed event update fixture")?;
     let status = replacement
         .import_extension_local_event_log_update_js(update)
         .await
         .and_then(|status| status.to_object())
-        .map_err(|error| anyhow::anyhow!("signed event update should be admitted: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("signed event update should be admitted")?;
     let status: nook_core::ImportedExtensionEventLog =
         serde_wasm_bindgen::from_value(status.into()).map_err(crate::NookError::from)?;
     assert!(status.access_granted);
@@ -817,11 +884,13 @@ async fn locked_external_import_preserves_prior_vault() -> anyhow::Result<()> {
     source
         .delete_local_browser_data()
         .await
-        .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("clear browser data")?;
     source
         .protect_passkey_fixture()
         .await
-        .map_err(|error| anyhow::anyhow!("protect device: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("protect device")?;
     let app_key = source.device_identity()?;
     source.initialize_genesis_vault(&app_key)?;
     source.vault.store_id = nook_core::StoreId::generate()?.to_string();
@@ -877,12 +946,13 @@ async fn locked_external_import_preserves_prior_vault() -> anyhow::Result<()> {
     );
     let local_vaults = list_local_vaults()
         .await
-        .map_err(|error| anyhow::anyhow!("list local vaults: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("list local vaults")?;
     assert_eq!(local_vaults.len(), 2);
 
     let stranger = AppKey::generate();
     let status = VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
-        records: &importer.stored_records_snapshot(),
+        records: &importer.stored_records_snapshot()?,
         identity: &stranger,
     })?;
     assert_eq!(status, ConnectAccessStatus::NeedsEnrollment);

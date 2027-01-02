@@ -435,6 +435,7 @@ impl NookVaultManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::FixtureFailure;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -475,7 +476,7 @@ mod tests {
 
         manager
             .begin_vault_session(selected.as_str())
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert_eq!(manager.vault.store_id, selected.as_str());
         assert!(!manager.vault.crypto.is_unlocked());
         assert!(manager.vault.crypto.keys().is_err());

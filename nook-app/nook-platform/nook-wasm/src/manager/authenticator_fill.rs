@@ -225,7 +225,7 @@ impl NookVaultManager {
         self.ensure_vault_crypto_from_cache().await?;
         loop {
             let since_epoch = Duration::try_from_secs_f64(js_sys::Date::now() / 1000.0)
-                .map_err(|_| NookError::invariant("Invalid system time."))?;
+                .map_err(crate::manager::ManagerError::SystemTime)?;
             match self.authenticator_code_for_fill(secret_id, since_epoch)? {
                 AuthenticatorFill::Ready(code) => return Ok(code),
                 AuthenticatorFill::Wait(delay) => future::sleep(delay).await,

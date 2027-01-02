@@ -124,6 +124,8 @@ mod tests {
     use super::*;
     use crate::storage::event_db::VaultEventPersistence;
     use crate::storage::indexed_db::SetLocalVaultLabelRequest;
+    use crate::test_fixtures::FixtureFailure;
+    use anyhow::Context as _;
     use std::mem;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -140,18 +142,21 @@ mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|_| anyhow::anyhow!("clean fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("clean fixture")?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|_| anyhow::anyhow!("protect fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect fixture")?;
         manager.initialize_genesis_vault(&manager.device_identity()?)?;
         manager.vault.store_id = StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;
         manager
             .set_vault_name("  Named test vault  ")
             .await
-            .map_err(|_| anyhow::anyhow!("name fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("name fixture")?;
         manager
             .persist_merged_remote_events(&[], Admission::Ordinary, super::super::PullPurpose::Sync)
             .await?;
@@ -207,7 +212,8 @@ mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|_| anyhow::anyhow!("clear fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear fixture")?;
         Ok(())
     }
 }

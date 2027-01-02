@@ -315,10 +315,7 @@ mod browser_tests {
             password: "new",
         })?;
         assert_eq!(update.decision(), NookWebsiteLoginSaveDecision::Update);
-        assert_eq!(
-            update.secret_id().ok().as_deref(),
-            Some("secret_existing_01")
-        );
+        assert!(matches!(update.secret_id(), Ok(id) if id == "secret_existing_01"));
         let already = existing.plan_matching_login_save(&LoginSavePlanRequest {
             origin: "https://example.com",
             username: "alice",
@@ -328,10 +325,7 @@ mod browser_tests {
             already.decision(),
             NookWebsiteLoginSaveDecision::AlreadySaved
         );
-        assert_eq!(
-            already.secret_id().ok().as_deref(),
-            Some("secret_existing_01")
-        );
+        assert!(matches!(already.secret_id(), Ok(id) if id == "secret_existing_01"));
         assert_eq!(
             existing
                 .plan_matching_login_save(&LoginSavePlanRequest {
