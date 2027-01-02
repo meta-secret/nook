@@ -81,20 +81,7 @@ impl JavaScriptLiteral<'_> {
     pub(super) fn check_static_references(self) -> Result<(), JavaScriptLiteralFailure> {
         let node = self.node;
         let source = self.source;
-        if matches!(node.kind(), "identifier" | "property_identifier")
-            && source
-                .get(node.byte_range())
-                .is_some_and(|name| name.contains('\\'))
-            && (node.parent().is_some_and(|parent| {
-                matches!(
-                    parent.kind(),
-                    "import_specifier"
-                        | "export_specifier"
-                        | "member_expression"
-                        | "import_require_clause"
-                )
-            }) || self.is_object_key())
-        {
+        if self.is_escaped_reference_name() {
             self.semantic_javascript_name()?;
             return Ok(());
         }
@@ -125,14 +112,53 @@ impl JavaScriptLiteral<'_> {
         Ok(())
     }
 
-    fn is_object_key(&self) -> bool {
+    fn is_escaped_reference_name(&self) -> bool {
+        let node = self.node;
+        if !matches!(
+            node.kind(),
+            "identifier"
+                | "property_identifier"
+                | "private_property_identifier"
+                | "shorthand_property_identifier"
+                | "shorthand_property_identifier_pattern"
+                | "type_identifier"
+        ) || !self
+            .source
+            .get(node.byte_range())
+            .is_some_and(|name| name.contains('\\'))
+        {
+            return false;
+        }
         let Some(parent) = self.node.parent() else {
             return false;
         };
-        matches!(parent.kind(), "pair" | "pair_pattern")
-            && parent
-                .child_by_field_name("key")
-                .is_some_and(|key| key.id() == self.node.id())
+        match parent.kind() {
+            "assignment_pattern" | "object_assignment_pattern" => parent
+                .child_by_field_name("left")
+                .is_some_and(|left| left.id() == node.id()),
+            "import_clause"
+            | "namespace_import"
+            | "import_specifier"
+            | "import_require_clause"
+            | "export_specifier"
+            | "export_statement"
+            | "variable_declarator"
+            | "assignment_expression"
+            | "member_expression"
+            | "subscript_expression"
+            | "call_expression"
+            | "new_expression"
+            | "function_declaration"
+            | "generator_function_declaration"
+            | "class_declaration"
+            | "public_field_definition"
+            | "pair"
+            | "pair_pattern"
+            | "object"
+            | "object_pattern"
+            | "array_pattern" => true,
+            _ => false,
+        }
     }
 
     fn is_reference_token(&self) -> bool {
@@ -140,12 +166,13 @@ impl JavaScriptLiteral<'_> {
             return false;
         };
         match parent.kind() {
-            "import_statement"
-            | "export_statement"
-            | "import_require_clause"
-            | "import_specifier"
-            | "export_specifier" => true,
-            "pair" | "pair_pattern" => self.is_object_key(),
+            "import_statement" | "export_statement" | "import_require_clause" => parent
+                .child_by_field_name("source")
+                .is_some_and(|module| module.id() == self.node.id()),
+            "import_specifier" | "export_specifier" => true,
+            "pair" | "pair_pattern" => parent
+                .child_by_field_name("key")
+                .is_some_and(|key| key.id() == self.node.id()),
             "subscript_expression" => parent
                 .child_by_field_name("index")
                 .is_some_and(|index| index.id() == self.node.id()),

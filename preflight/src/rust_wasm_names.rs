@@ -172,6 +172,7 @@ impl InspectedConsumer<'_> {
 mod tests {
     use super::RustWasmNames;
     use crate::javascript_literals::JavaScriptLiteralFailure;
+    use anyhow::Context;
     use oxc_resolver::ResolveError;
     use std::error::Error;
     use std::{fs, io};
@@ -212,6 +213,41 @@ const escapedAlias = n\u006fok.generate_secret_id;"#,
     }
 
     #[test]
+    fn import_equals_distinguishes_runtime_type_from_a_modifier() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&rust)?;
+        fs::create_dir_all(&web)?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub fn generate_secret_id() {}",
+        )?;
+        let source = r#"import type = require("nook-wasm");
+const renamed = type.generate_secret_id;
+import type/* modifier */ OnlyTypes = require("nook-wasm");
+const ignored = OnlyTypes.generate_secret_id;"#;
+        fs::write(web.join("consumer.ts"), source)?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations.iter().map(|v| v.line).collect::<Vec<_>>(),
+            [2],
+            "fixture grammar: {}",
+            {
+                let mut parser = tree_sitter::Parser::new();
+                parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
+                parser
+                    .parse(source, None)
+                    .context("import fixture")?
+                    .root_node()
+                    .to_sexp()
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
     fn malformed_static_references_reach_the_public_scanner() -> anyhow::Result<()> {
         let checkout = tempfile::tempdir()?;
         let root = checkout.path();
@@ -229,6 +265,7 @@ const escapedAlias = n\u006fok.generate_secret_id;"#,
         )?;
         for source in [
             r#"import * as api from "private-module\uD800";"#,
+            r#"export * from "private-module\uD800";"#,
             r#"import * as api from "../bridge";"#,
             r#"const api = await import("private-module\uD800");"#,
             r#"import * as api from "$app-wasm"; const renamed = api["private-module\uD800"];"#,
@@ -253,6 +290,24 @@ const escapedAlias = n\u006fok.generate_secret_id;"#,
             );
             assert!(!format!("{error:?}").contains("private-module"));
         }
+        for source in [
+            r#"import * as wasm from "$app-wasm"; const bad\u{110000} = wasm.generate_secret_id;"#,
+            r#"const { generate_secret_id: bad\u{110000} } = await import("$app-wasm");"#,
+            r#"import * as bad\u{110000} from "$app-wasm";"#,
+        ] {
+            fs::write(web.join("consumer.ts"), source)?;
+            let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
+                anyhow::bail!("a failed binding must not publish findings");
+            };
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert!(matches!(
+                error
+                    .source()
+                    .and_then(<dyn Error>::downcast_ref::<JavaScriptLiteralFailure>),
+                Some(JavaScriptLiteralFailure::InvalidCodePoint)
+            ));
+            assert!(!format!("{error:?}").contains("110000"));
+        }
         Ok(())
     }
 
@@ -266,7 +321,7 @@ const escapedAlias = n\u006fok.generate_secret_id;"#,
         let consumer = web.join("consumer.ts");
         fs::write(
             &consumer,
-            r#"import * as socket from "third-party"; const other = import(name); const display = { value: "not-a-reference\uD800" };"#,
+            r#"import * as socket from "third-party"; const other = import(name); const display = { value: "not-a-reference\uD800" }; export default "not-a-reference\uD800";"#,
         )?;
         assert!(
             (RustWasmNames { root })
