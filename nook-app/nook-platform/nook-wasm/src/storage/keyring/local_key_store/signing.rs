@@ -256,6 +256,7 @@ impl LocalKeyringSigner<'_> {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::SigningCompletion(error.into()))?;
         Ok(signing)
     }
@@ -283,6 +284,65 @@ mod tests {
                 )
             ))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn directory_binding_errors_do_not_disclose_keyring_ids() -> anyhow::Result<()> {
+        use super::super::LocalKeyStoreDbValidateDirectoryBinding;
+        use nook_core::{
+            EngineFailure, EnginePrecondition, KeyringCreation, LocalKeyStore, MemberLabelState,
+            MultiDeviceError, NookFailure,
+        };
+
+        let member = AppKey::generate();
+        let created = KeyringDirectory::empty()
+            .create_keyring(KeyringCreation {
+                label: "Personal",
+                app_key: &member,
+                member_label: MemberLabelState::Unnamed,
+            })
+            .map_err(MultiDeviceError::from)?;
+        let other = AppKey::generate();
+        let signer = KeyringMemberSigner {
+            keyring_id: &created.keyring_id,
+            app_key: &other,
+            history: SignerHistory::Unassigned,
+        }
+        .provision(MemberSigner::Installation)?;
+        let request = other.prepare_local_protection(NookDatabase::passkey_fixture(&other)?)?;
+        let (entry, _) = signer.protect(request)?;
+        let key_store = LocalKeyStore::empty()
+            .insert(entry)
+            .map_err(MultiDeviceError::from)?;
+
+        for (directory, expected) in [
+            (
+                KeyringDirectory::empty(),
+                "Database error: Local key store entry is absent from the directory.",
+            ),
+            (
+                created.directory,
+                "Database error: Local keyring app id is not a member of the keyring.",
+            ),
+        ] {
+            let Err(error) = NookDatabase::validate_key_store_directory_binding(
+                LocalKeyStoreDbValidateDirectoryBinding {
+                    key_store: &key_store,
+                    directory: &directory,
+                },
+            ) else {
+                anyhow::bail!("invalid directory binding was accepted");
+            };
+            assert_eq!(error.to_string(), expected);
+            assert!(!format!("{error:?}").contains("idn_"));
+            assert_eq!(
+                NookFailure::from(&error),
+                NookFailure::Engine(EngineFailure::Precondition(
+                    EnginePrecondition::StateInvariant
+                ))
+            );
+        }
         Ok(())
     }
 

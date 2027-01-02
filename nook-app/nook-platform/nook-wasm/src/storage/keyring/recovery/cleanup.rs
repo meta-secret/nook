@@ -211,6 +211,7 @@ mod tests {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let original =
             match NookDatabase::idb_get_string(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY).await? {
@@ -301,6 +302,7 @@ mod tests {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         NookDatabase::clear_keyring_directory_for_test().await
     }
@@ -347,6 +349,7 @@ mod tests {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         NookDatabase::clear_keyring_directory_for_test().await
     }

@@ -217,6 +217,7 @@ impl LocalKeyringRecoveryRequest {
             transaction
                 .done()
                 .await
+                .and_then(NookDatabase::require_commit)
                 .map_err(|error| KeyringStoreError::ResetResume(error.into()))?;
             return Ok(recovery);
         }

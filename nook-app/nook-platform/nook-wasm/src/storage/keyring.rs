@@ -497,9 +497,7 @@ impl NookDatabase {
             .iter()
             .find(|keyring| keyring.keyring_id == keyring_id)
             .cloned()
-            .ok_or(NookError::MultiDevice(MultiDeviceError::KeyringNotFound {
-                keyring_id,
-            }))?;
+            .ok_or(MultiDeviceError::KeyringNotFound)?;
         Ok(OwnedKeyring { directory, keyring })
     }
 }

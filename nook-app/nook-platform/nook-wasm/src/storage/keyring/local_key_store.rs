@@ -93,17 +93,9 @@ impl NookDatabase {
                 .keyrings()
                 .iter()
                 .find(|keyring| keyring.keyring_id == *entry.keyring_id())
-                .ok_or_else(|| {
-                    NookError::Database(format!(
-                        "Local key store entry is absent from the directory: {}",
-                        entry.keyring_id()
-                    ))
-                })?;
+                .ok_or(KeyringOperationError::MissingDirectoryEntry)?;
             if !keyring.has_app_id(entry.app_id()) {
-                return Err(NookError::Database(format!(
-                    "Local keyring app id is not a member of keyring {}",
-                    entry.keyring_id()
-                )));
+                return Err(KeyringOperationError::AppOutsideKeyring.into());
             }
         }
         Ok(())
@@ -217,6 +209,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::KeysCompletion(error.into()))?;
         Ok(entry)
     }
@@ -248,6 +241,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::KeysCompletion(error.into()))?;
         Ok(entry)
     }
@@ -271,6 +265,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::KeysCompletion(error.into()))?;
         Ok(key_store)
     }
@@ -376,11 +371,7 @@ impl NookDatabase {
             .await?
             .is_empty()
         {
-            return Err(NookError::from(
-                MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: local_keyring_id.clone(),
-                },
-            ));
+            return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring.into());
         }
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {

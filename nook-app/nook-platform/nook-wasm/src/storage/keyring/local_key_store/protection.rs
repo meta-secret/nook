@@ -418,6 +418,7 @@ mod tests {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::PreparedTestCompletion(error.into()))?;
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await
