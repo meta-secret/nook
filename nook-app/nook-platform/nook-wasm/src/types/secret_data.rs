@@ -23,9 +23,7 @@ impl TryFrom<nook_core::SecretPage> for NookSecretPage {
     type Error = NookError;
 
     fn try_from(page: nook_core::SecretPage) -> Result<Self, Self::Error> {
-        let group_keys = page
-            .entity_group_keys()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let group_keys = page.entity_group_keys().map_err(NookError::SecretGroups)?;
         Ok(Self {
             items: page
                 .records
@@ -133,7 +131,8 @@ impl NookPasskeySkip {
     )]
     pub fn count(&self) -> Result<u32, crate::NookRejection> {
         u32::try_from(usize::from(self.skip.count))
-            .map_err(|_| NookError::invariant("Passkey skip count out of range.").into())
+            .map_err(NookError::PasskeyCount)
+            .map_err(Into::into)
     }
 }
 
@@ -564,19 +563,17 @@ mod tests {
             skipped_unsupported: 1.into(),
             skipped_duplicates: 3.into(),
         });
+        use crate::test_fixtures::FixtureFailure;
         assert_eq!(result.skipped_passkeys(), 0);
         let result = result.with_skipped_passkeys(1.into());
         assert_eq!(
-            result
-                .imported()
-                .map_err(|_| anyhow::anyhow!("imported count projection failed"))?
-                .js_value(),
+            result.imported().map_err(FixtureFailure::from)?.js_value(),
             2_u32
         );
         assert_eq!(
             result
                 .skipped_unsupported()
-                .map_err(|_| anyhow::anyhow!("unsupported count projection failed"))?
+                .map_err(FixtureFailure::from)?
                 .js_value(),
             1_u32
         );
@@ -584,7 +581,7 @@ mod tests {
         assert_eq!(
             result
                 .skipped_duplicates()
-                .map_err(|_| anyhow::anyhow!("duplicate count projection failed"))?
+                .map_err(FixtureFailure::from)?
                 .js_value(),
             3_u32
         );

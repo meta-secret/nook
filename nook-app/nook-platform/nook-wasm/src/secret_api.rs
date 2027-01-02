@@ -4,6 +4,7 @@ use super::types::{NookOtpauthPreview, NookTotpCode};
 use super::{NookError, NookSecretFormFields, types};
 use crate::{TypedInput, TypedOutput};
 use js_sys::Date;
+use nook_auth2::AuthenticatorSecretError;
 use nook_core::{
     AuthenticatorSecret, BackupCodeAttachMode, NookReviewedAuthenticatorLabelsVerdict,
     PersonalFillRecordType, SecretCategory, SecretListItemData, SecretPayloadYaml, SecretType,
@@ -450,7 +451,7 @@ pub fn validate_reviewed_authenticator_labels(
 ) -> Result<types::NookTotpCode, crate::NookRejection> {
     let millis = Date::now();
     if !(millis.is_finite() && millis >= 0.0) {
-        return Err(NookError::from(ValidationError::AuthenticatorSecretInvalid).into());
+        return Err(NookError::from(ValidationError::from(AuthenticatorSecretError::Invalid)).into());
     }
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let unix_seconds = (millis / 1000.0) as u64;
@@ -480,7 +481,7 @@ pub fn validate_reviewed_authenticator_labels(
     let existing = Zeroizing::new(existing);
     let incoming = Zeroizing::new(incoming);
     let mode = BackupCodeAttachMode::try_from(mode)
-        .map_err(|_| NookError::from(ValidationError::AuthenticatorBackupCodesInvalid))?;
+        .map_err(NookError::BackupCodeMode)?;
     nook_core::BackupCodeApplication {
         existing: &existing,
         incoming: &incoming,
@@ -714,8 +715,7 @@ mod wasm_tests {
                 website_url: "",
                 issuer: "Namecheap",
             }
-            .resolve()
-            .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
+            .resolve()?,
             nook_core::SecretGroupKey::from("namecheap.com".to_owned())
         );
         Ok(())
@@ -754,20 +754,18 @@ mod wasm_tests {
         })?;
 
         let items = page.take_items();
+        use crate::test_fixtures::FixtureFailure;
         let [login, authenticator, note] = items.as_slice() else {
             anyhow::bail!("expected a login, authenticator and note");
         };
         assert_eq!(
-            login
-                .group_key()
-                .map_err(|_| anyhow::anyhow!("login grouping failed"))?
-                .js_value(),
+            login.group_key().map_err(FixtureFailure::from)?.js_value(),
             "namecheap.com"
         );
         assert_eq!(
             authenticator
                 .group_key()
-                .map_err(|_| anyhow::anyhow!("authenticator grouping failed"))?
+                .map_err(FixtureFailure::from)?
                 .js_value(),
             "namecheap.com"
         );
@@ -825,12 +823,11 @@ mod browser_projection_tests {
             assert_eq!(secret_type_name(secret_type)?.decode()?, secret_type);
         }
         assert_eq!(
-            normalize_backup_codes(vec!["ABCD-1234".into(), "EFGH 5678".into()]).unwrap(),
+            normalize_backup_codes(vec!["ABCD-1234".into(), "EFGH 5678".into()])?,
             vec!["ABCD-1234", "EFGH 5678"]
         );
         assert_eq!(
-            apply_backup_codes(vec!["OLD-0000".into()], vec!["NEW-1111".into()], "replace")
-                .unwrap(),
+            apply_backup_codes(vec!["OLD-0000".into()], vec!["NEW-1111".into()], "replace")?,
             vec!["NEW-1111"]
         );
         assert_eq!(
@@ -838,13 +835,18 @@ mod browser_projection_tests {
                 vec!["OLD-0000".into()],
                 vec!["NEW-1111".into(), "OLD-0000".into()],
                 "merge"
-            )
-            .unwrap(),
+            )?,
             vec!["OLD-0000", "NEW-1111"]
         );
         assert!(apply_backup_codes(Vec::new(), Vec::new(), "append").is_err());
-        assert!(authenticator_setup_key_changed("JBSWY3DPEHPK3PXP", "JBSWY3DPEHPK3PXY").unwrap());
-        assert!(!authenticator_setup_key_changed("JBSWY3DPEHPK3PXP", "JBSWY3DPEHPK3PXP").unwrap());
+        assert!(authenticator_setup_key_changed(
+            "JBSWY3DPEHPK3PXP",
+            "JBSWY3DPEHPK3PXY"
+        )?);
+        assert!(!authenticator_setup_key_changed(
+            "JBSWY3DPEHPK3PXP",
+            "JBSWY3DPEHPK3PXP"
+        )?);
         assert!(preview_otpauth_uri("otpauth://totp/example:alice?secret=bad").is_err());
         Ok(())
     }

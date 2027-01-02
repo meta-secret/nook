@@ -3,7 +3,6 @@
 use super::{CurrentAppId, LocalAppProtection, NookKeyringMemberSnapshot, NookKeyringSnapshot};
 use crate::NookDatabase;
 use crate::NookError;
-use crate::types::TypedBoundaryError;
 use nook_core::{Keyring, KeyringAppInventory, KeyringVaultAppInventoryRequest};
 
 pub(super) struct BrowserKeyringVaultAppInventory<'a> {
@@ -43,7 +42,7 @@ impl NookKeyringSnapshot {
             })
             .collect();
         self.app_key_count =
-            u32::try_from(self.members.len()).map_err(|_| TypedBoundaryError::Output)?;
+            u32::try_from(self.members.len()).map_err(NookError::InventoryCount)?;
         Ok(self)
     }
 }
@@ -54,6 +53,8 @@ pub mod tests {
     use crate::TypedOutput;
     use crate::keyring::NookKeyringMemberLabelKind;
     use crate::manager::NookVaultManager;
+    use crate::test_fixtures::FixtureFailure;
+    use anyhow::Context;
     use nook_core::{AppKey, DeviceAccessKeyringState, DeviceAccessProtectionKind};
     use wasm_bindgen_test::*;
 
@@ -66,20 +67,24 @@ pub mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("clear data: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear data")?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|error| anyhow::anyhow!("protect browser: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect browser")?;
         manager
             .connect_fresh(&nook_core::StorageConnection::Local.encode()?)
             .await
-            .map_err(|error| anyhow::anyhow!("create vault: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("create vault")?;
         let extension = AppKey::generate();
         let signing_key = manager
             .device_signing_public_key_js()
             .await
-            .map_err(|error| anyhow::anyhow!("read signing key: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("read signing key")?;
         manager
             .approve_extension_device(
                 extension.app_id().to_string(),
@@ -88,17 +93,20 @@ pub mod tests {
                 "Nook Extension".to_owned(),
             )
             .await
-            .map_err(|error| anyhow::anyhow!("approve extension: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("approve extension")?;
         let before = NookDatabase::load_keyring_directory().await?;
         manager.lock_device_identity();
         let reloaded = NookVaultManager::new();
         let request = reloaded
             .keyring_directory_snapshot_request()
-            .map_err(|error| anyhow::anyhow!("request inventory: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("request inventory")?;
         let snapshot = request
             .resolve()
             .await
-            .map_err(|error| anyhow::anyhow!("read inventory: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("read inventory")?;
         assert_eq!(snapshot.length(), 1);
         assert_eq!(
             snapshot.device_access().keyring_state(),
@@ -106,7 +114,8 @@ pub mod tests {
         );
         let keyring = snapshot
             .keyring(0)
-            .map_err(|error| anyhow::anyhow!("read keyring: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("read keyring")?;
         assert_eq!(keyring.app_key_count(), 2);
         assert_eq!(keyring.members().len(), 2);
         assert_eq!(keyring.vault_count(), 1);
@@ -122,7 +131,8 @@ pub mod tests {
         assert_eq!(
             observed_extension
                 .label()
-                .map_err(|error| anyhow::anyhow!("read extension label: {error:?}"))?,
+                .map_err(FixtureFailure::from)
+                .context("read extension label")?,
             "Nook Extension"
         );
         assert_eq!(
@@ -134,7 +144,8 @@ pub mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("clear data: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear data")?;
         Ok(())
     }
 }

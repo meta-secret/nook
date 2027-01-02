@@ -67,22 +67,42 @@ mod test_fixtures {
     #[cfg(feature = "browser-wasm-tests")]
     use nook_core::AuthProvidersSnapshot;
 
-    #[cfg(feature = "browser-wasm-tests")]
-    use crate::NookError;
+    use crate::{NookError, NookRejection, TypedBoundaryError};
+    use nook_core::NookFailure;
     use nook_core::{
         GithubProvider, ProviderSecretText, ProviderVaultScope, S3Connection, S3ConnectionDraft,
         StorageConnection, StorageProvider, StoredGithubRepository, StoredProvider,
         ValidationError,
     };
 
+    /// A Rust cause can cross into anyhow directly. A JS rejection may
+    /// include credentials, so keep only the decoded public failure.
+    #[derive(Debug, thiserror::Error)]
+    pub(crate) enum FixtureFailure {
+        #[error("{0}")]
+        Rust(#[from] NookError),
+        #[error("{0}")]
+        Boundary(#[from] TypedBoundaryError),
+        #[error("browser rejection: {0:?}")]
+        Rejection(NookFailure),
+    }
+
+    impl From<NookRejection> for FixtureFailure {
+        fn from(error: NookRejection) -> Self {
+            Self::Rejection(NookFailure::from(&error))
+        }
+    }
+
     /// The one owner of the fixtures the nook-wasm tests share.
     pub(crate) struct WasmFixture;
 
     impl WasmFixture {
         /// Propagate a failed browser fixture operation to the test runner.
-        #[cfg(feature = "browser-wasm-tests")]
-        pub(crate) fn js<T>(result: Result<T, impl std::fmt::Debug>) -> anyhow::Result<T> {
-            result.map_err(|error| anyhow::anyhow!("{error:?}"))
+        pub(crate) fn js<T, E>(result: Result<T, E>) -> anyhow::Result<T>
+        where
+            FixtureFailure: From<E>,
+        {
+            Ok(result.map_err(FixtureFailure::from)?)
         }
 
         /// The secret access key of the S3 test connection.
@@ -148,7 +168,7 @@ mod test_fixtures {
 
         /// The validated S3 connection the tests reach the local development
         /// server with.
-        pub(crate) fn s3_connection() -> Result<S3Connection, ValidationError> {
+        pub(crate) fn s3_connection() -> Result<S3Connection, nook_core::ProviderValidationError> {
             S3Connection::try_from(Self::s3_draft())
         }
     }

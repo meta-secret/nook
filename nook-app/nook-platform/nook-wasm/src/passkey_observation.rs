@@ -178,10 +178,13 @@ impl BrowserPasskeyObservation<'_> {
     fn attachment(&self) -> nook_core::PasskeyAuthenticatorAttachment {
         let credential = self.credential;
         let credential: &ObservedPublicKeyCredential = credential.unchecked_ref();
-        credential
-            .authenticator_attachment()
-            .and_then(|name| name.parse::<PasskeyAuthenticatorAttachment>().ok())
-            .unwrap_or_default()
+        let Some(name) = credential.authenticator_attachment() else {
+            return PasskeyAuthenticatorAttachment::Unknown;
+        };
+        match name.parse() {
+            Ok(attachment) => attachment,
+            Err(_) => PasskeyAuthenticatorAttachment::Unknown,
+        }
     }
 }
 

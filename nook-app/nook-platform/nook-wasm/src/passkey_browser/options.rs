@@ -1,5 +1,5 @@
-use super::DEFAULT_PASSKEY_LABEL;
 use super::{BrowserArrayProperty, BrowserObjectProperty};
+use super::{DEFAULT_PASSKEY_LABEL, PasskeyBrowserError, PasskeyField, PasskeyOptionsError};
 use crate::BrowserPasskeyClient;
 use crate::BrowserPasskeyGetOptionalArray;
 use crate::BrowserPasskeyGetOptionalObject;
@@ -26,7 +26,7 @@ use passkey_types::{
     },
 };
 use serde::Serialize;
-use serde_wasm_bindgen::{Error, Serializer};
+use serde_wasm_bindgen::Serializer;
 use std::collections::HashMap;
 use wasm_bindgen::{JsCast, prelude::wasm_bindgen};
 use web_sys::{CredentialCreationOptions, CredentialRequestOptions};
@@ -86,7 +86,7 @@ pub(crate) struct AssertionOptions<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct BrowserPasskeySetUint8ArrayField<'a> {
     pub(crate) target: &'a js_sys::Object,
-    pub(crate) field: &'a str,
+    pub(crate) field: &'static str,
 }
 
 /// Named values required by `BrowserPasskeyClient::creation_options_struct`.
@@ -179,11 +179,8 @@ impl TryFrom<RegistrationOptions<'_>> for BrowserCredentialCreationOptions {
             })?;
         BrowserPasskeyClient::to_browser_object(&options)
             .map(JsCast::unchecked_into)
-            .map_err(|error| {
-                NookError::invariant(&format!(
-                    "Failed to build passkey creation options: {error}"
-                ))
-            })
+            .map_err(PasskeyBrowserError::Creation)
+            .map_err(Into::into)
     }
 }
 
@@ -220,20 +217,20 @@ impl TryFrom<AssertionOptions<'_>> for BrowserCredentialRequestOptions {
             })?;
         BrowserPasskeyClient::to_browser_object(&options)
             .map(JsCast::unchecked_into)
-            .map_err(|error| {
-                NookError::invariant(&format!("Failed to build passkey request options: {error}"))
-            })
+            .map_err(PasskeyBrowserError::Request)
+            .map_err(Into::into)
     }
 }
 
 impl BrowserPasskeyClient {
-    fn to_browser_object<T: Serialize>(
-        value: &T,
-    ) -> Result<js_sys::Object, serde_wasm_bindgen::Error> {
-        let value = value.serialize(&Serializer::new().serialize_maps_as_objects(true))?;
+    fn to_browser_object<T: Serialize>(value: &T) -> Result<js_sys::Object, PasskeyOptionsError> {
+        let value = value
+            .serialize(&Serializer::new().serialize_maps_as_objects(true))
+            .map_err(|_| PasskeyOptionsError::Encoding)?;
         let value: js_sys::Object = value.unchecked_into();
         BrowserPasskeyClient::normalize_webauthn_binary_fields(&value)
-            .map_err(|_| Error::new("Failed to normalize passkey binary fields"))?;
+            .map_err(Box::new)
+            .map_err(PasskeyOptionsError::Normalization)?;
         Ok(value)
     }
 }
@@ -328,13 +325,11 @@ impl BrowserPasskeyClient {
                 field: "evalByCredential",
             })?
         {
-            let keys = Reflect::own_keys(&eval_by_credential).map_err(|_| {
-                NookError::invariant("Failed to inspect passkey PRF evalByCredential entries")
-            })?;
+            let keys = Reflect::own_keys(&eval_by_credential)
+                .map_err(|_| PasskeyBrowserError::InspectPrf)?;
             for key in keys.iter() {
-                let values = Reflect::get(&eval_by_credential, &key).map_err(|_| {
-                    NookError::invariant("Failed to read passkey PRF evalByCredential entry")
-                })?;
+                let values = Reflect::get(&eval_by_credential, &key)
+                    .map_err(|_| PasskeyBrowserError::ReadPrf)?;
                 let values: js_sys::Object = values.unchecked_into();
                 BrowserPasskeyClient::set_prf_value_fields(&values)?;
             }
@@ -370,9 +365,8 @@ impl BrowserPasskeyClient {
             return Ok(());
         };
         let typed_array = Uint8Array::new(&bytes);
-        Reflect::set(target, &JsString::from(field), typed_array.as_ref()).map_err(|_| {
-            NookError::invariant(&format!("Failed to normalize passkey binary field {field}"))
-        })?;
+        Reflect::set(target, &JsString::from(field), typed_array.as_ref())
+            .map_err(|_| PasskeyBrowserError::NormalizeField(PasskeyField(field)))?;
         Ok(())
     }
 }
@@ -595,9 +589,7 @@ impl From<BrowserPasskeyPrfExtension<'_>> for AuthenticationExtensionsClientInpu
 impl BrowserPasskeyClient {
     fn random_challenge() -> Result<[u8; CHALLENGE_LEN], NookError> {
         let mut challenge = [0u8; CHALLENGE_LEN];
-        fill(&mut challenge).map_err(|error| {
-            NookError::invariant(&format!("Failed to generate passkey challenge: {error}"))
-        })?;
+        fill(&mut challenge).map_err(PasskeyBrowserError::Challenge)?;
         Ok(challenge)
     }
 }
@@ -608,6 +600,27 @@ mod tests {
     use super::*;
     use serde::de::DeserializeOwned;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn invalid_options_keep_the_missing_property_without_the_input() -> anyhow::Result<()> {
+        use anyhow::Context;
+        use std::collections::BTreeMap;
+        use std::error::Error;
+        let invalid = BTreeMap::from([("private-field", "private-value")]);
+        let Err(error) = BrowserPasskeyClient::to_browser_object(&invalid) else {
+            anyhow::bail!("options without a publicKey were accepted");
+        };
+        let cause = error
+            .source()
+            .and_then(|cause| cause.source())
+            .context("missing normalization failure")?;
+        assert!(matches!(
+            cause.downcast_ref::<PasskeyBrowserError>(),
+            Some(PasskeyBrowserError::MissingField(PasskeyField("publicKey")))
+        ));
+        assert!(!format!("{error:?} {error}").contains("private-"));
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     fn unsupported_ceremony_hosts_are_not_published() {
@@ -640,14 +653,8 @@ mod tests {
     where
         T: serde::Serialize + DeserializeOwned,
     {
-        let json = serde_json::to_vec(value).map_err(|error| {
-            NookError::invariant(&format!("Passkey fixture serialization failed: {error}"))
-        })?;
-        serde_json::from_slice(&json).map_err(|error| {
-            NookError::invariant(&format!(
-                "Passkey fixture typed deserialization failed: {error}"
-            ))
-        })
+        let json = serde_json::to_vec(value).map_err(NookError::JsonEncoding)?;
+        serde_json::from_slice(&json).map_err(NookError::from)
     }
 
     #[wasm_bindgen_test]

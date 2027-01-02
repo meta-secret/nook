@@ -1,5 +1,6 @@
 use super::NookVaultArchitecture;
 use crate::NookError;
+use nook_auth2::SentinelPayloadError;
 use nook_core::{MultiDeviceError, SentinelGenesisPhase, SentinelUnlockReadiness};
 use std::mem;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -18,11 +19,8 @@ impl TryFrom<nook_core::SentinelUnlockStatus> for NookSentinelUnlockSessionStatu
     fn try_from(status: nook_core::SentinelUnlockStatus) -> Result<Self, Self::Error> {
         Ok(Self {
             active: true,
-            collected: u8::try_from(usize::from(status.collected)).map_err(|_| {
-                NookError::invariant(
-                    "Sentinel unlock contribution count exceeds the JavaScript bridge limit.",
-                )
-            })?,
+            collected: u8::try_from(usize::from(status.collected))
+                .map_err(NookError::SentinelCount)?,
             threshold: status.threshold.into(),
             ready: matches!(status.readiness, SentinelUnlockReadiness::Ready),
         })
@@ -254,8 +252,7 @@ impl NookSentinelGenesisDelivery {
         Ok(Self {
             device_id: delivery.device_id.as_str().to_owned(),
             fingerprint,
-            payload: serde_json::to_string(delivery)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            payload: serde_json::to_string(delivery).map_err(NookError::JsonEncoding)?,
         })
     }
 
@@ -297,7 +294,9 @@ impl NookSentinelGenesisFinalizeResult {
                     .iter()
                     .find(|participant| participant.device_id == delivery.device_id)
                     .map(|participant| participant.fingerprint.clone())
-                    .ok_or(MultiDeviceError::InvalidSentinelGenesisPayload)?;
+                    .ok_or(MultiDeviceError::InvalidSentinelGenesisPayload(
+                        SentinelPayloadError::Invalid,
+                    ))?;
                 NookSentinelGenesisDelivery::from_core(delivery, fingerprint)
             })
             .collect::<Result<Vec<_>, _>>()?;
