@@ -320,14 +320,24 @@ impl<'a> TryFrom<&'a [u8]> for CsvExport<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ArchiveEntry, ArchiveReadError, BoundedExport, EntryError, ZipFailure};
+    use super::{
+        ArchiveEntry, ArchiveIndex, ArchiveReadError, BoundedExport, EntryError, OpenedArchive,
+        ZipFailure,
+    };
     use anyhow::Context as _;
     use std::{
         borrow::Cow,
         error::Error,
         io::{self, Cursor, Write},
     };
+    use zeroize::Zeroizing;
     use zip::{CompressionMethod, ZipWriter, result::ZipError, write::SimpleFileOptions};
+
+    impl OpenedArchive<'_> {
+        fn read_csv_member(mut self, index: ArchiveIndex) -> Result<Zeroizing<String>, EntryError> {
+            self.read(ArchiveEntry::Csv(index))
+        }
+    }
 
     #[test]
     fn unsupported_compression_keeps_the_zip_cause_on_open_and_first_read() -> anyhow::Result<()> {
@@ -352,9 +362,9 @@ mod tests {
                 .context("missing compression method")?
                 .copy_from_slice(&METHOD.to_le_bytes());
         }
-        let mut archive = BoundedExport::try_from(bytes.as_slice())?.open()?;
+        let archive = BoundedExport::try_from(bytes.as_slice())?.open()?;
         let index = archive.indices().next().context("missing CSV member")?;
-        let Err(error) = archive.read(ArchiveEntry::Csv(index)) else {
+        let Err(error) = archive.read_csv_member(index) else {
             anyhow::bail!("unsupported compression was accepted");
         };
         assert!(matches!(error, EntryError::Read(_)));

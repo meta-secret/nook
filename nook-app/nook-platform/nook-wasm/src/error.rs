@@ -155,7 +155,7 @@ pub enum NookError {
     #[error("Typed WASM output could not be encoded.")]
     InventoryCount(#[source] TryFromIntError),
     #[error("Invalid typed WASM input.")]
-    ProviderStatus(#[source] <StatusCode as TryFrom<u16>>::Error),
+    ProviderStatus(#[source] <StatusCode as FromStr>::Err),
     #[error("Database error: Unknown iCloud share role.")]
     ICloudShareRole(#[source] strum::ParseError),
     #[error("{}", keys::ErrorsKey::ValidationAuthenticatorBackupCodesInvalid)]
