@@ -509,9 +509,7 @@ pub(super) enum AliasResolutionFailure {
 
 #[cfg(test)]
 mod tests {
-    use crate::javascript_literals::JavaScriptLiteralFailure;
-    use crate::{RustWasmNames, Violation};
-    use std::error::Error;
+    use crate::RustWasmNames;
     use std::{fs, io};
     use tempfile::TempDir;
 
@@ -540,16 +538,12 @@ mod tests {
             Ok(checkout)
         }
 
-        fn scan(&self) -> io::Result<Vec<Violation>> {
+        fn assert_lines(&self, expected: &[usize]) -> io::Result<()> {
             let checkout = self.prepare()?;
-            RustWasmNames {
+            let violations = RustWasmNames {
                 root: checkout.path(),
             }
-            .rust_wasm_callable_name_overrides()
-        }
-
-        fn assert_lines(&self, expected: &[usize]) -> io::Result<()> {
-            let violations = self.scan()?;
+            .rust_wasm_callable_name_overrides()?;
             let lines = violations.iter().map(|v| v.line).collect::<Vec<_>>();
             assert_eq!(lines, expected);
             Ok(())
@@ -772,25 +766,5 @@ import("$app-wasm").then(handle, ({ first: fail }) => {});
 import("$app-wasm").then(/* fulfilled */ ({ second: kept }) => {});"#,
         )
         .assert_lines(&[1, 2, 6])
-    }
-
-    #[test]
-    fn malformed_callback_module_rejects_the_scan_before_alias_publication() -> anyhow::Result<()> {
-        let script = AliasScript(
-            r#"import { first as renamed } from "$app-wasm";
-import("private-module\uD800").then(({ second: alias }) => alias());"#,
-        );
-        let Err(error) = script.scan() else {
-            anyhow::bail!("malformed static import must reject the scan");
-        };
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        assert!(matches!(
-            error
-                .source()
-                .and_then(<dyn Error>::downcast_ref::<JavaScriptLiteralFailure>),
-            Some(JavaScriptLiteralFailure::QuotedLiteral(_))
-        ));
-        assert!(!format!("{error:?}").contains("private-module"));
-        Ok(())
     }
 }

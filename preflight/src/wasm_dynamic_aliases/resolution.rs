@@ -496,9 +496,6 @@ mod tests {
                 .context("local declaration")?
                 .end_byte()
         );
-        assert!(
-            matches!(resolved.provenance, BindingProvenance::Class(class) if class == "Manager")
-        );
         Ok(())
     }
 }

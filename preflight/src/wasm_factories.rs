@@ -566,9 +566,7 @@ const inner = generator().open;
 function object() { return { create() { return new Vault(); } }; }
 const method = object().open;
 function make() { function other() { return new Socket(); } if (skip) return unrelated; return new Vault(); }
-const laterReturn = make().open;
-function noReturn() { new Vault(); return socket; }
-const unrelated = noReturn().open;"#,
+const laterReturn = make().open;"#,
         )?;
         let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(

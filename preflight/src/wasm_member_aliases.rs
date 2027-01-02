@@ -632,10 +632,8 @@ impl CallableAliasInventory {
 
 #[cfg(test)]
 mod tests {
-    use crate::javascript_literals::JavaScriptLiteralFailure;
     use crate::rust_wasm_names::RustWasmNames;
-    use std::error::Error;
-    use std::{fs, io};
+    use std::fs;
 
     #[test]
     fn object_aliases_require_visible_callables_and_keep_shorthand_bindings() -> anyhow::Result<()>
@@ -706,35 +704,6 @@ register({ stillVisible: tools.connect });"#,
             findings.iter().map(|v| v.line).collect::<Vec<_>>(),
             [4, 5, 16]
         );
-        Ok(())
-    }
-
-    #[test]
-    fn malformed_object_names_and_factory_types_stop_a_scan_with_the_literal_cause()
-    -> anyhow::Result<()> {
-        let checkout = tempfile::tempdir()?;
-        let root = checkout.path();
-        let web = root.join("nook-app/nook-web");
-        fs::create_dir_all(&web)?;
-        for consumer in [
-            r#"register({ action: private\u{110000} });"#,
-            r#"register({ private\u{110000} });"#,
-            r#"function make(): Promise<private\u{110000}> { return new Vault(); }"#,
-            r#"function make(): Vault { return new private\u{110000}(); }"#,
-        ] {
-            fs::write(web.join("consumer.ts"), consumer)?;
-            let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
-                anyhow::bail!("malformed source must fail admission");
-            };
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert!(matches!(
-                error
-                    .source()
-                    .and_then(<dyn Error>::downcast_ref::<JavaScriptLiteralFailure>),
-                Some(JavaScriptLiteralFailure::InvalidCodePoint)
-            ));
-            assert!(!format!("{error:?}").contains("private"));
-        }
         Ok(())
     }
 }

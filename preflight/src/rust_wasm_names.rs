@@ -592,6 +592,44 @@ const ignored = OnlyTypes.generate_secret_id;"#;
         Ok(())
     }
 
+    impl RustWasmNames<'_> {
+        fn assert_invalid_code_points(self, sources: &[&str]) -> anyhow::Result<()> {
+            let root = self.root;
+            let consumer = root.join("nook-app/nook-web/consumer.ts");
+            let mut missed = Vec::new();
+            for (index, source) in sources.iter().enumerate() {
+                fs::write(&consumer, source)?;
+                let error = match (Self { root }).rust_wasm_callable_name_overrides() {
+                    Err(error) => error,
+                    Ok(findings) => {
+                        missed.push(format!(
+                            "fixture {} published {} findings",
+                            index + 1,
+                            findings.len()
+                        ));
+                        continue;
+                    }
+                };
+                assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+                assert!(matches!(
+                    error
+                        .source()
+                        .and_then(<dyn Error>::downcast_ref::<JavaScriptLiteralFailure>),
+                    Some(JavaScriptLiteralFailure::InvalidCodePoint)
+                ));
+                let diagnostic = format!("{error:?}");
+                assert!(!diagnostic.contains("110000"));
+                assert!(!diagnostic.contains("private"));
+            }
+            assert!(
+                missed.is_empty(),
+                "a failed binding must not publish findings\n{}",
+                missed.join("\n")
+            );
+            Ok(())
+        }
+    }
+
     #[test]
     fn malformed_static_references_reach_the_public_scanner() -> anyhow::Result<()> {
         let checkout = tempfile::tempdir()?;
@@ -602,7 +640,9 @@ const ignored = OnlyTypes.generate_secret_id;"#;
         fs::create_dir_all(&rust)?;
         fs::write(
             rust.join("lib.rs"),
-            "#[wasm_bindgen] pub fn generate_secret_id() {}",
+            r"#[wasm_bindgen] pub fn generate_secret_id() {}
+#[wasm_bindgen] pub fn first() {}
+#[wasm_bindgen] pub fn second() {}",
         )?;
         fs::write(
             root.join("nook-app/bridge.ts"),
@@ -620,11 +660,12 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             r#"class Api { "private-module\uD800": Manager; }"#,
             r#"import * as api from "../later";"#,
             r#"import { generate_secret_id as renamed } from "$app-wasm"; await (import("private-module\uD800"));"#,
+            r#"import { first as renamed } from "$app-wasm";
+import("private-module\uD800").then(({ second: alias }) => alias());"#,
             r#"import * as api from "private-module\uD800";"#,
             r#"export * from "private-module\uD800";"#,
             r#"import * as api from "../bridge";"#,
             r#"const api = await import("private-module\uD800");"#,
-            r#"await (import("private-module\uD800"));"#,
             r#"import * as api from "$app-wasm"; const renamed = api["private-module\uD800"];"#,
             r#"import * as api from "$app-wasm"; const exports = { "private-module\uD800": api.generate_secret_id };"#,
             r#"const { "private-module\uD800": alias } = await import("$app-wasm");"#,
@@ -668,8 +709,7 @@ const ignored = OnlyTypes.generate_secret_id;"#;
         ));
         assert!(!format!("{error:?}").contains("private-module"));
         fs::remove_file(component)?;
-        let mut missed = Vec::new();
-        for (index, source) in [
+        RustWasmNames { root }.assert_invalid_code_points(&[
             r#"import * as wasm from "$app-wasm"; const bad\u{110000} = wasm.generate_secret_id;"#,
             r#"import * as wasm from "$app-wasm"; function run(bad\u{110000} = wasm.generate_secret_id) {}"#,
             r#"import * as wasm from "$app-wasm"; function run(bad\u{110000}?: Callable = wasm.generate_secret_id) {}"#,
@@ -680,34 +720,11 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             r#"const { generate_secret_id: bad\u{110000} } = await import("$app-wasm");"#,
             r#"function load() { } bad\u{110000}();"#,
             r#"import * as bad\u{110000} from "$app-wasm";"#,
-        ].into_iter().enumerate() {
-            fs::write(web.join("consumer.ts"), source)?;
-            let error = match (RustWasmNames { root }).rust_wasm_callable_name_overrides() {
-                Err(error) => error,
-                Ok(findings) => {
-                    missed.push(format!(
-                        "fixture {} published {} findings",
-                        index + 1,
-                        findings.len()
-                    ));
-                    continue;
-                }
-            };
-            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert!(matches!(
-                error
-                    .source()
-                    .and_then(<dyn Error>::downcast_ref::<JavaScriptLiteralFailure>),
-                Some(JavaScriptLiteralFailure::InvalidCodePoint)
-            ));
-            assert!(!format!("{error:?}").contains("110000"));
-        }
-        assert!(
-            missed.is_empty(),
-            "a failed binding must not publish findings\n{}",
-            missed.join("\n")
-        );
-        Ok(())
+            r#"register({ action: private\u{110000} });"#,
+            r#"register({ private\u{110000} });"#,
+            r#"function make(): Promise<private\u{110000}> { return new Vault(); }"#,
+            r#"function make(): Vault { return new private\u{110000}(); }"#,
+        ])
     }
 
     #[test]
