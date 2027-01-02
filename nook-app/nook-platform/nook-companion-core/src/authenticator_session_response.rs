@@ -213,7 +213,7 @@ mod tests {
             assert!(
                 error
                     .source()
-                    .is_some_and(|cause| cause.is::<AuthenticatorCodeResponseDecodeError>())
+                    .is_some_and(<dyn Error + 'static>::is::<AuthenticatorCodeResponseDecodeError>)
             );
             assert_eq!(
                 error.to_string(),

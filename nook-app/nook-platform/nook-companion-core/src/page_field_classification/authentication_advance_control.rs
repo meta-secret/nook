@@ -228,7 +228,7 @@ pub mod tests {
         assert!(
             cause
                 .source()
-                .is_some_and(|source| source.is::<url::ParseError>())
+                .is_some_and(<dyn Error + 'static>::is::<url::ParseError>)
         );
         assert!(!format!("{error:?}").contains("private-marker"));
         assert_eq!(
