@@ -4,6 +4,7 @@ use super::{
     COMMITTED_LOCATOR, CONTROL, GenerationConnection, GenerationDatabase, GenerationState,
     PRODUCT_STORES, STATE,
 };
+use crate::storage::BrowserStoreFailure;
 use crate::storage::keyring::{KEYRING_DIRECTORY_KEY, LOCAL_KEY_STORE_KEY};
 use futures_util::{
     future::{Either, select},
@@ -35,49 +36,8 @@ extern "C" {
     fn list_databases() -> Result<Promise<Array<DatabaseInfo>>, Error>;
 }
 
-// Browser exceptions may include database names or stored values. Keep only
-// the operation that failed when crossing into the read-only inventory.
-#[derive(Debug, thiserror::Error)]
-enum InventoryError {
-    #[error("Could not enumerate browser databases")]
-    Enumeration,
-    #[error("Database enumeration timed out")]
-    EnumerationTimeout,
-    #[error("The browser returned an invalid database list")]
-    InvalidListing,
-    #[error("A listed database has no readable name")]
-    DatabaseName,
-    #[error("Could not open the database for inspection")]
-    Open,
-    #[error("Opening the database timed out")]
-    OpenTimeout,
-    #[error("The inspection task stopped before returning a result")]
-    Interrupted,
-    #[error("Could not inspect the database schema")]
-    ReadSchema,
-    #[error("Unsupported database schema")]
-    UnsupportedSchema,
-    #[error("Could not start the read transaction")]
-    StartTransaction,
-    #[error("Database inspection timed out")]
-    ReadTimeout,
-    #[error("Invalid generation state")]
-    InvalidState,
-    #[error("Invalid generation locator")]
-    InvalidLocator,
-    #[error("Invalid generation marker")]
-    InvalidMarker,
-    #[error("Could not create the inspection key range")]
-    KeyRange,
-    #[error("Could not count stored records")]
-    Count,
-    #[error("Could not read a stored record")]
-    ReadRecord,
-    #[error("Could not finish the read transaction")]
-    FinishTransaction,
-    #[error("The read transaction was aborted")]
-    Aborted,
-}
+mod error;
+use error::InventoryError;
 
 struct Observed {
     group: SimpleLocalGeneration,
@@ -149,10 +109,13 @@ impl DeviceInventory {
     }
 
     async fn names() -> Result<Vec<JsString>, InventoryError> {
-        let list = JsFuture::from(list_databases().map_err(|_| InventoryError::Enumeration)?);
+        let list =
+            JsFuture::from(list_databases().map_err(|_exception| InventoryError::Enumeration)?);
         pin_mut!(list);
         let list = match select(list, TimeoutFuture::new(3000)).await {
-            Either::Left((result, _)) => result.map_err(|_| InventoryError::Enumeration)?,
+            Either::Left((result, _)) => {
+                result.map_err(|_exception| InventoryError::EnumerationRejected)?
+            }
             Either::Right(_) => return Err(InventoryError::EnumerationTimeout),
         };
         if !Array::is_array(&list) {
@@ -162,7 +125,7 @@ impl DeviceInventory {
         list.iter()
             .map(|info| {
                 info.name()
-                    .map_err(|_| InventoryError::DatabaseName)?
+                    .map_err(|_exception| InventoryError::DatabaseName)?
                     .ok_or(InventoryError::DatabaseName)
             })
             .collect()
@@ -214,18 +177,20 @@ impl GenerationConnection<'_> {
 impl DeviceInventory {
     async fn open_existing(name: &str) -> Result<Database, InventoryError> {
         let mut request = Factory::new()
-            .map_err(|_| InventoryError::Open)?
+            .map_err(|source| InventoryError::Open(source.into()))?
             .open(name, None)
-            .map_err(|_| InventoryError::Open)?;
-        request.on_upgrade_needed(|event| {
+            .map_err(|source| InventoryError::Open(source.into()))?;
+        let upgrade = std::rc::Rc::new(std::cell::Cell::new(Ok(())));
+        let status = std::rc::Rc::clone(&upgrade);
+        request.on_upgrade_needed(move |event| {
             // Enumeration is a snapshot. If another tab deleted this database,
             // abort the native creation transaction synchronously, including on timeout.
             let aborted = event
                 .target()
-                .ok()
-                .and_then(|r| r.transaction())
-                .is_some_and(|tx| tx.abort().is_ok());
-            if !aborted {
+                .and_then(|request| request.transaction().ok_or(idb::Error::TransactionNotFound))
+                .and_then(Transaction::abort);
+            if let Err(source) = aborted {
+                status.set(Err(BrowserStoreFailure::from(source)));
                 wasm_bindgen::throw_str("Cannot inspect missing database");
             }
         });
@@ -233,9 +198,19 @@ impl DeviceInventory {
         // Native IDB opens cannot be cancelled. Drain a delayed success and
         // immediately close it if the waiting inspection has timed out.
         wasm_bindgen_futures::spawn_local(async move {
-            if let Err(flume::TrySendError::Disconnected(Ok(db))) =
-                sender.try_send(request.await.map_err(|_| InventoryError::Open))
-            {
+            let result = request.await;
+            let result = match (upgrade.replace(Ok(())), result) {
+                (Ok(()), result) => result.map_err(|source| InventoryError::Open(source.into())),
+                (Err(failure), Err(source)) => Err(InventoryError::Upgrade {
+                    failure,
+                    completion: source.into(),
+                }),
+                (Err(failure), Ok(db)) => {
+                    db.close();
+                    Err(InventoryError::Open(failure))
+                }
+            };
+            if let Err(flume::TrySendError::Disconnected(Ok(db))) = sender.try_send(result) {
                 db.close();
             }
         });
@@ -243,7 +218,7 @@ impl DeviceInventory {
         pin_mut!(wait);
         match select(wait, TimeoutFuture::new(3000)).await {
             Either::Left((Ok(result), _)) => result,
-            Either::Left((Err(_), _)) => Err(InventoryError::Interrupted),
+            Either::Left((Err(source), _)) => Err(InventoryError::Interrupted(source)),
             Either::Right(_) => Err(InventoryError::OpenTimeout),
         }
     }
@@ -256,7 +231,9 @@ impl DeviceInventory {
         let mut names = db.store_names();
         names.sort();
         let managed = format != VaultGenerationFormat::Baseline;
-        let version = db.version().map_err(|_| InventoryError::ReadSchema)?;
+        let version = db
+            .version()
+            .map_err(|source| InventoryError::ReadSchema(source.into()))?;
         let tombstone = managed && version == 2 && names.as_slice() == [CONTROL];
         let mut expected = PRODUCT_STORES.to_vec();
         if managed {
@@ -274,14 +251,14 @@ impl DeviceInventory {
         }
         let tx = db
             .transaction(&expected, TransactionMode::ReadOnly)
-            .map_err(|_| InventoryError::StartTransaction)?;
+            .map_err(|source| InventoryError::StartTransaction(source.into()))?;
         for &name in &expected {
             let store = tx
                 .object_store(name)
-                .map_err(|_| InventoryError::ReadSchema)?;
+                .map_err(|source| InventoryError::ReadSchema(source.into()))?;
             if store
                 .key_path()
-                .map_err(|_| InventoryError::ReadSchema)?
+                .map_err(|source| InventoryError::ReadSchema(source.into()))?
                 .is_some()
                 || store.auto_increment()
                 || !store.index_names().is_empty()
@@ -291,7 +268,7 @@ impl DeviceInventory {
         }
         let abort = tx
             .object_store(expected.first().ok_or(InventoryError::UnsupportedSchema)?)
-            .map_err(|_| InventoryError::ReadSchema)?
+            .map_err(|source| InventoryError::ReadSchema(source.into()))?
             .transaction();
         Self::bounded_read(abort, timeout_ms, async move {
             if tombstone {
@@ -300,7 +277,7 @@ impl DeviceInventory {
                     .ok_or(InventoryError::InvalidState)?;
                 Self::finish(tx).await?;
                 let GenerationState::Retired = GenerationState::try_from(stored.as_str())
-                    .map_err(|_| InventoryError::InvalidState)?
+                    .map_err(|source| InventoryError::DecodeState(Box::new(source)))?
                 else {
                     return Err(InventoryError::InvalidState);
                 };
@@ -326,11 +303,16 @@ impl DeviceInventory {
         pin_mut!(wait);
         let failure = match select(wait, TimeoutFuture::new(timeout_ms)).await {
             Either::Left((Ok(result), _)) => return result,
-            Either::Left((Err(_), _)) => InventoryError::Interrupted,
+            Either::Left((Err(source), _)) => InventoryError::Interrupted(source),
             Either::Right(_) => InventoryError::ReadTimeout,
         };
-        drop(abort.abort());
-        Err(failure)
+        match abort.abort() {
+            Ok(_) => Err(failure),
+            Err(source) => Err(InventoryError::Rollback {
+                primary: Box::new(failure),
+                abort: source.into(),
+            }),
+        }
     }
 
     async fn read_contents(
@@ -343,7 +325,7 @@ impl DeviceInventory {
             state = match Self::marker(&tx, CONTROL, STATE).await?.as_deref() {
                 None if Self::count(&tx, CONTROL, None).await? == 0 => SimpleLocalState::Empty,
                 Some(stored) => match GenerationState::try_from(stored)
-                    .map_err(|_| InventoryError::InvalidState)?
+                    .map_err(|source| InventoryError::DecodeState(Box::new(source)))?
                 {
                     GenerationState::Active => SimpleLocalState::Active,
                     GenerationState::Staged => SimpleLocalState::Staged,
@@ -370,7 +352,7 @@ impl DeviceInventory {
         } else {
             Self::marker(&tx, "projections", COMMITTED_LOCATOR)
                 .await?
-                .map(|hash| Sha256Hex::parse(&hash).map_err(|_| InventoryError::InvalidLocator))
+                .map(|hash| Sha256Hex::parse(&hash).map_err(InventoryError::InvalidLocator))
                 .transpose()?
                 .is_some()
         };
@@ -430,21 +412,21 @@ impl DeviceInventory {
     async fn keyring(tx: &Transaction) -> Result<SimpleKeyringHeader, InventoryError> {
         let store = tx
             .object_store("vault")
-            .map_err(|_| InventoryError::ReadSchema)?;
+            .map_err(|source| InventoryError::ReadSchema(source.into()))?;
         if store
             .count(Some(Query::Key(JsString::from(LOCAL_KEY_STORE_KEY).into())))
-            .map_err(|_| InventoryError::Count)?
+            .map_err(|source| InventoryError::Count(source.into()))?
             .await
-            .map_err(|_| InventoryError::Count)?
+            .map_err(|source| InventoryError::Count(source.into()))?
             == 0
         {
             return Ok(SimpleKeyringHeader::Absent);
         }
         let value = store
             .get(Query::Key(JsString::from(LOCAL_KEY_STORE_KEY).into()))
-            .map_err(|_| InventoryError::ReadRecord)?
+            .map_err(|source| InventoryError::ReadRecord(source.into()))?
             .await
-            .map_err(|_| InventoryError::ReadRecord)?;
+            .map_err(|source| InventoryError::ReadRecord(source.into()))?;
         Ok(match value {
             None => SimpleKeyringHeader::Unknown,
             Some(value) => value
@@ -463,15 +445,15 @@ impl DeviceInventory {
         }
         let value = tx
             .object_store(store)
-            .map_err(|_| InventoryError::ReadSchema)?
+            .map_err(|source| InventoryError::ReadSchema(source.into()))?
             .get(Query::Key(JsString::from(key).into()))
-            .map_err(|_| InventoryError::ReadRecord)?
+            .map_err(|source| InventoryError::ReadRecord(source.into()))?
             .await
-            .map_err(|_| InventoryError::ReadRecord)?;
+            .map_err(|source| InventoryError::ReadRecord(source.into()))?;
         let text = value
             .ok_or(InventoryError::InvalidMarker)?
             .dyn_into::<JsString>()
-            .map_err(|_| InventoryError::InvalidMarker)?;
+            .map_err(|_value| InventoryError::MarkerType)?;
         if text.length() > 128 {
             return Err(InventoryError::InvalidMarker);
         }
@@ -491,7 +473,7 @@ impl DeviceInventory {
             Some(require_suffix),
             Some(true),
         )
-        .map_err(|_| InventoryError::KeyRange)?;
+        .map_err(|source| InventoryError::KeyRange(source.into()))?;
         Ok(Self::count(tx, store, Some(range.into())).await? != 0)
     }
 
@@ -501,17 +483,17 @@ impl DeviceInventory {
         query: Option<Query>,
     ) -> Result<u32, InventoryError> {
         tx.object_store(store)
-            .map_err(|_| InventoryError::ReadSchema)?
+            .map_err(|source| InventoryError::ReadSchema(source.into()))?
             .count(query)
-            .map_err(|_| InventoryError::Count)?
+            .map_err(|source| InventoryError::Count(source.into()))?
             .await
-            .map_err(|_| InventoryError::Count)
+            .map_err(|source| InventoryError::Count(source.into()))
     }
 
     async fn finish(tx: Transaction) -> Result<(), InventoryError> {
         if tx
             .await
-            .map_err(|_| InventoryError::FinishTransaction)?
+            .map_err(|source| InventoryError::FinishTransaction(source.into()))?
             .is_committed()
         {
             Ok(())

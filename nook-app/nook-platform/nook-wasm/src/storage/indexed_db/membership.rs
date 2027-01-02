@@ -5,6 +5,7 @@ use super::{
     ACTIVE_VAULT_KEY, ReadStringRecordRequest, StoredStringRecord, VAULT_REGISTRY_KEY,
     VaultCacheKey, VaultRegistry,
 };
+use crate::storage::error::StoreOperation;
 use crate::storage::event_db::STORE_PROJECTIONS;
 use crate::storage::keyring_log::STORE_EVENTS;
 use crate::{NookDatabase, NookError};
@@ -26,13 +27,9 @@ impl MembershipTransaction {
                 &["vault", STORE_EVENTS, STORE_PROJECTIONS],
                 TransactionMode::ReadWrite,
             )
-            .map_err(|error| Self::error(&error))?;
-        let vault = transaction
-            .store("vault")
-            .map_err(|error| Self::error(&error))?;
-        let events = transaction
-            .store(STORE_EVENTS)
-            .map_err(|error| Self::error(&error))?;
+            .map_err(Self::error)?;
+        let vault = transaction.store("vault").map_err(Self::error)?;
+        let events = transaction.store(STORE_EVENTS).map_err(Self::error)?;
         Ok(Self {
             transaction,
             vault,
@@ -40,8 +37,8 @@ impl MembershipTransaction {
         })
     }
 
-    fn error(error: &rexie::Error) -> NookError {
-        NookError::IndexedDb(format!("Membership transaction error: {error:?}"))
+    fn error(error: rexie::Error) -> NookError {
+        StoreOperation::MembershipTransaction.failed(error)
     }
 
     pub(crate) async fn finish(
@@ -54,14 +51,13 @@ impl MembershipTransaction {
         };
         if let Err(error) = result {
             // A Rust error alone does not cancel earlier IndexedDB requests.
-            drop(self.transaction.abort().await);
-            return Err(error);
+            return Err(error.abort_transaction(self.transaction).await);
         }
         if !self
             .transaction
             .done()
             .await
-            .map_err(|error| Self::error(&error))?
+            .map_err(Self::error)?
             .is_committed()
         {
             return Err(NookError::IndexedDb(
@@ -87,7 +83,7 @@ impl MembershipTransaction {
         let projections = self
             .transaction
             .store(STORE_PROJECTIONS)
-            .map_err(|error| Self::error(&error))?;
+            .map_err(Self::error)?;
         let active = self.read(ACTIVE_VAULT_KEY).await?;
         let mut registry: VaultRegistry = match self.read(VAULT_REGISTRY_KEY).await? {
             StoredStringRecord::MissingKey => VaultRegistry::default(),
@@ -100,7 +96,7 @@ impl MembershipTransaction {
                 self.vault
                     .delete(ACTIVE_VAULT_KEY.into())
                     .await
-                    .map_err(|error| Self::error(&error))?;
+                    .map_err(Self::error)?;
             }
             registry = match registry.unregister(store_id) {
                 Ok(removal) => removal.remaining,
@@ -111,28 +107,22 @@ impl MembershipTransaction {
             };
             changed = true;
             for key in VaultCacheKey::for_vault(store_id) {
-                key.delete_from(&self.vault)
-                    .await
-                    .map_err(|error| Self::error(&error))?;
+                key.delete_from(&self.vault).await.map_err(Self::error)?;
             }
             NookDatabase::clear_event_rows(&self.events, store_id).await?;
             for key in [
                 NookDatabase::heads_key(store_id),
                 NookDatabase::epoch_key(store_id),
             ] {
-                projections
-                    .delete(key.into())
-                    .await
-                    .map_err(|error| Self::error(&error))?;
+                projections.delete(key.into()).await.map_err(Self::error)?;
             }
         }
         if changed {
-            let encoded = serde_json::to_string(&registry)
-                .map_err(|error| NookError::Serialization(error.to_string()))?;
+            let encoded = serde_json::to_string(&registry).map_err(NookError::JsonEncoding)?;
             self.vault
                 .put(&encoded.into(), Some(&VAULT_REGISTRY_KEY.into()))
                 .await
-                .map_err(|error| Self::error(&error))?;
+                .map_err(Self::error)?;
         }
         Ok(())
     }
@@ -149,13 +139,10 @@ mod tests {
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
-    async fn membership_cleanup_rolls_back_prior_writes_and_retries_together() -> anyhow::Result<()>
-    {
+    async fn membership_cleanup_rolls_back_prior_writes_and_retries_together()
+    -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
-        manager
-            .delete_local_browser_data()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        manager.delete_local_browser_data().await?;
         let owned = StoreId::generate()?;
         let other = StoreId::generate()?;
         let key = NookDatabase::vault_blob_key(owned.as_str());
@@ -183,7 +170,7 @@ mod tests {
             .vault
             .put(&"new".into(), Some(&"test-publication".into()))
             .await
-            .map_err(|error| MembershipTransaction::error(&error))?;
+            .map_err(MembershipTransaction::error)?;
         assert!(update.finish(Ok(vec![owned.clone()])).await.is_err());
         assert!(matches!(
             NookDatabase::idb_get_string("test-publication").await?,
@@ -220,10 +207,7 @@ mod tests {
                 .is_some_and(|entry| entry.store_id == other.as_str())
         );
         drop(db);
-        manager
-            .delete_local_browser_data()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        manager.delete_local_browser_data().await?;
         Ok(())
     }
 }

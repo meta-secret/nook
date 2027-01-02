@@ -5,6 +5,7 @@ use super::{
     PreparedRemoteUnion, TransactionEvents,
 };
 use crate::NookError;
+use crate::storage::StorageError;
 use nook_core::{EventGraph, EventId, EventStorageText, LocalEventBytes, LocalEventStore};
 use std::slice;
 
@@ -12,11 +13,8 @@ impl EventString<'_> {
     /// Derive both wire projections from the exact graph admitted in this transaction.
     async fn write_heads(&self, graph: &EventGraph) -> Result<Vec<EventId>, NookError> {
         let heads = graph.heads();
-        self.put(
-            &serde_json::to_string(&heads)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        )
-        .await?;
+        self.put(&serde_json::to_string(&heads).map_err(NookError::JsonEncoding)?)
+            .await?;
         Ok(heads)
     }
 }
@@ -64,10 +62,7 @@ impl PreparedEventAppend<'_> {
                 key: &vault.index_key(),
                 context: "Epoch index",
             }
-            .put(
-                &serde_json::to_string(&index)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
-            )
+            .put(&serde_json::to_string(&index).map_err(NookError::JsonEncoding)?)
             .await?;
             EventString {
                 store: projections,
@@ -105,8 +100,7 @@ impl PreparedRemoteUnion<'_> {
                         ));
                     }
                 };
-                let value = EventStorageText::try_from(&bytes)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?;
+                let value = EventStorageText::try_from(&bytes).map_err(StorageError::EventText)?;
                 EventString {
                     store: events,
                     key: &IndexName::Appended(&event_id).record_key(vault.store_id),
@@ -133,10 +127,7 @@ impl PreparedRemoteUnion<'_> {
                 key: &vault.index_key(),
                 context: "Remote event index",
             }
-            .put(
-                &serde_json::to_string(&ids)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
-            )
+            .put(&serde_json::to_string(&ids).map_err(NookError::JsonEncoding)?)
             .await?;
             EventString {
                 store: projections,

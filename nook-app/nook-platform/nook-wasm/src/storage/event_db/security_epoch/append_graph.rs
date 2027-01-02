@@ -8,6 +8,7 @@
 
 use super::{AdmittedEventRows, CheckedEpochPair, CheckedEventAppend};
 use crate::NookError;
+use crate::storage::StorageError;
 use nook_core::{EventGraph, EventId, EventInsertStatus, LocalEventStore, VaultOperation};
 
 impl super::VaultEventPersistence<'_> {
@@ -72,14 +73,10 @@ impl VaultAppendGraph<'_> {
         match inserted.status {
             EventInsertStatus::Applied | EventInsertStatus::Duplicate => {}
             EventInsertStatus::Quarantined(reason) => {
-                return Err(NookError::Database(format!(
-                    "Refusing to append unauthorized vault event: {reason}"
-                )));
+                return Err(StorageError::AppendRejected(reason).into());
             }
             EventInsertStatus::Pending(reason) => {
-                return Err(NookError::Database(format!(
-                    "Refusing to append vault event with unresolved parents: {reason:?}"
-                )));
+                return Err(StorageError::AppendPending(reason).into());
             }
         }
         // A new ID can collide with a tombstoned version absent from the live
@@ -134,14 +131,10 @@ impl VaultAppendGraph<'_> {
             match inserted.status {
                 EventInsertStatus::Applied | EventInsertStatus::Duplicate => {}
                 EventInsertStatus::Quarantined(reason) => {
-                    return Err(NookError::Database(format!(
-                        "Refusing conflicting security epoch event: {reason}"
-                    )));
+                    return Err(StorageError::EpochRejected(reason).into());
                 }
                 EventInsertStatus::Pending(reason) => {
-                    return Err(NookError::Database(format!(
-                        "Refusing security epoch event with unresolved parents: {reason:?}"
-                    )));
+                    return Err(StorageError::EpochPending(reason).into());
                 }
             }
         }

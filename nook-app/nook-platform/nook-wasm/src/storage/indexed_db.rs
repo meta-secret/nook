@@ -37,6 +37,7 @@ pub(crate) use membership::MembershipTransaction;
 #[path = "sentinel_storage.rs"]
 mod sentinel_storage;
 
+use crate::storage::{StorageError, error::StoreOperation};
 use crate::{NookDatabase, NookError};
 use js_sys::Date;
 use nook_core::{IsoTimestamp, VaultGenerationImage, VaultName, VaultStoreIdentity};
@@ -105,7 +106,7 @@ pub(crate) enum SecretSearchBucketKeyRequest<'a> {
 /// Named values required by `NookDatabase::clear_vault_store`.
 pub(crate) struct ClearVaultStoreRequest<'a> {
     pub(crate) rexie: &'a rexie::Rexie,
-    pub(crate) store_name: &'a str,
+    pub(crate) store_name: &'static str,
 }
 
 /// `IndexedDB` string rows retain key absence independently from empty text.
@@ -128,7 +129,7 @@ impl fmt::Debug for StoredStringRecord {
 pub(crate) struct ReadStringRecordRequest<'a> {
     pub(crate) store: &'a rexie::Store,
     pub(crate) key: &'a str,
-    pub(crate) context: &'a str,
+    pub(crate) context: &'static str,
 }
 
 /// Named values required by `NookDatabase::idb_put_string`.
@@ -176,17 +177,10 @@ impl NookDatabase {
             })
             .await
             {
-                errors.push(error.to_string());
+                errors.push(error);
             }
         }
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(NookError::IndexedDb(format!(
-                "nook_db clear errors: {}",
-                errors.join("; ")
-            )))
-        }
+        StorageError::cleared(errors)
     }
 }
 
@@ -195,28 +189,18 @@ impl NookDatabase {
         let ClearVaultStoreRequest { rexie, store_name } = request;
         let transaction = rexie
             .transaction(&[store_name], TransactionMode::ReadWrite)
-            .map_err(|e| {
-                NookError::IndexedDb(format!(
-                    "nook_db {store_name} clear transaction error: {e:?}"
-                ))
-            })?;
+            .map_err(|source| StoreOperation::VaultClearTransaction(store_name).failed(source))?;
         transaction
             .store(store_name)
-            .map_err(|e| NookError::IndexedDb(format!("nook_db {store_name} store error: {e:?}")))?
+            .map_err(|source| StoreOperation::VaultStore(store_name).failed(source))?
             .clear()
             .await
-            .map_err(|e| {
-                NookError::IndexedDb(format!("nook_db {store_name} clear error: {e:?}"))
-            })?;
+            .map_err(|source| StoreOperation::VaultClear(store_name).failed(source))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| {
-                NookError::IndexedDb(format!(
-                    "nook_db {store_name} clear completion error: {e:?}"
-                ))
-            })?;
+            .map_err(|source| StoreOperation::VaultClearCompletion(store_name).failed(source))?;
         Ok(())
     }
 }
@@ -231,15 +215,15 @@ impl NookDatabase {
             context,
         } = request;
         let id = serde_wasm_bindgen::to_value(key)
-            .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordKey(context).failed(source))?;
         // IndexedDB get collapses a stored undefined value into a missing key.
         // An exact one-row range keeps absence distinct from malformed data.
         let range = rexie::KeyRange::only(&id)
-            .map_err(|_| NookError::IndexedDb(format!("{context} invalid key")))?;
+            .map_err(|source| StoreOperation::RecordInvalidKey(context).failed(source))?;
         let mut values = store
             .get_all(Some(range), Some(1))
             .await
-            .map_err(|_| NookError::IndexedDb(format!("{context} read error")))?;
+            .map_err(|source| StoreOperation::RecordRead(context).failed(source))?;
         match values.pop() {
             None => Ok(StoredStringRecord::MissingKey),
             Some(value) => value
@@ -255,10 +239,10 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadOnly)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Transaction.failed(source))?;
         let store = transaction
             .store("vault")
-            .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Store.failed(source))?;
         let record = Self::read_string_record(ReadStringRecordRequest {
             store: &store,
             key,
@@ -268,7 +252,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
+            .map_err(|source| StoreOperation::TransactionDone.failed(source))?;
         Ok(record)
     }
 }
@@ -276,7 +260,7 @@ impl NookDatabase {
 impl NookDatabase {
     pub(super) fn check_vault_key(key: &str) -> Result<(), NookError> {
         VaultGenerationImage::validate_vault_key(key)
-            .map_err(|_| NookError::IndexedDb("Unrecognized vault row".into()))
+            .map_err(|source| NookError::Storage(StorageError::VaultKey(source)))
     }
 
     pub(crate) async fn idb_put_string(request: IdbPutStringRequest<'_>) -> Result<(), NookError> {
@@ -285,23 +269,23 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Transaction.failed(source))?;
         let store = transaction
             .store("vault")
-            .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Store.failed(source))?;
         let id_key = serde_wasm_bindgen::to_value(key)
-            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Serialization.failed(source))?;
         let id_value = serde_wasm_bindgen::to_value(value)
-            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Serialization.failed(source))?;
         store
             .put(&id_value, Some(&id_key))
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Put error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Put.failed(source))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
+            .map_err(|source| StoreOperation::TransactionDone.failed(source))?;
         Ok(())
     }
 }
@@ -317,23 +301,23 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Transaction.failed(source))?;
         let store = transaction
             .store("vault")
-            .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Store.failed(source))?;
         for key in keys {
             let id_key = serde_wasm_bindgen::to_value(key)
-                .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+                .map_err(|source| StoreOperation::Serialization.failed(source))?;
             store
                 .delete(id_key)
                 .await
-                .map_err(|e| NookError::IndexedDb(format!("Delete error: {e:?}")))?;
+                .map_err(|source| StoreOperation::Delete.failed(source))?;
         }
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
+            .map_err(|source| StoreOperation::TransactionDone.failed(source))?;
         Ok(())
     }
 }
@@ -505,7 +489,6 @@ mod unit_tests {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod sentinel_genesis_storage_tests {
     use nook_core::VaultFormatDocument;
-    use rexie::Rexie;
 
     use super::*;
     use wasm_bindgen_test::*;
@@ -515,7 +498,7 @@ mod sentinel_genesis_storage_tests {
     #[wasm_bindgen_test]
     async fn vault_blob_registry_and_pending_slot_keep_local_projection_order()
     -> Result<(), crate::NookError> {
-        let _ = Rexie::delete("nook_db").await;
+        crate::NookDatabase::reset_fixture_database().await?;
         let id = nook_core::StoreId::generate()?;
         let store_id = id.as_str();
         let first = nook_core::VaultRecordSet::serialize_yaml_with_store(
@@ -570,7 +553,7 @@ mod sentinel_genesis_storage_tests {
     #[wasm_bindgen_test]
     async fn secret_search_buckets_round_trip_and_reject_out_of_range_writes()
     -> Result<(), crate::NookError> {
-        let _ = Rexie::delete("nook_db").await;
+        crate::NookDatabase::reset_fixture_database().await?;
         let store_id = "store_abcdefghijk";
         let destination = nook_core::StoreId::parse(store_id)?;
         let key = nook_core::AppKey::generate();
@@ -592,7 +575,7 @@ mod sentinel_genesis_storage_tests {
         .await?;
         assert_eq!(
             serde_json::to_value(NookDatabase::load_secret_search_catalog_buckets(store_id).await?)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+                .map_err(NookError::JsonEncoding)?,
             serde_json::json!([[0, first], [2, third]])
         );
         NookDatabase::save_secret_search_catalog_buckets(SaveSecretSearchCatalogBucketsRequest {
@@ -602,7 +585,7 @@ mod sentinel_genesis_storage_tests {
         .await?;
         assert_eq!(
             serde_json::to_value(NookDatabase::load_secret_search_catalog_buckets(store_id).await?)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+                .map_err(NookError::JsonEncoding)?,
             serde_json::json!([[2, third]])
         );
         let error = NookDatabase::save_secret_search_catalog_buckets(
@@ -623,7 +606,7 @@ mod sentinel_genesis_storage_tests {
     #[wasm_bindgen_test]
     async fn local_vault_validation_rejects_empty_or_unknown_updates()
     -> Result<(), crate::NookError> {
-        let _ = Rexie::delete("nook_db").await;
+        crate::NookDatabase::reset_fixture_database().await?;
         assert!(NookDatabase::save_to_indexed_db(" ").await.is_err());
         assert!(NookDatabase::save_to_indexed_db("not yaml").await.is_err());
         assert!(
@@ -648,7 +631,7 @@ mod sentinel_genesis_storage_tests {
 
     #[wasm_bindgen_test]
     async fn local_vault_import_and_label_switch() -> anyhow::Result<()> {
-        let _ = Rexie::delete("nook_db").await;
+        crate::NookDatabase::reset_fixture_database().await?;
         let first_id = nook_core::StoreId::generate()?.to_string();
         let second_id = nook_core::StoreId::generate()?.to_string();
         let first = nook_core::VaultRecordSet::serialize_yaml_with_name(

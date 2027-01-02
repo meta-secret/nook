@@ -3,6 +3,7 @@ use super::{
     NookDatabase, NookError, SimpleGeneration, VaultGenerationImage, VaultGenerationStore,
     VaultGenerationValue,
 };
+use crate::storage::StorageError;
 use crate::storage::indexed_db::{VAULT_REGISTRY_KEY, VaultRegistry};
 use crate::storage::keyring::{
     KeyringReconciliationStore, LocalKeyringRecovery, PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
@@ -20,7 +21,9 @@ impl SimpleGeneration {
     ) -> Result<Vec<String>, NookError> {
         keys.iter()
             .map(|key| {
-                let key = key.dyn_into::<JsString>().map_err(|_| Self::failure())?;
+                let key = key
+                    .dyn_into::<JsString>()
+                    .map_err(|_value| StorageError::GenerationKey)?;
                 let name = Self::text(&key)?;
                 if store == VaultGenerationStore::Vault {
                     NookDatabase::check_vault_key(&name)?;
@@ -31,7 +34,9 @@ impl SimpleGeneration {
     }
 
     pub(super) fn validate_image(image: &VaultGenerationImage) -> Result<(), NookError> {
-        image.validate_migration().map_err(|_| Self::failure())?;
+        image
+            .validate_migration()
+            .map_err(StorageError::Migration)?;
         Self::validate_pending_rows(image)
     }
 
@@ -138,8 +143,9 @@ mod browser_tests {
             let tx = source.transaction(&["projections"], TransactionMode::ReadWrite)?;
             tx.store("projections")?
                 .add(
-                    &serde_wasm_bindgen::to_value(&stale.fingerprint())
-                        .map_err(|_| SimpleGeneration::failure())?,
+                    &serde_wasm_bindgen::to_value(&stale.fingerprint()).map_err(|source| {
+                        crate::storage::error::StoreOperation::GenerationVerify.failed(source)
+                    })?,
                     Some(&JsString::from(COMMITTED_LOCATOR)),
                 )
                 .await?;

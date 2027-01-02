@@ -4,6 +4,7 @@
 //! `nook_core::StorageMode`. New backends (S3, IPFS, …) become new
 //! submodules with the same async function shape.
 
+use error::StoreOperation;
 use rexie::{Error as RexieError, ObjectStore, Rexie, TransactionMode, TransactionResult};
 
 use crate::NookError;
@@ -40,6 +41,10 @@ pub(crate) enum CheckpointDevice {
     Unlocked(nook_core::AppKey),
 }
 
+mod browser_failure;
+mod error;
+pub use browser_failure::BrowserStoreFailure;
+pub use error::StorageError;
 pub(crate) mod auth_providers;
 pub(crate) mod checked_event_write;
 pub(crate) mod cloud_floor;
@@ -147,8 +152,8 @@ impl GenerationConnection<'_> {
             }
         };
         let connection =
-            Rc::new(builder.build().await.map_err(|_| {
-                NookError::IndexedDb("Cannot open the vault database version".into())
+            Rc::new(builder.build().await.map_err(|source| {
+                StoreOperation::CannotOpenTheVaultDatabaseVersion.failed(source)
             })?);
         let connection = NOOK_DATABASE_CONNECTIONS.with(|connections| {
             let mut connections = connections.borrow_mut();
@@ -170,6 +175,15 @@ impl GenerationConnection<'_> {
             }
         });
         Ok(NookDatabase { connection })
+    }
+}
+
+#[cfg(test)]
+impl NookDatabase {
+    async fn reset_fixture_database() -> Result<(), NookError> {
+        Rexie::delete("nook_db")
+            .await
+            .map_err(|source| StoreOperation::ResetFixture.failed(source))
     }
 }
 
@@ -224,7 +238,7 @@ pub(crate) mod fetch_stub {
             let global = js_sys::global();
             let key = JsString::from("fetch");
             let original: Function = Reflect::get(&global, &key)
-                .map_err(|_| NookError::Database("fetch is unavailable".to_owned()))?
+                .map_err(|_exception| crate::storage::StorageError::FetchUnavailable)?
                 .unchecked_into();
             let calls = Rc::new(RefCell::new(Vec::new()));
             let seen = Rc::clone(&calls);
@@ -272,7 +286,7 @@ pub(crate) mod fetch_stub {
                 }
             });
             Reflect::set(&global, &key, handler.as_ref())
-                .map_err(|_| NookError::Database("fetch could not be replaced".to_owned()))?;
+                .map_err(|_exception| crate::storage::StorageError::FetchReplacement)?;
             Ok(Self {
                 calls,
                 original,

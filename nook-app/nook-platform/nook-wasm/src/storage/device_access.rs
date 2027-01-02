@@ -9,6 +9,7 @@
 //! Corrupt or future descriptive metadata must never block device-key unlock.
 
 use crate::NookError;
+use crate::storage::StorageError;
 use js_sys::Date;
 use nook_core::{AppId, IsoTimestamp};
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -99,8 +100,7 @@ impl AppPasskeyCreation<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        let local_app =
-            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
+        let local_app = AppId::parse(app_id).map_err(StorageError::DeviceId)?;
         DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
@@ -149,8 +149,7 @@ impl AppPasskeyUse<'_> {
         } = self;
 
         let now = IsoTimestamp::from_trusted(Date::new_0().to_iso_string().into());
-        let local_app =
-            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
+        let local_app = AppId::parse(app_id).map_err(StorageError::DeviceId)?;
         DeviceAccessProfileKey::for_app_id(&local_app)
             .await?
             .update(DeviceAccessProfileMutation {
@@ -179,7 +178,7 @@ impl PasskeyProviderLabelUpdate<'_> {
         } = self;
 
         let normalized = nook_core::PasskeyAccessProfile::normalize_provider_label(label)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(StorageError::ProviderLabel)?;
         let result = DeviceAccessProfileKey::selected()
             .await?
             .update(DeviceAccessProfileMutation {
@@ -187,7 +186,9 @@ impl PasskeyProviderLabelUpdate<'_> {
                 update: move |profile: DeviceAccessProfile| {
                     profile
                         .set_passkey_provider_label(credential_fingerprint, normalized)
-                        .map_err(|error| NookError::Database(error.to_string()))
+                        .map_err(|rejected| {
+                            NookError::Storage(StorageError::PasskeyTransition(rejected.cause))
+                        })
                 },
             })
             .await?;
@@ -214,7 +215,7 @@ impl AppPasskeyNameUpdate<'_> {
         } = self;
 
         let normalized = nook_core::PasskeyAccessProfile::normalize_name(name)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(StorageError::ProviderLabel)?;
         let result = DeviceAccessProfileKey::for_app_id(app_id)
             .await?
             .update(DeviceAccessProfileMutation {
@@ -225,7 +226,9 @@ impl AppPasskeyNameUpdate<'_> {
                 update: move |profile: DeviceAccessProfile| {
                     profile
                         .set_passkey_name(credential_fingerprint, normalized)
-                        .map_err(|error| NookError::Database(error.to_string()))
+                        .map_err(|rejected| {
+                            NookError::Storage(StorageError::PasskeyTransition(rejected.cause))
+                        })
                 },
             })
             .await?;
@@ -240,6 +243,7 @@ impl AppPasskeyNameUpdate<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::StorageError;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::KeyringDbSaveNewProtectedLocalKeyring;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -253,7 +257,6 @@ mod tests {
         PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyObservedBrowser,
         PasskeyObservedPlatform, PasskeyTransport,
     };
-    use rexie::Rexie;
 
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use super::{AppPasskeyCreation, DeviceIdentityProtection, PasskeyProtectionInput};
@@ -304,14 +307,14 @@ mod tests {
         )
     )]
     fn reject_corrupt_and_future_profiles() {
-        assert_eq!(
+        assert!(matches!(
             nook_core::DeviceAccessProfile::decode("not-json"),
-            DeviceAccessProfileDecodeResult::Invalid
-        );
-        assert_eq!(
+            DeviceAccessProfileDecodeResult::Invalid(_)
+        ));
+        assert!(matches!(
             nook_core::DeviceAccessProfile::decode(r#"{"version":999,"verifiedVaults":[]}"#),
             DeviceAccessProfileDecodeResult::FutureVersion
-        );
+        ));
     }
 
     #[wasm_bindgen_test]
@@ -481,7 +484,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn provider_label_recovers_missing_metadata_only_for_the_wrapped_passkey()
     -> Result<(), NookError> {
-        drop(Rexie::delete("nook_db").await);
+        crate::NookDatabase::reset_fixture_database().await?;
         let setup = DeviceKeyProtectionSetup::generate()?;
         let output = nook_core::WebAuthnPrfOutput::try_from(vec![21u8; 32])?;
         let secret = setup.user_handle().derive_identity(&output)?;
@@ -519,12 +522,12 @@ mod tests {
         .await?;
 
         let profile = DeviceAccessProfileKey::selected().await?.load().await?;
-        let passkey = PasskeyAccessProfile::try_from(profile)
-            .map_err(|_| NookError::Database("Recovered passkey profile is missing".to_owned()))?;
+        let passkey =
+            PasskeyAccessProfile::try_from(profile).map_err(StorageError::RecoveredProfile)?;
         assert_eq!(passkey.credential_fingerprint, credential_fingerprint);
         assert_eq!(passkey.provider_label, "Bitwarden");
         assert_eq!(passkey.created_at, PasskeyCreatedAtEvidence::Unavailable);
-        drop(Rexie::delete("nook_db").await);
+        crate::NookDatabase::reset_fixture_database().await?;
         Ok(())
     }
 
@@ -538,7 +541,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn stale_passkey_ceremony_cannot_overwrite_replaced_keyring_metadata()
     -> Result<(), crate::NookRejection> {
-        drop(Rexie::delete("nook_db").await);
+        crate::NookDatabase::reset_fixture_database().await?;
         let setup = DeviceKeyProtectionSetup::generate()?;
         let identity = AppKey::generate();
         let current_credential = [8u8; 32];
@@ -578,7 +581,7 @@ mod tests {
 
         let passkey =
             PasskeyAccessProfile::try_from(DeviceAccessProfileKey::selected().await?.load().await?)
-                .map_err(|_| NookError::Database("Passkey profile is missing".to_owned()))?;
+                .map_err(StorageError::PasskeyProfile)?;
         assert_eq!(passkey.credential_fingerprint, current_fingerprint);
         assert_eq!(passkey.nook_name, "Current credential");
 
@@ -616,7 +619,7 @@ mod tests {
             NookPasskeyTimestampEvidenceKind::Unavailable
         );
         assert_eq!(replaced.observed_browser(), PasskeyObservedBrowser::Unknown);
-        drop(Rexie::delete("nook_db").await);
+        crate::NookDatabase::reset_fixture_database().await?;
         Ok(())
     }
 
@@ -631,7 +634,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn app_scoped_passkey_update_ignores_another_tabs_shared_selection()
     -> Result<(), NookError> {
-        let _ = Rexie::delete("nook_db").await;
+        crate::NookDatabase::reset_fixture_database().await?;
         let first_key = AppKey::generate();
         let first_setup = DeviceKeyProtectionSetup::generate()?;
         let first_credential = [31u8; 32];
@@ -653,8 +656,7 @@ mod tests {
         .await?;
         let companion_key = AppKey::generate();
         let companion_id = companion_key.app_id().clone();
-        let companion_store = nook_core::StoreId::generate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let companion_store = nook_core::StoreId::generate()?;
         VerifiedVaultAccessUpdate {
             device_id: &companion_id,
             store_id: &companion_store,
@@ -695,7 +697,7 @@ mod tests {
             .await?;
         assert_eq!(
             PasskeyAccessProfile::try_from(first_profile)
-                .map_err(|_| NookError::Database("First passkey profile is missing".to_owned()))?
+                .map_err(StorageError::FirstProfile)?
                 .nook_name,
             "Personal passkey"
         );
@@ -706,7 +708,7 @@ mod tests {
                 .await?,
             DeviceAccessProfile::default()
         );
-        let _ = Rexie::delete("nook_db").await;
+        crate::NookDatabase::reset_fixture_database().await?;
         Ok(())
     }
 
@@ -727,10 +729,8 @@ mod tests {
         })
         .await?;
 
-        let device_id = AppId::parse("0123456789abcdef")
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let store_id = StoreId::parse("store_testtoken11")
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let device_id = AppId::parse("0123456789abcdef")?;
+        let store_id = StoreId::parse("store_testtoken11")?;
         assert!(
             VerifiedVaultAccessUpdate {
                 device_id: &device_id,

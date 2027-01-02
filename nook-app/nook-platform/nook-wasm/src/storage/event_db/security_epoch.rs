@@ -449,11 +449,11 @@ mod browser {
         body.actor_signing_public_key = (&outsider).into();
         let unauthorized = StoredEvent::try_from(VaultEvent::sign(body, outsider.signing_key())?)?;
         match vault.append((&unauthorized).into()).await {
-            Err(NookError::Database(message)) => {
+            Err(error @ NookError::Storage(crate::storage::StorageError::AppendRejected(_))) => {
                 assert_eq!(
-                    message,
+                    error.to_string(),
                     format!(
-                        "Refusing to append unauthorized vault event: Event actor {} was not authorized in causal history",
+                        "Database error: Refusing to append unauthorized vault event: Event actor {} was not authorized in causal history",
                         outsider.actor_id()?
                     )
                 );
@@ -653,7 +653,7 @@ mod browser {
         .map(|_| prepared.graph.heads());
         assert!(matches!(
             transaction.finish(result).await,
-            Err(NookError::Serialization(_))
+            Err(NookError::Json(_))
         ));
         assert_eq!(fixture.snapshot().await?, before);
         Ok(())
@@ -736,7 +736,7 @@ mod browser {
             })
             .await
         {
-            Err(NookError::Serialization(_)) => {}
+            Err(NookError::Storage(crate::storage::StorageError::StoredEvent(_))) => {}
             _ => anyhow::bail!("expected UTF-8 rejection before the first event write"),
         }
         fixture.snapshot().await?.assert_empty();

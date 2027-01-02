@@ -7,6 +7,7 @@
 use super::VaultEventPersistence;
 use crate::NookDatabase;
 use crate::NookError;
+use crate::storage::error::StoreOperation;
 use crate::storage::event_db::{EventDbLoadLocalEventStoreFromStore, IndexedEvents};
 use crate::storage::indexed_db::StoredStringRecord;
 use nook_core::{EventId, LocalEventStore};
@@ -66,7 +67,7 @@ impl EventTransaction {
                 &[STORE_EVENTS, STORE_PROJECTIONS],
                 TransactionMode::ReadWrite,
             )
-            .map_err(|error| NookError::IndexedDb(format!("Event transaction error: {error:?}")))?;
+            .map_err(|source| StoreOperation::EventTransaction.failed(source))?;
         let AppendContext {
             event,
             projection,
@@ -74,10 +75,10 @@ impl EventTransaction {
         } = kind.into();
         let events = transaction
             .store(STORE_EVENTS)
-            .map_err(|error| NookError::IndexedDb(format!("{event}: {error:?}")))?;
+            .map_err(|source| StoreOperation::Append(event).failed(source))?;
         let projections = transaction
             .store(STORE_PROJECTIONS)
-            .map_err(|error| NookError::IndexedDb(format!("{projection}: {error:?}")))?;
+            .map_err(|source| StoreOperation::Append(projection).failed(source))?;
         Ok(Self {
             _connection: connection,
             transaction,
@@ -97,8 +98,7 @@ impl EventTransaction {
             }
             Err(error) => {
                 // A Rust error does not cancel requests already queued in IndexedDB.
-                drop(self.transaction.abort().await);
-                Err(error)
+                Err(error.abort_transaction(self.transaction).await)
             }
         }
     }
@@ -108,7 +108,7 @@ impl EventTransaction {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| NookError::IndexedDb(format!("{}: {error:?}", self.completion)))?;
+            .map_err(|source| StoreOperation::Append(self.completion).failed(source))?;
         Ok(())
     }
 }
@@ -132,11 +132,11 @@ impl EventString<'_> {
             context,
         } = *self;
         let key = serde_wasm_bindgen::to_value(key)
-            .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordKey(context).failed(source))?;
         let value = store
             .get(key)
             .await
-            .map_err(|error| NookError::IndexedDb(format!("{context} read error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordRead(context).failed(source))?;
         match value {
             None => Ok(StoredStringRecord::MissingKey),
             Some(value) if value.is_undefined() || value.is_null() => {
@@ -144,9 +144,7 @@ impl EventString<'_> {
             }
             Some(value) => serde_wasm_bindgen::from_value(value)
                 .map(StoredStringRecord::Stored)
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("{context} decode error: {error:?}"))
-                }),
+                .map_err(|source| StoreOperation::RecordDecode(context).failed(source)),
         }
     }
 }
@@ -161,13 +159,13 @@ impl EventString<'_> {
             context,
         } = *self;
         let key = serde_wasm_bindgen::to_value(key)
-            .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordKey(context).failed(source))?;
         let value = serde_wasm_bindgen::to_value(value)
-            .map_err(|error| NookError::IndexedDb(format!("{context} encode error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordEncode(context).failed(source))?;
         store
             .put(&value, Some(&key))
             .await
-            .map_err(|error| NookError::IndexedDb(format!("{context} write error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordWrite(context).failed(source))?;
         Ok(())
     }
 }
@@ -175,10 +173,11 @@ impl TransactionEvents<'_> {
     pub(super) async fn delete(&self, event_id: &str) -> Result<(), NookError> {
         let events = self.store;
         let key = serde_wasm_bindgen::to_value(&self.vault.event_key(event_id))
-            .map_err(|error| NookError::IndexedDb(format!("Remote event key error: {error:?}")))?;
-        events.delete(key).await.map_err(|error| {
-            NookError::IndexedDb(format!("Remote event delete error: {error:?}"))
-        })?;
+            .map_err(|source| StoreOperation::RemoteEventKey.failed(source))?;
+        events
+            .delete(key)
+            .await
+            .map_err(|source| StoreOperation::RemoteEventDelete.failed(source))?;
         Ok(())
     }
 }
@@ -227,8 +226,7 @@ impl TransactionEvents<'_> {
         .await?
         {
             StoredStringRecord::MissingKey => Vec::new(),
-            StoredStringRecord::Stored(json) => serde_json::from_str(&json)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            StoredStringRecord::Stored(json) => serde_json::from_str(&json)?,
         };
         IndexedEvents::validate_physical_ids(&ids)?;
         ids.sort();
