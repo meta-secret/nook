@@ -1,21 +1,47 @@
 //! Keyring admission and control failures, retaining typed causes at the operation.
-use crate::KeyringEventInsertStatus;
-use nook_auth2::{AppId, AuthKeyId, BlankKeyringName, KeyringId, MultiDeviceError, StoreId};
+use crate::{EventError, KeyringEventInsertStatus};
+use nook_auth2::{AppId, AuthKeyId, BlankKeyringName, MultiDeviceError, StoreId};
+use std::error::Error as StdError;
 use thiserror::Error;
 use url::ParseError;
+
+/// Keep uncommon device failures off the stack of every event operation.
+#[derive(Debug, strum::Display)]
+pub enum KeyringDeviceError {
+    #[strum(transparent)]
+    SealName(Box<MultiDeviceError>),
+    #[strum(transparent)]
+    SealVaultKey(Box<MultiDeviceError>),
+    #[strum(transparent)]
+    GenerateMount(Box<MultiDeviceError>),
+    #[strum(transparent)]
+    MemberKey(Box<MultiDeviceError>),
+}
+
+impl StdError for KeyringDeviceError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        // Expose the concrete cause to downcasting through the allocation.
+        match self {
+            Self::SealName(cause)
+            | Self::SealVaultKey(cause)
+            | Self::GenerateMount(cause)
+            | Self::MemberKey(cause) => Some(cause.as_ref()),
+        }
+    }
+}
+
+impl From<KeyringDeviceError> for EventError {
+    fn from(error: KeyringDeviceError) -> Self {
+        KeyringControlError::Device(error).into()
+    }
+}
 
 #[derive(Debug, Error)]
 pub enum KeyringControlError {
     #[error("{0}")]
     BlankName(#[from] BlankKeyringName),
     #[error("{0}")]
-    SealName(#[source] MultiDeviceError),
-    #[error("{0}")]
-    SealVaultKey(#[source] MultiDeviceError),
-    #[error("{0}")]
-    GenerateMount(#[source] MultiDeviceError),
-    #[error("{0}")]
-    MemberKey(#[source] MultiDeviceError),
+    Device(#[source] KeyringDeviceError),
     #[error("invalid creation origin")]
     OriginParse(#[source] ParseError),
     #[error("invalid creation origin")]
@@ -32,11 +58,8 @@ pub enum KeyringControlError {
     SigningKeyRequired,
     #[error("app id {0} does not match its encryption public key")]
     AppIdMismatch(AppId),
-    #[error("event belongs to keyring {actual} instead of {expected}")]
-    KeyringMismatch {
-        actual: KeyringId,
-        expected: KeyringId,
-    },
+    #[error("event belongs to a different keyring")]
+    KeyringMismatch,
     #[error("keyring events require at least one operation")]
     MissingOperation,
     #[error("a member cannot share a device with itself")]
