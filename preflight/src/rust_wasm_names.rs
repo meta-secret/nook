@@ -172,7 +172,6 @@ impl InspectedConsumer<'_> {
 mod tests {
     use super::RustWasmNames;
     use crate::javascript_literals::JavaScriptLiteralFailure;
-    use anyhow::Context;
     use oxc_resolver::ResolveError;
     use std::error::Error;
     use std::{fs, io};
@@ -230,23 +229,8 @@ import type/* modifier */ OnlyTypes = require("nook-wasm");
 const ignored = OnlyTypes.generate_secret_id;"#;
         fs::write(web.join("consumer.ts"), source)?;
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
-        assert_eq!(
-            violations.iter().map(|v| v.line).collect::<Vec<_>>(),
-            [2],
-            "fixture grammar: {}",
-            fixture_grammar(source)?
-        );
+        assert_eq!(violations.iter().map(|v| v.line).collect::<Vec<_>>(), [2]);
         Ok(())
-    }
-
-    fn fixture_grammar(source: &str) -> anyhow::Result<String> {
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        Ok(parser
-            .parse(source, None)
-            .context("TypeScript fixture")?
-            .root_node()
-            .to_sexp())
     }
 
     #[test]
@@ -309,10 +293,9 @@ const ignored = OnlyTypes.generate_secret_id;"#;
                 Err(error) => error,
                 Ok(findings) => {
                     missed.push(format!(
-                        "fixture {} published {} findings under {}",
+                        "fixture {} published {} findings",
                         index + 1,
-                        findings.len(),
-                        fixture_grammar(source)?
+                        findings.len()
                     ));
                     continue;
                 }
