@@ -95,68 +95,59 @@ impl RustWasmAttributes<'_> {
     }
 }
 
-impl RustWasmAttributes<'_> {
-    pub(super) fn collect_item_violations(
-        items: &[Item],
-        path: &Path,
-        inherited_aliases: &HashSet<String>,
-        violations: &mut Vec<Violation>,
-    ) -> syn::Result<()> {
-        let mut aliases = inherited_aliases.clone();
-        aliases.extend(RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(
-            items,
-        ));
+pub(super) struct CallableAttributeScan<'scan> {
+    pub(super) path: &'scan Path,
+    pub(super) aliases: &'scan HashSet<String>,
+    pub(super) violations: &'scan mut Vec<Violation>,
+}
+
+impl CallableAttributeScan<'_> {
+    pub(super) fn collect(&mut self, items: &[Item]) -> syn::Result<()> {
         for item in items {
             match item {
-                Item::Fn(function) => {
-                    RustWasmAttributes::collect_callable_attributes(
-                        &function.attrs,
-                        path,
-                        &aliases,
-                        violations,
-                    )?;
-                }
-                Item::Impl(implementation) => {
-                    for item in &implementation.items {
-                        if let ImplItem::Fn(function) = item {
-                            RustWasmAttributes::collect_callable_attributes(
-                                &function.attrs,
-                                path,
-                                &aliases,
-                                violations,
-                            )?;
-                        }
-                    }
-                }
-                Item::Mod(module) => {
-                    if let Some((_, nested)) = &module.content {
-                        RustWasmAttributes::collect_item_violations(
-                            nested, path, &aliases, violations,
-                        )?;
-                    }
-                }
+                Item::Fn(function) => self.collect_callable_attributes(&function.attrs)?,
+                Item::Impl(implementation) => self.collect_methods(&implementation.items)?,
+                Item::Mod(syn::ItemMod {
+                    content: Some((_, nested)),
+                    ..
+                }) => self.collect_module(nested)?,
                 _ => {}
             }
         }
         Ok(())
     }
-}
 
-impl RustWasmAttributes<'_> {
-    fn collect_callable_attributes(
-        attributes: &[Attribute],
-        path: &Path,
-        wasm_bindgen_aliases: &HashSet<String>,
-        violations: &mut Vec<Violation>,
-    ) -> syn::Result<()> {
+    fn collect_module(&mut self, nested: &[Item]) -> syn::Result<()> {
+        let mut aliases = self.aliases.clone();
+        aliases.extend(RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(
+            nested,
+        ));
+        CallableAttributeScan {
+            path: self.path,
+            aliases: &aliases,
+            violations: self.violations,
+        }
+        .collect(nested)
+    }
+
+    fn collect_methods(&mut self, members: &[ImplItem]) -> syn::Result<()> {
+        for member in members {
+            if let ImplItem::Fn(function) = member {
+                self.collect_callable_attributes(&function.attrs)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn collect_callable_attributes(&mut self, attributes: &[Attribute]) -> syn::Result<()> {
         let callable_rename = RustWasmAttributes {
-            aliases: wasm_bindgen_aliases,
+            aliases: self.aliases,
             rule: WasmAttributeRule::CallableRename,
         };
         for attribute in attributes {
             if callable_rename.matches_meta(&attribute.meta)? {
-                violations.push(Violation {
-                    path: path.to_path_buf(),
+                self.violations.push(Violation {
+                    path: self.path.to_path_buf(),
                     line: attribute.span().start().line,
                 });
             }

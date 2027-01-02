@@ -6,7 +6,7 @@ use std::io;
 use std::path::Path;
 
 use crate::Violation;
-use crate::rust_wasm_attributes::RustWasmAttributes;
+use crate::rust_wasm_attributes::{CallableAttributeScan, RustWasmAttributes};
 use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
 use crate::wasm_inventory::{WasmImplContext, WasmInventory, WasmInventoryCollection};
 use crate::wasm_module_sources::inputs::ModuleSource;
@@ -53,12 +53,12 @@ impl RustWasmNames<'_> {
             let relative_path = path.strip_prefix(root).unwrap_or(&path);
             let attribute_aliases =
                 RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(&syntax.items);
-            RustWasmAttributes::collect_item_violations(
-                &syntax.items,
-                relative_path,
-                &attribute_aliases,
-                &mut violations,
-            )
+            CallableAttributeScan {
+                path: relative_path,
+                aliases: &attribute_aliases,
+                violations: &mut violations,
+            }
+            .collect(&syntax.items)
             .map_err(ScanError::BoundarySyntax)?;
             match relative_path {
                 path if path.starts_with("nook-app/nook-platform/nook-wasm/src")
@@ -197,12 +197,14 @@ mod tests {
             r#"import { generate_secret_id as direct } from "$app\x2dwasm";
 import { generate_secret_id as forwarded } from "./bridge";
 const wasm = await import("$app\u{2d}wasm");
-const renamed = wasm["generate_\x73ecret_id"];"#,
+const renamed = wasm["generate_\x73ecret_id"];
+import legacy = require("nook\x2dwasm");
+const legacyAlias = legacy.generate_secret_id;"#,
         )?;
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(
             violations.iter().map(|v| v.line).collect::<Vec<_>>(),
-            [1, 2, 4]
+            [1, 2, 4, 6]
         );
         Ok(())
     }
@@ -213,6 +215,12 @@ const renamed = wasm["generate_\x73ecret_id"];"#,
         let root = checkout.path();
         let web = root.join("nook-app/nook-web");
         fs::create_dir_all(&web)?;
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&rust)?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub fn generate_secret_id() {}",
+        )?;
         fs::write(
             root.join("nook-app/bridge.ts"),
             r#"export * from "private-module\uD800"; export * from "$app-wasm";"#,
@@ -222,6 +230,8 @@ const renamed = wasm["generate_\x73ecret_id"];"#,
             r#"import * as api from "../bridge";"#,
             r#"const api = await import("private-module\uD800");"#,
             r#"import * as api from "$app-wasm"; const renamed = api["private-module\uD800"];"#,
+            r#"import * as api from "$app-wasm"; const exports = { "private-module\uD800": api.generate_secret_id };"#,
+            r#"const { "private-module\uD800": alias } = await import("$app-wasm");"#,
         ] {
             fs::write(web.join("consumer.ts"), source)?;
             let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
@@ -254,7 +264,7 @@ const renamed = wasm["generate_\x73ecret_id"];"#,
         let consumer = web.join("consumer.ts");
         fs::write(
             &consumer,
-            r#"import * as socket from "third-party"; const other = import(name);"#,
+            r#"import * as socket from "third-party"; const other = import(name); const display = { value: "not-a-reference\uD800" };"#,
         )?;
         assert!(
             (RustWasmNames { root })

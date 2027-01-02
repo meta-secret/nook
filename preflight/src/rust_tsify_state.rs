@@ -204,14 +204,8 @@ impl BoundaryInspection<'_> {
             .filter(|attribute| attribute.path().is_ident("derive"))
         {
             attribute.parse_nested_meta(|meta| {
-                if meta
-                    .path
-                    .segments
-                    .last()
-                    .is_some_and(|segment| segment.ident == "Tsify")
-                {
-                    derives_tsify = true;
-                }
+                derives_tsify |=
+                    matches!(meta.path.segments.last(), Some(segment) if segment.ident == "Tsify");
                 Ok(())
             })?;
         }

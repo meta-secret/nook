@@ -82,15 +82,18 @@ impl JavaScriptLiteral<'_> {
         let node = self.node;
         let source = self.source;
         if matches!(node.kind(), "identifier" | "property_identifier")
-            && node.parent().is_some_and(|parent| {
-                matches!(
-                    parent.kind(),
-                    "import_specifier" | "export_specifier" | "member_expression"
-                )
-            })
             && source
                 .get(node.byte_range())
                 .is_some_and(|name| name.contains('\\'))
+            && (node.parent().is_some_and(|parent| {
+                matches!(
+                    parent.kind(),
+                    "import_specifier"
+                        | "export_specifier"
+                        | "member_expression"
+                        | "import_require_clause"
+                )
+            }) || self.is_object_key())
         {
             self.semantic_javascript_name()?;
             return Ok(());
@@ -108,6 +111,9 @@ impl JavaScriptLiteral<'_> {
                 Err(error) => return Err(error),
             }
         }
+        if node.named_child_count() == 0 {
+            return Ok(());
+        }
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
             Self {
@@ -117,6 +123,16 @@ impl JavaScriptLiteral<'_> {
             .check_static_references()?;
         }
         Ok(())
+    }
+
+    fn is_object_key(&self) -> bool {
+        let Some(parent) = self.node.parent() else {
+            return false;
+        };
+        matches!(parent.kind(), "pair" | "pair_pattern")
+            && parent
+                .child_by_field_name("key")
+                .is_some_and(|key| key.id() == self.node.id())
     }
 
     fn is_reference_token(&self) -> bool {
@@ -129,6 +145,7 @@ impl JavaScriptLiteral<'_> {
             | "import_require_clause"
             | "import_specifier"
             | "export_specifier" => true,
+            "pair" | "pair_pattern" => self.is_object_key(),
             "subscript_expression" => parent
                 .child_by_field_name("index")
                 .is_some_and(|index| index.id() == self.node.id()),

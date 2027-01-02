@@ -152,9 +152,30 @@ mod tests {
                 if let Ok(target) = project.inputs.source(path).resolve(specifier) {
                     targets.insert(target.strip_prefix(&self.ws.web)?.to_path_buf());
                 }
+                project.inputs.finish()?;
             }
             Ok(targets)
         }
+    }
+
+    #[test]
+    fn an_invalid_local_package_is_not_an_empty_target_set() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let checkout = WebWorkspace::at(temp.path())?;
+        fs::create_dir_all(checkout.web.join("local"))?;
+        fs::write(checkout.web.join("main.ts"), "")?;
+        fs::write(checkout.web.join("local/package.json"), "{")?;
+        let consumer = checkout.consumer("main.ts");
+        assert!(consumer.targets("third-party")?.is_empty());
+        let Err(error) = consumer.targets("./local") else {
+            anyhow::bail!("a malformed package must fail the target query");
+        };
+        assert!(
+            error
+                .chain()
+                .any(|cause| cause.is::<oxc_resolver::ResolveError>())
+        );
+        Ok(())
     }
 
     #[test]
