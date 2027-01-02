@@ -2,26 +2,25 @@
 //! candidates it describes move together. Neither is evidence of admission.
 
 mod checkpoint;
+mod record;
 use checkpoint::ICloudCaller;
 pub(crate) use checkpoint::ICloudCheckpoint;
+use record::{ChangedRecord, RecordChange, RecordTarget};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
 use std::mem;
 
 use super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
-use crate::storage::provider_request::{InventoryError, ProviderRequestExt, ResponseError};
-use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderAnswer};
+use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{
-    CloudKitLocation, EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget,
-    PlacedNamespace, ProviderSecretText, VaultPlacement,
+    EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget, PlacedNamespace,
+    ProviderSecretText, VaultPlacement,
 };
+use nook_core::{ICloudRequest, ICloudViolation, ProtocolViolation, ProviderAnswer};
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
 
-use super::wire::{
-    EventField, EventIdentity, FieldText, ICloudRecord, ICloudRecordReference, ICloudZone,
-    RecordKind,
-};
+use super::wire::{EventField, ICloudZone, RecordKind};
 use super::{ICLOUD_EVENT_RECORD_TYPE, ICloudEventStore, ICloudLocation};
 use crate::NookError;
 use crate::storage::event_store::EventStore;
@@ -65,12 +64,6 @@ struct RecordName(String);
 enum ReservedZone {
     #[strum(serialize = "_defaultZone")]
     Default,
-}
-
-#[derive(strum::EnumString)]
-enum ReservedLocation {
-    #[strum(serialize = "share-root")]
-    ShareRoot,
 }
 
 #[derive(Serialize, PartialEq, Eq)]
@@ -192,63 +185,6 @@ enum RecordResult {
     Changed(ChangedRecord),
 }
 
-#[derive(Deserialize)]
-struct ChangedRecord {
-    #[serde(rename = "recordType", default)]
-    kind: RecordKind,
-    #[serde(default)]
-    deleted: bool,
-    #[serde(default)]
-    parent: RecordParent,
-    #[serde(flatten)]
-    record: ICloudRecord,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(from = "ICloudRecordReference")]
-enum RecordParent {
-    Named(ICloudRecordReference),
-    #[serde(skip)]
-    #[default]
-    Missing,
-}
-
-impl From<ICloudRecordReference> for RecordParent {
-    fn from(value: ICloudRecordReference) -> Self {
-        Self::Named(value)
-    }
-}
-
-impl ChangedRecord {
-    /// An id excludes the signature. Verify the full signed envelope even
-    /// after expiry or restart when the new feed repeats a known id.
-    fn verify(
-        record: &ICloudRecord,
-        placed: &PlacedNamespace,
-        expected: &EventId,
-    ) -> Result<(), NookError> {
-        let FieldText::Text(content) = record.content() else {
-            return Err(NookError::CloudInventoryConflict);
-        };
-        let bytes = content.into_bytes().into();
-        let id = match placed.location() {
-            EventLogLocation::Keyring(keyring) => {
-                nook_core::KeyringEvent::parse_provider_bytes(&bytes, keyring)
-                    .and_then(|event| event.id())
-            }
-            EventLogLocation::Vault(store) => {
-                nook_core::VaultEvent::parse_remote_event_storage_bytes(&bytes)
-                    .and_then(|event| event.validate_envelope(store))
-            }
-        }
-        .map_err(InventoryError::Event)?;
-        if &id != expected {
-            return Err(NookError::CloudInventoryConflict);
-        }
-        Ok(())
-    }
-}
-
 impl ZoneIndex {
     fn start(
         target: &ICloudSharedTarget,
@@ -289,6 +225,25 @@ impl<'a> From<&'a ZoneIndex> for ChangesRequest<'a> {
     }
 }
 impl ZoneIndex {
+    #[must_use = "continue the page with the updated record index"]
+    fn with_change(mut self, change: RecordChange) -> Result<Self, NookError> {
+        match change {
+            RecordChange::Removed(name) => {
+                for records in self.records.values_mut() {
+                    records.remove(&name);
+                }
+            }
+            RecordChange::Event { placed, name, id } => {
+                // An immutable record may not be modified under a known id.
+                let None = self.records.entry(placed).or_default().insert(name, id) else {
+                    return Err(NookError::CloudInventoryConflict);
+                };
+            }
+            RecordChange::ShareRoot | RecordChange::OtherLog => {}
+        }
+        Ok(self)
+    }
+
     fn apply(mut self, page: ZonePage) -> Result<Self, NookError> {
         if !page.zone.matches(&self.target) {
             return Err(ICloudRequest::ChangesFetch.violation(ICloudViolation::ZoneMismatch));
@@ -301,76 +256,11 @@ impl ZoneIndex {
                 }
                 RecordResult::Changed(change) => change,
             };
-            let record = change.record;
-            if change.deleted {
-                if record.record_name == self.target.root_record_name {
-                    return Err(NookError::CloudInventoryConflict);
-                }
-                let name = RecordName(record.record_name);
-                for records in self.records.values_mut() {
-                    records.remove(&name);
-                }
-                continue;
-            }
-            if !matches!(change.kind, RecordKind::NookLogEvent) {
-                return Err(ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape));
-            }
-            let FieldText::Text(location) = record.location() else {
-                return Err(ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape));
-            };
-            // The SDK creates one NookLogEvent as the share root. It is
-            // deliberately outside all event logs and has no event id.
-            if record.record_name == self.target.root_record_name {
-                if location.parse::<ReservedLocation>().is_ok()
-                    && matches!(record.event_id(), EventIdentity::Missing)
-                {
-                    continue;
-                }
-                return Err(NookError::CloudInventoryConflict);
-            }
-            let CloudKitLocation::Namespace(placed) = CloudKitLocation::try_from(location.as_str())
-                .map_err(|source| ICloudRequest::ChangesFetch.response_error(source))?
-            else {
-                return Err(
-                    ICloudRequest::ChangesFetch.violation(ICloudViolation::EventLocationMismatch)
-                );
-            };
-            let id = match record.event_id() {
-                EventIdentity::Declared(id) | EventIdentity::Padded(id) => id,
-                EventIdentity::Missing => {
-                    return Err(
-                        ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape)
-                    );
-                }
-                EventIdentity::Invalid(source) => {
-                    return Err(
-                        ICloudRequest::ChangesFetch.response_error(ResponseError::Identity(source))
-                    );
-                }
-            };
-            if record.record_name != ICloudEventStore::icloud_event_record_name(&location, &id) {
-                return Err(
-                    ICloudRequest::ChangesFetch.violation(ICloudViolation::RecordNameMismatch)
-                );
-            }
-            if placed.location() != &self.location {
-                continue;
-            }
-            if !matches!(change.parent, RecordParent::Named(parent) if parent.record_name == self.target.root_record_name)
-            {
-                return Err(NookError::CloudInventoryConflict);
-            }
-            ChangedRecord::verify(&record, &placed, &id)?;
-            if self
-                .records
-                .entry(placed)
-                .or_default()
-                .insert(RecordName(record.record_name), id)
-                .is_some()
-            {
-                // An immutable record may not be modified under a known id.
-                return Err(NookError::CloudInventoryConflict);
-            }
+            let admitted = change.admit(RecordTarget {
+                share: &self.target,
+                location: &self.location,
+            })?;
+            self = self.with_change(admitted)?;
         }
         self.records.retain(|_, records| !records.is_empty());
         self.since = ZoneHistory::Since(page.sync_token);
@@ -522,12 +412,15 @@ impl ICloudLocation<'_> {
 
 #[cfg(test)]
 mod tests {
-    mod location;
     use super::*;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
-    use crate::storage::icloud::wire::ICloudTextField;
-    use nook_core::{KeyringId, StoreId};
+    use crate::storage::icloud::wire::{ICloudRecordReference, ICloudTextField};
+    use nook_core::{
+        KeyringId, KeyringSegmentError, NamespaceError, NookFailure, ProviderFailure,
+        ProviderFailureCause, ProviderRequest, StoreId, StoreSegmentError, ValidationError,
+    };
+    use std::error::Error;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -657,6 +550,92 @@ mod tests {
                 ICloudDiscovery::default(),
             )
         }
+    }
+
+    impl Fixture {
+        fn rejected_location(&self, tag: &str) -> anyhow::Result<NookError> {
+            let mut record = self.event(&self.vault);
+            let Change::Event { name, fields, .. } = &mut record else {
+                anyhow::bail!("expected an event record")
+            };
+            *name = ICloudEventStore::icloud_event_record_name(tag, &self.event);
+            fields.location.value = tag.to_owned();
+            let page = ZonePage::try_from(&self.page("next", vec![record]))?;
+            let Err(error) = ZoneIndex::from(self).apply(page) else {
+                anyhow::bail!("an invalid change location advanced the feed")
+            };
+            assert_eq!(
+                NookFailure::from(&error),
+                NookFailure::Provider(ProviderFailure {
+                    request: ProviderRequest::ICloud(ICloudRequest::ChangesFetch),
+                    cause: ProviderFailureCause::Protocol(ProtocolViolation::ICloud(
+                        ICloudViolation::EventLocationMismatch
+                    )),
+                })
+            );
+            assert!(!format!("{error:?} {error}").contains("private"));
+            Ok(error)
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn malformed_change_tags_keep_the_validation_cause() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for tag in ["identity:private!", "vault:private!:idn_abcdefghijk"] {
+            let error = fixture.rejected_location(tag)?;
+            let Some(namespace) = error
+                .source()
+                .and_then(Error::source)
+                .and_then(Error::source)
+                .and_then(|source| source.downcast_ref::<NamespaceError>())
+            else {
+                anyhow::bail!("missing namespace error")
+            };
+            assert!(matches!(
+                namespace
+                    .source()
+                    .and_then(Error::source)
+                    .and_then(|source| source.downcast_ref::<ValidationError>()),
+                Some(ValidationError::StoreIdInvalid)
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn padded_change_tags_keep_the_spelling_error() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for tag in [
+            "identity: idn_private0001",
+            "vault:store_private0001 :idn_abcdefghijk",
+        ] {
+            let error = fixture.rejected_location(tag)?;
+            assert!(matches!(
+                error
+                    .source()
+                    .and_then(Error::source)
+                    .and_then(Error::source)
+                    .and_then(|source| source.downcast_ref::<NamespaceError>()),
+                Some(
+                    NamespaceError::Keyring(KeyringSegmentError::Noncanonical)
+                        | NamespaceError::Store(StoreSegmentError::Noncanonical)
+                )
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn unrelated_and_incomplete_change_tags_have_no_parser_failure() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        for tag in ["private", "vault:store_private0001"] {
+            let error = fixture.rejected_location(tag)?;
+            assert!(error.source().is_none());
+        }
+        Ok(())
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
