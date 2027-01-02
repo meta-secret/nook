@@ -1,7 +1,7 @@
 //! Incremental secret mutation errors.
 
 use super::{EventError, JsonInputError, SecretPayloadError, SymmetricKeyError};
-use crate::SecretSearchCatalogBucket;
+use crate::{OutOfRangeBucket, SecretSearchCatalogBucket};
 use nook_auth2::{ValidationError, VaultCryptoError};
 use nook_i18n::keys;
 use std::num::TryFromIntError;
@@ -23,7 +23,7 @@ pub enum SearchCatalogSerializationError {
 pub enum SearchCatalogError {
     #[error("{}", keys::ErrorsKey::ValidationSymmetricKeyInvalid)]
     IntegrityKey(#[source] SymmetricKeyError),
-    #[error("bucket {0} is out of range")]
+    #[error("{}", OutOfRangeBucket::from(.0))]
     BucketOutOfRange(SecretSearchCatalogBucket),
     #[error("invalid bucket data")]
     BucketData(#[source] JsonInputError),

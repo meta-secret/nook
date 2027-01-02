@@ -219,7 +219,7 @@ mod tests {
         let Err(error) = failure else {
             anyhow::bail!("invalid timestamp was accepted");
         };
-        assert!(error.source().is_some_and(|source| source.is::<Parse>()));
+        assert!(error.source().is_some_and(<dyn Error>::is::<Parse>));
         assert_eq!(error.to_string(), "Invalid enrollment code.");
         assert!(!format!("{error:?}").contains("private timestamp"));
         Ok(())
