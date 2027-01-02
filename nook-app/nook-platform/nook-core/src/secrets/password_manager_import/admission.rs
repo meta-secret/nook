@@ -18,7 +18,7 @@ impl<'a> Fields<'a> {
         Ok(*head)
     }
     fn sized(&mut self) -> Result<&'a [u8], ErrorKind> {
-        let size = u32::from_le_bytes(self.take(4)?.try_into().map_err(|_| ErrorKind::Invalid)?);
+        let size = u32::from_le_bytes(self.take(4)?.try_into()?);
         self.take(size as usize)
     }
     fn blocks(mut self) -> Result<(), ErrorKind> {
@@ -100,18 +100,10 @@ impl<'a> Parameters<'a> {
         self.0.get(key).copied().ok_or(ErrorKind::Invalid)
     }
     fn large(&self, key: &[u8]) -> Result<u64, ErrorKind> {
-        Ok(u64::from_le_bytes(
-            self.value(key)?
-                .try_into()
-                .map_err(|_| ErrorKind::Invalid)?,
-        ))
+        Ok(u64::from_le_bytes(self.value(key)?.try_into()?))
     }
     fn small(&self, key: &[u8]) -> Result<u32, ErrorKind> {
-        Ok(u32::from_le_bytes(
-            self.value(key)?
-                .try_into()
-                .map_err(|_| ErrorKind::Invalid)?,
-        ))
+        Ok(u32::from_le_bytes(self.value(key)?.try_into()?))
     }
 }
 
@@ -188,14 +180,13 @@ impl AdmittedDatabase<'_> {
         // or recurse through nested groups. Drop the temporary before reopening.
         {
             let mut source = bytes;
-            let xml = Zeroizing::new(
-                Database::get_xml(&mut source, DatabaseKey::new().with_password(password))
-                    .map_err(|_| ErrorKind::UnlockFailed)?,
-            );
+            let xml = Zeroizing::new(Database::get_xml(
+                &mut source,
+                DatabaseKey::new().with_password(password),
+            )?);
             Self::check_xml(&xml)?;
         }
-        let db = Database::parse(bytes, DatabaseKey::new().with_password(password))
-            .map_err(|_| ErrorKind::UnlockFailed)?;
+        let db = Database::parse(bytes, DatabaseKey::new().with_password(password))?;
 
         Ok(AuthenticatedDatabase(db))
     }

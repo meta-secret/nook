@@ -10,6 +10,7 @@ use super::{
 };
 use crate::secrets::import_support::archive::ArchiveEntry;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use nook_auth2::Base64Failure;
 use std::{cmp::Ordering, str};
 use zeroize::Zeroizing;
 
@@ -71,6 +72,7 @@ impl PreparedExport<'_> {
         ProtonPassExport::try_from(json)
             .map(ProtonPassExport::plan)
             .map(Self::Plain)
+            .map_err(Error::from)
     }
 }
 
@@ -84,7 +86,7 @@ impl<'a> TryFrom<ArmoredProtonExport<'_, 'a>> for PreparedExport<'a> {
             1..=4096 => (),
             _ => return Err(Error::InvalidPassword),
         }
-        let armored = str::from_utf8(armor).map_err(|_| Error::UnsupportedEncryption)?;
+        let armored = str::from_utf8(armor).map_err(Error::ArmorText)?;
         let mut lines = armored.trim_ascii_end().lines();
         if lines.next().map(str::as_bytes) != Some(Self::HEADER)
             || lines.next_back() != Some("-----END PGP MESSAGE-----")
@@ -105,7 +107,13 @@ impl<'a> TryFrom<ArmoredProtonExport<'_, 'a>> for PreparedExport<'a> {
         // RFC 9580 makes the optional armor checksum informational. The
         // encrypted message's MDC is mandatory and verified by the adapter.
         if let Some(checksum) = lines.clone().next_back().and_then(|l| l.strip_prefix('=')) {
-            if checksum.len() != 4 || STANDARD.decode(checksum).map_or(true, |v| v.len() != 3) {
+            if checksum.len() != 4
+                || STANDARD
+                    .decode(checksum)
+                    .map_err(Base64Failure::from)?
+                    .len()
+                    != 3
+            {
                 return Err(Error::UnsupportedEncryption);
             }
             lines.next_back();
@@ -123,7 +131,7 @@ impl<'a> TryFrom<ArmoredProtonExport<'_, 'a>> for PreparedExport<'a> {
         let bytes = Zeroizing::new(
             STANDARD
                 .decode(encoded.as_bytes())
-                .map_err(|_| Error::UnsupportedEncryption)?,
+                .map_err(Base64Failure::from)?,
         );
         Self::check_packets(&bytes)?;
         Ok(Self::Encrypted(AdmittedProtonPackets { bytes, password }))
@@ -152,11 +160,9 @@ impl PreparedExport<'_> {
             [a @ 192..=223, b, rest @ ..] => {
                 ((usize::from(*a) - 192) * 256 + usize::from(*b) + 192, rest)
             }
-            [255, a, b, c, d, rest @ ..] => (
-                usize::try_from(u32::from_be_bytes([*a, *b, *c, *d]))
-                    .map_err(|_| Error::ExportTooLarge)?,
-                rest,
-            ),
+            [255, a, b, c, d, rest @ ..] => {
+                (usize::try_from(u32::from_be_bytes([*a, *b, *c, *d]))?, rest)
+            }
             _ => return Err(Error::UnsupportedEncryption),
         };
         if length > Self::MAX_PACKET_BYTES {
@@ -187,22 +193,21 @@ impl AdmittedProtonPackets<'_> {
         crypto
             .decrypt(ProtonPassMessage(&bytes), password)
             .await
-            .map_err(|_| Error::InvalidPassword)
+            .map_err(|error| Error::Decryption(Box::new(error)))
     }
 }
 impl ProtonPassPlaintext {
     fn plan(self) -> Result<ProtonPassImportPlan, Error> {
         let Self(json) = self;
-        if let Ordering::Greater = u64::try_from(json.len())
-            .unwrap_or(u64::MAX)
-            .cmp(&ArchiveEntry::MAX_EXPORT_DATA_BYTES)
+        if let Ordering::Greater =
+            u64::try_from(json.len())?.cmp(&ArchiveEntry::MAX_EXPORT_DATA_BYTES)
         {
             return Err(Error::ExportTooLarge);
         }
-        let text = str::from_utf8(&json).map_err(|_| Error::InvalidPassword)?;
+        let text = str::from_utf8(&json).map_err(Error::Plaintext)?;
         ProtonPassExport::try_from(text)
             .map(ProtonPassExport::plan)
-            .map_err(|_| Error::InvalidPassword)
+            .map_err(Error::DecryptedData)
     }
 }
 
@@ -307,7 +312,7 @@ mod tests {
             assert_eq!(probe.0.get(), 0);
             assert!(matches!(
                 probe.import(bytes, "incorrect"),
-                Err(Error::InvalidPassword)
+                Err(Error::Decryption(source)) if matches!(*source, Error::InvalidPassword)
             ));
             assert_eq!(probe.0.get(), 1);
             let plan = probe.import(bytes, PASSWORD)?;

@@ -6,13 +6,17 @@
 //! Password-bound encrypted export admission and authenticated payload decryption.
 use super::items::BitwardenItems;
 use super::{BitwardenExportAccess, BitwardenImportError, BitwardenImportPlan};
-use aes::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
+use aes::cipher::{
+    BlockModeDecrypt, KeyIvInit,
+    block_padding::{self, Pkcs7},
+};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use hkdf::Hkdf;
-use hmac::{Hmac, KeyInit, Mac};
+use hmac::{Hmac, KeyInit, Mac, digest};
 use kdf::BitwardenKdf;
 pub use kdf::UnsupportedBitwardenKdf;
+use nook_auth2::{Base64Failure, JsonInputError};
 use pbkdf2::{pbkdf2_hmac, sha2::Sha256 as Pbkdf2Sha256};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -23,8 +27,6 @@ use zeroize::Zeroizing;
 /// Safe failures from checking a password-protected export.
 #[derive(Debug, Eq, PartialEq, Error)]
 pub enum BitwardenEncryptedExportError {
-    #[error("missing or invalid metadata.")]
-    InvalidMetadata,
     #[error("{} is missing.", BitwardenKdfRange::from(.0))]
     MissingArgonField(BitwardenArgonField),
     #[error("{0} must be between {limits}.", limits = BitwardenKdfLimits::from(.0))]
@@ -33,28 +35,54 @@ pub enum BitwardenEncryptedExportError {
     ArgonMemoryOverflow,
     #[error("invalid Argon2 settings: {0}")]
     InvalidArgonSettings(#[source] argon2::Error),
-    #[error(transparent)]
-    UnsupportedKdf(UnsupportedBitwardenKdf),
+    #[error("{0}")]
+    UnsupportedKdf(#[from] UnsupportedBitwardenKdf),
     #[error("Argon2 failed: {0}")]
     ArgonDerivation(#[source] argon2::Error),
-    #[error("derived key has the wrong length.")]
-    InvalidDerivedKeyLength,
-    #[error("could not derive the encryption key.")]
-    EncryptionKeyDerivation,
-    #[error("could not derive the authentication key.")]
-    AuthenticationKeyDerivation,
     #[error("encrypted data must use Bitwarden type 2.")]
     UnsupportedEncryptionType,
     #[error("encrypted data has an invalid IV.")]
-    InvalidIv,
+    InvalidIv(#[source] EncryptedPartError),
     #[error("encrypted data has invalid ciphertext.")]
-    InvalidCiphertext,
+    InvalidCiphertext(#[source] EncryptedPartError),
     #[error("encrypted data has an invalid MAC.")]
-    InvalidMac,
+    InvalidMac(#[source] EncryptedPartError),
     #[error("encrypted data has too many fields.")]
     ExtraFields,
+}
+
+#[derive(Debug, Eq, PartialEq, Error)]
+pub enum EncryptedPartError {
+    #[error("missing component")]
+    Missing,
+    #[error("invalid component length")]
+    Length,
+    #[error("invalid component encoding")]
+    Encoding(#[from] Base64Failure),
+}
+
+#[derive(Debug, Error)]
+pub enum BitwardenKeyDerivationError {
+    #[error("derived key has the wrong length.")]
+    InvalidDerivedKeyLength(#[from] hkdf::InvalidPrkLength),
+    #[error("could not derive the encryption key.")]
+    EncryptionKeyDerivation(#[source] hkdf::InvalidLength),
+    #[error("could not derive the authentication key.")]
+    AuthenticationKeyDerivation(#[source] hkdf::InvalidLength),
     #[error("authentication key has the wrong length.")]
-    InvalidAuthenticationKeyLength,
+    InvalidAuthenticationKeyLength(#[from] digest::InvalidLength),
+}
+
+#[derive(Debug, Error)]
+pub enum BitwardenPasswordError {
+    #[error("export authentication failed")]
+    Authentication(#[from] digest::MacError),
+    #[error("invalid authenticated export padding")]
+    Padding(#[from] block_padding::Error),
+    #[error("invalid authenticated export text")]
+    Text(#[from] str::Utf8Error),
+    #[error("invalid authenticated export payload")]
+    Payload(#[source] Box<BitwardenImportError>),
 }
 
 // Raw Argon2-only declarations are admitted after export restriction and password checks.
@@ -158,8 +186,15 @@ impl TryFrom<&str> for EncryptedBitwardenExport {
     type Error = BitwardenImportError;
 
     fn try_from(json: &str) -> Result<Self, Self::Error> {
-        serde_json::from_str(json)
-            .map_err(|_| BitwardenEncryptedExportError::InvalidMetadata.into())
+        serde_json::from_str(json).map_err(|error| {
+            // Metadata type errors can quote imported values. This public refusal
+            // must remain source-free, including in debug diagnostics.
+            if error.is_data() {
+                BitwardenImportError::InvalidMetadata
+            } else {
+                BitwardenImportError::MalformedMetadata(JsonInputError::from(error))
+            }
+        })
     }
 }
 
@@ -230,13 +265,13 @@ impl EncryptedBitwardenExport {
         }
 
         let hkdf = Hkdf::<Sha256>::from_prk(derived.as_ref())
-            .map_err(|_| BitwardenEncryptedExportError::InvalidDerivedKeyLength)?;
+            .map_err(BitwardenKeyDerivationError::from)?;
         let mut encryption = Zeroizing::new([0_u8; 32]);
         let mut authentication = Zeroizing::new([0_u8; 32]);
         hkdf.expand(b"enc", encryption.as_mut())
-            .map_err(|_| BitwardenEncryptedExportError::EncryptionKeyDerivation)?;
+            .map_err(BitwardenKeyDerivationError::EncryptionKeyDerivation)?;
         hkdf.expand(b"mac", authentication.as_mut())
-            .map_err(|_| BitwardenEncryptedExportError::AuthenticationKeyDerivation)?;
+            .map_err(BitwardenKeyDerivationError::AuthenticationKeyDerivation)?;
         Ok(BitwardenEncryptionKey {
             encryption,
             authentication,
@@ -256,7 +291,7 @@ impl CheckedBitwardenDecryption {
     pub(super) fn plan(self) -> Result<BitwardenImportPlan, BitwardenImportError> {
         let decrypted = self.key.decrypt(&self.export.data)?;
         let items = BitwardenItems::try_from(decrypted.as_str())
-            .map_err(|_| BitwardenImportError::InvalidPassword)?;
+            .map_err(|error| BitwardenPasswordError::Payload(Box::new(error)))?;
         Ok(items.plan())
     }
 }
@@ -331,22 +366,38 @@ impl EncStringParts {
             .strip_prefix("2.")
             .ok_or(BitwardenEncryptedExportError::UnsupportedEncryptionType)?;
         let mut parts = payload.split('|');
-        let iv = parts
-            .next()
-            .and_then(|value| Engine::decode(&BASE64, value).ok())
-            .and_then(|value| value.try_into().ok())
-            .ok_or(BitwardenEncryptedExportError::InvalidIv)?;
-        let ciphertext = parts
-            .next()
-            .and_then(|value| Engine::decode(&BASE64, value).ok())
-            .filter(|value| !value.is_empty() && value.len() % 16 == 0)
-            .map(Zeroizing::new)
-            .ok_or(BitwardenEncryptedExportError::InvalidCiphertext)?;
-        let mac = parts
-            .next()
-            .and_then(|value| Engine::decode(&BASE64, value).ok())
-            .and_then(|value| value.try_into().ok())
-            .ok_or(BitwardenEncryptedExportError::InvalidMac)?;
+        let mut decode_part = || {
+            let part = parts.next().ok_or(EncryptedPartError::Missing)?;
+            let decoded = BASE64.decode(part).map_err(Base64Failure::from)?;
+            Ok::<_, EncryptedPartError>(decoded)
+        };
+        // A failed Vec-to-array conversion returns the decoded input itself.
+        // Retain only the failing field and the length violation.
+        let Ok(iv) = decode_part()
+            .map_err(BitwardenEncryptedExportError::InvalidIv)?
+            .try_into()
+        else {
+            return Err(
+                BitwardenEncryptedExportError::InvalidIv(EncryptedPartError::Length).into(),
+            );
+        };
+        let ciphertext = Zeroizing::new(
+            decode_part().map_err(BitwardenEncryptedExportError::InvalidCiphertext)?,
+        );
+        if ciphertext.is_empty() || ciphertext.len() % 16 != 0 {
+            return Err(BitwardenEncryptedExportError::InvalidCiphertext(
+                EncryptedPartError::Length,
+            )
+            .into());
+        }
+        let Ok(mac) = decode_part()
+            .map_err(BitwardenEncryptedExportError::InvalidMac)?
+            .try_into()
+        else {
+            return Err(
+                BitwardenEncryptedExportError::InvalidMac(EncryptedPartError::Length).into(),
+            );
+        };
         if parts.next().is_some() {
             return Err(BitwardenEncryptedExportError::ExtraFields.into());
         }
@@ -365,25 +416,25 @@ impl BitwardenEncryptionKey {
             mac,
         } = EncStringParts::decode(encoded)?;
         let mut verifier = Hmac::<Sha256>::new_from_slice(self.authentication.as_ref())
-            .map_err(|_| BitwardenEncryptedExportError::InvalidAuthenticationKeyLength)?;
+            .map_err(BitwardenKeyDerivationError::from)?;
         verifier.update(&iv);
         verifier.update(ciphertext.as_ref());
         verifier
             .verify_slice(&mac)
-            .map_err(|_| BitwardenImportError::InvalidPassword)?;
+            .map_err(BitwardenPasswordError::from)?;
 
         let plaintext =
             cbc::Decryptor::<aes::Aes256>::new((&*self.encryption).into(), (&iv).into())
                 .decrypt_padded::<Pkcs7>(ciphertext.as_mut())
-                .map_err(|_| BitwardenImportError::InvalidPassword)?;
-        let plaintext =
-            str::from_utf8(plaintext).map_err(|_| BitwardenImportError::InvalidPassword)?;
+                .map_err(BitwardenPasswordError::from)?;
+        let plaintext = str::from_utf8(plaintext).map_err(BitwardenPasswordError::from)?;
         Ok(Zeroizing::new(plaintext.to_owned()))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{Base64Failure, EncryptedPartError};
     use super::{
         BitwardenArgonField, BitwardenArgonParameter, BitwardenEncryptedExportError,
         BitwardenExportAccess, BitwardenImportError, BitwardenKdfRange, EncStringParts,
@@ -415,7 +466,7 @@ mod tests {
         ))?;
         assert!(matches!(
             checked.plan(),
-            Err(BitwardenImportError::InvalidPassword)
+            Err(BitwardenImportError::InvalidPassword(_))
         ));
         Ok(())
     }
@@ -453,17 +504,19 @@ mod tests {
             ),
             (
                 "2.invalid",
-                BitwardenEncryptedExportError::InvalidIv,
+                BitwardenEncryptedExportError::InvalidIv(EncryptedPartError::Encoding(
+                    Base64Failure::InvalidPadding,
+                )),
                 "encrypted data has an invalid IV.",
             ),
             (
                 "2.AAAAAAAAAAAAAAAAAAAAAA==|",
-                BitwardenEncryptedExportError::InvalidCiphertext,
+                BitwardenEncryptedExportError::InvalidCiphertext(EncryptedPartError::Length),
                 "encrypted data has invalid ciphertext.",
             ),
             (
                 "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|",
-                BitwardenEncryptedExportError::InvalidMac,
+                BitwardenEncryptedExportError::InvalidMac(EncryptedPartError::Length),
                 "encrypted data has an invalid MAC.",
             ),
             (

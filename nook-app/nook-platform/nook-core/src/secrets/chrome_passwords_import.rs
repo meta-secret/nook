@@ -9,8 +9,8 @@
 use crate::secrets::import_support::CsvExportColumn;
 
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, LoginFields,
-    MissingPasswordColumn, RequiredPasswordColumn, RequiredPasswordHeader,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, CsvTooLarge, LoginFields,
+    RequiredPasswordColumn, RequiredPasswordHeader,
 };
 use csv::StringRecord;
 use thiserror::Error;
@@ -55,19 +55,13 @@ impl OptionalChromePasswordsColumn {
 #[derive(Debug, Error)]
 pub enum ChromePasswordsImportError {
     #[error("The browser password CSV export is too large to import safely.")]
-    CsvTooLarge,
+    CsvTooLarge(#[from] CsvTooLarge),
     #[error("The browser password CSV contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This is not a supported browser password CSV export. The {0} column is missing.")]
     MissingColumn(ChromePasswordsColumn),
     #[error("The browser password CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
-}
-
-impl From<MissingPasswordColumn> for ChromePasswordsImportError {
-    fn from(_: MissingPasswordColumn) -> Self {
-        Self::MissingColumn(ChromePasswordsColumn::Password)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +93,11 @@ impl TryFrom<&StringRecord> for ChromePasswordColumns {
             name: OptionalChromePasswordsColumn::Name.find(&headers),
             url: required(ChromePasswordsColumn::Url)?,
             username: required(ChromePasswordsColumn::Username)?,
-            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Browser(&headers))?,
+            password: RequiredPasswordHeader::Browser(&headers)
+                .find()
+                .require_password(ChromePasswordsImportError::MissingColumn(
+                    ChromePasswordsColumn::Password,
+                ))?,
             note: OptionalChromePasswordsColumn::Note.find(&headers),
         })
     }
@@ -208,8 +206,7 @@ impl<'a> ChromePasswordsCsvInput<'a> {
         self.check()?.collect()
     }
     fn check(self) -> Result<CheckedChromePasswordsCsv<'a>, ChromePasswordsImportError> {
-        let csv =
-            BoundedCsv::try_from(self.text).map_err(|_| ChromePasswordsImportError::CsvTooLarge)?;
+        let csv = BoundedCsv::try_from(self.text)?;
         let rows = csv.bind::<ChromePasswordColumns>(())?;
         Ok(CheckedChromePasswordsCsv { rows })
     }
@@ -279,7 +276,7 @@ mod tests {
         let oversized = "x".repeat(super::BoundedCsv::MAX_BYTES + 1);
         assert!(matches!(
             ChromePasswordsCsvInput::from(oversized.as_str()).plan(),
-            Err(ChromePasswordsImportError::CsvTooLarge)
+            Err(ChromePasswordsImportError::CsvTooLarge(_))
         ));
     }
 

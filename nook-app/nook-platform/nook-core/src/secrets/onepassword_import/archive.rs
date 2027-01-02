@@ -59,8 +59,8 @@ impl<'a> TryFrom<&'a [u8]> for OnePasswordArchive<'a> {
         let archive = BoundedExport::try_from(bytes)
             .and_then(BoundedExport::open)
             .map_err(|error| match error {
-                ArchiveError::TooLarge => OnePasswordImportError::ArchiveTooLarge,
-                ArchiveError::Invalid => OnePasswordArchiveError::InvalidContents.into(),
+                ArchiveError::TooLarge => OnePasswordImportError::ArchiveTooLarge(error),
+                ArchiveError::Invalid(_) => OnePasswordArchiveError::InvalidContents(error).into(),
             })?;
         Ok(Self { archive })
     }
@@ -69,7 +69,7 @@ impl<'a> OnePasswordArchive<'a> {
     pub(super) fn check(mut self) -> Result<CheckedOnePasswordArchive<'a>, OnePasswordImportError> {
         let attributes_json = OnePasswordEntry::Attributes.read(&mut self.archive)?;
         let attributes: ExportAttributes = serde_json::from_str(&attributes_json)
-            .map_err(|_| OnePasswordImportError::InvalidAttributes)?;
+            .map_err(|error| OnePasswordImportError::InvalidAttributes(error.into()))?;
         if let ExportDescription::Unsupported = attributes.description {
             return Err(OnePasswordArchiveError::UnexpectedDescription.into());
         }
@@ -102,12 +102,17 @@ impl OnePasswordEntry {
         archive
             .read(ArchiveEntry::OnePassword(self))
             .map_err(|error| match error {
-                EntryError::Missing(entry) => OnePasswordImportError::MissingEntry(entry),
-                EntryError::TooLarge => match self {
-                    Self::Attributes => OnePasswordImportError::ArchiveTooLarge,
-                    Self::Data => OnePasswordImportError::ExportDataTooLarge,
+                EntryError::Missing { entry, .. } => OnePasswordImportError::MissingEntry {
+                    entry,
+                    source: error,
                 },
-                EntryError::Invalid => OnePasswordArchiveError::InvalidContents.into(),
+                EntryError::TooLarge | EntryError::Size(_) => match self {
+                    Self::Attributes => OnePasswordImportError::AttributesTooLarge(error),
+                    Self::Data => OnePasswordImportError::ExportDataTooLarge(error),
+                },
+                EntryError::Invalid(_) | EntryError::Read(_) => {
+                    OnePasswordArchiveError::Entry(error).into()
+                }
             })
     }
 }
@@ -128,7 +133,7 @@ mod tests {
         let checked = OnePasswordArchive::try_from(bytes.as_slice())?.check()?;
         assert!(matches!(
             checked.plan(),
-            Err(OnePasswordImportError::InvalidData)
+            Err(OnePasswordImportError::InvalidData(_))
         ));
         Ok(())
     }
@@ -181,7 +186,7 @@ mod tests {
         .build()?;
         assert!(matches!(
             OnePasswordArchive::try_from(bytes.as_slice())?.check(),
-            Err(OnePasswordImportError::ArchiveTooLarge)
+            Err(OnePasswordImportError::AttributesTooLarge(_))
         ));
         Ok(())
     }
@@ -197,7 +202,7 @@ mod tests {
         let checked = OnePasswordArchive::try_from(bytes.as_slice())?.check()?;
         assert!(matches!(
             checked.plan(),
-            Err(OnePasswordImportError::ExportDataTooLarge)
+            Err(OnePasswordImportError::ExportDataTooLarge(_))
         ));
         Ok(())
     }

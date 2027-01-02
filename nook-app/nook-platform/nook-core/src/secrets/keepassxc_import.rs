@@ -8,18 +8,16 @@
 
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, LoginFields,
-    LoginIdentity, MissingPasswordColumn, OptionalLogin, OptionalPassword, OptionalPasswordColumn,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvIssuerError, CsvRow, CsvRowPolicy, CsvSchema,
+    CsvTooLarge, ExportedOtp, LoginFields, LoginIdentity, OptionalLogin, OptionalPassword,
+    OptionalPasswordColumn,
 };
 use crate::secrets::import_support::{ImportItemDisposition, ImportSkipReason};
 use csv::StringRecord;
 use thiserror::Error;
 
 use super::import_support::{CsvHeaders, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
-use crate::{
-    AuthenticatorIssuerHostsError, AuthenticatorSecret, SecretValue, SecureNoteSecret,
-    ValidationError,
-};
+use crate::{AuthenticatorSecret, SecretValue, SecureNoteSecret};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString)]
 #[strum(ascii_case_insensitive)]
@@ -42,7 +40,7 @@ enum OptionalKeePassXcColumn {
 #[derive(Debug, Error)]
 pub enum KeePassXcImportError {
     #[error("The KeePassXC CSV export is too large to import safely.")]
-    CsvTooLarge,
+    CsvTooLarge(#[from] CsvTooLarge),
     #[error("The KeePassXC CSV contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This is not a KeePassXC CSV export. The {0} column is missing.")]
@@ -50,13 +48,7 @@ pub enum KeePassXcImportError {
     #[error("The KeePassXC CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]
-    InvalidIssuerCatalog(#[from] AuthenticatorIssuerHostsError),
-}
-
-impl From<MissingPasswordColumn> for KeePassXcImportError {
-    fn from(_: MissingPasswordColumn) -> Self {
-        Self::MissingColumn(KeePassXcColumn::Password)
-    }
+    InvalidIssuerCatalog(#[from] CsvIssuerError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,7 +82,11 @@ impl TryFrom<&StringRecord> for KeePassXcColumns {
             group: required(KeePassXcColumn::Group)?,
             title: required(KeePassXcColumn::Title)?,
             username: required(KeePassXcColumn::Username)?,
-            password: OptionalPasswordColumn::try_from(&headers)?,
+            password: headers
+                .find_variant(KeePassXcColumn::Password)
+                .allow_empty_password(KeePassXcImportError::MissingColumn(
+                    KeePassXcColumn::Password,
+                ))?,
             url: required(KeePassXcColumn::Url)?,
             notes: required(KeePassXcColumn::Notes)?,
             totp: headers.find_variant(OptionalKeePassXcColumn::Totp),
@@ -171,23 +167,22 @@ impl TryFrom<KeePassXcTotp<'_>> for KeePassXcTotpDisposition {
             Some(prefix) if prefix.eq_ignore_ascii_case("otpauth://") => (),
             _ => return Ok(KeePassXcTotpDisposition::NotAnOtpUri),
         }
-        match AuthenticatorSecret::try_from(totp) {
-            Ok(mut authenticator) => {
+        match ExportedOtp::try_from(AuthenticatorSecret::try_from(totp))? {
+            ExportedOtp::Imported(mut authenticator) => {
                 if let ("", [_, ..]) = (
                     authenticator.website_url.trim(),
                     input.website_url.trim().as_bytes(),
                 ) {
                     input.website_url.clone_into(&mut authenticator.website_url);
                 }
-                let authenticator = authenticator.apply_inferred_website_url_if_empty()?;
+                let authenticator = authenticator
+                    .apply_inferred_website_url_if_empty()
+                    .map_err(CsvIssuerError::from)?;
                 Ok(KeePassXcTotpDisposition::Imported(authenticator))
             }
-            Err(ValidationError::AuthenticatorIssuerCatalogInvalid) => {
-                Err(KeePassXcImportError::InvalidIssuerCatalog(
-                    AuthenticatorIssuerHostsError::InvalidBundledCatalog,
-                ))
+            ExportedOtp::Absent | ExportedOtp::Unsupported => {
+                Ok(KeePassXcTotpDisposition::UnsupportedOtpUri)
             }
-            Err(_) => Ok(KeePassXcTotpDisposition::UnsupportedOtpUri),
         }
     }
 }
@@ -347,7 +342,7 @@ impl<'a> KeePassXcCsvInput<'a> {
         self.check()?.collect()
     }
     fn check(self) -> Result<CheckedKeePassXcCsv<'a>, KeePassXcImportError> {
-        let csv = BoundedCsv::try_from(self.text).map_err(|_| KeePassXcImportError::CsvTooLarge)?;
+        let csv = BoundedCsv::try_from(self.text)?;
         let rows = csv.bind::<KeePassXcColumns>(())?;
         Ok(CheckedKeePassXcCsv { rows })
     }

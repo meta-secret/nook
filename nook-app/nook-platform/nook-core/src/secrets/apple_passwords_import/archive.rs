@@ -5,12 +5,9 @@
 )]
 //! Stable Safari CSV candidate ordering and bounded reads.
 use super::super::import_support::archive::{
-    ArchiveEntry, ArchiveIndex, EntryError, OpenedArchive,
+    ArchiveEntry, ArchiveIndex, CsvExportError, OpenedArchive,
 };
-use super::{
-    ApplePasswordsArchiveError, ApplePasswordsCsvInput, ApplePasswordsImportError,
-    ApplePasswordsImportPlan,
-};
+use super::{ApplePasswordsCsvInput, ApplePasswordsImportError, ApplePasswordsImportPlan};
 use std::cmp::Ordering;
 use zeroize::Zeroizing;
 #[derive(derive_more::From)]
@@ -21,7 +18,7 @@ impl<'a> SafariArchive<'a> {
     fn candidates(mut self) -> Result<SelectedSafariCandidates<'a>, ApplePasswordsImportError> {
         let mut candidates = Vec::new();
         for index in self.archive.indices() {
-            let name = self.archive.name(index)?;
+            let name = self.archive.name(index).map_err(CsvExportError::from)?;
             let entry = SafariEntryName { name: &name };
             if entry.is_csv() {
                 candidates.push(SafariCsvCandidate {
@@ -61,19 +58,11 @@ impl<'a> SafariArchive<'a> {
         mut self,
         candidate: &SafariCsvCandidate,
     ) -> Result<ReadSafariCandidate<'a>, ApplePasswordsImportError> {
-        let csv = self.archive.read(ArchiveEntry::Csv(candidate.index))?;
+        let csv = self
+            .archive
+            .read(ArchiveEntry::Csv(candidate.index))
+            .map_err(CsvExportError::from)?;
         Ok(ReadSafariCandidate { archive: self, csv })
-    }
-}
-
-impl From<EntryError> for ApplePasswordsImportError {
-    fn from(error: EntryError) -> Self {
-        match error {
-            EntryError::TooLarge => Self::CsvTooLarge,
-            EntryError::Invalid | EntryError::Missing(_) => {
-                ApplePasswordsArchiveError::InvalidContents.into()
-            }
-        }
     }
 }
 
@@ -139,17 +128,19 @@ mod tests {
     };
     use super::{SafariArchive, SafariCsvPriority, SafariEntryName};
     use crate::SecretValue;
-    use crate::secrets::import_support::archive::{ArchiveError, BoundedExport, EntryError};
+    use crate::secrets::import_support::archive::{
+        ArchiveError, BoundedExport, CsvExportError, EntryError,
+    };
 
     #[test]
     fn archive_and_csv_size_failures_stay_distinct() {
         assert!(matches!(
-            ApplePasswordsImportError::from(ArchiveError::TooLarge),
-            ApplePasswordsImportError::ExportTooLarge
+            ApplePasswordsImportError::from(CsvExportError::Archive(ArchiveError::TooLarge)),
+            ApplePasswordsImportError::ExportTooLarge(_)
         ));
         assert!(matches!(
-            ApplePasswordsImportError::from(EntryError::TooLarge),
-            ApplePasswordsImportError::CsvTooLarge
+            ApplePasswordsImportError::from(CsvExportError::Entry(EntryError::TooLarge)),
+            ApplePasswordsImportError::CsvTooLarge(_)
         ));
     }
 
@@ -224,7 +215,7 @@ mod tests {
         assert!(matches!(
             ApplePasswordsExportInput::from(bytes.as_slice()).plan(),
             Err(ApplePasswordsImportError::InvalidArchive(
-                ApplePasswordsArchiveError::InvalidContents
+                ApplePasswordsArchiveError::InvalidContents(_)
             ))
         ));
         Ok(())

@@ -12,12 +12,13 @@ enum ExportFieldExclusion {
     UnsupportedValue,
 }
 use super::super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
-use super::{ProtonPassImportError, ProtonPassImportPlan, ProtonPassPasskeySkips};
+use super::{ProtonPassImportPlan, ProtonPassPasskeySkips};
 use crate::secrets::import_support::{
     ImportItemDisposition, ImportSkipReason, ImportedCardDetails, ImportedCardExpiry,
 };
 use crate::{LoginSecret, SecretValue, SecureNoteSecret};
 use identity::ProtonPassIdentityContent;
+use nook_auth2::JsonInputError;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -438,10 +439,10 @@ impl From<ProtonPassExpiration<'_>> for ImportedCardExpiry {
     }
 }
 impl TryFrom<&str> for ProtonPassExport {
-    type Error = ProtonPassImportError;
+    type Error = JsonInputError;
 
     fn try_from(json: &str) -> Result<Self, Self::Error> {
-        serde_json::from_str(json).map_err(|_| ProtonPassImportError::InvalidData)
+        serde_json::from_str(json).map_err(JsonInputError::from)
     }
 }
 

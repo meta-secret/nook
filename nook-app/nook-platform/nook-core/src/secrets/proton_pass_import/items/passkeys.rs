@@ -26,9 +26,11 @@ use base64::{
     },
 };
 use credential::Credential;
+use nook_auth2::Base64Failure;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, de::IgnoredAny};
 use std::fmt;
+use thiserror::Error;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 /// Upper bound for one encoded `content` value; ES256 credentials use < 1 KiB.
@@ -86,12 +88,43 @@ pub(super) struct ExportedKey {
     user_id: String,
 }
 
+/// Keep safe decoding and validation causes until the report counts a skip.
+#[derive(Debug, Error)]
+pub(super) enum ProtonPasskeyRejection {
+    #[error("unsupported Proton Pass credential: {0:?}")]
+    Skipped(Reason),
+    #[error("invalid Proton Pass passkey encoding for {field:?}")]
+    Encoding {
+        field: Field,
+        #[source]
+        source: Base64Failure,
+    },
+    #[error("invalid Proton Pass passkey")]
+    Credential(#[from] PasskeyImportRejection),
+}
+
+impl From<Reason> for ProtonPasskeyRejection {
+    fn from(reason: Reason) -> Self {
+        Self::Skipped(reason)
+    }
+}
+
+impl From<ProtonPasskeyRejection> for Reason {
+    fn from(rejection: ProtonPasskeyRejection) -> Self {
+        match rejection {
+            ProtonPasskeyRejection::Skipped(reason) => reason,
+            ProtonPasskeyRejection::Encoding { field, .. } => Self::Base64(field),
+            ProtonPasskeyRejection::Credential(error) => Self::from(error),
+        }
+    }
+}
+
 /// Standard or URL-safe Base64, padded or not, as written by export clients.
 impl Field {
     const CONFIG: GeneralPurposeConfig =
         GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent);
 
-    fn decode(self, encoded: &str) -> Result<Zeroizing<Vec<u8>>, Reason> {
+    fn decode(self, encoded: &str) -> Result<Zeroizing<Vec<u8>>, ProtonPasskeyRejection> {
         let alphabet = if encoded.contains(['-', '_']) {
             &alphabet::URL_SAFE
         } else {
@@ -100,7 +133,10 @@ impl Field {
         let mut decoded = Zeroizing::new(Vec::new());
         GeneralPurpose::new(alphabet, Self::CONFIG)
             .decode_vec(encoded, &mut decoded)
-            .map_err(|_| Reason::Base64(self))?;
+            .map_err(|error| ProtonPasskeyRejection::Encoding {
+                field: self,
+                source: error.into(),
+            })?;
         Ok(decoded)
     }
 }
@@ -161,11 +197,11 @@ impl Converted {
     fn append(mut self, entry: Entry) -> Self {
         let outcome = match entry {
             Entry::Key(key) => SecretValue::try_from(*key),
-            Entry::Malformed(_) => Err(Reason::MalformedEntry),
+            Entry::Malformed(_) => Err(Reason::MalformedEntry.into()),
         };
         match outcome {
             Ok(value) => self.records.push(value),
-            Err(reason) => self.skips = self.skips.record(reason),
+            Err(rejection) => self.skips = self.skips.record(Reason::from(rejection)),
         }
         self
     }
@@ -175,44 +211,44 @@ impl From<PasskeyImportRejection> for Reason {
     fn from(rejection: PasskeyImportRejection) -> Self {
         match rejection {
             PasskeyImportRejection::CounterExhausted => Self::CounterExhausted,
-            PasskeyImportRejection::InvalidKey => Self::InvalidKey,
-            PasskeyImportRejection::InvalidRecord(field) => Self::InvalidRecord(field),
+            PasskeyImportRejection::InvalidKey(_) => Self::InvalidKey,
+            PasskeyImportRejection::InvalidRecord { field, .. } => Self::InvalidRecord(field),
         }
     }
 }
 
 impl TryFrom<ExportedKey> for SecretValue {
-    type Error = Reason;
+    type Error = ProtonPasskeyRejection;
 
     fn try_from(export: ExportedKey) -> Result<Self, Self::Error> {
         let Encoded(content) = &export.content;
         if content.len() > MAX_CONTENT_LEN {
-            return Err(Reason::ContentTooLarge);
+            return Err(Reason::ContentTooLarge.into());
         }
         let bytes = Field::Content.decode(content)?;
         let credential = Credential::open(&bytes)?;
         let key = ImportedEs256Key::try_from(&credential)?;
         credential.check_extensions()?;
         if !export.rp_id.is_empty() && !export.rp_id.eq_ignore_ascii_case(credential.rp_id()) {
-            return Err(Reason::RpIdMismatch);
+            return Err(Reason::RpIdMismatch.into());
         }
         if Field::CredentialId
             .decode(&export.credential_id)?
             .as_slice()
             != credential.credential_id()
         {
-            return Err(Reason::CredentialIdMismatch);
+            return Err(Reason::CredentialIdMismatch.into());
         }
         let user_handle = credential.user_handle()?;
         if !export.user_handle.is_empty()
             && Field::UserHandle.decode(&export.user_handle)?.as_slice() != user_handle
         {
-            return Err(Reason::UserHandleMismatch);
+            return Err(Reason::UserHandleMismatch.into());
         }
         if !export.user_id.is_empty()
             && Field::UserId.decode(&export.user_id)?.as_slice() != user_handle
         {
-            return Err(Reason::UserIdMismatch);
+            return Err(Reason::UserIdMismatch.into());
         }
         PasskeySecret::try_from(PasskeyImport {
             rp_id: credential.rp_id(),
@@ -225,7 +261,7 @@ impl TryFrom<ExportedKey> for SecretValue {
             signature_count: credential.signature_count(),
         })
         .map(Self::Passkey)
-        .map_err(Reason::from)
+        .map_err(ProtonPasskeyRejection::from)
     }
 }
 

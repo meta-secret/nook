@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Original CSV reader and admitted columns consume ordered conversion.
+use super::super::import_support::archive::CsvExportError;
 use super::super::import_support::{
     CsvHeaders, CsvRecordFields, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata,
 };
@@ -15,8 +16,7 @@ use zeroize::Zeroizing;
 
 use crate::secrets::import_support::csv_reader::{
     BoundCsv, BoundedCsv, CsvAdmission, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema,
-    ExportedOtp, LoginFields, MissingPasswordColumn, RequiredPasswordColumn,
-    RequiredPasswordHeader,
+    ExportedOtp, LoginFields, RequiredPasswordColumn, RequiredPasswordHeader,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
@@ -24,12 +24,6 @@ use crate::secrets::import_support::csv_reader::{
 enum OptionalApplePasswordsColumn {
     Notes,
     OtpAuth,
-}
-
-impl From<MissingPasswordColumn> for ApplePasswordsImportError {
-    fn from(_: MissingPasswordColumn) -> Self {
-        Self::MissingColumn(ApplePasswordsColumn::Password)
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -77,8 +71,7 @@ impl<'a> ApplePasswordsCsvInput<'a> {
         self.check()?.collect()
     }
     fn check(self) -> Result<CheckedApplePasswordsCsv<'a>, ApplePasswordsImportError> {
-        let csv =
-            BoundedCsv::try_from(self.text).map_err(|_| ApplePasswordsImportError::CsvTooLarge)?;
+        let csv = BoundedCsv::try_from(self.text).map_err(CsvExportError::from)?;
         CheckedApplePasswordsCsv::try_from(csv)
     }
 }
@@ -119,7 +112,11 @@ impl TryFrom<&StringRecord> for ApplePasswordColumns {
             title: required(ApplePasswordsColumn::Title)?,
             url: required(ApplePasswordsColumn::Url)?,
             username: required(ApplePasswordsColumn::Username)?,
-            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(&headers))?,
+            password: RequiredPasswordHeader::Standard(&headers)
+                .find()
+                .require_password(ApplePasswordsImportError::MissingColumn(
+                    ApplePasswordsColumn::Password,
+                ))?,
             notes: headers.find_variant(OptionalApplePasswordsColumn::Notes),
             otp_auth: headers.find_variant(OptionalApplePasswordsColumn::OtpAuth),
         })
