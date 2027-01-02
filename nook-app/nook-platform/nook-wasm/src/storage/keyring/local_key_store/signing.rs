@@ -5,6 +5,7 @@
 )]
 //! Signing material bound to independently protected local keyring entries.
 use crate::LocalKeyStoreDbLoadForStore;
+use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
 use crate::{NookDatabase, NookError};
 use nook_core::{AgeArmoredCiphertext, LocalKeyStoreEntry, WrappedDeviceIdentity};
 use nook_core::{
@@ -93,7 +94,7 @@ impl KeyringMemberSigner<'_> {
         }
         let seed = entry
             .open_signing_seed(self.app_key)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(KeyringOperationError::Membership)?;
         self.verify(seed)
     }
 
@@ -105,8 +106,8 @@ impl KeyringMemberSigner<'_> {
             MemberSigner::Passkey(seed) => self.verify(seed.clone()),
             MemberSigner::Installation => match self.history {
                 SignerHistory::Unassigned => {
-                    let (identity, seed) = SigningIdentity::generate()
-                        .map_err(|error| NookError::Database(error.to_string()))?;
+                    let (identity, seed) =
+                        SigningIdentity::generate().map_err(KeyringOperationError::Signing)?;
                     Ok(CheckedKeyringSigningMaterial {
                         keyring_id: self.keyring_id.clone(),
                         app_id: self.app_key.app_id().clone(),
@@ -125,8 +126,7 @@ impl KeyringMemberSigner<'_> {
     }
 
     fn verify(self, seed: SigningSeedHex) -> Result<CheckedKeyringSigningMaterial, NookError> {
-        let identity = SigningIdentity::try_from(&seed)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let identity = SigningIdentity::try_from(&seed).map_err(KeyringOperationError::Signing)?;
         if let SignerHistory::Established(expected) = self.history
             && *expected != DeviceSigningPublicKey::from(&identity)
         {
@@ -179,7 +179,8 @@ impl CheckedKeyringSigningMaterial {
         }
         self.seed
             .seal_for(owner.app_key)
-            .map_err(|error| NookError::Database(error.to_string()))
+            .map_err(KeyringOperationError::Membership)
+            .map_err(NookError::from)
     }
 
     pub(crate) fn identity(&self) -> &SigningIdentity {
@@ -222,12 +223,10 @@ impl LocalKeyringSigner<'_> {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadOnly)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring signing key load error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring signing key store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::SigningLoad(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::SigningStore(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
             store: &store,
@@ -254,9 +253,10 @@ impl LocalKeyringSigner<'_> {
             app_key,
         })?
         .open(existing)?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring signing key completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .map_err(|error| KeyringStoreError::SigningCompletion(error.into()))?;
         Ok(signing)
     }
 }
@@ -277,8 +277,11 @@ mod tests {
         let request = other.prepare_local_protection(NookDatabase::passkey_fixture(&other)?)?;
         assert!(matches!(
             signer.protect(request),
-            Err(NookError::MultiDevice(nook_core::MultiDeviceError::InvalidDeviceIdentity(message)))
-                if message == "local key store app id does not match the unlocked app key"
+            Err(NookError::MultiDevice(
+                nook_core::MultiDeviceError::InvalidDeviceIdentity(
+                    nook_auth2::DeviceIdentityFailure::AppIdMismatch
+                )
+            ))
         ));
         Ok(())
     }

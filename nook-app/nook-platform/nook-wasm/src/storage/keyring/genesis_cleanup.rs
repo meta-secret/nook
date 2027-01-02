@@ -5,6 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+use crate::storage::keyring::KeyringStoreError;
 use crate::{NookDatabase, NookError};
 use rexie::TransactionMode;
 
@@ -21,35 +22,35 @@ impl SimpleGenesisCompletion<'_> {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Genesis cleanup error: {error:?}")))?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Genesis cleanup store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::GenesisStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::GenesisStore(error.into()))?;
         let id = serde_wasm_bindgen::to_value(PENDING_SIMPLE_GENESIS_KEY)
-            .map_err(|error| NookError::IndexedDb(format!("Genesis key error: {error:?}")))?;
-        let current = store.get(id.clone()).await.map_err(|error| {
-            NookError::IndexedDb(format!("Genesis cleanup read error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::GenesisKey(error.into()))?;
+        let current = store
+            .get(id.clone())
+            .await
+            .map_err(|error| KeyringStoreError::GenesisRead(error.into()))?;
         if let Some(current) = current.filter(|value| !value.is_undefined() && !value.is_null()) {
-            let raw: String = serde_wasm_bindgen::from_value(current).map_err(|error| {
-                NookError::IndexedDb(format!("Genesis cleanup decode error: {error:?}"))
-            })?;
+            let raw: String = serde_wasm_bindgen::from_value(current)
+                .map_err(|error| KeyringStoreError::GenesisDecode(error.into()))?;
             let pending = PendingSimpleGenesis::try_from(raw.as_str())?;
             if pending.store_id == completed.store_id
                 && pending.keyring_id == completed.keyring_id
                 && pending.created_at == completed.created_at
             {
-                store.delete(id).await.map_err(|error| {
-                    NookError::IndexedDb(format!("Genesis cleanup delete error: {error:?}"))
-                })?;
+                store
+                    .delete(id)
+                    .await
+                    .map_err(|error| KeyringStoreError::GenesisDelete(error.into()))?;
             }
         }
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Genesis cleanup completion error: {error:?}"))
-            })
+            .map_err(|error| KeyringStoreError::GenesisCompletion(error.into()))
+            .map_err(NookError::from)
     }
 }

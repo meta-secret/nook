@@ -7,6 +7,7 @@
 use super::super::indexed_db;
 use crate::NookError;
 use crate::StoredStringRecord;
+use crate::storage::keyring::KeyringStoreError;
 use crate::{IndexedDbUpdate, NookDatabase};
 use indexed_db::{AtomicStringWrite, StringUpdateGuard, StringUpdateResult};
 use nook_core::{AgeArmoredCiphertext, KeyringVaultEventId, StoreId};
@@ -404,37 +405,32 @@ impl<'a> KeyringReconciliationStore<'a> {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Reconciliation cleanup error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Reconciliation cleanup store error: {error:?}"))
-        })?;
-        let id = serde_wasm_bindgen::to_value(&self.key).map_err(|error| {
-            NookError::IndexedDb(format!("Reconciliation cleanup key error: {error:?}"))
-        })?;
-        let current = store.get(id.clone()).await.map_err(|error| {
-            NookError::IndexedDb(format!("Reconciliation cleanup read error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::ReconciliationStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::ReconciliationStore(error.into()))?;
+        let id = serde_wasm_bindgen::to_value(&self.key)
+            .map_err(|error| KeyringStoreError::ReconciliationKey(error.into()))?;
+        let current = store
+            .get(id.clone())
+            .await
+            .map_err(|error| KeyringStoreError::ReconciliationRead(error.into()))?;
         if let Some(current) = current.filter(|value| !value.is_undefined() && !value.is_null()) {
-            let raw: String = serde_wasm_bindgen::from_value(current).map_err(|error| {
-                NookError::IndexedDb(format!("Reconciliation cleanup decode error: {error:?}"))
-            })?;
+            let raw: String = serde_wasm_bindgen::from_value(current)
+                .map_err(|error| KeyringStoreError::ReconciliationDecode(error.into()))?;
             if predicate(&raw)? {
-                store.delete(id).await.map_err(|error| {
-                    NookError::IndexedDb(format!("Reconciliation cleanup delete error: {error:?}"))
-                })?;
+                store
+                    .delete(id)
+                    .await
+                    .map_err(|error| KeyringStoreError::ReconciliationDelete(error.into()))?;
             }
         }
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!(
-                    "Reconciliation cleanup completion error: {error:?}"
-                ))
-            })
+            .map_err(|error| KeyringStoreError::ReconciliationCompletion(error.into()))
+            .map_err(NookError::from)
     }
     async fn update(&self, update: ReconciliationUpdate) -> Result<(), NookError> {
         let store_id = self.store_id;

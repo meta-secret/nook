@@ -1,4 +1,5 @@
 //! One directory snapshot and its still-open write transaction.
+use crate::storage::keyring::KeyringStoreError;
 use crate::{KeyringDbWriteKeyringDirectory, NookDatabase, NookError};
 use nook_core::{Keyring, KeyringDirectory};
 use rexie::{Store, Transaction, TransactionMode};
@@ -24,10 +25,10 @@ impl DirectoryEdit {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Keyring update error: {error:?}")))?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring update store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::DirectoryStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::DirectoryStore(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         Ok(Self {
             directory,
@@ -51,8 +52,7 @@ impl DirectoryPublication {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring update completion error: {error:?}"))
-            })
+            .map_err(|error| KeyringStoreError::DirectoryCompletion(error.into()))
+            .map_err(NookError::from)
     }
 }

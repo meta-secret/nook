@@ -68,13 +68,11 @@ mod tests {
         let first_signing_public_key = key_store
             .entry(&first.keyring.keyring_id)
             .require_protected()?
-            .signing_public_key(&first_key)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .signing_public_key(&first_key)?;
         let second_signing_public_key = key_store
             .entry(&second.keyring.keyring_id)
             .require_protected()?
-            .signing_public_key(&second_key)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .signing_public_key(&second_key)?;
         assert_ne!(first_signing_public_key, second_signing_public_key);
         NookDatabase::select_local_keyring(first.keyring.keyring_id.clone()).await?;
         let selected = match NookDatabase::load_selected_entry().await? {
@@ -85,9 +83,7 @@ mod tests {
         }?;
         assert_eq!(selected.app_id(), first_key.app_id());
         assert_eq!(
-            selected
-                .signing_public_key(&first_key)
-                .map_err(|error| NookError::Database(error.to_string()))?,
+            selected.signing_public_key(&first_key)?,
             first.signing_public_key
         );
 

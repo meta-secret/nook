@@ -12,6 +12,7 @@ use crate::LocalKeyStoreDbLoadForStore;
 #[cfg(test)]
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::storage::keyring;
+use crate::storage::keyring::KeyringOperationError;
 #[cfg(test)]
 use crate::{
     KeyringDbEnsureLocalKeyringForAppKey, KeyringDbGenerateVaultDekForKeyring,
@@ -70,7 +71,7 @@ impl RecoveryPlanning<'_> {
         }
         directory
             .validate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(KeyringOperationError::Membership)?;
         Ok(RecoveryState {
             directory,
             key_store: LocalKeyStore::empty(),
@@ -122,9 +123,9 @@ impl RecoveryPlanning<'_> {
             .await?;
         let scope = if let KeyringSelection::Selected(keyring_id) = self.target_entry(&key_store)? {
             let prior_selection = directory.selection().clone();
-            let removed = key_store.remove(&keyring_id).map_err(|rejected| {
-                NookError::Database(nook_core::MultiDeviceError::from(rejected).to_string())
-            })?;
+            let removed = key_store
+                .remove(&keyring_id)
+                .map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
             key_store = removed.key_store;
             let entry = removed.entry;
             let retired_keyring_id = keyring_id;
@@ -133,7 +134,7 @@ impl RecoveryPlanning<'_> {
                     keyring_id: entry.keyring_id(),
                     app_id: entry.app_id(),
                 })
-                .map_err(|error| NookError::Database(error.to_string()))?;
+                .map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
             let surviving_selection = match prior_selection {
                 KeyringSelection::Selected(keyring_id)
                     if matches!(
@@ -148,11 +149,11 @@ impl RecoveryPlanning<'_> {
             if let KeyringSelection::Selected(keyring_id) = surviving_selection {
                 directory = directory
                     .select(&keyring_id)
-                    .map_err(|error| NookError::Database(error.to_string()))?;
+                    .map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
             } else if let Some(next) = key_store.entries().first() {
                 directory = directory
                     .select(next.keyring_id())
-                    .map_err(|error| NookError::Database(error.to_string()))?;
+                    .map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
             } else {
                 directory = directory.clear_selection();
             }
@@ -176,7 +177,7 @@ impl RecoveryPlanning<'_> {
         };
         directory
             .validate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(KeyringOperationError::Membership)?;
         Ok(RecoveryState {
             directory,
             key_store,
@@ -281,8 +282,7 @@ mod tests {
         assert_ne!(replacement.keyring_id, pending.keyring_id);
         NookDatabase::load_keyring_directory()
             .await?
-            .validate_vault_enrollment(&replacement_key, &store_id)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .validate_vault_enrollment(&replacement_key, &store_id)?;
         assert!(matches!(
             PendingSimpleGenesis::load_for_store(store_id.as_str()).await?,
             SimpleGenesisProgress::NotPending
@@ -307,7 +307,7 @@ mod tests {
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: RETIRED_APP_IDS_KEY,
             value: &serde_json::to_string(&vec![earlier_key.app_id()])
-                .map_err(|error| NookError::IndexedDb(error.to_string()))?,
+                .map_err(NookError::JsonEncoding)?,
         })
         .await?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
@@ -642,7 +642,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(NookError::IndexedDb(message)) if message == "Local key store decode error"
+            Err(error @ NookError::KeyringOperation(KeyringOperationError::KeysDecode(_))) if error.to_string() == "IndexedDB error: Local key store decode error"
         ));
         assert_eq!(
             NookDatabase::idb_get_string(KEYRING_DIRECTORY_KEY).await?,
@@ -701,8 +701,7 @@ mod tests {
 
         let preserved = PendingSimpleGenesis::try_from(
             PendingSimpleGenesis::load_for_store(pending.store_id.as_str()).await?,
-        )
-        .map_err(|_| NookError::IndexedDb("Pending Simple genesis was erased".to_owned()))?;
+        )?;
         assert_eq!(preserved.keyring_id, first.keyring.keyring_id);
         recovery.complete().await?;
         NookDatabase::clear_local_key_store_for_test().await?;

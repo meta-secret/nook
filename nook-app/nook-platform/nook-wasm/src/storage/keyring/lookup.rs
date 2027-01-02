@@ -4,6 +4,7 @@ use super::{
     LocalKeyProtection, LocalKeyStoreDbEntryForAppIdFromStore, LocalKeyStoreDbLoadForStore,
     NookDatabase, NookError, TransactionMode,
 };
+use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
 use nook_core::{Keyring, LocalKeyStoreEntry};
 
 enum ProjectionAppSelection {
@@ -64,19 +65,16 @@ impl NookDatabase {
             ProjectionAppSelection::Persisted
         } else {
             ProjectionAppSelection::Requested(
-                AppId::parse(session_app_id)
-                    .map_err(|error| NookError::Database(error.to_string()))?,
+                AppId::parse(session_app_id).map_err(KeyringOperationError::Validation)?,
             )
         };
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring projection transaction error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring projection store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::ProjectionStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::ProjectionStore(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
             store: &store,
@@ -106,9 +104,10 @@ impl NookDatabase {
             }
             LocalKeyProtection::Unprotected => ProtectedKeyringLookup::Unconfigured,
         };
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring projection completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .map_err(|error| KeyringStoreError::ProjectionCompletion(error.into()))?;
         Ok(LocalKeyringProjection {
             directory,
             key_store,
@@ -146,7 +145,8 @@ impl NookDatabase {
                 .selected()
                 .cloned()
                 .map(SelectedKeyring::Selected)
-                .map_err(|error| NookError::Database(error.to_string())),
+                .map_err(KeyringOperationError::Membership)
+                .map_err(NookError::from),
         }
     }
 }
