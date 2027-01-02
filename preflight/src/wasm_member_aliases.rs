@@ -1,9 +1,11 @@
 use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier, ReferenceName};
 use crate::javascript_scopes::{
-    BindingProvenance, ScopeAdmissionFailure, ScopedBinding, VisibleBinding,
+    BindingProvenance, BindingQuery, BindingVisibility, ScopeAdmissionFailure, ScopedBinding,
+    VisibleBinding,
 };
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_inventory::WasmTypeInventory;
+use crate::wasm_module_sources::DeclarationScope;
 use crate::wasm_module_sources::inputs::ModuleSource;
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
@@ -193,7 +195,7 @@ impl CallableAliasInventory {
                 aliases,
                 module,
             }),
-            ModuleOrigin::Incomplete => return tracked,
+            ModuleOrigin::Unavailable | ModuleOrigin::Incomplete => return tracked,
             ModuleOrigin::Unrelated => {
                 let ReceiverType::Class(owner) = aliases.receiver_type(aliases.value) else {
                     return tracked;
@@ -489,22 +491,52 @@ impl CallableAliasInventory {
     }
 
     fn identifier(&self, reference: CallableReference<'_>) -> CallableBinding {
-        match self.imported.get(&reference.name) {
-            Some(name)
-                if ScopedBinding::root_binding_is_visible(
-                    reference.node,
-                    name,
-                    reference.source,
-                ) =>
+        let Some(name) = self.imported.get(&reference.name) else {
+            return self.scoped_callable(reference);
+        };
+        let query = BindingQuery {
+            name,
+            source: reference.source,
+        };
+        match query.root_visibility(reference.node) {
+            BindingVisibility::Visible => CallableBinding::Imported(reference.name),
+            BindingVisibility::Shadowed | BindingVisibility::OutsideScope => match self
+                .scoped_callable(reference)
             {
-                CallableBinding::Imported(reference.name)
-            }
-            Some(_) => match self.scoped_callable(reference) {
                 CallableBinding::Shadowed | CallableBinding::Unbound => CallableBinding::Shadowed,
                 visible @ (CallableBinding::Scoped(_) | CallableBinding::Imported(_)) => visible,
             },
-            None => self.scoped_callable(reference),
         }
+    }
+
+    #[must_use]
+    pub(super) fn collect_named_callable_copy_alias(mut self, member: MemberBinding<'_>) -> Self {
+        let MemberBinding { binding, aliases } = member;
+        let "identifier" = binding.kind() else {
+            return self;
+        };
+        let ObjectValue::Identifier(reference) = ObjectValue::from(aliases) else {
+            return self;
+        };
+        let original = match self.identifier(reference) {
+            CallableBinding::Imported(name) | CallableBinding::Scoped(name) => name,
+            CallableBinding::Shadowed | CallableBinding::Unbound => return self,
+        };
+        let ReferenceName::Static(local) = aliases.source.name(binding) else {
+            return self;
+        };
+        self = self.renamed(Rename {
+            site: binding,
+            first_line: aliases.first_line,
+            original: &original,
+            local: &local,
+        });
+        if let Some(declarator) = binding.parent()
+            && let DeclarationScope::Program = DeclarationScope::from(declarator)
+        {
+            self.imported.insert(local);
+        }
+        self
     }
 
     fn object_member(&self, aliases: WasmMemberAliases<'_>) -> MemberResolution {

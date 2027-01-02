@@ -2,9 +2,9 @@ use crate::javascript_references::{
     CheckedSource, JavaScriptName, ModuleLoad, ModuleSpecifier, ReferenceName,
 };
 use crate::javascript_scopes::{BindingProvenance, ScopeAdmissionFailure, ScopedBinding};
-use crate::wasm_dynamic_aliases::{AliasResolutionFailure, DynamicWasmAliases};
-use crate::wasm_module_sources::WasmModuleSources;
+use crate::wasm_dynamic_aliases::{AliasResolutionFailure, NamespaceScope};
 use crate::wasm_module_sources::inputs::ModuleSource;
+use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery, WasmModuleSources};
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
@@ -30,7 +30,7 @@ enum CallbackReceiver {
     Dynamic,
     Incomplete,
     ShadowedRequire,
-    Foreign,
+    Unresolved(ExportResolutionFailure),
 }
 
 impl From<DynamicWasmCallables<'_>> for CallbackReceiver {
@@ -58,9 +58,9 @@ impl From<DynamicWasmCallables<'_>> for CallbackReceiver {
             module: &module,
             source_path: scan.source_path,
         };
-        match origin.is_wasm_callable_source() {
-            true => Self::Module(module),
-            false => Self::Foreign,
+        match origin.resolve() {
+            Ok(module) => Self::Module(module),
+            Err(reason) => Self::Unresolved(reason),
         }
     }
 }
@@ -98,20 +98,22 @@ impl ScopedCallableInventory {
         else {
             return self;
         };
-        match DynamicWasmAliases::wasm_module_specifier(
-            value,
-            scan.source,
-            scan.source_path,
-            scan.wasm_namespace_bindings,
-            &self.scoped_wasm_namespaces,
-        ) {
+        match (NamespaceScope {
+            source: scan.source,
+            source_path: scan.source_path,
+            imported: scan.wasm_namespace_bindings,
+            scoped: &self.scoped_wasm_namespaces,
+        })
+        .resolve(value)
+        {
             Ok(module) => self.collect_pattern(ModulePattern {
                 scan,
                 pattern,
                 module: &module,
             }),
             Err(
-                AliasResolutionFailure::UnresolvedBinding
+                AliasResolutionFailure::Export(_)
+                | AliasResolutionFailure::UnresolvedBinding
                 | AliasResolutionFailure::UnsupportedBinding
                 | AliasResolutionFailure::MissingModuleArgument
                 | AliasResolutionFailure::NotModuleLoad
@@ -133,7 +135,10 @@ impl ScopedCallableInventory {
             | CallbackReceiver::Dynamic
             | CallbackReceiver::Incomplete
             | CallbackReceiver::ShadowedRequire
-            | CallbackReceiver::Foreign => return self,
+            // Only a resolved namespace can bind a callback parameter.
+            // Fatal dependency errors are retained by ModuleInputs::finish.
+            | CallbackReceiver::Unresolved(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)
+                | ExportResolutionFailure::NoMatchingExport | ExportResolutionFailure::RepeatedExport | ExportResolutionFailure::NoMatchingFactory) => return self,
         };
         let Some(arguments) = scan.node.child_by_field_name("arguments") else {
             return self;
@@ -212,21 +217,28 @@ impl ScopedCallableInventory {
             binding,
         } = candidate;
         let scan = context.scan;
-        let name = match scan.source.name(authored) {
-            ReferenceName::Static(name)
-                if scan.callable_names.contains(&name)
-                    && WasmModuleSources::is_wasm_callable_export(
-                        context.module,
-                        &name,
-                        scan.source_path,
-                    ) =>
-            {
-                name
-            }
+        let exported = match scan.source.name(authored) {
+            ReferenceName::Static(name) if scan.callable_names.contains(&name) => name,
             ReferenceName::Static(_)
             | ReferenceName::Dynamic
             | ReferenceName::Unsupported
             | ReferenceName::Incomplete => return self,
+        };
+        let query = SymbolQuery {
+            module: context.module,
+            exported_name: &exported,
+            source_path: scan.source_path,
+        };
+        let name = match query.resolve() {
+            Ok(name) => name,
+            // Skip this property only. The scan owner handles unreadable modules.
+            Err(
+                ExportResolutionFailure::Read(_)
+                | ExportResolutionFailure::Module(_)
+                | ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::RepeatedExport
+                | ExportResolutionFailure::NoMatchingFactory,
+            ) => return self,
         };
         let scoped =
             ScopedBinding::from_declaration(binding, scan.source, BindingProvenance::Callable)

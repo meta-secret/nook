@@ -81,17 +81,16 @@ impl RuntimeReceivers {
             return direct;
         };
         match site.source.name(reference) {
-            ReferenceName::Static(name)
-                if ScopedBinding::scoped_binding_is_visible(
-                    reference,
-                    &name,
-                    site.source,
-                    &self.bindings,
-                ) =>
-            {
-                RuntimeReceiver::Scoped
-            }
-            ReferenceName::Static(_) | ReferenceName::Unsupported => RuntimeReceiver::Unrecognized,
+            ReferenceName::Static(name) => match ScopedBinding::visible_scoped_binding(
+                reference,
+                &name,
+                site.source,
+                &self.bindings,
+            ) {
+                VisibleBinding::Visible(_) => RuntimeReceiver::Scoped,
+                VisibleBinding::OutsideScope => RuntimeReceiver::Unrecognized,
+            },
+            ReferenceName::Unsupported => RuntimeReceiver::Unrecognized,
             ReferenceName::Dynamic => RuntimeReceiver::Dynamic,
             ReferenceName::Incomplete => RuntimeReceiver::Incomplete,
         }

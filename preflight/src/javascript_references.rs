@@ -1,5 +1,5 @@
 use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure, ModuleArgument};
-use crate::javascript_scopes::{RequireOrigin, ScopedBinding};
+use crate::javascript_scopes::{BindingQuery, BindingVisibility, GlobalOrigin};
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 pub(crate) use crate::wasm_module_sources::ModuleSpecifier;
 use std::collections::HashMap;
@@ -179,19 +179,27 @@ impl TryFrom<JavaScriptLiteral<'_>> for CheckedSource {
         }
         .visit(root)?;
         // The containing scope can shadow require with a later declaration.
-        let loader = match requires.as_slice() {
-            [] => return Ok(checked),
-            _ => checked.require_origin(program),
+        let Some(first) = requires.first() else {
+            return Ok(checked);
         };
+        let loader = BindingQuery {
+            name: &first.name,
+            source: &checked,
+        }
+        .global_origin(program);
         for PendingRequire { call, callee, name } in requires {
             let id = call.node.into();
+            let binding = BindingQuery {
+                name: &name,
+                source: &checked,
+            };
             let load = match loader {
-                RequireOrigin::Ambient
-                    if ScopedBinding::root_binding_is_visible(callee, &name, &checked) =>
+                GlobalOrigin::Ambient
+                    if matches!(binding.root_visibility(callee), BindingVisibility::Visible) =>
                 {
                     Loader::Require.admit(call)?
                 }
-                RequireOrigin::Ambient | RequireOrigin::Local => ModuleLoad::ShadowedRequire,
+                GlobalOrigin::Ambient | GlobalOrigin::Local => ModuleLoad::ShadowedRequire,
             };
             checked.loads.insert(id, load);
         }

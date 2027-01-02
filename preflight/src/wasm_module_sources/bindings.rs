@@ -2,7 +2,7 @@ use super::{ForwardedExport, ModuleSpecifier};
 use crate::javascript_references::{
     CheckedSource, ImportStatement, JavaScriptName, ModuleLoad, NamespaceImport, ReferenceName,
 };
-use crate::javascript_scopes::ScopedBinding;
+use crate::javascript_scopes::{BindingQuery, BindingVisibility};
 use std::collections::HashMap;
 use std::iter;
 use tree_sitter::Node;
@@ -186,7 +186,7 @@ struct ImportClause<'tree> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum DeclarationScope {
+pub(crate) enum DeclarationScope {
     Program,
     Exported,
     Nested,
@@ -329,6 +329,7 @@ pub(super) enum BindingOrigin {
 /// Only checked roles enter the module's binding and forwarding tables.
 /// Declarators use the complete set of static imports, including hoisted ones.
 pub(super) struct ModuleBindings<'tree> {
+    pub(super) program: Node<'tree>,
     pub(super) source: &'tree CheckedSource,
     pub(super) imports: HashMap<JavaScriptName, ImportOrigin>,
     pub(super) declarations: HashMap<Node<'tree>, Declarator>,
@@ -341,6 +342,7 @@ impl<'tree> From<ModuleSyntax<'tree>> for ModuleBindings<'tree> {
             declarators,
         } = BindingSyntax::default().collect(syntax);
         let mut bindings = Self {
+            program: syntax.node,
             source: syntax.source,
             imports,
             declarations: HashMap::new(),
@@ -414,12 +416,18 @@ impl ModuleBindings<'_> {
             ReferenceName::Dynamic | ReferenceName::Unsupported => return BindingOrigin::Other,
             ReferenceName::Incomplete => return BindingOrigin::Incomplete,
         };
-        match self.imports.get(&name) {
-            None => BindingOrigin::Unbound,
-            Some(origin) if ScopedBinding::root_binding_is_visible(node, &name, self.source) => {
-                BindingOrigin::Imported(origin.clone())
+        let Some(origin) = self.imports.get(&name) else {
+            return BindingOrigin::Unbound;
+        };
+        let query = BindingQuery {
+            name: &name,
+            source: self.source,
+        };
+        match query.root_visibility(node) {
+            BindingVisibility::Visible => BindingOrigin::Imported(origin.clone()),
+            BindingVisibility::Shadowed | BindingVisibility::OutsideScope => {
+                BindingOrigin::Shadowed
             }
-            Some(_) => BindingOrigin::Shadowed,
         }
     }
 

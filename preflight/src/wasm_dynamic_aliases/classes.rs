@@ -1,10 +1,12 @@
 use super::resolution::ValueAssignment;
 use super::{AliasResolutionFailure, DynamicWasmAliases};
 use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier, ReferenceName};
-use crate::javascript_scopes::{Assignment, BindingProvenance, ScopedBinding};
+use crate::javascript_scopes::{
+    Assignment, BindingProvenance, BindingQuery, BindingVisibility, ScopedBinding,
+};
 use crate::wasm_member_aliases::WasmMemberAliases;
-use crate::wasm_module_sources::WasmModuleSources;
 use crate::wasm_module_sources::inputs::ModuleSource;
+use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery};
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
@@ -28,22 +30,17 @@ impl RootClass {
         let Some(class) = classes.get(&full_name) else {
             return Self::Unbound;
         };
-        let (binding, root) = match reference.kind() {
-            "identifier" => (reference, full_name),
-            "member_expression" | "subscript_expression" => {
-                let Some(object) = reference.child_by_field_name("object") else {
-                    return Self::Unbound;
-                };
-                let ReferenceName::Static(owner) = source.name(object) else {
-                    return Self::Unbound;
-                };
-                (object, owner)
-            }
+        match reference.kind() {
+            "identifier" | "member_expression" | "subscript_expression" => {}
             _ => return Self::Unbound,
+        }
+        let query = BindingQuery {
+            name: &full_name,
+            source,
         };
-        match ScopedBinding::root_binding_is_visible(binding, &root, source) {
-            true => Self::Visible(class.clone()),
-            false => Self::Shadowed,
+        match query.root_visibility(reference) {
+            BindingVisibility::Visible => Self::Visible(class.clone()),
+            BindingVisibility::Shadowed | BindingVisibility::OutsideScope => Self::Shadowed,
         }
     }
 }
@@ -86,13 +83,14 @@ impl ClassScope<'_> {
         let ReferenceName::Static(name) = self.source.name(reference) else {
             return Err(AliasResolutionFailure::UnsupportedBinding);
         };
-        match self.classes.get(&name) {
-            Some(class)
-                if ScopedBinding::root_binding_is_visible(reference, &name, self.source) =>
-            {
-                return Ok(class.clone());
-            }
-            Some(_) | None => {}
+        let query = BindingQuery {
+            name: &name,
+            source: self.source,
+        };
+        if let Some(class) = self.classes.get(&name)
+            && let BindingVisibility::Visible = query.root_visibility(reference)
+        {
+            return Ok(class.clone());
         }
         let mut root = reference;
         while let Some(parent) = root.parent() {
@@ -125,11 +123,22 @@ impl ClassScope<'_> {
         module: &ModuleSpecifier,
         class: JavaScriptName,
     ) -> Result<JavaScriptName, AliasResolutionFailure> {
-        match self.types.get(&class) {
-            Some(name) if WasmModuleSources::is_wasm_export(module, name, self.source_path) => {
-                Ok(class)
-            }
-            Some(_) | None => Err(AliasResolutionFailure::UnknownClass),
+        let Some(exported_name) = self.types.get(&class) else {
+            return Err(AliasResolutionFailure::UnknownClass);
+        };
+        let query = SymbolQuery {
+            module,
+            exported_name,
+            source_path: self.source_path,
+        };
+        match query.resolve() {
+            Ok(name) => Ok(name),
+            Err(
+                ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::RepeatedExport,
+            ) => Err(AliasResolutionFailure::UnknownClass),
+            Err(reason) => Err(reason.into()),
         }
     }
 
@@ -137,17 +146,21 @@ impl ClassScope<'_> {
         let ReferenceName::Static(name) = self.source.name(node) else {
             return Err(AliasResolutionFailure::UnknownClass);
         };
-        match self.namespaces.get(&name) {
-            Some(module) if ScopedBinding::root_binding_is_visible(node, &name, self.source) => {
-                Ok(module.clone())
-            }
-            Some(_) | None => DynamicWasmAliases::scoped_wasm_module_visible(
-                node,
-                &name,
-                self.source,
-                self.scoped_namespaces,
-            ),
+        let query = BindingQuery {
+            name: &name,
+            source: self.source,
+        };
+        if let Some(module) = self.namespaces.get(&name)
+            && let BindingVisibility::Visible = query.root_visibility(node)
+        {
+            return Ok(module.clone());
         }
+        DynamicWasmAliases::scoped_wasm_module_visible(
+            node,
+            &name,
+            self.source,
+            self.scoped_namespaces,
+        )
     }
 }
 

@@ -331,7 +331,7 @@ mod tests {
     use crate::javascript_references::JavaScriptName;
     use crate::wasm_module_sources::bindings::{ForwardedMember, ImportOrigin};
     use crate::wasm_module_sources::local_resolution::ModuleResolutionFailure;
-    use crate::wasm_module_sources::{ExportResolutionFailure, ForwardedExport, WasmModuleSources};
+    use crate::wasm_module_sources::{ExportResolutionFailure, ForwardedExport, SymbolQuery};
     use std::cell::OnceCell;
     use std::collections::{BTreeMap, HashSet};
     use std::error::Error;
@@ -411,16 +411,21 @@ mod tests {
         let inputs = fixture.inputs(&[bridge])?;
         let consumer = fixture.consumer();
         let source = inputs.source(&consumer);
-        assert!(!WasmModuleSources::is_wasm_callable_export(
-            &"./bridge".into(),
-            &"fake".into(),
-            &source,
+        assert!(matches!(
+            SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"fake".into(),
+                source_path: &source
+            }
+            .resolve(),
+            Err(ExportResolutionFailure::NoMatchingExport)
         ));
-        let namespace = WasmModuleSources::wasm_namespace_export_source(
-            &"./bridge".into(),
-            &"api".into(),
-            &source,
-        )?;
+        let namespace = (SymbolQuery {
+            module: &"./bridge".into(),
+            exported_name: &"api".into(),
+            source_path: &source,
+        })
+        .namespace()?;
         assert_eq!(
             namespace.resolve(&source)?,
             ModuleSpecifier::from("$app-wasm").resolve(&source)?,
@@ -442,23 +447,35 @@ mod tests {
         let inputs = fixture.inputs(&[empty, bridge])?;
         let consumer = fixture.consumer();
         let source = inputs.source(&consumer);
-        assert!(!WasmModuleSources::is_wasm_callable_export(
-            &"./empty".into(),
-            &"connect".into(),
-            &source,
+        assert!(matches!(
+            SymbolQuery {
+                module: &"./empty".into(),
+                exported_name: &"connect".into(),
+                source_path: &source
+            }
+            .resolve(),
+            Err(ExportResolutionFailure::NoMatchingExport)
         ));
         for name in ["connect", "generate_secret_id"] {
-            assert!(!WasmModuleSources::is_wasm_callable_export(
-                &"./bridge".into(),
-                &name.into(),
-                &source,
+            assert!(matches!(
+                SymbolQuery {
+                    module: &"./bridge".into(),
+                    exported_name: &name.into(),
+                    source_path: &source
+                }
+                .resolve(),
+                Err(ExportResolutionFailure::NoMatchingExport)
             ));
         }
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"./bridge".into(),
-            &"other".into(),
-            &source,
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"other".into(),
+                source_path: &source
+            }
+            .resolve()?,
+            JavaScriptName::from("other")
+        );
         inputs.finish()?;
         Ok(())
     }
@@ -703,21 +720,21 @@ mod tests {
         let source = inputs.source(&consumer);
         let callable = HashSet::from(["entry".into()]);
         assert!(matches!(
-            WasmModuleSources::wasm_callable_export_name(
-                &"./star".into(),
-                &"default".into(),
-                &source,
-                &callable,
-            ),
+            (SymbolQuery {
+                module: &"./star".into(),
+                exported_name: &"default".into(),
+                source_path: &source
+            })
+            .callable_name(&callable),
             Err(ExportResolutionFailure::NoMatchingExport)
         ));
         assert_eq!(
-            WasmModuleSources::wasm_callable_export_name(
-                &"./replaced.cjs".into(),
-                &"default".into(),
-                &source,
-                &callable,
-            )?,
+            (SymbolQuery {
+                module: &"./replaced.cjs".into(),
+                exported_name: &"default".into(),
+                source_path: &source
+            })
+            .callable_name(&callable)?,
             JavaScriptName::from("entry")
         );
         inputs.finish()?;
@@ -744,21 +761,44 @@ mod tests {
             path: &consumer,
             inputs: &inputs,
         };
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"./bridge".into(),
-            &"generate_secret_id".into(),
-            &source
+        assert!(matches!(
+            (SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"unlisted".into(),
+                source_path: &source
+            })
+            .callable_name(&HashSet::new()),
+            Err(ExportResolutionFailure::RepeatedExport)
         ));
-        assert!(!WasmModuleSources::is_wasm_callable_export(
-            &"./bridge".into(),
-            &"connect".into(),
-            &source
+        assert_eq!(
+            SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &source
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
+        assert!(matches!(
+            SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"connect".into(),
+                source_path: &source
+            }
+            .resolve(),
+            Err(ExportResolutionFailure::Module(
+                ModuleResolutionFailure::Resolve(_)
+            ))
         ));
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"./cycle".into(),
-            &"generate_secret_id".into(),
-            &source
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"./cycle".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &source
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
         Ok(())
     }
 
@@ -776,11 +816,15 @@ mod tests {
             path: &consumer,
             inputs: &first,
         };
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"$bridge".into(),
-            &"generate_secret_id".into(),
-            &source
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"$bridge".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &source
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
         fs::write(&bridge, "export { generate_secret_id } from 'unrelated';")?;
         fixture.configuration("./missing.ts")?;
         let second = fixture.inputs(&files)?;
@@ -788,20 +832,30 @@ mod tests {
             path: &consumer,
             inputs: &second,
         };
-        assert!(!WasmModuleSources::is_wasm_callable_export(
-            &"./bridge".into(),
-            &"generate_secret_id".into(),
-            &updated
+        assert!(matches!(
+            SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &updated
+            }
+            .resolve(),
+            Err(ExportResolutionFailure::Module(
+                ModuleResolutionFailure::Resolve(_)
+            ))
         ));
         assert!(matches!(
             ModuleSpecifier::from("$bridge").resolve(&updated),
             Err(ModuleResolutionFailure::Resolve(_))
         ));
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"$bridge".into(),
-            &"generate_secret_id".into(),
-            &source
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"$bridge".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &source
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
         Ok(())
     }
 
@@ -843,12 +897,12 @@ mod tests {
         let inputs = fixture.inputs(&[bridge, broken, unrelated])?;
         let consumer = fixture.consumer();
         let source = inputs.source(&consumer);
-        let Err(error) = WasmModuleSources::wasm_callable_export_name(
-            &"./bridge".into(),
-            &"generate_secret_id".into(),
-            &source,
-            &HashSet::new(),
-        ) else {
+        let Err(error) = (SymbolQuery {
+            module: &"./bridge".into(),
+            exported_name: &"generate_secret_id".into(),
+            source_path: &source,
+        })
+        .callable_name(&HashSet::new()) else {
             anyhow::bail!("an unreadable dependency must fail the query");
         };
         assert!(
@@ -891,16 +945,24 @@ mod tests {
         ));
         let external = fixture.directory.path().join("external.ts");
         fs::write(&external, "export { generate_secret_id } from '$app-wasm';")?;
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"../external".into(),
-            &"generate_secret_id".into(),
-            &source
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"../external".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &source
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
         fs::remove_file(&external)?;
-        assert!(!WasmModuleSources::is_wasm_callable_export(
-            &"../external".into(),
-            &"generate_secret_id".into(),
-            &source
+        assert!(matches!(
+            SymbolQuery {
+                module: &"../external".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &source
+            }
+            .resolve(),
+            Err(ExportResolutionFailure::Read(_))
         ));
         Ok(())
     }

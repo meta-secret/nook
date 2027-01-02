@@ -4,7 +4,7 @@ use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_direct_aliases::{
     DirectAliasInventory, DirectWasmAliases, ImportOrigin, NamedSpecifier, Specifier, SpecifierName,
 };
-use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
+use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery};
 
 impl DirectAliasInventory {
     #[must_use]
@@ -44,12 +44,24 @@ impl DirectAliasInventory {
         let NamespaceBinding { aliases, namespace } = binding;
         let DynamicWasmAliases { site, module, .. } = aliases;
         for wasm_type in &site.inventory.type_names {
-            if let ExportedSymbol::Present = ExportedSymbol::from(
-                WasmModuleSources::is_wasm_export(module, wasm_type, site.source_path),
-            ) {
-                self.wasm_class_bindings
-                    .insert(namespace.qualify(wasm_type), wasm_type.clone());
-            }
+            let query = SymbolQuery {
+                module,
+                exported_name: wasm_type,
+                source_path: site.source_path,
+            };
+            let class = match query.resolve() {
+                Ok(class) => class,
+                // Keep checking independent names. ModuleInputs retains fatal errors.
+                Err(
+                    ExportResolutionFailure::Read(_)
+                    | ExportResolutionFailure::Module(_)
+                    | ExportResolutionFailure::RepeatedExport
+                    | ExportResolutionFailure::NoMatchingFactory
+                    | ExportResolutionFailure::NoMatchingExport,
+                ) => continue,
+            };
+            self.wasm_class_bindings
+                .insert(namespace.qualify(&class), class);
         }
         if let ImportUse::Runtime = ImportUse::from(site.node) {
             self.wasm_namespace_bindings
@@ -71,16 +83,30 @@ impl DirectAliasInventory {
         if let ImportOrigin::Wasm = origin {
             self = self.bind_import_roles(binding);
         }
-        match site.inventory.callable_names.get(imported) {
-            Some(name)
-                if WasmModuleSources::is_wasm_callable_export(module, name, site.source_path) => {}
-            Some(_) | None => return self,
+        let Some(exported_name) = site.inventory.callable_names.get(imported) else {
+            return self;
+        };
+        let query = SymbolQuery {
+            module,
+            exported_name,
+            source_path: site.source_path,
+        };
+        match query.resolve() {
+            Ok(_) => {}
+            // Neither an unresolved source nor an unrelated export supplies a callable.
+            Err(
+                ExportResolutionFailure::Read(_)
+                | ExportResolutionFailure::Module(_)
+                | ExportResolutionFailure::RepeatedExport
+                | ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::NoMatchingExport,
+            ) => return self,
         }
         if let SpecifierName::Renamed(_) = specifier.spelling {
             self.lines.push(1 + specifier.name.start_position().row);
         }
         match origin {
-            ImportOrigin::Wasm | ImportOrigin::Other => {
+            ImportOrigin::Wasm => {
                 self.imported_callable_bindings.insert(local.clone());
             }
             ImportOrigin::ReExport => {}
@@ -93,17 +119,36 @@ impl DirectAliasInventory {
         let ImportBinding { aliases, specifier } = binding;
         let DynamicWasmAliases { site, module, .. } = *aliases;
         let imported = &specifier.imported;
-        match site.inventory.type_names.get(imported) {
-            Some(name) if WasmModuleSources::is_wasm_export(module, name, site.source_path) => {
-                self.wasm_class_bindings
-                    .insert(specifier.local().clone(), name.clone());
+        let query = SymbolQuery {
+            module,
+            exported_name: imported,
+            source_path: site.source_path,
+        };
+        if let Some(exported_name) = site.inventory.type_names.get(imported) {
+            match (SymbolQuery {
+                exported_name,
+                ..query
+            })
+            .resolve()
+            {
+                Ok(class) => {
+                    self.wasm_class_bindings
+                        .insert(specifier.local().clone(), class);
+                }
+                Err(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)) => {
+                    return self;
+                }
+                Err(
+                    ExportResolutionFailure::RepeatedExport
+                    | ExportResolutionFailure::NoMatchingFactory
+                    | ExportResolutionFailure::NoMatchingExport,
+                ) => {}
             }
-            Some(_) | None => {}
         }
         if let ImportUse::TypeOnly = ImportUse::from(site.node) {
             return self;
         }
-        match WasmModuleSources::wasm_namespace_export_source(module, imported, site.source_path) {
+        match query.namespace() {
             Ok(namespace) => {
                 self.wasm_namespace_bindings
                     .insert(specifier.local().clone(), namespace);
@@ -142,20 +187,6 @@ impl From<tree_sitter::Node<'_>> for ImportUse {
         match node.is_type_only_import() {
             true => Self::TypeOnly,
             false => Self::Runtime,
-        }
-    }
-}
-
-pub(super) enum ExportedSymbol {
-    Present,
-    Missing,
-}
-
-impl From<bool> for ExportedSymbol {
-    fn from(exported: bool) -> Self {
-        match exported {
-            true => Self::Present,
-            false => Self::Missing,
         }
     }
 }

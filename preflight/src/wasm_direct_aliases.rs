@@ -6,7 +6,7 @@ use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_dynamic_aliases::DynamicWasmAliases;
 use crate::wasm_inventory::WasmInventory;
 use crate::wasm_module_sources::inputs::ModuleSource;
-use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
+use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery, WasmModuleSources};
 use std::collections::{HashMap, HashSet};
 use std::iter;
 use tree_sitter::Node;
@@ -37,6 +37,7 @@ enum Directive {
         module: ModuleSpecifier,
     },
     LocalExport,
+    UnresolvedImport(ExportResolutionFailure),
     TypeOnlyAssignment,
     Incomplete,
     Unrelated,
@@ -46,18 +47,7 @@ impl From<DirectWasmAliases<'_>> for Directive {
     fn from(site: DirectWasmAliases<'_>) -> Self {
         let DirectWasmAliases { node, source, .. } = site;
         match node.kind() {
-            "import_statement" => match source.import_statement(node) {
-                ImportStatement::Static(import) => {
-                    let module = ModuleSpecifier::from(import);
-                    let origin = ImportOrigin::from(&WasmModuleSources {
-                        module: &module,
-                        source_path: site.source_path,
-                    });
-                    Self::Specifiers { module, origin }
-                }
-                ImportStatement::RequireClause => site.import_equals(),
-                ImportStatement::Incomplete => Self::Incomplete,
-            },
+            "import_statement" => site.import(),
             "export_statement" => match source.export_origin(node) {
                 ExportOrigin::ReExport(module) => Self::Specifiers {
                     module,
@@ -73,6 +63,25 @@ impl From<DirectWasmAliases<'_>> for Directive {
 }
 
 impl DirectWasmAliases<'_> {
+    fn import(self) -> Directive {
+        let module = match self.source.import_statement(self.node) {
+            ImportStatement::Static(import) => ModuleSpecifier::from(import),
+            ImportStatement::RequireClause => return self.import_equals(),
+            ImportStatement::Incomplete => return Directive::Incomplete,
+        };
+        let source = WasmModuleSources {
+            module: &module,
+            source_path: self.source_path,
+        };
+        match source.resolve() {
+            Ok(module) => Directive::Specifiers {
+                module,
+                origin: ImportOrigin::Wasm,
+            },
+            Err(reason) => Directive::UnresolvedImport(reason),
+        }
+    }
+
     fn import_equals(self) -> Directive {
         let mut cursor = self.node.walk();
         // The modifier belongs to the statement, outside the require clause.
@@ -167,12 +176,34 @@ impl DirectAliasInventory {
                     module: &module,
                     source_path: site.source_path,
                 };
-                if let ImportOrigin::Wasm = ImportOrigin::from(&origin) {
-                    self.wasm_namespace_bindings.insert(binding, module);
+                match origin.resolve() {
+                    Ok(module) => {
+                        self.wasm_namespace_bindings.insert(binding, module);
+                    }
+                    // The owner of the module input rejects unreadable sources at finish().
+                    Err(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)) => {
+                        return self;
+                    }
+                    Err(
+                        ExportResolutionFailure::NoMatchingExport
+                        | ExportResolutionFailure::NoMatchingFactory
+                        | ExportResolutionFailure::RepeatedExport,
+                    ) => {}
                 }
                 self
             }
-            Directive::LocalExport | Directive::TypeOnlyAssignment | Directive::Incomplete => self,
+            // Only resolved WASM imports can bind specifiers. ModuleInputs
+            // retains read and resolver failures for finish().
+            Directive::UnresolvedImport(
+                ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::RepeatedExport
+                | ExportResolutionFailure::Read(_)
+                | ExportResolutionFailure::Module(_),
+            )
+            | Directive::LocalExport
+            | Directive::TypeOnlyAssignment
+            | Directive::Incomplete => self,
             Directive::Unrelated => {
                 let mut cursor = site.node.walk();
                 for node in site.node.named_children(&mut cursor) {
@@ -200,12 +231,13 @@ impl DirectAliasInventory {
             | ReferenceName::Dynamic
             | ReferenceName::Incomplete => return self,
         };
-        match WasmModuleSources::wasm_callable_export_name(
+        match (SymbolQuery {
             module,
-            &"default".into(),
-            site.source_path,
-            &site.inventory.callable_names,
-        ) {
+            exported_name: &"default".into(),
+            source_path: site.source_path,
+        })
+        .callable_name(&site.inventory.callable_names)
+        {
             Ok(authored) => {
                 match SpecifierName::from(ExplicitSpecifier {
                     imported: &authored,
@@ -237,17 +269,7 @@ impl DirectAliasInventory {
 #[derive(Clone, Copy)]
 pub(super) enum ImportOrigin {
     Wasm,
-    Other,
     ReExport,
-}
-
-impl From<&WasmModuleSources<'_>> for ImportOrigin {
-    fn from(source: &WasmModuleSources<'_>) -> Self {
-        match source.is_wasm_callable_source() {
-            true => Self::Wasm,
-            false => Self::Other,
-        }
-    }
 }
 
 pub(super) enum SpecifierName {

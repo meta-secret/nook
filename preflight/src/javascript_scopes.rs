@@ -153,20 +153,6 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    pub(super) fn scoped_binding_is_visible(
-        reference: tree_sitter::Node<'_>,
-        name: &JavaScriptName,
-        source: &CheckedSource,
-        bindings: &[ScopedBinding],
-    ) -> bool {
-        matches!(
-            ScopedBinding::visible_scoped_binding(reference, name, source, bindings),
-            VisibleBinding::Visible(_)
-        )
-    }
-}
-
-impl ScopedBinding {
     pub(super) fn invalidate_visible_scoped_binding(
         reference: tree_sitter::Node<'_>,
         name: &JavaScriptName,
@@ -244,20 +230,6 @@ impl ScopedBinding {
             BindingVisibility::Visible
         )
     }
-
-    pub(super) fn root_binding_is_visible(
-        reference: Node<'_>,
-        name: &JavaScriptName,
-        source: &CheckedSource,
-    ) -> bool {
-        matches!(
-            BindingQuery { name, source }.visibility(ScopeSearch {
-                reference,
-                boundary: ScopeBoundary::Root
-            }),
-            BindingVisibility::Visible
-        )
-    }
 }
 
 struct ScopeSearch<'tree> {
@@ -269,13 +241,26 @@ enum ScopeBoundary<'tree> {
     Binding(&'tree ScopedBinding),
     FunctionDeclaration(Node<'tree>),
 }
-enum BindingVisibility {
+pub(crate) enum BindingVisibility {
     Visible,
     Shadowed,
     OutsideScope,
 }
 
 impl BindingQuery<'_> {
+    pub(crate) fn root_visibility(self, reference: Node<'_>) -> BindingVisibility {
+        // The complete path selects an import, but a lexical declaration can
+        // only shadow the name introducing it (e.g. api in api.Vault).
+        Self {
+            name: self.name.lexical_owner(),
+            ..self
+        }
+        .visibility(ScopeSearch {
+            reference,
+            boundary: ScopeBoundary::Root,
+        })
+    }
+
     fn visibility(&self, search: ScopeSearch<'_>) -> BindingVisibility {
         let Self { name, source } = *self;
         let mut ancestor = search.reference.parent();
@@ -402,38 +387,34 @@ impl ScopedBinding {
     }
 }
 
-pub(super) enum RequireOrigin {
+pub(crate) enum GlobalOrigin {
     Ambient,
     Local,
 }
 
-// A root declaration is visible to ordinary alias searches. The CommonJS
-// loader is ambient, so a runtime declaration in the program also shadows it.
-impl CheckedSource {
-    pub(super) fn require_origin(&self, program: Node<'_>) -> RequireOrigin {
-        let query = BindingQuery {
-            name: &"require".into(),
-            source: self,
-        };
+// A root declaration may supply an ordinary alias. For ambient CommonJS
+// globals, the same declaration hides the built-in binding throughout the file.
+impl BindingQuery<'_> {
+    pub(crate) fn global_origin(&self, program: Node<'_>) -> GlobalOrigin {
         let mut cursor = program.walk();
         for statement in program.named_children(&mut cursor) {
             let declaration = match statement.kind() {
                 "export_statement" => match statement.child_by_field_name("declaration") {
-                    Some(declaration) => query.declared_by(declaration),
+                    Some(declaration) => self.declared_by(declaration),
                     None => Declaration::Unrelated,
                 },
-                "import_statement" => query.imported_by(statement),
-                _ => query.declared_by(statement),
+                "import_statement" => self.imported_by(statement),
+                _ => self.declared_by(statement),
             };
             match declaration {
-                Declaration::Bound => return RequireOrigin::Local,
+                Declaration::Bound => return GlobalOrigin::Local,
                 Declaration::TypeOnly | Declaration::Unrelated | Declaration::Incomplete => {}
             }
         }
         // Program-scoped var declarations can occur inside nested blocks.
-        match ScopedBinding::subtree_declares_var(program, query.name, self) {
-            true => RequireOrigin::Local,
-            false => RequireOrigin::Ambient,
+        match ScopedBinding::subtree_declares_var(program, self.name, self.source) {
+            true => GlobalOrigin::Local,
+            false => GlobalOrigin::Ambient,
         }
     }
 }
@@ -445,9 +426,9 @@ enum Declaration {
     Incomplete,
 }
 
-struct BindingQuery<'scan> {
-    name: &'scan JavaScriptName,
-    source: &'scan CheckedSource,
+pub(crate) struct BindingQuery<'scan> {
+    pub(crate) name: &'scan JavaScriptName,
+    pub(crate) source: &'scan CheckedSource,
 }
 
 impl BindingQuery<'_> {
@@ -685,16 +666,6 @@ impl ScopedBinding {
         source: &CheckedSource,
     ) -> bool {
         matches!(source.name(binding), ReferenceName::Static(binding_name) if &binding_name == name)
-    }
-}
-
-impl ScopedBinding {
-    pub(super) fn declaration_is_in_program_scope(binding: tree_sitter::Node<'_>) -> bool {
-        binding
-            .parent()
-            .and_then(|declarator| declarator.parent())
-            .and_then(|declaration| declaration.parent())
-            .is_some_and(|scope| scope.kind() == "program")
     }
 }
 

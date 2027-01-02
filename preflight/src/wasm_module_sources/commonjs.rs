@@ -1,10 +1,8 @@
 use super::ForwardedExport;
-use super::bindings::{
-    BindingOrigin, DeclarationScope, DeclaratorTarget, ImportOrigin, MemberOrigin, ModuleBindings,
-};
+use super::bindings::{BindingOrigin, ImportOrigin, MemberOrigin, ModuleBindings};
 use super::exports::ExportCollector;
 use crate::javascript_references::{JavaScriptName, ModuleLoad, ReferenceName};
-use crate::javascript_scopes::ScopedBinding;
+use crate::javascript_scopes::{BindingQuery, BindingVisibility, GlobalOrigin};
 use tree_sitter::Node;
 
 enum CommonJsTarget {
@@ -113,29 +111,19 @@ impl ModuleBindings<'_> {
             global,
             target,
         } = reference;
-        match ScopedBinding::root_binding_is_visible(node, &global, self.source) {
-            false => return CommonJsTarget::Shadowed,
-            true if self.imports.contains_key(&global) => return CommonJsTarget::Shadowed,
-            true => {}
-        }
-        for declarator in self.declarations.values() {
-            match &declarator.target {
-                DeclaratorTarget::Identifier { local, scope }
-                    if *scope != DeclarationScope::Nested && local == &global =>
-                {
-                    return CommonJsTarget::Shadowed;
+        let query = BindingQuery {
+            name: &global,
+            source: self.source,
+        };
+        match query.global_origin(self.program) {
+            GlobalOrigin::Local => CommonJsTarget::Shadowed,
+            GlobalOrigin::Ambient => match query.root_visibility(node) {
+                BindingVisibility::Visible => target,
+                BindingVisibility::Shadowed | BindingVisibility::OutsideScope => {
+                    CommonJsTarget::Shadowed
                 }
-                DeclaratorTarget::Pattern { names, scope }
-                    if *scope != DeclarationScope::Nested && names.contains(&global) =>
-                {
-                    return CommonJsTarget::Shadowed;
-                }
-                DeclaratorTarget::Identifier { .. }
-                | DeclaratorTarget::Pattern { .. }
-                | DeclaratorTarget::Incomplete => {}
-            }
+            },
         }
-        target
     }
 
     fn assignment<'tree>(&self, node: Node<'tree>) -> CommonJsAssignment<'tree> {
@@ -258,9 +246,41 @@ impl CommonJsTarget {
 
 #[cfg(test)]
 mod tests {
-    use crate::wasm_module_sources::WasmModuleSources;
+    use crate::javascript_references::JavaScriptName;
     use crate::wasm_module_sources::inputs::ModuleInputs;
+    use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery};
     use std::fs;
+
+    #[test]
+    fn common_js_globals_obey_hoisted_program_bindings() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("bridge.ts"),
+            r#"
+            module.exports.first = require("$app-wasm").first;
+            exports.second = require("$app-wasm").second;
+            export function module() {}
+            if (flag) { var exports; }
+        "#,
+        )?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        for name in ["first", "second"] {
+            assert!(matches!(
+                SymbolQuery {
+                    module: &"./bridge".into(),
+                    exported_name: &name.into(),
+                    source_path: &source
+                }
+                .resolve(),
+                Err(ExportResolutionFailure::NoMatchingExport)
+            ));
+        }
+        inputs.finish()?;
+        Ok(())
+    }
 
     #[test]
     fn only_visible_common_js_targets_forward_checked_require_members() -> anyhow::Result<()> {
@@ -279,17 +299,25 @@ mod tests {
         let consumer = root.join("consumer.ts");
         let source = inputs.source(&consumer);
         for name in ["hidden", "local", "inner"] {
-            assert!(!WasmModuleSources::is_wasm_callable_export(
-                &"./bridge.cjs".into(),
-                &name.into(),
-                &source,
+            assert!(matches!(
+                SymbolQuery {
+                    module: &"./bridge.cjs".into(),
+                    exported_name: &name.into(),
+                    source_path: &source
+                }
+                .resolve(),
+                Err(ExportResolutionFailure::NoMatchingExport)
             ));
         }
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"./bridge.cjs".into(),
-            &"connect".into(),
-            &source,
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"./bridge.cjs".into(),
+                exported_name: &"connect".into(),
+                source_path: &source
+            }
+            .resolve()?,
+            JavaScriptName::from("connect")
+        );
         inputs.finish()?;
         Ok(())
     }
