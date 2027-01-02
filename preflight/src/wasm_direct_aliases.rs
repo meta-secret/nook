@@ -1,14 +1,13 @@
 use crate::javascript_references::{
-    CheckedSource, ExportOrigin, ImportStatement, JavaScriptName, ModuleLoad, ModuleSpecifier,
-    ReferenceName,
+    CheckedSource, ExplicitSpecifier, ExportOrigin, ImportStatement, JavaScriptName, ModuleLoad,
+    ModuleSpecifier, ReferenceName, SpecifierName,
 };
-use crate::typescript_runtime::TypeScriptRuntimeNode;
+use crate::typescript_runtime::ImportUse;
 use crate::wasm_dynamic_aliases::DynamicWasmAliases;
 use crate::wasm_inventory::WasmInventory;
 use crate::wasm_module_sources::inputs::ModuleSource;
 use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
 use std::collections::{HashMap, HashSet};
-use std::iter;
 use tree_sitter::Node;
 
 #[derive(Clone, Copy)]
@@ -74,16 +73,16 @@ impl From<DirectWasmAliases<'_>> for Directive {
 
 impl DirectWasmAliases<'_> {
     fn import_equals(self) -> Directive {
+        if let ImportUse::TypeOnly = ImportUse::from(self.node) {
+            return Directive::TypeOnlyAssignment;
+        }
         let mut cursor = self.node.walk();
-        // The modifier belongs to the statement, outside the require clause.
-        let clause = match self
+        let Some(clause) = self
             .node
-            .children(&mut cursor)
-            .find(|child| matches!(child.kind(), "type" | "typeof" | "import_require_clause"))
-        {
-            Some(child) if child.kind() == "import_require_clause" => child,
-            Some(_) => return Directive::TypeOnlyAssignment,
-            None => return Directive::Incomplete,
+            .named_children(&mut cursor)
+            .find(|child| child.kind() == "import_require_clause")
+        else {
+            return Directive::Incomplete;
         };
         let ReferenceName::Static(binding) = self.source.identifier_child(clause) else {
             return Directive::Incomplete;
@@ -193,12 +192,11 @@ impl DirectAliasInventory {
         let ImportOrigin::Wasm = origin else {
             return self;
         };
-        let binding = match site.source.default_import(site.node) {
-            ReferenceName::Static(binding) if !site.node.is_type_only_import() => binding,
-            ReferenceName::Static(_)
-            | ReferenceName::Unsupported
-            | ReferenceName::Dynamic
-            | ReferenceName::Incomplete => return self,
+        if let ImportUse::TypeOnly = ImportUse::from(site.node) {
+            return self;
+        }
+        let ReferenceName::Static(binding) = site.source.default_import(site.node) else {
+            return self;
         };
         match WasmModuleSources::wasm_callable_export_name(
             module,
@@ -247,132 +245,5 @@ impl From<&WasmModuleSources<'_>> for ImportOrigin {
             true => Self::Wasm,
             false => Self::Other,
         }
-    }
-}
-
-pub(super) enum SpecifierName {
-    Original,
-    Repeated,
-    Renamed(JavaScriptName),
-}
-
-struct ExplicitSpecifier<'a> {
-    imported: &'a JavaScriptName,
-    local: JavaScriptName,
-}
-
-impl From<ExplicitSpecifier<'_>> for SpecifierName {
-    fn from(ExplicitSpecifier { imported, local }: ExplicitSpecifier<'_>) -> Self {
-        match imported == &local {
-            true => Self::Repeated,
-            false => Self::Renamed(local),
-        }
-    }
-}
-
-pub(super) struct NamedSpecifier<'tree> {
-    pub(super) imported: JavaScriptName,
-    pub(super) spelling: SpecifierName,
-    pub(super) name: Node<'tree>,
-}
-
-impl NamedSpecifier<'_> {
-    pub(super) fn local(&self) -> &JavaScriptName {
-        match &self.spelling {
-            SpecifierName::Original | SpecifierName::Repeated => &self.imported,
-            SpecifierName::Renamed(local) => local,
-        }
-    }
-}
-
-pub(super) enum Specifier<'tree> {
-    Named(NamedSpecifier<'tree>),
-    Dynamic,
-    Incomplete,
-    Unsupported,
-}
-
-impl CheckedSource {
-    pub(super) fn specifier<'tree>(&self, node: Node<'tree>) -> Specifier<'tree> {
-        let Some(name) = node.child_by_field_name("name") else {
-            return Specifier::Incomplete;
-        };
-        let imported = match self.name(name) {
-            ReferenceName::Static(imported) => imported,
-            ReferenceName::Incomplete => return Specifier::Incomplete,
-            ReferenceName::Dynamic => return Specifier::Dynamic,
-            ReferenceName::Unsupported => return Specifier::Unsupported,
-        };
-        let spelling = match node.child_by_field_name("alias") {
-            // In an unfinished "name as", the grammar may place ERROR
-            // beside the specifier after intervening comments. A comma
-            // terminates this specifier and protects its valid siblings.
-            None if node.has_error() => return Specifier::Incomplete,
-            None => match iter::successors(node.next_sibling(), Node::next_sibling)
-                .find(|sibling| sibling.kind() != "comment")
-            {
-                Some(sibling) if sibling.is_error() => return Specifier::Incomplete,
-                Some(_) | None => SpecifierName::Original,
-            },
-            Some(alias) => match self.name(alias) {
-                ReferenceName::Static(local) => SpecifierName::from(ExplicitSpecifier {
-                    imported: &imported,
-                    local,
-                }),
-                ReferenceName::Incomplete => return Specifier::Incomplete,
-                ReferenceName::Dynamic => return Specifier::Dynamic,
-                ReferenceName::Unsupported => return Specifier::Unsupported,
-            },
-        };
-        Specifier::Named(NamedSpecifier {
-            name,
-            imported,
-            spelling,
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CheckedSource, NamedSpecifier, Specifier, SpecifierName};
-    use crate::javascript_literals::JavaScriptLiteral;
-    use anyhow::Context;
-    use tree_sitter::Parser;
-
-    #[test]
-    fn a_recovered_alias_keeps_its_own_spelling_separate_from_the_previous_specifiers()
-    -> anyhow::Result<()> {
-        let source = r"export { first, second as s\u0065cond, third /* name */ as };";
-        let mut parser = Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let tree = parser.parse(source, None).context("TypeScript fixture")?;
-        let node = tree.root_node();
-        let checked = CheckedSource::try_from(JavaScriptLiteral { node, source })?;
-        let clause = node
-            .named_child(0)
-            .context("export")?
-            .named_child(0)
-            .context("clause")?;
-        let mut cursor = clause.walk();
-        let mut specifiers = clause
-            .named_children(&mut cursor)
-            .filter(|node| node.kind() == "export_specifier")
-            .map(|node| checked.specifier(node));
-        assert!(matches!(
-            specifiers.next(),
-            Some(Specifier::Named(NamedSpecifier {
-                spelling: SpecifierName::Original,
-                ..
-            }))
-        ));
-        assert!(matches!(
-            specifiers.next(),
-            Some(Specifier::Named(NamedSpecifier {
-                spelling: SpecifierName::Repeated,
-                ..
-            }))
-        ));
-        assert!(matches!(specifiers.next(), Some(Specifier::Incomplete)));
-        Ok(())
     }
 }

@@ -1,9 +1,9 @@
 use super::bindings::{
     BindingOrigin, Declarator, DeclaratorTarget, ImportOrigin, Initializer, MemberOrigin,
-    ModuleBindings, ModuleSyntax, Specifier,
+    ModuleBindings, ModuleSyntax,
 };
 use super::{ForwardedExport, ModuleSpecifier};
-use crate::javascript_references::{ExportOrigin, JavaScriptName, ReferenceName};
+use crate::javascript_references::{ExportOrigin, JavaScriptName, ReferenceName, Specifier};
 use tree_sitter::Node;
 
 pub(super) struct ExportCollector<'scan, 'tree> {
@@ -271,13 +271,11 @@ impl<'tree> ExportCollector<'_, 'tree> {
             let "export_specifier" = node.kind() else {
                 continue;
             };
-            let Specifier::Complete { name, spelling } = Specifier::from(ModuleSyntax {
-                node,
-                source: self.bindings.source,
-            }) else {
+            let Specifier::Named(specifier) = self.bindings.source.specifier(node) else {
                 continue;
             };
-            let exported = spelling.apply(&name);
+            let exported = specifier.local().clone();
+            let name = specifier.imported;
             let entry = match &clause.origin {
                 ClauseOrigin::ReExport(module) => ForwardedExport::Named {
                     exported,

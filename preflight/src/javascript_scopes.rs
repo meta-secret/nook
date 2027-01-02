@@ -1,7 +1,7 @@
 use crate::javascript_references::{
-    CheckedSource, JavaScriptName, ModuleSpecifier, NamespaceImport, ReferenceName,
+    CheckedSource, JavaScriptName, ModuleSpecifier, NamespaceImport, ReferenceName, Specifier,
 };
-use crate::typescript_runtime::TypeScriptRuntimeNode;
+use crate::typescript_runtime::{ImportUse, TypeScriptRuntimeNode};
 use tree_sitter::Node;
 
 pub(super) struct ScopedBinding {
@@ -290,6 +290,17 @@ impl BindingQuery<'_> {
                 ScopeBoundary::FunctionDeclaration(owner) if scope == owner => {
                     return BindingVisibility::Visible;
                 }
+                ScopeBoundary::FunctionDeclaration(_)
+                    if matches!(scope.kind(), "statement_block" | "switch_body") =>
+                {
+                    // A nested var belongs to its function, so only a lexical
+                    // declaration in this block can hide that same target.
+                    if let Declaration::Bound = self.lexical_declaration(scope) {
+                        return BindingVisibility::Shadowed;
+                    }
+                    ancestor = scope.parent();
+                    continue;
+                }
                 ScopeBoundary::Root
                 | ScopeBoundary::FunctionDeclaration(_)
                 | ScopeBoundary::Binding(_) => {}
@@ -501,15 +512,19 @@ impl BindingQuery<'_> {
 
     fn imported_by(&self, node: Node<'_>) -> Declaration {
         match node.kind() {
-            _ if node.is_type_only_import() => Declaration::TypeOnly,
+            "import_statement" if matches!(ImportUse::from(node), ImportUse::TypeOnly) => {
+                Declaration::TypeOnly
+            }
             "import_statement" | "import_clause" | "named_imports" => self.imported_child(node),
-            "import_specifier" if node.has_error() => Declaration::Incomplete,
-            "import_specifier" => match node
-                .child_by_field_name("alias")
-                .or_else(|| node.child_by_field_name("name"))
-            {
-                Some(local) => self.matches(self.source.name(local)),
-                None => Declaration::Incomplete,
+            "import_specifier" => match self.source.specifier(node) {
+                Specifier::Named(specifier) if specifier.usage == ImportUse::TypeOnly => {
+                    Declaration::TypeOnly
+                }
+                Specifier::Named(specifier) if specifier.local() == self.name => Declaration::Bound,
+                Specifier::Named(_) | Specifier::Dynamic | Specifier::Unsupported => {
+                    Declaration::Unrelated
+                }
+                Specifier::Incomplete => Declaration::Incomplete,
             },
             "namespace_import" => match self.source.namespace_import(node) {
                 NamespaceImport::Bound(local) if &local == self.name => Declaration::Bound,
@@ -794,6 +809,52 @@ impl ScopedBinding {
     }
 }
 
+enum AssigneeScope<'tree> {
+    Declared(Node<'tree>),
+    Unbound,
+}
+
+impl BindingQuery<'_> {
+    fn lexical_declaration(&self, scope: Node<'_>) -> Declaration {
+        let mut cursor = scope.walk();
+        for statement in scope.named_children(&mut cursor) {
+            let declaration = match statement.kind() {
+                "variable_declaration" => continue,
+                "switch_case" | "switch_default" => self.lexical_declaration(statement),
+                "export_statement" => match statement.child_by_field_name("declaration") {
+                    Some(declaration) => self.declared_by(declaration),
+                    None => Declaration::Unrelated,
+                },
+                _ => self.declared_by(statement),
+            };
+            if let Declaration::Bound = declaration {
+                return Declaration::Bound;
+            }
+        }
+        Declaration::Unrelated
+    }
+
+    fn assignee_scope<'tree>(&self, binding: Node<'tree>) -> AssigneeScope<'tree> {
+        let Self { name, source } = *self;
+        let mut ancestor = binding.parent();
+        while let Some(scope) = ancestor {
+            ancestor = scope.parent();
+            match scope.kind() {
+                "statement_block" | "switch_body" | "program"
+                    if matches!(self.lexical_declaration(scope), Declaration::Bound) => {}
+                "program" if ScopedBinding::subtree_declares_var(scope, name, source) => {}
+                _ if ScopedBinding::scope_declares_var(scope, name, source)
+                    || ScopedBinding::function_parameters_declare(scope, name, source)
+                    || ScopedBinding::catch_parameter_declares(scope, name, source)
+                    || ScopedBinding::loop_header_declares(scope, name, source) => {}
+                _ => continue,
+            }
+            return AssigneeScope::Declared(scope);
+        }
+        AssigneeScope::Unbound
+    }
+}
+
 impl NamedFunction<'_> {
     // An expression name is private to its body. Only its actual outer target
     // can identify an invocation after the expression has finished.
@@ -826,13 +887,20 @@ impl NamedFunction<'_> {
         let Some(binding) = target.filter(|target| target.kind() == "identifier") else {
             return self;
         };
-        match source.name(binding) {
-            ReferenceName::Static(name) => Self {
-                scope: Self::declaring_scope(binding),
+        let ReferenceName::Static(name) = source.name(binding) else {
+            return self;
+        };
+        let query = BindingQuery {
+            name: &name,
+            source,
+        };
+        match query.assignee_scope(binding) {
+            AssigneeScope::Declared(scope) => Self {
+                scope,
                 name,
                 ..self
             },
-            ReferenceName::Dynamic | ReferenceName::Incomplete | ReferenceName::Unsupported => self,
+            AssigneeScope::Unbound => self,
         }
     }
 
