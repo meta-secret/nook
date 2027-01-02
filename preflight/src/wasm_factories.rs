@@ -532,7 +532,11 @@ impl ImportedFactories<'_> {
                 return self;
             }
             // A completed symbol search can also contain no matching factory.
-            Err(_miss) => {}
+            Err(
+                ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::RepeatedExport,
+            ) => {}
         }
         self
     }

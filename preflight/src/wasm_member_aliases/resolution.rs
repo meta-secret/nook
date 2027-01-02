@@ -152,7 +152,15 @@ impl<'scan> WasmMemberAliases<'scan> {
                 | AliasResolutionFailure::MissingMember
                 | AliasResolutionFailure::Scope(_),
             ) => ModuleOrigin::Incomplete,
-            Err(_not_namespace) => ModuleOrigin::Unrelated,
+            Err(
+                AliasResolutionFailure::UnsupportedBinding
+                | AliasResolutionFailure::UnresolvedBinding
+                | AliasResolutionFailure::UnknownInstance
+                | AliasResolutionFailure::UnsupportedConstructor
+                | AliasResolutionFailure::UnknownClass
+                | AliasResolutionFailure::NotModuleLoad
+                | AliasResolutionFailure::WrongBindingProvenance,
+            ) => ModuleOrigin::Unrelated,
         }
     }
 
@@ -204,10 +212,20 @@ impl<'scan> WasmMemberAliases<'scan> {
             self.wasm_type_names,
         ) {
             Ok(class) => ReceiverType::Class(class),
-            Err(AliasResolutionFailure::MissingMember | AliasResolutionFailure::Scope(_)) => {
-                ReceiverType::Incomplete
-            }
-            Err(_unrecognized_constructor) => ReceiverType::Unknown,
+            Err(
+                AliasResolutionFailure::MissingModuleArgument
+                | AliasResolutionFailure::MissingMember
+                | AliasResolutionFailure::Scope(_),
+            ) => ReceiverType::Incomplete,
+            Err(
+                AliasResolutionFailure::UnsupportedBinding
+                | AliasResolutionFailure::UnresolvedBinding
+                | AliasResolutionFailure::UnknownInstance
+                | AliasResolutionFailure::UnsupportedConstructor
+                | AliasResolutionFailure::UnknownClass
+                | AliasResolutionFailure::NotModuleLoad
+                | AliasResolutionFailure::WrongBindingProvenance,
+            ) => ReceiverType::Unknown,
         }
     }
 

@@ -108,7 +108,12 @@ impl ScopedBinding {
                     || ScopedBinding::reference_may_capture_later_binding(reference, binding))
                 && binding.scope_start <= reference.start_byte()
                 && reference.end_byte() <= binding.scope_end
-                && !ScopedBinding::nested_scope_shadows(reference, binding, name, source)
+                && !ScopedBinding::nested_scope_shadows(
+                    reference,
+                    binding,
+                    name.lexical_owner(),
+                    source,
+                )
         }) {
             Some(binding) => VisibleBinding::Visible(binding),
             None => VisibleBinding::OutsideScope,
@@ -169,7 +174,12 @@ impl ScopedBinding {
                 && binding.declaration_end <= reference.start_byte()
                 && binding.scope_start <= reference.start_byte()
                 && reference.end_byte() <= binding.scope_end
-                && !ScopedBinding::nested_scope_shadows(reference, binding, name, source)
+                && !ScopedBinding::nested_scope_shadows(
+                    reference,
+                    binding,
+                    name.lexical_owner(),
+                    source,
+                )
         }) && ScopedBinding::reassignment_is_unconditional(reference, binding)
         {
             binding.scope_end = reference.start_byte();
