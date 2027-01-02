@@ -2,7 +2,50 @@ use super::FunctionShape;
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 use tree_sitter::Node;
 
-/// Operands which can supply the value of a JavaScript expression.
+/// Only an operand that can supply a callable or class instance is relevant.
+enum WasmValueSource<'tree> {
+    Direct,
+    Operand(Node<'tree>),
+    Conditional,
+    LogicalChoice,
+    Incomplete,
+}
+
+impl<'tree> From<Node<'tree>> for WasmValueSource<'tree> {
+    fn from(node: Node<'tree>) -> Self {
+        let operand = match node.kind() {
+            _ if node.is_missing() || node.is_error() => return Self::Incomplete,
+            "sequence_expression" | "await_expression" => {
+                let mut cursor = node.walk();
+                node.named_children(&mut cursor)
+                    .filter(|child| !child.is_extra())
+                    .last()
+            }
+            "assignment_expression" => node.child_by_field_name("right"),
+            "ternary_expression" => return Self::Conditional,
+            "binary_expression" | "augmented_assignment_expression" => {
+                match node.child_by_field_name("operator") {
+                    // A callable or instance is truthy. On the left of &&
+                    // it can only cause evaluation of the right operand.
+                    Some(operator) if matches!(operator.kind(), "&&" | "&&=" | "||=" | "??=") => {
+                        node.child_by_field_name("right")
+                    }
+                    Some(operator) if matches!(operator.kind(), "||" | "??") => {
+                        return Self::LogicalChoice;
+                    }
+                    Some(_) => return Self::Direct,
+                    None => return Self::Incomplete,
+                }
+            }
+            _ => return Self::Direct,
+        };
+        match operand {
+            Some(value) => Self::Operand(value),
+            None => Self::Incomplete,
+        }
+    }
+}
+
 pub(crate) enum ExpressionValue<'tree> {
     Direct(Node<'tree>),
     Choice([Node<'tree>; 2]),
@@ -13,40 +56,18 @@ impl<'tree> From<Node<'tree>> for ExpressionValue<'tree> {
     fn from(mut node: Node<'tree>) -> Self {
         loop {
             node = node.runtime_expression();
-            if node.is_missing() || node.is_error() {
-                return Self::Incomplete;
-            }
-            let fields = match node.kind() {
-                "sequence_expression" | "await_expression" => {
-                    let mut cursor = node.walk();
-                    let Some(value) = node
-                        .named_children(&mut cursor)
-                        .filter(|child| !child.is_extra())
-                        .last()
-                    else {
-                        return Self::Incomplete;
-                    };
+            let fields = match WasmValueSource::from(node) {
+                WasmValueSource::Direct => return Self::Direct(node),
+                WasmValueSource::Operand(value) => {
                     node = value;
                     continue;
                 }
-                "assignment_expression" => {
-                    let Some(value) = node.child_by_field_name("right") else {
-                        return Self::Incomplete;
-                    };
-                    node = value;
-                    continue;
-                }
-                "ternary_expression" => ["consequence", "alternative"],
-                "binary_expression" => match node.child_by_field_name("operator") {
-                    Some(operator) if matches!(operator.kind(), "&&" | "||" | "??") => {
-                        ["left", "right"]
-                    }
-                    Some(_) => return Self::Direct(node),
-                    None => return Self::Incomplete,
-                },
-                _ => return Self::Direct(node),
+                WasmValueSource::Conditional => ["consequence", "alternative"],
+                WasmValueSource::LogicalChoice => ["left", "right"],
+                WasmValueSource::Incomplete => return Self::Incomplete,
             };
-            return match fields.map(|field| node.child_by_field_name(field)) {
+            let arms = fields.map(|field| node.child_by_field_name(field));
+            return match arms {
                 [Some(left), Some(right)] => Self::Choice([left, right]),
                 [None, _] | [_, None] => Self::Incomplete,
             };
