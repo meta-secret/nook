@@ -376,7 +376,7 @@ mod tests {
                 assert!(
                     cause
                         .source()
-                        .is_some_and(|source| source.is::<crate::LoginObservationError>())
+                        .is_some_and(<dyn Error + 'static>::is::<crate::LoginObservationError>)
                 );
             }
             assert_eq!(

@@ -265,7 +265,7 @@ mod tests {
             assert!(
                 reason
                     .source()
-                    .is_some_and(|cause| cause.is::<serde_json::Error>())
+                    .is_some_and(<dyn Error + 'static>::is::<serde_json::Error>)
             );
         }
         let Err(error) = WebsiteLoginOptions::try_from(r#"{"status":"private-marker"}"#) else {

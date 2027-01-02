@@ -553,15 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn enforces_the_rust_snapshot_contract() -> anyhow::Result<()> {
-        let valid = serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(
-            r#"{"ok":true,"snapshot":{"kind":0,"stage":0,"action":0,"currentStep":1,"totalSteps":3,"approvalRequirement":"explicit-user-approval","savedLoginCapability":"fill-saved-login","observationIndex":0}}"#,
-        )?;
-        assert!(matches!(
-            AuthenticationWorkflowSnapshotResponse::try_from(valid)?,
-            AuthenticationWorkflowSnapshotResponse::Matched { .. }
-        ));
-
+    fn inconsistent_progress_retains_the_workflow_error() -> serde_json::Result<()> {
         let invalid_progress = serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(
             r#"{"ok":true,"snapshot":{"kind":0,"stage":0,"action":0,"currentStep":1,"totalSteps":2,"approvalRequirement":"explicit-user-approval","savedLoginCapability":"fill-saved-login","observationIndex":0}}"#,
         )?;
@@ -570,6 +562,18 @@ mod tests {
             Err(AuthenticationWorkflowSnapshotResponseDecodeError::Progress(
                 crate::InvalidWorkflowProgress
             ))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn enforces_the_rust_snapshot_contract() -> anyhow::Result<()> {
+        let valid = serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(
+            r#"{"ok":true,"snapshot":{"kind":0,"stage":0,"action":0,"currentStep":1,"totalSteps":3,"approvalRequirement":"explicit-user-approval","savedLoginCapability":"fill-saved-login","observationIndex":0}}"#,
+        )?;
+        assert!(matches!(
+            AuthenticationWorkflowSnapshotResponse::try_from(valid)?,
+            AuthenticationWorkflowSnapshotResponse::Matched { .. }
         ));
 
         let continue_without_saved_login = serde_json::from_str::<
@@ -703,9 +707,9 @@ mod tests {
         let Err(error) = AuthenticationWorkflowRuntimeResponse::try_from(wire) else {
             anyhow::bail!("inconsistent workflow accepted");
         };
-        assert!(error.source().is_some_and(|source| {
-            source.is::<AuthenticationWorkflowSnapshotResponseDecodeError>()
-        }));
+        assert!(error.source().is_some_and(
+            <dyn Error + 'static>::is::<AuthenticationWorkflowSnapshotResponseDecodeError>
+        ));
         assert!(!format!("{error} {error:?}").contains("private-marker"));
         Ok(())
     }

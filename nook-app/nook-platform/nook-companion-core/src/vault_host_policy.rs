@@ -414,7 +414,7 @@ mod tests {
             error
                 .source()
                 .and_then(|source| source.source())
-                .is_some_and(|cause| cause.is::<strum::ParseError>())
+                .is_some_and(<dyn Error + 'static>::is::<strum::ParseError>)
         );
         Ok(())
     }
