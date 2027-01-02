@@ -5,17 +5,19 @@
 )]
 //! Ordered vault item conversion and dynamic field interpretation.
 mod personal;
-#[derive(Debug, PartialEq, Eq)]
-enum ExportFieldExclusion {
-    EmptyText,
-    UnsupportedValue,
-}
-use super::super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
+mod sections;
+mod values;
+
 use super::{OnePasswordImportError, OnePasswordImportPlan};
 use crate::secrets::import_support::{
-    ImportItemDisposition, ImportSkipReason, ImportedCardDetails, ImportedCardExpiry,
+    ImportCardSelection, ImportItemDisposition, ImportMetadata, ImportMetadataEntry,
+    ImportSkipReason, ImportText, ImportedCardExpiry, SourceLabelMetadata, YearMonthExpiry,
 };
 use crate::{LoginSecret, SecretValue, SecureNoteSecret};
+use sections::{
+    CardFieldRole, FieldLabel, LoginFieldRole, MetadataPolicy, SectionCredential, SectionMetadata,
+    SectionRole,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{iter, mem};
@@ -147,7 +149,8 @@ struct OnePasswordLoginField {
     #[serde(default)]
     value: String,
     #[serde(default)]
-    name: String,
+    #[zeroize(skip)]
+    name: FieldLabel,
     #[serde(default, alias = "type")]
     #[zeroize(skip)]
     field_type: OnePasswordFieldType,
@@ -156,24 +159,49 @@ struct OnePasswordLoginField {
     designation: OnePasswordDesignation,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ZeroizeOnDrop)]
 struct OnePasswordSection {
     #[serde(default)]
     title: String,
     #[serde(default)]
     name: String,
     #[serde(default)]
+    #[zeroize(skip)]
     fields: Vec<OnePasswordField>,
 }
 
 #[derive(Deserialize)]
-struct OnePasswordField {
+struct ExportedSectionField {
     #[serde(default)]
     title: String,
     #[serde(default)]
     id: String,
     #[serde(default)]
     value: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(from = "ExportedSectionField")]
+struct OnePasswordField {
+    title: String,
+    id: String,
+    label: FieldLabel,
+    value: Value,
+}
+
+impl From<ExportedSectionField> for OnePasswordField {
+    fn from(field: ExportedSectionField) -> Self {
+        let label = match field.title.trim() {
+            "" => FieldLabel::from(field.id.trim()),
+            title => FieldLabel::from(title),
+        };
+        Self {
+            title: field.title,
+            id: field.id,
+            label,
+            value: field.value,
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -216,61 +244,6 @@ impl OnePasswordField {
     }
 }
 
-struct OnePasswordFieldValue<'a> {
-    value: &'a Value,
-}
-impl OnePasswordFieldValue<'_> {
-    fn text(&self) -> Result<String, ExportFieldExclusion> {
-        match self.value {
-            Value::Null => Err(ExportFieldExclusion::UnsupportedValue),
-            Value::String(value) => {
-                if value.trim().is_empty() {
-                    Err(ExportFieldExclusion::EmptyText)
-                } else {
-                    Ok(value.clone())
-                }
-            }
-            Value::Bool(value) => Ok(value.to_string()),
-            Value::Number(value) => Ok(value.to_string()),
-            Value::Array(values) => {
-                let values = values
-                    .iter()
-                    .filter_map(|value| OnePasswordFieldValue { value }.text().ok())
-                    .collect::<Vec<_>>();
-                if values.is_empty() {
-                    Err(ExportFieldExclusion::EmptyText)
-                } else {
-                    Ok(values.join(", "))
-                }
-            }
-            Value::Object(values) => {
-                const WRAPPED_VALUE_KEYS: [&str; 13] = [
-                    "concealed",
-                    "string",
-                    "email",
-                    "url",
-                    "totp",
-                    "oneTimePassword",
-                    "phone",
-                    "date",
-                    "monthYear",
-                    "menu",
-                    "reference",
-                    "address",
-                    "creditCardNumber",
-                ];
-                Ok(WRAPPED_VALUE_KEYS
-                    .iter()
-                    .find_map(|key| {
-                        values
-                            .get(*key)
-                            .and_then(|value| OnePasswordFieldValue { value }.text().ok())
-                    })
-                    .unwrap_or_else(|| self.value.to_string()))
-            }
-        }
-    }
-}
 struct OnePasswordNotes<'a> {
     notes: &'a mut String,
 }
@@ -287,119 +260,17 @@ impl OnePasswordNotes<'_> {
         .append_to(self.notes);
     }
 }
-impl OnePasswordField {
-    fn normalized_name(&self) -> String {
-        let name = if self.title.trim().is_empty() {
-            self.id.trim()
-        } else {
-            self.title.trim()
-        };
-        name.to_ascii_lowercase()
-    }
-}
-#[derive(Clone, Copy)]
-enum OnePasswordMetadataPolicy {
-    OmitCredentials,
-    AllFields,
-}
-struct OnePasswordSections<'a> {
-    sections: &'a [OnePasswordSection],
-}
-impl OnePasswordSections<'_> {
-    fn metadata(&self, policy: OnePasswordMetadataPolicy) -> Vec<ImportMetadataEntry> {
-        self.sections
-            .iter()
-            .flat_map(|section| {
-                let section_name = if section.title.trim().is_empty() {
-                    section.name.trim()
-                } else {
-                    section.title.trim()
-                };
-                section
-                    .fields
-                    .iter()
-                    .enumerate()
-                    .filter_map(move |(index, field)| {
-                        if matches!(policy, OnePasswordMetadataPolicy::OmitCredentials)
-                            && [
-                                "username",
-                                "email",
-                                "password",
-                                "cardholder",
-                                "cardholder name",
-                                "name on card",
-                                "number",
-                                "card number",
-                                "credit card number",
-                                "ccnum",
-                                "expiry",
-                                "expires",
-                                "expiration",
-                                "expiry date",
-                                "valid thru",
-                                "cvv",
-                                "cvc",
-                                "security code",
-                                "verification number",
-                            ]
-                            .contains(&field.normalized_name().as_str())
-                        {
-                            return None;
-                        }
-                        let value = OnePasswordFieldValue {
-                            value: &field.value,
-                        }
-                        .text()
-                        .ok()?;
-                        let field_name = if field.title.trim().is_empty() {
-                            if field.id.trim().is_empty() {
-                                format!("field[{}]", index + 1)
-                            } else {
-                                field.id.trim().to_owned()
-                            }
-                        } else {
-                            field.title.trim().to_owned()
-                        };
-                        let key = if section_name.is_empty() {
-                            field_name
-                        } else {
-                            format!("{section_name}.{field_name}")
-                        };
-                        Some(ImportMetadataEntry {
-                            key: key.into(),
-                            value: value.into(),
-                        })
-                    })
-            })
-            .collect()
-    }
-    fn credential(&self, names: &[&str]) -> String {
-        self.sections
-            .iter()
-            .flat_map(|section| section.fields.iter())
-            .find(|field| names.contains(&field.normalized_name().as_str()))
-            .and_then(|field| {
-                OnePasswordFieldValue {
-                    value: &field.value,
-                }
-                .text()
-                .ok()
-            })
-            .unwrap_or_default()
-    }
-}
 struct OnePasswordMetadataRequest<'a> {
     primary_url: &'a str,
-    policy: OnePasswordMetadataPolicy,
+    sections: SectionMetadata,
 }
 struct OnePasswordVaultItem<'a> {
     item: OnePasswordItem,
     vault_name: &'a str,
 }
 impl OnePasswordVaultItem<'_> {
-    fn metadata(&self, request: &OnePasswordMetadataRequest<'_>) -> Vec<ImportMetadataEntry> {
+    fn metadata(&self, request: OnePasswordMetadataRequest<'_>) -> Vec<ImportMetadataEntry> {
         let primary_url = request.primary_url;
-        let policy = request.policy;
         let item = &self.item;
         let vault_name = self.vault_name;
         let mut metadata = Vec::new();
@@ -439,12 +310,7 @@ impl OnePasswordVaultItem<'_> {
                     }
                 }),
         );
-        metadata.extend(
-            OnePasswordSections {
-                sections: &item.details.sections,
-            }
-            .metadata(policy),
-        );
+        metadata.extend(request.sections.entries);
         metadata
     }
 }
@@ -469,7 +335,7 @@ impl From<String> for OnePasswordFieldType {
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(from = "String")]
 enum OnePasswordDesignation {
-    Credential(OnePasswordCredential),
+    Credential(LoginFieldRole),
     #[default]
     Other,
 }
@@ -480,52 +346,44 @@ impl From<String> for OnePasswordDesignation {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::EnumString)]
-#[strum(ascii_case_insensitive)]
-enum OnePasswordCredential {
-    Username,
-    Password,
-}
+#[derive(Clone, Copy, PartialEq, Eq, derive_more::From)]
+struct LoginFieldIndex(usize);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OnePasswordCredentialSource {
-    LoginField(usize),
+enum LoginSource {
+    LoginField(LoginFieldIndex),
     SectionFields,
     ItemPassword,
 }
+
+struct LoginSources {
+    username: LoginSource,
+    password: LoginSource,
+}
+
 impl OnePasswordItem {
-    fn credential_source(&self, kind: OnePasswordCredential) -> OnePasswordCredentialSource {
-        let fallback_names: &[&str] = match kind {
-            OnePasswordCredential::Username => &["username", "email"],
-            OnePasswordCredential::Password => &["password"],
-        };
-        let index = self
-            .details
-            .login_fields
+    fn credential_source(&self, kind: LoginFieldRole) -> LoginSource {
+        let fields = &self.details.login_fields;
+        let Some((index, field)) = fields
             .iter()
-            .position(|field| field.designation == OnePasswordDesignation::Credential(kind))
+            .enumerate()
+            .find(|(_, field)| field.designation == OnePasswordDesignation::Credential(kind))
             .or_else(|| {
-                self.details.login_fields.iter().position(|field| {
-                    fallback_names.contains(&field.name.trim().to_ascii_lowercase().as_str())
-                        || matches!(
-                            (kind, field.field_type),
-                            (
-                                OnePasswordCredential::Password,
-                                OnePasswordFieldType::Password
-                            )
-                        )
+                fields.iter().enumerate().find(|(_, field)| {
+                    field.name == FieldLabel::Credential(SectionRole::Login(kind))
+                        || (kind == LoginFieldRole::Password
+                            && matches!(field.field_type, OnePasswordFieldType::Password))
                 })
             })
-            .filter(|index| {
-                self.details
-                    .login_fields
-                    .get(*index)
-                    .is_some_and(|field| !field.value.is_empty())
-            });
-        match index {
-            Some(index) => OnePasswordCredentialSource::LoginField(index),
-            None => OnePasswordCredentialSource::SectionFields,
+        else {
+            return LoginSource::SectionFields;
+        };
+        match field.value.len() {
+            0 => LoginSource::SectionFields,
+            _ => LoginSource::LoginField(index.into()),
         }
     }
+
     fn primary_url(&self) -> String {
         if !self.overview.url.trim().is_empty() {
             return self.overview.url.trim().to_owned();
@@ -542,134 +400,135 @@ impl OnePasswordItem {
 }
 impl OnePasswordVaultItem<'_> {
     fn login(mut self) -> SecretValue {
-        let item = &self.item;
-
-        let website_url = item.primary_url();
-        let username_index = item.credential_source(OnePasswordCredential::Username);
-        let password_index = if item.details.password.is_empty() {
-            item.credential_source(OnePasswordCredential::Password)
-        } else {
-            OnePasswordCredentialSource::ItemPassword
+        let sources = LoginSources {
+            username: self.item.credential_source(LoginFieldRole::Username),
+            password: match self.item.details.password.len() {
+                0 => self.item.credential_source(LoginFieldRole::Password),
+                _ => LoginSource::ItemPassword,
+            },
         };
-        let mut username = if username_index == OnePasswordCredentialSource::SectionFields {
-            OnePasswordSections {
-                sections: &item.details.sections,
+        let mut sections = mem::take(&mut self.item.details.sections);
+        let mut select_section = |role| {
+            let source = match role {
+                LoginFieldRole::Username => sources.username,
+                LoginFieldRole::Password => sources.password,
+            };
+            match source {
+                LoginSource::SectionFields => SectionRole::Login(role).credential(&mut sections),
+                LoginSource::LoginField(_) | LoginSource::ItemPassword => SectionCredential::Absent,
             }
-            .credential(&["username", "email"])
-        } else {
-            String::new()
         };
-        let section_password = if item.details.password.is_empty()
-            && password_index == OnePasswordCredentialSource::SectionFields
-        {
-            OnePasswordSections {
-                sections: &item.details.sections,
-            }
-            .credential(&["password"])
-        } else {
-            String::new()
-        };
-        let mut metadata = self.metadata(&OnePasswordMetadataRequest {
-            primary_url: website_url.as_str(),
-            policy: OnePasswordMetadataPolicy::OmitCredentials,
+        let username = select_section(LoginFieldRole::Username);
+        let password = select_section(LoginFieldRole::Password);
+        let website_url = self.item.primary_url();
+        let metadata = self.metadata(OnePasswordMetadataRequest {
+            primary_url: &website_url,
+            sections: MetadataPolicy::OmitCredentials.collect(sections),
         });
-        if let Ok(title) = ImportMetadataEntry::try_from(SourceLabelMetadata {
+        let metadata = SourceLabelMetadata {
             key: "title",
-            label: &item.overview.title,
-            website_url: website_url.as_str(),
-        }) {
-            metadata.insert(0, title);
+            label: &self.item.overview.title,
+            website_url: &website_url,
         }
-        let mut notes = mem::take(&mut self.item.details.notes_plain);
-        let mut password = if self.item.details.password.is_empty() {
-            section_password
-        } else {
-            mem::take(&mut self.item.details.password)
-        };
-        for (index, field) in self.item.details.login_fields.iter_mut().enumerate() {
-            if username_index == OnePasswordCredentialSource::LoginField(index) {
-                // A single field may intentionally be both designated username and password fallback.
-                if password_index == OnePasswordCredentialSource::LoginField(index) {
-                    password.clone_from(&field.value);
+        .prepend_to(metadata);
+        let details = &mut self.item.details;
+        OnePasswordNotes {
+            notes: &mut details.notes_plain,
+        }
+        .append(metadata);
+
+        let mut selected_username = Zeroizing::new(String::new());
+        for (index, field) in details.login_fields.iter_mut().enumerate() {
+            let source = LoginSource::LoginField(index.into());
+            match sources {
+                LoginSources { username, password } if username == source && password == source => {
+                    // Only a field selected for both roles needs two owned copies.
+                    details.password.clone_from(&field.value);
+                    mem::swap(&mut *selected_username, &mut field.value);
                 }
-                username = mem::take(&mut field.value);
-            } else if password_index == OnePasswordCredentialSource::LoginField(index) {
-                password = mem::take(&mut field.value);
+                LoginSources { username, .. } if username == source => {
+                    mem::swap(&mut *selected_username, &mut field.value);
+                }
+                LoginSources { password, .. } if password == source => {
+                    mem::swap(&mut details.password, &mut field.value);
+                }
+                LoginSources { .. } => {}
             }
         }
-        OnePasswordNotes { notes: &mut notes }.append(metadata);
-        SecretValue::Login(LoginSecret {
+        let login = LoginSecret {
             website_url,
-            username,
-            password,
-            notes,
+            username: mem::take(&mut *selected_username),
+            password: mem::take(&mut details.password),
+            notes: mem::take(&mut details.notes_plain),
+        };
+        let login = match username {
+            SectionCredential::Present(text) => text.apply_username(login),
+            SectionCredential::Absent
+            | SectionCredential::Blank
+            | SectionCredential::Unsupported => login,
+        };
+        let login = match password {
+            SectionCredential::Present(text) => text.apply_password(login),
+            SectionCredential::Absent
+            | SectionCredential::Blank
+            | SectionCredential::Unsupported => login,
+        };
+        SecretValue::Login(login)
+    }
+
+    fn secure_note(mut self) -> SecretValue {
+        let sections = mem::take(&mut self.item.details.sections);
+        let metadata = self.metadata(OnePasswordMetadataRequest {
+            primary_url: "",
+            sections: MetadataPolicy::AllFields.collect(sections),
+        });
+        let title = self.item.overview.title.trim().to_owned();
+        OnePasswordNotes {
+            notes: &mut self.item.details.notes_plain,
+        }
+        .append(metadata);
+        SecretValue::SecureNote(SecureNoteSecret {
+            title,
+            note: mem::take(&mut self.item.details.notes_plain),
         })
     }
-}
-impl OnePasswordVaultItem<'_> {
-    fn secure_note(mut self) -> SecretValue {
-        let item = &self.item;
 
-        let metadata = self.metadata(&OnePasswordMetadataRequest {
-            primary_url: "",
-            policy: OnePasswordMetadataPolicy::AllFields,
-        });
-        let title = item.overview.title.trim().to_owned();
-        let mut note = mem::take(&mut self.item.details.notes_plain);
-        OnePasswordNotes { notes: &mut note }.append(metadata);
-        SecretValue::SecureNote(SecureNoteSecret { title, note })
-    }
-}
-impl OnePasswordVaultItem<'_> {
     fn credit_card(mut self) -> ImportItemDisposition {
-        let item = &self.item;
-
-        let cardholder = Zeroizing::new(
-            OnePasswordSections {
-                sections: &item.details.sections,
+        let mut sections = mem::take(&mut self.item.details.sections);
+        let number = match SectionRole::Card(CardFieldRole::Number).credential(&mut sections) {
+            SectionCredential::Present(number) => number,
+            SectionCredential::Absent
+            | SectionCredential::Blank
+            | SectionCredential::Unsupported => {
+                return ImportItemDisposition::Skipped(ImportSkipReason::InvalidCard);
             }
-            .credential(&["cardholder", "cardholder name", "name on card"]),
-        );
-        let number = Zeroizing::new(
-            OnePasswordSections {
-                sections: &item.details.sections,
-            }
-            .credential(&["number", "card number", "credit card number", "ccnum"]),
-        );
-        let expiry = Zeroizing::new(
-            OnePasswordSections {
-                sections: &item.details.sections,
-            }
-            .credential(&[
-                "expiry",
-                "expires",
-                "expiration",
-                "expiry date",
-                "valid thru",
-            ]),
-        );
-        let expiration = ImportedCardExpiry::from(OnePasswordExpiry { raw: &expiry });
-        let cvv = Zeroizing::new(
-            OnePasswordSections {
-                sections: &item.details.sections,
-            }
-            .credential(&["cvv", "cvc", "security code", "verification number"]),
-        );
-        let metadata = self.metadata(&OnePasswordMetadataRequest {
+        };
+        let mut optional = |role| match SectionRole::Card(role).credential(&mut sections) {
+            SectionCredential::Present(text) => ImportText::Present(text),
+            SectionCredential::Absent
+            | SectionCredential::Blank
+            | SectionCredential::Unsupported => ImportText::Blank,
+        };
+        let cardholder = optional(CardFieldRole::Cardholder);
+        let expiration =
+            ImportedCardExpiry::from(YearMonthExpiry::from(optional(CardFieldRole::Expiry)));
+        let cvv = optional(CardFieldRole::Cvv);
+        let metadata = self.metadata(OnePasswordMetadataRequest {
             primary_url: "",
-            policy: OnePasswordMetadataPolicy::OmitCredentials,
+            sections: MetadataPolicy::OmitCredentials.collect(sections),
         });
         let mut notes = Zeroizing::new(mem::take(&mut self.item.details.notes_plain));
         OnePasswordNotes { notes: &mut notes }.append(metadata);
-        expiration.import_card(&ImportedCardDetails {
+        number.import_card(ImportCardSelection {
             title: self.item.overview.title.trim(),
-            cardholder_name: cardholder.trim(),
-            number: number.trim(),
-            cvv: cvv.trim(),
+            cardholder,
+            expiration,
+            cvv,
             notes: &notes,
         })
     }
 }
+
 impl From<OnePasswordVaultItem<'_>> for ImportItemDisposition {
     fn from(entry: OnePasswordVaultItem<'_>) -> Self {
         let item = &entry.item;
@@ -687,36 +546,6 @@ impl From<OnePasswordVaultItem<'_>> for ImportItemDisposition {
             OnePasswordCategory::SocialSecurity => entry.social_security(),
             OnePasswordCategory::Membership => entry.membership(),
             OnePasswordCategory::Unsupported => Self::Skipped(ImportSkipReason::UnsupportedKind),
-        }
-    }
-}
-struct OnePasswordExpiry<'a> {
-    raw: &'a str,
-}
-impl From<OnePasswordExpiry<'_>> for ImportedCardExpiry {
-    fn from(expiry: OnePasswordExpiry<'_>) -> Self {
-        let digits = Zeroizing::new(
-            expiry
-                .raw
-                .chars()
-                .filter(char::is_ascii_digit)
-                .collect::<String>(),
-        );
-        if digits.len() == 6 {
-            return Self {
-                month: digits.chars().skip(4).collect::<String>().into(),
-                year: digits.chars().take(4).collect::<String>().into(),
-            };
-        }
-        if let Some((month, year)) = expiry.raw.split_once(['/', '-']) {
-            return Self {
-                month: month.trim().to_owned().into(),
-                year: year.trim().to_owned().into(),
-            };
-        }
-        Self {
-            month: String::new().into(),
-            year: String::new().into(),
         }
     }
 }
@@ -760,8 +589,8 @@ impl ExportData {
 #[cfg(test)]
 mod tests {
     use super::ImportedCardExpiry;
-    use super::{ExportData, OnePasswordCategory, OnePasswordExpiry, OnePasswordFieldValue};
-    use crate::SecretValue;
+    use super::{ExportData, ImportText, OnePasswordCategory, YearMonthExpiry};
+    use crate::{CreditCardSecret, LoginSecret, SecretValue};
 
     #[test]
     fn category_codes_require_the_original_string_shape() -> serde_json::Result<()> {
@@ -780,30 +609,44 @@ mod tests {
     }
 
     #[test]
-    fn dynamic_fields_preserve_wrapper_precedence_and_recursive_values() -> anyhow::Result<()> {
-        for (json, expected) in [
-            (
-                r#"{"string":"second","concealed":"  first  "}"#,
-                Some("  first  "),
-            ),
-            (r#"{"concealed":" ","string":"second"}"#, Some("second")),
-            (
-                r#"[null," ",false,7,{"email":"alice"}]"#,
-                Some("false, 7, alice"),
-            ),
-            (r#"{"unknown":"value"}"#, Some(r#"{"unknown":"value"}"#)),
-            ("null", None),
-            ("[]", None),
-        ] {
-            let value = serde_json::from_str(json)?;
-            assert_eq!(
-                OnePasswordFieldValue { value: &value }
-                    .text()
-                    .ok()
-                    .as_deref(),
-                expected
-            );
-        }
+    fn first_excluded_credentials_are_final_for_logins_and_cards() -> anyhow::Result<()> {
+        let data = r#"{"accounts":[{"vaults":[{"items":[
+            {"categoryUuid":"001","details":{"sections":[{"fields":[
+                {"title":"email","value":" "},{"id":"username","value":"later"},
+                {"title":"PASSWORD","value":null},{"id":"password","value":"later"},
+                {"title":"Extra","value":"  kept  "}
+            ]}]}},
+            {"categoryUuid":"002","overview":{"title":"Skipped"},"details":{"sections":[{"fields":[
+                {"title":"number","value":" "},{"id":"ccnum","value":"4111111111111111"}
+            ]}]}},
+            {"categoryUuid":"002","overview":{"title":"Kept"},"details":{"sections":[{"fields":[
+                {"id":"ccnum","value":"4111111111111111"},
+                {"title":"cvc","value":null},{"title":"cvv","value":"123"}
+            ]}]}}
+        ]}]}]}"#;
+        let plan = ExportData::try_from(data)?.plan();
+        assert_eq!(plan.source_count, 3.into());
+        assert_eq!(plan.skipped_unsupported, 1.into());
+        assert_eq!(
+            plan.items,
+            [
+                SecretValue::Login(LoginSecret {
+                    website_url: String::new(),
+                    username: String::new(),
+                    password: String::new(),
+                    notes: "## 1Password\n- format: 1PUX\n- Extra:   kept  ".to_owned(),
+                }),
+                SecretValue::CreditCard(CreditCardSecret {
+                    title: "Kept".to_owned(),
+                    cardholder_name: String::new(),
+                    number: "4111111111111111".to_owned(),
+                    expiration_month: String::new(),
+                    expiration_year: String::new(),
+                    cvv: String::new(),
+                    notes: "## 1Password\n- format: 1PUX".to_owned(),
+                })
+            ]
+        );
         Ok(())
     }
 
@@ -811,15 +654,15 @@ mod tests {
     fn explicit_password_and_designation_preserve_exact_bytes() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"attrs":{"name":"Vault"},"items":[{"categoryUuid":"001","overview":{"title":"Title","url":" https://example.com "},"details":{"password":"  sécret 🔑  ","loginFields":[{"name":"username","value":"fallback"},{"designation":"USERNAME","value":"  alice  "},{"designation":"password","value":"ignored"}],"sections":[{"fields":[{"title":"Password","value":"section"},{"title":"PIN","value":"1234"}]}]}}]}]}]}"#;
         let plan = ExportData::try_from(data)?.plan();
-        let [SecretValue::Login(login)] = plan.items.as_slice() else {
-            anyhow::bail!("expected one login")
-        };
-        assert_eq!(login.username, "  alice  ");
-        assert_eq!(login.password, "  sécret 🔑  ");
-        assert_eq!(login.website_url, "https://example.com");
         assert_eq!(
-            login.notes,
-            "## 1Password\n- format: 1PUX\n- title: Title\n- vault: Vault\n- PIN: 1234"
+            plan.items,
+            [SecretValue::Login(LoginSecret {
+                website_url: "https://example.com".to_owned(),
+                username: "  alice  ".to_owned(),
+                password: "  sécret 🔑  ".to_owned(),
+                notes: "## 1Password\n- format: 1PUX\n- title: Title\n- vault: Vault\n- PIN: 1234"
+                    .to_owned(),
+            })]
         );
         Ok(())
     }
@@ -828,10 +671,15 @@ mod tests {
     fn empty_designated_value_uses_section_instead_of_later_login_field() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","details":{"loginFields":[{"designation":"username","value":""},{"name":"username","value":"later"}],"sections":[{"fields":[{"id":"username","value":"section"}]}]}}]}]}]}"#;
         let plan = ExportData::try_from(data)?.plan();
-        let [SecretValue::Login(login)] = plan.items.as_slice() else {
-            anyhow::bail!("expected one login")
-        };
-        assert_eq!(login.username, "section");
+        assert_eq!(
+            plan.items,
+            [SecretValue::Login(LoginSecret {
+                website_url: String::new(),
+                username: "section".to_owned(),
+                password: String::new(),
+                notes: "## 1Password\n- format: 1PUX".to_owned(),
+            })]
+        );
         Ok(())
     }
 
@@ -839,27 +687,68 @@ mod tests {
     fn one_login_field_can_supply_both_selected_credentials() -> anyhow::Result<()> {
         let data = r#"{"accounts":[{"vaults":[{"items":[{"categoryUuid":"001","details":{"loginFields":[{"designation":"username","name":"password","value":"  shared  "}]}}]}]}]}"#;
         let plan = ExportData::try_from(data)?.plan();
-        let [SecretValue::Login(login)] = plan.items.as_slice() else {
-            anyhow::bail!("expected one login")
-        };
-        assert_eq!(login.username, "  shared  ");
-        assert_eq!(login.password, "  shared  ");
+        assert_eq!(
+            plan.items,
+            [SecretValue::Login(LoginSecret {
+                website_url: String::new(),
+                username: "  shared  ".to_owned(),
+                password: "  shared  ".to_owned(),
+                notes: "## 1Password\n- format: 1PUX".to_owned(),
+            })]
+        );
         Ok(())
     }
 
     #[test]
     fn expiry_keeps_six_digit_and_delimited_interpretation() {
-        for (raw, month, year) in [
-            ("203012", "12", "2030"),
-            ("12/30", "12", "30"),
-            (" 12 - 30 ", "12", "30"),
-            ("invalid", "", ""),
+        struct ExpiryCase<'a> {
+            raw: &'a str,
+            month: &'a str,
+            year: &'a str,
+        }
+        for ExpiryCase { raw, month, year } in [
+            ExpiryCase {
+                raw: "203012",
+                month: "12",
+                year: "2030",
+            },
+            ExpiryCase {
+                raw: " 20年30 - 12 ",
+                month: "12",
+                year: "2030",
+            },
+            ExpiryCase {
+                raw: "1234567",
+                month: "",
+                year: "",
+            },
+            ExpiryCase {
+                raw: "",
+                month: "",
+                year: "",
+            },
+            ExpiryCase {
+                raw: "12/30",
+                month: "12",
+                year: "30",
+            },
+            ExpiryCase {
+                raw: " 12 - 30 ",
+                month: "12",
+                year: "30",
+            },
+            ExpiryCase {
+                raw: "invalid",
+                month: "",
+                year: "",
+            },
         ] {
             assert!(
-                ImportedCardExpiry::from(OnePasswordExpiry { raw }).eq(&ImportedCardExpiry {
-                    month: month.to_owned().into(),
-                    year: year.to_owned().into()
-                }),
+                ImportedCardExpiry::from(YearMonthExpiry::from(ImportText::from(raw.to_owned())))
+                    .eq(&ImportedCardExpiry {
+                        month: month.to_owned().into(),
+                        year: year.to_owned().into()
+                    }),
                 "imported card expiry differs"
             );
         }

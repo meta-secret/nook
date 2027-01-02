@@ -13,11 +13,11 @@
 //! empty `rpId` (written when the site omitted `rp.id`) defers to it.
 mod credential;
 
-use super::ProtonPassItemData;
+use super::{ImportText, ProtonPassItemData};
 use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport, PasskeyImportRejection};
 use crate::{
-    PasskeySecret, ProtonPassPasskeyField as Field, ProtonPassPasskeySkipReason as Reason,
-    ProtonPassPasskeySkips, SecretValue,
+    PasskeySecret, PasskeySecretV1, ProtonPassPasskeyField as Field,
+    ProtonPassPasskeySkipReason as Reason, ProtonPassPasskeySkips, SecretValue,
 };
 use base64::{
     Engine as _, alphabet,
@@ -27,9 +27,8 @@ use base64::{
 };
 use credential::{Credential, MessagePackRejection};
 use nook_auth2::Base64Failure;
-use secrecy::ExposeSecret;
 use serde::{Deserialize, de::IgnoredAny};
-use std::fmt;
+use std::{cmp::Ordering, fmt};
 use thiserror::Error;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
@@ -152,32 +151,59 @@ pub(super) struct Converted {
     pub(super) skips: ProtonPassPasskeySkips,
 }
 
+pub(super) enum LoginRetention {
+    Keep,
+    PasskeysOnly,
+}
+
+impl PasskeySecretV1 {
+    fn compare_proton_login_name(&self, candidate: &str) -> Ordering {
+        self.user_name.as_str().cmp(candidate)
+    }
+}
+
 impl Converted {
-    pub(super) fn keep_login(&self, data: &ProtonPassItemData) -> bool {
+    pub(super) fn login_retention(&self, data: &ProtonPassItemData) -> LoginRetention {
+        // An ordinary login has no passkey payload to stand in for it.
+        match self.records.as_slice() {
+            [] if self.skips.is_empty() => return LoginRetention::Keep,
+            [] | [_, ..] => {}
+        }
         let content = &data.content;
-        self.records.is_empty() && self.skips.is_empty()
-            || !content.password.is_empty()
-            || !content.totp_uri.expose_secret().trim().is_empty()
-            || !data.metadata.note.trim().is_empty()
-            || !data.extra_fields.is_empty()
-            || content
-                .urls
-                .iter()
-                .filter(|url| !url.trim().is_empty())
-                .nth(1)
-                .is_some()
-            || [
-                &content.item_username,
-                &content.username,
-                &content.item_email,
-            ]
-            .into_iter()
-            .any(|name| {
-                !name.trim().is_empty()
-                    && !self.records.iter().any(
-                        |v| matches!(v, SecretValue::Passkey(key) if key.user_name == name.trim()),
-                    )
-            })
+        let [] = data.extra_fields.entries.as_slice() else {
+            return LoginRetention::Keep;
+        };
+        match &content.totp_uri {
+            ImportText::Present(_) => return LoginRetention::Keep,
+            ImportText::Blank => {}
+        }
+        let 0 = content.password.len() else {
+            return LoginRetention::Keep;
+        };
+        let "" = data.metadata.note.trim() else {
+            return LoginRetention::Keep;
+        };
+        let mut urls = content.urls.iter().filter(|url| !url.trim().is_empty());
+        let None = urls.nth(1) else {
+            return LoginRetention::Keep;
+        };
+        match [
+            &content.item_username,
+            &content.username,
+            &content.item_email,
+        ]
+        .into_iter()
+        .map(|name| name.trim())
+        .find(|name| {
+            !name.is_empty()
+                && !self.records.iter().any(|record| {
+                    matches!(record, SecretValue::Passkey(key)
+                        if key.compare_proton_login_name(name) == Ordering::Equal)
+                })
+        }) {
+            Some(_) => LoginRetention::Keep,
+            None => LoginRetention::PasskeysOnly,
+        }
     }
 }
 
@@ -274,11 +300,12 @@ impl TryFrom<ExportedKey> for SecretValue {
 #[cfg(test)]
 mod tests {
     use crate::{
-        PasskeyRecordField, ProtonPassImportInput, ProtonPassImportPlan,
+        LoginSecret, PasskeyRecordField, ProtonPassImportInput, ProtonPassImportPlan,
         ProtonPassMessagePackFailure as Failure, ProtonPassPasskeyAlgorithm as Algorithm,
         ProtonPassPasskeyCurve as Curve, ProtonPassPasskeyField as Field,
         ProtonPassPasskeyKeyParameter as Parameter, ProtonPassPasskeyKeyType as KeyType,
-        ProtonPassPasskeyMember as Member, ProtonPassPasskeySkipReason as Reason, SecretValue,
+        ProtonPassPasskeyMember as Member, ProtonPassPasskeySkip,
+        ProtonPassPasskeySkipReason as Reason, SecretValue,
     };
     use anyhow::Context as _;
     use base64::{
@@ -845,14 +872,97 @@ mod tests {
             ]},
         }}]}}}))?;
         let plan = ProtonPassImportInput::from(bytes.as_slice()).plan()?;
-        let [SecretValue::Login(login), SecretValue::Passkey(_)] = plan.items.as_slice() else {
+        let [login, SecretValue::Passkey(_)] = plan.items.as_slice() else {
             anyhow::bail!("expected the login and the supported key")
         };
-        assert!(login.notes.contains("otpauth://totp/synthetic"));
+        assert_eq!(
+            login,
+            &SecretValue::Login(LoginSecret {
+                website_url: String::new(),
+                username: String::new(),
+                password: String::new(),
+                notes: "## Proton Pass\n- totp: otpauth://totp/synthetic".to_owned(),
+            })
+        );
         assert_eq!(
             Vec::from(&plan),
             [(Reason::Algorithm(Algorithm::Es384), 1.into())]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn rejected_fields_cannot_keep_a_login_after_a_malformed_passkey() -> anyhow::Result<()> {
+        let bytes = serde_json::to_vec(&json!({"vaults":{"a":{"items":[{"data":{
+            "type":"login",
+            "content":{"passkeys":[{}]},
+            "extraFields":[{"type":"text","data":[1]}]
+        }}]}}}))?;
+        let plan = ProtonPassImportInput::from(bytes.as_slice()).plan()?;
+        assert!(plan.items.is_empty());
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(
+            plan.passkey_skips.counts().collect::<Vec<_>>(),
+            [ProtonPassPasskeySkip {
+                reason: Reason::MalformedEntry,
+                count: 1.into(),
+            }]
+        );
+        assert_eq!(plan.skipped_unsupported, 1.into());
+        Ok(())
+    }
+
+    #[test]
+    fn excluded_fields_do_not_add_a_login_to_a_supported_passkey() -> anyhow::Result<()> {
+        let bytes = serde_json::to_vec(&json!({"vaults":{"a":{"items":[{"data":{
+            "type":"login",
+            "content":{"itemUsername":" alice@example.com ", "passkeys":[UpstreamPasskey::new()?.entry()?]},
+            "extraFields":[
+                {"type":"text","data":{"content":" "}},
+                {"type":"unknown","data":{"content":"ignored"}},
+                {"type":"text","data":{"content":true}}
+            ]
+        }}]}}}))?;
+        let plan = ProtonPassImportInput::from(bytes.as_slice()).plan()?;
+        assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
+        assert_eq!(plan.source_count, 1.into());
+        assert!(plan.passkey_skips.is_empty());
+        assert_eq!(plan.skipped_unsupported, 0.into());
+        Ok(())
+    }
+
+    #[test]
+    fn admitted_field_keeps_one_login_alongside_supported_passkeys() -> anyhow::Result<()> {
+        let bytes = serde_json::to_vec(&json!({"vaults":{"a":{"items":[{"data":{
+            "type":"login",
+            "content":{"passkeys":[{}, UpstreamPasskey::new()?.entry()?]},
+            "extraFields":[
+                {"type":"text","data":[1]},
+                {"type":"text","data":{"content":"  kept  "}}
+            ]
+        }}]}}}))?;
+        let plan = ProtonPassImportInput::from(bytes.as_slice()).plan()?;
+        let [login, SecretValue::Passkey(_)] = plan.items.as_slice() else {
+            anyhow::bail!("expected one login followed by one passkey")
+        };
+        assert_eq!(
+            login,
+            &SecretValue::Login(LoginSecret {
+                website_url: String::new(),
+                username: String::new(),
+                password: String::new(),
+                notes: "## Proton Pass\n- field[2]:   kept  ".to_owned(),
+            })
+        );
+        assert_eq!(plan.source_count, 1.into());
+        assert_eq!(
+            plan.passkey_skips.counts().collect::<Vec<_>>(),
+            [ProtonPassPasskeySkip {
+                reason: Reason::MalformedEntry,
+                count: 1.into(),
+            }]
+        );
+        assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }
 
