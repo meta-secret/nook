@@ -7,10 +7,10 @@ use nook_core::{EventId, KeyringControlState, LocalEventWrite, PlacedNamespace};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 use super::NookKeyringLogSyncOutcome;
+use crate::NookDatabase;
 use crate::manager::NookVaultManager;
 use crate::storage::keyring_log::KeyringLogWrite;
 use crate::storage::local_folder::{LocalFolderEventWrite, LocalFolderHandles};
-use crate::{NookDatabase, NookError};
 
 #[wasm_bindgen]
 impl NookVaultManager {

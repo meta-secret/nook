@@ -180,7 +180,6 @@ impl CompletionCheckpoint {
 mod tests {
     use super::*;
     use crate::manager::{OutboxTarget, PreparedProvider, ProviderCacheRef, SyncOutbox};
-    use crate::test_fixtures::FixtureFailure;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         DeviceMode, SentinelGenesisOutput, SentinelUnlockSigning, SentinelVaultUnlockState,
@@ -407,6 +406,7 @@ mod tests {
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     mod browser {
         use super::*;
+        use crate::test_fixtures::FixtureFailure;
         use nook_core::{EventId, IsoTimestamp, VaultOperation};
         use wasm_bindgen_test::wasm_bindgen_test;
 
