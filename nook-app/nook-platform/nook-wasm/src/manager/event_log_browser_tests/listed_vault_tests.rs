@@ -2,7 +2,6 @@ use super::*;
 use crate::storage::local_folder::{LocalFolderEventWrite, LocalFolderHandles};
 use crate::test_fixtures::FixtureFailure;
 use crate::{NookRemoteSource, TypedOutput};
-use anyhow::Context as _;
 use nook_core::{PlacedNamespace, VaultEvent};
 
 impl ImportFixture {

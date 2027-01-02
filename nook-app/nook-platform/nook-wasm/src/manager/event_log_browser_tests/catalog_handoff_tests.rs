@@ -6,7 +6,6 @@ use crate::manager::search_catalog::extension_hint::{
 };
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
 use crate::test_fixtures::FixtureFailure;
-use anyhow::Context as _;
 use nook_core::{
     AuthEnvelopes, DeviceSigningPublicKey, MemberLabel, SearchCatalogHintAdmitRequest,
     SearchCatalogHintContext, SignedSearchCatalogHint, VaultEvent, VaultEventBody,
