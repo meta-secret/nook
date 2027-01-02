@@ -1,6 +1,8 @@
 use crate::javascript_literals::JavaScriptLiteralFailure;
 use crate::javascript_scopes::BindingProvenance;
+use crate::scan_error::SyntaxSearch;
 use crate::typescript_runtime::TypeScriptRuntimeNode;
+use std::str::Utf8Error;
 pub struct WasmInstanceFactories<'scan> {
     pub node: tree_sitter::Node<'scan>,
     pub source: &'scan str,
@@ -89,8 +91,9 @@ fn find_returned_wasm_class(node: tree_sitter::Node<'_>, source: &str, classes: 
     if node.kind() == "return_statement" { return Self::constructed_wasm_class(node, source, classes); }
     if matches!(node.kind(), "function_declaration" | "function_expression" | "generator_function_declaration" | "generator_function" | "arrow_function") { return Err(FactoryResolutionFailure::NestedFunction); }
     let mut cursor = node.walk();
-    for child in node.named_children(&mut cursor) { if let Ok(class) = Self::find_returned_wasm_class(child, source, classes) { return Ok(class); } }
-    Err(FactoryResolutionFailure::NoConstructedClass)
+    FactoryResolutionFailure::NoConstructedClass.first_match(
+        node.named_children(&mut cursor).map(|child| Self::find_returned_wasm_class(child, source, classes))
+    )
 }
 }
 
@@ -99,12 +102,13 @@ impl WasmInstanceFactories<'_> {
 fn constructed_wasm_class(node: tree_sitter::Node<'_>, source: &str, classes: &HashMap<String, String>) -> Result<String, FactoryResolutionFailure> {
     if node.kind() == "new_expression" {
         let constructor = node.child_by_field_name("constructor").ok_or(FactoryResolutionFailure::MissingBinding)?;
-        let name = (JavaScriptLiteral { node: constructor, source }).semantic_javascript_name().map_err(FactoryResolutionFailure::Literal)?;
+        let name = (JavaScriptLiteral { node: constructor, source }).semantic_javascript_name()?;
         return classes.get(&name).cloned().ok_or(FactoryResolutionFailure::UnboundClass);
     }
     let mut cursor = node.walk();
-    for child in node.named_children(&mut cursor) { if let Ok(class) = Self::constructed_wasm_class(child, source, classes) { return Ok(class); } }
-    Err(FactoryResolutionFailure::NoConstructedClass)
+    FactoryResolutionFailure::NoConstructedClass.first_match(
+        node.named_children(&mut cursor).map(|child| Self::constructed_wasm_class(child, source, classes))
+    )
 }
 }
 
@@ -202,9 +206,7 @@ impl WasmInstanceFactories<'_> {
         node: tree_sitter::Node<'_>,
         source: &str,
     ) -> Result<String, FactoryResolutionFailure> {
-        let text = node
-            .utf8_text(source.as_bytes())
-            .map_err(|_| FactoryResolutionFailure::InvalidSource)?;
+        let text = node.utf8_text(source.as_bytes())?;
         let clause = text
             .trim_start()
             .strip_prefix("import ")
@@ -397,12 +399,10 @@ impl WasmInstanceFactories<'_> {
         let node = node.runtime_expression();
         if node.kind() == "await_expression" {
             let mut cursor = node.walk();
-            for child in node.named_children(&mut cursor) {
-                if let Ok(name) = Self::called_identifier(child, source) {
-                    return Ok(name);
-                }
-            }
-            return Err(FactoryResolutionFailure::NotInvocation);
+            return FactoryResolutionFailure::NotInvocation.first_match(
+                node.named_children(&mut cursor)
+                    .map(|child| Self::called_identifier(child, source)),
+            );
         }
         if node.kind() != "call_expression" {
             return Err(FactoryResolutionFailure::NotInvocation);
@@ -413,10 +413,7 @@ impl WasmInstanceFactories<'_> {
         if !matches!(function.kind(), "identifier" | "member_expression") {
             return Err(FactoryResolutionFailure::NotInvocation);
         }
-        function
-            .utf8_text(source.as_bytes())
-            .map(str::to_owned)
-            .map_err(|_| FactoryResolutionFailure::InvalidSource)
+        Ok(function.utf8_text(source.as_bytes())?.to_owned())
     }
 }
 
@@ -445,10 +442,7 @@ impl WasmInstanceFactories<'_> {
         source: &str,
         wasm_class_bindings: &HashMap<String, String>,
     ) -> Result<String, FactoryResolutionFailure> {
-        let annotation = node
-            .utf8_text(source.as_bytes())
-            .map_err(|_| FactoryResolutionFailure::InvalidSource)?
-            .trim();
+        let annotation = node.utf8_text(source.as_bytes())?.trim();
         let actual = annotation.strip_prefix(':').unwrap_or(annotation).trim();
         let actual = actual
             .strip_prefix("Promise<")
@@ -462,16 +456,26 @@ impl WasmInstanceFactories<'_> {
     }
 }
 
-#[derive(Debug)]
-#[expect(dead_code, reason = "typed literal cause is retained for diagnostics")]
+#[derive(Debug, thiserror::Error)]
 enum FactoryResolutionFailure {
+    #[error("missing factory body")]
     MissingBody,
+    #[error("nested function")]
     NestedFunction,
+    #[error("no constructed class")]
     NoConstructedClass,
+    #[error("missing factory binding")]
     MissingBinding,
+    #[error("unbound WASM class")]
     UnboundClass,
-    InvalidSource,
+    #[error("invalid UTF-8 source span")]
+    InvalidSource(#[from] Utf8Error),
+    #[error("not a default import")]
     NotDefaultImport,
+    #[error("not a factory invocation")]
     NotInvocation,
-    Literal(JavaScriptLiteralFailure),
+    #[error("{0}")]
+    Literal(#[from] JavaScriptLiteralFailure),
 }
+
+impl SyntaxSearch for FactoryResolutionFailure {}

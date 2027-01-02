@@ -1,3 +1,5 @@
+use crate::scan_error::SyntaxSearch;
+use std::str::Utf8Error;
 pub(crate) mod inputs;
 pub(crate) mod projects;
 use crate::javascript_literals::JavaScriptLiteralFailure;
@@ -165,17 +167,16 @@ fn find_factory_return_type(node: tree_sitter::Node<'_>, source: &str, source_pa
         && node
             .utf8_text(source.as_bytes())
             .is_ok_and(|text| text.trim_start().starts_with("export default "))
-        && let Some(local) = node
-            .named_child(0)
-            .filter(|child| child.kind() == "identifier")
-            .and_then(|child| (JavaScriptLiteral { node: child, source }).semantic_javascript_name().ok())
+        && let Some(child) = node.named_child(0).filter(|child| child.kind() == "identifier")
     {
+        let local = (JavaScriptLiteral { node: child, source }).semantic_javascript_name()?;
         let mut root = node;
         while let Some(parent) = root.parent() {
             root = parent;
         }
         return WasmModuleSources::find_factory_return_type(root, source, source_path, &local, wasm_type_names, imported_bindings);
     }
+    let mut failure = ExportResolutionFailure::NoMatchingFactory;
     if matches!(
         node.kind(),
         "function_declaration"
@@ -191,15 +192,23 @@ fn find_factory_return_type(node: tree_sitter::Node<'_>, source: &str, source_pa
                         .utf8_text(source.as_bytes())
                         .is_ok_and(|text| text.trim_start().starts_with("export default "))
             })))
-        && let Some(wasm_type) = node
-            .child_by_field_name("return_type")
-            .and_then(|return_type| WasmModuleSources::referenced_wasm_type(return_type, source, source_path, wasm_type_names, imported_bindings).ok())
-            .or_else(|| node.child_by_field_name("body").and_then(|body| WasmModuleSources::inferred_factory_wasm_type(crate::wasm_module_sources::FactoryReturnTraversal { node: body, value_context: if body.kind() == "statement_block" { FactoryValueContext::Expression } else { FactoryValueContext::Returned }, source, source_path, wasm_type_names, imports: imported_bindings }).ok()))
     {
-        return Ok(wasm_type);
+        if let Some(return_type) = node.child_by_field_name("return_type") {
+            match Self::referenced_wasm_type(return_type, source, source_path, wasm_type_names, imported_bindings) {
+                Ok(found) => return Ok(found),
+                Err(error) => failure = failure.retain_cause(error),
+            }
+        }
+        if let Some(body) = node.child_by_field_name("body") {
+            let value_context = if body.kind() == "statement_block" { FactoryValueContext::Expression } else { FactoryValueContext::Returned };
+            match Self::inferred_factory_wasm_type(FactoryReturnTraversal { node: body, value_context, source, source_path, wasm_type_names, imports: imported_bindings }) {
+                Ok(found) => return Ok(found),
+                Err(error) => failure = failure.retain_cause(error),
+            }
+        }
     }
     let mut cursor = node.walk();
-    node.named_children(&mut cursor).find_map(|child| WasmModuleSources::find_factory_return_type(child, source, source_path, exported_name, wasm_type_names, imported_bindings).ok()).ok_or(ExportResolutionFailure::NoMatchingFactory)
+    failure.first_match(node.named_children(&mut cursor).map(|child| WasmModuleSources::find_factory_return_type(child, source, source_path, exported_name, wasm_type_names, imported_bindings)))
 }
 }
 
@@ -210,12 +219,15 @@ let FactoryReturnTraversal { node, value_context, source, source_path, wasm_type
 
     if matches!(value_context, FactoryValueContext::Returned)
         && node.kind() == "new_expression"
-        && let Some(local) = node.child_by_field_name("constructor").and_then(|constructor| (JavaScriptLiteral { node: constructor, source }).semantic_javascript_name().ok())
-        && let Some((module, imported)) = imports.get(&local)
-        && wasm_type_names.contains(imported)
-        && WasmModuleSources::is_wasm_export(module, imported, source_path)
+        && let Some(constructor) = node.child_by_field_name("constructor")
     {
-        return Ok(imported.clone());
+        let local = (JavaScriptLiteral { node: constructor, source }).semantic_javascript_name()?;
+        if let Some((module, imported)) = imports.get(&local)
+            && wasm_type_names.contains(imported)
+            && WasmModuleSources::is_wasm_export(module, imported, source_path)
+        {
+            return Ok(imported.clone());
+        }
     }
     if matches!(
         node.kind(),
@@ -228,7 +240,7 @@ let FactoryReturnTraversal { node, value_context, source, source_path, wasm_type
         return Err(ExportResolutionFailure::NoMatchingFactory);
     }
     let mut cursor = node.walk();
-    node.named_children(&mut cursor).find_map(|child| WasmModuleSources::inferred_factory_wasm_type(crate::wasm_module_sources::FactoryReturnTraversal { node: child, value_context: if matches!(value_context, FactoryValueContext::Returned) || node.kind() == "return_statement" { FactoryValueContext::Returned } else { FactoryValueContext::Expression }, source, source_path, wasm_type_names, imports }).ok()).ok_or(ExportResolutionFailure::NoMatchingFactory)
+    ExportResolutionFailure::NoMatchingFactory.first_match(node.named_children(&mut cursor).map(|child| WasmModuleSources::inferred_factory_wasm_type(FactoryReturnTraversal { node: child, value_context: if matches!(value_context, FactoryValueContext::Returned) || node.kind() == "return_statement" { FactoryValueContext::Returned } else { FactoryValueContext::Expression }, source, source_path, wasm_type_names, imports })))
 }
 }
 
@@ -237,24 +249,18 @@ impl WasmModuleSources<'_> {
         node: tree_sitter::Node<'_>,
         source: &str,
     ) -> Result<String, ExportResolutionFailure> {
-        node.child_by_field_name("name")
-            .and_then(|name| {
-                (JavaScriptLiteral { node: name, source })
+        let named = node.child_by_field_name("name");
+        let assigned = node
+            .parent()
+            .filter(|declarator| declarator.kind() == "variable_declarator")
+            .and_then(|declarator| declarator.child_by_field_name("name"));
+        ExportResolutionFailure::MissingCallableName.first_match(
+            named.into_iter().chain(assigned).map(|node| {
+                JavaScriptLiteral { node, source }
                     .semantic_javascript_name()
-                    .ok()
-            })
-            .or_else(|| {
-                let declarator = node.parent()?;
-                (declarator.kind() == "variable_declarator")
-                    .then(|| declarator.child_by_field_name("name"))
-                    .flatten()
-                    .and_then(|name| {
-                        (JavaScriptLiteral { node: name, source })
-                            .semantic_javascript_name()
-                            .ok()
-                    })
-            })
-            .ok_or(ExportResolutionFailure::MissingCallableName)
+                    .map_err(ExportResolutionFailure::from)
+            }),
+        )
     }
 }
 
@@ -266,10 +272,7 @@ impl WasmModuleSources<'_> {
         wasm_type_names: &HashSet<String>,
         imported_bindings: &HashMap<String, (String, String)>,
     ) -> Result<String, ExportResolutionFailure> {
-        let annotation = node
-            .utf8_text(source.as_bytes())
-            .map_err(|_| ExportResolutionFailure::InvalidSource)?
-            .trim();
+        let annotation = node.utf8_text(source.as_bytes())?.trim();
         let actual = annotation.strip_prefix(':').unwrap_or(annotation).trim();
         let local_name = actual
             .strip_prefix("Promise<")
@@ -565,8 +568,7 @@ impl WasmModuleSources<'_> {
             node: namespace,
             source,
         })
-        .semantic_javascript_name()
-        .map_err(ExportResolutionFailure::Literal)?;
+        .semantic_javascript_name()?;
         if !ScopedBinding::root_binding_is_visible(namespace, &namespace_name, source) {
             return Err(ExportResolutionFailure::UnrecognizedNamespace);
         }
@@ -576,18 +578,15 @@ impl WasmModuleSources<'_> {
         if imported_namespace != "*" {
             return Err(ExportResolutionFailure::UnrecognizedNamespace);
         }
-        let imported = value
+        let property = value
             .child_by_field_name("property")
             .or_else(|| value.child_by_field_name("index"))
-            .and_then(|property| {
-                (JavaScriptLiteral {
-                    node: property,
-                    source,
-                })
-                .semantic_javascript_name()
-                .ok()
-            })
             .ok_or(ExportResolutionFailure::MissingMember)?;
+        let imported = JavaScriptLiteral {
+            node: property,
+            source,
+        }
+        .semantic_javascript_name()?;
         Ok(ForwardedExport::Named {
             exported,
             imported,
@@ -601,10 +600,7 @@ impl WasmModuleSources<'_> {
         node: tree_sitter::Node<'_>,
         source: &str,
     ) -> Result<String, ExportResolutionFailure> {
-        let text = node
-            .utf8_text(source.as_bytes())
-            .map_err(|_| ExportResolutionFailure::InvalidSource)?
-            .trim_start();
+        let text = node.utf8_text(source.as_bytes())?.trim_start();
         let remainder = text
             .strip_prefix("export * as ")
             .ok_or(ExportResolutionFailure::UnrecognizedNamespace)?;
@@ -661,7 +657,7 @@ exports
 #[rustfmt::skip]
 impl WasmModuleSources<'_> {
 fn forwarded_namespace_identifier(node: tree_sitter::Node<'_>, source: &str, imports: &HashMap<String, (String, String)>) -> Result<String, ExportResolutionFailure> {
-    let name = (JavaScriptLiteral { node, source }).semantic_javascript_name().map_err(ExportResolutionFailure::Literal)?;
+    let name = (JavaScriptLiteral { node, source }).semantic_javascript_name()?;
     let (module, imported) = imports.get(&name).ok_or(ExportResolutionFailure::UnboundImport)?;
     if imported != "*" || !ScopedBinding::root_binding_is_visible(node, &name, source) { return Err(ExportResolutionFailure::UnrecognizedNamespace); }
     Ok(module.clone())
@@ -682,8 +678,7 @@ impl WasmModuleSources<'_> {
                 node: property,
                 source,
             })
-            .semantic_javascript_name()
-            .map_err(ExportResolutionFailure::Literal)?;
+            .semantic_javascript_name()?;
             let (module, imported) = imports
                 .get(&exported)
                 .ok_or(ExportResolutionFailure::UnboundImport)?;
@@ -700,8 +695,7 @@ impl WasmModuleSources<'_> {
                     .ok_or(ExportResolutionFailure::MissingMember)?,
                 source,
             })
-            .semantic_javascript_name()
-            .map_err(ExportResolutionFailure::Literal)?,
+            .semantic_javascript_name()?,
             property
                 .child_by_field_name("value")
                 .ok_or(ExportResolutionFailure::MissingMember)?,
@@ -717,8 +711,12 @@ impl WasmModuleSources<'_> {
         source: &str,
         imported_bindings: &HashMap<String, (String, String)>,
     ) -> Result<ForwardedMember, ExportResolutionFailure> {
-        if let Ok(member) = Self::required_member(node, source) {
-            return Ok(member);
+        match Self::required_member(node, source) {
+            Ok(member) => return Ok(member),
+            Err(
+                ExportResolutionFailure::NotRequireCall | ExportResolutionFailure::MissingMember,
+            ) => {}
+            Err(error) => return Err(error),
         }
         let object = node
             .child_by_field_name("object")
@@ -727,8 +725,7 @@ impl WasmModuleSources<'_> {
             node: object,
             source,
         })
-        .semantic_javascript_name()
-        .map_err(ExportResolutionFailure::Literal)?;
+        .semantic_javascript_name()?;
         if !ScopedBinding::root_binding_is_visible(object, &name, source) {
             return Err(ExportResolutionFailure::UnrecognizedNamespace);
         }
@@ -746,8 +743,7 @@ impl WasmModuleSources<'_> {
             node: property,
             source,
         })
-        .semantic_javascript_name()
-        .map_err(ExportResolutionFailure::Literal)?;
+        .semantic_javascript_name()?;
         Ok(ForwardedMember {
             module: module.clone(),
             imported,
@@ -766,10 +762,7 @@ impl WasmModuleSources<'_> {
         let object = node
             .child_by_field_name("object")
             .ok_or(ExportResolutionFailure::MissingMember)?;
-        let object_text = object
-            .utf8_text(source.as_bytes())
-            .map_err(|_| ExportResolutionFailure::InvalidSource)?
-            .trim();
+        let object_text = object.utf8_text(source.as_bytes())?.trim();
         if !matches!(object_text, "exports" | "module.exports") {
             return Err(ExportResolutionFailure::UnrecognizedNamespace);
         }
@@ -782,7 +775,7 @@ impl WasmModuleSources<'_> {
             source,
         })
         .semantic_javascript_name()
-        .map_err(ExportResolutionFailure::Literal)
+        .map_err(ExportResolutionFailure::from)
     }
 }
 
@@ -806,8 +799,7 @@ impl WasmModuleSources<'_> {
             node: property,
             source,
         })
-        .semantic_javascript_name()
-        .map_err(ExportResolutionFailure::Literal)?;
+        .semantic_javascript_name()?;
         Ok(ForwardedMember { module, imported })
     }
 }
@@ -821,9 +813,7 @@ impl WasmModuleSources<'_> {
             .child_by_field_name("function")
             .ok_or(ExportResolutionFailure::NotRequireCall)?;
         if node.kind() != "call_expression"
-            || !function
-                .utf8_text(source.as_bytes())
-                .is_ok_and(|name| name == "require")
+            || function.utf8_text(source.as_bytes())? != "require"
             || !ScopedBinding::root_binding_is_visible(function, "require", source)
         {
             return Err(ExportResolutionFailure::NotRequireCall);
@@ -832,17 +822,16 @@ impl WasmModuleSources<'_> {
             .child_by_field_name("arguments")
             .ok_or(ExportResolutionFailure::MissingMember)?;
         let mut cursor = arguments.walk();
-        for argument in arguments.named_children(&mut cursor) {
-            if let Ok(module) = (JavaScriptLiteral {
-                node: argument,
-                source,
-            })
-            .decode_static_literal()
-            {
-                return Ok(module);
-            }
-        }
-        Err(ExportResolutionFailure::MissingModuleSpecifier)
+        ExportResolutionFailure::MissingModuleSpecifier.first_match(
+            arguments
+                .named_children(&mut cursor)
+                .filter(|argument| matches!(argument.kind(), "string" | "template_string"))
+                .map(|node| {
+                    JavaScriptLiteral { node, source }
+                        .decode_static_literal()
+                        .map_err(ExportResolutionFailure::from)
+                }),
+        )
     }
 }
 
@@ -864,28 +853,41 @@ struct FactoryReturnTraversal<'a> {
     imports: &'a HashMap<String, (String, String)>,
 }
 
-#[derive(Debug)]
-#[expect(
-    dead_code,
-    reason = "typed export resolution causes are retained for diagnostics"
-)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum ExportResolutionFailure {
-    Read(Arc<inputs::ModuleReadFailure>),
-    InvalidSource,
-    Literal(JavaScriptLiteralFailure),
+    #[error("{0}")]
+    Read(#[from] Arc<inputs::ModuleReadFailure>),
+    #[error("invalid UTF-8 source span")]
+    InvalidSource(#[from] Utf8Error),
+    #[error("{0}")]
+    Literal(#[from] JavaScriptLiteralFailure),
+    #[error("no matching factory")]
     NoMatchingFactory,
+    #[error("missing callable name")]
     MissingCallableName,
+    #[error("unrecognized type")]
     UnrecognizedType,
+    #[error("missing member")]
     MissingMember,
+    #[error("unrecognized namespace")]
     UnrecognizedNamespace,
+    #[error("unbound import")]
     UnboundImport,
+    #[error("missing export name")]
     MissingExportName,
+    #[error("not a require call")]
     NotRequireCall,
+    #[error("missing module specifier")]
     MissingModuleSpecifier,
+    #[error("no matching export")]
     NoMatchingExport,
+    #[error("repeated export")]
     RepeatedExport,
-    Module(local_resolution::ModuleResolutionFailure),
+    #[error("{0}")]
+    Module(#[from] local_resolution::ModuleResolutionFailure),
 }
+
+impl SyntaxSearch for ExportResolutionFailure {}
 
 struct ForwardedMember {
     module: String,

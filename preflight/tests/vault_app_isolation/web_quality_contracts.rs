@@ -12,7 +12,7 @@ fn typed_lint_project_covers_authored_sources_and_excludes_generated_bindings() 
 {
     let root = RepositoryFixture::repository_root();
     let project: TypeScriptLintProject =
-        serde_json::from_str(&root.read("nook-app/nook-web/tsconfig.eslint.json"))?;
+        serde_json::from_str(&root.read("nook-app/nook-web/tsconfig.eslint.json")?)?;
     for required in ["**/*.ts", "**/*.svelte"] {
         assert!(
             project.include.iter().any(|pattern| pattern == required),

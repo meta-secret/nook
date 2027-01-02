@@ -1,3 +1,4 @@
+use crate::ScanError;
 #[derive(derive_more::From)]
 pub struct SourceRepository<'a> {
     root: &'a Path,
@@ -107,7 +108,7 @@ impl SourceRepository<'_> {
 
         for entry in entries {
             let path = entry.path();
-            let relative_path = path.strip_prefix(root).map_err(io::Error::other)?;
+            let relative_path = path.strip_prefix(root).map_err(ScanError::RelativePath)?;
             let file_type = entry.file_type()?;
 
             if file_type.is_dir() {
@@ -149,7 +150,7 @@ impl SourceRepository<'_> {
 
         for entry in entries {
             let path = entry.path();
-            let relative_path = path.strip_prefix(root).map_err(io::Error::other)?;
+            let relative_path = path.strip_prefix(root).map_err(ScanError::RelativePath)?;
             let file_type = entry.file_type()?;
 
             if file_type.is_dir() {
@@ -169,8 +170,7 @@ impl SourceRepository<'_> {
             }
 
             let source = fs::read_to_string(&path)?;
-            let syntax = syn::parse_file(&source)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            let syntax = syn::parse_file(&source).map_err(ScanError::UnitTestSyntax)?;
             SourceRepository::collect_external_unit_test_modules(
                 crate::source_size::UnitTestModuleTraversal {
                     root,
@@ -269,7 +269,7 @@ impl SourceRepository<'_> {
                 line,
                 test_module: test_module
                     .strip_prefix(root)
-                    .map_err(io::Error::other)?
+                    .map_err(ScanError::RelativePath)?
                     .to_path_buf(),
             });
         }

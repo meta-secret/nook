@@ -147,7 +147,7 @@ impl TypeScriptApplicationState<'_> {
         if node.kind() == "property_signature" {
             let name = node
                 .child_by_field_name("name")
-                .and_then(|value| value.utf8_text(source.as_bytes()).ok())
+                .and_then(|value| source.get(value.byte_range()))
                 .map(DiscriminantName::property);
             let declared_type = node.child_by_field_name("type");
             if matches!(name, Some(DiscriminantName::Recognized(_)))
@@ -169,7 +169,7 @@ impl TypeScriptApplicationState<'_> {
         if node.kind() == "pair" {
             let name = node
                 .child_by_field_name("key")
-                .and_then(|value| value.utf8_text(source.as_bytes()).ok())
+                .and_then(|value| source.get(value.byte_range()))
                 .map(DiscriminantName::property);
             if let Some(DiscriminantName::Recognized(kind)) = name
                 && let Some(value) = node.child_by_field_name("value")
@@ -319,7 +319,8 @@ impl TypeScriptApplicationState<'_> {
             if child.kind() == "union_type" {
                 return TypeScriptApplicationState::union_contains_void(child, source);
             }
-            TypeScriptApplicationState::type_text_without_whitespace(child, source) == "void"
+            TypeScriptApplicationState::type_text_without_whitespace(child, source).as_deref()
+                == Some("void")
         })
     }
 }
@@ -332,17 +333,18 @@ impl TypeScriptApplicationState<'_> {
                 return TypeScriptApplicationState::union_contains_non_effect_value(child, source);
             }
             !matches!(
-                TypeScriptApplicationState::type_text_without_whitespace(child, source).as_str(),
-                "void" | "Promise<void>" | "globalThis.Promise<void>"
+                TypeScriptApplicationState::type_text_without_whitespace(child, source).as_deref(),
+                Some("void" | "Promise<void>" | "globalThis.Promise<void>")
             )
         })
     }
 }
 
 impl TypeScriptApplicationState<'_> {
-    fn type_text_without_whitespace(node: tree_sitter::Node<'_>, source: &str) -> String {
-        node.utf8_text(source.as_bytes())
-            .map_or_else(|_| String::new(), |text| text.split_whitespace().collect())
+    fn type_text_without_whitespace(node: tree_sitter::Node<'_>, source: &str) -> Option<String> {
+        source
+            .get(node.byte_range())
+            .map(|text| text.split_whitespace().collect())
     }
 }
 
@@ -397,7 +399,7 @@ impl TypeScriptApplicationState<'_> {
     fn is_parameterless_bindable(node: tree_sitter::Node<'_>, source: &str) -> bool {
         let function_is_bindable = node
             .child_by_field_name("function")
-            .and_then(|function| function.utf8_text(source.as_bytes()).ok())
+            .and_then(|function| source.get(function.byte_range()))
             .is_some_and(|function| function == "$bindable");
         let has_arguments = node
             .child_by_field_name("arguments")

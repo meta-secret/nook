@@ -10,7 +10,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Attribute, ItemFn, Macro};
 
-use crate::Violation;
+use crate::{ScanError, Violation};
 
 const EXCLUDED_DIRECTORIES: &[&str] = &[
     ".git",
@@ -44,11 +44,9 @@ impl RustMacroInventory<'_> {
         let mut violations = Vec::new();
         for path in files {
             let source = fs::read_to_string(&path)?;
-            let syntax = syn::parse_file(&source).map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("failed to parse {}: {error}", path.display()),
-                )
+            let syntax = syn::parse_file(&source).map_err(|source| ScanError::RustFile {
+                path: path.clone(),
+                source,
             })?;
             let mut visitor = MacroDefinitionVisitor::default();
             visitor.visit_file(&syntax);
@@ -123,13 +121,34 @@ impl<'ast> Visit<'ast> for MacroDefinitionVisitor {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
-    use std::fs;
-
-    use super::MacroDefinitionVisitor;
-    #[cfg(unix)]
-    use super::RustMacroInventory;
+    use super::{MacroDefinitionVisitor, RustMacroInventory};
+    use std::error::Error;
+    use std::{fs, io};
     use syn::visit::Visit;
+
+    #[test]
+    fn malformed_rust_keeps_the_parser_error_and_file_context() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let path = root.join("broken.rs");
+        fs::write(&path, "fn broken(")?;
+        let result = RustMacroInventory { root }.authored_rust_macro_definitions();
+        let Err(error) = result else {
+            anyhow::bail!("malformed Rust must fail the macro scan");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        let Some(cause) = error
+            .source()
+            .and_then(<dyn Error>::downcast_ref::<syn::Error>)
+        else {
+            anyhow::bail!("the macro scan lost its syntax error");
+        };
+        assert_eq!(
+            error.to_string(),
+            format!("failed to parse {}: {cause}", path.display())
+        );
+        Ok(())
+    }
 
     #[test]
     fn finds_declarative_and_procedural_macro_definitions() -> anyhow::Result<()> {

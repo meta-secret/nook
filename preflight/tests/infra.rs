@@ -17,8 +17,24 @@ mod migration_contracts;
 mod remote_platform_contracts;
 
 #[test]
-fn web_static_container_entrypoint_is_top_level_reachable() {
-    let tasks = RepositoryFixture::repository_root().read(".task/static-checks.yml");
+fn missing_repository_fixture_keeps_the_read_error() -> anyhow::Result<()> {
+    use std::io;
+    let directory = tempfile::tempdir()?;
+    let Err(error) = directory.path().read("missing") else {
+        anyhow::bail!("the missing file must fail the contract check");
+    };
+    assert!(
+        error
+            .root_cause()
+            .downcast_ref::<io::Error>()
+            .is_some_and(|cause| cause.kind() == io::ErrorKind::NotFound)
+    );
+    Ok(())
+}
+
+#[test]
+fn web_static_container_entrypoint_is_top_level_reachable() -> anyhow::Result<()> {
+    let tasks = RepositoryFixture::repository_root().read(".task/static-checks.yml")?;
     let public_web_static = tasks
         .split("\n  web:static:\n")
         .nth(1)
@@ -45,12 +61,13 @@ fn web_static_container_entrypoint_is_top_level_reachable() {
             && container_entrypoint.contains("nook-web-app/node_modules/.bin/svelte-check"),
         "the container entrypoint must retain the complete web static-check body"
     );
+    Ok(())
 }
 
 #[test]
-fn parallel_web_verification_invokes_the_static_container_entrypoint() {
+fn parallel_web_verification_invokes_the_static_container_entrypoint() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let app_tasks = root.read("nook-app/Taskfile.yml");
+    let app_tasks = root.read("nook-app/Taskfile.yml")?;
     let parallel_verification = app_tasks
         .split("\n  _verify:parallel:\n")
         .nth(1)
@@ -64,57 +81,57 @@ fn parallel_web_verification_invokes_the_static_container_entrypoint() {
         "parallel verification must run the static container entrypoint concurrently within its bounded gate"
     );
 
-    let web_dockerfile = root.read("nook-app/nook-web/nook-web-app/Dockerfile");
+    let web_dockerfile = root.read("nook-app/nook-web/nook-web-app/Dockerfile")?;
     assert!(
         web_dockerfile.contains("timeout --kill-after=10s 10m task _ci:pr"),
         "the complete concurrent static, lint, and test gate must retain enough bounded runtime"
     );
+    Ok(())
 }
 
-fn production_dockerfiles(directory: PathBuf) -> Vec<PathBuf> {
-    let mut dockerfiles = Vec::new();
-    let mut pending = vec![directory];
+impl RepositoryFixture {
+    fn production_dockerfiles(&self) -> anyhow::Result<Vec<PathBuf>> {
+        let mut dockerfiles = Vec::new();
+        let mut pending = vec![self.to_path_buf()];
 
-    while let Some(path) = pending.pop() {
-        for entry in fs::read_dir(&path)
-            .unwrap_or_else(|error| panic!("failed to inventory {}: {error}", path.display()))
-        {
-            let entry =
-                entry.unwrap_or_else(|error| panic!("repository entry must be readable: {error}"));
-            let path = entry.path();
-            if path.is_dir() {
-                let relative = path
-                    .strip_prefix(RepositoryFixture::repository_root())
-                    .unwrap_or_else(|error| {
-                        panic!("repository entries must stay beneath the root: {error}")
-                    });
-                let directory_name = path
-                    .file_name()
-                    .unwrap_or_else(|| panic!("directory must have a name"));
-                if matches!(
-                    directory_name.to_str(),
-                    Some(".git" | "target" | "node_modules")
-                ) || relative == Path::new("infra/sim/bake-cache")
-                {
-                    continue;
-                }
-                pending.push(path);
-            } else if path
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().contains("Dockerfile"))
+        while let Some(path) = pending.pop() {
+            for entry in fs::read_dir(&path)
+                .with_context(|| format!("failed to inventory {}", path.display()))?
             {
-                dockerfiles.push(path);
+                let entry = entry.context("repository entry must be readable")?;
+                let path = entry.path();
+                if path.is_dir() {
+                    let relative = path
+                        .strip_prefix(self)
+                        .context("repository entries must stay beneath the root")?;
+                    let directory_name = path
+                        .file_name()
+                        .unwrap_or_else(|| panic!("directory must have a name"));
+                    if matches!(
+                        directory_name.to_str(),
+                        Some(".git" | "target" | "node_modules")
+                    ) || relative == Path::new("infra/sim/bake-cache")
+                    {
+                        continue;
+                    }
+                    pending.push(path);
+                } else if path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().contains("Dockerfile"))
+                {
+                    dockerfiles.push(path);
+                }
             }
         }
-    }
 
-    dockerfiles
+        Ok(dockerfiles)
+    }
 }
 
 #[test]
-fn arc_buildkit_resolves_docker_hub_only_through_zot() {
+fn arc_buildkit_resolves_docker_hub_only_through_zot() -> anyhow::Result<()> {
     let manifest =
-        RepositoryFixture::repository_root().read("infra/k0s/manifests/arc/buildkit.yaml");
+        RepositoryFixture::repository_root().read("infra/k0s/manifests/arc/buildkit.yaml")?;
 
     assert!(manifest.contains(r#"[registry."docker.io"]"#));
     assert!(manifest.contains(r#"mirrors = ["registry.dev.nokey.sh"]"#));
@@ -123,24 +140,24 @@ fn arc_buildkit_resolves_docker_hub_only_through_zot() {
     assert!(manifest.contains("kind: StatefulSet"));
     assert_eq!(manifest.matches("kind: PersistentVolume\n").count(), 4);
 
-    let proof = RepositoryFixture::repository_root().read("infra/tasks/bake-cache.yml");
-    let zot = RepositoryFixture::repository_root().read("infra/sim/bake-cache/zot-config.json");
+    let proof = RepositoryFixture::repository_root().read("infra/tasks/bake-cache.yml")?;
+    let zot = RepositoryFixture::repository_root().read("infra/sim/bake-cache/zot-config.json")?;
     assert!(proof.contains("registry_ref"));
     assert!(proof.contains("library/alpine"));
     assert!(zot.contains("\"onDemand\": true"));
     assert!(zot.contains("\"preserveDigest\": true"));
+    Ok(())
 }
 
 #[test]
-fn production_dockerfiles_never_resolve_docker_hub_directly() {
-    for path in production_dockerfiles(RepositoryFixture::repository_root().to_path_buf()) {
+fn production_dockerfiles_never_resolve_docker_hub_directly() -> anyhow::Result<()> {
+    let root = RepositoryFixture::repository_root();
+    for path in root.production_dockerfiles()? {
         let relative = path
-            .strip_prefix(RepositoryFixture::repository_root())
-            .unwrap_or_else(|error| {
-                panic!("Dockerfile must stay beneath the repository root: {error}")
-            });
+            .strip_prefix(&root)
+            .context("Dockerfile must stay beneath the repository root")?;
         let path = relative.to_string_lossy();
-        let dockerfile = RepositoryFixture::repository_root().read(&path);
+        let dockerfile = RepositoryFixture::repository_root().read(&path)?;
         let mut image_arguments = HashMap::new();
         let mut stages = HashSet::new();
 
@@ -178,7 +195,8 @@ fn production_dockerfiles_never_resolve_docker_hub_directly() {
                 && resolved
                     == "ghcr.io/actions/actions-runner:2.338.2@sha256:759a1d94a15b05941aba5196974ff43fe15b4cbba29b694b35cbc32a1166b232";
             if trusted_formatter_context {
-                let bake = RepositoryFixture::repository_root().read(".github/formatting/ci.hcl");
+                let bake =
+                    RepositoryFixture::repository_root().read(".github/formatting/ci.hcl")?;
                 assert!(bake.contains("formatter-tools = \"target:formatter-tools\""));
                 assert!(bake.contains(
                     "target \"formatter-tools\" {\n  context = \".\"\n  dockerfile = \"Dockerfile\""
@@ -204,11 +222,12 @@ fn production_dockerfiles_never_resolve_docker_hub_directly() {
             }
         }
     }
+    Ok(())
 }
 
 #[test]
-fn arc_smoke_uses_only_supported_persistent_buildkit_routes() {
-    let tasks = RepositoryFixture::repository_root().read("infra/tasks/arc-smoke.yml");
+fn arc_smoke_uses_only_supported_persistent_buildkit_routes() -> anyhow::Result<()> {
+    let tasks = RepositoryFixture::repository_root().read("infra/tasks/arc-smoke.yml")?;
 
     assert!(tasks.contains("ARC_RUNNER_LABEL: nook-k0s"));
     assert!(tasks.contains("ARC_SMOKE_TASK: arc:runtime"));
@@ -217,14 +236,15 @@ fn arc_smoke_uses_only_supported_persistent_buildkit_routes() {
     assert!(!tasks.contains("nook-k0s-cache"));
     assert!(!tasks.contains("Kata sandbox"));
     assert!(!tasks.contains("gh variable set NOOK_CACHE_RUNS_ON"));
+    Ok(())
 }
 
 #[test]
-fn arc_mesh_reconciliation_fails_closed() {
-    let services = RepositoryFixture::repository_root().read("infra/tasks/host-services.yml");
-    let workers = RepositoryFixture::repository_root().read("infra/tasks/k0s-workers.yml");
+fn arc_mesh_reconciliation_fails_closed() -> anyhow::Result<()> {
+    let services = RepositoryFixture::repository_root().read("infra/tasks/host-services.yml")?;
+    let workers = RepositoryFixture::repository_root().read("infra/tasks/k0s-workers.yml")?;
     let worker_mesh =
-        RepositoryFixture::repository_root().read("infra/k0s/scripts/k0s-worker-mesh-reconcile");
+        RepositoryFixture::repository_root().read("infra/k0s/scripts/k0s-worker-mesh-reconcile")?;
     assert!(
         workers.contains("worker_pod_cidr=\"$(sudo -n k0s kubectl get node")
             && workers.contains("AllowedIPs = $allowed_ips"),
@@ -299,6 +319,7 @@ fn arc_mesh_reconciliation_fails_closed() {
         reconcile < qualify,
         "the direct worker mesh must converge before Kata and ARC qualification"
     );
+    Ok(())
 }
 
 #[test]
@@ -308,19 +329,19 @@ fn arc_mesh_reconciliation_fails_closed() {
 )]
 fn arc_prioritizes_and_spreads_runners_across_qualified_nodes() -> anyhow::Result<()> {
     let values = RepositoryFixture::repository_root()
-        .read("infra/k0s/manifests/arc/runner-scale-set-values.yaml");
+        .read("infra/k0s/manifests/arc/runner-scale-set-values.yaml")?;
     let buildkit =
-        RepositoryFixture::repository_root().read("infra/k0s/manifests/arc/buildkit.yaml");
+        RepositoryFixture::repository_root().read("infra/k0s/manifests/arc/buildkit.yaml")?;
     let container_hook =
-        RepositoryFixture::repository_root().read("infra/k0s/manifests/arc/container-hook.yaml");
+        RepositoryFixture::repository_root().read("infra/k0s/manifests/arc/container-hook.yaml")?;
     let container_runners = RepositoryFixture::repository_root()
-        .read("infra/k0s/manifests/arc/container-runner-scale-set-values.yaml");
+        .read("infra/k0s/manifests/arc/container-runner-scale-set-values.yaml")?;
     let container_job_nodes =
-        RepositoryFixture::repository_root().read("infra/k0s/config/arc-container-job-nodes");
-    let tasks = RepositoryFixture::repository_root().read("infra/tasks/arc.yml");
-    let placement = RepositoryFixture::repository_root().read("infra/tasks/arc-placement.yml");
+        RepositoryFixture::repository_root().read("infra/k0s/config/arc-container-job-nodes")?;
+    let tasks = RepositoryFixture::repository_root().read("infra/tasks/arc.yml")?;
+    let placement = RepositoryFixture::repository_root().read("infra/tasks/arc-placement.yml")?;
     let pull_request_workflow =
-        RepositoryFixture::repository_root().read(".github/workflows/pr.yml");
+        RepositoryFixture::repository_root().read(".github/workflows/pr.yml")?;
 
     for contract in [
         "maxRunners: 35",

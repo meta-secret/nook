@@ -1,3 +1,4 @@
+use std::str::Utf8Error;
 pub(super) struct ScopedBinding {
     pub(super) name: String,
     pub(super) scope_start: usize,
@@ -12,10 +13,7 @@ impl ScopedBinding {
         source: &str,
         provenance: BindingProvenance,
     ) -> Result<ScopedBinding, ScopeAdmissionFailure> {
-        let name = binding
-            .utf8_text(source.as_bytes())
-            .map_err(|_| ScopeAdmissionFailure::InvalidSource)?
-            .to_owned();
+        let name = binding.utf8_text(source.as_bytes())?.to_owned();
         let mut ancestor = binding.parent();
         while let Some(node) = ancestor {
             if matches!(
@@ -609,11 +607,15 @@ pub(super) enum BindingProvenance {
     Module(String),
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum ScopeAdmissionFailure {
-    InvalidSource,
+    #[error("invalid UTF-8 source span")]
+    InvalidSource(#[from] Utf8Error),
+    #[error("missing function body")]
     MissingFunctionBody,
+    #[error("missing enclosing scope")]
     NoEnclosingScope,
+    #[error("missing declaration")]
     MissingDeclaration,
 }
 

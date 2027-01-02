@@ -1,3 +1,4 @@
+use std::str::Utf8Error;
 pub struct JavaScriptLiteral<'scan> {
     pub node: tree_sitter::Node<'scan>,
     pub source: &'scan str,
@@ -14,13 +15,10 @@ impl JavaScriptLiteral<'_> {
             }
             _ => {}
         }
-        let literal = node
-            .utf8_text(source.as_bytes())
-            .map_err(|_| JavaScriptLiteralFailure::InvalidSource)?;
+        let literal = node.utf8_text(source.as_bytes())?;
         let delimiter = match literal.chars().next() {
             Some('"') if literal.ends_with('"') => {
-                return serde_json::from_str(literal)
-                    .map_err(|_| JavaScriptLiteralFailure::InvalidEscape);
+                return Ok(serde_json::from_str(literal)?);
             }
             Some(quote @ ('\'' | '`')) if literal.ends_with(quote) => quote,
             _ => return Err(JavaScriptLiteralFailure::InvalidDelimiter),
@@ -36,9 +34,7 @@ impl JavaScriptLiteral<'_> {
 impl JavaScriptLiteral<'_> {
     pub(super) fn semantic_javascript_name(self) -> Result<String, JavaScriptLiteralFailure> {
         let Self { node, source } = self;
-        let text = node
-            .utf8_text(source.as_bytes())
-            .map_err(|_| JavaScriptLiteralFailure::InvalidSource)?;
+        let text = node.utf8_text(source.as_bytes())?;
         if matches!(node.kind(), "string" | "template_string") {
             self.decode_static_literal()
         } else {
@@ -171,15 +167,25 @@ impl JavaScriptLiteral<'_> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum JavaScriptLiteralFailure {
+    #[error("template contains a dynamic substitution")]
     DynamicTemplate,
-    InvalidSource,
+    #[error("invalid UTF-8 source span")]
+    InvalidSource(#[from] Utf8Error),
+    #[error("invalid string delimiter")]
     InvalidDelimiter,
+    #[error("invalid escape")]
     InvalidEscape,
+    #[error("invalid double-quoted literal")]
+    QuotedLiteral(#[from] serde_json::Error),
+    #[error("truncated escape")]
     TruncatedEscape,
+    #[error("invalid Unicode code point")]
     InvalidCodePoint,
+    #[error("missing callable name")]
     MissingCallableName,
+    #[error("unsupported callable expression")]
     UnsupportedCallable,
 }
 
@@ -199,10 +205,10 @@ mod tests {
         for expected in ["a-b", "c-d", "e-f"] {
             let expression = statements.next().context("static expression")?;
             let node = expression.named_child(0).context("static literal")?;
-            assert!(matches!(
-                JavaScriptLiteral { node, source }.decode_static_literal(),
-                Ok(value) if value == expected
-            ));
+            assert_eq!(
+                JavaScriptLiteral { node, source }.decode_static_literal()?,
+                expected
+            );
         }
         let expression = statements.next().context("dynamic expression")?;
         let node = expression.named_child(0).context("dynamic literal")?;
@@ -214,14 +220,16 @@ mod tests {
     }
 
     #[test]
-    fn unicode_and_truncated_escapes_keep_their_distinct_admission_results() {
+    fn unicode_and_truncated_escapes_keep_their_distinct_admission_results()
+    -> Result<(), JavaScriptLiteralFailure> {
         assert_eq!(
-            JavaScriptLiteral::decode_javascript_escapes("vault-🔐").ok(),
-            Some("vault-🔐".to_owned())
+            JavaScriptLiteral::decode_javascript_escapes("vault-🔐")?,
+            "vault-🔐"
         );
         assert!(matches!(
             JavaScriptLiteral::decode_javascript_escapes("vault-\\u12"),
             Err(JavaScriptLiteralFailure::TruncatedEscape)
         ));
+        Ok(())
     }
 }

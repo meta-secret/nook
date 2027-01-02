@@ -1,4 +1,5 @@
 use crate::javascript_literals::JavaScriptLiteralFailure;
+use std::str::Utf8Error;
 pub struct DirectWasmAliases<'scan> {
     pub node: tree_sitter::Node<'scan>,
     pub source: &'scan str,
@@ -146,10 +147,7 @@ impl DirectWasmAliases<'_> {
         node: tree_sitter::Node<'_>,
         source: &str,
     ) -> Result<ImportEqualsBinding, ImportSyntaxFailure> {
-        let text = node
-            .utf8_text(source.as_bytes())
-            .map_err(|_| ImportSyntaxFailure::InvalidSource)?
-            .trim();
+        let text = node.utf8_text(source.as_bytes())?.trim();
         let assignment = text
             .strip_prefix("import ")
             .ok_or(ImportSyntaxFailure::NotImport)?;
@@ -227,7 +225,7 @@ impl DirectWasmAliases<'_> {
             source,
         })
         .decode_static_literal()
-        .map_err(ImportSyntaxFailure::Literal)
+        .map_err(ImportSyntaxFailure::from)
     }
 }
 
@@ -307,17 +305,20 @@ struct ImportEqualsBinding {
     binding: String,
     module: String,
 }
-#[derive(Debug)]
-#[expect(
-    dead_code,
-    reason = "typed parse source is retained for diagnostic evolution"
-)]
+#[derive(Debug, thiserror::Error)]
 enum ImportSyntaxFailure {
-    InvalidSource,
+    #[error("invalid UTF-8 source span")]
+    InvalidSource(#[from] Utf8Error),
+    #[error("not an import")]
     NotImport,
+    #[error("missing import assignment")]
     MissingAssignment,
+    #[error("not a require call")]
     NotRequire,
+    #[error("unterminated require call")]
     UnterminatedRequire,
+    #[error("missing module")]
     MissingModule,
-    Literal(JavaScriptLiteralFailure),
+    #[error("{0}")]
+    Literal(#[from] JavaScriptLiteralFailure),
 }

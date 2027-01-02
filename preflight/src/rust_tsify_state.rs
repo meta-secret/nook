@@ -1,3 +1,4 @@
+use crate::ScanError;
 pub struct RustBoundaryState<'scan> {
     pub root: &'scan Path,
 }
@@ -39,13 +40,14 @@ impl RustBoundaryState<'_> {
         let mut violations = Vec::new();
         for path in files {
             let source = fs::read_to_string(&path)?;
-            let syntax = syn::parse_file(&source).map_err(io::Error::other)?;
+            let syntax = syn::parse_file(&source).map_err(ScanError::BoundarySyntax)?;
             let relative_path = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-            RustBoundaryState::collect_item_violations(
-                &syntax.items,
-                &relative_path,
-                &mut violations,
-            );
+            BoundaryInspection {
+                path: &relative_path,
+                violations: &mut violations,
+            }
+            .collect_item_violations(&syntax.items)
+            .map_err(ScanError::BoundarySyntax)?;
         }
 
         violations
@@ -79,37 +81,30 @@ impl RustBoundaryState<'_> {
     }
 }
 
-impl RustBoundaryState<'_> {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one recursive Rust item traversal keeps state decisions local"
-    )]
-    fn collect_item_violations(items: &[syn::Item], path: &Path, violations: &mut Vec<Violation>) {
+struct BoundaryInspection<'scan> {
+    path: &'scan Path,
+    violations: &'scan mut Vec<Violation>,
+}
+
+impl BoundaryInspection<'_> {
+    fn collect_item_violations(&mut self, items: &[syn::Item]) -> syn::Result<()> {
         for item in items {
             match item {
                 syn::Item::Const(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                 }
                 syn::Item::Enum(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                     let exported_by_tsify = RustBoundaryState::derives_tsify(&item.attrs);
                     for variant in &item.variants {
-                        RustBoundaryState::collect_attribute_violations(
-                            &variant.attrs,
-                            path,
-                            violations,
-                        );
+                        self.collect_attribute_violations(&variant.attrs)?;
                         for field in &variant.fields {
-                            RustBoundaryState::collect_attribute_violations(
-                                &field.attrs,
-                                path,
-                                violations,
-                            );
+                            self.collect_attribute_violations(&field.attrs)?;
                             if exported_by_tsify
                                 && RustBoundaryState::type_contains_option(&field.ty)
                             {
-                                violations.push(Violation {
-                                    path: path.to_path_buf(),
+                                self.violations.push(Violation {
+                                    path: self.path.to_path_buf(),
                                     line: field.ty.span().start().line,
                                 });
                             }
@@ -117,78 +112,71 @@ impl RustBoundaryState<'_> {
                     }
                 }
                 syn::Item::Fn(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                     if RustBoundaryState::has_wasm_bindgen(&item.attrs) {
                         RustBoundaryState::collect_function_signature_violations(
-                            item, path, violations,
+                            item,
+                            self.path,
+                            self.violations,
                         );
                     }
                 }
                 syn::Item::Impl(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                     let exported_by_wasm_bindgen = RustBoundaryState::has_wasm_bindgen(&item.attrs);
                     for impl_item in &item.items {
                         if let syn::ImplItem::Fn(function) = impl_item {
-                            RustBoundaryState::collect_attribute_violations(
-                                &function.attrs,
-                                path,
-                                violations,
-                            );
+                            self.collect_attribute_violations(&function.attrs)?;
                             if (exported_by_wasm_bindgen
                                 || RustBoundaryState::has_wasm_bindgen(&function.attrs))
                                 && matches!(function.vis, Visibility::Public(_))
                             {
                                 RustBoundaryState::collect_method_signature_violations(
-                                    function, path, violations,
+                                    function,
+                                    self.path,
+                                    self.violations,
                                 );
                             }
                         }
                     }
                 }
                 syn::Item::Mod(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                     if let Some((_, nested)) = &item.content {
-                        RustBoundaryState::collect_item_violations(nested, path, violations);
+                        self.collect_item_violations(nested)?;
                     }
                 }
                 syn::Item::Static(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                 }
                 syn::Item::Struct(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                     let exported_by_tsify = RustBoundaryState::derives_tsify(&item.attrs);
                     for field in &item.fields {
-                        RustBoundaryState::collect_attribute_violations(
-                            &field.attrs,
-                            path,
-                            violations,
-                        );
+                        self.collect_attribute_violations(&field.attrs)?;
                         if exported_by_tsify && RustBoundaryState::type_contains_option(&field.ty) {
-                            violations.push(Violation {
-                                path: path.to_path_buf(),
+                            self.violations.push(Violation {
+                                path: self.path.to_path_buf(),
                                 line: field.ty.span().start().line,
                             });
                         }
                     }
                 }
                 syn::Item::Trait(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                     for trait_item in &item.items {
                         if let syn::TraitItem::Fn(function) = trait_item {
-                            RustBoundaryState::collect_attribute_violations(
-                                &function.attrs,
-                                path,
-                                violations,
-                            );
+                            self.collect_attribute_violations(&function.attrs)?;
                         }
                     }
                 }
                 syn::Item::Type(item) => {
-                    RustBoundaryState::collect_attribute_violations(&item.attrs, path, violations);
+                    self.collect_attribute_violations(&item.attrs)?;
                 }
                 _ => {}
             }
         }
+        Ok(())
     }
 }
 
@@ -297,32 +285,31 @@ impl RustBoundaryState<'_> {
     }
 }
 
-impl RustBoundaryState<'_> {
-    fn collect_attribute_violations(
-        attributes: &[Attribute],
-        path: &Path,
-        violations: &mut Vec<Violation>,
-    ) {
+impl BoundaryInspection<'_> {
+    fn collect_attribute_violations(&mut self, attributes: &[Attribute]) -> syn::Result<()> {
         for attribute in attributes {
-            if let TsifyOverride::Explicit(value) = TsifyOverride::from(attribute)
+            if let TsifyOverride::Explicit(value) = TsifyOverride::try_from(attribute)?
                 && RustBoundaryState::contains_absence_sentinel(&value)
             {
-                violations.push(Violation {
-                    path: path.to_path_buf(),
+                self.violations.push(Violation {
+                    path: self.path.to_path_buf(),
                     line: attribute.span().start().line,
                 });
             }
         }
+        Ok(())
     }
 }
 
-impl From<&Attribute> for TsifyOverride {
-    fn from(attribute: &Attribute) -> Self {
+impl TryFrom<&Attribute> for TsifyOverride {
+    type Error = syn::Error;
+
+    fn try_from(attribute: &Attribute) -> Result<Self, Self::Error> {
         let mut type_override = match attribute.path().get_ident() {
             Some(name) if name == "tsify" => Self::NotDeclared,
-            _ => return Self::NotDeclared,
+            _ => return Ok(Self::NotDeclared),
         };
-        let parsed = attribute.parse_nested_meta(|meta| {
+        attribute.parse_nested_meta(|meta| {
             match &meta.path {
                 path if path.is_ident("type") => {
                     type_override = Self::Explicit(meta.value()?.parse::<LitStr>()?.value());
@@ -333,11 +320,8 @@ impl From<&Attribute> for TsifyOverride {
                 _ => {}
             }
             Ok(())
-        });
-        match parsed {
-            Ok(()) => type_override,
-            Err(_) => Self::InvalidAttribute,
-        }
+        })?;
+        Ok(type_override)
     }
 }
 
@@ -352,12 +336,44 @@ impl RustBoundaryState<'_> {
 enum TsifyOverride {
     NotDeclared,
     Explicit(String),
-    InvalidAttribute,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::error::Error;
+
+    #[test]
+    fn malformed_override_returns_the_parser_error_instead_of_partial_findings()
+    -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        let source_root = root.join("nook-app");
+        fs::create_dir(&source_root)?;
+        let file = source_root.join("boundary.rs");
+        let supported = r#"
+#[tsify(rename = "Entry", hashmap_as_object)]
+struct Boundary {
+    #[tsify(optional)]
+    marker: String,
+    #[tsify(optional, type = "string | null")]
+    value: String,
+}"#;
+        fs::write(&file, supported)?;
+        let violations = (RustBoundaryState { root }).rust_tsify_implicit_absence_overrides()?;
+        assert_eq!(violations.len(), 1);
+        fs::write(
+            file,
+            format!("{supported}\n#[tsify(type = 123)] struct Broken;"),
+        )?;
+        let Err(error) = (RustBoundaryState { root }).rust_tsify_implicit_absence_overrides()
+        else {
+            anyhow::bail!("malformed type metadata must fail the scan");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert!(error.source().is_some_and(<dyn Error>::is::<syn::Error>));
+        Ok(())
+    }
 
     #[test]
     fn reports_implicit_boundary_absence_but_allows_named_types() -> anyhow::Result<()> {

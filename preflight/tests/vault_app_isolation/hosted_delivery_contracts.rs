@@ -12,8 +12,8 @@ struct PrDeliveryScenario<'a> {
 impl PrDeliveryScenario<'_> {
     fn assert_artifact_backed_e2e_contract(&self) -> anyhow::Result<()> {
         let root = self.root;
-        let pr = (root).read(".github/workflows/pr.yml");
-        let ci_tasks = (root).read("nook-app/ci/Taskfile.yml");
+        let pr = (root).read(".github/workflows/pr.yml")?;
+        let ci_tasks = (root).read("nook-app/ci/Taskfile.yml")?;
         let rust_host = section(&ci_tasks, "  _ci:pr:rust:host:\n", "  ci:pr:wasm:\n");
         let preflight = rust_host
             .find("task: preflight")
@@ -54,10 +54,10 @@ impl PrDeliveryScenario<'_> {
         assert!(!pr.contains("nook-pr-coverage"));
         assert!(pr.contains("actions/download-artifact@v8"));
         assert!(pr.contains("pr-browser-${{ github.run_id }}-${{ github.run_attempt }}"));
-        let deploy = root.read(".github/actions/nook-pr-preview/action.yml");
+        let deploy = root.read(".github/actions/nook-pr-preview/action.yml")?;
         assert!(deploy.contains("bash .github/scripts/ci-pr-deploy-and-verify-previews.sh"));
         assert!(deploy.contains("NOOK_HOST_PAGES_DEPLOY: \"1\""));
-        let deploy_script = (root).read(".github/scripts/ci-pr-deploy-and-verify-previews.sh");
+        let deploy_script = (root).read(".github/scripts/ci-pr-deploy-and-verify-previews.sh")?;
         assert!(
             deploy_script.contains("deploy_pages()")
                 && deploy_script.contains("NOOK_HOST_PAGES_DEPLOY")
@@ -75,7 +75,7 @@ impl PrDeliveryScenario<'_> {
                 && deploy_script.contains("wait_for_deploy"),
             "independent Cloudflare preview uploads must use verified locked Wrangler, run concurrently, and all succeed before alias verification"
         );
-        let host_deploy = (root).read(".github/scripts/ci-pr-host-pages-deploy.sh");
+        let host_deploy = (root).read(".github/scripts/ci-pr-host-pages-deploy.sh")?;
         assert!(
             host_deploy
                 .contains("node nook-app/nook-web/nook-web-app/node_modules/.bin/wrangler \"$@\"",)
@@ -89,7 +89,7 @@ impl PrDeliveryScenario<'_> {
                 && !ci_tasks.contains("bun add wrangler"),
             "preview deploys must use the dependency-locked Wrangler binary instead of installing it at runtime"
         );
-        let e2e_pr = (root).read(".github/workflows/e2e-pr.yml");
+        let e2e_pr = (root).read(".github/workflows/e2e-pr.yml")?;
         assert!(
             e2e_pr.contains("cache-write: \"false\"")
                 && e2e_pr.contains(
@@ -109,8 +109,8 @@ fn delivery_ci_uses_configured_runners_with_scoped_buildkit_caches() -> anyhow::
     WorkflowRuntimeContract {
         root: root.as_ref(),
     }
-    .assert_contract();
-    assert_docker_setup_contract(&root);
+    .assert_contract()?;
+    root.assert_docker_setup_contract()?;
     PrDeliveryScenario {
         root: root.as_ref(),
     }
@@ -123,9 +123,10 @@ fn delivery_ci_uses_configured_runners_with_scoped_buildkit_caches() -> anyhow::
 }
 
 #[test]
-fn repository_delivery_policy_executes_only_the_trusted_default_branch_verifier() {
+fn repository_delivery_policy_executes_only_the_trusted_default_branch_verifier()
+-> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let workflow = root.read(".github/workflows/repository-delivery-policy.yml");
+    let workflow = root.read(".github/workflows/repository-delivery-policy.yml")?;
     let checkout = section(
         &workflow,
         "      - name: Checkout policy verifier\n",
@@ -160,96 +161,100 @@ fn repository_delivery_policy_executes_only_the_trusted_default_branch_verifier(
             && workflow.contains("run: bash .github/scripts/verify-github-delivery-policy.sh"),
         "a dispatched ref must not select executable verifier code, while trusted manual verification remains available"
     );
+    Ok(())
 }
 
-fn assert_docker_setup_contract(root: &Path) {
-    let setup = (root).read(".github/actions/nook-docker-setup/action.yml");
-    let pr = (root).read(".github/workflows/pr.yml");
-    let arc_values = (root).read("infra/k0s/manifests/arc/runner-scale-set-values.yaml");
-    let container_values =
-        (root).read("infra/k0s/manifests/arc/container-runner-scale-set-values.yaml");
-    let container_hook = (root).read("infra/k0s/manifests/arc/container-hook.yaml");
-    for required in [
-        "docker/setup-buildx-action@v4",
-        "Preload hosted BuildKit from Zot",
-        "docker pull \"${{ inputs.registry-host }}/moby/buildkit:buildx-stable-1\"",
-        "driver-opts: image=${{ inputs.registry-host }}/moby/buildkit:buildx-stable-1",
-        "--password-stdin",
-        "registry-username",
-        "registry-password",
-        "registry.dev.nokey.sh",
-        "id: hosted-buildx",
-        "id: arc-buildx",
-        "NOOK_SELECTED_BUILDER: ${{ steps.arc-buildx.outputs.name || steps.hosted-buildx.outputs.name }}",
-        "echo \"NOOK_PR_BUILDX_BUILDER=$NOOK_SELECTED_BUILDER\"",
-        "GHA_CACHE_ENABLED=1",
-        "NOOK_REGISTRY_CACHE_HOST=${{ inputs.registry-host }}",
-        "cache_write_enabled=1",
-        "ARC skips general exact-SHA registry export; Main and sccache remain reusable",
-        "${NOOK_ARC_RUNNER:-}",
-        "GHA_CACHE_WRITE_ENABLED=$cache_write_enabled",
-        "event_name=\"${{ github.event_name }}\"",
-        "git_ref=\"${{ github.ref }}\"",
-        "[ \"$event_name\" != \"push\" ] || [ \"$git_ref\" != \"refs/heads/main\" ]",
-        "main-cache-only",
-        "main-cache-only requires cache-write=false",
-        "Login to Nook OCI registry and connect ARC BuildKit",
-        "NOOK_SETUP_ARC: ${{ startsWith(runner.name, 'nook-k0s-') }}",
-        "if [ \"$NOOK_SETUP_ARC\" = true ]; then",
-        "--driver remote",
-        "tcp://nook-buildkit.arc-runners.svc.cluster.local:1234",
-    ] {
+impl RepositoryFixture {
+    fn assert_docker_setup_contract(&self) -> anyhow::Result<()> {
+        let setup = self.read(".github/actions/nook-docker-setup/action.yml")?;
+        let pr = self.read(".github/workflows/pr.yml")?;
+        let arc_values = self.read("infra/k0s/manifests/arc/runner-scale-set-values.yaml")?;
+        let container_values =
+            self.read("infra/k0s/manifests/arc/container-runner-scale-set-values.yaml")?;
+        let container_hook = self.read("infra/k0s/manifests/arc/container-hook.yaml")?;
+        for required in [
+            "docker/setup-buildx-action@v4",
+            "Preload hosted BuildKit from Zot",
+            "docker pull \"${{ inputs.registry-host }}/moby/buildkit:buildx-stable-1\"",
+            "driver-opts: image=${{ inputs.registry-host }}/moby/buildkit:buildx-stable-1",
+            "--password-stdin",
+            "registry-username",
+            "registry-password",
+            "registry.dev.nokey.sh",
+            "id: hosted-buildx",
+            "id: arc-buildx",
+            "NOOK_SELECTED_BUILDER: ${{ steps.arc-buildx.outputs.name || steps.hosted-buildx.outputs.name }}",
+            "echo \"NOOK_PR_BUILDX_BUILDER=$NOOK_SELECTED_BUILDER\"",
+            "GHA_CACHE_ENABLED=1",
+            "NOOK_REGISTRY_CACHE_HOST=${{ inputs.registry-host }}",
+            "cache_write_enabled=1",
+            "ARC skips general exact-SHA registry export; Main and sccache remain reusable",
+            "${NOOK_ARC_RUNNER:-}",
+            "GHA_CACHE_WRITE_ENABLED=$cache_write_enabled",
+            "event_name=\"${{ github.event_name }}\"",
+            "git_ref=\"${{ github.ref }}\"",
+            "[ \"$event_name\" != \"push\" ] || [ \"$git_ref\" != \"refs/heads/main\" ]",
+            "main-cache-only",
+            "main-cache-only requires cache-write=false",
+            "Login to Nook OCI registry and connect ARC BuildKit",
+            "NOOK_SETUP_ARC: ${{ startsWith(runner.name, 'nook-k0s-') }}",
+            "if [ \"$NOOK_SETUP_ARC\" = true ]; then",
+            "--driver remote",
+            "tcp://nook-buildkit.arc-runners.svc.cluster.local:1234",
+        ] {
+            assert!(
+                setup.contains(required),
+                "GitHub-hosted Docker setup is missing: {required}"
+            );
+        }
         assert!(
-            setup.contains(required),
-            "GitHub-hosted Docker setup is missing: {required}"
+            container_values.contains("name: ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER")
+                && container_values.contains("value: \"true\"")
+                && container_hook.contains("automountServiceAccountToken: false"),
+            "container ARC must require declared job containers and withhold Kubernetes credentials from job Pods"
         );
-    }
-    assert!(
-        container_values.contains("name: ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER")
-            && container_values.contains("value: \"true\"")
-            && container_hook.contains("automountServiceAccountToken: false"),
-        "container ARC must require declared job containers and withhold Kubernetes credentials from job Pods"
-    );
-    assert!(pr.contains("cache-write: \"false\""));
-    assert!(pr.contains("GHA_CACHE_ENABLED="));
-    assert!(pr.contains("GHA_CACHE_WRITE_ENABLED="));
-    assert!(container_hook.contains("name: install-docker-client"));
-    assert!(container_hook.contains("name: NOOK_BUILDKIT_ADDR"));
-    assert!(
-        !setup.contains("crazy-max/ghaction-github-runtime")
-            && !setup.contains("systemctl restart docker")
-            && !setup.contains("/etc/docker/daemon.json"),
-        "delivery setup must login to registry.dev.nokey.sh and must not reconfigure or restart Docker"
-    );
-    for required in [
-        "automountServiceAccountToken: false",
-        "name: install-docker-client",
-        "registry.dev.nokey.sh/library/docker:29.2.1-cli@sha256:",
-        "name: NOOK_BUILDKIT_REMOTE",
-        "name: NOOK_BUILDKIT_ADDR",
-        "value: tcp://nook-buildkit.arc-runners.svc.cluster.local:1234",
-        "sizeLimit: 32Gi",
-    ] {
+        assert!(pr.contains("cache-write: \"false\""));
+        assert!(pr.contains("GHA_CACHE_ENABLED="));
+        assert!(pr.contains("GHA_CACHE_WRITE_ENABLED="));
+        assert!(container_hook.contains("name: install-docker-client"));
+        assert!(container_hook.contains("name: NOOK_BUILDKIT_ADDR"));
         assert!(
-            arc_values.contains(required),
-            "general ARC runtime contract is missing: {required}"
+            !setup.contains("crazy-max/ghaction-github-runtime")
+                && !setup.contains("systemctl restart docker")
+                && !setup.contains("/etc/docker/daemon.json"),
+            "delivery setup must login to registry.dev.nokey.sh and must not reconfigure or restart Docker"
         );
-    }
-    for prohibited in [
-        "docker:dind",
-        "dockerd",
-        "docker.sock",
-        "containerd.sock",
-        "sysbox",
-        "podman",
-        "runtimeClassName:",
-        "privileged: true",
-        "hostPath:",
-    ] {
-        assert!(
-            !arc_values.contains(prohibited),
-            "general ARC runtime must not expose prohibited engine boundary: {prohibited}"
-        );
+        for required in [
+            "automountServiceAccountToken: false",
+            "name: install-docker-client",
+            "registry.dev.nokey.sh/library/docker:29.2.1-cli@sha256:",
+            "name: NOOK_BUILDKIT_REMOTE",
+            "name: NOOK_BUILDKIT_ADDR",
+            "value: tcp://nook-buildkit.arc-runners.svc.cluster.local:1234",
+            "sizeLimit: 32Gi",
+        ] {
+            assert!(
+                arc_values.contains(required),
+                "general ARC runtime contract is missing: {required}"
+            );
+        }
+        for prohibited in [
+            "docker:dind",
+            "dockerd",
+            "docker.sock",
+            "containerd.sock",
+            "sysbox",
+            "podman",
+            "runtimeClassName:",
+            "privileged: true",
+            "hostPath:",
+        ] {
+            assert!(
+                !arc_values.contains(prohibited),
+                "general ARC runtime must not expose prohibited engine boundary: {prohibited}"
+            );
+        }
+        Ok(())
     }
 }
 
@@ -272,34 +277,37 @@ pub(super) fn assert_main_web_e2e_core_contract(ci: &str) {
     );
 }
 
-pub(super) fn assert_e2e_build_if_needed_contract(root: &Path) {
-    let e2e_builder = (root).read(".github/scripts/e2e-build-if-needed.sh");
-    assert_eq!(
-        e2e_builder.matches("bun run build:unified").count(),
-        1,
-        "e2e must compile the unified harness exactly once"
-    );
-    for required in [
-        "site_source=\"$WEB_ROOT/dist-prod/site\"",
-        "cp -a \"$site_source\" \"$DIST/site\"",
-        "bun run assemble:preview",
-    ] {
-        assert!(
-            e2e_builder.contains(required),
-            "e2e assembly contract missing: {required}"
+impl RepositoryFixture {
+    pub(super) fn assert_e2e_build_if_needed_contract(&self) -> anyhow::Result<()> {
+        let e2e_builder = self.read(".github/scripts/e2e-build-if-needed.sh")?;
+        assert_eq!(
+            e2e_builder.matches("bun run build:unified").count(),
+            1,
+            "e2e must compile the unified harness exactly once"
         );
+        for required in [
+            "site_source=\"$WEB_ROOT/dist-prod/site\"",
+            "cp -a \"$site_source\" \"$DIST/site\"",
+            "bun run assemble:preview",
+        ] {
+            assert!(
+                e2e_builder.contains(required),
+                "e2e assembly contract missing: {required}"
+            );
+        }
+        assert!(
+            !e2e_builder.contains("bun run build:simple")
+                && !e2e_builder.contains("bun run build:sentinel"),
+            "e2e must reuse the sealed Simple and Sentinel artifacts"
+        );
+        Ok(())
     }
-    assert!(
-        !e2e_builder.contains("bun run build:simple")
-            && !e2e_builder.contains("bun run build:sentinel"),
-        "e2e must reuse the sealed Simple and Sentinel artifacts"
-    );
 }
 
 impl PrDeliveryScenario<'_> {
     fn assert_release_and_main_delivery_contract(&self) -> anyhow::Result<()> {
         let root = self.root;
-        let release = root.read(".github/workflows/release.yml");
+        let release = root.read(".github/workflows/release.yml")?;
         let release_source = release
             .find("- name: Checkout release source")
             .context("release workflow must check out release source")?;
@@ -333,13 +341,13 @@ impl PrDeliveryScenario<'_> {
                 && release.contains("REPO_ROOT=\"$GITHUB_WORKSPACE\""),
             "historical release refs must use current workflow tooling against the immutable source root"
         );
-        self.assert_main_delivery_contract();
+        self.assert_main_delivery_contract()?;
         Ok(())
     }
 
-    fn assert_main_delivery_contract(&self) {
+    fn assert_main_delivery_contract(&self) -> anyhow::Result<()> {
         let root = self.root;
-        let main = root.read(".github/workflows/main.yml");
+        let main = root.read(".github/workflows/main.yml")?;
         for required in [
             "\n  rust:\n",
             "\n  web:\n",
@@ -379,7 +387,7 @@ impl PrDeliveryScenario<'_> {
             !root.join(".github/scripts/main-post-web-e2e.sh").exists(),
             "same-runner Main suite coordinator was replaced by multi-job consumers"
         );
-        let ci_tasks = (root).read("nook-app/ci/Taskfile.yml");
+        let ci_tasks = (root).read("nook-app/ci/Taskfile.yml")?;
         let web_ci = section(
             &ci_tasks,
             "  ci:main:web-e2e:ci:\n",
@@ -405,11 +413,12 @@ impl PrDeliveryScenario<'_> {
             !root.join(".github/workflows/runner-cleanup.yml").exists(),
             "legacy registered-runner Docker cleanup must not return after ARC migration"
         );
-        let prune_script = (root).read(".github/scripts/docker-prune-stale.sh");
+        let prune_script = (root).read(".github/scripts/docker-prune-stale.sh")?;
         assert!(
             prune_script.contains("--filter until=168h"),
             "runner cleanup must preserve the recent delivery cache"
         );
+        Ok(())
     }
 }
 
@@ -417,7 +426,7 @@ impl PrDeliveryScenario<'_> {
 fn release_deploy_trusts_only_exact_actions_workspace_before_git_resolution() -> anyhow::Result<()>
 {
     let root = RepositoryFixture::repository_root();
-    let release = root.read(".github/workflows/release.yml");
+    let release = root.read(".github/workflows/release.yml")?;
     let deploy = release
         .split_once("\n  deploy:\n")
         .context("release workflow must define the deploy job")?

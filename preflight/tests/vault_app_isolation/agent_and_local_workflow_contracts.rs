@@ -7,9 +7,9 @@ use super::*;
 )]
 fn local_https_material_lives_under_home_nook_across_worktrees() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let app_tasks = root.read("nook-app/Taskfile.yml");
-    let web_tasks = root.read("nook-app/nook-web/Taskfile.yml");
-    let docker_tasks = root.read("nook-app/nook-web/docker/Taskfile.yml");
+    let app_tasks = root.read("nook-app/Taskfile.yml")?;
+    let web_tasks = root.read("nook-app/nook-web/Taskfile.yml")?;
+    let docker_tasks = root.read("nook-app/nook-web/docker/Taskfile.yml")?;
 
     for required in [
         "${HOME}/.nook/https",
@@ -61,7 +61,7 @@ fn local_https_material_lives_under_home_nook_across_worktrees() -> anyhow::Resu
 )]
 fn local_https_generator_keeps_docker_arguments_in_one_shell_command() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let web_tasks = root.read("nook-app/nook-web/Taskfile.yml");
+    let web_tasks = root.read("nook-app/nook-web/Taskfile.yml")?;
     let https_generate = section(&web_tasks, "  web:https:generate:\n", "  _web:install:\n");
 
     for marker in [

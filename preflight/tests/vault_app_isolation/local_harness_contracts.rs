@@ -4,7 +4,7 @@ use super::*;
 fn local_native_verification_uses_repository_artifact_root_without_preflight_export()
 -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let tasks = root.read("nook-app/ci/Taskfile.yml");
+    let tasks = root.read("nook-app/ci/Taskfile.yml")?;
     let rust_host = taskfile_task_body(&tasks, "_ci:pr:rust:host")?;
 
     assert!(
@@ -20,10 +20,10 @@ fn local_native_verification_uses_repository_artifact_root_without_preflight_exp
 fn local_web_verification_assembles_the_ci_wasm_handoff_with_bounded_offline_inputs()
 -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let tasks = root.read("nook-app/ci/Taskfile.yml");
+    let tasks = root.read("nook-app/ci/Taskfile.yml")?;
     let web = taskfile_task_body(&tasks, "ci:pr:web")?;
     let local = taskfile_task_body(&tasks, "ci:pr:web:local")?;
-    let script = root.read(".github/scripts/ci-pr-web-local.sh");
+    let script = root.read(".github/scripts/ci-pr-web-local.sh")?;
 
     assert!(
         web.contains("GITHUB_ACTIONS")

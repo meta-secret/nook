@@ -4,6 +4,7 @@ use super::{
     Component, GENERATED_WASM_PATHS, MODULE_EXTENSIONS, OsStr, Path, PathBuf, WASM_FACADE_PATHS,
     WasmModuleSources,
 };
+use crate::ScanError;
 use oxc_resolver::{
     ResolveError, ResolveOptions, Resolver, Restriction, TsConfig, TsconfigDiscovery,
     TsconfigOptions, TsconfigReferences,
@@ -132,9 +133,13 @@ impl WebWorkspace {
             references: TsconfigReferences::Disabled,
         }));
         let resolver = Resolver::new(options);
-        let config = resolver
-            .resolve_tsconfig(path)
-            .map_err(|error| io::Error::other(format!("{}: {error}", path.display())))?;
+        let config =
+            resolver
+                .resolve_tsconfig(path)
+                .map_err(|source| ScanError::TypeScriptProject {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
         Ok(LoadedProject { resolver, config })
     }
 
@@ -179,12 +184,14 @@ impl ModuleResolver {
     }
 }
 
-#[derive(Debug)]
-#[expect(dead_code, reason = "retain the library's resolution diagnostic")]
+#[derive(Debug, thiserror::Error)]
 pub(crate) enum ModuleResolutionFailure {
+    #[error("module source has no parent directory")]
     ParentlessSource,
+    #[error("module is outside the repository")]
     OutsideRepository,
-    Resolve(ResolveError),
+    #[error("could not resolve module")]
+    Resolve(#[from] ResolveError),
 }
 
 impl ModuleSource<'_> {
@@ -223,11 +230,7 @@ impl ModuleSource<'_> {
                 return Ok(target);
             }
         }
-        let target = resolver
-            .resolver
-            .resolve(parent, module)
-            .map_err(ModuleResolutionFailure::Resolve)?
-            .into_path_buf();
+        let target = resolver.resolver.resolve(parent, module)?.into_path_buf();
         if target.starts_with(&resolver.workspace.root) {
             Ok(target)
         } else {

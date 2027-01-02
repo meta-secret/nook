@@ -1,3 +1,4 @@
+use crate::ScanError;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
@@ -48,7 +49,7 @@ impl RustWasmNames<'_> {
         let mut inventory = WasmInventory::default();
         for path in files {
             let source = fs::read_to_string(&path)?;
-            let syntax = syn::parse_file(&source).map_err(io::Error::other)?;
+            let syntax = syn::parse_file(&source).map_err(ScanError::BoundarySyntax)?;
             let relative_path = path.strip_prefix(root).unwrap_or(&path);
             let attribute_aliases =
                 RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(&syntax.items);

@@ -134,17 +134,17 @@ fn k0s_jobs_and_cluster_entrypoints_never_control_nested_runtimes() -> Result<()
     }
 
     for path in CLUSTER_ENTRYPOINTS {
-        assert_no_nested_runtime(path, &RepositoryFixture::repository_root().read(path));
+        assert_no_nested_runtime(path, &RepositoryFixture::repository_root().read(path)?);
     }
 
-    let ci_tasks = RepositoryFixture::repository_root().read("nook-app/ci/Taskfile.yml");
+    let ci_tasks = RepositoryFixture::repository_root().read("nook-app/ci/Taskfile.yml")?;
     assert!(ci_tasks.contains("if test \"${NOOK_BUILDKIT_REMOTE:-}\" = \"1\"; then"));
     assert!(ci_tasks.contains(".github/scripts/with-remote-buildkit.sh"));
-    let docker_setup =
-        RepositoryFixture::repository_root().read(".github/actions/nook-docker-setup/action.yml");
+    let docker_setup = RepositoryFixture::repository_root()
+        .read(".github/actions/nook-docker-setup/action.yml")?;
     assert!(docker_setup.contains("echo \"NOOK_BUILDKIT_REMOTE=1\" >> \"$GITHUB_ENV\""));
     let remote_buildkit =
-        RepositoryFixture::repository_root().read(".github/scripts/with-remote-buildkit.sh");
+        RepositoryFixture::repository_root().read(".github/scripts/with-remote-buildkit.sh")?;
     for allowed in ["buildx inspect", "buildx build", "buildx use"] {
         assert!(
             remote_buildkit.contains(allowed),
@@ -163,7 +163,8 @@ fn k0s_jobs_and_cluster_entrypoints_never_control_nested_runtimes() -> Result<()
         );
     }
 
-    let remote_workflow = RepositoryFixture::repository_root().read(".github/workflows/remote.yml");
+    let remote_workflow =
+        RepositoryFixture::repository_root().read(".github/workflows/remote.yml")?;
     assert!(
         remote_workflow
             .contains("runs-on: ${{ vars.NOOK_CONTAINER_RUNS_ON || 'nook-k0s-container' }}")
@@ -173,7 +174,7 @@ fn k0s_jobs_and_cluster_entrypoints_never_control_nested_runtimes() -> Result<()
     assert!(remote_workflow.contains("task _extension:test:e2e"));
 
     let release_deploy =
-        RepositoryFixture::repository_root().read(".github/scripts/ci-release-deploy-vaults.sh");
+        RepositoryFixture::repository_root().read(".github/scripts/ci-release-deploy-vaults.sh")?;
     assert!(release_deploy.contains(
         "node /meta-secret/nook/nook-app/nook-web/nook-web-app/node_modules/.bin/wrangler"
     ));
@@ -183,14 +184,14 @@ fn k0s_jobs_and_cluster_entrypoints_never_control_nested_runtimes() -> Result<()
         ".cortex/docs/spec/mission-delivery.md",
         ".cortex/docs/spec/pull-requests.md",
     ] {
-        let documentation = RepositoryFixture::repository_root().read(path);
+        let documentation = RepositoryFixture::repository_root().read(path)?;
         assert!(documentation.contains("task remote TASK_NAME=web:build"));
         assert!(documentation.contains("task remote TASK_NAME=web:e2e"));
         assert!(!documentation.contains("task remote TASK_NAMES=web:build,web:e2e"));
     }
 
     let cortex_rule = RepositoryFixture::repository_root()
-        .read(".cortex/teams/sre/dynamic-skills/kubernetes-native-cluster-execution.md");
+        .read(".cortex/teams/sre/dynamic-skills/kubernetes-native-cluster-execution.md")?;
     assert!(cortex_rule.contains("P1 hard rule"));
     assert!(cortex_rule.contains("BuildKit shard is a build service only"));
     assert!(cortex_rule.contains("Playwright directly inside an ordinary Pod"));

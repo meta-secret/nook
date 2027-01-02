@@ -13,9 +13,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use thiserror::Error;
 
+type ModuleSnapshot = Result<Rc<ParsedModule>, Arc<ModuleReadFailure>>;
+
 /// Parsed authored modules are shared by all application contexts in this scan.
 pub(crate) struct ModuleInputs {
-    pub(super) modules: Rc<HashMap<PathBuf, Rc<ParsedModule>>>,
+    pub(super) modules: Rc<HashMap<PathBuf, ModuleSnapshot>>,
     pub(super) resolver: ModuleResolver,
     // Probes may continue through other exports. Never publish findings when
     // a resolved authored dependency was unreadable, even outside the web tree.
@@ -58,6 +60,10 @@ impl From<&ModuleReadFailure> for io::ErrorKind {
 }
 
 impl ParsedModule {
+    fn snapshot(path: &Path) -> ModuleSnapshot {
+        Self::read(path).map(Rc::new).map_err(Arc::new)
+    }
+
     fn read(path: &Path) -> Result<Self, ModuleReadFailure> {
         let source = fs::read_to_string(path).map_err(|source| ModuleReadFailure::SourceRead {
             path: path.to_path_buf(),
@@ -110,29 +116,25 @@ impl ModuleInputs {
         })
     }
 
-    pub(super) fn parse(
-        files: impl Iterator<Item = PathBuf>,
-    ) -> HashMap<PathBuf, Rc<ParsedModule>> {
+    pub(super) fn parse(files: impl Iterator<Item = PathBuf>) -> HashMap<PathBuf, ModuleSnapshot> {
+        // Preloading does not make a file mandatory. Keep the original result
+        // so a resolved import uses the same snapshot, including read failures.
         files
-            .filter_map(|path| {
-                ParsedModule::read(&path)
-                    .ok()
-                    .map(|module| (path, Rc::new(module)))
+            .map(|path| {
+                let module = ParsedModule::snapshot(&path);
+                (path, module)
             })
             .collect()
     }
 
     pub(super) fn module(&self, path: &Path) -> Result<Rc<ParsedModule>, ExportResolutionFailure> {
-        match self.modules.get(path) {
-            Some(module) => Ok(Rc::clone(module)),
-            None => self.read_resolved(path),
-        }
-    }
-
-    fn read_resolved(&self, path: &Path) -> Result<Rc<ParsedModule>, ExportResolutionFailure> {
-        let cause = match ParsedModule::read(path) {
-            Ok(module) => return Ok(Rc::new(module)),
-            Err(cause) => Arc::new(cause),
+        let module = match self.modules.get(path) {
+            Some(snapshot) => snapshot.clone(),
+            None => ParsedModule::snapshot(path),
+        };
+        let cause = match module {
+            Ok(module) => return Ok(module),
+            Err(cause) => cause,
         };
         let stem = WasmModuleSources::strip_module_extension(path.to_path_buf());
         if path
@@ -162,10 +164,13 @@ mod tests {
     use crate::wasm_module_sources::WasmModuleSources;
     use crate::wasm_module_sources::local_resolution::ModuleResolutionFailure;
     use std::cell::OnceCell;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashSet};
+    use std::error::Error;
     use std::fs;
+    use std::io;
     use std::path::PathBuf;
     use std::rc::Rc;
+    use std::slice;
     use tempfile::TempDir;
 
     struct SourceFixture {
@@ -303,12 +308,76 @@ mod tests {
     }
 
     #[test]
+    fn a_resolved_module_keeps_the_original_read_failure_in_the_scan() -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let bridge = fixture.root.join("bridge.ts");
+        fs::write(&bridge, [0xff])?;
+        let inputs = fixture.inputs(slice::from_ref(&bridge))?;
+        fs::remove_file(&bridge)?;
+        let Err(failure) = inputs.module(&bridge) else {
+            anyhow::bail!("invalid module must fail");
+        };
+        assert!(
+            failure
+                .source()
+                .and_then(Error::source)
+                .and_then(<dyn Error>::downcast_ref::<io::Error>)
+                .is_some_and(|cause| cause.kind() == io::ErrorKind::InvalidData)
+        );
+        assert!(matches!(inputs.finish(), Err(error)
+            if error.source().and_then(<dyn Error>::downcast_ref::<io::Error>)
+                .is_some_and(|cause| cause.kind() == io::ErrorKind::InvalidData)));
+        Ok(())
+    }
+
+    #[test]
+    fn forwarded_exports_keep_the_original_read_error_across_siblings() -> anyhow::Result<()> {
+        let fixture = SourceFixture::create()?;
+        let bridge = fixture.root.join("bridge.ts");
+        let broken = fixture.root.join("broken.ts");
+        let unrelated = fixture.root.join("other.ts");
+        fs::write(
+            &bridge,
+            "export * from './broken'; export * from './other';",
+        )?;
+        fs::write(&broken, [0xff])?;
+        fs::write(&unrelated, "export const unrelated = 0;")?;
+        let inputs = fixture.inputs(&[bridge, broken, unrelated])?;
+        let consumer = fixture.consumer();
+        let source = inputs.source(&consumer);
+        let Err(error) = WasmModuleSources::wasm_callable_export_name(
+            "./bridge",
+            "generate_secret_id",
+            &source,
+            &HashSet::new(),
+        ) else {
+            anyhow::bail!("an unreadable dependency must fail the query");
+        };
+        assert!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(<dyn Error>::downcast_ref::<io::Error>)
+                .is_some_and(|cause| cause.kind() == io::ErrorKind::InvalidData)
+        );
+        assert!(inputs.finish().is_err());
+        Ok(())
+    }
+
+    #[test]
     fn unreadable_preloads_and_unlisted_modules_keep_query_behavior() -> anyhow::Result<()> {
         let fixture = SourceFixture::create()?;
         let consumer = fixture.consumer();
         fs::write(&consumer, "")?;
         fs::write(fixture.root.join("tsconfig.json"), "malformed")?;
-        assert!(fixture.inputs(&[]).is_err());
+        let Err(error) = fixture.inputs(&[]) else {
+            anyhow::bail!("malformed tsconfig must fail");
+        };
+        assert!(
+            error
+                .chain()
+                .any(|source| source.is::<oxc_resolver::ResolveError>())
+        );
         fs::rename(
             fixture.root.join("tsconfig.json"),
             fixture.root.join("unused.json"),

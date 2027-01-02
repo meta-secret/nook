@@ -1,5 +1,6 @@
 use crate::javascript_literals::JavaScriptLiteralFailure;
 use crate::javascript_scopes::BindingProvenance;
+use crate::scan_error::SyntaxSearch;
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_dynamic_aliases::AliasResolutionFailure;
 pub struct WasmMemberAliases<'scan> {
@@ -467,18 +468,16 @@ fn wasm_callable_member_name(value: tree_sitter::Node<'_>, source: &str, source_
     let mut value = value.runtime_expression();
     if value.kind() == "sequence_expression" {
         let mut cursor = value.walk();
-        return value.named_children(&mut cursor).last().and_then(|result| {
-            WasmMemberAliases::wasm_callable_member_name(result, source, source_path, callable_names, wasm_type_names, wasm_types, wasm_namespace_bindings, wasm_class_bindings, wasm_instance_bindings, scoped_wasm_namespaces, scoped_wasm_instances).ok()
-        }).ok_or(MemberResolutionFailure::UnknownCallable);
+        let result = value.named_children(&mut cursor).last().ok_or(MemberResolutionFailure::UnknownCallable)?;
+        return Self::wasm_callable_member_name(result, source, source_path, callable_names, wasm_type_names, wasm_types, wasm_namespace_bindings, wasm_class_bindings, wasm_instance_bindings, scoped_wasm_namespaces, scoped_wasm_instances);
     }
     if value.kind() == "assignment_expression" {
-        return value.child_by_field_name("right").and_then(|result| {
-            WasmMemberAliases::wasm_callable_member_name(result, source, source_path, callable_names, wasm_type_names, wasm_types, wasm_namespace_bindings, wasm_class_bindings, wasm_instance_bindings, scoped_wasm_namespaces, scoped_wasm_instances).ok()
-        }).ok_or(MemberResolutionFailure::UnknownCallable);
+        let result = value.child_by_field_name("right").ok_or(MemberResolutionFailure::UnknownCallable)?;
+        return Self::wasm_callable_member_name(result, source, source_path, callable_names, wasm_type_names, wasm_types, wasm_namespace_bindings, wasm_class_bindings, wasm_instance_bindings, scoped_wasm_namespaces, scoped_wasm_instances);
     }
     if matches!(value.kind(), "ternary_expression" | "binary_expression") {
         let mut cursor = value.walk();
-        return value.named_children(&mut cursor).find_map(|branch| {
+        return MemberResolutionFailure::UnknownCallable.first_match(value.named_children(&mut cursor).map(|branch| {
             WasmMemberAliases::wasm_callable_member_name(
                 branch,
                 source,
@@ -491,8 +490,8 @@ fn wasm_callable_member_name(value: tree_sitter::Node<'_>, source: &str, source_
                 wasm_instance_bindings,
                 scoped_wasm_namespaces,
                 scoped_wasm_instances,
-            ).ok()
-        }).ok_or(MemberResolutionFailure::UnknownCallable);
+            )
+        }));
     }
     if value.kind() == "call_expression"
         && let Some(function) = value.child_by_field_name("function")
@@ -500,11 +499,9 @@ fn wasm_callable_member_name(value: tree_sitter::Node<'_>, source: &str, source_
             function.kind(),
             "member_expression" | "subscript_expression"
         )
-        && function
-            .child_by_field_name("property")
+        && let Some(property) = function.child_by_field_name("property")
             .or_else(|| function.child_by_field_name("index"))
-            .and_then(|property| (JavaScriptLiteral { node: property, source }).semantic_javascript_name().ok())
-            .is_some_and(|name| name == "bind")
+        && (JavaScriptLiteral { node: property, source }).semantic_javascript_name()? == "bind"
         && let Some(bound) = function.child_by_field_name("object")
     {
         value = bound.runtime_expression();
@@ -516,9 +513,9 @@ fn wasm_callable_member_name(value: tree_sitter::Node<'_>, source: &str, source_
     let property = value
         .child_by_field_name("property")
         .or_else(|| value.child_by_field_name("index")).ok_or(MemberResolutionFailure::MissingName)?;
-    let callable_name = (JavaScriptLiteral { node: property, source }).semantic_javascript_name().map_err(MemberResolutionFailure::Literal)?;
+    let callable_name = (JavaScriptLiteral { node: property, source }).semantic_javascript_name()?;
     let direct_module = DynamicWasmAliases::loaded_module_specifier(namespace, source);
-    let namespace_name = namespace.utf8_text(source.as_bytes()).map_err(|_| AliasResolutionFailure::InvalidSource);
+    let namespace_name = namespace.utf8_text(source.as_bytes()).map_err(AliasResolutionFailure::from)?;
     let receiver_type = WasmMemberAliases::wasm_receiver_type(
         namespace,
         source,
@@ -531,10 +528,10 @@ fn wasm_callable_member_name(value: tree_sitter::Node<'_>, source: &str, source_
         scoped_wasm_namespaces,
         scoped_wasm_instances,
     );
-    let recorded_module = namespace_name.and_then(|name| {
-        if ScopedBinding::root_binding_is_visible(namespace, name, source) && let Some(module) = wasm_namespace_bindings.get(name) { return Ok(module.clone()); }
-        DynamicWasmAliases::scoped_wasm_module_visible(namespace, name, source, scoped_wasm_namespaces)
-    });
+    let recorded_module = match wasm_namespace_bindings.get(namespace_name) {
+        Some(module) if ScopedBinding::root_binding_is_visible(namespace, namespace_name, source) => Ok(module.clone()),
+        Some(_) | None => DynamicWasmAliases::scoped_wasm_module_visible(namespace, namespace_name, source, scoped_wasm_namespaces),
+    };
     let is_callable = receiver_type.as_ref().is_ok_and(|wasm_type| {
         wasm_types
             .methods
@@ -547,16 +544,20 @@ fn wasm_callable_member_name(value: tree_sitter::Node<'_>, source: &str, source_
             callable_names.contains(&callable_name)
                 && WasmModuleSources::is_wasm_callable_export(module, &callable_name, source_path)
         });
-    if is_callable { Ok(callable_name) } else { Err(MemberResolutionFailure::UnknownCallable) }
+    if is_callable { return Ok(callable_name); }
+    let mut failure = MemberResolutionFailure::UnknownCallable;
+    if let Err(error) = receiver_type {
+        failure = failure.retain_cause(error);
+    }
+    if let Err(error) = direct_module {
+        failure = failure.retain_cause(MemberResolutionFailure::Alias(error));
+    }
+    Err(failure)
 }
 }
 
 #[allow(clippy::too_many_arguments)]
 impl WasmMemberAliases<'_> {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "receiver resolution is one cohesive syntax decision"
-    )]
     pub(super) fn wasm_receiver_type(
         receiver: tree_sitter::Node<'_>,
         source: &str,
@@ -590,14 +591,10 @@ impl WasmMemberAliases<'_> {
                 "member_expression" | "subscript_expression"
             )
             && let Some(object) = function.child_by_field_name("object")
-            && let Some(name) = function
+            && let Some(node) = function
                 .child_by_field_name("property")
                 .or_else(|| function.child_by_field_name("index"))
-                .and_then(|node| {
-                    (JavaScriptLiteral { node, source })
-                        .semantic_javascript_name()
-                        .ok()
-                })
+            && let Ok(name) = (JavaScriptLiteral { node, source }).semantic_javascript_name()
             && DynamicWasmAliases::wasm_module_specifier(
                 object,
                 source,
@@ -632,52 +629,42 @@ impl WasmMemberAliases<'_> {
                 scoped_wasm_namespaces,
                 scoped_wasm_instances,
             )
-            && let Some(method) = function
+            && let Some(node) = function
                 .child_by_field_name("property")
                 .or_else(|| function.child_by_field_name("index"))
-                .and_then(|node| {
-                    (JavaScriptLiteral { node, source })
-                        .semantic_javascript_name()
-                        .ok()
-                })
+            && let Ok(method) = (JavaScriptLiteral { node, source }).semantic_javascript_name()
             && let Some(returned) = wasm_types.returns.get(&(owner, method))
             && wasm_type_names.contains(returned)
         {
             return Ok(returned.clone());
         }
-        let receiver_name = receiver.utf8_text(source.as_bytes()).ok();
-        receiver_name
-            .and_then(|name| {
-                DynamicWasmAliases::scoped_wasm_type_visible(
-                    receiver,
-                    name,
-                    source,
-                    scoped_wasm_instances,
-                )
-                .ok()
-                .or_else(|| {
-                    ScopedBinding::root_binding_is_visible(receiver, name, source)
-                        .then(|| {
-                            wasm_class_bindings
-                                .get(name)
-                                .or_else(|| wasm_instance_bindings.get(name))
-                                .cloned()
-                        })
-                        .flatten()
-                })
-            })
-            .or_else(|| {
-                WasmMemberAliases::namespace_member_wasm_type(
-                    receiver,
-                    source,
-                    source_path,
-                    wasm_type_names,
-                    wasm_namespace_bindings,
-                    scoped_wasm_namespaces,
-                )
-                .ok()
-            })
-            .ok_or(MemberResolutionFailure::UnknownReceiver)
+        let name = receiver
+            .utf8_text(source.as_bytes())
+            .map_err(AliasResolutionFailure::from)?;
+        if let Ok(class) = DynamicWasmAliases::scoped_wasm_type_visible(
+            receiver,
+            name,
+            source,
+            scoped_wasm_instances,
+        ) {
+            return Ok(class);
+        }
+        match wasm_class_bindings
+            .get(name)
+            .or_else(|| wasm_instance_bindings.get(name))
+        {
+            Some(class) if ScopedBinding::root_binding_is_visible(receiver, name, source) => {
+                Ok(class.clone())
+            }
+            Some(_) | None => Self::namespace_member_wasm_type(
+                receiver,
+                source,
+                source_path,
+                wasm_type_names,
+                wasm_namespace_bindings,
+                scoped_wasm_namespaces,
+            ),
+        }
     }
 }
 
@@ -707,8 +694,7 @@ impl WasmMemberAliases<'_> {
             node: type_node,
             source,
         })
-        .semantic_javascript_name()
-        .map_err(MemberResolutionFailure::Literal)?;
+        .semantic_javascript_name()?;
         if !wasm_type_names.contains(&wasm_type) {
             return Err(MemberResolutionFailure::UnknownReceiver);
         }
@@ -718,8 +704,7 @@ impl WasmMemberAliases<'_> {
             source_path,
             wasm_namespace_bindings,
             scoped_wasm_namespaces,
-        )
-        .map_err(MemberResolutionFailure::Alias)?;
+        )?;
         if WasmModuleSources::is_wasm_export(&module, &wasm_type, source_path) {
             Ok(wasm_type)
         } else {
@@ -749,17 +734,22 @@ impl From<bool> for AliasDescent {
     }
 }
 
-#[derive(Debug)]
-#[expect(
-    dead_code,
-    reason = "typed member resolution causes are retained for diagnostics"
-)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum MemberResolutionFailure {
+    #[error("not a member expression")]
     NotMember,
+    #[error("missing receiver")]
     MissingReceiver,
+    #[error("missing member name")]
     MissingName,
+    #[error("unknown callable")]
     UnknownCallable,
+    #[error("unknown receiver")]
     UnknownReceiver,
-    Literal(JavaScriptLiteralFailure),
-    Alias(AliasResolutionFailure),
+    #[error("{0}")]
+    Literal(#[from] JavaScriptLiteralFailure),
+    #[error("{0}")]
+    Alias(#[from] AliasResolutionFailure),
 }
+
+impl SyntaxSearch for MemberResolutionFailure {}

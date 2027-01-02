@@ -53,7 +53,7 @@ impl TypeScriptApplicationState<'_> {
             if parent.kind() == "enum_declaration" {
                 return match parent
                     .child_by_field_name("name")
-                    .and_then(|name| name.utf8_text(source.as_bytes()).ok())
+                    .and_then(|name| source.get(name.byte_range()))
                 {
                     Some(name) => EnumContext::Named(name),
                     None => EnumContext::Malformed,
@@ -75,9 +75,9 @@ impl TypeScriptApplicationState<'_> {
             },
             _ => return DiscriminantName::Unrecognized,
         };
-        match name_node.utf8_text(source.as_bytes()) {
-            Ok(name) => DiscriminantName::from(name),
-            Err(_) => DiscriminantName::Unrecognized,
+        match source.get(name_node.byte_range()) {
+            Some(name) => DiscriminantName::from(name),
+            None => DiscriminantName::Unrecognized,
         }
     }
 }

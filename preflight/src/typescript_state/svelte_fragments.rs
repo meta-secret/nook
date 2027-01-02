@@ -1,6 +1,7 @@
 use super::language_dispatch::{
     ExpressionRule, ParsedScript, ScriptCheck, ScriptFragment, StateRule,
 };
+use crate::ScanError;
 use std::io;
 use tree_sitter::{Node, Parser, Tree};
 
@@ -16,7 +17,7 @@ impl<'a> TryFrom<&'a str> for SvelteDocument<'a> {
         let mut parser = Parser::new();
         parser
             .set_language(&tree_sitter_svelte_next::LANGUAGE.into())
-            .map_err(io::Error::other)?;
+            .map_err(ScanError::Language)?;
         let tree = parser
             .parse(source, None)
             .ok_or(io::ErrorKind::InvalidData)?;
@@ -78,7 +79,7 @@ impl SvelteScan<'_> {
         };
         let source = node
             .utf8_text(self.source.as_bytes())
-            .map_err(io::Error::other)?;
+            .map_err(ScanError::ScriptText)?;
         let parsed = ParsedScript::try_from(ScriptFragment {
             source,
             first_line: node.start_position().row + 1,

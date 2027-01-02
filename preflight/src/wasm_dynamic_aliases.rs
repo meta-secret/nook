@@ -1,6 +1,8 @@
+use crate::ScanError;
 use crate::javascript_literals::JavaScriptLiteralFailure;
 use crate::javascript_scopes::{BindingInvalidation, BindingProvenance, ScopeAdmissionFailure};
 use crate::typescript_runtime::TypeScriptRuntimeNode;
+use std::str::Utf8Error;
 mod resolution;
 pub struct DynamicWasmAliases<'scan> {
     pub node: tree_sitter::Node<'scan>,
@@ -144,7 +146,9 @@ impl<'a> TryFrom<WasmScript<'a>> for ParsedScript<'a> {
             ScriptLanguage::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
         };
         let mut parser = Parser::new();
-        parser.set_language(&language).map_err(io::Error::other)?;
+        parser
+            .set_language(&language)
+            .map_err(ScanError::Language)?;
         let tree = parser
             .parse(source, None)
             .ok_or(io::ErrorKind::InvalidData)?;
@@ -608,7 +612,7 @@ fn collect_factory_result_member_alias(mut self, binding: tree_sitter::Node<'_>,
     let Ok(factory_name) = (JavaScriptLiteral { node: function, source }).callable_expression_name() else {
         return (self, AliasDescent::Descend);
     };
-    let wasm_type = function.utf8_text(source.as_bytes()).ok().and_then(|name| factories.get(name)).filter(|_| DynamicWasmAliases::callable_binding_is_visible(function, source)).cloned().or_else(|| DynamicWasmAliases::scoped_wasm_type_visible(function, &factory_name, source, scoped_factories).ok());
+    let wasm_type = source.get(function.byte_range()).and_then(|name| factories.get(name)).filter(|_| DynamicWasmAliases::callable_binding_is_visible(function, source)).cloned().or_else(|| DynamicWasmAliases::scoped_wasm_type_visible(function, &factory_name, source, scoped_factories).ok());
     let Some(callable) = wasm_type
         .and_then(|owner| wasm_types.methods.get(&owner))
         .and_then(|methods| {
@@ -729,22 +733,30 @@ struct BindingAliasObservation<'a> {
     scoped_wasm_runtime_receivers: &'a [ScopedBinding],
 }
 
-#[derive(Debug)]
-#[expect(
-    dead_code,
-    reason = "typed resolution causes are retained for diagnostics"
-)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum AliasResolutionFailure {
+    #[error("unsupported binding")]
     UnsupportedBinding,
+    #[error("unresolved binding")]
     UnresolvedBinding,
+    #[error("unknown WASM instance")]
     UnknownInstance,
+    #[error("unsupported constructor")]
     UnsupportedConstructor,
-    InvalidSource,
+    #[error("invalid UTF-8 source span")]
+    InvalidSource(#[from] Utf8Error),
+    #[error("missing member")]
     MissingMember,
+    #[error("unknown WASM class")]
     UnknownClass,
+    #[error("missing module argument")]
     MissingModuleArgument,
+    #[error("not a module load")]
     NotModuleLoad,
+    #[error("unexpected binding provenance")]
     WrongBindingProvenance,
-    Scope(ScopeAdmissionFailure),
-    Literal(JavaScriptLiteralFailure),
+    #[error("{0}")]
+    Scope(#[from] ScopeAdmissionFailure),
+    #[error("{0}")]
+    Literal(#[from] JavaScriptLiteralFailure),
 }
