@@ -97,16 +97,19 @@ impl DriveWrite<'_> {
         let event_id = checked.event_id();
         let DriveEventLookup { selection, files } = store.read_drive_event(event_id).await?;
         let digest = match selection.stored_copy() {
-            RemoteEventRead::Retrieved(existing) => match checked.compare(&existing) {
-                EventCopyComparison::Diverged => {
-                    return Err(
-                        DriveRequest::EventCreate.protocol(ProtocolViolation::EventContentDiverged)
-                    );
+            RemoteEventRead::Retrieved(existing) => {
+                match checked.compare(&existing).map_err(|source| {
+                    DriveRequest::EventCreate.response_error(ResponseError::Diverged(source))
+                })? {
+                    EventCopyComparison::Diverged => {
+                        return Err(DriveRequest::EventCreate
+                            .protocol(ProtocolViolation::EventContentDiverged));
+                    }
+                    EventCopyComparison::KeepExisting | EventCopyComparison::PreferIncoming => {
+                        Sha256Hex::from(&existing)
+                    }
                 }
-                EventCopyComparison::KeepExisting | EventCopyComparison::PreferIncoming => {
-                    Sha256Hex::from(&existing)
-                }
-            },
+            }
             RemoteEventRead::Unavailable => {
                 return DriveEventUpload { write: self, files }.create().await;
             }

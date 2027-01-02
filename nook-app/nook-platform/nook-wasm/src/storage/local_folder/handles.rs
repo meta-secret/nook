@@ -306,6 +306,7 @@ impl LocalFolderHandles {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| HandleOperation::Finish.failed(error))?;
 
         let Some(row) = row.filter(|value| !value.is_undefined() && !value.is_null()) else {

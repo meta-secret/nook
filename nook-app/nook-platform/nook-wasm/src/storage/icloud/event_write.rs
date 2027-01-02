@@ -104,7 +104,11 @@ impl CloudKitWrite<'_> {
         let FieldText::Text(text) = content else {
             return Err(operation.protocol(ProtocolViolation::EventContentDiverged));
         };
-        match self.checked.compare(&text.into_bytes().into()) {
+        match self
+            .checked
+            .compare(&text.into_bytes().into())
+            .map_err(|source| operation.response_error(ResponseError::Diverged(source)))?
+        {
             EventCopyComparison::KeepExisting | EventCopyComparison::PreferIncoming => Ok(()),
             EventCopyComparison::Diverged => {
                 Err(operation.protocol(ProtocolViolation::EventContentDiverged))
@@ -252,6 +256,7 @@ mod fetch_tests {
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use nook_core::{EventStorageBytes, ProviderSecretText};
     use serde::Serialize;
+    use std::error::Error;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const LOOKUP: &str = "records/lookup";
@@ -355,12 +360,28 @@ mod fetch_tests {
             LOOKUP,
             &fixture.existing("different")?,
         )])?;
+        let Err(error) = store
+            .bind(&fixture.checked(location.location())?)?
+            .confirm()
+            .await
+        else {
+            anyhow::bail!("malformed stored content must reject replay")
+        };
+        assert!(matches!(
+            nook_core::NookFailure::from(&error),
+            nook_core::NookFailure::Provider(nook_core::ProviderFailure {
+                cause: nook_core::ProviderFailureCause::Protocol(
+                    ProtocolViolation::EventContentDiverged
+                ),
+                ..
+            })
+        ));
         assert!(
-            store
-                .bind(&fixture.checked(location.location())?)?
-                .confirm()
-                .await
-                .is_err()
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(Error::source)
+                .is_some_and(|cause| cause.is::<nook_core::EventError>())
         );
         Ok(())
     }
