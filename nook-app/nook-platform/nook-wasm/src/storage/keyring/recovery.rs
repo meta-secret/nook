@@ -359,7 +359,8 @@ mod browser_tests {
         LocalKeyringRecovery, LocalKeyringRecoveryRequest, PreparedLocalKeyringRecovery,
         RecoveryMarkers, RecoveryPlanning,
     };
-    use crate::storage::indexed_db::StoredStringRecord;
+    use crate::storage::StorageError;
+    use crate::storage::indexed_db::{RecordContext, StoredStringRecord};
     use crate::storage::keyring::KeyringStoreError;
     use crate::storage::{device_access, indexed_db, keyring};
     use crate::{IdbPutStringRequest, NookDatabase, NookError};
@@ -463,8 +464,12 @@ mod browser_tests {
                 .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         }
         // Scoped recovery must read the owner, even if the stored marker is null.
-        assert!(matches!(NookDatabase::load_pending_genesis(&store).await,
-            Err(NookError::IndexedDb(message)) if message == "Pending Simple genesis decode error"));
+        assert!(matches!(
+            NookDatabase::load_pending_genesis(&store).await,
+            Err(error @ NookError::Storage(StorageError::InvalidRecordType(
+                RecordContext::PendingSimpleGenesis,
+            ))) if error.to_string() == "IndexedDB error: Pending Simple genesis decode error"
+        ));
         tx.done()
             .await
             .and_then(NookDatabase::require_commit)

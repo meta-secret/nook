@@ -10,7 +10,7 @@ use super::{
 };
 use crate::storage::event_db::EventDbLoadLocalEventStoreFromStore;
 use crate::storage::indexed_db::{
-    MembershipTransaction, ReadStringRecordRequest, StoredStringRecord,
+    MembershipTransaction, ReadStringRecordRequest, RecordContext, StoredStringRecord,
 };
 use crate::storage::keyring::{
     KeyringDbEnsureLocalKeyringInDirectory, KeyringDbWriteKeyringDirectory, LocalKeyringBootstrap,
@@ -199,7 +199,7 @@ impl KeyringReconciliationStore<'_> {
         let stored = NookDatabase::read_string_record(ReadStringRecordRequest {
             store: &transaction.vault,
             key: &self.key,
-            context: "Keyring reconciliation",
+            context: RecordContext::KeyringReconciliation,
         })
         .await?;
         let StoredStringRecord::Stored(marker) = stored else {

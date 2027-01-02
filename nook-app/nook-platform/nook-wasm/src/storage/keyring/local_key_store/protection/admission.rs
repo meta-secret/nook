@@ -1,6 +1,6 @@
 //! Keyring transition admission before protected publication.
 use super::{NookDatabase, NookError, PENDING_SIMPLE_GENESIS_KEY, Store, indexed_db, recovery};
-use crate::storage::indexed_db::{ReadStringRecordRequest, StoredStringRecord};
+use crate::storage::indexed_db::{ReadStringRecordRequest, RecordContext, StoredStringRecord};
 pub(in super::super) struct KeyringTransitionAdmission<'a> {
     pub(in super::super) store: &'a Store,
 }
@@ -9,19 +9,19 @@ impl KeyringTransitionAdmission<'_> {
         let simple_pending = NookDatabase::read_string_record(ReadStringRecordRequest {
             store: self.store,
             key: PENDING_SIMPLE_GENESIS_KEY,
-            context: "Pending Simple genesis",
+            context: RecordContext::PendingSimpleGenesis,
         })
         .await?;
         let sentinel_pending = NookDatabase::read_string_record(ReadStringRecordRequest {
             store: self.store,
             key: indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
-            context: "Pending Sentinel genesis",
+            context: RecordContext::PendingSentinelGenesis,
         })
         .await?;
         let recovery_cleanup_pending = NookDatabase::read_string_record(ReadStringRecordRequest {
             store: self.store,
             key: recovery::PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,
-            context: "Pending keyring recovery cleanup",
+            context: RecordContext::PendingKeyringRecoveryCleanup,
         })
         .await?;
         if matches!(simple_pending, StoredStringRecord::Stored(_))
@@ -41,6 +41,7 @@ impl KeyringTransitionAdmission<'_> {
 mod tests {
     use super::*;
     use crate::IdbPutStringRequest;
+    use crate::storage::StorageError;
     use crate::storage::keyring::KeyringStoreError;
     use crate::storage::keyring::simple_genesis;
     use rexie::TransactionMode;
@@ -87,15 +88,18 @@ mod tests {
                 .await
                 .map_err(|error| KeyringStoreError::MarkerTestWrite(error.into()))?;
             let result = KeyringTransitionAdmission { store: &store }.check().await;
-            assert!(
-                matches!(result, Err(NookError::IndexedDb(message)) if message == "Pending Sentinel genesis decode error")
-            );
+            assert!(matches!(
+                result,
+                Err(error @ NookError::Storage(StorageError::InvalidRecordType(
+                    RecordContext::PendingSentinelGenesis,
+                ))) if error.to_string() == "IndexedDB error: Pending Sentinel genesis decode error"
+            ));
         }
         assert_eq!(
             NookDatabase::read_string_record(ReadStringRecordRequest {
                 store: &store,
                 key: simple_genesis::PENDING_SIMPLE_GENESIS_KEY,
-                context: "Test pending"
+                context: RecordContext::TestPending,
             })
             .await?,
             StoredStringRecord::Stored(("pending").to_owned())

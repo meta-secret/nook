@@ -1,7 +1,7 @@
 //! Versioned persistence for independently protected local keyring keys.
 
 use crate::KeyringDbWriteKeyringDirectory;
-use crate::storage::indexed_db::{ReadStringRecordRequest, StoredStringRecord};
+use crate::storage::indexed_db::{ReadStringRecordRequest, RecordContext, StoredStringRecord};
 use crate::storage::keyring::PreviousLocalSelection;
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
@@ -67,7 +67,7 @@ impl NookDatabase {
         match NookDatabase::read_string_record(ReadStringRecordRequest {
             store,
             key: LOCAL_KEY_STORE_KEY,
-            context: "Local key store",
+            context: RecordContext::LocalKeyStore,
         })
         .await?
         {
