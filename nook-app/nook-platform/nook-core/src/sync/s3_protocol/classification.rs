@@ -108,6 +108,7 @@ impl From<DeError> for S3RequestFailure {
             DeError::InvalidXml(XmlError::Syntax(_) | XmlError::Encoding(_))
             | DeError::KeyNotRead
             | DeError::UnexpectedEof
+            | DeError::TooManyEvents(_)
             | DeError::TooDeeplyNested(_) => ListingFailure::Parser(error),
         })
     }

@@ -12,14 +12,14 @@ use nook_event_log::{KeyringControlError, KeyringEventV2};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
-use crate::errors::{EventError, ValidationError, VaultError, VaultResult};
+use crate::errors::{EventError, VaultError, VaultResult};
 use crate::{
     AppId, AppKey, CreationOrigin, CreationRpId, CreatorDevice, CreatorDeviceRequest,
     CredentialCheckReport, FilingKeyring, KeyringControlLog, KeyringControlOperation,
     KeyringControlState, KeyringControlVault, KeyringEvent, KeyringMemberKeys, KeyringMemberKind,
     KeyringProvenance, KeyringPublicName, KeyringVaultDekLookup, KnownVaultName, ObservedRpId,
-    ProviderInstant, ProviderVaultName, ProviderVaultSummary, ProviderVaultTime, StoreId,
-    SymmetricKey, VaultCheckOutcome,
+    ProviderInstant, ProviderValidationError, ProviderVaultName, ProviderVaultSummary,
+    ProviderVaultTime, StoreId, SymmetricKey, VaultCheckOutcome,
 };
 
 /// The recorded origin includes the port where relevant. A relying party
@@ -313,7 +313,7 @@ impl TryFrom<OpeningMember<'_>> for ProviderKeyringDevices {
 }
 
 impl TryFrom<&KeyringEventV2> for ProviderVaultTime {
-    type Error = ValidationError;
+    type Error = ProviderValidationError;
 
     fn try_from(event: &KeyringEventV2) -> Result<Self, Self::Error> {
         Ok(Self::Reported {
