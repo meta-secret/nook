@@ -207,6 +207,7 @@ mod tests {
     use super::*;
     use crate::EncodedDeviceKeyProtectionField::{Ciphertext, HkdfSalt, Nonce};
     use crate::{AppKey, DeviceIdentitySecret, WrappedDeviceIdentity};
+    use base64::{DecodeError, DecodeSliceError};
     use std::error::Error;
 
     struct EncryptedIdentityFixture {
@@ -297,6 +298,53 @@ mod tests {
               \0\0\0\x01a\0\0\0\x01b\0\0\0\x01c\0\0\0\x0bhkdf-sha256\
               \0\0\0\x01d\0\0\0\x0baes-256-gcm\0\0\0\x01e"
         );
+    }
+
+    #[test]
+    fn field_decoders_retain_length_causes_and_redact_rejected_symbols() -> anyhow::Result<()> {
+        let field = ProtectionField {
+            name: HkdfSalt,
+            encoded: "A",
+        };
+        let Err(DeviceKeyProtectionError::InvalidField(Encoded(HkdfSalt, direct))) = field.decode()
+        else {
+            anyhow::bail!("expected a salt length error");
+        };
+        let Err(DeviceKeyProtectionError::InvalidField(Encoded(HkdfSalt, fixed))) =
+            field.fixed::<32>()
+        else {
+            anyhow::bail!("expected a fixed salt length error");
+        };
+        assert_eq!(direct.to_string(), "Invalid base64url length.");
+        assert_eq!(fixed.to_string(), direct.to_string());
+        assert_eq!(
+            direct
+                .source()
+                .and_then(|cause| cause.downcast_ref::<DecodeError>()),
+            Some(&DecodeError::InvalidLength(1))
+        );
+        let slice = fixed
+            .source()
+            .and_then(|cause| cause.downcast_ref::<DecodeSliceError>())
+            .ok_or_else(|| anyhow::anyhow!("missing slice decoder error"))?;
+        assert_eq!(
+            slice
+                .source()
+                .and_then(|cause| cause.downcast_ref::<DecodeError>()),
+            Some(&DecodeError::InvalidLength(1))
+        );
+        let noncanonical = ProtectionField {
+            encoded: "AB",
+            ..field
+        };
+        let Err(DeviceKeyProtectionError::InvalidField(Encoded(HkdfSalt, rejected))) =
+            noncanonical.fixed::<32>()
+        else {
+            anyhow::bail!("expected a rejected final symbol");
+        };
+        assert_eq!(rejected, ProtectionFieldError::InvalidLastSymbol);
+        assert!(rejected.source().is_none());
+        Ok(())
     }
 
     #[test]

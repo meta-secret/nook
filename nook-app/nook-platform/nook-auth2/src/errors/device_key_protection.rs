@@ -42,7 +42,11 @@ pub enum ProtectionFieldError {
     #[error("Invalid base64url byte.")]
     InvalidByte,
     #[error("Invalid base64url length.")]
-    InvalidLength,
+    #[non_exhaustive]
+    InvalidLength(#[source] base64::DecodeError),
+    #[error("Invalid base64url length.")]
+    #[non_exhaustive]
+    SliceLength(#[source] base64::DecodeSliceError),
     #[error("Invalid final base64url symbol.")]
     InvalidLastSymbol,
     #[error("Invalid base64url padding.")]
@@ -62,7 +66,7 @@ impl From<base64::DecodeError> for ProtectionFieldError {
     fn from(error: base64::DecodeError) -> Self {
         match error {
             base64::DecodeError::InvalidByte(..) => Self::InvalidByte,
-            base64::DecodeError::InvalidLength(_) => Self::InvalidLength,
+            base64::DecodeError::InvalidLength(_) => Self::InvalidLength(error),
             base64::DecodeError::InvalidLastSymbol { .. } => Self::InvalidLastSymbol,
             base64::DecodeError::InvalidPadding => Self::InvalidPadding(error),
         }
@@ -72,6 +76,9 @@ impl From<base64::DecodeError> for ProtectionFieldError {
 impl From<base64::DecodeSliceError> for ProtectionFieldError {
     fn from(error: base64::DecodeSliceError) -> Self {
         match error {
+            base64::DecodeSliceError::DecodeError(base64::DecodeError::InvalidLength(_)) => {
+                Self::SliceLength(error)
+            }
             base64::DecodeSliceError::DecodeError(base64::DecodeError::InvalidPadding) => {
                 Self::SlicePadding(error)
             }
