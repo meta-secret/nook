@@ -10,6 +10,11 @@ use oxc_resolver::{
     TsconfigOptions, TsconfigReferences,
 };
 use std::io;
+use std::rc::Rc;
+#[derive(Clone, Debug, PartialEq, Eq, derive_more::From)]
+#[from(String,&str)]
+pub(crate) struct ModuleSpecifier(Rc<str>);
+
 use std::sync::Arc;
 
 pub(super) struct ModuleResolver {
@@ -194,10 +199,15 @@ pub(crate) enum ModuleResolutionFailure {
     Resolve(#[from] ResolveError),
 }
 
-impl ModuleSource<'_> {
-    pub(super) fn resolve(&self, module: &str) -> Result<PathBuf, ModuleResolutionFailure> {
-        let resolver = &self.inputs.resolver;
-        let parent = self
+impl ModuleSpecifier {
+    pub(super) fn resolve(
+        &self,
+        source: &ModuleSource<'_>,
+    ) -> Result<PathBuf, ModuleResolutionFailure> {
+        let Self(module) = self;
+        let module: &str = module;
+        let resolver = &source.inputs.resolver;
+        let parent = source
             .path
             .parent()
             .ok_or(ModuleResolutionFailure::ParentlessSource)?;
@@ -233,7 +243,7 @@ impl ModuleSource<'_> {
         let target = resolver
             .resolver
             .resolve(parent, module)
-            .inspect_err(|error| self.inputs.observe_resolution(error))?
+            .inspect_err(|error| source.inputs.observe_resolution(error))?
             .into_path_buf();
         if target.starts_with(&resolver.workspace.root) {
             Ok(target)
@@ -304,7 +314,7 @@ mod tests {
         fs::write(&consumer, "")?;
         assert!(
             (WasmModuleSources {
-                module: "./bridge",
+                module: &"./bridge".into(),
                 source_path: &ModuleSource {
                     path: &consumer,
                     inputs: &ModuleInputs::for_directory(root)?
@@ -327,8 +337,8 @@ mod tests {
         let consumer = root.join("consumer.ts");
         fs::write(&consumer, "")?;
         assert!(WasmModuleSources::is_wasm_callable_export(
-            "./bridge",
-            "generate_secret_id",
+            &"./bridge".into(),
+            &"generate_secret_id".into(),
             &ModuleSource {
                 path: &consumer,
                 inputs: &ModuleInputs::for_directory(root)?
@@ -349,8 +359,8 @@ mod tests {
         let consumer = root.join("consumer.ts");
         fs::write(&consumer, "")?;
         assert!(WasmModuleSources::is_wasm_callable_export(
-            "./bridge.cjs",
-            "generate_secret_id",
+            &"./bridge.cjs".into(),
+            &"generate_secret_id".into(),
             &ModuleSource {
                 path: &consumer,
                 inputs: &ModuleInputs::for_directory(root)?

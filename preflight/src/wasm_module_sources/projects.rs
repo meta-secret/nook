@@ -116,6 +116,7 @@ impl WebWorkspace {
 #[cfg(test)]
 mod tests {
     use super::WebWorkspace;
+    use crate::javascript_references::ModuleSpecifier;
     use std::collections::BTreeSet;
     use std::env;
     use std::fs;
@@ -149,7 +150,9 @@ mod tests {
             assert!(path.is_file(), "missing consumer {}", path.display());
             let mut targets = BTreeSet::new();
             for project in self.ws.collect(vec![path.clone()])? {
-                if let Ok(target) = project.inputs.source(path).resolve(specifier) {
+                if let Ok(target) =
+                    ModuleSpecifier::from(specifier).resolve(&project.inputs.source(path))
+                {
                     targets.insert(target.strip_prefix(&self.ws.web)?.to_path_buf());
                 }
                 project.inputs.finish()?;
@@ -311,7 +314,7 @@ mod tests {
         fs::remove_file(&artifact)?;
         for project in projects {
             let installed = project.inputs.module(&artifact)?;
-            assert!(installed.source.contains("generate_secret_id"));
+            assert_eq!(installed.tree.root_node().named_child_count(), 1);
         }
         for project in checkout.collect(vec![source])? {
             assert!(project.inputs.module(&artifact).is_err());

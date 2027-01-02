@@ -3,6 +3,9 @@ use super::local_resolution::ModuleResolver;
 use super::projects::{WebSurface, WebWorkspace};
 use super::{ExportResolutionFailure, ForwardedExport, GENERATED_WASM_PATHS, WasmModuleSources};
 use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure};
+use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier};
+use crate::rust_wasm_names::IndexedExports;
+use crate::wasm_dynamic_aliases::WasmScript;
 use crate::wasm_web_sources::WebSourceInventory;
 use oxc_resolver::ResolveError;
 use std::cell::OnceCell;
@@ -32,9 +35,9 @@ pub(crate) struct ModuleSource<'scan> {
 }
 
 pub(super) struct ParsedModule {
-    pub(super) source: String,
+    pub(super) source: CheckedSource,
     pub(super) tree: tree_sitter::Tree,
-    pub(super) imports: HashMap<String, (String, String)>,
+    pub(super) imports: HashMap<JavaScriptName, (ModuleSpecifier, JavaScriptName)>,
     pub(super) exports: Vec<ForwardedExport>,
 }
 
@@ -96,11 +99,10 @@ impl ParsedModule {
                 .ok_or_else(|| ModuleReadFailure::ParseUnavailable {
                     path: path.to_path_buf(),
                 })?;
-        JavaScriptLiteral {
+        let source = CheckedSource::try_from(JavaScriptLiteral {
             node: tree.root_node(),
             source: &source,
-        }
-        .check_static_references()?;
+        })?;
         let imports =
             WasmModuleSources::collect_imported_bindings(tree.root_node(), &source, HashMap::new());
         let exports = WasmModuleSources::collect_forwarded_exports(
@@ -115,6 +117,27 @@ impl ParsedModule {
             imports,
             exports,
         })
+    }
+}
+
+impl ModuleSource<'_> {
+    pub(crate) fn check_script(&self, exports: &IndexedExports) -> io::Result<Vec<usize>> {
+        let module = self
+            .inputs
+            .modules
+            .get(self.path)
+            .ok_or(io::ErrorKind::NotFound)?
+            .as_ref()
+            .map_err(|cause| {
+                io::Error::new(io::ErrorKind::from(cause.as_ref()), Arc::clone(cause))
+            })?;
+        Ok(WasmScript {
+            source: &module.source,
+            tree: &module.tree,
+            source_path: self,
+            exports,
+        }
+        .check())
     }
 }
 
@@ -196,7 +219,7 @@ impl ModuleInputs {
 
 #[cfg(test)]
 mod tests {
-    use super::{ModuleInputs, ModuleSource, WebSurface, WebWorkspace};
+    use super::{ModuleInputs, ModuleSource, ModuleSpecifier, WebSurface, WebWorkspace};
     use crate::wasm_module_sources::WasmModuleSources;
     use crate::wasm_module_sources::local_resolution::ModuleResolutionFailure;
     use std::cell::OnceCell;
@@ -285,16 +308,18 @@ mod tests {
             inputs: &inputs,
         };
         assert!(WasmModuleSources::is_wasm_callable_export(
-            "./bridge",
-            "generate_secret_id",
+            &"./bridge".into(),
+            &"generate_secret_id".into(),
             &source
         ));
         assert!(!WasmModuleSources::is_wasm_callable_export(
-            "./bridge", "connect", &source
+            &"./bridge".into(),
+            &"connect".into(),
+            &source
         ));
         assert!(WasmModuleSources::is_wasm_callable_export(
-            "./cycle",
-            "generate_secret_id",
+            &"./cycle".into(),
+            &"generate_secret_id".into(),
             &source
         ));
         Ok(())
@@ -315,8 +340,8 @@ mod tests {
             inputs: &first,
         };
         assert!(WasmModuleSources::is_wasm_callable_export(
-            "$bridge",
-            "generate_secret_id",
+            &"$bridge".into(),
+            &"generate_secret_id".into(),
             &source
         ));
         fs::write(&bridge, "export { generate_secret_id } from 'unrelated';")?;
@@ -327,17 +352,17 @@ mod tests {
             inputs: &second,
         };
         assert!(!WasmModuleSources::is_wasm_callable_export(
-            "./bridge",
-            "generate_secret_id",
+            &"./bridge".into(),
+            &"generate_secret_id".into(),
             &updated
         ));
         assert!(matches!(
-            updated.resolve("$bridge"),
+            ModuleSpecifier::from("$bridge").resolve(&updated),
             Err(ModuleResolutionFailure::Resolve(_))
         ));
         assert!(WasmModuleSources::is_wasm_callable_export(
-            "$bridge",
-            "generate_secret_id",
+            &"$bridge".into(),
+            &"generate_secret_id".into(),
             &source
         ));
         Ok(())
@@ -382,8 +407,8 @@ mod tests {
         let consumer = fixture.consumer();
         let source = inputs.source(&consumer);
         let Err(error) = WasmModuleSources::wasm_callable_export_name(
-            "./bridge",
-            "generate_secret_id",
+            &"./bridge".into(),
+            &"generate_secret_id".into(),
             &source,
             &HashSet::new(),
         ) else {
@@ -424,20 +449,20 @@ mod tests {
             inputs: &inputs,
         };
         assert!(matches!(
-            source.resolve("$missing"),
+            ModuleSpecifier::from("$missing").resolve(&source),
             Err(ModuleResolutionFailure::Resolve(_))
         ));
         let external = fixture.directory.path().join("external.ts");
         fs::write(&external, "export { generate_secret_id } from '$app-wasm';")?;
         assert!(WasmModuleSources::is_wasm_callable_export(
-            "../external",
-            "generate_secret_id",
+            &"../external".into(),
+            &"generate_secret_id".into(),
             &source
         ));
         fs::remove_file(&external)?;
         assert!(!WasmModuleSources::is_wasm_callable_export(
-            "../external",
-            "generate_secret_id",
+            &"../external".into(),
+            &"generate_secret_id".into(),
             &source
         ));
         Ok(())

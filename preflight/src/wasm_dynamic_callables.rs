@@ -1,19 +1,20 @@
-use crate::javascript_literals::JavaScriptLiteralFailure;
+use crate::javascript_references::{
+    CheckedSource, JavaScriptName, ModuleLoad, ModuleSpecifier, ReferenceName,
+};
 use crate::javascript_scopes::BindingProvenance;
 use crate::javascript_scopes::ScopeAdmissionFailure;
 pub struct DynamicWasmCallables<'scan> {
     pub node: tree_sitter::Node<'scan>,
-    pub source: &'scan str,
+    pub source: &'scan CheckedSource,
     pub source_path: &'scan ModuleSource<'scan>,
-    pub callable_names: &'scan HashSet<String>,
-    pub wasm_namespace_bindings: &'scan HashMap<String, String>,
+    pub callable_names: &'scan HashSet<JavaScriptName>,
+    pub wasm_namespace_bindings: &'scan HashMap<JavaScriptName, ModuleSpecifier>,
     pub state: ScopedCallableInventory,
     pub first_line: usize,
 }
 use crate::wasm_module_sources::inputs::ModuleSource;
 use std::collections::{HashMap, HashSet};
 
-use crate::javascript_literals::JavaScriptLiteral;
 use crate::javascript_scopes::ScopedBinding;
 use crate::wasm_dynamic_aliases::DynamicWasmAliases;
 use crate::wasm_module_sources::WasmModuleSources;
@@ -72,10 +73,10 @@ impl ScopedCallableInventory {
     fn collect_assigned_pattern(
         mut self,
         node: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
         source_path: &ModuleSource<'_>,
-        callable_names: &HashSet<String>,
-        wasm_namespace_bindings: &HashMap<String, String>,
+        callable_names: &HashSet<JavaScriptName>,
+        wasm_namespace_bindings: &HashMap<JavaScriptName, ModuleSpecifier>,
         first_line: usize,
     ) -> Self {
         if !matches!(node.kind(), "variable_declarator" | "assignment_expression") {
@@ -119,9 +120,9 @@ impl ScopedCallableInventory {
     fn collect_import_callback_pattern(
         mut self,
         node: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
         source_path: &ModuleSource<'_>,
-        callable_names: &HashSet<String>,
+        callable_names: &HashSet<JavaScriptName>,
         first_line: usize,
     ) -> Self {
         if node.kind() != "call_expression" {
@@ -133,24 +134,28 @@ impl ScopedCallableInventory {
         if !matches!(
             function.kind(),
             "member_expression" | "subscript_expression"
-        ) || !DynamicWasmCallables::member_name(function, source)
-            .is_ok_and(|name| name == "then")
+        ) || !matches!(source.member_name(function), ReferenceName::Static(name) if name == "then")
         {
             return self;
         }
-        let Some(module) = function
-            .child_by_field_name("object")
-            .and_then(|receiver| DynamicWasmAliases::loaded_module_specifier(receiver, source).ok())
-            .filter(|module| {
-                (WasmModuleSources {
-                    module,
-                    source_path,
-                })
-                .is_wasm_callable_source()
-            })
-        else {
+        let Some(receiver) = function.child_by_field_name("object") else {
             return self;
         };
+        let module = match source.module_load(receiver) {
+            ModuleLoad::StaticImport(module) | ModuleLoad::StaticRequire(module) => module,
+            ModuleLoad::Dynamic
+            | ModuleLoad::Incomplete
+            | ModuleLoad::ShadowedRequire
+            | ModuleLoad::OtherCall => return self,
+        };
+        if !(WasmModuleSources {
+            module: &module,
+            source_path,
+        })
+        .is_wasm_callable_source()
+        {
+            return self;
+        }
         let Some(arguments) = node.child_by_field_name("arguments") else {
             return self;
         };
@@ -190,10 +195,10 @@ impl ScopedCallableInventory {
 }
 
 struct PatternContext<'a> {
-    source: &'a str,
+    source: &'a CheckedSource,
     source_path: &'a ModuleSource<'a>,
-    callable_names: &'a HashSet<String>,
-    module: &'a str,
+    callable_names: &'a HashSet<JavaScriptName>,
+    module: &'a ModuleSpecifier,
     first_line: usize,
     binding: BindingContext,
 }
@@ -209,11 +214,7 @@ impl ScopedCallableInventory {
             let PatternBinding::Pair { authored, binding } = PatternBinding::from(child) else {
                 continue;
             };
-            let Ok(authored_name) = (JavaScriptLiteral {
-                node: authored,
-                source: context.source,
-            })
-            .semantic_javascript_name() else {
+            let ReferenceName::Static(authored_name) = context.source.name(authored) else {
                 continue;
             };
             if !context.callable_names.contains(&authored_name)
@@ -225,12 +226,8 @@ impl ScopedCallableInventory {
             {
                 continue;
             }
-            if (JavaScriptLiteral {
-                node: binding,
-                source: context.source,
-            })
-            .semantic_javascript_name()
-            .is_ok_and(|binding_name| binding_name != authored_name)
+            if let ReferenceName::Static(binding_name) = context.source.name(binding)
+                && binding_name != authored_name
             {
                 self.lines
                     .push(context.first_line + authored.start_position().row);
@@ -285,10 +282,12 @@ impl<'tree> From<tree_sitter::Node<'tree>> for PatternBinding<'tree> {
 impl DynamicWasmCallables<'_> {
     fn scoped_parameter_binding(
         binding: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
         provenance: BindingProvenance,
     ) -> Result<ScopedBinding, ScopeAdmissionFailure> {
-        let name = binding.utf8_text(source.as_bytes())?.to_owned();
+        let ReferenceName::Static(name) = source.name(binding) else {
+            return Err(ScopeAdmissionFailure::UnsupportedBinding);
+        };
         let mut ancestor = binding.parent();
         while let Some(function) = ancestor {
             if matches!(
@@ -309,23 +308,6 @@ impl DynamicWasmCallables<'_> {
             ancestor = function.parent();
         }
         Err(ScopeAdmissionFailure::NoEnclosingScope)
-    }
-}
-
-impl DynamicWasmCallables<'_> {
-    fn member_name(
-        node: tree_sitter::Node<'_>,
-        source: &str,
-    ) -> Result<String, JavaScriptLiteralFailure> {
-        let property = node
-            .child_by_field_name("property")
-            .or_else(|| node.child_by_field_name("index"))
-            .ok_or(JavaScriptLiteralFailure::MissingCallableName)?;
-        (JavaScriptLiteral {
-            node: property,
-            source,
-        })
-        .semantic_javascript_name()
     }
 }
 

@@ -1,21 +1,24 @@
-use crate::javascript_literals::JavaScriptLiteralFailure;
+use crate::javascript_references::{
+    CheckedSource, ExportOrigin, ImportStatement, JavaScriptName, ModuleLoad, ModuleSpecifier,
+    ReferenceName,
+};
+use crate::typescript_runtime::TypeScriptRuntimeNode;
 pub struct DirectWasmAliases<'scan> {
     pub node: tree_sitter::Node<'scan>,
-    pub source: &'scan str,
+    pub source: &'scan CheckedSource,
     pub source_path: &'scan ModuleSource<'scan>,
     pub first_line: usize,
-    pub callable_names: &'scan HashSet<String>,
-    pub wasm_type_names: &'scan HashSet<String>,
-    pub wasm_namespace_bindings: HashMap<String, String>,
-    pub wasm_class_bindings: HashMap<String, String>,
-    pub imported_callable_bindings: HashSet<String>,
+    pub callable_names: &'scan HashSet<JavaScriptName>,
+    pub wasm_type_names: &'scan HashSet<JavaScriptName>,
+    pub wasm_namespace_bindings: HashMap<JavaScriptName, ModuleSpecifier>,
+    pub wasm_class_bindings: HashMap<JavaScriptName, JavaScriptName>,
+    pub imported_callable_bindings: HashSet<JavaScriptName>,
     pub lines: Vec<usize>,
 }
 use crate::wasm_module_sources::inputs::ModuleSource;
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
-use crate::javascript_literals::JavaScriptLiteral;
 use crate::wasm_dynamic_aliases::DynamicWasmAliases;
 use crate::wasm_module_sources::WasmModuleSources;
 
@@ -146,7 +149,7 @@ impl DirectWasmAliases<'_> {
 impl DirectWasmAliases<'_> {
     fn import_equals_binding(
         node: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
     ) -> Result<ImportEqualsBinding, ImportSyntaxFailure> {
         if node.kind() == "call_expression" {
             return Self::recovered_type_import(node, source);
@@ -158,17 +161,9 @@ impl DirectWasmAliases<'_> {
             .take_while(|child| !matches!(child.kind(), "type" | "typeof"))
             .find(|child| child.kind() == "import_require_clause")
             .ok_or(ImportSyntaxFailure::NotRequire)?;
-        let mut cursor = clause.walk();
-        let name = clause
-            .named_children(&mut cursor)
-            .find(|child| child.kind() == "identifier")
-            .ok_or(ImportSyntaxFailure::MissingAssignment)?;
-        // Namespace lookup uses the identifier spelling from the source tree.
-        // Only the module specifier is a decoded string literal.
-        let binding = name
-            .utf8_text(source.as_bytes())
-            .map_err(JavaScriptLiteralFailure::from)?
-            .to_owned();
+        let ReferenceName::Static(binding) = source.identifier_child(clause) else {
+            return Err(ImportSyntaxFailure::MissingAssignment);
+        };
         let module = Self::module_specifier(clause, source)?;
         Ok(ImportEqualsBinding { binding, module })
     }
@@ -177,7 +172,7 @@ impl DirectWasmAliases<'_> {
     // as a call with the three assignment tokens inside one ERROR node.
     fn recovered_type_import(
         node: Node<'_>,
-        source: &str,
+        source: &CheckedSource,
     ) -> Result<ImportEqualsBinding, ImportSyntaxFailure> {
         let statement = node
             .parent()
@@ -203,19 +198,16 @@ impl DirectWasmAliases<'_> {
         {
             return Err(ImportSyntaxFailure::NotRequire);
         }
-        let literal = node
-            .child_by_field_name("arguments")
+        node.child_by_field_name("arguments")
             .filter(|arguments| arguments.named_child_count() == 1)
             .and_then(|arguments| arguments.named_child(0))
             .filter(|argument| argument.kind() == "string")
             .ok_or(ImportSyntaxFailure::MissingModule)?;
-        let module = JavaScriptLiteral {
-            node: literal,
-            source,
-        }
-        .decode_static_literal()?;
+        let ModuleLoad::StaticImport(module) = source.module_load(node) else {
+            return Err(ImportSyntaxFailure::MissingModule);
+        };
         Ok(ImportEqualsBinding {
-            binding: "type".to_owned(),
+            binding: "type".into(),
             module,
         })
     }
@@ -225,34 +217,26 @@ impl DirectWasmAliases<'_> {
 impl DirectWasmAliases<'_> {
     fn collect_default_callable_import(
         node: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
         source_path: &ModuleSource<'_>,
-        module: &str,
+        module: &ModuleSpecifier,
         first_line: usize,
-        callable_names: &HashSet<String>,
-        mut bindings: HashSet<String>,
+        callable_names: &HashSet<JavaScriptName>,
+        mut bindings: HashSet<JavaScriptName>,
         mut lines: Vec<usize>,
-    ) -> (HashSet<String>, Vec<usize>) {
+    ) -> (HashSet<JavaScriptName>, Vec<usize>) {
         let Ok(authored_name) = WasmModuleSources::wasm_callable_export_name(
             module,
-            "default",
+            &"default".into(),
             source_path,
             callable_names,
         ) else {
             return (bindings, lines);
         };
-        let Ok(text) = node.utf8_text(source.as_bytes()) else {
+        let ReferenceName::Static(binding) = source.default_import(node) else {
             return (bindings, lines);
         };
-        let Some(clause) = text.trim_start().strip_prefix("import ") else {
-            return (bindings, lines);
-        };
-        let binding = clause
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches(',');
-        if binding.is_empty() || matches!(binding, "type" | "{" | "*") {
+        if node.is_type_only_import() {
             return (bindings, lines);
         }
         bindings.insert(binding.to_owned());
@@ -266,17 +250,22 @@ impl DirectWasmAliases<'_> {
 impl DirectWasmAliases<'_> {
     fn module_specifier(
         node: tree_sitter::Node<'_>,
-        source: &str,
-    ) -> Result<String, ImportSyntaxFailure> {
-        let source_node = node
-            .child_by_field_name("source")
-            .ok_or(ImportSyntaxFailure::MissingModule)?;
-        (JavaScriptLiteral {
-            node: source_node,
-            source,
-        })
-        .decode_static_literal()
-        .map_err(ImportSyntaxFailure::from)
+        source: &CheckedSource,
+    ) -> Result<ModuleSpecifier, ImportSyntaxFailure> {
+        match node.kind() {
+            "export_statement" => match source.export_origin(node) {
+                ExportOrigin::ReExport(module) => Ok(module),
+                ExportOrigin::Local | ExportOrigin::Incomplete => {
+                    Err(ImportSyntaxFailure::MissingModule)
+                }
+            },
+            _ => match source.import_statement(node) {
+                ImportStatement::Static(import) => Ok(import.into()),
+                ImportStatement::RequireClause | ImportStatement::Incomplete => {
+                    Err(ImportSyntaxFailure::MissingModule)
+                }
+            },
+        }
     }
 }
 
@@ -284,44 +273,34 @@ impl DirectWasmAliases<'_> {
 impl DirectWasmAliases<'_> {
     fn collect_callable_alias_specifiers(
         node: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
         source_path: &ModuleSource<'_>,
-        module: &str,
+        module: &ModuleSpecifier,
         first_line: usize,
-        callable_names: &HashSet<String>,
-        mut imported_callable_bindings: HashSet<String>,
+        callable_names: &HashSet<JavaScriptName>,
+        mut imported_callable_bindings: HashSet<JavaScriptName>,
         mut lines: Vec<usize>,
-    ) -> (HashSet<String>, Vec<usize>) {
+    ) -> (HashSet<JavaScriptName>, Vec<usize>) {
         if matches!(node.kind(), "import_specifier" | "export_specifier")
             && let Some(authored_name_node) = node.child_by_field_name("name")
-            && let Ok(authored_name) = (JavaScriptLiteral {
-                node: authored_name_node,
-                source,
-            })
-            .semantic_javascript_name()
+            && let ReferenceName::Static(authored_name) = source.name(authored_name_node)
             && callable_names.contains(&authored_name)
             && WasmModuleSources::is_wasm_callable_export(module, &authored_name, source_path)
         {
-            let alias = node.child_by_field_name("alias");
-            if alias
-                .and_then(|alias| {
-                    (JavaScriptLiteral {
-                        node: alias,
-                        source,
-                    })
-                    .semantic_javascript_name()
-                    .ok()
-                })
-                .is_some_and(|alias| alias != authored_name)
-            {
+            let local = match node.child_by_field_name("alias") {
+                None => authored_name.clone(),
+                Some(alias) => match source.name(alias) {
+                    ReferenceName::Static(local) => local,
+                    ReferenceName::Incomplete
+                    | ReferenceName::Unsupported
+                    | ReferenceName::Dynamic => return (imported_callable_bindings, lines),
+                },
+            };
+            if local != authored_name {
                 lines.push(first_line + authored_name_node.start_position().row);
             }
-            if node.kind() == "import_specifier"
-                && let Ok(binding_name) = alias
-                    .unwrap_or(authored_name_node)
-                    .utf8_text(source.as_bytes())
-            {
-                imported_callable_bindings.insert(binding_name.to_owned());
+            if node.kind() == "import_specifier" {
+                imported_callable_bindings.insert(local);
             }
             return (imported_callable_bindings, lines);
         }
@@ -346,15 +325,15 @@ impl DirectWasmAliases<'_> {
 
 #[derive(Default)]
 pub(super) struct DirectAliasInventory {
-    pub(super) wasm_namespace_bindings: HashMap<String, String>,
-    pub(super) wasm_class_bindings: HashMap<String, String>,
-    pub(super) imported_callable_bindings: HashSet<String>,
+    pub(super) wasm_namespace_bindings: HashMap<JavaScriptName, ModuleSpecifier>,
+    pub(super) wasm_class_bindings: HashMap<JavaScriptName, JavaScriptName>,
+    pub(super) imported_callable_bindings: HashSet<JavaScriptName>,
     pub(super) lines: Vec<usize>,
 }
 
 struct ImportEqualsBinding {
-    binding: String,
-    module: String,
+    binding: JavaScriptName,
+    module: ModuleSpecifier,
 }
 #[derive(Debug, thiserror::Error)]
 enum ImportSyntaxFailure {
@@ -364,6 +343,4 @@ enum ImportSyntaxFailure {
     NotRequire,
     #[error("missing module")]
     MissingModule,
-    #[error("{0}")]
-    Literal(#[from] JavaScriptLiteralFailure),
 }

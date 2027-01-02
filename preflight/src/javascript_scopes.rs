@@ -1,6 +1,7 @@
-use std::str::Utf8Error;
+use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier, ReferenceName};
+use tree_sitter::Node;
 pub(super) struct ScopedBinding {
-    pub(super) name: String,
+    pub(super) name: JavaScriptName,
     pub(super) scope_start: usize,
     pub(super) scope_end: usize,
     pub(super) declaration_end: usize,
@@ -10,10 +11,12 @@ pub(super) struct ScopedBinding {
 impl ScopedBinding {
     pub(super) fn from_declaration(
         binding: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
         provenance: BindingProvenance,
     ) -> Result<ScopedBinding, ScopeAdmissionFailure> {
-        let name = binding.utf8_text(source.as_bytes())?.to_owned();
+        let ReferenceName::Static(name) = source.name(binding) else {
+            return Err(ScopeAdmissionFailure::UnsupportedBinding);
+        };
         let mut ancestor = binding.parent();
         while let Some(node) = ancestor {
             if matches!(
@@ -41,7 +44,7 @@ impl ScopedBinding {
             }
             ancestor = node.parent();
         }
-        let is_var = ScopedBinding::binding_is_var(binding, source);
+        let is_var = ScopedBinding::binding_is_var(binding);
         let mut ancestor = binding.parent();
         let scope = loop {
             let candidate = ancestor.ok_or(ScopeAdmissionFailure::NoEnclosingScope)?;
@@ -80,13 +83,11 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn binding_is_var(binding: tree_sitter::Node<'_>, source: &str) -> bool {
+    fn binding_is_var(binding: tree_sitter::Node<'_>) -> bool {
         let mut ancestor = binding.parent();
         while let Some(node) = ancestor {
             if matches!(node.kind(), "variable_declaration" | "lexical_declaration") {
-                return node
-                    .utf8_text(source.as_bytes())
-                    .is_ok_and(|text| text.trim_start().starts_with("var "));
+                return node.kind() == "variable_declaration";
             }
             ancestor = node.parent();
         }
@@ -97,12 +98,12 @@ impl ScopedBinding {
 impl ScopedBinding {
     pub(super) fn visible_scoped_binding<'a>(
         reference: tree_sitter::Node<'_>,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
         bindings: &'a [ScopedBinding],
     ) -> VisibleBinding<'a> {
         match bindings.iter().find(|binding| {
-            binding.name == name
+            &binding.name == name
                 && (binding.declaration_end <= reference.start_byte()
                     || ScopedBinding::reference_may_capture_later_binding(reference, binding))
                 && binding.scope_start <= reference.start_byte()
@@ -145,8 +146,8 @@ impl ScopedBinding {
 impl ScopedBinding {
     pub(super) fn scoped_binding_is_visible(
         reference: tree_sitter::Node<'_>,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
         bindings: &[ScopedBinding],
     ) -> bool {
         matches!(
@@ -159,12 +160,12 @@ impl ScopedBinding {
 impl ScopedBinding {
     pub(super) fn invalidate_visible_scoped_binding(
         reference: tree_sitter::Node<'_>,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
         mut bindings: Vec<ScopedBinding>,
     ) -> (Vec<ScopedBinding>, BindingInvalidation) {
         if let Some(binding) = bindings.iter_mut().find(|binding| {
-            binding.name == name
+            &binding.name == name
                 && binding.declaration_end <= reference.start_byte()
                 && binding.scope_start <= reference.start_byte()
                 && reference.end_byte() <= binding.scope_end
@@ -218,8 +219,8 @@ impl ScopedBinding {
     fn nested_scope_shadows(
         reference: tree_sitter::Node<'_>,
         binding: &ScopedBinding,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
     ) -> bool {
         let mut ancestor = reference.parent();
         while let Some(scope) = ancestor {
@@ -243,8 +244,8 @@ impl ScopedBinding {
 impl ScopedBinding {
     pub(super) fn root_binding_is_visible(
         reference: tree_sitter::Node<'_>,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
     ) -> bool {
         let mut ancestor = reference.parent();
         while let Some(scope) = ancestor {
@@ -263,7 +264,11 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn loop_header_declares(scope: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
+    fn loop_header_declares(
+        scope: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
         let binding = match scope.kind() {
             "for_statement" => scope.child_by_field_name("initializer"),
             "for_in_statement" => scope.child_by_field_name("left"),
@@ -279,7 +284,11 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn function_parameters_declare(scope: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
+    fn function_parameters_declare(
+        scope: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
         if !matches!(
             scope.kind(),
             "function_declaration"
@@ -310,7 +319,11 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn block_declares_name(scope: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
+    fn block_declares_name(
+        scope: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
         if !matches!(scope.kind(), "statement_block" | "switch_body") {
             return false;
         }
@@ -341,7 +354,11 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn function_declares_var(scope: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
+    fn function_declares_var(
+        scope: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
         if !matches!(
             scope.kind(),
             "function_declaration"
@@ -360,12 +377,12 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn subtree_declares_var(node: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
-        if node.kind() == "variable_declaration"
-            && node
-                .utf8_text(source.as_bytes())
-                .is_ok_and(|text| text.trim_start().starts_with("var "))
-        {
+    fn subtree_declares_var(
+        node: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
+        if node.kind() == "variable_declaration" {
             return ScopedBinding::declaration_declares(node, name, source);
         }
         if matches!(
@@ -386,7 +403,11 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn catch_parameter_declares(scope: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
+    fn catch_parameter_declares(
+        scope: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
         scope.kind() == "catch_clause"
             && scope
                 .child_by_field_name("parameter")
@@ -399,8 +420,8 @@ impl ScopedBinding {
 impl ScopedBinding {
     fn binding_container_declares(
         container: tree_sitter::Node<'_>,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
     ) -> bool {
         let mut cursor = container.walk();
         container.named_children(&mut cursor).any(|parameter| {
@@ -421,7 +442,11 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn declaration_declares(declaration: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
+    fn declaration_declares(
+        declaration: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
         let mut cursor = declaration.walk();
         declaration.named_children(&mut cursor).any(|declarator| {
             declarator.kind() == "variable_declarator"
@@ -435,7 +460,11 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn binding_pattern_declares(pattern: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
+    fn binding_pattern_declares(
+        pattern: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
         if matches!(
             pattern.kind(),
             "identifier" | "shorthand_property_identifier_pattern"
@@ -463,10 +492,12 @@ impl ScopedBinding {
 }
 
 impl ScopedBinding {
-    fn binding_matches(binding: tree_sitter::Node<'_>, name: &str, source: &str) -> bool {
-        binding
-            .utf8_text(source.as_bytes())
-            .is_ok_and(|binding_name| binding_name == name)
+    fn binding_matches(
+        binding: tree_sitter::Node<'_>,
+        name: &JavaScriptName,
+        source: &CheckedSource,
+    ) -> bool {
+        matches!(source.name(binding),ReferenceName::Static(binding_name) if &binding_name == name)
     }
 }
 
@@ -480,122 +511,6 @@ impl ScopedBinding {
     }
 }
 
-impl ScopedBinding {
-    pub(super) fn deferred_assignment_executes(
-        reference: tree_sitter::Node<'_>,
-        binding: &ScopedBinding,
-        source: &str,
-    ) -> bool {
-        match ScopedBinding::deferred_function(reference, binding, source) {
-            DeferredContext::Immediate => true,
-            DeferredContext::Function(function) => matches!(
-                ScopedBinding::deferred_function_call_end(function, source),
-                Invocation::CompletesAt(_)
-            ),
-        }
-    }
-}
-
-impl ScopedBinding {
-    pub(super) fn deferred_invocation_end(
-        reference: tree_sitter::Node<'_>,
-        binding: &ScopedBinding,
-        source: &str,
-    ) -> Invocation {
-        match ScopedBinding::deferred_function(reference, binding, source) {
-            DeferredContext::Immediate => Invocation::NotObserved,
-            DeferredContext::Function(function) => {
-                ScopedBinding::deferred_function_call_end(function, source)
-            }
-        }
-    }
-}
-
-impl ScopedBinding {
-    fn deferred_function<'a>(
-        reference: tree_sitter::Node<'a>,
-        binding: &ScopedBinding,
-        source: &str,
-    ) -> DeferredContext<'a> {
-        let mut ancestor = reference.parent();
-        while let Some(function) = ancestor {
-            if matches!(
-                function.kind(),
-                "function_declaration" | "function_expression" | "arrow_function"
-            ) && binding.scope_start < function.start_byte()
-                && function
-                    .child_by_field_name("name")
-                    .and_then(|node| {
-                        (JavaScriptLiteral { node, source })
-                            .semantic_javascript_name()
-                            .ok()
-                    })
-                    .is_some()
-            {
-                return DeferredContext::Function(function);
-            }
-            ancestor = function.parent();
-        }
-        DeferredContext::Immediate
-    }
-}
-
-impl ScopedBinding {
-    fn deferred_function_call_end(function: tree_sitter::Node<'_>, source: &str) -> Invocation {
-        let Some(name) = function.child_by_field_name("name").and_then(|node| {
-            (JavaScriptLiteral { node, source })
-                .semantic_javascript_name()
-                .ok()
-        }) else {
-            return Invocation::NotObserved;
-        };
-        let mut root = function;
-        while let Some(parent) = root.parent() {
-            root = parent;
-        }
-        ScopedBinding::function_call_after(root, &name, function.end_byte(), source)
-    }
-}
-
-impl ScopedBinding {
-    fn function_call_after(
-        node: tree_sitter::Node<'_>,
-        name: &str,
-        after: usize,
-        source: &str,
-    ) -> Invocation {
-        if node.kind() == "call_expression"
-            && node.start_byte() >= after
-            && let Some(callee) = node.child_by_field_name("function")
-            && (JavaScriptLiteral {
-                node: callee,
-                source,
-            })
-            .semantic_javascript_name()
-            .ok()
-            .as_deref()
-                == Some(name)
-            && ScopedBinding::root_binding_is_visible(callee, name, source)
-        {
-            return Invocation::CompletesAt(node.end_byte());
-        }
-        let mut cursor = node.walk();
-        let mut earliest = Invocation::NotObserved;
-        for child in node.named_children(&mut cursor) {
-            if let Invocation::CompletesAt(end) =
-                ScopedBinding::function_call_after(child, name, after, source)
-            {
-                earliest = match earliest {
-                    Invocation::CompletesAt(previous) => Invocation::CompletesAt(previous.min(end)),
-                    Invocation::NotObserved => Invocation::CompletesAt(end),
-                };
-            }
-        }
-        earliest
-    }
-}
-use crate::javascript_literals::JavaScriptLiteral;
-
 pub(super) enum BindingInvalidation {
     Retained,
     Invalidated,
@@ -603,14 +518,14 @@ pub(super) enum BindingInvalidation {
 
 pub(super) enum BindingProvenance {
     Callable,
-    Class(String),
-    Module(String),
+    Class(JavaScriptName),
+    Module(ModuleSpecifier),
 }
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum ScopeAdmissionFailure {
-    #[error("invalid UTF-8 source span")]
-    InvalidSource(#[from] Utf8Error),
+    #[error("unsupported binding pattern")]
+    UnsupportedBinding,
     #[error("missing function body")]
     MissingFunctionBody,
     #[error("missing enclosing scope")]
@@ -625,9 +540,124 @@ pub(super) enum VisibleBinding<'scope> {
 }
 enum DeferredContext<'tree> {
     Immediate,
-    Function(tree_sitter::Node<'tree>),
+    Function(NamedFunction<'tree>),
 }
 pub(super) enum Invocation {
+    Immediate,
     NotObserved,
     CompletesAt(usize),
+}
+
+struct NamedFunction<'tree> {
+    node: Node<'tree>,
+    name: JavaScriptName,
+}
+
+enum CallTarget<'tree> {
+    Named(Node<'tree>),
+    Unrelated,
+    Dynamic,
+    Incomplete,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Assignment<'tree> {
+    pub(super) reference: Node<'tree>,
+    pub(super) source: &'tree CheckedSource,
+}
+
+impl ScopedBinding {
+    pub(super) fn deferred_invocation(&self, assignment: Assignment<'_>) -> Invocation {
+        match self.deferred_function(assignment) {
+            DeferredContext::Immediate => Invocation::Immediate,
+            DeferredContext::Function(function) => function.invocation(assignment.source),
+        }
+    }
+
+    fn deferred_function<'tree>(&self, assignment: Assignment<'tree>) -> DeferredContext<'tree> {
+        let mut ancestor = assignment.reference.parent();
+        while let Some(node) = ancestor {
+            ancestor = node.parent();
+            match node.kind() {
+                "function_declaration" | "function_expression" | "arrow_function"
+                    if self.scope_start < node.start_byte() => {}
+                _ => continue,
+            }
+            let Some(name) = node.child_by_field_name("name") else {
+                continue;
+            };
+            if let ReferenceName::Static(name) = assignment.source.name(name) {
+                return DeferredContext::Function(NamedFunction { node, name });
+            }
+        }
+        DeferredContext::Immediate
+    }
+}
+
+impl NamedFunction<'_> {
+    fn invocation(&self, source: &CheckedSource) -> Invocation {
+        let mut root = self.node;
+        while let Some(parent) = root.parent() {
+            root = parent;
+        }
+        self.search(Assignment {
+            reference: root,
+            source,
+        })
+    }
+
+    fn target<'tree>(&self, candidate: Assignment<'tree>) -> CallTarget<'tree> {
+        let node = candidate.reference;
+        match node.kind() {
+            "call_expression" if node.start_byte() >= self.node.end_byte() => {}
+            _ => return CallTarget::Unrelated,
+        }
+        let Some(callee) = node.child_by_field_name("function") else {
+            return CallTarget::Incomplete;
+        };
+        match callee.kind() {
+            "identifier" => match candidate.source.name(callee) {
+                ReferenceName::Static(name) if name == self.name => CallTarget::Named(callee),
+                ReferenceName::Static(_) | ReferenceName::Unsupported => CallTarget::Unrelated,
+                ReferenceName::Dynamic => CallTarget::Dynamic,
+                ReferenceName::Incomplete => CallTarget::Incomplete,
+            },
+            "import" => CallTarget::Unrelated,
+            _ => CallTarget::Dynamic,
+        }
+    }
+
+    fn search(&self, candidate: Assignment<'_>) -> Invocation {
+        let Assignment {
+            reference: node,
+            source,
+        } = candidate;
+        match self.target(candidate) {
+            CallTarget::Named(callee)
+                if ScopedBinding::root_binding_is_visible(callee, &self.name, source) =>
+            {
+                return Invocation::CompletesAt(node.end_byte());
+            }
+            CallTarget::Named(_)
+            | CallTarget::Dynamic
+            | CallTarget::Unrelated
+            | CallTarget::Incomplete => {}
+        }
+        let mut cursor = node.walk();
+        let mut earliest = Invocation::NotObserved;
+        for child in node.named_children(&mut cursor) {
+            let found = self.search(Assignment {
+                reference: child,
+                source,
+            });
+            earliest = match found {
+                Invocation::CompletesAt(end) if matches!(earliest, Invocation::CompletesAt(previous) if previous <= end) => {
+                    earliest
+                }
+                Invocation::CompletesAt(_) => found,
+                Invocation::NotObserved | Invocation::Immediate => earliest,
+            };
+        }
+        earliest
+    }
 }

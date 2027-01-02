@@ -1,3 +1,4 @@
+use crate::javascript_references::JavaScriptName;
 use std::collections::{HashMap, HashSet};
 
 use super::rust_wasm_attributes::{RustWasmAttributes, WasmAttributeRule};
@@ -5,9 +6,9 @@ use syn::{ImplItem, Item};
 
 #[derive(Default)]
 pub(super) struct WasmTypeInventory {
-    pub(super) methods: HashMap<String, HashSet<String>>,
-    pub(super) returns: HashMap<(String, String), String>,
-    pub(super) free_returns: HashMap<String, String>,
+    pub(super) methods: HashMap<JavaScriptName, HashSet<JavaScriptName>>,
+    pub(super) returns: HashMap<(JavaScriptName, JavaScriptName), JavaScriptName>,
+    pub(super) free_returns: HashMap<JavaScriptName, JavaScriptName>,
 }
 
 impl WasmInventory {
@@ -40,10 +41,10 @@ impl WasmInventory {
                     self.record_function(&function.sig);
                 }
                 Item::Struct(item) if binding.matches(&item.attrs)? => {
-                    self.type_names.insert(item.ident.to_string());
+                    self.type_names.insert(item.ident.to_string().into());
                 }
                 Item::Enum(item) if binding.matches(&item.attrs)? => {
-                    self.type_names.insert(item.ident.to_string());
+                    self.type_names.insert(item.ident.to_string().into());
                 }
                 Item::Impl(implementation) => {
                     WasmMethodScan {
@@ -71,7 +72,7 @@ impl WasmInventory {
     }
 
     fn record_function(&mut self, signature: &syn::Signature) {
-        let name = signature.ident.to_string();
+        let name = JavaScriptName::from(signature.ident.to_string());
         self.callable_names.insert(name.clone());
         if let WasmReturnType::Named(returned) = WasmReturnType::from(&signature.output) {
             self.types.free_returns.insert(name, returned);
@@ -123,7 +124,7 @@ struct WasmMethod<'a> {
 
 impl WasmMethod<'_> {
     fn record(self, inventory: &mut WasmInventory) {
-        let name = self.signature.ident.to_string();
+        let name = JavaScriptName::from(self.signature.ident.to_string());
         inventory.callable_names.insert(name.clone());
         let ImplementationType::Named(owner) = self.owner else {
             return;
@@ -167,7 +168,7 @@ impl From<&syn::Type> for WasmReturnType {
             {
                 arguments
             }
-            _ => return Self::Named(name),
+            _ => return Self::Named(name.into()),
         };
         for argument in &arguments.args {
             let syn::GenericArgument::Type(ty) = argument else {
@@ -187,7 +188,7 @@ impl From<&syn::Type> for ImplementationType {
             return Self::Unsupported;
         };
         match path.path.segments.last() {
-            Some(segment) => Self::Named(segment.ident.to_string()),
+            Some(segment) => Self::Named(segment.ident.to_string().into()),
             None => Self::Unsupported,
         }
     }
@@ -208,18 +209,18 @@ pub(crate) struct WasmInventoryCollection<'a> {
 
 #[derive(Default)]
 pub(crate) struct WasmInventory {
-    pub(crate) callable_names: HashSet<String>,
-    pub(crate) type_names: HashSet<String>,
+    pub(crate) callable_names: HashSet<JavaScriptName>,
+    pub(crate) type_names: HashSet<JavaScriptName>,
     pub(crate) types: WasmTypeInventory,
 }
 
 enum WasmReturnType {
     Unit,
-    Named(String),
+    Named(JavaScriptName),
     Unsupported,
 }
 enum ImplementationType {
-    Named(String),
+    Named(JavaScriptName),
     Unsupported,
 }
 
@@ -250,21 +251,16 @@ impl api::Vault {
             inherited_aliases: &HashSet::new(),
         })?;
         assert_eq!(
-            inventory
-                .types
-                .free_returns
-                .get("connect")
-                .map(String::as_str),
-            Some("Vault")
+            inventory.types.free_returns.get(&"connect".into()),
+            Some(&"Vault".into())
         );
         assert_eq!(inventory.types.returns.len(), 1);
         assert_eq!(
             inventory
                 .types
                 .returns
-                .get(&("Vault".into(), "page".into()))
-                .map(String::as_str),
-            Some("Page")
+                .get(&("Vault".into(), "page".into())),
+            Some(&"Page".into())
         );
         Ok(())
     }
@@ -292,11 +288,11 @@ impl VaultManager {
         })?;
         assert_eq!(
             inventory.callable_names,
-            HashSet::from(["connect".to_owned(), "generate_secret_id".to_owned()])
+            HashSet::from(["connect".into(), "generate_secret_id".into()])
         );
         assert_eq!(
-            inventory.types.methods.get("VaultManager"),
-            Some(&HashSet::from(["generate_secret_id".to_owned()]))
+            inventory.types.methods.get(&"VaultManager".into()),
+            Some(&HashSet::from(["generate_secret_id".into()]))
         );
         Ok(())
     }

@@ -7,7 +7,6 @@ use std::path::Path;
 
 use crate::Violation;
 use crate::rust_wasm_attributes::{CallableAttributeScan, RustWasmAttributes};
-use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
 use crate::wasm_inventory::{WasmImplContext, WasmInventory, WasmInventoryCollection};
 use crate::wasm_module_sources::inputs::ModuleSource;
 use crate::wasm_module_sources::projects::{WebProject, WebWorkspace};
@@ -123,29 +122,15 @@ struct InspectedConsumer<'a> {
 
 impl<'a> ModuleSource<'a> {
     fn inspect(self, exports: &IndexedExports) -> io::Result<InspectedConsumer<'a>> {
-        let source = &fs::read_to_string(self.path)?;
         let source_path = &self;
         let lines = match self.path.extension().and_then(OsStr::to_str) {
             Some("svelte") => WasmSvelteSources {
-                source,
+                source: &fs::read_to_string(self.path)?,
                 source_path,
                 exports,
             }
             .svelte_wasm_import_alias_lines()?,
-            Some("jsx" | "tsx") => WasmScript {
-                source,
-                source_path,
-                exports,
-                language: ScriptLanguage::Tsx,
-            }
-            .check()?,
-            Some(_) | None => WasmScript {
-                source,
-                source_path,
-                exports,
-                language: ScriptLanguage::TypeScript,
-            }
-            .check()?,
+            Some(_) | None => self.check_script(exports)?,
         };
         Ok(InspectedConsumer {
             path: self.path,
@@ -175,6 +160,52 @@ mod tests {
     use oxc_resolver::ResolveError;
     use std::error::Error;
     use std::{fs, io};
+
+    #[test]
+    fn deferred_aliases_require_a_visible_identifier_call() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&web)?;
+        fs::create_dir_all(&rust)?;
+        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"let api = socket;
+async function l\u006fad() { api = await import("$app-wasm"); }
+"load"(); object.load(); other();
+function shadow(l\u006fad: Call) { load(); }
+const before = api.connect;
+load();
+const after = api.connect;
+load();
+"#,
+        )?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(violations.iter().map(|v| v.line).collect::<Vec<_>>(), [7]);
+        Ok(())
+    }
+
+    #[test]
+    fn only_static_visible_module_arguments_are_admitted() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&web)?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"function local(r\u0065quire: Loader) { require("private-module\uD800"); }
+import(target, "private-options\uD800");
+const unrelated = "private-value\uD800";"#,
+        )?;
+        assert!(
+            (RustWasmNames { root })
+                .rust_wasm_callable_name_overrides()?
+                .is_empty()
+        );
+        Ok(())
+    }
 
     #[test]
     fn javascript_escapes_cannot_hide_wasm_callable_renames() -> anyhow::Result<()> {
@@ -254,6 +285,7 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             r#"export * from "private-module\uD800";"#,
             r#"import * as api from "../bridge";"#,
             r#"const api = await import("private-module\uD800");"#,
+            r#"await (import("private-module\uD800"));"#,
             r#"import * as api from "$app-wasm"; const renamed = api["private-module\uD800"];"#,
             r#"import * as api from "$app-wasm"; const exports = { "private-module\uD800": api.generate_secret_id };"#,
             r#"const { "private-module\uD800": alias } = await import("$app-wasm");"#,
@@ -263,11 +295,12 @@ const ignored = OnlyTypes.generate_secret_id;"#;
                 anyhow::bail!("a failed static reference must not publish findings");
             };
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-            assert!(
+            assert!(matches!(
                 error
                     .source()
-                    .is_some_and(<dyn Error>::is::<JavaScriptLiteralFailure>)
-            );
+                    .and_then(<dyn Error>::downcast_ref::<JavaScriptLiteralFailure>),
+                Some(JavaScriptLiteralFailure::QuotedLiteral(_))
+            ));
             assert!(
                 error
                     .source()

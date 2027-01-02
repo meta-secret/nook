@@ -1,5 +1,3 @@
-use crate::javascript_scopes::ScopedBinding;
-use crate::typescript_runtime::TypeScriptRuntimeNode;
 use std::str::Utf8Error;
 pub struct JavaScriptLiteral<'scan> {
     pub node: tree_sitter::Node<'scan>,
@@ -47,28 +45,7 @@ impl JavaScriptLiteral<'_> {
 }
 
 impl JavaScriptLiteral<'_> {
-    pub(super) fn callable_expression_name(self) -> Result<String, JavaScriptLiteralFailure> {
-        let Self { node, source } = self;
-        let property = match node.kind() {
-            "identifier" => node,
-            "member_expression" => node
-                .child_by_field_name("property")
-                .ok_or(JavaScriptLiteralFailure::MissingCallableName)?,
-            "subscript_expression" => node
-                .child_by_field_name("index")
-                .ok_or(JavaScriptLiteralFailure::MissingCallableName)?,
-            _ => return Err(JavaScriptLiteralFailure::UnsupportedCallable),
-        };
-        (JavaScriptLiteral {
-            node: property,
-            source,
-        })
-        .semantic_javascript_name()
-    }
-}
-
-impl JavaScriptLiteral<'_> {
-    fn contains_template_substitution(&self) -> bool {
+    pub(super) fn contains_template_substitution(&self) -> bool {
         let node = self.node;
         let mut cursor = node.walk();
         node.named_children(&mut cursor)
@@ -77,134 +54,6 @@ impl JavaScriptLiteral<'_> {
 }
 
 impl JavaScriptLiteral<'_> {
-    // A tree may be searched many times and stop at the first matching alias.
-    // Validate its static reference tokens before an unrelated match can win.
-    pub(super) fn check_static_references(self) -> Result<(), JavaScriptLiteralFailure> {
-        let node = self.node;
-        let source = self.source;
-        if self.is_escaped_reference_name() {
-            self.semantic_javascript_name()?;
-            return Ok(());
-        }
-        if matches!(node.kind(), "string" | "template_string")
-            && !node.is_missing()
-            && self.is_reference_token()
-            && !self.contains_template_substitution()
-        {
-            match self.decode_static_literal() {
-                Ok(_) => return Ok(()),
-                Err(JavaScriptLiteralFailure::InvalidDelimiter) if node.has_error() => {
-                    return Ok(());
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        if node.named_child_count() == 0 {
-            return Ok(());
-        }
-        let mut cursor = node.walk();
-        for child in node.named_children(&mut cursor) {
-            Self {
-                node: child,
-                source,
-            }
-            .check_static_references()?;
-        }
-        Ok(())
-    }
-
-    fn is_escaped_reference_name(&self) -> bool {
-        let node = self.node;
-        if !matches!(
-            node.kind(),
-            "identifier"
-                | "property_identifier"
-                | "private_property_identifier"
-                | "shorthand_property_identifier"
-                | "shorthand_property_identifier_pattern"
-                | "type_identifier"
-        ) || !self
-            .source
-            .get(node.byte_range())
-            .is_some_and(|name| name.contains('\\'))
-        {
-            return false;
-        }
-        // Observe the same runtime binding as the alias collector, including
-        // assignments through parentheses and TypeScript assertions.
-        let mut parent = node.parent();
-        while let Some(wrapper) = parent.filter(|host| host.runtime_expression().id() == node.id())
-        {
-            parent = wrapper.parent();
-        }
-        let Some(parent) = parent else {
-            return false;
-        };
-        match parent.kind() {
-            "required_parameter" | "optional_parameter" => {
-                parent.child_by_field_name("value").is_some()
-            }
-            "assignment_pattern" | "object_assignment_pattern" => parent
-                .child_by_field_name("left")
-                .is_some_and(|left| left.runtime_expression().id() == node.id()),
-            "import_clause"
-            | "namespace_import"
-            | "import_specifier"
-            | "import_require_clause"
-            | "export_specifier"
-            | "export_statement"
-            | "variable_declarator"
-            | "assignment_expression"
-            | "augmented_assignment_expression"
-            | "member_expression"
-            | "subscript_expression"
-            | "call_expression"
-            | "new_expression"
-            | "function_declaration"
-            | "function_expression"
-            | "generator_function_declaration"
-            | "generator_function"
-            | "class_declaration"
-            | "public_field_definition"
-            | "pair"
-            | "pair_pattern"
-            | "object"
-            | "object_pattern"
-            | "array_pattern" => true,
-            _ => false,
-        }
-    }
-
-    fn is_reference_token(&self) -> bool {
-        let Some(parent) = self.node.parent() else {
-            return false;
-        };
-        match parent.kind() {
-            "import_statement" | "export_statement" | "import_require_clause" => parent
-                .child_by_field_name("source")
-                .is_some_and(|module| module.id() == self.node.id()),
-            "import_specifier" | "export_specifier" => true,
-            "pair" | "pair_pattern" => parent
-                .child_by_field_name("key")
-                .is_some_and(|key| key.id() == self.node.id()),
-            "subscript_expression" => parent
-                .child_by_field_name("index")
-                .is_some_and(|index| index.id() == self.node.id()),
-            "arguments" => {
-                let Some(function) = parent
-                    .parent()
-                    .and_then(|call| call.child_by_field_name("function"))
-                else {
-                    return false;
-                };
-                function.kind() == "import"
-                    || (self.source.get(function.byte_range()) == Some("require")
-                        && ScopedBinding::root_binding_is_visible(function, "require", self.source))
-            }
-            _ => false,
-        }
-    }
-
     // Decide which grammar applies before decoding. JSON-compatible strings
     // retain serde_json's Unicode handling and original decoder diagnostics.
     fn has_javascript_escape(literal: &str) -> bool {
@@ -346,10 +195,6 @@ pub enum JavaScriptLiteralFailure {
     TruncatedEscape,
     #[error("invalid Unicode code point")]
     InvalidCodePoint,
-    #[error("missing callable name")]
-    MissingCallableName,
-    #[error("unsupported callable expression")]
-    UnsupportedCallable,
 }
 
 #[cfg(test)]

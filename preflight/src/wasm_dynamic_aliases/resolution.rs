@@ -1,10 +1,13 @@
 use super::{
-    AliasResolutionFailure, DynamicWasmAliases, HashMap, HashSet, JavaScriptLiteral, ScopedBinding,
+    AliasResolutionFailure, DynamicWasmAliases, HashMap, HashSet, ScopedBinding,
     WASM_MANAGER_ACCESSOR, WasmModuleSources, WasmTypeInventory,
 };
+use crate::javascript_references::{
+    CheckedSource, JavaScriptName, ModuleLoad, ModuleSpecifier, ReferenceName,
+};
 use crate::javascript_scopes::BindingProvenance;
-use crate::javascript_scopes::Invocation;
 use crate::javascript_scopes::VisibleBinding;
+use crate::javascript_scopes::{Assignment, Invocation};
 use crate::scan_error::SyntaxSearch;
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_module_sources::inputs::ModuleSource;
@@ -13,9 +16,9 @@ impl DynamicWasmAliases<'_> {
     pub(super) fn dynamic_namespace_binding(
         binding: tree_sitter::Node<'_>,
         value: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
         source_path: &ModuleSource<'_>,
-        wasm_namespace_bindings: &HashMap<String, String>,
+        wasm_namespace_bindings: &HashMap<JavaScriptName, ModuleSpecifier>,
         scoped_wasm_namespaces: &[ScopedBinding],
     ) -> Result<ScopedBinding, AliasResolutionFailure> {
         let reference = binding;
@@ -40,7 +43,7 @@ impl DynamicWasmAliases<'_> {
         let mut scoped =
             ScopedBinding::from_declaration(binding, source, BindingProvenance::Module(module))?;
         if let Invocation::CompletesAt(invocation_end) =
-            ScopedBinding::deferred_invocation_end(reference, &scoped, source)
+            scoped.deferred_invocation(Assignment { reference, source })
         {
             scoped.declaration_end = invocation_end;
         }
@@ -51,7 +54,7 @@ impl DynamicWasmAliases<'_> {
 #[allow(clippy::too_many_arguments)]
 #[rustfmt::skip]
 impl DynamicWasmAliases<'_> {
-pub(super) fn wasm_instance_binding(binding: tree_sitter::Node<'_>, value: tree_sitter::Node<'_>, source: &str, source_path: &ModuleSource<'_>, wasm_types: &WasmTypeInventory, wasm_class_bindings: &HashMap<String, String>, wasm_namespace_bindings: &HashMap<String, String>, scoped_wasm_namespaces: &[ScopedBinding], wasm_type_names: &HashSet<String>, wasm_instance_factories: &HashMap<String, String>, scoped_wasm_factories: &[ScopedBinding], scoped_wasm_runtime_receivers: &[ScopedBinding], wasm_instance_bindings: &HashMap<String, String>, scoped_wasm_instances: &[ScopedBinding]) -> Result<ScopedBinding, AliasResolutionFailure> {
+pub(super) fn wasm_instance_binding(binding: tree_sitter::Node<'_>, value: tree_sitter::Node<'_>, source: &CheckedSource, source_path: &ModuleSource<'_>, wasm_types: &WasmTypeInventory, wasm_class_bindings: &HashMap<JavaScriptName, JavaScriptName>, wasm_namespace_bindings: &HashMap<JavaScriptName, ModuleSpecifier>, scoped_wasm_namespaces: &[ScopedBinding], wasm_type_names: &HashSet<JavaScriptName>, wasm_instance_factories: &HashMap<JavaScriptName, JavaScriptName>, scoped_wasm_factories: &[ScopedBinding], scoped_wasm_runtime_receivers: &[ScopedBinding], wasm_instance_bindings: &HashMap<JavaScriptName, JavaScriptName>, scoped_wasm_instances: &[ScopedBinding]) -> Result<ScopedBinding, AliasResolutionFailure> {
     let reference = binding;
     let binding = match Self::declared_binding(binding, source) {
         Ok(declaration) => declaration,
@@ -66,7 +69,7 @@ pub(super) fn wasm_instance_binding(binding: tree_sitter::Node<'_>, value: tree_
     }
     let wasm_type = DynamicWasmAliases::value_is_wasm_instance(value, source, source_path, wasm_types, wasm_class_bindings, wasm_namespace_bindings, scoped_wasm_namespaces, wasm_type_names, wasm_instance_factories, scoped_wasm_factories, scoped_wasm_runtime_receivers, wasm_instance_bindings, scoped_wasm_instances)?;
     let mut scoped = ScopedBinding::from_declaration(binding, source, BindingProvenance::Class(wasm_type))?;
-    if let Invocation::CompletesAt(invocation_end) = ScopedBinding::deferred_invocation_end(reference, &scoped, source) {
+    if let Invocation::CompletesAt(invocation_end) = scoped.deferred_invocation(Assignment{reference,source}) {
         scoped.declaration_end = invocation_end;
     }
     Ok(scoped)
@@ -76,7 +79,7 @@ pub(super) fn wasm_instance_binding(binding: tree_sitter::Node<'_>, value: tree_
 impl DynamicWasmAliases<'_> {
     pub(super) fn declared_binding<'a>(
         reference: tree_sitter::Node<'a>,
-        source: &str,
+        source: &CheckedSource,
     ) -> Result<tree_sitter::Node<'a>, AliasResolutionFailure> {
         if reference.kind() != "identifier" {
             return Err(AliasResolutionFailure::UnsupportedBinding);
@@ -89,11 +92,9 @@ impl DynamicWasmAliases<'_> {
         }) {
             return Ok(reference);
         }
-        let name = (JavaScriptLiteral {
-            node: reference,
-            source,
-        })
-        .semantic_javascript_name()?;
+        let ReferenceName::Static(name) = source.name(reference) else {
+            return Err(AliasResolutionFailure::UnsupportedBinding);
+        };
         let mut root = reference;
         while let Some(parent) = root.parent() {
             root = parent;
@@ -106,22 +107,19 @@ impl DynamicWasmAliases<'_> {
     pub(super) fn find_declared_binding<'a>(
         node: tree_sitter::Node<'a>,
         reference: tree_sitter::Node<'_>,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
     ) -> Result<tree_sitter::Node<'a>, AliasResolutionFailure> {
         if node.kind() == "variable_declarator"
             && let Some(binding) = node.child_by_field_name("name")
-            && (JavaScriptLiteral {
-                node: binding,
-                source,
-            })
-            .semantic_javascript_name()?
-                == name
+            && matches!(source.name(binding), ReferenceName::Static(found) if &found == name)
         {
             let scoped =
                 ScopedBinding::from_declaration(binding, source, BindingProvenance::Callable)?;
-            if ScopedBinding::deferred_assignment_executes(reference, &scoped, source)
-                && ScopedBinding::scoped_binding_is_visible(reference, name, source, &[scoped])
+            if matches!(
+                scoped.deferred_invocation(Assignment { reference, source }),
+                Invocation::Immediate | Invocation::CompletesAt(_)
+            ) && ScopedBinding::scoped_binding_is_visible(reference, name, source, &[scoped])
             {
                 return Ok(binding);
             }
@@ -138,10 +136,10 @@ impl DynamicWasmAliases<'_> {
 #[allow(clippy::too_many_arguments)]
 #[rustfmt::skip]
 impl DynamicWasmAliases<'_> {
-pub(super) fn value_is_wasm_instance(value: tree_sitter::Node<'_>, source: &str, source_path: &ModuleSource<'_>, wasm_types: &WasmTypeInventory, wasm_class_bindings: &HashMap<String, String>, wasm_namespace_bindings: &HashMap<String, String>, scoped_wasm_namespaces: &[ScopedBinding], wasm_type_names: &HashSet<String>, wasm_instance_factories: &HashMap<String, String>, scoped_wasm_factories: &[ScopedBinding], scoped_wasm_runtime_receivers: &[ScopedBinding], wasm_instance_bindings: &HashMap<String, String>, scoped_wasm_instances: &[ScopedBinding]) -> Result<String, AliasResolutionFailure> {
+pub(super) fn value_is_wasm_instance(value: tree_sitter::Node<'_>, source: &CheckedSource, source_path: &ModuleSource<'_>, wasm_types: &WasmTypeInventory, wasm_class_bindings: &HashMap<JavaScriptName, JavaScriptName>, wasm_namespace_bindings: &HashMap<JavaScriptName, ModuleSpecifier>, scoped_wasm_namespaces: &[ScopedBinding], wasm_type_names: &HashSet<JavaScriptName>, wasm_instance_factories: &HashMap<JavaScriptName, JavaScriptName>, scoped_wasm_factories: &[ScopedBinding], scoped_wasm_runtime_receivers: &[ScopedBinding], wasm_instance_bindings: &HashMap<JavaScriptName, JavaScriptName>, scoped_wasm_instances: &[ScopedBinding]) -> Result<JavaScriptName, AliasResolutionFailure> {
     let value = value.runtime_expression();
     if value.kind() == "identifier" {
-        let name = value.utf8_text(source.as_bytes())?;
+        let ReferenceName::Static(ref name) = source.name(value) else {return Err(AliasResolutionFailure::UnknownInstance);};
         if let Ok(wasm_type) =
             DynamicWasmAliases::scoped_wasm_type_visible(value, name, source, scoped_wasm_instances)
         {
@@ -168,7 +166,7 @@ pub(super) fn value_is_wasm_instance(value: tree_sitter::Node<'_>, source: &str,
     if value.kind() == "call_expression"
         && let Some(function) = value.child_by_field_name("function")
     {
-        let name = (JavaScriptLiteral { node: function, source }).callable_expression_name()?;
+        let ReferenceName::Static(name) = source.callable_name(function) else {return Err(AliasResolutionFailure::MissingMember);};
         if matches!(
             function.kind(),
             "member_expression" | "subscript_expression"
@@ -178,8 +176,8 @@ pub(super) fn value_is_wasm_instance(value: tree_sitter::Node<'_>, source: &str,
         {
             return Ok(wasm_type.clone());
         }
-        let full_name = function.utf8_text(source.as_bytes())?;
-        if let Some(wasm_type) = wasm_instance_factories.get(full_name)
+        if let ReferenceName::Static(full_name) = source.name(function)
+            && let Some(wasm_type) = wasm_instance_factories.get(&full_name)
             && DynamicWasmAliases::callable_binding_is_visible(function, source)
         {
             return Ok(wasm_type.clone());
@@ -191,7 +189,7 @@ pub(super) fn value_is_wasm_instance(value: tree_sitter::Node<'_>, source: &str,
                 scoped_wasm_runtime_receivers,
             )
         {
-            return Ok("NookVaultManager".to_owned());
+            return Ok("NookVaultManager".into());
         }
         if let Ok(wasm_type) =
             DynamicWasmAliases::scoped_wasm_type_visible(function, &name, source, scoped_wasm_factories)
@@ -215,14 +213,16 @@ pub(super) fn value_is_wasm_instance(value: tree_sitter::Node<'_>, source: &str,
 impl DynamicWasmAliases<'_> {
     pub(crate) fn constructor_wasm_class(
         constructor: tree_sitter::Node<'_>,
-        source: &str,
-        wasm_class_bindings: &HashMap<String, String>,
-        wasm_namespace_bindings: &HashMap<String, String>,
+        source: &CheckedSource,
+        wasm_class_bindings: &HashMap<JavaScriptName, JavaScriptName>,
+        wasm_namespace_bindings: &HashMap<JavaScriptName, ModuleSpecifier>,
         scoped_wasm_namespaces: &[ScopedBinding],
-        wasm_type_names: &HashSet<String>,
-    ) -> Result<String, AliasResolutionFailure> {
+        wasm_type_names: &HashSet<JavaScriptName>,
+    ) -> Result<JavaScriptName, AliasResolutionFailure> {
         if constructor.kind() == "identifier" {
-            let name = constructor.utf8_text(source.as_bytes())?;
+            let ReferenceName::Static(ref name) = source.name(constructor) else {
+                return Err(AliasResolutionFailure::UnsupportedConstructor);
+            };
             if let Some(wasm_type) = wasm_class_bindings.get(name)
                 && ScopedBinding::root_binding_is_visible(constructor, name, source)
             {
@@ -252,12 +252,12 @@ impl DynamicWasmAliases<'_> {
         let property = constructor
             .child_by_field_name("property")
             .ok_or(AliasResolutionFailure::MissingMember)?;
-        let class_name = JavaScriptLiteral {
-            node: property,
-            source,
-        }
-        .semantic_javascript_name()?;
-        let namespace_name = namespace.utf8_text(source.as_bytes())?;
+        let ReferenceName::Static(class_name) = source.name(property) else {
+            return Err(AliasResolutionFailure::MissingMember);
+        };
+        let ReferenceName::Static(ref namespace_name) = source.name(namespace) else {
+            return Err(AliasResolutionFailure::UnknownClass);
+        };
         let namespace_is_wasm = (wasm_namespace_bindings.contains_key(namespace_name)
             && ScopedBinding::root_binding_is_visible(namespace, namespace_name, source))
             || DynamicWasmAliases::scoped_wasm_module_visible(
@@ -276,18 +276,18 @@ impl DynamicWasmAliases<'_> {
 #[allow(clippy::too_many_arguments)]
 #[rustfmt::skip]
 impl DynamicWasmAliases<'_> {
-pub(super) fn copied_wasm_class(node: tree_sitter::Node<'_>, reference: tree_sitter::Node<'_>, name: &str, source: &str, classes: &HashMap<String, String>, namespaces: &HashMap<String, String>, scoped_namespaces: &[ScopedBinding], wasm_type_names: &HashSet<String>) -> Result<String, AliasResolutionFailure> {
+pub(super) fn copied_wasm_class(node: tree_sitter::Node<'_>, reference: tree_sitter::Node<'_>, name: &JavaScriptName, source: &CheckedSource, classes: &HashMap<JavaScriptName, JavaScriptName>, namespaces: &HashMap<JavaScriptName, ModuleSpecifier>, scoped_namespaces: &[ScopedBinding], wasm_type_names: &HashSet<JavaScriptName>) -> Result<JavaScriptName, AliasResolutionFailure> {
     if node.kind() == "variable_declarator"
         && let (Some(pattern), Some(namespace)) = (node.child_by_field_name("name"), node.child_by_field_name("value"))
         && pattern.kind() == "object_pattern"
-        && let Ok(namespace_name) = (JavaScriptLiteral { node: namespace, source }).semantic_javascript_name()
+        && let ReferenceName::Static(namespace_name) = source.name(namespace)
         && ((namespaces.contains_key(&namespace_name) && ScopedBinding::root_binding_is_visible(namespace, &namespace_name, source)) || DynamicWasmAliases::scoped_wasm_module_visible(namespace, &namespace_name, source, scoped_namespaces).is_ok())
     {
         let mut cursor = pattern.walk();
         if let Some(wasm_type) = pattern.named_children(&mut cursor).find_map(|pair| {
-            let key = pair.child_by_field_name("key").and_then(|key| (JavaScriptLiteral { node: key, source }).semantic_javascript_name().ok())?;
-            let alias = pair.child_by_field_name("value").and_then(|value| (JavaScriptLiteral { node: value, source }).semantic_javascript_name().ok())?;
-            (alias == name && wasm_type_names.contains(&key)).then_some(key)
+            let ReferenceName::Static(key) = source.name(pair.child_by_field_name("key")?) else {return None;};
+            let ReferenceName::Static(alias) = source.name(pair.child_by_field_name("value")?) else {return None;};
+            (&alias == name && wasm_type_names.contains(&key)).then_some(key)
         }) {
             return Ok(wasm_type);
         }
@@ -299,8 +299,8 @@ pub(super) fn copied_wasm_class(node: tree_sitter::Node<'_>, reference: tree_sit
             node.child_by_field_name("value")
                 .or_else(|| node.child_by_field_name("right")),
         )
-        && (JavaScriptLiteral { node: binding, source }).semantic_javascript_name().ok().as_deref() == Some(name)
-        && let Ok(source_name) = (JavaScriptLiteral { node: value, source }).semantic_javascript_name()
+        && matches!(source.name(binding), ReferenceName::Static(target) if &target == name)
+        && let ReferenceName::Static(source_name) = source.name(value)
         && let Some(wasm_type) = classes.get(&source_name)
         && ScopedBinding::root_binding_is_visible(value, &source_name, source)
         && let Ok(mut scoped) = ScopedBinding::from_declaration(binding, source, BindingProvenance::Class(wasm_type.clone()))
@@ -320,86 +320,46 @@ pub(super) fn copied_wasm_class(node: tree_sitter::Node<'_>, reference: tree_sit
 impl DynamicWasmAliases<'_> {
     pub(crate) fn wasm_module_specifier(
         value: tree_sitter::Node<'_>,
-        source: &str,
+        source: &CheckedSource,
         source_path: &ModuleSource<'_>,
-        wasm_namespace_bindings: &HashMap<String, String>,
+        wasm_namespace_bindings: &HashMap<JavaScriptName, ModuleSpecifier>,
         scoped_wasm_namespaces: &[ScopedBinding],
-    ) -> Result<String, AliasResolutionFailure> {
-        let loaded = Self::loaded_module_specifier(value, source);
-        if let Ok(module) = &loaded
-            && (WasmModuleSources {
-                module,
-                source_path,
-            })
-            .is_wasm_callable_source()
-        {
-            return Ok(module.clone());
-        }
-        let name = value.utf8_text(source.as_bytes())?;
-        if let Some(module) = wasm_namespace_bindings.get(name)
-            && ScopedBinding::root_binding_is_visible(value, name, source)
-        {
-            return Ok(module.clone());
-        }
-        let scoped = Self::scoped_wasm_module_visible(value, name, source, scoped_wasm_namespaces);
-        match (scoped, loaded) {
-            (Err(reason), Err(error)) => Err(reason.retain_cause(error)),
-            (result, _) => result,
-        }
-    }
-}
-
-impl DynamicWasmAliases<'_> {
-    pub(crate) fn loaded_module_specifier(
-        node: tree_sitter::Node<'_>,
-        source: &str,
-    ) -> Result<String, AliasResolutionFailure> {
-        if node.kind() == "call_expression"
-            && let Some(function) = node.child_by_field_name("function")
-            && (function.kind() == "import"
-                || (function.utf8_text(source.as_bytes())? == "require"
-                    && ScopedBinding::root_binding_is_visible(function, "require", source)))
-        {
-            let arguments = node
-                .child_by_field_name("arguments")
-                .ok_or(AliasResolutionFailure::MissingModuleArgument)?;
-            let mut cursor = arguments.walk();
-            let argument = arguments
-                .named_children(&mut cursor)
-                .find(|argument| matches!(argument.kind(), "string" | "template_string"))
-                .ok_or(AliasResolutionFailure::MissingModuleArgument)?;
-            return Ok(JavaScriptLiteral {
-                node: argument,
-                source,
+    ) -> Result<ModuleSpecifier, AliasResolutionFailure> {
+        match source.module_load(value) {
+            ModuleLoad::StaticImport(module) | ModuleLoad::StaticRequire(module) => {
+                return (WasmModuleSources {
+                    module: &module,
+                    source_path,
+                })
+                .is_wasm_callable_source()
+                .then_some(module)
+                .ok_or(AliasResolutionFailure::UnresolvedBinding);
             }
-            .decode_static_literal()?);
+            ModuleLoad::Incomplete => return Err(AliasResolutionFailure::MissingModuleArgument),
+            ModuleLoad::Dynamic | ModuleLoad::ShadowedRequire => {
+                return Err(AliasResolutionFailure::NotModuleLoad);
+            }
+            ModuleLoad::OtherCall => {}
         }
-
-        if matches!(
-            node.kind(),
-            "await_expression"
-                | "parenthesized_expression"
-                | "as_expression"
-                | "satisfies_expression"
-        ) {
-            let mut cursor = node.walk();
-            return AliasResolutionFailure::NotModuleLoad.first_match(
-                node.named_children(&mut cursor)
-                    .map(|child| Self::loaded_module_specifier(child, source)),
-            );
+        let ReferenceName::Static(name) = source.name(value) else {
+            return Err(AliasResolutionFailure::NotModuleLoad);
+        };
+        if let Some(module) = wasm_namespace_bindings.get(&name)
+            && ScopedBinding::root_binding_is_visible(value, &name, source)
+        {
+            return Ok(module.clone());
         }
-
-        Err(AliasResolutionFailure::NotModuleLoad)
+        Self::scoped_wasm_module_visible(value, &name, source, scoped_wasm_namespaces)
     }
 }
 
 impl DynamicWasmAliases<'_> {
     pub(crate) fn scoped_wasm_type_visible(
         reference: tree_sitter::Node<'_>,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
         bindings: &[ScopedBinding],
-    ) -> Result<String, AliasResolutionFailure> {
+    ) -> Result<JavaScriptName, AliasResolutionFailure> {
         match ScopedBinding::visible_scoped_binding(reference, name, source, bindings) {
             VisibleBinding::Visible(binding) => match &binding.provenance {
                 BindingProvenance::Class(name) => Ok(name.clone()),
@@ -413,10 +373,10 @@ impl DynamicWasmAliases<'_> {
 impl DynamicWasmAliases<'_> {
     pub(crate) fn scoped_wasm_module_visible(
         reference: tree_sitter::Node<'_>,
-        name: &str,
-        source: &str,
+        name: &JavaScriptName,
+        source: &CheckedSource,
         bindings: &[ScopedBinding],
-    ) -> Result<String, AliasResolutionFailure> {
+    ) -> Result<ModuleSpecifier, AliasResolutionFailure> {
         match ScopedBinding::visible_scoped_binding(reference, name, source, bindings) {
             VisibleBinding::Visible(binding) => match &binding.provenance {
                 BindingProvenance::Module(module) => Ok(module.clone()),
@@ -432,35 +392,9 @@ impl SyntaxSearch for AliasResolutionFailure {}
 #[cfg(test)]
 mod tests {
     use super::DynamicWasmAliases;
-    use crate::javascript_literals::JavaScriptLiteralFailure;
+    use crate::javascript_literals::JavaScriptLiteral;
+    use crate::javascript_references::CheckedSource;
     use anyhow::Context;
-    use std::error::Error;
-
-    #[test]
-    fn malformed_module_literals_retain_the_decoder_failure() -> anyhow::Result<()> {
-        let source = r#"await (import("private-module\uD800"));"#;
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let tree = parser.parse(source, None).context("module fixture")?;
-        let call = tree
-            .root_node()
-            .named_child(0)
-            .context("expression")?
-            .named_child(0)
-            .context("wrapped import")?;
-        let Err(failure) = DynamicWasmAliases::loaded_module_specifier(call, source) else {
-            anyhow::bail!("the double-quoted module must use valid JSON escapes");
-        };
-        let cause = failure.source().context("module literal error")?;
-        assert!(cause.is::<JavaScriptLiteralFailure>());
-        assert!(
-            cause
-                .source()
-                .is_some_and(<dyn Error>::is::<serde_json::Error>)
-        );
-        assert!(!format!("{failure:?}").contains("private-module"));
-        Ok(())
-    }
 
     #[test]
     fn a_declared_binding_resolves_without_searching_an_unrelated_outer_declaration()
@@ -487,7 +421,8 @@ mod tests {
             panic!("declared binding");
         };
 
-        let resolved = DynamicWasmAliases::declared_binding(binding, source)
+        let checked = CheckedSource::try_from(JavaScriptLiteral { node: root, source })?;
+        let resolved = DynamicWasmAliases::declared_binding(binding, &checked)
             .context("the declaration must resolve")?;
         assert_eq!(
             resolved.id(),

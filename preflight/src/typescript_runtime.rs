@@ -1,26 +1,26 @@
 use tree_sitter::Node;
 
 pub(crate) trait TypeScriptRuntimeNode {
-    fn is_type_only_import(&self, source: &str) -> bool;
+    fn is_type_only_import(&self) -> bool;
     fn runtime_expression(self) -> Self;
 }
 
 impl TypeScriptRuntimeNode for Node<'_> {
-    fn is_type_only_import(&self, source: &str) -> bool {
-        if self
-            .utf8_text(source.as_bytes())
-            .is_ok_and(|text| text.trim_start().starts_with("type "))
-        {
-            return true;
-        }
-        let mut ancestor = self.parent();
-        while let Some(parent) = ancestor {
-            if parent.kind() == "import_statement" {
-                return parent
-                    .utf8_text(source.as_bytes())
-                    .is_ok_and(|text| text.trim_start().starts_with("import type "));
+    fn is_type_only_import(&self) -> bool {
+        let mut ancestor = Some(*self);
+        while let Some(node) = ancestor {
+            let mut cursor = node.walk();
+            match node.kind() {
+                "import_statement" | "import_specifier"
+                    if node
+                        .children(&mut cursor)
+                        .any(|child| matches!(child.kind(), "type" | "typeof")) =>
+                {
+                    return true;
+                }
+                "import_statement" => return false,
+                _ => ancestor = node.parent(),
             }
-            ancestor = parent.parent();
         }
         false
     }

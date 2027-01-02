@@ -1,8 +1,10 @@
 use crate::ScanError;
+use crate::javascript_literals::JavaScriptLiteral;
+use crate::javascript_references::CheckedSource;
 use crate::rust_wasm_names::IndexedExports;
-use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
+use crate::wasm_dynamic_aliases::WasmScript;
 use crate::wasm_module_sources::inputs::ModuleSource;
-use std::io;
+use std::{io, str};
 
 pub(super) struct WasmSvelteSources<'scan> {
     pub(super) source: &'scan str,
@@ -39,15 +41,27 @@ impl WasmSvelteSources<'_> {
             return Ok(vec![1]);
         }
         let mut lines = Vec::new();
+        parser
+            .set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())
+            .map_err(ScanError::Language)?;
         for composite in [instance, module] {
+            let source = str::from_utf8(&composite).map_err(ScanError::ScriptText)?;
+            let tree = parser
+                .parse(source, None)
+                .ok_or(io::ErrorKind::InvalidData)?;
+            let checked = CheckedSource::try_from(JavaScriptLiteral {
+                node: tree.root_node(),
+                source,
+            })
+            .map_err(ScanError::StaticReference)?;
             lines.extend(
                 WasmScript {
-                    source: &String::from_utf8_lossy(&composite),
+                    source: &checked,
                     source_path,
                     exports,
-                    language: ScriptLanguage::TypeScript,
+                    tree: &tree,
                 }
-                .check()?,
+                .check(),
             );
         }
         lines.sort_unstable();
