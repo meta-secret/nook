@@ -630,6 +630,7 @@ mod tests {
     #[test]
     fn unknown_architecture_mode_reports_stable_validation_key() -> TestResult {
         use error::Error;
+        use nook_i18n::keys::ErrorsKey;
 
         let yaml = VaultRecordSet::from([].as_slice()).write_yaml()?;
         let invalid = &yaml
@@ -649,7 +650,10 @@ mod tests {
             return Err(io::Error::other("unknown mode was admitted").into());
         };
         assert_eq!(mode, ValidationError::UnknownDeviceMode);
-        assert_eq!(mode.to_string(), "errors.validation.unknown_device_mode");
+        assert_eq!(
+            mode.to_string(),
+            ErrorsKey::ValidationUnknownDeviceMode.to_string()
+        );
         Ok(())
     }
 

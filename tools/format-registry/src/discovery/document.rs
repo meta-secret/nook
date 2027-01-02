@@ -699,22 +699,49 @@ mod tests {
 
     #[test]
     fn optional_inventory_paths_must_be_valid_when_listed() -> Result<()> {
+        use serde::Serialize;
+
+        #[derive(Serialize)]
+        struct Paths {
+            #[serde(rename = "1", skip_serializing_if = "Option::is_none")]
+            subject: Option<MalformedPath>,
+            #[serde(rename = "2")]
+            serializer: SerializerPath,
+        }
+        #[derive(Serialize)]
+        struct MalformedPath {
+            path: &'static str,
+        }
+        #[derive(Serialize)]
+        struct SerializerPath {
+            path: [&'static str; 3],
+        }
+
         for inner in [
             json!({"struct":{"kind":"unit"}}),
             json!({"impl":{"trait":{"id":1}}}),
             json!({"impl":{"trait":{"id":2},"for":{"resolved_path":{"id":1}}}}),
         ] {
-            let mut facts = json!({
-                "format_version":61, "includes_private":true,
-                "paths":{"2":{"path":["serde_core","ser","Serialize"]}},
-                "index":{"1":{"id":1,"crate_id":0,"attrs":[],"inner":inner}}
-            });
+            let document = |subject| -> Result<Value> {
+                let paths = serde_json::to_value(Paths {
+                    subject,
+                    serializer: SerializerPath {
+                        path: ["serde_core", "ser", "Serialize"],
+                    },
+                })?;
+                Ok(json!({
+                    "format_version":61, "includes_private":true,
+                    "paths":paths,
+                    "index":{"1":{"id":1,"crate_id":0,"attrs":[],"inner":inner}}
+                }))
+            };
+            let absent = document(None)?;
             let mut graph = Graph::default();
-            add_document(&mut graph, (&facts, Path::new(".")))?;
+            add_document(&mut graph, (&absent, Path::new(".")))?;
             assert!(graph.shapes.is_empty() && graph.serializers.is_empty());
-            facts["paths"]["1"] = json!({"path":"fixture"});
+            let malformed = document(Some(MalformedPath { path: "fixture" }))?;
             assert!(matches!(
-                add_document(&mut graph, (&facts, Path::new("."))),
+                add_document(&mut Graph::default(), (&malformed, Path::new("."))),
                 Err(DiscoveryError::ExpectedList)
             ));
         }
