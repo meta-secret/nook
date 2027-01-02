@@ -86,7 +86,7 @@ impl WebWorkspace {
         let generated = super::GENERATED_WASM_PATHS.iter().flat_map(|path| {
             ["js", "d.ts"].map(|extension| self.web.join(path).with_extension(extension))
         });
-        let parsed = Rc::new(ModuleInputs::parse(files.iter().cloned().chain(generated)));
+        let parsed = Rc::new(ModuleInputs::parse(files.iter().cloned().chain(generated))?);
         let mut groups = BTreeMap::<WebSurface, Vec<PathBuf>>::new();
         for path in files {
             let relative = path

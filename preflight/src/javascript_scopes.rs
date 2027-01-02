@@ -226,44 +226,83 @@ impl ScopedBinding {
         name: &JavaScriptName,
         source: &CheckedSource,
     ) -> bool {
-        let mut ancestor = reference.parent();
-        while let Some(scope) = ancestor {
-            if scope.start_byte() == binding.scope_start && scope.end_byte() == binding.scope_end {
-                return false;
-            }
-            if ScopedBinding::function_parameters_declare(scope, name, source)
-                || ScopedBinding::block_declares_name(scope, name, source)
-                || ScopedBinding::function_declares_var(scope, name, source)
-                || ScopedBinding::catch_parameter_declares(scope, name, source)
-                || ScopedBinding::loop_header_declares(scope, name, source)
-            {
-                return true;
-            }
-            ancestor = scope.parent();
-        }
-        true
+        !matches!(
+            BindingQuery { name, source }.visibility(ScopeSearch {
+                reference,
+                boundary: ScopeBoundary::Binding(binding)
+            }),
+            BindingVisibility::Visible
+        )
     }
-}
 
-impl ScopedBinding {
     pub(super) fn root_binding_is_visible(
-        reference: tree_sitter::Node<'_>,
+        reference: Node<'_>,
         name: &JavaScriptName,
         source: &CheckedSource,
     ) -> bool {
-        let mut ancestor = reference.parent();
+        matches!(
+            BindingQuery { name, source }.visibility(ScopeSearch {
+                reference,
+                boundary: ScopeBoundary::Root
+            }),
+            BindingVisibility::Visible
+        )
+    }
+}
+
+struct ScopeSearch<'tree> {
+    reference: Node<'tree>,
+    boundary: ScopeBoundary<'tree>,
+}
+enum ScopeBoundary<'tree> {
+    Root,
+    Binding(&'tree ScopedBinding),
+    FunctionDeclaration(Node<'tree>),
+}
+enum BindingVisibility {
+    Visible,
+    Shadowed,
+    OutsideScope,
+}
+
+impl BindingQuery<'_> {
+    fn visibility(&self, search: ScopeSearch<'_>) -> BindingVisibility {
+        let Self { name, source } = *self;
+        let mut ancestor = search.reference.parent();
         while let Some(scope) = ancestor {
-            if ScopedBinding::function_parameters_declare(scope, name, source)
-                || ScopedBinding::block_declares_name(scope, name, source)
-                || ScopedBinding::function_declares_var(scope, name, source)
-                || ScopedBinding::catch_parameter_declares(scope, name, source)
-                || ScopedBinding::loop_header_declares(scope, name, source)
-            {
-                return false;
+            match search.boundary {
+                ScopeBoundary::Binding(binding)
+                    if scope.start_byte() == binding.scope_start
+                        && scope.end_byte() == binding.scope_end =>
+                {
+                    return BindingVisibility::Visible;
+                }
+                ScopeBoundary::FunctionDeclaration(owner) if scope == owner => {
+                    return BindingVisibility::Visible;
+                }
+                ScopeBoundary::Root
+                | ScopeBoundary::FunctionDeclaration(_)
+                | ScopeBoundary::Binding(_) => {}
             }
-            ancestor = scope.parent();
+            match scope {
+                scope
+                    if ScopedBinding::function_parameters_declare(scope, name, source)
+                        || ScopedBinding::block_declares_name(scope, name, source)
+                        || ScopedBinding::function_declares_var(scope, name, source)
+                        || ScopedBinding::catch_parameter_declares(scope, name, source)
+                        || ScopedBinding::loop_header_declares(scope, name, source) =>
+                {
+                    return BindingVisibility::Shadowed;
+                }
+                _ => ancestor = scope.parent(),
+            }
         }
-        true
+        match search.boundary {
+            ScopeBoundary::Root => BindingVisibility::Visible,
+            ScopeBoundary::FunctionDeclaration(_) | ScopeBoundary::Binding(_) => {
+                BindingVisibility::OutsideScope
+            }
+        }
     }
 }
 
@@ -370,7 +409,11 @@ impl CheckedSource {
                 Declaration::TypeOnly | Declaration::Unrelated | Declaration::Incomplete => {}
             }
         }
-        RequireOrigin::Ambient
+        // Program-scoped var declarations can occur inside nested blocks.
+        match ScopedBinding::subtree_declares_var(program, query.name, self) {
+            true => RequireOrigin::Local,
+            false => RequireOrigin::Ambient,
+        }
     }
 }
 
@@ -425,18 +468,20 @@ impl BindingQuery<'_> {
         }
     }
 
+    fn imported_child(&self, node: Node<'_>) -> Declaration {
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            if let Declaration::Bound = self.imported_by(child) {
+                return Declaration::Bound;
+            }
+        }
+        Declaration::Unrelated
+    }
+
     fn imported_by(&self, node: Node<'_>) -> Declaration {
         match node.kind() {
             _ if node.is_type_only_import() => Declaration::TypeOnly,
-            "import_statement" | "import_clause" | "named_imports" => {
-                let mut cursor = node.walk();
-                for child in node.named_children(&mut cursor) {
-                    if let Declaration::Bound = self.imported_by(child) {
-                        return Declaration::Bound;
-                    }
-                }
-                Declaration::Unrelated
-            }
+            "import_statement" | "import_clause" | "named_imports" => self.imported_child(node),
             "import_specifier" if node.has_error() => Declaration::Incomplete,
             "import_specifier" => match node
                 .child_by_field_name("alias")
@@ -497,6 +542,8 @@ impl ScopedBinding {
                 | "generator_function"
                 | "arrow_function"
                 | "class_declaration"
+                | "class"
+                | "method_definition"
         ) {
             return false;
         }
@@ -583,7 +630,10 @@ impl ScopedBinding {
                 .child_by_field_name("value")
                 .is_some_and(|value| ScopedBinding::binding_pattern_declares(value, name, source));
         }
-        if pattern.kind() == "object_assignment_pattern" {
+        if matches!(
+            pattern.kind(),
+            "object_assignment_pattern" | "assignment_pattern"
+        ) {
             return pattern
                 .child_by_field_name("left")
                 .is_some_and(|left| ScopedBinding::binding_pattern_declares(left, name, source));
@@ -656,6 +706,7 @@ pub(super) enum Invocation {
 
 struct NamedFunction<'tree> {
     node: Node<'tree>,
+    scope: Node<'tree>,
     name: JavaScriptName,
 }
 
@@ -694,7 +745,11 @@ impl ScopedBinding {
             };
             match assignment.source.name(name) {
                 ReferenceName::Static(name) => {
-                    return DeferredContext::Function(NamedFunction { node, name });
+                    return DeferredContext::Function(NamedFunction {
+                        node,
+                        name,
+                        scope: NamedFunction::declaring_scope(node),
+                    });
                 }
                 ReferenceName::Dynamic | ReferenceName::Incomplete | ReferenceName::Unsupported => {
                     continue;
@@ -706,13 +761,20 @@ impl ScopedBinding {
 }
 
 impl NamedFunction<'_> {
-    fn invocation(&self, source: &CheckedSource) -> Invocation {
-        let mut root = self.node;
-        while let Some(parent) = root.parent() {
-            root = parent;
+    fn declaring_scope(node: Node<'_>) -> Node<'_> {
+        let mut current = node;
+        while let Some(parent) = current.parent() {
+            match parent.kind() {
+                "program" | "statement_block" | "switch_body" => return parent,
+                _ => current = parent,
+            }
         }
+        current
+    }
+
+    fn invocation(&self, source: &CheckedSource) -> Invocation {
         self.search(Assignment {
-            reference: root,
+            reference: self.scope,
             source,
         })
     }
@@ -743,9 +805,19 @@ impl NamedFunction<'_> {
             reference: node,
             source,
         } = candidate;
+        let query = BindingQuery {
+            name: &self.name,
+            source,
+        };
         match self.target(candidate) {
             CallTarget::Named(callee)
-                if ScopedBinding::root_binding_is_visible(callee, &self.name, source) =>
+                if matches!(
+                    query.visibility(ScopeSearch {
+                        reference: callee,
+                        boundary: ScopeBoundary::FunctionDeclaration(self.scope)
+                    }),
+                    BindingVisibility::Visible
+                ) =>
             {
                 return Invocation::CompletesAt(node.end_byte());
             }

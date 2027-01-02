@@ -36,10 +36,11 @@ impl TypeScriptRuntimeNode for Node<'_> {
                 | "type_assertion"
         ) {
             let mut cursor = node.walk();
-            let Some(value) = node
-                .named_children(&mut cursor)
-                .find(|child| child.kind() != "type_annotation" && !child.kind().contains("type"))
-            else {
+            let Some(value) = node.named_children(&mut cursor).find(|child| {
+                !child.is_extra()
+                    && child.kind() != "type_annotation"
+                    && !child.kind().contains("type")
+            }) else {
                 break;
             };
             node = value;

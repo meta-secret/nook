@@ -6,6 +6,7 @@ use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure};
 use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier};
 use crate::rust_wasm_names::IndexedExports;
 use crate::wasm_dynamic_aliases::WasmScript;
+use crate::wasm_svelte_sources::SvelteScripts;
 use crate::wasm_web_sources::WebSourceInventory;
 use oxc_resolver::ResolveError;
 use std::cell::OnceCell;
@@ -18,7 +19,53 @@ use std::rc::Rc;
 use std::sync::Arc;
 use thiserror::Error;
 
-type ModuleSnapshot = Result<Rc<ParsedModule>, Arc<ModuleReadFailure>>;
+type CachedModule = Result<Rc<ParsedModule>, Arc<ModuleReadFailure>>;
+
+pub(super) enum ModuleSnapshot {
+    Script(CachedModule),
+    Component {
+        instance: Box<CheckedScript>,
+        module: Rc<ParsedModule>,
+    },
+}
+
+pub(crate) struct ScriptInput<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) source: &'a str,
+}
+
+pub(crate) struct CheckedScript {
+    source: CheckedSource,
+    tree: tree_sitter::Tree,
+}
+
+impl TryFrom<&Path> for ModuleSnapshot {
+    type Error = ModuleReadFailure;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        match path.extension().and_then(OsStr::to_str) {
+            Some("svelte") => {
+                let SvelteScripts { instance, module } = SvelteScripts::try_from(path)?;
+                Ok(Self::Component {
+                    instance: Box::new(instance),
+                    module: Rc::new(module.into()),
+                })
+            }
+            _ => Ok(Self::Script(
+                ParsedModule::read(path).map(Rc::new).map_err(Arc::new),
+            )),
+        }
+    }
+}
+
+impl ModuleSnapshot {
+    fn module(&self) -> CachedModule {
+        match self {
+            Self::Script(snapshot) => snapshot.clone(),
+            Self::Component { module, .. } => Ok(Rc::clone(module)),
+        }
+    }
+}
 
 /// Parsed authored modules are shared by all application contexts in this scan.
 pub(crate) struct ModuleInputs {
@@ -54,6 +101,10 @@ pub(crate) enum ModuleReadFailure {
     ParseUnavailable { path: PathBuf },
     #[error("invalid static module reference")]
     StaticReference(#[from] JavaScriptLiteralFailure),
+    #[error("invalid Svelte source range")]
+    InvalidProjection,
+    #[error("invalid script text")]
+    ScriptText(#[from] std::str::Utf8Error),
     #[error("cannot resolve an authored module")]
     Resolution(#[source] ResolveError),
     #[error("invalid package target")]
@@ -67,21 +118,32 @@ impl From<&ModuleReadFailure> for io::ErrorKind {
             ModuleReadFailure::Language { .. } | ModuleReadFailure::Resolution(_) => Self::Other,
             ModuleReadFailure::ParseUnavailable { .. }
             | ModuleReadFailure::StaticReference(_)
+            | ModuleReadFailure::InvalidProjection
+            | ModuleReadFailure::ScriptText(_)
             | ModuleReadFailure::InvalidPackageTarget => Self::InvalidData,
         }
     }
 }
 
 impl ParsedModule {
-    fn snapshot(path: &Path) -> ModuleSnapshot {
-        Self::read(path).map(Rc::new).map_err(Arc::new)
-    }
-
     fn read(path: &Path) -> Result<Self, ModuleReadFailure> {
         let source = fs::read_to_string(path).map_err(|source| ModuleReadFailure::SourceRead {
             path: path.to_path_buf(),
             source,
         })?;
+        let script = CheckedScript::try_from(ScriptInput {
+            path,
+            source: &source,
+        })?;
+        Ok(script.into())
+    }
+}
+
+impl TryFrom<ScriptInput<'_>> for CheckedScript {
+    type Error = ModuleReadFailure;
+
+    fn try_from(input: ScriptInput<'_>) -> Result<Self, Self::Error> {
+        let ScriptInput { path, source } = input;
         let language = match path.extension().and_then(|extension| extension.to_str()) {
             Some("tsx" | "jsx") => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Some(_) | None => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
@@ -95,14 +157,21 @@ impl ParsedModule {
             })?;
         let tree =
             parser
-                .parse(&source, None)
+                .parse(source, None)
                 .ok_or_else(|| ModuleReadFailure::ParseUnavailable {
                     path: path.to_path_buf(),
                 })?;
         let source = CheckedSource::try_from(JavaScriptLiteral {
             node: tree.root_node(),
-            source: &source,
+            source,
         })?;
+        Ok(Self { source, tree })
+    }
+}
+
+impl From<CheckedScript> for ParsedModule {
+    fn from(script: CheckedScript) -> Self {
+        let CheckedScript { source, tree } = script;
         let imports =
             WasmModuleSources::collect_imported_bindings(tree.root_node(), &source, HashMap::new());
         let exports = WasmModuleSources::collect_forwarded_exports(
@@ -111,33 +180,47 @@ impl ParsedModule {
             &imports,
             Vec::new(),
         );
-        Ok(Self {
+        Self {
             source,
             tree,
             imports,
             exports,
-        })
+        }
     }
 }
 
 impl ModuleSource<'_> {
     pub(crate) fn check_script(&self, exports: &IndexedExports) -> io::Result<Vec<usize>> {
-        let module = self
+        let snapshot = self
             .inputs
             .modules
             .get(self.path)
-            .ok_or(io::ErrorKind::NotFound)?
-            .as_ref()
-            .map_err(|cause| {
-                io::Error::new(io::ErrorKind::from(cause.as_ref()), Arc::clone(cause))
-            })?;
-        Ok(WasmScript {
-            source: &module.source,
-            tree: &module.tree,
-            source_path: self,
-            exports,
-        }
-        .check())
+            .ok_or(io::ErrorKind::NotFound)?;
+        let mut lines = match snapshot {
+            ModuleSnapshot::Script(_) => Vec::new(),
+            ModuleSnapshot::Component { instance, .. } => WasmScript {
+                source: &instance.source,
+                tree: &instance.tree,
+                source_path: self,
+                exports,
+            }
+            .check(),
+        };
+        let module = snapshot
+            .module()
+            .map_err(|cause| io::Error::new(io::ErrorKind::from(cause.as_ref()), cause))?;
+        lines.extend(
+            WasmScript {
+                source: &module.source,
+                tree: &module.tree,
+                source_path: self,
+                exports,
+            }
+            .check(),
+        );
+        lines.sort_unstable();
+        lines.dedup();
+        Ok(lines)
     }
 }
 
@@ -154,21 +237,31 @@ impl ModuleInputs {
         })
     }
 
-    pub(super) fn parse(files: impl Iterator<Item = PathBuf>) -> HashMap<PathBuf, ModuleSnapshot> {
-        // Preloading does not make a file mandatory. Keep the original result
-        // so a resolved import uses the same snapshot, including read failures.
+    pub(super) fn parse(
+        files: impl Iterator<Item = PathBuf>,
+    ) -> io::Result<HashMap<PathBuf, ModuleSnapshot>> {
+        // A web component is an authored input. Optional generated modules keep
+        // their original read result until a project actually requests them.
         files
             .map(|path| {
-                let module = ParsedModule::snapshot(&path);
-                (path, module)
+                let module =
+                    ModuleSnapshot::try_from(path.as_path()).map_err(|cause| match cause {
+                        ModuleReadFailure::StaticReference(error) => {
+                            io::Error::from(crate::ScanError::StaticReference(error))
+                        }
+                        cause => io::Error::new(io::ErrorKind::from(&cause), cause),
+                    })?;
+                Ok((path, module))
             })
             .collect()
     }
 
     pub(super) fn module(&self, path: &Path) -> Result<Rc<ParsedModule>, ExportResolutionFailure> {
         let module = match self.modules.get(path) {
-            Some(snapshot) => snapshot.clone(),
-            None => ParsedModule::snapshot(path),
+            Some(snapshot) => snapshot.module(),
+            None => ModuleSnapshot::try_from(path)
+                .map_err(Arc::new)
+                .and_then(|snapshot| snapshot.module()),
         };
         let cause = match module {
             Ok(module) => return Ok(module),
@@ -263,7 +356,7 @@ mod tests {
                 false => WebSurface::Standalone,
             };
             Ok(ModuleInputs {
-                modules: Rc::new(ModuleInputs::parse(files.iter().cloned())),
+                modules: Rc::new(ModuleInputs::parse(files.iter().cloned())?),
                 unreadable: OnceCell::new(),
                 resolver: WebWorkspace::at(self.directory.path())?.resolver(surface)?,
             })

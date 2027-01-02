@@ -1,6 +1,5 @@
 use crate::ScanError;
 use std::collections::HashSet;
-use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -10,7 +9,6 @@ use crate::rust_wasm_attributes::{CallableAttributeScan, RustWasmAttributes};
 use crate::wasm_inventory::{WasmImplContext, WasmInventory, WasmInventoryCollection};
 use crate::wasm_module_sources::inputs::ModuleSource;
 use crate::wasm_module_sources::projects::{WebProject, WebWorkspace};
-use crate::wasm_svelte_sources::WasmSvelteSources;
 use crate::wasm_web_sources::{NEXT_WASM_PACKAGE, WebSourceInventory};
 
 pub struct RustWasmNames<'scan> {
@@ -122,16 +120,7 @@ struct InspectedConsumer<'a> {
 
 impl<'a> ModuleSource<'a> {
     fn inspect(self, exports: &IndexedExports) -> io::Result<InspectedConsumer<'a>> {
-        let source_path = &self;
-        let lines = match self.path.extension().and_then(OsStr::to_str) {
-            Some("svelte") => WasmSvelteSources {
-                source: &fs::read_to_string(self.path)?,
-                source_path,
-                exports,
-            }
-            .svelte_wasm_import_alias_lines()?,
-            Some(_) | None => self.check_script(exports)?,
-        };
+        let lines = self.check_script(exports)?;
         Ok(InspectedConsumer {
             path: self.path,
             lines,
@@ -188,6 +177,44 @@ load();
     }
 
     #[test]
+    fn a_deferred_call_must_resolve_in_the_functions_declaring_scope() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&web)?;
+        fs::create_dir_all(&rust)?;
+        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"async function outer() {
+  let api = socket;
+  async function load() { api = await import("$app-wasm"); }
+  function shadow(load: Callback) { load(); }
+  const before = api.connect;
+  await load();
+  const renamed = api.connect;
+}
+let another = socket;
+{ async function load() { another = await import("$app-wasm"); } }
+function load() {}
+load();
+const unrelated = another.connect;
+const api = await (/* comment */ import("$app-wasm"));
+const wrapped = api.connect;"#,
+        )?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations
+                .iter()
+                .map(|finding| finding.line)
+                .collect::<Vec<_>>(),
+            [7, 15]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn only_static_visible_module_arguments_are_admitted() -> anyhow::Result<()> {
         let checkout = tempfile::tempdir()?;
         let root = checkout.path();
@@ -220,6 +247,8 @@ const unrelated = "private-value\uD800";"#,
         fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
         for (file, binding) in [
             ("ambient.ts", ""),
+            ("default-use.ts", "const [load = require] = [];"),
+            ("hoisted-var.ts", "{ var require = local; }"),
             ("local.ts", r#"const r\u0065quire = local;"#),
             ("function.ts", "function require() { return local; }"),
             ("exported.ts", "export const require = local;"),
@@ -249,12 +278,128 @@ const unrelated = "private-value\uD800";"#,
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(
             violations,
-            ["ambient.ts", "renamed.ts", "type-specifier.ts", "type.ts"].map(|file| {
+            [
+                "ambient.ts",
+                "default-use.ts",
+                "renamed.ts",
+                "type-specifier.ts",
+                "type.ts"
+            ]
+            .map(|file| {
                 crate::Violation {
                     path: std::path::Path::new("nook-app/nook-web").join(file),
                     line: 3,
                 }
             })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn default_binding_targets_and_quoted_fields_keep_callable_ownership() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&web)?;
+        fs::create_dir_all(&rust)?;
+        fs::write(
+            rust.join("lib.rs"),
+            r"#[wasm_bindgen] pub fn connect() {}
+            #[wasm_bindgen] pub struct NookVaultManager;
+            #[wasm_bindgen] impl NookVaultManager { pub fn connect(&self) {} }",
+        )?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"import type { NookVaultManager } from "$app-wasm";
+import * as wasm from "$app-wasm";
+class Api { "manager": NookVaultManager; run() { const open = this.manager.connect; } }
+const { connect: renamed = fallback } = require("nook-wasm");
+const [alias = fallback] = [wasm.connect];
+const { connect: connect = fallback } = require("nook-wasm");"#,
+        )?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations
+                .iter()
+                .map(|finding| finding.line)
+                .collect::<Vec<_>>(),
+            [3, 4, 5]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn shared_svelte_snapshots_keep_per_project_resolution() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&rust)?;
+        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        for directory in ["nook-web-app", "nook-web-shared", "nook-vault-sentinel"] {
+            let config = web.join(directory).join("config");
+            fs::create_dir_all(&config)?;
+            fs::write(config.join("tsconfig.paths.json"), "{}")?;
+        }
+        let index = (RustWasmNames { root }).index_exports()?;
+        let directory = index.workspace.web.join("nook-web-shared/src/vault-app");
+        fs::create_dir_all(&directory)?;
+        let component = directory.join("Panel.svelte");
+        fs::write(
+            &component,
+            r#"<script lang="ts">
+import { connect as appOnly } from "nook-wasm";
+</script>
+<script module lang="ts">
+import { connect as allVaults } from "$app-wasm";
+</script>"#,
+        )?;
+        let projects = index.workspace.collect(vec![component.clone()])?;
+        fs::remove_file(&component)?;
+        let mut lines = Vec::new();
+        for project in projects {
+            lines.push(
+                index
+                    .inspect_project(project)?
+                    .into_iter()
+                    .map(|finding| finding.line)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        assert_eq!(lines, [vec![2, 5], vec![5], vec![5]]);
+        Ok(())
+    }
+
+    #[test]
+    fn svelte_imports_only_forward_the_module_script() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&web)?;
+        fs::create_dir_all(&rust)?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub fn connect() {}\n#[wasm_bindgen] pub fn hidden() {}",
+        )?;
+        fs::write(
+            web.join("Bridge.svelte"),
+            r#"<script context="module">export { connect } from "$app-wasm";</script>
+<script data-label="module">export { hidden } from "$app-wasm";</script>"#,
+        )?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"import { connect as renamed } from "./Bridge.svelte";
+import { hidden as internal } from "./Bridge.svelte";"#,
+        )?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations,
+            [crate::Violation {
+                path: "nook-app/nook-web/consumer.ts".into(),
+                line: 1
+            }]
         );
         Ok(())
     }
@@ -337,6 +482,8 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             r#"export * from "$app-wasm"; await (import("private-module\uD800"));"#,
         )?;
         for source in [
+            r#"const [load = require] = []; require("private-module\uD800");"#,
+            r#"class Api { "private-module\uD800": Manager; }"#,
             r#"import * as api from "../later";"#,
             r#"import { generate_secret_id as renamed } from "$app-wasm"; await (import("private-module\uD800"));"#,
             r#"import * as api from "private-module\uD800";"#,

@@ -111,6 +111,7 @@ impl JavaScriptLiteral<'_> {
         match parent.kind() {
             "import_specifier" | "export_specifier" | "namespace_export" => {}
             "pair" | "pair_pattern" if parent.child_by_field_name("key") == Some(self.node) => {}
+            "public_field_definition" if parent.child_by_field_name("name") == Some(self.node) => {}
             "subscript_expression" if parent.child_by_field_name("index") == Some(self.node) => {}
             _ => return Ok(ReferenceName::Unsupported),
         }

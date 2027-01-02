@@ -208,6 +208,13 @@ impl<'tree> Admission<'tree> {
                     .names
                     .insert(node.into(), checked.qualified_name(node));
             }
+            "assignment_pattern" | "object_assignment_pattern" => {
+                let name = match node.child_by_field_name("left") {
+                    Some(target) => checked.name(target),
+                    None => ReferenceName::Incomplete,
+                };
+                checked.names.insert(node.into(), name);
+            }
             "type_annotation" => {
                 checked
                     .annotations
@@ -536,7 +543,7 @@ mod tests {
             ReferenceName::Static("key".into())
         );
         assert!(
-            matches!(checked.module_load(module),ModuleLoad::StaticImport(name) if name=="$app-wasm".into())
+            matches!(checked.module_load(module), ModuleLoad::StaticImport(name) if name == "$app-wasm".into())
         );
         Ok(())
     }
