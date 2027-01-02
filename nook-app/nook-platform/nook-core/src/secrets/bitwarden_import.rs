@@ -160,7 +160,7 @@ mod tests {
     };
     use crate::{SecretValue, SecureNoteSecret};
     use hmac::digest::MacError;
-    use std::error::Error as _;
+    use std::error::Error;
 
     #[test]
     fn dispatch_preserves_boolean_interpretation_and_restricted_precedence() -> anyhow::Result<()> {
@@ -377,7 +377,7 @@ mod tests {
         assert!(
             cause
                 .source()
-                .is_some_and(|source| source.is::<super::UnsupportedBitwardenKdf>())
+                .is_some_and(<dyn Error>::is::<super::UnsupportedBitwardenKdf>)
         );
         assert_eq!(
             error.to_string(),
@@ -442,7 +442,7 @@ mod tests {
         let cause = error
             .source()
             .ok_or_else(|| anyhow::anyhow!("missing validation cause"))?;
-        assert!(cause.source().is_some_and(|leaf| leaf.is::<MacError>()));
+        assert!(cause.source().is_some_and(<dyn Error>::is::<MacError>));
         Ok(())
     }
 }

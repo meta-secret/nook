@@ -212,16 +212,12 @@ mod tests {
 
     #[test]
     fn malformed_percent_encoding_preserves_utf8_without_qr_text() -> anyhow::Result<()> {
-        use std::{error::Error as _, str::Utf8Error};
+        use std::{error::Error, str::Utf8Error};
         let Err(error) = ParsedPart::try_from("otpauth-migration://offline?data=private-marker%FF")
         else {
             anyhow::bail!("invalid UTF-8 was accepted");
         };
-        assert!(
-            error
-                .source()
-                .is_some_and(|source| source.is::<Utf8Error>())
-        );
+        assert!(error.source().is_some_and(<dyn Error>::is::<Utf8Error>));
         assert_eq!(
             error.to_string(),
             "The Google Authenticator QR payload is invalid."

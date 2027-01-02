@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn invalid_scalar_width_keeps_the_slice_error() -> anyhow::Result<()> {
-        use std::error::Error as _;
+        use std::error::Error;
 
         let key = ImportedEs256Key::Coordinates {
             scalar: &[7; 31],
@@ -224,7 +224,7 @@ mod tests {
         assert!(
             cause
                 .source()
-                .is_some_and(|source| source.is::<TryFromSliceError>())
+                .is_some_and(<dyn Error>::is::<TryFromSliceError>)
         );
         Ok(())
     }

@@ -167,7 +167,7 @@ mod tests {
     use keepass::Database;
     #[test]
     fn xml_failures_retain_syntax_but_exclude_element_names() -> anyhow::Result<()> {
-        use std::error::Error as _;
+        use std::error::Error;
         let Err(syntax) = AdmittedDatabase::check_xml(b"<tag") else {
             anyhow::bail!("unclosed tag was accepted");
         };
@@ -179,7 +179,7 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("missing XML diagnostic"))?;
         assert!(
             safe.source()
-                .is_some_and(|source| source.is::<quick_xml::Error>())
+                .is_some_and(<dyn Error>::is::<quick_xml::Error>)
         );
         let Err(mismatch) = AdmittedDatabase::check_xml(b"<private-marker></wrong>") else {
             anyhow::bail!("mismatched tags were accepted");
