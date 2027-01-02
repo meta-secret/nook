@@ -226,12 +226,14 @@ impl ModuleSyntax<'_> {
                     Vec::new()
                 }
             },
-            "assignment_pattern" | "object_assignment_pattern" | "pair_pattern" => {
-                let nested = match node.kind() {
-                    "pair_pattern" => node.child_by_field_name("value"),
-                    _ => node.child_by_field_name("left"),
+            "assignment_pattern" | "object_assignment_pattern" => {
+                let Some(node) = node.child_by_field_name("left") else {
+                    return Vec::new();
                 };
-                let Some(node) = nested else {
+                Self { node, source }.pattern_names()
+            }
+            "pair_pattern" => {
+                let Some(node) = node.child_by_field_name("value") else {
                     return Vec::new();
                 };
                 Self { node, source }.pattern_names()

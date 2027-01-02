@@ -157,18 +157,21 @@ impl FactorySearch<'_> {
     }
 
     fn callable_name(&self, node: Node<'_>) -> ReferenceName {
-        if let Some(name) = node.child_by_field_name("name") {
-            return self.module.source.name(name);
-        }
-        let Some(declarator) = node.parent() else {
-            return ReferenceName::Unsupported;
+        // A named expression binds its own name inside the function only.
+        // Its containing declarator supplies the module binding.
+        let binding = match node.kind() {
+            "function_declaration" | "generator_function_declaration" => node,
+            "function_expression" | "generator_function" | "arrow_function" => {
+                match node.parent() {
+                    Some(parent) if parent.kind() == "variable_declarator" => parent,
+                    Some(_) | None => return ReferenceName::Unsupported,
+                }
+            }
+            _ => return ReferenceName::Unsupported,
         };
-        match declarator.kind() {
-            "variable_declarator" => match declarator.child_by_field_name("name") {
-                Some(name) => self.module.source.name(name),
-                None => ReferenceName::Incomplete,
-            },
-            _ => ReferenceName::Unsupported,
+        match binding.child_by_field_name("name") {
+            Some(name) => self.module.source.name(name),
+            None => ReferenceName::Incomplete,
         }
     }
 
@@ -337,6 +340,52 @@ mod tests {
             )?,
             JavaScriptName::from("NookVaultManager")
         );
+        inputs.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn expression_names_are_private_to_their_functions() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("factories.ts"),
+            r#"
+            import { NookVaultManager as Vault } from "$app-wasm";
+            const helper = function get() { return new Vault(); };
+            const generator = function* load() { return new Vault(); };
+            export function get() { return socket; }
+            export function* load() { return socket; }
+            export const build = function internal() { return new Vault(); };
+            export const iterate = function* privateName() { return new Vault(); };
+        "#,
+        )?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        let classes = HashSet::from([JavaScriptName::from("NookVaultManager")]);
+        for name in ["get", "load"] {
+            assert!(matches!(
+                WasmModuleSources::wasm_factory_return_type(
+                    &"./factories".into(),
+                    &name.into(),
+                    &source,
+                    &classes,
+                ),
+                Err(ExportResolutionFailure::NoMatchingExport)
+            ));
+        }
+        for name in ["build", "iterate"] {
+            assert_eq!(
+                WasmModuleSources::wasm_factory_return_type(
+                    &"./factories".into(),
+                    &name.into(),
+                    &source,
+                    &classes,
+                )?,
+                JavaScriptName::from("NookVaultManager")
+            );
+        }
         inputs.finish()?;
         Ok(())
     }
