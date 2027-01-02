@@ -292,6 +292,12 @@ const ignored = OnlyTypes.generate_secret_id;"#;
         }
         for source in [
             r#"import * as wasm from "$app-wasm"; const bad\u{110000} = wasm.generate_secret_id;"#,
+            r#"import * as wasm from "$app-wasm"; function run(bad\u{110000} = wasm.generate_secret_id) {}"#,
+            r#"import * as wasm from "$app-wasm"; function run(bad\u{110000}? = wasm.generate_secret_id) {}"#,
+            r#"import * as wasm from "$app-wasm"; bad\u{110000} ||= wasm.generate_secret_id;"#,
+            r#"import * as wasm from "$app-wasm"; (bad\u{110000}) = wasm.generate_secret_id;"#,
+            r#"export const factory = function bad\u{110000}() {};"#,
+            r#"export const factory = function* bad\u{110000}() {};"#,
             r#"const { generate_secret_id: bad\u{110000} } = await import("$app-wasm");"#,
             r#"import * as bad\u{110000} from "$app-wasm";"#,
         ] {
