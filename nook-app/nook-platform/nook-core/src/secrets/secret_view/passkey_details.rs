@@ -5,6 +5,7 @@
 //! record and carries only public credential facts.
 
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
+use crate::secrets::secret_payload::PasskeyPayloadError;
 use crate::{PasskeyCredentialKey, PasskeySecretV1, PasskeySignatureCount};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
@@ -75,7 +76,7 @@ impl TryFrom<&PasskeySecretV1> for PasskeyBackupStatus {
             (true, true) => Self::BackedUp,
             (false, true) => {
                 return Err(SecretPayloadError::InvalidPasskey {
-                    reason: "backup state requires backup eligibility".to_owned(),
+                    reason: PasskeyPayloadError::BackupState,
                 });
             }
         })
@@ -198,12 +199,9 @@ impl PasskeyCredentialKey {
                 public_key_cose, ..
             } => public_key_cose.encoded(),
         };
-        let cose_bytes =
-            URL_SAFE_NO_PAD
-                .decode(encoded)
-                .map_err(|_| SecretPayloadError::InvalidPasskey {
-                    reason: "public key is not canonical base64url".to_owned(),
-                })?;
+        let cose_bytes = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(|_sensitive_byte| PasskeyPayloadError::PublicKeyEncoding)?;
         let digest = Sha256::digest(&cose_bytes);
         Ok(PasskeyPublicKeyFingerprint(format!(
             "SHA256:{}",

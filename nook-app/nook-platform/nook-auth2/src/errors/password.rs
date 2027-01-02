@@ -21,5 +21,5 @@ pub enum PasswordError {
     NoCharacterSet,
 
     #[error("Failed to generate random bytes: {0}")]
-    RandomBytes(String),
+    RandomBytes(#[from] getrandom::Error),
 }

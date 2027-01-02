@@ -11,8 +11,12 @@ use tsify::Tsify;
 pub struct WebsiteHost(String);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("website value has no valid host")]
-pub struct WebsiteHostError;
+pub enum WebsiteHostError {
+    #[error("website value has no valid host")]
+    Invalid,
+    #[error("website value has no valid host")]
+    Parse(#[from] url::ParseError),
+}
 
 impl TryFrom<&str> for WebsiteHost {
     type Error = WebsiteHostError;
@@ -20,7 +24,7 @@ impl TryFrom<&str> for WebsiteHost {
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
         let value = raw.trim();
         if value.is_empty() {
-            return Err(WebsiteHostError);
+            return Err(WebsiteHostError::Invalid);
         }
 
         let host = Url::parse(value)
@@ -30,14 +34,13 @@ impl TryFrom<&str> for WebsiteHost {
                 } else {
                     Url::parse(&format!("https://{value}"))
                 }
-            })
-            .ok()
-            .and_then(|url| url.host_str().map(ToOwned::to_owned))
-            .unwrap_or_default()
+            })?
+            .host_str()
+            .ok_or(WebsiteHostError::Invalid)?
             .trim_start_matches("www.")
             .to_owned();
         if host.is_empty() {
-            Err(WebsiteHostError)
+            Err(WebsiteHostError::Invalid)
         } else {
             Ok(Self(host))
         }
@@ -45,16 +48,16 @@ impl TryFrom<&str> for WebsiteHost {
 }
 
 /// Catalog entries are preassigned hosts. Preserve spelling after trimming.
-#[derive(derive_more::From)]
-pub(in crate::secrets) struct CatalogWebsiteHost<'a>(&'a str);
+pub(in crate::secrets) enum CatalogWebsiteHost {
+    Assigned(WebsiteHost),
+    Empty,
+}
 
-impl TryFrom<CatalogWebsiteHost<'_>> for WebsiteHost {
-    type Error = WebsiteHostError;
-
-    fn try_from(CatalogWebsiteHost(host): CatalogWebsiteHost<'_>) -> Result<Self, Self::Error> {
-        match host.trim() {
-            "" => Err(WebsiteHostError),
-            host => Ok(Self(host.to_owned())),
+impl From<&str> for CatalogWebsiteHost {
+    fn from(value: &str) -> Self {
+        match value.trim() {
+            "" => Self::Empty,
+            host => Self::Assigned(WebsiteHost(host.to_owned())),
         }
     }
 }

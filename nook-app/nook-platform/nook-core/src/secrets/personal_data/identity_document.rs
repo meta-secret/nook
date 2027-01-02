@@ -77,9 +77,9 @@ impl<'a> TryFrom<&IdentityDocumentFields<'a>> for DocumentDates<'a> {
 
     fn try_from(fields: &IdentityDocumentFields<'a>) -> Result<Self, Self::Error> {
         let issue = DocumentDateEntry::try_from(fields.issue_date)
-            .map_err(|_| ValidationError::IdentityDocumentDateInvalid)?;
+            .map_err(ValidationError::IdentityDocumentDateInvalid)?;
         let expiry = DocumentDateEntry::try_from(fields.expiry_date)
-            .map_err(|_| ValidationError::IdentityDocumentDateInvalid)?;
+            .map_err(ValidationError::IdentityDocumentDateInvalid)?;
         match expiry.chronology(issue) {
             DocumentChronology::Comparable(Ordering::Less) => {
                 Err(ValidationError::IdentityDocumentExpiryBeforeIssue)
@@ -366,7 +366,9 @@ mod tests {
                     expiry_date,
                     ..fields()
                 }),
-                Err(ValidationError::IdentityDocumentDateInvalid)
+                Err(ValidationError::IdentityDocumentDateInvalid(
+                    crate::CalendarDateError
+                ))
             );
         }
         for (issue_date, expiry_date) in [

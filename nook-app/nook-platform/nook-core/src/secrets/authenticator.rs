@@ -12,6 +12,7 @@ use crate::secrets::authenticator_issuer_hosts::{
     AuthenticatorIssuerHosts, AuthenticatorIssuerHostsError, AuthenticatorWebsiteHostRequest,
 };
 use hmac::{Hmac, KeyInit, Mac};
+use nook_auth2::AuthenticatorSecretError;
 use serde::{Deserialize, Serialize};
 use sha1::Sha1;
 use sha2::{Sha256, Sha512};
@@ -200,9 +201,7 @@ impl AuthenticatorSecret {
             website_url.clone_into(&mut item.website_url);
         }
         item.backup_codes = backup_codes.lines().map(str::to_owned).collect();
-        item.apply_inferred_website_url_if_empty()
-            .map_err(|_| ValidationError::AuthenticatorIssuerCatalogInvalid)?
-            .normalize()
+        item.apply_inferred_website_url_if_empty()?.normalize()
     }
 
     /// Validate an `otpauth://totp/...` URI and return non-secret preview fields.
@@ -326,30 +325,30 @@ impl DecodedSecretKey {
         let Self(key) = self;
         let digest = Zeroizing::new(match challenge.algorithm {
             TotpAlgorithm::Sha1 => {
-                let mut mac = Hmac::<Sha1>::new_from_slice(&key)
-                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
+                let mut mac =
+                    Hmac::<Sha1>::new_from_slice(&key).map_err(AuthenticatorSecretError::Hmac)?;
                 mac.update(&counter_bytes);
                 mac.finalize().into_bytes().to_vec()
             }
             TotpAlgorithm::Sha256 => {
-                let mut mac = Hmac::<Sha256>::new_from_slice(&key)
-                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
+                let mut mac =
+                    Hmac::<Sha256>::new_from_slice(&key).map_err(AuthenticatorSecretError::Hmac)?;
                 mac.update(&counter_bytes);
                 mac.finalize().into_bytes().to_vec()
             }
             TotpAlgorithm::Sha512 => {
-                let mut mac = Hmac::<Sha512>::new_from_slice(&key)
-                    .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?;
+                let mut mac =
+                    Hmac::<Sha512>::new_from_slice(&key).map_err(AuthenticatorSecretError::Hmac)?;
                 mac.update(&counter_bytes);
                 mac.finalize().into_bytes().to_vec()
             }
         });
         let Some(last) = digest.last() else {
-            return Err(ValidationError::AuthenticatorSecretInvalid);
+            return Err(AuthenticatorSecretError::Invalid.into());
         };
         let offset = usize::from(last & 0x0f);
         let Some([first, second, third, fourth]) = digest.get(offset..offset + 4) else {
-            return Err(ValidationError::AuthenticatorSecretInvalid);
+            return Err(AuthenticatorSecretError::Invalid.into());
         };
         let binary = (u32::from(first & 0x7f) << 24)
             | (u32::from(*second) << 16)
@@ -408,6 +407,7 @@ mod tests {
     use super::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
     use crate::errors::SecretPayloadError;
     use crate::{SecretPayloadYaml, SecretType, SecretValue, ValidationError};
+    use nook_auth2::AuthenticatorSecretError;
     use zeroize::{Zeroize, Zeroizing};
 
     struct RfcTotpFixture<'a> {
@@ -425,7 +425,7 @@ mod tests {
                 64 => {
                     "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA"
                 }
-                _ => return Err(ValidationError::AuthenticatorSecretInvalid),
+                _ => return Err(AuthenticatorSecretError::Invalid.into()),
             };
             Ok(Self {
                 issuer: "RFC".to_owned(),

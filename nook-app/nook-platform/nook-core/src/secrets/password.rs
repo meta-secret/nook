@@ -79,8 +79,7 @@ impl GeneratorLength {
         while let Ordering::Less = PasswordCharacterCount::from(words.len()).cmp(&length) {
             words.push([0; 4]);
         }
-        getrandom::fill(words.as_flattened_mut())
-            .map_err(|error| PasswordError::RandomBytes(error.to_string()))?;
+        getrandom::fill(words.as_flattened_mut())?;
         Ok(PasswordDraws(words))
     }
 }
@@ -101,11 +100,7 @@ impl NonEmptyAlphabet {
             .get(index)
             .copied()
             .map(char::from)
-            .ok_or_else(|| {
-                PasswordError::RandomBytes(
-                    "validated password character set was unavailable".to_owned(),
-                )
-            })
+            .ok_or(PasswordError::NoCharacterSet)
     }
 }
 

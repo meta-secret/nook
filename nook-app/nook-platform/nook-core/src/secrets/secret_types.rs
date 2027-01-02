@@ -11,6 +11,7 @@ use super::personal_data::{
     AddressSecret, DomesticAccountSecret, IdentityDocumentSecret, InternationalAccountSecret,
     PersonSecret,
 };
+use super::secret_payload::{PasskeyFieldName, PasskeyPayloadError, SeedPhraseError};
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use crate::vault_wire::SecretPayloadYaml;
 use crate::{AuthenticatorSecret, CreditCardSecret};
@@ -20,6 +21,7 @@ use nook_app_common::{
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::num::TryFromIntError;
 use zeroize::{Zeroize, Zeroizing};
 
 mod file_attachment;
@@ -93,8 +95,12 @@ impl PasskeySecretVersion {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unsupported passkey payload version")]
-pub struct UnsupportedPasskeySecretVersion;
+pub enum UnsupportedPasskeySecretVersion {
+    #[error("unsupported passkey payload version")]
+    Zero(#[from] TryFromIntError),
+    #[error("unsupported passkey payload version")]
+    Unsupported,
+}
 
 impl TryFrom<u32> for PasskeySecretVersion {
     type Error = UnsupportedPasskeySecretVersion;
@@ -106,9 +112,9 @@ impl TryFrom<u32> for PasskeySecretVersion {
         )
     )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-        match ObjectVersion::try_from(value) {
-            Ok(PasskeySecretV1::VERSION) => Ok(Self(PasskeySecretV1::VERSION)),
-            Ok(_) | Err(_) => Err(UnsupportedPasskeySecretVersion),
+        match ObjectVersion::try_from(value)? {
+            PasskeySecretV1::VERSION => Ok(Self(PasskeySecretV1::VERSION)),
+            _ => Err(UnsupportedPasskeySecretVersion::Unsupported),
         }
     }
 }
@@ -193,9 +199,8 @@ impl PasskeyPrivateKeyPkcs8 {
             maximum: PASSKEY_PRIVATE_KEY_MAX_LEN,
         })?;
         self.validate_es256(Es256KeyValidation::PrivateKey)
-            .map_err(|error| SecretPayloadError::InvalidPasskey {
-                reason: error.to_string(),
-            })
+            .map_err(PasskeyPayloadError::Key)
+            .map_err(SecretPayloadError::from)
     }
 
     pub(crate) fn encoded(&self) -> &str {
@@ -284,9 +289,8 @@ impl PasskeyCredentialKey {
                 public_key_cose.validate()?;
                 private_key_pkcs8
                     .validate_es256(Es256KeyValidation::CredentialPair(public_key_cose))
-                    .map_err(|error| SecretPayloadError::InvalidPasskey {
-                        reason: error.to_string(),
-                    })
+                    .map_err(PasskeyPayloadError::Key)
+                    .map_err(SecretPayloadError::from)
             }
         }
     }
@@ -368,26 +372,6 @@ impl fmt::Debug for PasskeySecretV1 {
     }
 }
 
-#[derive(Clone, Copy, strum::Display)]
-enum PasskeyFieldName {
-    #[strum(serialize = "ES256 private key")]
-    PrivateKey,
-    #[strum(serialize = "ES256 public key")]
-    PublicKey,
-    #[strum(serialize = "RP id")]
-    RpId,
-    #[strum(serialize = "RP name")]
-    RpName,
-    #[strum(serialize = "user name")]
-    UserName,
-    #[strum(serialize = "user display name")]
-    UserDisplayName,
-    #[strum(serialize = "credential id")]
-    CredentialId,
-    #[strum(serialize = "user handle")]
-    UserHandle,
-}
-
 /// Named values required by `PasskeySecret::validate_text_field`.
 #[derive(Clone, Copy)]
 struct PasskeyTextField<'a> {
@@ -430,7 +414,7 @@ impl PasskeyRecordField {
 #[derive(Debug)]
 pub(crate) struct PasskeyRecordRejection {
     pub(crate) field: PasskeyRecordField,
-    error: SecretPayloadError,
+    pub(crate) error: SecretPayloadError,
 }
 
 /// A resident credential with coherent backup flags and a validated key pair.
@@ -496,8 +480,10 @@ impl PasskeySecretV1 {
         if let crate::PasskeyDiscoverability::NonDiscoverable =
             crate::PasskeyDiscoverability::from(self)
         {
-            return PasskeySecret::invalid_passkey("passkey credentials must be discoverable")
-                .map_err(PasskeyRecordField::Discoverability.rejects());
+            return Err(SecretPayloadError::from(
+                PasskeyPayloadError::Discoverability,
+            ))
+            .map_err(PasskeyRecordField::Discoverability.rejects());
         }
         crate::PasskeyBackupStatus::try_from(self)
             .map_err(PasskeyRecordField::BackupState.rejects())?;
@@ -532,14 +518,6 @@ impl Zeroize for PasskeySecretV1 {
 }
 
 impl PasskeySecretV1 {
-    fn invalid_passkey<T>(reason: impl Into<String>) -> SecretPayloadResult<T> {
-        Err(SecretPayloadError::InvalidPasskey {
-            reason: reason.into(),
-        })
-    }
-}
-
-impl PasskeySecretV1 {
     fn validate_text_field(request: PasskeyTextField<'_>) -> SecretPayloadResult<()> {
         let PasskeyTextField {
             name,
@@ -549,12 +527,10 @@ impl PasskeySecretV1 {
         } = request;
         let length = value.chars().count();
         if value.trim() != value || length < minimum || length > maximum {
-            return PasskeySecret::invalid_passkey(format!(
-                "{name} has an invalid length or surrounding whitespace"
-            ));
+            return Err(PasskeyPayloadError::TextLength(name).into());
         }
         if value.chars().any(char::is_control) {
-            return PasskeySecret::invalid_passkey(format!("{name} contains control characters"));
+            return Err(PasskeyPayloadError::Control(name).into());
         }
         Ok(())
     }
@@ -571,14 +547,12 @@ impl PasskeySecretV1 {
         let mut decoded = Zeroizing::new(Vec::new());
         URL_SAFE_NO_PAD
             .decode_vec(encoded, &mut decoded)
-            .map_err(|_| SecretPayloadError::InvalidPasskey {
-                reason: format!("{name} is not canonical base64url"),
-            })?;
+            .map_err(|_sensitive_byte| PasskeyPayloadError::Encoding(name))?;
         if decoded.len() < minimum || decoded.len() > maximum {
-            return PasskeySecret::invalid_passkey(format!("{name} has an invalid byte length"));
+            return Err(PasskeyPayloadError::ByteLength(name).into());
         }
         if Zeroizing::new(URL_SAFE_NO_PAD.encode(&decoded)).as_str() != encoded {
-            return PasskeySecret::invalid_passkey(format!("{name} is not canonical base64url"));
+            return Err(PasskeyPayloadError::Encoding(name).into());
         }
         Ok(())
     }
@@ -609,9 +583,7 @@ impl PasskeySecretV1 {
                         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             })
         {
-            return PasskeySecret::invalid_passkey(
-                "RP id must be a canonical DNS domain or localhost",
-            );
+            return Err(PasskeyPayloadError::Domain.into());
         }
         Ok(())
     }
@@ -681,7 +653,8 @@ impl TryFrom<&SecretValue> for SecretPayloadYaml {
             SecretValue::InternationalAccount(value) => serde_yaml::to_string(value),
             SecretValue::DomesticAccount(value) => serde_yaml::to_string(value),
         }
-        .map_err(|_| SecretPayloadError::Serialize)?;
+        // The YAML writer's error can retain the entire rejected UTF-8 buffer.
+        .map_err(|_sensitive_yaml| SecretPayloadError::Serialize)?;
         Ok(Self::from(yaml))
     }
 }
@@ -691,6 +664,8 @@ struct SecretDocument<'a> {
     yaml: serde_yaml::Deserializer<'a>,
 }
 
+// serde_yaml diagnostics can contain the rejected scalar and its path. Keep
+// only the precise payload kind at this plaintext decoding boundary.
 impl TryFrom<SecretDocument<'_>> for SecretValue {
     type Error = SecretPayloadError;
 
@@ -699,64 +674,64 @@ impl TryFrom<SecretDocument<'_>> for SecretValue {
         match secret_type {
             SecretType::Login => Deserialize::deserialize(yaml)
                 .map(Self::Login)
-                .map_err(|_| SecretPayloadError::InvalidLogin),
+                .map_err(|_sensitive_yaml| SecretPayloadError::InvalidLogin),
             SecretType::ApiKey => Deserialize::deserialize(yaml)
                 .map(Self::ApiKey)
-                .map_err(|_| SecretPayloadError::InvalidApiKey),
+                .map_err(|_sensitive_yaml| SecretPayloadError::InvalidApiKey),
             SecretType::SeedPhrase => {
                 let secret: SeedPhraseSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidSeedPhrase)?;
+                    .map_err(|_sensitive_yaml| SeedPhraseError::Yaml)?;
                 Ok(Self::try_from(secret)?)
             }
             SecretType::SecureNote => Deserialize::deserialize(yaml)
                 .map(Self::SecureNote)
-                .map_err(|_| SecretPayloadError::InvalidSecureNote),
+                .map_err(|_sensitive_yaml| SecretPayloadError::InvalidSecureNote),
             SecretType::Passkey => {
                 let stored = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidPasskeyYaml)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidPasskeyYaml)?;
                 let passkey = PasskeySecretVersions::V1(stored).curr();
                 passkey.validate()?;
                 Ok(Self::Passkey(passkey))
             }
             SecretType::Authenticator => {
                 let secret: AuthenticatorSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidAuthenticator)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidAuthenticator)?;
                 Ok(Self::Authenticator(secret.normalize()?))
             }
             SecretType::CreditCard => {
                 let secret: CreditCardSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidCreditCard)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidCreditCard)?;
                 Ok(Self::CreditCard(secret.normalize()?))
             }
             SecretType::FileAttachment => {
                 let secret: FileAttachmentSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidFileAttachmentYaml)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidFileAttachmentYaml)?;
                 secret.validate()?;
                 Ok(Self::FileAttachment(secret))
             }
             SecretType::Person => {
                 let secret: PersonSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidPerson)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidPerson)?;
                 Ok(Self::Person(secret.normalize()?))
             }
             SecretType::Address => {
                 let secret: AddressSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidAddress)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidAddress)?;
                 Ok(Self::Address(secret.normalize()?))
             }
             SecretType::IdentityDocument => {
                 let secret: IdentityDocumentSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidIdentityDocument)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidIdentityDocument)?;
                 Ok(Self::IdentityDocument(secret.normalize()?))
             }
             SecretType::InternationalAccount => {
                 let secret: InternationalAccountSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidInternationalAccount)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidInternationalAccount)?;
                 Ok(Self::InternationalAccount(secret.normalize()?))
             }
             SecretType::DomesticAccount => {
                 let secret: DomesticAccountSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_| SecretPayloadError::InvalidDomesticAccount)?;
+                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidDomesticAccount)?;
                 Ok(Self::DomesticAccount(secret.normalize()?))
             }
         }
@@ -847,7 +822,7 @@ mod tests {
     fn passkey_version_preserves_scalars_and_rejects_unsupported_values() -> anyhow::Result<()> {
         assert_eq!(
             PasskeySecretVersion::try_from(u32::MAX),
-            Err(UnsupportedPasskeySecretVersion)
+            Err(UnsupportedPasskeySecretVersion::Unsupported)
         );
         let version = PasskeySecretVersion::CURRENT;
         assert_eq!(serde_json::to_string(&version)?, "1");
@@ -938,16 +913,26 @@ mod tests {
     #[test]
     fn passkey_key_conversions_reject_malformed_text_without_echoing_it() {
         let invalid = "invalid+key-material";
-        assert!(matches!(
-            PasskeyPrivateKeyPkcs8::try_from(invalid.to_owned()),
-            Err(SecretPayloadError::InvalidPasskey { reason })
-                if reason == "ES256 private key is not canonical base64url"
-        ));
-        assert!(matches!(
-            PasskeyPublicKeyCose::try_from(invalid.to_owned()),
-            Err(SecretPayloadError::InvalidPasskey { reason })
-                if reason == "ES256 public key is not canonical base64url"
-        ));
+        let Err(SecretPayloadError::InvalidPasskey { reason }) =
+            PasskeyPrivateKeyPkcs8::try_from(invalid.to_owned())
+        else {
+            panic!("expected a private key rejection");
+        };
+        assert_eq!(
+            reason.to_string(),
+            "ES256 private key is not canonical base64url"
+        );
+        assert!(reason.source().is_none());
+        let Err(SecretPayloadError::InvalidPasskey { reason }) =
+            PasskeyPublicKeyCose::try_from(invalid.to_owned())
+        else {
+            panic!("expected a public key rejection");
+        };
+        assert_eq!(
+            reason.to_string(),
+            "ES256 public key is not canonical base64url"
+        );
+        assert!(reason.source().is_none());
     }
 
     #[test]

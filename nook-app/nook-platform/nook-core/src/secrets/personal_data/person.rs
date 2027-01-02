@@ -72,8 +72,7 @@ impl TryFrom<PersonFields<'_>> for PersonSecret {
         match birth_date {
             "" => {}
             value => {
-                CalendarDate::try_from(value)
-                    .map_err(|_| ValidationError::PersonBirthDateInvalid)?;
+                CalendarDate::try_from(value).map_err(ValidationError::PersonBirthDateInvalid)?;
             }
         }
         Self::validate_email(email)?;
@@ -285,7 +284,9 @@ mod tests {
                     birth_date,
                     ..fields()
                 }),
-                Err(ValidationError::PersonBirthDateInvalid)
+                Err(ValidationError::PersonBirthDateInvalid(
+                    crate::CalendarDateError
+                ))
             );
         }
         for email in [

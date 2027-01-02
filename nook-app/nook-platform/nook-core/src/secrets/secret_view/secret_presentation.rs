@@ -470,7 +470,9 @@ mod tests {
         }
     }
 
-    fn entity_group_keys(items: &[SecretListItem]) -> Vec<SecretGroupKey> {
+    fn entity_group_keys(
+        items: &[SecretListItem],
+    ) -> Result<Vec<SecretGroupKey>, crate::AuthenticatorIssuerHostsError> {
         SecretPage {
             records: items.to_vec(),
             total: items.len().into(),
@@ -478,7 +480,6 @@ mod tests {
             limit: items.len().into(),
         }
         .entity_group_keys()
-        .unwrap_or_else(|error| panic!("{error}"))
     }
 
     #[test]
@@ -522,14 +523,13 @@ mod tests {
     }
 
     #[test]
-    fn authenticator_group_key_uses_url_issuer_host_and_popular_map() {
+    fn authenticator_group_key_uses_url_issuer_host_and_popular_map() -> anyhow::Result<()> {
         assert_eq!(
             AuthenticatorGroupKeyRequest {
                 website_url: "https://www.custom.example/login",
                 issuer: "OpenAI",
             }
-            .resolve()
-            .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
+            .resolve()?,
             SecretGroupKey("custom.example".to_owned())
         );
         assert_eq!(
@@ -537,8 +537,7 @@ mod tests {
                 website_url: "",
                 issuer: "https://www.namecheap.com",
             }
-            .resolve()
-            .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
+            .resolve()?,
             SecretGroupKey("namecheap.com".to_owned())
         );
         assert_eq!(
@@ -546,8 +545,7 @@ mod tests {
                 website_url: "",
                 issuer: "namecheap.com",
             }
-            .resolve()
-            .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
+            .resolve()?,
             SecretGroupKey("namecheap.com".to_owned())
         );
         assert_eq!(
@@ -555,8 +553,7 @@ mod tests {
                 website_url: "",
                 issuer: "OpenAI",
             }
-            .resolve()
-            .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
+            .resolve()?,
             SecretGroupKey("openai.com".to_owned())
         );
         assert_eq!(
@@ -564,8 +561,7 @@ mod tests {
                 website_url: "",
                 issuer: "Namecheap",
             }
-            .resolve()
-            .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
+            .resolve()?,
             SecretGroupKey("namecheap.com".to_owned())
         );
         assert_eq!(
@@ -573,14 +569,15 @@ mod tests {
                 website_url: "",
                 issuer: "Totally Unknown Service",
             }
-            .resolve()
-            .unwrap_or_else(|error| panic!("bundled issuer catalog: {error}")),
+            .resolve()?,
             SecretGroupKey("Totally Unknown Service".to_owned())
         );
+        Ok(())
     }
 
     #[test]
-    fn resolve_entity_group_keys_clusters_brand_authenticator_with_site_host() {
+    fn resolve_entity_group_keys_clusters_brand_authenticator_with_site_host() -> anyhow::Result<()>
+    {
         let items = vec![
             SecretListItem {
                 id: SecretId::from_vault_record("secret_login"),
@@ -600,16 +597,17 @@ mod tests {
             },
         ];
         assert_eq!(
-            entity_group_keys(&items),
+            entity_group_keys(&items)?,
             vec![
                 SecretGroupKey("namecheap.com".to_owned()),
                 SecretGroupKey("namecheap.com".to_owned())
             ]
         );
+        Ok(())
     }
 
     #[test]
-    fn resolve_entity_group_keys_prefers_account_matched_host() {
+    fn resolve_entity_group_keys_prefers_account_matched_host() -> anyhow::Result<()> {
         let items = vec![
             SecretListItem {
                 id: SecretId::from_vault_record("secret_login_a"),
@@ -636,17 +634,18 @@ mod tests {
             },
         ];
         assert_eq!(
-            entity_group_keys(&items),
+            entity_group_keys(&items)?,
             vec![
                 SecretGroupKey("accounts.google.com".to_owned()),
                 SecretGroupKey("google.com".to_owned()),
                 SecretGroupKey("google.com".to_owned()),
             ]
         );
+        Ok(())
     }
 
     #[test]
-    fn resolve_entity_group_keys_leaves_unmatched_brand_authenticator() {
+    fn resolve_entity_group_keys_leaves_unmatched_brand_authenticator() -> anyhow::Result<()> {
         let items = vec![SecretListItem {
             id: SecretId::from_vault_record("secret_totp"),
             data: SecretListItemData::Authenticator {
@@ -657,8 +656,9 @@ mod tests {
             },
         }];
         assert_eq!(
-            entity_group_keys(&items),
+            entity_group_keys(&items)?,
             vec![SecretGroupKey("Totally Unknown Service".to_owned())]
         );
+        Ok(())
     }
 }

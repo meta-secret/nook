@@ -92,7 +92,7 @@ mod tests {
                 algorithm: TotpAlgorithm::Sha256,
                 digits: TotpDigits::Eight,
                 period: TotpPeriod::try_from(45)
-                    .map_err(|_| ValidationError::AuthenticatorPeriodInvalid)?,
+                    .map_err(ValidationError::AuthenticatorPeriodInvalid)?,
                 backup_codes: Vec::new(),
             })
         }

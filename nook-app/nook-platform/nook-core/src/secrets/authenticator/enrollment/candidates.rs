@@ -9,8 +9,9 @@
 
 use super::super::DecodedSecretKey;
 use super::{AuthenticatorEnrollmentError, SetupKeyTextClassification, VisibleSetupKeyText};
-use crate::AuthenticatorSecret;
 use crate::secrets::secret_view::WebsiteHost;
+use crate::{AuthenticatorSecret, ValidationError};
+use nook_auth2::AuthenticatorSecretError;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -132,12 +133,11 @@ impl NookAuthenticatorEnrollmentCandidateRequest {
                 return Err(AuthenticatorEnrollmentError::SetupKeyTextCountExceeded);
             }
         }
-        let issuer = WebsiteHost::try_from(self.page_origin.as_str())
-            .map_err(|_| AuthenticatorEnrollmentError::PageOriginInvalid)?;
-        let collection = self.qr_payloads.iter().fold(
+        let issuer = WebsiteHost::try_from(self.page_origin.as_str())?;
+        let collection = self.qr_payloads.iter().try_fold(
             CandidateCollection::default(),
             CandidateCollection::with_qr_payload,
-        );
+        )?;
         let collection = self
             .setup_key_texts
             .iter()
@@ -172,8 +172,10 @@ struct CandidateCollection {
 }
 
 impl CandidateCollection {
-    #[must_use]
-    fn with_qr_payload(self, payload: &EnrollmentQrPayload) -> Self {
+    fn with_qr_payload(
+        self,
+        payload: &EnrollmentQrPayload,
+    ) -> Result<Self, AuthenticatorEnrollmentError> {
         let EnrollmentQrPayload(text) = payload;
         match AuthenticatorSecret::try_from(text.as_str()) {
             Ok(authenticator) => self.with_candidate(AdmittedCandidate {
@@ -181,7 +183,16 @@ impl CandidateCollection {
                 authenticator,
                 otpauth_uri: EnrollmentOtpauthUri(text.trim().to_owned()),
             }),
-            Err(_) => self,
+            // Unusable QR content is a non-candidate. A catalog failure must
+            // still reach the caller with its original cause.
+            Err(
+                ValidationError::AuthenticatorUriInvalid(_)
+                | ValidationError::AuthenticatorIssuerRequired
+                | ValidationError::AuthenticatorSecretInvalid(AuthenticatorSecretError::Invalid)
+                | ValidationError::AuthenticatorDigitsInvalid(_)
+                | ValidationError::AuthenticatorPeriodInvalid(_),
+            ) => Ok(self),
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -192,33 +203,31 @@ impl CandidateCollection {
         match input.text.classify() {
             SetupKeyTextClassification::SetupKey(secret) => {
                 let authenticator = input.issuer.enroll_setup_key(secret);
-                let mut uri = authenticator
-                    .otpauth_uri()
-                    .map_err(|_| AuthenticatorEnrollmentError::OtpauthUriSerialization)?;
-                Ok(self.with_candidate(AdmittedCandidate {
+                let mut uri = authenticator.otpauth_uri()?;
+                self.with_candidate(AdmittedCandidate {
                     source: NookAuthenticatorEnrollmentCandidateSource::SetupKey,
                     authenticator,
                     otpauth_uri: EnrollmentOtpauthUri(mem::take(&mut *uri)),
-                }))
+                })
             }
             SetupKeyTextClassification::NotSetupKey => Ok(self),
         }
     }
 
-    #[must_use]
     #[expect(
         clippy::match_bool,
         reason = "set insertion is converted through a native pattern into keep or collapse"
     )]
-    fn with_candidate(mut self, candidate: AdmittedCandidate) -> Self {
+    fn with_candidate(
+        mut self,
+        candidate: AdmittedCandidate,
+    ) -> Result<Self, AuthenticatorEnrollmentError> {
         let AdmittedCandidate {
             source,
             authenticator,
             otpauth_uri,
         } = candidate;
-        let Ok(key) = DecodedSecretKey::try_from(&authenticator.secret) else {
-            return self;
-        };
+        let key = DecodedSecretKey::try_from(&authenticator.secret)?;
         match self.seen.insert(key) {
             true => self.candidates.push(NookAuthenticatorEnrollmentCandidate {
                 source,
@@ -226,7 +235,7 @@ impl CandidateCollection {
             }),
             false => {}
         }
-        self
+        Ok(self)
     }
 }
 
@@ -479,7 +488,7 @@ mod tests {
                 page_origin: " ",
             }
             .resolve(),
-            Err(AuthenticatorEnrollmentError::PageOriginInvalid)
+            Err(AuthenticatorEnrollmentError::PageOriginInvalid(_))
         ));
     }
 

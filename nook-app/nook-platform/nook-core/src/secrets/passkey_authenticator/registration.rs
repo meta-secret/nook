@@ -7,10 +7,10 @@
 use super::encoding::{AttestedCredential, CreationReport};
 use super::{
     AttestationObject, CoseEncodedPoint, EncodePrivateKey, Generate, PASSKEY_SECRET_VERSION,
-    PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyCredentialKey,
-    PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose, PasskeyRegistrationRequest,
-    PasskeyRegistrationResult, PasskeySecret, PasskeySignatureCount, RegistrationAuthenticatorData,
-    SecretKey, ToSec1Point, URL_SAFE_NO_PAD, Zeroizing,
+    PasskeyAuthenticatorResult, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
+    PasskeyRegistrationRequest, PasskeyRegistrationResult, PasskeySecret,
+    PasskeySerializationError, PasskeySignatureCount, RegistrationAuthenticatorData, SecretKey,
+    ToSec1Point, URL_SAFE_NO_PAD, Zeroizing,
 };
 use base64::Engine;
 /// Admitted request data, with the original request and exclusion input still borrowed.
@@ -72,22 +72,18 @@ impl CheckedPasskeyRegistration<'_> {
             ..
         } = self;
         let mut credential_id = Zeroizing::new([0_u8; 32]);
-        getrandom::fill(credential_id.as_mut_slice())
-            .map_err(|_| PasskeyAuthenticatorError::RandomnessUnavailable)?;
+        getrandom::fill(credential_id.as_mut_slice())?;
         let credential_id_encoded = Engine::encode(&URL_SAFE_NO_PAD, credential_id.as_slice());
-        let secret_key = SecretKey::try_generate()
-            .map_err(|_| PasskeyAuthenticatorError::RandomnessUnavailable)?;
+        let secret_key = SecretKey::try_generate()?;
         let pkcs8 = secret_key
             .to_pkcs8_der()
-            .map_err(|_| PasskeyAuthenticatorError::Serialization)?;
+            .map_err(PasskeySerializationError::PrivateKey)?;
         let encoded_point = secret_key.public_key().to_sec1_point(false);
         let cose_key = CoseEncodedPoint(&encoded_point).encode()?;
         let private_key =
-            PasskeyPrivateKeyPkcs8::try_from(Engine::encode(&URL_SAFE_NO_PAD, pkcs8.as_bytes()))
-                .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+            PasskeyPrivateKeyPkcs8::try_from(Engine::encode(&URL_SAFE_NO_PAD, pkcs8.as_bytes()))?;
         let public_key =
-            PasskeyPublicKeyCose::try_from(Engine::encode(&URL_SAFE_NO_PAD, &cose_key))
-                .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+            PasskeyPublicKeyCose::try_from(Engine::encode(&URL_SAFE_NO_PAD, &cose_key))?;
         let credential = PasskeySecret {
             version: PASSKEY_SECRET_VERSION,
             rp_id: request.relying_party.id.to_ascii_lowercase(),
@@ -105,9 +101,7 @@ impl CheckedPasskeyRegistration<'_> {
             backup_eligible: true,
             backup_state: true,
         };
-        credential
-            .validate()
-            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+        credential.validate()?;
         let authenticator_data = RegistrationAuthenticatorData {
             rp_id: &credential.rp_id,
             credential_id: credential_id.as_slice(),
@@ -124,6 +118,7 @@ impl CheckedPasskeyRegistration<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::PasskeyAuthenticatorError;
     use super::super::{
         Deserialize, ES256_ALGORITHM, PasskeyCredentialDescriptor, PasskeyRequestField,
         PasskeyUserVerification, Value, de,
@@ -139,7 +134,7 @@ mod tests {
     impl RegistrationRejection {
         fn check(self) -> anyhow::Result<()> {
             match self.request.prepare(&[]) {
-                Err(error) => assert_eq!(error, self.expected),
+                Err(error) => error.assert_admission_error(&self.expected),
                 Ok(_) => anyhow::bail!("invalid registration reached generation state"),
             }
             Ok(())
@@ -165,7 +160,7 @@ mod tests {
         );
         request.user_verification = PasskeyUserVerification::default()
             .for_device_passphrase()
-            .map_err(|_| anyhow::anyhow!("preferred registration refused"))?;
+            .map_err(|refusal| anyhow::anyhow!("preferred registration refused: {refusal:?}"))?;
         let result = request.prepare(&[])?.generate()?;
         let attestation = Engine::decode(&URL_SAFE_NO_PAD, result.attestation_object)?;
         let value: Value = de::from_reader(attestation.as_slice())?;

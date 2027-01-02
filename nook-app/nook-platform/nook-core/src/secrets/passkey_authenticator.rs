@@ -5,8 +5,12 @@
 )]
 //! Rust-owned `WebAuthn` software authenticator for Nook website passkeys.
 
+use crate::SecretPayloadError;
 use p256::SecretKey;
+use p256::pkcs8::{self, der::ErrorKind, spki};
 use std::fmt;
+use std::io;
+use std::num::TryFromIntError;
 
 use crate::{
     PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
@@ -55,10 +59,98 @@ pub enum PasskeyRequestField {
     UserHandle,
 }
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+/// The plaintext credential never leaves the decoder in a diagnostic.
+#[derive(Debug, thiserror::Error)]
+pub enum PasskeyKeyError {
+    #[error("invalid base64url private key")]
+    PrivateEncoding,
+    #[error("invalid base64url public key")]
+    PublicEncoding,
+    #[error("invalid private key structure")]
+    PrivateStructure(#[source] pkcs8::Error),
+    #[error("invalid private key DER")]
+    PrivateDer,
+    #[error("invalid private key algorithm")]
+    PrivateAlgorithm,
+    #[error("invalid public key CBOR")]
+    PublicCbor(#[source] de::Error<io::Error>),
+    #[error("invalid public key CBOR value")]
+    PublicValue,
+    #[error("invalid COSE public key")]
+    PublicStructure,
+    #[error("passkey public and private keys differ")]
+    Mismatch,
+}
+
+impl From<pkcs8::Error> for PasskeyKeyError {
+    fn from(error: pkcs8::Error) -> Self {
+        // DER tags and unknown algorithm identifiers can contain key bytes.
+        // Retain only structural failures that cannot include either.
+        match error {
+            pkcs8::Error::Asn1(der) | pkcs8::Error::PublicKey(spki::Error::Asn1(der)) => {
+                match der.kind() {
+                    ErrorKind::DateTime
+                    | ErrorKind::EncodingRules
+                    | ErrorKind::Failed
+                    | ErrorKind::Incomplete { .. }
+                    | ErrorKind::IndefiniteLength
+                    | ErrorKind::NestingDepth
+                    | ErrorKind::OidMalformed
+                    | ErrorKind::SetOrdering
+                    | ErrorKind::Overflow
+                    | ErrorKind::Overlength
+                    | ErrorKind::Reader
+                    | ErrorKind::TagModeUnknown
+                    | ErrorKind::TagNumberInvalid
+                    | ErrorKind::TrailingData { .. }
+                    | ErrorKind::Utf8(_) => Self::PrivateStructure(error),
+                    _ => Self::PrivateDer,
+                }
+            }
+            pkcs8::Error::KeyMalformed(_)
+            | pkcs8::Error::ParametersMalformed
+            | pkcs8::Error::PublicKey(
+                spki::Error::AlgorithmParametersMissing | spki::Error::KeyMalformed,
+            ) => Self::PrivateStructure(error),
+            _ => Self::PrivateAlgorithm,
+        }
+    }
+}
+
+impl From<de::Error<io::Error>> for PasskeyKeyError {
+    fn from(error: de::Error<io::Error>) -> Self {
+        // Only a byte slice is read. Its I/O error is end-of-input, while a
+        // semantic error can quote an attacker-controlled value.
+        match error {
+            de::Error::Semantic(..) => Self::PublicValue,
+            de::Error::Io(_) | de::Error::Syntax(_) | de::Error::RecursionLimitExceeded => {
+                Self::PublicCbor(error)
+            }
+        }
+    }
+}
+
+/// Writers operate on admitted fields and in-memory buffers only.
+#[derive(Debug, thiserror::Error)]
+pub enum PasskeySerializationError {
+    #[error("could not encode the client data")]
+    ClientData(#[from] serde_json::Error),
+    #[error("could not encode the private key")]
+    PrivateKey(#[from] pkcs8::Error),
+    #[error("could not encode the public key")]
+    PublicKey(#[from] coset::CoseError),
+    #[error("could not encode the attestation")]
+    Attestation(#[from] ser::Error<io::Error>),
+}
+
+#[derive(Debug, thiserror::Error)]
 pub enum PasskeyAuthenticatorError {
     #[error("invalid WebAuthn request: {0}")]
     InvalidRequest(PasskeyRequestField),
+    #[error("invalid WebAuthn request: origin")]
+    Origin(#[from] url::ParseError),
+    #[error("invalid WebAuthn request: credential id")]
+    CredentialLength(#[from] TryFromIntError),
     #[error("the relying party does not match the request origin")]
     RpOriginMismatch,
     #[error("ES256 is not offered by the relying party")]
@@ -68,13 +160,15 @@ pub enum PasskeyAuthenticatorError {
     #[error("more than one discoverable passkey matches this request")]
     AmbiguousCredential,
     #[error("passkey key material is invalid")]
-    InvalidKeyMaterial,
+    InvalidKeyMaterial(#[from] PasskeyKeyError),
+    #[error("passkey key material is invalid")]
+    Credential(#[from] SecretPayloadError),
     #[error("passkey signature counter is exhausted")]
     SignatureCounterExhausted,
     #[error("passkey randomness is unavailable")]
-    RandomnessUnavailable,
+    RandomnessUnavailable(#[from] getrandom::Error),
     #[error("passkey serialization failed")]
-    Serialization,
+    Serialization(#[from] PasskeySerializationError),
 }
 
 pub type PasskeyAuthenticatorResult<T> = Result<T, PasskeyAuthenticatorError>;
@@ -240,8 +334,7 @@ pub struct PasskeyOrigin<'a> {
 impl PasskeyOrigin<'_> {
     pub fn validate(&self) -> PasskeyAuthenticatorResult<()> {
         let Self { rp_id, origin } = *self;
-        let parsed = Url::parse(origin)
-            .map_err(|_| PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::Origin))?;
+        let parsed = Url::parse(origin)?;
         if !parsed.username().is_empty()
             || parsed.password().is_some()
             || parsed.query().is_some()
@@ -317,6 +410,21 @@ impl PasskeyRegistrationRequest {
 }
 
 #[cfg(test)]
+impl PasskeyAuthenticatorError {
+    fn assert_admission_error(&self, expected: &Self) {
+        match (self, expected) {
+            (Self::InvalidRequest(field), Self::InvalidRequest(expected)) => {
+                assert_eq!(field, expected);
+            }
+            (Self::RpOriginMismatch, Self::RpOriginMismatch)
+            | (Self::UnsupportedAlgorithm, Self::UnsupportedAlgorithm)
+            | (Self::CredentialNotFound, Self::CredentialNotFound) => {}
+            _ => panic!("expected {expected:?}, got {self:?}"),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -328,14 +436,15 @@ mod tests {
 
     impl OriginCase<'_> {
         fn check(self) {
-            assert_eq!(
-                PasskeyOrigin {
-                    rp_id: self.rp_id,
-                    origin: self.origin
-                }
-                .validate(),
-                self.expected
-            );
+            let origin = PasskeyOrigin {
+                rp_id: self.rp_id,
+                origin: self.origin,
+            };
+            match (origin.validate(), self.expected) {
+                (Ok(()), Ok(())) => {}
+                (Err(error), Err(expected)) => error.assert_admission_error(&expected),
+                (actual, expected) => panic!("expected {expected:?}, got {actual:?}"),
+            }
         }
     }
 
@@ -426,14 +535,14 @@ mod tests {
             allow_credentials: Vec::new(),
             user_verification: PasskeyUserVerification::Required,
         };
-        assert_eq!(
+        assert!(matches!(
             assertion
                 .prepare(&[first, second])
                 .and_then(CheckedPasskeyAssertion::sign),
             Err(PasskeyAuthenticatorError::AmbiguousCredential)
-        );
+        ));
 
-        assert_eq!(
+        assert!(matches!(
             (PasskeyOrigin {
                 rp_id: "co.uk",
                 origin: "https://co.uk"
@@ -442,7 +551,7 @@ mod tests {
             Err(PasskeyAuthenticatorError::InvalidRequest(
                 PasskeyRequestField::RelyingPartyPublicSuffix
             ))
-        );
+        ));
         Ok(())
     }
 }
