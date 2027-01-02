@@ -215,6 +215,47 @@ const wrapped = api.connect;"#,
     }
 
     #[test]
+    fn named_expressions_are_invoked_through_their_outer_binding() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&web)?;
+        fs::create_dir_all(&rust)?;
+        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"async function outer() {
+  let api = socket;
+  const keep = async function load() { api = await import("$app-wasm"); };
+  function load() {}
+  load();
+  const unrelated = api.connect;
+  await keep();
+  const renamed = api.connect;
+  let later = socket;
+  register(async function load() { later = await import("$app-wasm"); });
+  load();
+  const privateName = later.connect;
+  let assigned = socket;
+  let refresh;
+  refresh = (async function start() { assigned = await import("$app-wasm"); });
+  await refresh();
+  const after = assigned.connect;
+}"#,
+        )?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations
+                .iter()
+                .map(|finding| finding.line)
+                .collect::<Vec<_>>(),
+            [8, 17]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn only_static_visible_module_arguments_are_admitted() -> anyhow::Result<()> {
         let checkout = tempfile::tempdir()?;
         let root = checkout.path();
@@ -227,6 +268,10 @@ const nested = require => require("private-module\uD800");
 function later() { require("private-module\uD800"); const require = helper; }
 import(target, "private-options\uD800");
 const unrelated = "private-value\uD800";"#,
+        )?;
+        fs::write(
+            web.join("loop.ts"),
+            r#"for (var require of loaders) {} require("private-module\uD800");"#,
         )?;
         assert!(
             (RustWasmNames { root })
@@ -249,6 +294,11 @@ const unrelated = "private-value\uD800";"#,
             ("ambient.ts", ""),
             ("default-use.ts", "const [load = require] = [];"),
             ("hoisted-var.ts", "{ var require = local; }"),
+            ("hoisted-loop.ts", "for (var require of loaders) {}"),
+            (
+                "namespace-body.ts",
+                "namespace Library { var require = local; }",
+            ),
             ("local.ts", r#"const r\u0065quire = local;"#),
             ("function.ts", "function require() { return local; }"),
             ("exported.ts", "export const require = local;"),
@@ -281,6 +331,7 @@ const unrelated = "private-value\uD800";"#,
             [
                 "ambient.ts",
                 "default-use.ts",
+                "namespace-body.ts",
                 "renamed.ts",
                 "type-specifier.ts",
                 "type.ts"
@@ -483,6 +534,8 @@ const ignored = OnlyTypes.generate_secret_id;"#;
         )?;
         for source in [
             r#"const [load = require] = []; require("private-module\uD800");"#,
+            r#"namespace Library { var require = local; } require("private-module\uD800");"#,
+            r#"for (require of loaders) { require("private-module\uD800"); }"#,
             r#"class Api { "private-module\uD800": Manager; }"#,
             r#"import * as api from "../later";"#,
             r#"import { generate_secret_id as renamed } from "$app-wasm"; await (import("private-module\uD800"));"#,

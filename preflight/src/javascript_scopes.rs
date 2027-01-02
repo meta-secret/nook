@@ -288,7 +288,7 @@ impl BindingQuery<'_> {
                 scope
                     if ScopedBinding::function_parameters_declare(scope, name, source)
                         || ScopedBinding::block_declares_name(scope, name, source)
-                        || ScopedBinding::function_declares_var(scope, name, source)
+                        || ScopedBinding::scope_declares_var(scope, name, source)
                         || ScopedBinding::catch_parameter_declares(scope, name, source)
                         || ScopedBinding::loop_header_declares(scope, name, source) =>
                 {
@@ -312,17 +312,28 @@ impl ScopedBinding {
         name: &JavaScriptName,
         source: &CheckedSource,
     ) -> bool {
-        let binding = match scope.kind() {
-            "for_statement" => scope.child_by_field_name("initializer"),
-            "for_in_statement" => scope.child_by_field_name("left"),
-            _ => None,
-        };
-        binding.is_some_and(|binding| match binding.kind() {
-            "lexical_declaration" | "variable_declaration" => {
-                ScopedBinding::declaration_declares(binding, name, source)
+        match scope.kind() {
+            "for_statement" => {
+                scope
+                    .child_by_field_name("initializer")
+                    .is_some_and(|initializer| {
+                        matches!(
+                            initializer.kind(),
+                            "lexical_declaration" | "variable_declaration"
+                        ) && ScopedBinding::declaration_declares(initializer, name, source)
+                    })
             }
-            _ => ScopedBinding::binding_pattern_declares(binding, name, source),
-        })
+            "for_in_statement"
+                if scope
+                    .child_by_field_name("kind")
+                    .is_some_and(|kind| matches!(kind.kind(), "let" | "const" | "var")) =>
+            {
+                scope.child_by_field_name("left").is_some_and(|target| {
+                    ScopedBinding::binding_pattern_declares(target, name, source)
+                })
+            }
+            _ => false,
+        }
     }
 }
 
@@ -503,7 +514,7 @@ impl BindingQuery<'_> {
 }
 
 impl ScopedBinding {
-    fn function_declares_var(
+    fn scope_declares_var(
         scope: tree_sitter::Node<'_>,
         name: &JavaScriptName,
         source: &CheckedSource,
@@ -516,6 +527,8 @@ impl ScopedBinding {
                 | "generator_function"
                 | "arrow_function"
                 | "method_definition"
+                | "internal_module"
+                | "module"
         ) {
             return false;
         }
@@ -531,21 +544,31 @@ impl ScopedBinding {
         name: &JavaScriptName,
         source: &CheckedSource,
     ) -> bool {
-        if node.kind() == "variable_declaration" {
-            return ScopedBinding::declaration_declares(node, name, source);
-        }
-        if matches!(
-            node.kind(),
+        match node.kind() {
+            "variable_declaration" => {
+                return ScopedBinding::declaration_declares(node, name, source);
+            }
+            "for_in_statement"
+                if node
+                    .child_by_field_name("kind")
+                    .is_some_and(|kind| kind.kind() == "var")
+                    && node.child_by_field_name("left").is_some_and(|left| {
+                        ScopedBinding::binding_pattern_declares(left, name, source)
+                    }) =>
+            {
+                return true;
+            }
             "function_declaration"
-                | "function_expression"
-                | "generator_function_declaration"
-                | "generator_function"
-                | "arrow_function"
-                | "class_declaration"
-                | "class"
-                | "method_definition"
-        ) {
-            return false;
+            | "function_expression"
+            | "generator_function_declaration"
+            | "generator_function"
+            | "arrow_function"
+            | "class_declaration"
+            | "class"
+            | "method_definition"
+            | "internal_module"
+            | "module" => return false,
+            _ => {}
         }
         let mut cursor = node.walk();
         node.named_children(&mut cursor)
@@ -745,11 +768,12 @@ impl ScopedBinding {
             };
             match assignment.source.name(name) {
                 ReferenceName::Static(name) => {
-                    return DeferredContext::Function(NamedFunction {
+                    let function = NamedFunction {
                         node,
                         name,
-                        scope: NamedFunction::declaring_scope(node),
-                    });
+                        scope: node,
+                    };
+                    return DeferredContext::Function(function.callable_binding(assignment.source));
                 }
                 ReferenceName::Dynamic | ReferenceName::Incomplete | ReferenceName::Unsupported => {
                     continue;
@@ -761,6 +785,47 @@ impl ScopedBinding {
 }
 
 impl NamedFunction<'_> {
+    // An expression name is private to its body. Only its actual outer target
+    // can identify an invocation after the expression has finished.
+    fn callable_binding(self, source: &CheckedSource) -> Self {
+        let mut value = self.node;
+        while let Some(wrapper) = value
+            .parent()
+            .filter(|parent| parent.runtime_expression() == self.node)
+        {
+            value = wrapper;
+        }
+        let Some(parent) = value.parent() else {
+            return self;
+        };
+        let target = match parent.kind() {
+            _ if self.node.kind() == "function_declaration" => {
+                return Self {
+                    scope: Self::declaring_scope(self.node),
+                    ..self
+                };
+            }
+            "variable_declarator" if parent.child_by_field_name("value") == Some(value) => {
+                parent.child_by_field_name("name")
+            }
+            "assignment_expression" if parent.child_by_field_name("right") == Some(value) => {
+                parent.child_by_field_name("left")
+            }
+            _ => return self,
+        };
+        let Some(binding) = target.filter(|target| target.kind() == "identifier") else {
+            return self;
+        };
+        match source.name(binding) {
+            ReferenceName::Static(name) => Self {
+                scope: Self::declaring_scope(binding),
+                name,
+                ..self
+            },
+            ReferenceName::Dynamic | ReferenceName::Incomplete | ReferenceName::Unsupported => self,
+        }
+    }
+
     fn declaring_scope(node: Node<'_>) -> Node<'_> {
         let mut current = node;
         while let Some(parent) = current.parent() {
