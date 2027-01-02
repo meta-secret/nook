@@ -93,12 +93,36 @@ mod tests {
     }
 
     #[test]
-    fn membership_refusals_a_person_acts_on_become_refusals() -> anyhow::Result<()> {
+    fn provider_time_failures_keep_the_parser_and_the_validation_kind() -> anyhow::Result<()> {
+        use crate::ProviderValidationError;
+        use std::error::Error;
+        use time::OffsetDateTime;
+        use time::error::Parse;
+        use time::format_description::well_known::Rfc3339;
+
+        let Err(parser) = OffsetDateTime::parse("private timestamp", &Rfc3339) else {
+            anyhow::bail!("invalid provider timestamp was accepted");
+        };
+        let error = VaultError::from(ProviderValidationError::Timestamp(parser));
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::Validation(ValidationKind::IsoTimestampInvalid)
+        );
+        assert!(
+            error
+                .source()
+                .and_then(Error::source)
+                .is_some_and(|cause| cause.is::<Parse>())
+        );
+        assert!(!format!("{error} {error:?}").contains("private timestamp"));
+        Ok(())
+    }
+
+    #[test]
+    fn membership_refusals_a_person_acts_on_become_refusals() {
         for (error, failure) in [
             (
-                MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: crate::KeyringId::generate()?,
-                },
+                MultiDeviceError::AppKeyBelongsToAnotherKeyring,
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse)),
             ),
             (
@@ -112,6 +136,5 @@ mod tests {
         ] {
             assert_eq!(NookFailure::from(&VaultError::MultiDevice(error)), failure);
         }
-        Ok(())
     }
 }

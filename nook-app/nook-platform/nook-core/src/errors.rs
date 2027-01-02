@@ -86,6 +86,9 @@ pub enum VaultError {
     Validation(#[from] ValidationError),
 
     #[error("{0}")]
+    ProviderValidation(#[from] crate::ProviderValidationError),
+
+    #[error("{0}")]
     VaultCrypto(#[from] VaultCryptoError),
 
     #[error("{0}")]

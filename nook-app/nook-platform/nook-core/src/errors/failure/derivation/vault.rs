@@ -26,6 +26,7 @@ impl From<&VaultError> for NookFailure {
             VaultError::Event(inner) => Self::from(inner),
             VaultError::Enrollment(inner) => Self::from(inner),
             VaultError::Validation(inner) => Self::from(inner),
+            VaultError::ProviderValidation(error) => Self::Validation(ValidationKind::from(error)),
             VaultError::VaultCrypto(inner) => Self::from(inner),
             VaultError::VaultFormat(inner) => Self::from(inner),
             VaultError::SecretPayload(inner) => Self::from(inner),

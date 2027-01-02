@@ -11,7 +11,7 @@ impl From<&MultiDeviceError> for NookFailure {
             MultiDeviceError::Validation(inner) => Self::from(inner),
             MultiDeviceError::VaultCrypto(inner) => Self::from(inner),
             MultiDeviceError::Age(inner) => Self::from(inner),
-            MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. } => {
+            MultiDeviceError::AppKeyBelongsToAnotherKeyring => {
                 Self::Refusal(Refusal::Invite(InviteRefusal::KeyInUse))
             }
             MultiDeviceError::SentinelCeremonyRequired => {
@@ -25,19 +25,19 @@ impl From<&MultiDeviceError> for NookFailure {
             | MultiDeviceError::InvalidDeviceIdentity(_)
             | MultiDeviceError::KeyringLabelEmpty
             | MultiDeviceError::DuplicateKeyring
-            | MultiDeviceError::KeyringNotFound { .. }
+            | MultiDeviceError::KeyringNotFound
             | MultiDeviceError::KeyringEnrollmentRequired
             | MultiDeviceError::RetiredAppKey
             | MultiDeviceError::DuplicateVaultOwnership { .. }
-            | MultiDeviceError::AppKeyRevokedFromKeyring { .. }
-            | MultiDeviceError::AppKeyNotKeyringMember { .. }
-            | MultiDeviceError::KeyringAlreadyInUse { .. }
-            | MultiDeviceError::PasskeySignerNotListed { .. }
-            | MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. }
+            | MultiDeviceError::AppKeyRevokedFromKeyring
+            | MultiDeviceError::AppKeyNotKeyringMember
+            | MultiDeviceError::KeyringAlreadyInUse
+            | MultiDeviceError::PasskeySignerNotListed
+            | MultiDeviceError::ReplicatedKeyringAlreadyLocal
             | MultiDeviceError::StaleVaultDekEpoch { .. }
             | MultiDeviceError::DuplicateAppKeyOwnership { .. }
             | MultiDeviceError::InvalidKeyringSelection
-            | MultiDeviceError::StagedKeyringConflict { .. }
+            | MultiDeviceError::StagedKeyringConflict
             | MultiDeviceError::UnsealedProviderCredential(_)
             | MultiDeviceError::JoinRequestJson(_)
             | MultiDeviceError::MemberEntrySerialize(_)

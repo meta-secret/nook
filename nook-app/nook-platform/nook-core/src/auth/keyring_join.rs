@@ -110,7 +110,7 @@ impl KeyringJoinKey<'_> {
             Ok(KeyringInvitationBinding::AlreadyBound) => {
                 Err(EventError::from(KeyringControlError::AlreadyBound).into())
             }
-            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. }) => {
+            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring) => {
                 Ok(KeyringConnectionKey::NewAppKey)
             }
             Err(refused) => Err(refused.into()),
@@ -185,10 +185,7 @@ impl KeyringJoinCompletion<'_> {
                 if member.keys.signing_public_key
                     != crate::DeviceSigningPublicKey::from(self.signer)
                 {
-                    return Err(MultiDeviceError::PasskeySignerNotListed {
-                        keyring_id: self.state.keyring_id.to_string(),
-                    }
-                    .into());
+                    return Err(MultiDeviceError::PasskeySignerNotListed.into());
                 }
                 Ok(KeyringJoinCompletionPlan::Join(
                     self.directory

@@ -137,12 +137,12 @@ impl AppliedAppend<'_> {
             .map_err(|rejection| rejection.cause)?;
         match inserted.status {
             KeyringEventInsertStatus::Applied => Ok(inserted.log),
-            KeyringEventInsertStatus::Pending { .. }
-            | KeyringEventInsertStatus::Quarantined { .. }
-            | KeyringEventInsertStatus::Duplicate => Err(EventError::from(
-                KeyringControlError::RecoveryDidNotApply(inserted.status),
-            )
-            .into()),
+            KeyringEventInsertStatus::Quarantined { reason } => {
+                Err(EventError::from(KeyringControlError::RecoveryQuarantined(reason)).into())
+            }
+            KeyringEventInsertStatus::Pending { .. } | KeyringEventInsertStatus::Duplicate => Err(
+                EventError::from(KeyringControlError::RecoveryDidNotApply(inserted.status)).into(),
+            ),
         }
     }
 }
@@ -614,6 +614,42 @@ mod tests {
         });
         let applied = keyring.append(write.operations?)?;
         assert_eq!(applied.state()?.recovery_members().count(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn quarantined_recovery_append_keeps_the_policy_cause() -> anyhow::Result<()> {
+        use nook_event_log::KeyringEventRejection;
+        use std::error::Error;
+
+        let keyring = Keyring::empty()?;
+        let outsider = Device::new()?;
+        let event = keyring.log.build_append(
+            vec![KeyringControlOperation::MemberRenamed {
+                app_id: keyring.laptop.app.app_id().clone(),
+                label: MemberLabel::from("Taken over".to_owned()),
+            }],
+            &KeyringEventSigning {
+                signing_key: outsider.signer.signing_key(),
+                created_at: &keyring.at,
+            },
+        )?;
+        let refused = AppliedAppend {
+            log: &keyring.log,
+            event: &event,
+        }
+        .insert();
+        let Err(VaultError::Event(EventError::KeyringControlInvalid(cause))) = refused else {
+            anyhow::bail!("expected a keyring event refusal");
+        };
+        assert!(matches!(cause, KeyringControlError::RecoveryQuarantined(_)));
+        assert!(matches!(
+            cause
+                .source()
+                .and_then(Error::source)
+                .and_then(|reason| reason.downcast_ref::<KeyringEventRejection>()),
+            Some(KeyringEventRejection::NonMember(_))
+        ));
         Ok(())
     }
 

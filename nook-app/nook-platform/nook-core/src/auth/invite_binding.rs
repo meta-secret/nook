@@ -67,7 +67,7 @@ mod tests {
         }
         .invite_binding();
 
-        let Err(refusal @ MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. }) = refused else {
+        let Err(refusal @ MultiDeviceError::AppKeyBelongsToAnotherKeyring) = refused else {
             anyhow::bail!("expected the key-in-use refusal, got {refused:?}");
         };
         let failure = NookFailure::from(&refusal);
