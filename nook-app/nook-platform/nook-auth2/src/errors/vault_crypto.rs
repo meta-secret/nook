@@ -1,7 +1,7 @@
 //! Symmetric vault encryption (age scrypt) errors.
 
 use super::age_crypto::AgeCryptoError;
-use super::{AgeHeaderError, AgeReadError};
+use super::{AgeEncryptionSetupError, AgeHeaderError, AgeReadError};
 use std::{io, str::Utf8Error};
 use thiserror::Error;
 
@@ -22,7 +22,7 @@ pub type VaultCryptoResult<T> = Result<T, VaultCryptoError>;
 #[strum_discriminants(doc = "Which vault encryption step failed, without its library message.")]
 pub enum VaultCryptoError {
     #[error("Encryption setup error: {0}")]
-    EncryptSetup(#[source] age::EncryptError),
+    EncryptSetup(#[source] Box<AgeEncryptionSetupError>),
 
     #[error("Armor wrap error: {0}")]
     ArmorWrap(#[source] io::Error),

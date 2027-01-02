@@ -4,6 +4,12 @@ use super::{AgeHeaderError, AgeReadError};
 use std::{io, str::Utf8Error};
 use thiserror::Error;
 
+/// Keep age's potentially large recipient-label sets out of enclosing error
+/// values. Boxing this owner preserves the library error as its source.
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub struct AgeEncryptionSetupError(#[source] pub(crate) age::EncryptError);
+
 #[derive(Debug, Error, strum::EnumDiscriminants)]
 #[strum_discriminants(name(AgeCryptoErrorKind))]
 #[strum_discriminants(derive(serde::Serialize, serde::Deserialize, tsify::Tsify))]
@@ -11,7 +17,7 @@ use thiserror::Error;
 #[strum_discriminants(doc = "Which age operation failed, without its library message.")]
 pub enum AgeCryptoError {
     #[error("Age encryption setup error: {0}")]
-    EncryptSetup(#[source] age::EncryptError),
+    EncryptSetup(#[source] Box<AgeEncryptionSetupError>),
 
     #[error("Age armor wrap error: {0}")]
     ArmorWrap(#[source] io::Error),
@@ -41,7 +47,7 @@ pub enum AgeCryptoError {
     Read(#[source] AgeReadError),
 
     #[error("Envelope encryption setup error: {0}")]
-    EnvelopeEncryptSetup(#[source] age::EncryptError),
+    EnvelopeEncryptSetup(#[source] Box<AgeEncryptionSetupError>),
 
     #[error("Envelope armor wrap error: {0}")]
     EnvelopeArmorWrap(#[source] io::Error),
@@ -69,4 +75,34 @@ pub enum AgeCryptoError {
 
     #[error("Envelope read error: {0}")]
     EnvelopeRead(#[source] AgeReadError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AgeCryptoError, AgeCryptoErrorKind, AgeEncryptionSetupError};
+    use age::{EncryptError, Encryptor};
+    use std::{error::Error, iter};
+
+    #[test]
+    fn encryption_setup_retains_the_age_failure() -> anyhow::Result<()> {
+        let Err(error) = Encryptor::with_recipients(iter::empty())
+            .map_err(AgeEncryptionSetupError)
+            .map_err(Box::new)
+            .map_err(AgeCryptoError::EncryptSetup)
+        else {
+            anyhow::bail!("age accepted an empty recipient list");
+        };
+        assert_eq!(
+            AgeCryptoErrorKind::from(&error),
+            AgeCryptoErrorKind::EncryptSetup
+        );
+        assert!(matches!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(|cause| cause.downcast_ref::<EncryptError>()),
+            Some(EncryptError::MissingRecipients)
+        ));
+        Ok(())
+    }
 }

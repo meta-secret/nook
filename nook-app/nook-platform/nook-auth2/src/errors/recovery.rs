@@ -1,5 +1,7 @@
 //! Recovery sealing preserves library causes without retaining malformed keys.
-use super::{AgeHeaderError, AgeReadError, DeviceIdentityError, JsonInputError};
+use super::{
+    AgeEncryptionSetupError, AgeHeaderError, AgeReadError, DeviceIdentityError, JsonInputError,
+};
 use std::{io, str::Utf8Error};
 use thiserror::Error;
 
@@ -8,7 +10,7 @@ pub enum RecoverySealError {
     #[error("{0}")]
     Serialize(#[source] serde_json::Error),
     #[error("{0}")]
-    EncryptSetup(#[source] age::EncryptError),
+    EncryptSetup(#[source] Box<AgeEncryptionSetupError>),
     #[error("{0}")]
     Write(#[source] io::Error),
     #[error("{0}")]

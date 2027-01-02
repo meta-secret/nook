@@ -4,7 +4,8 @@ use std::{
 };
 
 use crate::errors::{
-    AgeHeaderError, VaultCryptoError, VaultCryptoResult, VaultDecryptionSetupError,
+    AgeEncryptionSetupError, AgeHeaderError, VaultCryptoError, VaultCryptoResult,
+    VaultDecryptionSetupError,
 };
 use crate::wire::DecryptedBytes;
 use crate::{AgeArmoredCiphertext, DecryptedPlaintext, SymmetricKey};
@@ -113,6 +114,8 @@ impl VaultCrypto {
 
         let encryptor =
             age::Encryptor::with_recipients(iter::once(&self.recipient as &dyn age::Recipient))
+                .map_err(AgeEncryptionSetupError)
+                .map_err(Box::new)
                 .map_err(VaultCryptoError::EncryptSetup)?;
 
         let mut armored = Vec::new();

@@ -147,7 +147,7 @@ pub use auth::sentinel_unlock::{
 pub use crypto::vault_crypto::VaultCrypto;
 pub use errors::ProtectionFieldError as Base64Failure;
 pub use errors::{
-    AgeCryptoError, AgeCryptoErrorKind, AgeHeaderError, AgeReadError,
+    AgeCryptoError, AgeCryptoErrorKind, AgeEncryptionSetupError, AgeHeaderError, AgeReadError,
     AuthenticatorIssuerHostsError, AuthenticatorSecretError, AuthenticatorUriError,
     CalendarDateError, CompressedPayloadError, CreditCardExpirationError, DeviceIdentityError,
     DeviceIdentityFailure, DeviceKeyDecryptionError, DeviceKeyDerivationError,

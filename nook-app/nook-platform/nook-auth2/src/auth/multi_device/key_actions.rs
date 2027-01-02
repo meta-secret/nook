@@ -10,7 +10,9 @@ use super::{
     AppKey, AuthEnvelopes, JoinRequest, StoredSecretRecord, SymmetricKey, VaultKeys,
     VaultMetaRecord, VaultMetaState,
 };
-use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult, ValidationResult};
+use crate::errors::{
+    AgeCryptoError, AgeEncryptionSetupError, MultiDeviceError, MultiDeviceResult, ValidationResult,
+};
 use crate::wire::DecryptedBytes;
 use crate::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
@@ -325,6 +327,8 @@ impl<'a> AgeCiphertextSeal<'a> {
 
         let encryptor =
             age::Encryptor::with_recipients(iter::once(self.recipient as &dyn age::Recipient))
+                .map_err(AgeEncryptionSetupError)
+                .map_err(Box::new)
                 .map_err(AgeCryptoError::EncryptSetup)?;
         let mut armored = Vec::new();
         let armor_writer = ArmoredWriter::wrap_output(&mut armored, Format::AsciiArmor)
