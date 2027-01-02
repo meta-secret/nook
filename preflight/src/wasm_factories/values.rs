@@ -13,7 +13,7 @@ enum WasmValueSource<'tree> {
 
 impl<'tree> From<Node<'tree>> for WasmValueSource<'tree> {
     fn from(node: Node<'tree>) -> Self {
-        let operand = match node.kind() {
+        let Some(operand) = (match node.kind() {
             _ if node.is_missing() || node.is_error() => return Self::Incomplete,
             "sequence_expression" | "await_expression" => {
                 let mut cursor = node.walk();
@@ -27,10 +27,10 @@ impl<'tree> From<Node<'tree>> for WasmValueSource<'tree> {
                 match node.child_by_field_name("operator") {
                     // A callable or instance is truthy. On the left of &&
                     // it can only cause evaluation of the right operand.
-                    Some(operator) if matches!(operator.kind(), "&&" | "&&=" | "||=" | "??=") => {
+                    Some(operator) if matches!(operator.kind(), "&&" | "&&=") => {
                         node.child_by_field_name("right")
                     }
-                    Some(operator) if matches!(operator.kind(), "||" | "??") => {
+                    Some(operator) if matches!(operator.kind(), "||" | "??" | "||=" | "??=") => {
                         return Self::LogicalChoice;
                     }
                     Some(_) => return Self::Direct,
@@ -38,11 +38,10 @@ impl<'tree> From<Node<'tree>> for WasmValueSource<'tree> {
                 }
             }
             _ => return Self::Direct,
+        }) else {
+            return Self::Incomplete;
         };
-        match operand {
-            Some(value) => Self::Operand(value),
-            None => Self::Incomplete,
-        }
+        Self::Operand(operand)
     }
 }
 
@@ -66,11 +65,11 @@ impl<'tree> From<Node<'tree>> for ExpressionValue<'tree> {
                 WasmValueSource::LogicalChoice => ["left", "right"],
                 WasmValueSource::Incomplete => return Self::Incomplete,
             };
-            let arms = fields.map(|field| node.child_by_field_name(field));
-            return match arms {
-                [Some(left), Some(right)] => Self::Choice([left, right]),
-                [None, _] | [_, None] => Self::Incomplete,
+            let [Some(left), Some(right)] = fields.map(|field| node.child_by_field_name(field))
+            else {
+                return Self::Incomplete;
             };
+            return Self::Choice([left, right]);
         }
     }
 }
