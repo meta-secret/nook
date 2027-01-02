@@ -5,7 +5,7 @@ use super::{
     File, GitHubRepository, GitHubRequest, GitHubStorageClient, GitSha, Inventory, NookError,
     ObservedListing, Revision,
 };
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{InventoryError, ProviderRequestExt};
 use nook_core::{GitHubObject, GitHubRequest as Operation};
 use reqwest::{Method, StatusCode};
 use serde::Deserialize;
@@ -115,7 +115,7 @@ impl GitHubRepository<'_> {
             head,
         }
         .endpoint(&prior.scope.repository)
-        .map_err(|_| NookError::CloudInventoryConflict)?;
+        .map_err(InventoryError::Endpoint)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,

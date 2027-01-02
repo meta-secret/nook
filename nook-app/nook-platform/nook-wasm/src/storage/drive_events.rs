@@ -10,10 +10,11 @@ mod changes;
 mod files;
 mod listing;
 mod publication;
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{ProviderRequestExt, ResponseError};
 pub(crate) use changes::{DriveCheckpoint, DriveDiscovery, DriveProbe};
+pub(super) use files::DriveFileIdError;
 use files::{DriveFileId, ListedEventFiles};
-use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
+use nook_core::{DriveRequest, EventError, ProtocolViolation};
 pub(crate) use publication::DrivePublication;
 use publication::{DriveEventLookup, VerifiedDriveWrite};
 
@@ -86,7 +87,7 @@ struct AcceptedDriveEvent {
 }
 enum DriveCandidateSelection {
     NoFiles,
-    Malformed,
+    Malformed(EventError),
     Mismatched,
     Accepted(Box<AcceptedDriveEvent>),
 }
@@ -97,7 +98,7 @@ impl DriveCandidateSelection {
         use nook_core::EventCopyComparison;
         let Self::Accepted(other) = incoming else {
             return Ok(match self {
-                Self::NoFiles | Self::Malformed => incoming,
+                Self::NoFiles | Self::Malformed(_) => incoming,
                 Self::Accepted(_) | Self::Mismatched => self,
             });
         };
@@ -116,8 +117,8 @@ impl DriveCandidateSelection {
     fn read(self) -> Result<RemoteEventRead, NookError> {
         match self {
             Self::NoFiles => Ok(RemoteEventRead::Unavailable),
-            Self::Malformed => {
-                Err(DriveRequest::EventRead.malformed(AnswerDefect::UnexpectedShape))
+            Self::Malformed(cause) => {
+                Err(DriveRequest::EventRead.response_error(ResponseError::Document(cause)))
             }
             Self::Mismatched => {
                 Err(DriveRequest::EventRead.protocol(ProtocolViolation::UnexpectedEvent))
@@ -130,7 +131,7 @@ impl DriveCandidateSelection {
     fn stored_copy(self) -> RemoteEventRead {
         match self {
             Self::Accepted(event) => RemoteEventRead::Retrieved(event.bytes),
-            Self::NoFiles | Self::Malformed | Self::Mismatched => RemoteEventRead::Unavailable,
+            Self::NoFiles | Self::Malformed(_) | Self::Mismatched => RemoteEventRead::Unavailable,
         }
     }
 }
@@ -213,7 +214,7 @@ impl DriveEventStore<'_> {
 /// `appProperties.event_id`. Name-only `{digest}.yaml` junk is ignored so assess
 /// / sync do not download leftover non-event files.
 impl TryFrom<&DriveEventFile> for ListedEvent {
-    type Error = NookError;
+    type Error = EventError;
 
     fn try_from(file: &DriveEventFile) -> Result<Self, Self::Error> {
         let EventAttestation::Declared(id) = &file.app_properties else {
@@ -288,15 +289,15 @@ impl DriveEventCandidates<'_> {
                 location,
             ) {
                 (Ok(event), _) => event,
-                (Err(nook_core::EventError::ParseStoredEvent(_)), EventLogLocation::Keyring(_))
-                | (Err(_), EventLogLocation::Vault(_)) => {
-                    selected = selected.include(DriveCandidateSelection::Malformed)?;
+                (Err(cause @ EventError::ParseStoredEvent(_)), EventLogLocation::Keyring(_))
+                | (Err(cause), EventLogLocation::Vault(_)) => {
+                    selected = selected.include(DriveCandidateSelection::Malformed(cause))?;
                     continue;
                 }
                 // Never discard an invalid signature as an unrelated duplicate.
-                (Err(_), EventLogLocation::Keyring(_)) => {
+                (Err(cause), EventLogLocation::Keyring(_)) => {
                     return Err(
-                        DriveRequest::EventRead.protocol(ProtocolViolation::EventContentDiverged)
+                        DriveRequest::EventRead.response_error(ResponseError::Diverged(cause))
                     );
                 }
             };
@@ -305,7 +306,7 @@ impl DriveEventCandidates<'_> {
                     DriveCandidateSelection::Accepted(Box::new(AcceptedDriveEvent { event, bytes }))
                 }
                 Ok(_) => DriveCandidateSelection::Mismatched,
-                Err(_) => DriveCandidateSelection::Malformed,
+                Err(cause) => DriveCandidateSelection::Malformed(cause),
             };
             selected = selected.include(candidate)?;
         }
@@ -468,7 +469,7 @@ impl DriveEventStore<'_> {
         let bytes = download
             .bytes()
             .await
-            .map_err(|_| DriveRequest::EventRead.malformed(AnswerDefect::Unreadable))?;
+            .map_err(|error| DriveRequest::EventRead.response_error(error))?;
         Ok(bytes.to_vec().into())
     }
 }
@@ -517,6 +518,7 @@ mod tests {
     use super::*;
     use crate::storage::checked_event_write::tests::EventFixture;
     use nook_core::{Ed25519Signature, StoreId, VaultEvent};
+    use std::error::Error;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -555,7 +557,7 @@ mod tests {
         )
     )]
     fn a_malformed_group_is_not_a_missing_drive_event() -> anyhow::Result<()> {
-        use nook_core::{ProviderFailure, ProviderFailureCause, ProviderRequest};
+        use nook_core::{AnswerDefect, ProviderFailure, ProviderFailureCause, ProviderRequest};
         let EventFixture { event_id, .. } = EventFixture::new()?;
         let location = EventLogLocation::Keyring(nook_core::KeyringId::generate()?);
         let malformed = || {
@@ -567,13 +569,25 @@ mod tests {
             .select()
         };
         assert_eq!(malformed()?.stored_copy(), RemoteEventRead::Unavailable);
-        assert!(matches!(
-            malformed()?.read(),
-            Err(NookError::Provider(ProviderFailure {
+        let Err(error) = malformed()?.read() else {
+            anyhow::bail!("malformed event was accepted")
+        };
+        assert_eq!(
+            nook_core::NookFailure::from(&error),
+            nook_core::NookFailure::Provider(ProviderFailure {
                 request: ProviderRequest::GoogleDrive(DriveRequest::EventRead),
                 cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
-            }))
-        ));
+            })
+        );
+
+        assert!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(Error::source)
+                .is_some_and(|cause| cause.is::<nook_core::EventError>())
+        );
+        assert!(!format!("{error:?}").contains("{bad:"));
         let absent = DriveEventCandidates {
             location: &location,
             event_id: &event_id,

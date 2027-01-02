@@ -128,7 +128,8 @@ impl DriveDiscovery {
                     id: event.id.clone(),
                     checksum: DriveChecksum::Unknown,
                 };
-                let file = DriveFileId::try_from(file).map_err(|_| DriveCheckpoint::invalid())?;
+                let file = DriveFileId::try_from(file)
+                    .map_err(|error| DriveRequest::ChangesList.response_error(error))?;
                 if file == parent || files.insert(file, indexed).is_some() {
                     return Err(DriveCheckpoint::invalid());
                 }

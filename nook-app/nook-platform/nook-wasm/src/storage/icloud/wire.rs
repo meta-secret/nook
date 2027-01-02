@@ -2,8 +2,8 @@
 use super::diagnostics::{CloudKitRequest, ServerError};
 use crate::NookError;
 use nook_core::{
-    AnswerDefect, EventId, EventStorageText, ICloudRequest, ICloudSharedTarget, ICloudViolation,
-    ProtocolViolation, ProviderFailureCause,
+    AnswerDefect, EventError, EventId, EventStorageText, ICloudRequest, ICloudSharedTarget,
+    ICloudViolation, ProtocolViolation, ProviderFailureCause,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -351,10 +351,10 @@ pub(super) enum RecordLookup {
     Missing,
     Loaded(ICloudRecord),
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) enum EventIdentity {
     Missing,
-    Invalid,
+    Invalid(EventError),
     Declared(EventId),
     /// Listings and change feeds accept the parsed ID. An addressed read
     /// or write acknowledgement requires the original canonical spelling.
@@ -369,7 +369,7 @@ impl From<FieldText> for EventIdentity {
         match EventId::parse(&raw) {
             Ok(id) if raw.trim() == raw => Self::Declared(id),
             Ok(id) => Self::Padded(id),
-            Err(_) => Self::Invalid,
+            Err(source) => Self::Invalid(source),
         }
     }
 }

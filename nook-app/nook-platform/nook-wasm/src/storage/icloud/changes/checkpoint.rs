@@ -9,7 +9,7 @@ use super::{
 };
 use crate::NookError;
 use crate::storage::icloud::{ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT};
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{InventoryError, ProviderRequestExt};
 use crate::storage::{ICloudResume, ResumeRevision};
 use nook_core::ICloudRequest;
 use nook_core::{
@@ -157,7 +157,7 @@ impl ICloudCheckpoint {
             placed.cloudkit_tag(),
             ids,
         ))
-        .map_err(|_| NookError::CloudInventoryConflict)?;
+        .map_err(InventoryError::Encoding)?;
         Ok(Sha256Hex::from_bytes(&encoding))
     }
 }
@@ -449,7 +449,11 @@ mod tests {
             "invalid",
         )])?;
         let mut malformed = f.restored()?;
-        let Err(NookError::Provider(failure)) = f.refresh(&mut malformed).await else {
+        let Err(nook_core::NookFailure::Provider(failure)) = f
+            .refresh(&mut malformed)
+            .await
+            .map_err(|error| nook_core::NookFailure::from(&error))
+        else {
             anyhow::bail!("malformed caller response did not stop discovery");
         };
         assert_eq!(

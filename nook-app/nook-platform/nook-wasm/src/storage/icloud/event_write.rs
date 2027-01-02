@@ -8,7 +8,7 @@
 )]
 
 use super::diagnostics::{CloudKitQuery, CloudKitRequest};
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{ProviderOperationError, ProviderRequestExt, ResponseError};
 use nook_core::{EventCopyComparison, EventStorageText, ICloudRequest, ProtocolViolation};
 use reqwest::Client;
 
@@ -53,7 +53,7 @@ impl<'a> TryFrom<&'a CloudKitWrite<'_>> for ZoneRequest<'a, ICloudCreate<'a>> {
 
     fn try_from(write: &'a CloudKitWrite<'_>) -> Result<Self, Self::Error> {
         let value = EventStorageText::try_from(write.checked.storage())
-            .map_err(|_| NookError::Serialization("Event YAML must be UTF-8".into()))?;
+            .map_err(ProviderOperationError::CloudKitEvent)?;
         let target = write.store.target;
         let record = ICloudCreateRecord {
             record_type: ICLOUD_EVENT_RECORD_TYPE,
@@ -85,30 +85,39 @@ impl CloudKitWrite<'_> {
         self.checked.event_id()
     }
 
-    fn verify_record(self, record: &ICloudRecord) -> Result<(), ProtocolViolation> {
+    fn verify_record(
+        self,
+        record: &ICloudRecord,
+        operation: ICloudRequest,
+    ) -> Result<(), NookError> {
         let content = match (record.location(), record.event_id()) {
             (FieldText::Text(location), EventIdentity::Declared(id))
                 if location == self.store.placed.cloudkit_tag() && &id == self.event_id() =>
             {
                 record.content()
             }
-            _ => return Err(ProtocolViolation::EventContentDiverged),
+            (_, EventIdentity::Invalid(source)) => {
+                return Err(operation.response_error(ResponseError::Diverged(source)));
+            }
+            _ => return Err(operation.protocol(ProtocolViolation::EventContentDiverged)),
         };
         let FieldText::Text(text) = content else {
-            return Err(ProtocolViolation::EventContentDiverged);
+            return Err(operation.protocol(ProtocolViolation::EventContentDiverged));
         };
         match self.checked.compare(&text.into_bytes().into()) {
             EventCopyComparison::KeepExisting | EventCopyComparison::PreferIncoming => Ok(()),
-            EventCopyComparison::Diverged => Err(ProtocolViolation::EventContentDiverged),
+            EventCopyComparison::Diverged => {
+                Err(operation.protocol(ProtocolViolation::EventContentDiverged))
+            }
         }
     }
 
     pub(super) async fn confirm(self) -> Result<(), NookError> {
         let existing = self.store.lookup_record(self.event_id()).await?;
         match existing {
-            RecordLookup::Loaded(record) => self
-                .verify_record(&record)
-                .map_err(|violation| ICloudRequest::RecordLookup.protocol(violation)),
+            RecordLookup::Loaded(record) => {
+                self.verify_record(&record, ICloudRequest::RecordLookup)
+            }
             RecordLookup::Missing => Err(NookError::CloudInventoryConflict),
         }
     }
@@ -136,9 +145,7 @@ impl CloudKitWrite<'_> {
             .lookup(self.store.target, &self.name)
             .map_err(|cause| operation.failure(cause))?
         {
-            RecordLookup::Loaded(record) => self
-                .verify_record(&record)
-                .map_err(|violation| operation.protocol(violation)),
+            RecordLookup::Loaded(record) => self.verify_record(&record, operation),
             RecordLookup::Missing => Err(NookError::CloudInventoryConflict),
         }
     }

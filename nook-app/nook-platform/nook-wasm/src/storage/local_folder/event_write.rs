@@ -9,6 +9,7 @@
 use super::handles::{ChildLookup, FolderCallArgument, FolderObject};
 use super::{FileLookup, FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
 use crate::NookError;
+use crate::storage::provider_request::{ProviderOperationError, folder::FolderMember};
 use crate::storage::provider_vault_listing::CheckedKeyringWrite;
 use js_sys::{JsString, Object};
 use nook_core::{EventId, EventStorageText};
@@ -32,7 +33,7 @@ impl WritableLocalFolderEvent {
         let content: Object = content.unchecked_into();
         FolderObject::from(&self.stream)
             .call_with(FolderCallArgument {
-                name: "write",
+                name: FolderMember::Write,
                 argument: &content,
             })
             .await?;
@@ -43,7 +44,9 @@ impl WritableLocalFolderEvent {
 }
 impl WrittenLocalFolderEvent {
     async fn close(self) -> Result<(), NookError> {
-        FolderObject::from(&self.stream).call("close").await?;
+        FolderObject::from(&self.stream)
+            .call(FolderMember::Close)
+            .await?;
         Ok(())
     }
 }
@@ -55,9 +58,9 @@ impl OpenedLocalFolder {
         write: CheckedKeyringWrite<'_>,
     ) -> Result<(), NookError> {
         let document = EventStorageText::try_from(write.event().storage())
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+            .map_err(ProviderOperationError::FolderEvent)?;
         let content = serde_wasm_bindgen::to_value(&document)
-            .map_err(|error| NookError::Serialization(error.to_string()))?
+            .map_err(|error| ProviderOperationError::FolderContent(error.into()))?
             .unchecked_into::<JsString>();
         let FolderDirectory::Opened(dir) = FolderObject::from(self)
             .event_directory(write.namespace(), ChildLookup::Create)
@@ -134,7 +137,9 @@ impl BrowserEventWrite<'_> {
         else {
             return Err(name.creation_failure());
         };
-        let stream = FolderObject::from(&file).call("createWritable").await?;
+        let stream = FolderObject::from(&file)
+            .call(FolderMember::CreateWritable)
+            .await?;
         WritableLocalFolderEvent { stream }
             .write(self.content)
             .await?
@@ -192,7 +197,8 @@ pub(super) mod tests {
                 method.callback.as_ref(),
             )
             .map_err(|error| {
-                FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture method")
+                FolderFailure::from(error.unchecked_ref::<Object>())
+                    .into_error(FolderOperation::Fixture)
             })?;
             self.callbacks.push(method.callback);
             Ok(())
@@ -224,10 +230,10 @@ pub(super) mod tests {
                 target: &directory,
                 name: "getFileHandle",
                 callback: Closure::new(move |_, options: Object| {
-                    let create = Reflect::get(&options, &JsString::from("create"))
-                        .ok()
-                        .and_then(|value| value.as_bool())
-                        == Some(true);
+                    let create = match Reflect::get(&options, &JsString::from("create")) {
+                        Ok(value) => value.as_bool() == Some(true),
+                        Err(error) => return Promise::reject(&error),
+                    };
                     if create {
                         found.set(true);
                     }
@@ -370,13 +376,16 @@ pub(super) mod tests {
                 .write_into(&fixture.directory)
                 .await
             {
-                Err(NookError::Database(message)) => {
+                Err(
+                    error @ NookError::ProviderOperation(ProviderOperationError::Folder { .. }),
+                ) => {
+                    assert!(!format!("{error:?}").contains("fixture"));
                     assert_eq!(
-                        message,
+                        error.to_string(),
                         if write_rejected {
-                            "write failed: fixture write rejected"
+                            "Database error: write failed: JavaScript error"
                         } else {
-                            "close failed: fixture close rejected"
+                            "Database error: close failed: JavaScript error"
                         }
                     );
                 }
@@ -415,9 +424,7 @@ pub(super) mod tests {
             )
             .await
         {
-            Err(NookError::Event(nook_core::EventError::EventIdMissingPrefix { raw })) => {
-                assert_eq!(raw, "invalid");
-            }
+            Err(NookError::Event(nook_core::EventError::EventIdMissingPrefix)) => {}
             Err(error) => return Err(error.into()),
             Ok(()) => anyhow::bail!("later invalid event id must reject"),
         }

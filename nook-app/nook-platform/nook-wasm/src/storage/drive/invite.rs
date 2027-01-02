@@ -3,10 +3,11 @@
 use super::DriveStorageClient;
 use super::wire::PageCompletion;
 use crate::NookError;
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{ProviderRequestExt, ResponseError};
 use futures_util::TryStreamExt;
-use nook_core::{AnswerDefect, AuthorizedAccountEmail, DriveRequest, ProtocolViolation};
+use nook_core::{AuthorizedAccountEmail, DriveRequest, ProtocolViolation};
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 const NAME: &str = "nook-device-invite.txt";
 const FIELDS: &str = "id,ownedByMe,shared,trashed";
@@ -65,10 +66,21 @@ pub(crate) enum InviteSlot {
 
 pub(crate) struct PrivateFile(String);
 
-#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum InviteCleanup {
     Complete,
-    PreviousFileRetained,
+    PreviousFileRetained(NookError),
+}
+
+impl fmt::Debug for InviteCleanup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Complete => f.write_str("Complete"),
+            Self::PreviousFileRetained(error) => f
+                .debug_tuple("PreviousFileRetained")
+                .field(&nook_core::NookFailure::from(error))
+                .finish(),
+        }
+    }
 }
 
 impl Candidate {
@@ -138,7 +150,7 @@ impl DriveStorageClient<'_> {
             ))
             .await?;
         AuthorizedAccountEmail::try_from(about.user.email_address)
-            .map_err(|_| DriveRequest::About.protocol(ProtocolViolation::InvalidAccount))
+            .map_err(|source| DriveRequest::About.response_error(ResponseError::Account(source)))
     }
 
     pub(crate) async fn invite_slot(&self) -> Result<InviteSlot, NookError> {
@@ -179,7 +191,7 @@ impl DriveStorageClient<'_> {
                 nook_device_invite: "1",
             },
         })
-        .map_err(|_| op.protocol(ProtocolViolation::InvalidTarget))?;
+        .map_err(|source| op.response_error(ResponseError::Invitation(source)))?;
         let body = format!(
             "--nook_invite\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{metadata}\r\n--nook_invite\r\nContent-Type: text/plain\r\n\r\n{code}\r\n--nook_invite--"
         );
@@ -200,9 +212,9 @@ impl DriveStorageClient<'_> {
         // The new invitation is already published. Never lose its only
         // passphrase because cleanup of an older invitation failed.
         if let InviteSlot::Occupied(previous) = slot
-            && previous.trash(self).await.is_err()
+            && let Err(error) = previous.trash(self).await
         {
-            return Ok(InviteCleanup::PreviousFileRetained);
+            return Ok(InviteCleanup::PreviousFileRetained(error));
         }
         Ok(InviteCleanup::Complete)
     }
@@ -227,14 +239,14 @@ impl PrivateFile {
         while let Some(chunk) = stream
             .try_next()
             .await
-            .map_err(|_| op.malformed(AnswerDefect::Unreadable))?
+            .map_err(|error| op.response_error(error))?
         {
             if bytes.len().saturating_add(chunk.len()) > MAX_BYTES {
                 return Err(op.protocol(ProtocolViolation::TransferBudgetExceeded));
             }
             bytes.extend_from_slice(&chunk);
         }
-        String::from_utf8(bytes).map_err(|_| op.malformed(AnswerDefect::NotUtf8))
+        String::from_utf8(bytes).map_err(|error| op.response_error(error.utf8_error()))
     }
 
     pub(crate) async fn trash_matching(
@@ -488,7 +500,18 @@ mod tests {
             let cleanup = drive
                 .publish_invite(InviteSlot::Occupied(previous), "sealed-code")
                 .await?;
-            assert_eq!(cleanup, InviteCleanup::PreviousFileRetained);
+            let InviteCleanup::PreviousFileRetained(cause) = cleanup else {
+                anyhow::bail!("failed retirement was not reported")
+            };
+            assert_eq!(
+                nook_core::NookFailure::from(&cause),
+                nook_core::NookFailure::Provider(nook_core::ProviderFailure {
+                    request: DriveRequest::NamespaceDelete.into(),
+                    cause: nook_core::ProviderFailureCause::Answered(
+                        reqwest::StatusCode::FORBIDDEN.into()
+                    ),
+                })
+            );
             assert_eq!(stub.calls().len(), 2);
             Ok(())
         }

@@ -9,7 +9,7 @@ use std::hash::{Hash, Hasher};
 use std::mem;
 
 use super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{InventoryError, ProviderRequestExt, ResponseError};
 use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderAnswer};
 use nook_core::{
     EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget, PlacedNamespace,
@@ -241,7 +241,7 @@ impl ChangedRecord {
                     .and_then(|event| event.validate_envelope(store))
             }
         }
-        .map_err(|_| NookError::CloudInventoryConflict)?;
+        .map_err(InventoryError::Event)?;
         if &id != expected {
             return Err(NookError::CloudInventoryConflict);
         }
@@ -322,7 +322,7 @@ impl ZoneIndex {
             // deliberately outside all event logs and has no event id.
             if record.record_name == self.target.root_record_name {
                 if location.parse::<ReservedLocation>().is_ok()
-                    && record.event_id() == EventIdentity::Missing
+                    && matches!(record.event_id(), EventIdentity::Missing)
                 {
                     continue;
                 }
@@ -341,9 +341,9 @@ impl ZoneIndex {
                         ICloudRequest::ChangesFetch.malformed(AnswerDefect::UnexpectedShape)
                     );
                 }
-                EventIdentity::Invalid => {
+                EventIdentity::Invalid(source) => {
                     return Err(
-                        ICloudRequest::ChangesFetch.violation(ICloudViolation::EventIdMismatch)
+                        ICloudRequest::ChangesFetch.response_error(ResponseError::Identity(source))
                     );
                 }
             };
@@ -418,11 +418,12 @@ impl ICloudLocation<'_> {
         // The two expired-token statuses can carry a typed refusal. If the
         // response is not that envelope, retain the actual HTTP failure.
         let reply: ChangesResponse = match status {
-            StatusCode::BAD_REQUEST | StatusCode::GONE => operation
-                .decode(response)
-                .await
-                .map_err(|_| operation.answered(status))?,
-            success if success.is_success() => operation.decode(response).await?,
+            status
+                if status.is_success()
+                    || matches!(status, StatusCode::BAD_REQUEST | StatusCode::GONE) =>
+            {
+                operation.decode(response).await?
+            }
             _ => return Err(operation.answered(status)),
         };
         match reply {
