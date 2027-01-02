@@ -674,6 +674,42 @@ register({ string: "connect", call: connect(), ...api });"#,
     }
 
     #[test]
+    fn tracked_properties_respect_shadowing_of_the_lexical_owner() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&rust)?;
+        fs::create_dir_all(&web)?;
+        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"import { connect } from "$app-wasm";
+const tools = { connect };
+function visible(connect: Other) {
+  register({ renamed: (tools.connect), unrelated: tools.missing });
+  const { connect: copied } = tools;
+}
+function other(tools: Other) {
+  register({ hidden: (tools.connect) });
+  const { connect: hiddenCopy } = tools;
+}
+{
+  const tools = local;
+  register({ hiddenByBlock: tools["connect"] });
+  const { connect: hiddenByBlockCopy } = tools;
+}
+register({ stillVisible: tools.connect });"#,
+        )?;
+        let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            findings.iter().map(|v| v.line).collect::<Vec<_>>(),
+            [4, 5, 16]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn malformed_object_names_and_factory_types_stop_a_scan_with_the_literal_cause()
     -> anyhow::Result<()> {
         let checkout = tempfile::tempdir()?;
