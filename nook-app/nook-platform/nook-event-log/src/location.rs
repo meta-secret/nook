@@ -180,24 +180,21 @@ impl<'a> TryFrom<&'a str> for EventPath<'a> {
 
     fn try_from(path: &'a str) -> Result<Self, Self::Error> {
         let mut parts = path.split('/');
-        let [
-            Some(PROVIDER_ROOT_DIR),
-            Some(keyring),
-            Some(folder),
-            Some(EVENTS_DIR),
-            Some(name),
-            None,
-        ]: [_; 6] = array::from_fn(|_| parts.next())
-        else {
-            return Ok(Self::OutsideNamespace);
-        };
-        match name {
-            "" => Ok(Self::OutsideNamespace),
-            _ => {
+        let segments: [_; 6] = array::from_fn(|_| parts.next());
+        match segments {
+            [
+                Some(PROVIDER_ROOT_DIR),
+                Some(keyring),
+                Some(folder),
+                Some(EVENTS_DIR),
+                Some(name),
+                None,
+            ] if !name.is_empty() => {
                 let keyring = ExactKeyringSegment::try_from(keyring)?;
                 let namespace = keyring.place(EventLogFolder::try_from(folder)?);
                 Ok(Self::File(PlacedFile { namespace, name }))
             }
+            _ => Ok(Self::OutsideNamespace),
         }
     }
 }

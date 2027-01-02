@@ -140,9 +140,9 @@ impl LocalEnvelopes<'_> {
             return Ok(ResolvedAccess::JoinPending);
         }
         let Some((&first, rows)) = self.rows.split_first() else {
-            return Ok(match ids.is_empty() {
-                true => ResolvedAccess::AuthRowMissing,
-                false => ResolvedAccess::DeviceIdentityMismatch,
+            return Ok(match ids.first() {
+                None => ResolvedAccess::AuthRowMissing,
+                Some(_) => ResolvedAccess::DeviceIdentityMismatch,
             });
         };
         let envelopes = match AuthEnvelopes::try_from(first) {

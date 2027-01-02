@@ -130,7 +130,7 @@ impl Release {
         match stamp.version {
             version if version == parsed.to_string() => {}
             _ => return Err(BuildRejection::VersionMismatch),
-        };
+        }
         let path = self.path();
         match stamp.mount {
             BuildMount::Current => {}

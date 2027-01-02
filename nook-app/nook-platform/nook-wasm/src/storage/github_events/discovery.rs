@@ -166,13 +166,11 @@ impl Inventory {
             }
             VaultPlacement::Unfiled | VaultPlacement::Filed(_) => {}
         }
-        match self.blobs.insert(id, file.sha) {
-            Some(_) => Err(NookError::CloudInventoryConflict),
-            None => {
-                self.placement = VaultPlacement::Filed(placed);
-                Ok(self)
-            }
-        }
+        let None = self.blobs.insert(id, file.sha) else {
+            return Err(NookError::CloudInventoryConflict);
+        };
+        self.placement = VaultPlacement::Filed(placed);
+        Ok(self)
     }
 
     // A newly advertised name may already exist locally (another provider

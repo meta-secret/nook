@@ -311,9 +311,9 @@ impl NonBlankImportText {
     #[must_use]
     pub(super) fn join(self, remaining: &[Self]) -> Self {
         const SEPARATOR: &str = ", ";
-        if let [] = remaining {
+        let [_, ..] = remaining else {
             return self;
-        }
+        };
         let capacity = remaining.iter().fold(self.text.len(), |size, next| {
             size + SEPARATOR.len() + next.text.len()
         });
@@ -417,9 +417,9 @@ where
                 value,
             });
         }
-        if let [] = lines.as_slice() {
+        let [_, ..] = lines.as_slice() else {
             return;
-        }
+        };
 
         // A growing String could free the old allocation before zeroization.
         let mut rendered = size.allocate();
