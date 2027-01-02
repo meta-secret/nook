@@ -25,7 +25,7 @@ use base64::{
         DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig, general_purpose::URL_SAFE_NO_PAD,
     },
 };
-use credential::Credential;
+use credential::{Credential, MessagePackRejection};
 use nook_auth2::Base64Failure;
 use secrecy::ExposeSecret;
 use serde::{Deserialize, de::IgnoredAny};
@@ -99,6 +99,10 @@ pub(super) enum ProtonPasskeyRejection {
         #[source]
         source: Base64Failure,
     },
+    #[error("invalid Proton Pass passkey envelope")]
+    EnvelopeDecode(#[source] MessagePackRejection),
+    #[error("invalid Proton Pass credential content")]
+    CredentialDecode(#[source] MessagePackRejection),
     #[error("invalid Proton Pass passkey")]
     Credential(#[from] PasskeyImportRejection),
 }
@@ -114,6 +118,8 @@ impl From<ProtonPasskeyRejection> for Reason {
         match rejection {
             ProtonPasskeyRejection::Skipped(reason) => reason,
             ProtonPasskeyRejection::Encoding { field, .. } => Self::Base64(field),
+            ProtonPasskeyRejection::EnvelopeDecode(error) => Self::EnvelopeDecode(error.into()),
+            ProtonPasskeyRejection::CredentialDecode(error) => Self::CredentialDecode(error.into()),
             ProtonPasskeyRejection::Credential(error) => Self::from(error),
         }
     }
@@ -528,6 +534,38 @@ mod tests {
             serde_json::from_str(include_str!("../../fixtures/synthetic_proton_passkey.json"))?;
         let plan = UpstreamPasskey::plan(&[key])?;
         assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
+        Ok(())
+    }
+
+    #[test]
+    fn nested_messagepack_keeps_depth_failure_until_the_report_counts_it() -> anyhow::Result<()> {
+        use rmp_serde::decode::Error as DecodeError;
+        use std::error::Error;
+
+        // One unknown member with nested single-element arrays exercises
+        // the decoder's limit even when the member would be ignored.
+        let mut nested = vec![0x81, 0xa1, b'x'];
+        nested.extend([0x91; 12]);
+        nested.push(0xc0);
+        let envelope = rmp_serde::to_vec_named(&json!({"v": 1, "c": &nested}))?;
+        for (bytes, expected) in [
+            (&nested, Reason::EnvelopeDecode(Failure::DepthLimit)),
+            (&envelope, Reason::CredentialDecode(Failure::DepthLimit)),
+        ] {
+            let entry = json!({"content": STANDARD.encode(bytes)});
+            let key: super::ExportedKey = serde_json::from_value(entry.clone())?;
+            let Err(rejection) = SecretValue::try_from(key) else {
+                anyhow::bail!("overly nested MessagePack was accepted");
+            };
+            assert!(matches!(
+                rejection
+                    .source()
+                    .and_then(Error::source)
+                    .and_then(<dyn Error>::downcast_ref::<DecodeError>),
+                Some(DecodeError::DepthLimitExceeded)
+            ));
+            UpstreamPasskey::assert_skipped([(entry, expected)])?;
+        }
         Ok(())
     }
 

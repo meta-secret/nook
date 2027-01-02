@@ -11,6 +11,7 @@
 //! (`protonpasskey.rs`) converted from the passkey-rs `CoseKey`
 //! (`protonpasskeyserializer.rs`). Members Nook does not need are ignored so
 //! newer upstream fields do not reject a usable credential.
+use super::ProtonPasskeyRejection;
 use crate::secrets::passkey_import::ImportedEs256Key;
 use crate::{
     ProtonPassMessagePackFailure as Failure, ProtonPassPasskeyAlgorithm as Algorithm,
@@ -38,31 +39,66 @@ const P256: i128 = 1;
 struct MessagePack<'a>(&'a [u8]);
 
 impl MessagePack<'_> {
-    fn decode<T: DeserializeOwned>(&self) -> Result<T, Failure> {
+    fn decode<T: DeserializeOwned>(&self) -> Result<T, MessagePackRejection> {
         let mut decoder = rmp_serde::Deserializer::new(Cursor::new(self.0));
         decoder.set_max_depth(12);
-        let value = T::deserialize(&mut decoder).map_err(|error| Failure::from(&error))?;
+        let value = T::deserialize(&mut decoder)?;
         if decoder.position() != self.0.len() as u64 {
-            return Err(Failure::TrailingBytes);
+            return Err(Failure::TrailingBytes.into());
         }
         Ok(value)
     }
 }
 
-impl From<&DecodeError> for Failure {
-    /// Keep the decoder's category. Serde messages are classified by their
-    /// fixed prefix; only required member names from this format survive.
-    fn from(error: &DecodeError) -> Self {
-        match error {
-            DecodeError::InvalidMarkerRead(_) | DecodeError::InvalidDataRead(_) => Self::Truncated,
-            DecodeError::TypeMismatch(_) => Self::TypeMismatch,
-            DecodeError::OutOfRange => Self::OutOfRange,
-            DecodeError::LengthMismatch(_) => Self::LengthMismatch,
-            DecodeError::Utf8Error(_) => Self::InvalidUtf8,
-            DecodeError::DepthLimitExceeded => Self::DepthLimit,
-            DecodeError::Uncategorized(message) | DecodeError::Syntax(message) => {
-                Self::from_serde_message(message)
+/// Private fields keep input-bearing decoder variants out of the error chain.
+#[derive(Debug, thiserror::Error)]
+#[error("invalid MessagePack data: {reason:?}")]
+pub(in super::super) struct MessagePackRejection {
+    reason: Failure,
+    #[source]
+    source: Option<DecodeError>,
+}
+
+impl From<Failure> for MessagePackRejection {
+    fn from(reason: Failure) -> Self {
+        Self {
+            reason,
+            source: None,
+        }
+    }
+}
+
+impl From<MessagePackRejection> for Failure {
+    fn from(rejection: MessagePackRejection) -> Self {
+        rejection.reason
+    }
+}
+
+impl From<DecodeError> for MessagePackRejection {
+    fn from(error: DecodeError) -> Self {
+        let reason = match &error {
+            DecodeError::OutOfRange => Failure::OutOfRange,
+            DecodeError::Utf8Error(_) => Failure::InvalidUtf8,
+            DecodeError::DepthLimitExceeded => Failure::DepthLimit,
+            DecodeError::InvalidMarkerRead(io) | DecodeError::InvalidDataRead(io)
+                if io.get_ref().is_none() =>
+            {
+                Failure::Truncated
             }
+            // A custom I/O cause, marker, declared length or Serde message
+            // can contain data supplied by the exported credential.
+            DecodeError::InvalidMarkerRead(_) | DecodeError::InvalidDataRead(_) => {
+                return Failure::Truncated.into();
+            }
+            DecodeError::TypeMismatch(_) => return Failure::TypeMismatch.into(),
+            DecodeError::LengthMismatch(_) => return Failure::LengthMismatch.into(),
+            DecodeError::Uncategorized(message) | DecodeError::Syntax(message) => {
+                return Failure::from_serde_message(message).into();
+            }
+        };
+        Self {
+            reason,
+            source: Some(error),
         }
     }
 }
@@ -399,16 +435,16 @@ impl<'a> TryFrom<&'a Credential> for ImportedEs256Key<'a> {
 
 impl Credential {
     /// Decode `content` bytes: the version envelope, then the credential.
-    pub(super) fn open(bytes: &[u8]) -> Result<Self, Reason> {
+    pub(super) fn open(bytes: &[u8]) -> Result<Self, ProtonPasskeyRejection> {
         let envelope: Envelope = MessagePack(bytes)
             .decode()
-            .map_err(Reason::EnvelopeDecode)?;
+            .map_err(ProtonPasskeyRejection::EnvelopeDecode)?;
         if envelope.v != CONTENT_FORMAT_VERSION {
-            return Err(Reason::EnvelopeVersion(envelope.v.into()));
+            return Err(Reason::EnvelopeVersion(envelope.v.into()).into());
         }
         MessagePack(&envelope.c)
             .decode()
-            .map_err(Reason::CredentialDecode)
+            .map_err(ProtonPasskeyRejection::CredentialDecode)
     }
 
     pub(super) fn rp_id(&self) -> &str {
@@ -522,6 +558,27 @@ impl Key {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::{error::Error, str::Utf8Error};
+
+    #[test]
+    fn invalid_credential_text_retains_utf8_without_the_rejected_input() -> anyhow::Result<()> {
+        let credential = b"\x81\xa3rid\xa1\xff";
+        let bytes = rmp_serde::to_vec_named(&json!({"v": 1, "c": credential}))?;
+        let Err(rejection) = Credential::open(&bytes) else {
+            anyhow::bail!("invalid credential text was accepted");
+        };
+        let decoder = rejection
+            .source()
+            .and_then(Error::source)
+            .and_then(<dyn Error>::downcast_ref::<DecodeError>)
+            .ok_or_else(|| anyhow::anyhow!("missing MessagePack decoder cause"))?;
+        assert!(decoder.source().is_some_and(<dyn Error>::is::<Utf8Error>));
+        assert_eq!(
+            Reason::from(rejection),
+            Reason::CredentialDecode(Failure::InvalidUtf8)
+        );
+        Ok(())
+    }
 
     #[test]
     fn duplicate_hmac_member_cannot_hide_prf_state_behind_null() {
@@ -530,7 +587,10 @@ mod tests {
         let bytes = b"\x82\xabhmac_secret\x80\xabhmac_secret\xc0";
         assert!(matches!(
             MessagePack(bytes).decode::<Extensions>(),
-            Err(Failure::DuplicateMember(Member::HmacSecret))
+            Err(MessagePackRejection {
+                reason: Failure::DuplicateMember(Member::HmacSecret),
+                ..
+            })
         ));
     }
 
@@ -556,6 +616,10 @@ mod tests {
             ("anything else", Failure::Malformed),
         ] {
             assert_eq!(Failure::from_serde_message(message), expected, "{message}");
+            let rejection = MessagePackRejection::from(DecodeError::Syntax(message.to_owned()));
+            assert!(rejection.source().is_none());
+            assert!(!format!("{rejection:?} {rejection}").contains(message));
+            assert_eq!(Failure::from(rejection), expected);
         }
     }
 
@@ -564,13 +628,13 @@ mod tests {
         let bytes = rmp_serde::to_vec_named(&json!({"v": 1, "c": [1, 2]}))?;
         let (_, truncated) = bytes.split_last().ok_or(anyhow::anyhow!("empty"))?;
         assert_eq!(
-            Credential::open(truncated).err(),
+            Credential::open(truncated).err().map(Reason::from),
             Some(Reason::EnvelopeDecode(Failure::Truncated))
         );
         let mut trailing = bytes.clone();
         trailing.push(0);
         assert_eq!(
-            Credential::open(&trailing).err(),
+            Credential::open(&trailing).err().map(Reason::from),
             Some(Reason::EnvelopeDecode(Failure::TrailingBytes))
         );
         Ok(())
