@@ -703,11 +703,18 @@ const good = actual.connect;"#,
     #[test]
     fn assigned_classes_follow_outer_declarations_and_invocation_boundaries() -> io::Result<()> {
         AliasScript(
-            r#"import { NookVaultManager as Original } from "$app-wasm";
+            r#"import { NookVaultManager as Original, Other } from "$app-wasm";
 let Assigned;
 const early = new Assigned().connect;
 { Assigned = Original; }
 const valid = new Assigned().connect;
+Assigned = Other;
+const stale = new Assigned().connect;
+const current = new Assigned().inspect;
+{ let Assigned; Assigned = Foreign; }
+const preserved = new Assigned().inspect;
+Assigned = Foreign;
+const replaced = new Assigned().inspect;
 let Shadowed;
 { let Shadowed; Shadowed = Original; }
 const unrelated = new Shadowed().connect;
@@ -720,7 +727,19 @@ let Idle;
 function uncalled() { Idle = Original; }
 const never = new Idle().connect;"#,
         )
-        .assert_lines(&[5, 13])
+        .assert_lines(&[5, 8, 10, 20])
+    }
+
+    #[test]
+    fn class_assignment_reads_the_previous_value_before_replacing_it() -> io::Result<()> {
+        AliasScript(
+            r#"import { NookVaultManager as Original } from "$app-wasm";
+let Assigned;
+{ Assigned = Original; }
+Assigned = new Assigned().connect;
+const stale = new Assigned().connect;"#,
+        )
+        .assert_lines(&[4])
     }
 
     #[test]
