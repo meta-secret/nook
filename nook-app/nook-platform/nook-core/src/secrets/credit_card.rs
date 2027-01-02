@@ -2,6 +2,7 @@
 
 use super::personal_data::SensitiveNumber;
 use crate::ValidationError;
+use nook_auth2::CreditCardExpirationError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::mem;
@@ -186,7 +187,7 @@ impl CreditCardSecret {
             return Ok((String::new(), String::new()));
         }
         if month_raw.is_empty() || year_raw.is_empty() {
-            return Err(ValidationError::CreditCardExpirationInvalid);
+            return Err(CreditCardExpirationError::Invalid.into());
         }
 
         let month = CreditCardSecret::parse_month(month_raw)?;
@@ -197,13 +198,11 @@ impl CreditCardSecret {
 
 impl CreditCardSecret {
     fn parse_month(raw: &str) -> Result<u32, ValidationError> {
-        let month: u32 = raw
-            .parse()
-            .map_err(|_| ValidationError::CreditCardExpirationInvalid)?;
+        let month: u32 = raw.parse().map_err(CreditCardExpirationError::Number)?;
         if (1..=12).contains(&month) {
             Ok(month)
         } else {
-            Err(ValidationError::CreditCardExpirationInvalid)
+            Err(CreditCardExpirationError::Invalid.into())
         }
     }
 }
@@ -213,23 +212,19 @@ impl CreditCardSecret {
         let digits = Zeroizing::new(raw.chars().filter(char::is_ascii_digit).collect::<String>());
         match digits.len() {
             2 => {
-                let yy: u32 = digits
-                    .parse()
-                    .map_err(|_| ValidationError::CreditCardExpirationInvalid)?;
+                let yy: u32 = digits.parse().map_err(CreditCardExpirationError::Number)?;
                 // Payment cards use a rolling century window around the current era.
                 Ok(2000 + yy)
             }
             4 => {
-                let year: u32 = digits
-                    .parse()
-                    .map_err(|_| ValidationError::CreditCardExpirationInvalid)?;
+                let year: u32 = digits.parse().map_err(CreditCardExpirationError::Number)?;
                 if (2000..=2100).contains(&year) {
                     Ok(year)
                 } else {
-                    Err(ValidationError::CreditCardExpirationInvalid)
+                    Err(CreditCardExpirationError::Invalid.into())
                 }
             }
-            _ => Err(ValidationError::CreditCardExpirationInvalid),
+            _ => Err(CreditCardExpirationError::Invalid.into()),
         }
     }
 }
@@ -304,7 +299,7 @@ mod tests {
                 cvv: "",
                 notes: ""
             }),
-            Err(ValidationError::CreditCardExpirationInvalid)
+            Err(CreditCardExpirationError::Invalid.into())
         );
         assert_eq!(
             CreditCardSecret::try_from(CreditCardFields {
@@ -367,7 +362,7 @@ mod tests {
                     cvv: "",
                     notes: ""
                 }),
-                Err(ValidationError::CreditCardExpirationInvalid)
+                Err(CreditCardExpirationError::Invalid.into())
             );
         }
 

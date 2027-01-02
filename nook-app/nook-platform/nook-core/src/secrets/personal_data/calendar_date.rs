@@ -23,10 +23,7 @@ enum CalendarMonthPart {
     Month,
 }
 
-/// The text is not an ISO `YYYY-MM-DD` date that exists in the calendar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("expected a real calendar date written as YYYY-MM-DD")]
-pub struct CalendarDateError;
+pub use nook_auth2::CalendarDateError;
 
 /// Whether February has 29 days in a year.
 enum YearLength {
@@ -103,8 +100,12 @@ impl TryFrom<&str> for CalendarMonth {
                     .all(|digit| digit.is_ascii_digit()) => {}
             _ => return Err(CalendarDateError),
         }
-        let year = year.parse::<u16>().map_err(|_| CalendarDateError)?;
-        let month = month.parse::<u8>().map_err(|_| CalendarDateError)?;
+        let year = year
+            .bytes()
+            .fold(0_u16, |value, digit| value * 10 + u16::from(digit - b'0'));
+        let month = month
+            .bytes()
+            .fold(0_u8, |value, digit| value * 10 + (digit - b'0'));
         match (year, month) {
             (1.., 1..=12) => Ok(Self { year, month }),
             _ => Err(CalendarDateError),

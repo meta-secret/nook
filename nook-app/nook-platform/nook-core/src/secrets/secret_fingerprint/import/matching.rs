@@ -6,6 +6,7 @@ use super::{
     CoalescedSecretImport, EncryptedImport, ImportCatalogBuilder, IncomingSecretImport,
     SecretImportDuplicateCount, SecretImportError,
 };
+use crate::secrets::secret_payload::PasskeyPayloadError;
 use crate::vault_session::DecryptedSecretYaml;
 use crate::{
     AgeArmoredCiphertext, EncryptedSecretPayload, EventGraph, ImportedSearchCatalogRowSource,
@@ -248,7 +249,7 @@ impl<'vault> StoredMatch<'_, 'vault> {
                 && (kind == SecretType::Passkey || incoming_type == SecretType::Passkey) =>
             {
                 Err(SecretPayloadError::InvalidPasskey {
-                    reason: "Conflicting passkey record type".to_owned(),
+                    reason: PasskeyPayloadError::RecordTypeConflict,
                 }
                 .into())
             }
@@ -482,7 +483,7 @@ impl MatchedPasskeyIdentity<'_> {
                     || local_key != incoming_key =>
             {
                 Err(SecretPayloadError::InvalidPasskey {
-                    reason: "Conflicting passkey identity or key material".to_owned(),
+                    reason: PasskeyPayloadError::IdentityConflict,
                 }
                 .into())
             }

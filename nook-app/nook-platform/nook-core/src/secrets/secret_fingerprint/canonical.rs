@@ -70,7 +70,7 @@ impl CanonicalSecretFingerprint<'_> {
         let mut mac = self
             .secrets_key
             .hmac_sha256()
-            .map_err(|_| ValidationError::SecretFingerprintKeyInvalid)?;
+            .map_err(ValidationError::SecretFingerprintKeyInvalid)?;
         let CanonicalSecretBytes(bytes) = &self.canonical;
         let FingerprintProfile { domain, scheme } = self.kind.into();
         mac.update(domain);

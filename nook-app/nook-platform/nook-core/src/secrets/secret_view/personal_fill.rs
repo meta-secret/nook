@@ -6,8 +6,8 @@
 //! site-bound, so no origin admission applies.
 
 use crate::{
-    AddressSecret, CalendarDate, CreditCardSecret, PersonSecret, SecretRecord, SecretType,
-    SecretValue,
+    AddressSecret, CalendarDate, CalendarDateError, CreditCardSecret, PersonSecret, SecretRecord,
+    SecretType, SecretValue,
 };
 use std::fmt;
 use zeroize::{Zeroize, Zeroizing};
@@ -105,7 +105,7 @@ pub enum PersonalFillError {
         group: PersonalFieldGroup,
     },
     #[error("stored birth date is not a calendar date")]
-    StoredBirthDateInvalid,
+    StoredBirthDateInvalid(#[from] CalendarDateError),
 }
 
 /// One explicit, user-initiated fill of a decrypted personal-data record.
@@ -285,8 +285,7 @@ impl TryFrom<SelectedField<'_>> for PersonalFillValue {
             Source::PreferredPhone(person) => person.preferred_phone().to_owned(),
             Source::Birth { stored: "", .. } => String::new(),
             Source::Birth { stored, part } => {
-                let date = CalendarDate::try_from(stored)
-                    .map_err(|_| PersonalFillError::StoredBirthDateInvalid)?;
+                let date = CalendarDate::try_from(stored)?;
                 match part {
                     BirthPart::Date => date.iso_text(),
                     BirthPart::Day => date.day_text(),
@@ -719,7 +718,9 @@ mod tests {
             }
             .values()
             .map(|values| values.values().len()),
-            Err(PersonalFillError::StoredBirthDateInvalid)
+            Err(PersonalFillError::StoredBirthDateInvalid(
+                crate::CalendarDateError
+            ))
         );
         Ok(())
     }

@@ -111,7 +111,7 @@ mod tests {
                 algorithm: TotpAlgorithm::Sha1,
                 digits: TotpDigits::Six,
                 period: TotpPeriod::try_from(30)
-                    .map_err(|_| ValidationError::AuthenticatorPeriodInvalid)?,
+                    .map_err(ValidationError::AuthenticatorPeriodInvalid)?,
                 backup_codes: fixture
                     .backup_codes
                     .iter()

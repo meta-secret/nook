@@ -222,15 +222,18 @@ pub enum PasskeyRefusal {
 impl From<&PasskeyAuthenticatorError> for PasskeyRefusal {
     fn from(error: &PasskeyAuthenticatorError) -> Self {
         match error {
-            PasskeyAuthenticatorError::InvalidRequest(_) => Self::InvalidRequest,
+            PasskeyAuthenticatorError::InvalidRequest(_)
+            | PasskeyAuthenticatorError::Origin(_)
+            | PasskeyAuthenticatorError::CredentialLength(_) => Self::InvalidRequest,
             PasskeyAuthenticatorError::RpOriginMismatch => Self::RpOriginMismatch,
             PasskeyAuthenticatorError::UnsupportedAlgorithm => Self::UnsupportedAlgorithm,
             PasskeyAuthenticatorError::CredentialNotFound => Self::CredentialNotFound,
             PasskeyAuthenticatorError::AmbiguousCredential => Self::AmbiguousCredential,
-            PasskeyAuthenticatorError::InvalidKeyMaterial => Self::InvalidKeyMaterial,
+            PasskeyAuthenticatorError::InvalidKeyMaterial(_)
+            | PasskeyAuthenticatorError::Credential(_) => Self::InvalidKeyMaterial,
             PasskeyAuthenticatorError::SignatureCounterExhausted => Self::SignatureCounterExhausted,
-            PasskeyAuthenticatorError::RandomnessUnavailable => Self::RandomnessUnavailable,
-            PasskeyAuthenticatorError::Serialization => Self::Serialization,
+            PasskeyAuthenticatorError::RandomnessUnavailable(_) => Self::RandomnessUnavailable,
+            PasskeyAuthenticatorError::Serialization(_) => Self::Serialization,
         }
     }
 }
@@ -336,11 +339,27 @@ mod tests {
 
     #[test]
     fn every_authenticator_error_keeps_its_passkey_refusal() {
+        use crate::SecretPayloadError;
+        use crate::secrets::passkey_authenticator::{PasskeyKeyError, PasskeySerializationError};
         use PasskeyAuthenticatorError as Authenticator;
         use PasskeyRefusal as Refused;
+        use coset::CoseError;
+        use getrandom::Error as RandomError;
+        use url::ParseError;
+        let Err(overflow) = u16::try_from(usize::MAX) else {
+            panic!("expected a credential length overflow");
+        };
         for (error, refusal) in [
             (
                 Authenticator::InvalidRequest(crate::PasskeyRequestField::RelyingPartyPublicSuffix),
+                Refused::InvalidRequest,
+            ),
+            (
+                Authenticator::Origin(ParseError::EmptyHost),
+                Refused::InvalidRequest,
+            ),
+            (
+                Authenticator::CredentialLength(overflow),
                 Refused::InvalidRequest,
             ),
             (Authenticator::RpOriginMismatch, Refused::RpOriginMismatch),
@@ -357,7 +376,11 @@ mod tests {
                 Refused::AmbiguousCredential,
             ),
             (
-                Authenticator::InvalidKeyMaterial,
+                Authenticator::InvalidKeyMaterial(PasskeyKeyError::Mismatch),
+                Refused::InvalidKeyMaterial,
+            ),
+            (
+                Authenticator::Credential(SecretPayloadError::InvalidPasskeyYaml),
                 Refused::InvalidKeyMaterial,
             ),
             (
@@ -365,10 +388,15 @@ mod tests {
                 Refused::SignatureCounterExhausted,
             ),
             (
-                Authenticator::RandomnessUnavailable,
+                Authenticator::RandomnessUnavailable(RandomError::UNSUPPORTED),
                 Refused::RandomnessUnavailable,
             ),
-            (Authenticator::Serialization, Refused::Serialization),
+            (
+                Authenticator::Serialization(PasskeySerializationError::PublicKey(
+                    CoseError::EncodeFailed,
+                )),
+                Refused::Serialization,
+            ),
         ] {
             assert_eq!(
                 NookFailure::from(&error),

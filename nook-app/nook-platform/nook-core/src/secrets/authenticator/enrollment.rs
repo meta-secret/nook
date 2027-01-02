@@ -8,7 +8,8 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use crate::ValidationError;
+use crate::{ValidationError, WebsiteHostError};
+use std::fmt;
 
 mod candidates;
 mod reviewed_labels;
@@ -43,11 +44,11 @@ pub enum AuthenticatorEnrollmentError {
     #[error("a setup-key text exceeds the enrollment size limit")]
     SetupKeyTextTooLong,
     #[error("the enrollment page origin has no website host")]
-    PageOriginInvalid,
+    PageOriginInvalid(#[from] WebsiteHostError),
     #[error("the setup-key otpauth URI could not be written")]
-    OtpauthUriSerialization,
+    OtpauthUriSerialization(#[from] fmt::Error),
     #[error("the reviewed service or account name is too long or contains control characters")]
     ReviewedLabelsInvalid,
-    #[error(transparent)]
+    #[error("{0}")]
     Validation(#[from] ValidationError),
 }

@@ -7,6 +7,7 @@
 
 use super::{AuthenticatorSecret, DecodedSecretKey, TotpSecret};
 use crate::ValidationError;
+use nook_auth2::AuthenticatorSecretError;
 use std::mem;
 use zeroize::Zeroizing;
 
@@ -67,22 +68,20 @@ impl TryFrom<Base32SetupKey<'_>> for DecodedSecretKey {
             let digit = match character {
                 'A'..='Z' => u32::from(character) - u32::from('A'),
                 '2'..='7' => u32::from(character) - u32::from('2') + 26,
-                _ => return Err(ValidationError::AuthenticatorSecretInvalid),
+                _ => return Err(AuthenticatorSecretError::Invalid.into()),
             };
             buffer = (buffer << 5) | digit;
             bits += 5;
             if let 8.. = bits {
                 bits -= 8;
-                output.push(
-                    u8::try_from((buffer >> bits) & 0xff)
-                        .map_err(|_| ValidationError::AuthenticatorSecretInvalid)?,
-                );
+                let [byte, ..] = (buffer >> bits).to_le_bytes();
+                output.push(byte);
                 buffer &= (1_u32 << bits) - 1;
             }
         }
         match output.len() {
             MIN_SECRET_BYTES.. => Ok(Self(output)),
-            _ => Err(ValidationError::AuthenticatorSecretInvalid),
+            _ => Err(AuthenticatorSecretError::Invalid.into()),
         }
     }
 }
@@ -110,11 +109,11 @@ mod tests {
         assert_eq!(TotpSecret::try_from("JBSWY3DPEHPK3PXP====")?, normalized);
         assert!(matches!(
             TotpSecret::try_from("JBSWY3DP\u{2003}EHPK3PXP"),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
         assert!(matches!(
             TotpSecret::try_from("JBSWY3DP=EHPK3PXP"),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
         DecodedSecretKey::try_from(&normalized)?.assert_ten_bytes_and_wipe();
         Ok(())
@@ -131,11 +130,11 @@ mod tests {
         assert_ne!(canonical, trailing);
         assert!(matches!(
             TotpSecret::try_from("JBSWY3DPEHPK3PX"),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
         assert!(matches!(
             DecodedSecretKey::try_from(Base32SetupKey("A")),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
         Ok(())
     }
@@ -145,7 +144,7 @@ mod tests {
         let source = Zeroizing::new("JBSWY3DPEHPK3PXP!".to_owned());
         assert!(matches!(
             DecodedSecretKey::try_from(Base32SetupKey(&source)),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
         assert!(
             source.eq(&Zeroizing::new("JBSWY3DPEHPK3PXP!".to_owned())),
@@ -161,7 +160,7 @@ mod tests {
             AuthenticatorSecret::from_form_fields(
                 "Issuer", "account", "invalid!", "invalid", "5", "10", "", ""
             ),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
         assert!(matches!(
             AuthenticatorSecret::from_form_fields(
@@ -174,7 +173,7 @@ mod tests {
                 "",
                 ""
             ),
-            Err(ValidationError::AuthenticatorUriInvalid)
+            Err(ValidationError::AuthenticatorUriInvalid(_))
         ));
     }
 
@@ -203,7 +202,7 @@ mod tests {
         let stored = TotpSecret::try_from("JBSWY3DPEHPK3PXP")?;
         assert!(matches!(
             stored.replacement_differs("otpauth://hotp/item?secret=JBSWY3DPEHPK3PXP"),
-            Err(ValidationError::AuthenticatorUriInvalid)
+            Err(ValidationError::AuthenticatorUriInvalid(_))
         ));
         assert!(!stored.replacement_differs("jbsw-y3dp ehpk-3pxp===")?);
         assert!(stored.replacement_differs("KRUGS4ZANFZSAYJA")?);
