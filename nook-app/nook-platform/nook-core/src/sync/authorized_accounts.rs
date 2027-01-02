@@ -627,34 +627,61 @@ mod tests {
 
     #[test]
     fn icloud_access_lists_named_participants_and_pending_invites() -> anyhow::Result<()> {
-        let list = AuthorizedAccountList::from(vec![
-            participant(
-                ICloudParticipantType::Owner,
-                ReadWrite,
-                Accepted,
-                "owner@icloud.com",
-            ),
-            participant(PrivateUser, ReadWrite, Invited, "new@icloud.com"),
-            participant(PrivateUser, ReadOnly, Accepted, "viewer@icloud.com"),
-            participant(PrivateUser, ReadWrite, Removed, "left@icloud.com"),
-            participant(PrivateUser, ReadWrite, Accepted, ""),
-        ]);
-        assert_eq!(
-            emails(&list),
-            vec![
-                &AuthorizedAccountEmail::try_from("owner@icloud.com")?,
-                &AuthorizedAccountEmail::try_from("new@icloud.com")?,
-                &AuthorizedAccountEmail::try_from("viewer@icloud.com")?
-            ]
-        );
-        assert_eq!(
-            list.accounts.get(1).map(|account| account.status),
-            Some(AuthorizedAccountStatus::Invited)
-        );
-        assert_eq!(
-            list.accounts.get(2).map(|account| account.role),
-            Some(AuthorizedAccountRole::Reader)
-        );
+        for owner_permission in [ReadWrite, ICloudParticipantPermission::Unknown] {
+            let list = AuthorizedAccountList::from(vec![
+                participant(PrivateUser, ReadWrite, Invited, "new@icloud.com"),
+                participant(PrivateUser, ReadOnly, Accepted, "viewer@icloud.com"),
+                participant(PrivateUser, ReadWrite, Removed, "left@icloud.com"),
+                participant(PrivateUser, ReadWrite, Accepted, ""),
+                participant(
+                    PrivateUser,
+                    ReadWrite,
+                    ICloudAcceptanceStatus::Pending,
+                    "joiner@example.com",
+                ),
+                participant(
+                    ICloudParticipantType::Owner,
+                    ICloudParticipantPermission::Unknown,
+                    ICloudAcceptanceStatus::Unknown,
+                    "unconfirmed@example.com",
+                ),
+                participant(
+                    PrivateUser,
+                    ICloudParticipantPermission::Unknown,
+                    ICloudAcceptanceStatus::Pending,
+                    "unverified@example.com",
+                ),
+                participant(
+                    ICloudParticipantType::Owner,
+                    owner_permission,
+                    Accepted,
+                    "owner@icloud.com",
+                ),
+            ]);
+            assert_eq!(
+                emails(&list),
+                vec![
+                    &AuthorizedAccountEmail::try_from("owner@icloud.com")?,
+                    &AuthorizedAccountEmail::try_from("joiner@example.com")?,
+                    &AuthorizedAccountEmail::try_from("new@icloud.com")?,
+                    &AuthorizedAccountEmail::try_from("viewer@icloud.com")?
+                ]
+            );
+            let [owner, pending, invited, reader] = list.accounts.as_slice() else {
+                anyhow::bail!("expected the owner, two invited writers and the reader")
+            };
+            assert_eq!(owner.role, AuthorizedAccountRole::Owner);
+            assert_eq!(owner.status, AuthorizedAccountStatus::Active);
+            assert_eq!(pending.role, AuthorizedAccountRole::Writer);
+            assert_eq!(pending.status, AuthorizedAccountStatus::Invited);
+            assert_eq!(invited.status, AuthorizedAccountStatus::Invited);
+            assert_eq!(reader.role, AuthorizedAccountRole::Reader);
+            assert_eq!(list.invite_account("joiner@example.com")?, &pending.email);
+            assert_eq!(
+                list.invite_account("unconfirmed@example.com"),
+                Err(ValidationError::AuthorizedAccountMissing)
+            );
+        }
         Ok(())
     }
 

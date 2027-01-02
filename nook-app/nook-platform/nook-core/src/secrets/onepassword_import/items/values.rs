@@ -212,8 +212,11 @@ mod tests {
 
     #[test]
     fn array_keeps_order_and_exact_text_and_counts_skips() -> anyhow::Result<()> {
-        let mut input: Value =
-            serde_json::from_str(r#"[null," ",false,7,{"email":"alice"},["  bob  ",true]]"#)?;
+        let long = "é🔑".repeat(128);
+        let mut input = serde_json::json!([
+            null, " ", false, 7, {"email":"alice"}, ["  bob  ", true],
+            ["a", null, [" 漢字 ", long], " "]
+        ]);
         let OnePasswordValue::Array(ArraySelection::Joined { text, excluded }) =
             OnePasswordValue::from(&mut input)
         else {
@@ -221,34 +224,13 @@ mod tests {
         };
         assert!(
             ImportText::Present(text)
-                == ImportText::from("false, 7, alice,   bob  , true".to_owned())
+                == ImportText::from(format!("false, 7, alice,   bob  , true, a,  漢字 , {long}"))
         );
         assert_eq!(
             excluded,
             ExclusionCounts {
                 null: 1.into(),
                 blank: 1.into(),
-                textless_array: 0.into(),
-            }
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn multibyte_arrays_keep_long_fragments_and_exact_separators() -> anyhow::Result<()> {
-        let long = "é🔑".repeat(128);
-        let mut array = serde_json::json!(["a", null, [" 漢字 ", long], " "]);
-        let OnePasswordValue::Array(ArraySelection::Joined { text, excluded }) =
-            OnePasswordValue::from(&mut array)
-        else {
-            anyhow::bail!("expected joined fragments")
-        };
-        assert!(ImportText::Present(text) == ImportText::from(format!("a,  漢字 , {long}")));
-        assert_eq!(
-            excluded,
-            ExclusionCounts {
-                blank: 1.into(),
-                null: 1.into(),
                 textless_array: 0.into(),
             }
         );

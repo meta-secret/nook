@@ -198,7 +198,7 @@ mod tests {
         for path in [
             "meta-secret-nook/idn_abcdefghijk/log/events/notes.yaml",
             "meta-secret-nook/idn_abcdefghijk/log/events/notes.txt",
-            "meta-secret-nook/idn_abcdefghijk /log/events/notes.yaml",
+            "meta-secret-nook/idn_abcdefghijk /log/events/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.yaml",
             "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events/ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0.yaml",
             "README.md",
         ] {

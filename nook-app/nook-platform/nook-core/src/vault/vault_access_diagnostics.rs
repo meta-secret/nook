@@ -350,7 +350,7 @@ mod tests {
     };
     use ed25519_dalek::SigningKey;
     use nook_auth2::MultiDeviceError;
-    use std::{error::Error, ptr, slice};
+    use std::{error::Error, slice};
 
     #[test]
     fn encrypted_payload_count_preserves_scalar_json() -> serde_json::Result<()> {
@@ -575,18 +575,13 @@ mod tests {
             );
         }
         let original = records.clone();
-        let evaluated = VaultAccessDiagnosticRequest {
+        let report = VaultAccessDiagnosticRequest {
             records: &records,
             identity: &identity,
             projection: ProjectionDiagnosticInput::Unavailable,
             events: &[],
         }
-        .evaluate()?;
-        assert!(ptr::eq(
-            evaluated.request.records.as_ptr(),
-            records.as_ptr()
-        ));
-        let report = evaluated.report()?;
+        .diagnose()?;
         assert_eq!(records, original);
         let mut expected = vec![identity.auth_id(), other.auth_id()];
         expected.sort();

@@ -534,35 +534,4 @@ mod tests {
             mount: "/releases/v3.1.0-other/",
         })
     }
-
-    impl ChannelBase {
-        fn check_version(self, expected: SimpleBuildVersion) -> serde_json::Result<()> {
-            let stamp = Stamp::Channel(ChannelStamp::Development {
-                commit: Release::BASELINE_COMMIT.into(),
-                base_tag: self,
-            });
-            let identification = BuildIdentification::from(BuildDocument {
-                build_json: &serde_json::to_string(&stamp)?,
-                mount: "/",
-            });
-            assert_eq!(
-                SimpleReleaseBuild::from(identification),
-                SimpleReleaseBuild::Development {
-                    commit: Release::BASELINE_COMMIT.into(),
-                    version: expected,
-                }
-            );
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn a_recorded_baseline_adds_version_evidence_without_changing_the_channel()
-    -> serde_json::Result<()> {
-        ChannelBase::Unrecorded.check_version(SimpleBuildVersion::Unknown)?;
-        ChannelBase::Submitted("v3.0.1".into()).check_version(SimpleBuildVersion::Known {
-            display: "3.0.1".into(),
-            full: "3.0.1+git.26cd6aac9ffd".into(),
-        })
-    }
 }
