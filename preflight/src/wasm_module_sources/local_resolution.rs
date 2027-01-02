@@ -1,4 +1,4 @@
-use super::inputs::ModuleSource;
+use super::inputs::{ModuleReadFailure, ModuleSource};
 use super::projects::{WebSurface, WebWorkspace};
 use super::{
     Component, GENERATED_WASM_PATHS, MODULE_EXTENSIONS, OsStr, Path, PathBuf, WASM_FACADE_PATHS,
@@ -10,7 +10,12 @@ use oxc_resolver::{
     TsconfigOptions, TsconfigReferences,
 };
 use std::io;
+use std::rc::Rc;
 use std::sync::Arc;
+
+#[derive(Clone, Debug, PartialEq, Eq, derive_more::From)]
+#[from(String, &str)]
+pub(crate) struct ModuleSpecifier(Rc<str>);
 
 pub(super) struct ModuleResolver {
     resolver: Resolver,
@@ -40,33 +45,35 @@ enum ModuleEntry {
     WasmRuntime,
 }
 
-impl GeneratedBindings {
-    fn entry(&self, module: &str) -> ModuleEntry {
-        match self {
-            Self::Standalone(config)
+impl ModuleSpecifier {
+    fn entry(&self, bindings: &GeneratedBindings) -> ModuleEntry {
+        let Self(module) = self;
+        let module: &str = module;
+        match bindings {
+            GeneratedBindings::Standalone(config)
                 if matches!(module, "nook-wasm" | "$app-wasm")
                     && !config.resolve_path_alias_or_base_url(module).is_empty() =>
             {
                 ModuleEntry::Authored
             }
-            Self::Declarations | Self::Standalone(_) => match module {
+            GeneratedBindings::Declarations | GeneratedBindings::Standalone(_) => match module {
                 "nook-wasm" | "$app-wasm" => ModuleEntry::WasmDeclarations,
                 _ => ModuleEntry::Authored,
             },
-            Self::AppTest => match module {
+            GeneratedBindings::AppTest => match module {
                 "nook-wasm" => ModuleEntry::WasmRuntime,
                 "$app-wasm" => ModuleEntry::WasmDeclarations,
                 _ => ModuleEntry::Authored,
             },
-            Self::AppAlias => match module {
+            GeneratedBindings::AppAlias => match module {
                 "$app-wasm" => ModuleEntry::WasmDeclarations,
                 _ => ModuleEntry::Authored,
             },
-            Self::MockAuth => match module {
+            GeneratedBindings::MockAuth => match module {
                 "nook-wasm" => ModuleEntry::WasmRuntime,
                 _ => ModuleEntry::Authored,
             },
-            Self::LocalOnly => ModuleEntry::Authored,
+            GeneratedBindings::LocalOnly => ModuleEntry::Authored,
         }
     }
 }
@@ -191,19 +198,26 @@ pub(crate) enum ModuleResolutionFailure {
     #[error("module is outside the repository")]
     OutsideRepository,
     #[error("could not resolve module")]
-    Resolve(#[from] ResolveError),
+    Resolve(#[source] ResolveError),
+    #[error("{0}")]
+    Unreadable(#[source] Arc<ModuleReadFailure>),
 }
 
-impl ModuleSource<'_> {
-    pub(super) fn resolve(&self, module: &str) -> Result<PathBuf, ModuleResolutionFailure> {
-        let resolver = &self.inputs.resolver;
-        let parent = self
+impl ModuleSpecifier {
+    pub(super) fn resolve(
+        &self,
+        source: &ModuleSource<'_>,
+    ) -> Result<PathBuf, ModuleResolutionFailure> {
+        let Self(module) = self;
+        let module: &str = module;
+        let resolver = &source.inputs.resolver;
+        let parent = source
             .path
             .parent()
             .ok_or(ModuleResolutionFailure::ParentlessSource)?;
         // Generated WASM glue is deliberately absent in a sealed source checkout.
         // Its known Rust-owned identity remains valid before the artifact is built.
-        match resolver.bindings.entry(module) {
+        match self.entry(&resolver.bindings) {
             ModuleEntry::WasmRuntime => {
                 return Ok(resolver
                     .workspace
@@ -233,7 +247,7 @@ impl ModuleSource<'_> {
         let target = resolver
             .resolver
             .resolve(parent, module)
-            .inspect_err(|error| self.inputs.observe_resolution(error))?
+            .map_err(|error| source.inputs.observe_resolution(error))?
             .into_path_buf();
         if target.starts_with(&resolver.workspace.root) {
             Ok(target)
@@ -291,33 +305,36 @@ impl WasmModuleSources<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::inputs::{ModuleInputs, ModuleSource};
-    use std::{fs, io};
+    use std::fs;
 
-    use super::WasmModuleSources;
+    use super::{ModuleSpecifier, WasmModuleSources};
+    use crate::javascript_references::JavaScriptName;
+    use crate::wasm_module_sources::SymbolQuery;
 
     #[test]
-    fn follows_arbitrary_local_reexport_chains() -> Result<(), io::Error> {
+    fn follows_arbitrary_local_reexport_chains() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = &directory.path().canonicalize()?;
         fs::write(root.join("bridge.ts"), "export * from '$app-wasm';")?;
         let consumer = root.join("consumer.ts");
         fs::write(&consumer, "")?;
-        assert!(
+        assert_eq!(
             (WasmModuleSources {
-                module: "./bridge",
+                module: &"./bridge".into(),
                 source_path: &ModuleSource {
                     path: &consumer,
                     inputs: &ModuleInputs::for_directory(root)?
                 }
             })
-            .is_wasm_callable_source()
+            .resolve()?,
+            ModuleSpecifier::from("./bridge")
         );
         directory.close()?;
         Ok(())
     }
 
     #[test]
-    fn follows_import_then_export_facades() -> Result<(), io::Error> {
+    fn follows_import_then_export_facades() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = &directory.path().canonicalize()?;
         fs::write(
@@ -326,20 +343,24 @@ mod tests {
         )?;
         let consumer = root.join("consumer.ts");
         fs::write(&consumer, "")?;
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            "./bridge",
-            "generate_secret_id",
-            &ModuleSource {
-                path: &consumer,
-                inputs: &ModuleInputs::for_directory(root)?
-            },
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &ModuleSource {
+                    path: &consumer,
+                    inputs: &ModuleInputs::for_directory(root)?
+                }
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
         directory.close()?;
         Ok(())
     }
 
     #[test]
-    fn follows_commonjs_facade_exports() -> Result<(), io::Error> {
+    fn follows_commonjs_facade_exports() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = &directory.path().canonicalize()?;
         fs::write(
@@ -348,14 +369,18 @@ mod tests {
         )?;
         let consumer = root.join("consumer.ts");
         fs::write(&consumer, "")?;
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            "./bridge.cjs",
-            "generate_secret_id",
-            &ModuleSource {
-                path: &consumer,
-                inputs: &ModuleInputs::for_directory(root)?
-            },
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"./bridge.cjs".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &ModuleSource {
+                    path: &consumer,
+                    inputs: &ModuleInputs::for_directory(root)?
+                }
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
         directory.close()?;
         Ok(())
     }

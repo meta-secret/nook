@@ -1,65 +1,22 @@
-use crate::javascript_literals::JavaScriptLiteralFailure;
-use crate::javascript_scopes::BindingProvenance;
-use crate::javascript_scopes::ScopeAdmissionFailure;
-pub struct DynamicWasmCallables<'scan> {
-    pub node: tree_sitter::Node<'scan>,
-    pub source: &'scan str,
-    pub source_path: &'scan ModuleSource<'scan>,
-    pub callable_names: &'scan HashSet<String>,
-    pub wasm_namespace_bindings: &'scan HashMap<String, String>,
-    pub state: ScopedCallableInventory,
-    pub first_line: usize,
-}
+use crate::javascript_references::{
+    CheckedSource, JavaScriptName, ModuleLoad, ModuleSpecifier, ReferenceName,
+};
+use crate::javascript_scopes::{BindingProvenance, ScopeAdmissionFailure, ScopedBinding};
+use crate::wasm_dynamic_aliases::{AliasResolutionFailure, AliasSpelling, NamespaceScope, Rename};
 use crate::wasm_module_sources::inputs::ModuleSource;
+use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery, WasmModuleSources};
 use std::collections::{HashMap, HashSet};
+use tree_sitter::Node;
 
-use crate::javascript_literals::JavaScriptLiteral;
-use crate::javascript_scopes::ScopedBinding;
-use crate::wasm_dynamic_aliases::DynamicWasmAliases;
-use crate::wasm_module_sources::WasmModuleSources;
-
-impl DynamicWasmCallables<'_> {
-    pub fn collect_scoped_dynamic_callable_bindings(self) -> ScopedCallableInventory {
-        let Self {
-            node,
-            source,
-            source_path,
-            callable_names,
-            wasm_namespace_bindings,
-            mut state,
-            first_line,
-        } = self;
-        state = state.collect_assigned_pattern(
-            node,
-            source,
-            source_path,
-            callable_names,
-            wasm_namespace_bindings,
-            first_line,
-        );
-        state = state.collect_import_callback_pattern(
-            node,
-            source,
-            source_path,
-            callable_names,
-            first_line,
-        );
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            state = (DynamicWasmCallables {
-                node: child,
-                source,
-                source_path,
-                callable_names,
-                wasm_namespace_bindings,
-                state,
-                first_line,
-            })
-            .collect_scoped_dynamic_callable_bindings();
-        }
-        state
-    }
+#[derive(Clone, Copy)]
+pub(super) struct DynamicWasmCallables<'scan> {
+    pub(super) node: Node<'scan>,
+    pub(super) source: &'scan CheckedSource,
+    pub(super) source_path: &'scan ModuleSource<'scan>,
+    pub(super) callable_names: &'scan HashSet<JavaScriptName>,
+    pub(super) wasm_namespace_bindings: &'scan HashMap<JavaScriptName, ModuleSpecifier>,
 }
+
 #[derive(Default)]
 pub(super) struct ScopedCallableInventory {
     pub(super) scoped_wasm_namespaces: Vec<ScopedBinding>,
@@ -67,205 +24,291 @@ pub(super) struct ScopedCallableInventory {
     pub(super) lines: Vec<usize>,
 }
 
-#[allow(clippy::too_many_arguments)]
-impl ScopedCallableInventory {
-    fn collect_assigned_pattern(
-        mut self,
-        node: tree_sitter::Node<'_>,
-        source: &str,
-        source_path: &ModuleSource<'_>,
-        callable_names: &HashSet<String>,
-        wasm_namespace_bindings: &HashMap<String, String>,
-        first_line: usize,
-    ) -> Self {
-        if !matches!(node.kind(), "variable_declarator" | "assignment_expression") {
-            return self;
-        }
-        let (Some(pattern), Some(value)) = (
-            node.child_by_field_name("name")
-                .or_else(|| node.child_by_field_name("left")),
-            node.child_by_field_name("value")
-                .or_else(|| node.child_by_field_name("right")),
-        ) else {
-            return self;
+enum CallbackReceiver {
+    Module(ModuleSpecifier),
+    Unrelated,
+    Dynamic,
+    Incomplete,
+    ShadowedRequire,
+    Unresolved(ExportResolutionFailure),
+}
+
+impl From<DynamicWasmCallables<'_>> for CallbackReceiver {
+    fn from(scan: DynamicWasmCallables<'_>) -> Self {
+        let Some(function) = scan.node.child_by_field_name("function") else {
+            return Self::Incomplete;
         };
-        if pattern.kind() != "object_pattern" {
-            return self;
+        match scan.source.member_name(function) {
+            ReferenceName::Static(name) if name == "then" => {}
+            ReferenceName::Static(_) | ReferenceName::Unsupported => return Self::Unrelated,
+            ReferenceName::Dynamic => return Self::Dynamic,
+            ReferenceName::Incomplete => return Self::Incomplete,
         }
-        let Ok(module) = DynamicWasmAliases::wasm_module_specifier(
-            value,
-            source,
-            source_path,
-            wasm_namespace_bindings,
-            &self.scoped_wasm_namespaces,
-        ) else {
-            return self;
+        let Some(receiver) = function.child_by_field_name("object") else {
+            return Self::Incomplete;
         };
-        let context = PatternContext {
-            source,
-            source_path,
-            callable_names,
+        let module = match scan.source.module_load(receiver) {
+            ModuleLoad::StaticImport(module) | ModuleLoad::StaticRequire(module) => module,
+            ModuleLoad::Dynamic => return Self::Dynamic,
+            ModuleLoad::Incomplete => return Self::Incomplete,
+            ModuleLoad::ShadowedRequire => return Self::ShadowedRequire,
+            ModuleLoad::OtherCall => return Self::Unrelated,
+        };
+        let origin = WasmModuleSources {
             module: &module,
-            first_line,
-            binding: BindingContext::Declaration,
+            source_path: scan.source_path,
         };
-        self = self.record_callable_pattern_bindings(pattern, &context);
-        self
+        match origin.resolve() {
+            Ok(module) => Self::Module(module),
+            Err(reason) => Self::Unresolved(reason),
+        }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 impl ScopedCallableInventory {
-    fn collect_import_callback_pattern(
-        mut self,
-        node: tree_sitter::Node<'_>,
-        source: &str,
-        source_path: &ModuleSource<'_>,
-        callable_names: &HashSet<String>,
-        first_line: usize,
-    ) -> Self {
-        if node.kind() != "call_expression" {
-            return self;
-        }
-        let Some(function) = node.child_by_field_name("function") else {
-            return self;
+    #[must_use]
+    pub(super) fn collect(mut self, scan: DynamicWasmCallables<'_>) -> Self {
+        self = match scan.node.kind() {
+            "variable_declarator" | "assignment_expression" => self.collect_assigned_pattern(scan),
+            "call_expression" => self.collect_import_callback(scan),
+            _ => self,
         };
-        if !matches!(
-            function.kind(),
-            "member_expression" | "subscript_expression"
-        ) || !DynamicWasmCallables::member_name(function, source)
-            .is_ok_and(|name| name == "then")
-        {
-            return self;
+        let mut cursor = scan.node.walk();
+        for node in scan.node.named_children(&mut cursor) {
+            self = self.collect(DynamicWasmCallables { node, ..scan });
         }
-        let Some(module) = function
-            .child_by_field_name("object")
-            .and_then(|receiver| DynamicWasmAliases::loaded_module_specifier(receiver, source).ok())
-            .filter(|module| {
-                (WasmModuleSources {
-                    module,
-                    source_path,
-                })
-                .is_wasm_callable_source()
-            })
+        self
+    }
+
+    #[must_use]
+    fn collect_assigned_pattern(self, scan: DynamicWasmCallables<'_>) -> Self {
+        let node = scan.node;
+        let Some(pattern) = node
+            .child_by_field_name("name")
+            .or_else(|| node.child_by_field_name("left"))
         else {
             return self;
         };
-        let Some(arguments) = node.child_by_field_name("arguments") else {
+        let "object_pattern" = pattern.kind() else {
             return self;
         };
-        let context = PatternContext {
-            source,
-            source_path,
-            callable_names,
-            module: &module,
-            first_line,
-            binding: BindingContext::Parameter,
+        let Some(value) = node
+            .child_by_field_name("value")
+            .or_else(|| node.child_by_field_name("right"))
+        else {
+            return self;
         };
+        match (NamespaceScope {
+            source: scan.source,
+            source_path: scan.source_path,
+            imported: scan.wasm_namespace_bindings,
+            scoped: &self.scoped_wasm_namespaces,
+        })
+        .resolve(value)
+        {
+            Ok(module) => self.collect_pattern(ModulePattern {
+                scan,
+                pattern,
+                module: &module,
+            }),
+            Err(
+                AliasResolutionFailure::Export(_)
+                | AliasResolutionFailure::UnresolvedBinding
+                | AliasResolutionFailure::UnsupportedBinding
+                | AliasResolutionFailure::MissingModuleArgument
+                | AliasResolutionFailure::NotModuleLoad
+                | AliasResolutionFailure::WrongBindingProvenance
+                | AliasResolutionFailure::UnknownInstance
+                | AliasResolutionFailure::UnsupportedConstructor
+                | AliasResolutionFailure::MissingMember
+                | AliasResolutionFailure::UnknownClass
+                | AliasResolutionFailure::Scope(_),
+            ) => self,
+        }
+    }
+
+    #[must_use]
+    fn collect_import_callback(self, scan: DynamicWasmCallables<'_>) -> Self {
+        let module = match CallbackReceiver::from(scan) {
+            CallbackReceiver::Module(module) => module,
+            CallbackReceiver::Unrelated
+            | CallbackReceiver::Dynamic
+            | CallbackReceiver::Incomplete
+            | CallbackReceiver::ShadowedRequire
+            // Only a resolved namespace can bind a callback parameter.
+            // Fatal dependency errors are retained by ModuleInputs::finish.
+            | CallbackReceiver::Unresolved(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)
+                | ExportResolutionFailure::NoMatchingExport | ExportResolutionFailure::RepeatedExport | ExportResolutionFailure::NoMatchingFactory) => return self,
+        };
+        let Some(arguments) = scan.node.child_by_field_name("arguments") else {
+            return self;
+        };
+        // Only the first parameter of the fulfillment handler receives the
+        // module. The rejection handler receives a reason.
         let mut cursor = arguments.walk();
-        for callback in arguments.named_children(&mut cursor) {
-            let Some(parameters) = callback.child_by_field_name("parameters") else {
-                continue;
-            };
-            let mut parameter_cursor = parameters.walk();
-            for parameter in parameters.named_children(&mut parameter_cursor) {
-                let pattern = parameter
-                    .child_by_field_name("pattern")
-                    .unwrap_or(parameter);
-                if pattern.kind() == "object_pattern" {
-                    self = self.record_callable_pattern_bindings(pattern, &context);
-                } else if pattern.kind() == "identifier"
-                    && let Ok(namespace) = DynamicWasmCallables::scoped_parameter_binding(
-                        pattern,
-                        source,
-                        BindingProvenance::Module(module.clone()),
-                    )
-                {
-                    self.scoped_wasm_namespaces.push(namespace);
+        let Some(callback) = arguments
+            .named_children(&mut cursor)
+            .find(|child| child.kind() != "comment")
+        else {
+            return self;
+        };
+        let ("arrow_function" | "function_expression" | "generator_function") = callback.kind()
+        else {
+            return self;
+        };
+        let parameter = match callback.child_by_field_name("parameter") {
+            Some(parameter) => parameter,
+            None => {
+                let Some(parameters) = callback.child_by_field_name("parameters") else {
+                    return self;
+                };
+                let mut cursor = parameters.walk();
+                let Some(parameter) = parameters
+                    .named_children(&mut cursor)
+                    .find(|child| child.kind() != "comment")
+                else {
+                    return self;
+                };
+                parameter
+            }
+        };
+        let pattern = match parameter.child_by_field_name("pattern") {
+            Some(pattern) => pattern,
+            None => parameter,
+        };
+        match pattern.kind() {
+            "object_pattern" => self.collect_pattern(ModulePattern {
+                scan,
+                pattern,
+                module: &module,
+            }),
+            "identifier" => self.register(ScopedBinding::from_declaration(
+                pattern,
+                scan.source,
+                BindingProvenance::Module(module),
+            )),
+            _ => self,
+        }
+    }
+
+    #[must_use]
+    fn collect_pattern(mut self, context: ModulePattern<'_>) -> Self {
+        let mut cursor = context.pattern.walk();
+        for child in context.pattern.named_children(&mut cursor) {
+            match PatternBinding::from(child) {
+                PatternBinding::Pair { authored, binding } => {
+                    self = self.record_callable(CallablePattern {
+                        context,
+                        authored,
+                        binding,
+                    });
                 }
+                PatternBinding::Unsupported | PatternBinding::Incomplete => {}
             }
         }
         self
     }
-}
 
-struct PatternContext<'a> {
-    source: &'a str,
-    source_path: &'a ModuleSource<'a>,
-    callable_names: &'a HashSet<String>,
-    module: &'a str,
-    first_line: usize,
-    binding: BindingContext,
-}
-
-impl ScopedCallableInventory {
-    fn record_callable_pattern_bindings(
-        mut self,
-        pattern: tree_sitter::Node<'_>,
-        context: &PatternContext<'_>,
-    ) -> Self {
-        let mut cursor = pattern.walk();
-        for child in pattern.named_children(&mut cursor) {
-            let PatternBinding::Pair { authored, binding } = PatternBinding::from(child) else {
-                continue;
-            };
-            let Ok(authored_name) = (JavaScriptLiteral {
-                node: authored,
-                source: context.source,
-            })
-            .semantic_javascript_name() else {
-                continue;
-            };
-            if !context.callable_names.contains(&authored_name)
-                || !WasmModuleSources::is_wasm_callable_export(
-                    context.module,
-                    &authored_name,
-                    context.source_path,
-                )
-            {
-                continue;
-            }
-            if (JavaScriptLiteral {
-                node: binding,
-                source: context.source,
-            })
-            .semantic_javascript_name()
-            .is_ok_and(|binding_name| binding_name != authored_name)
-            {
-                self.lines
-                    .push(context.first_line + authored.start_position().row);
-            }
-            let scoped = if matches!(context.binding, BindingContext::Parameter) {
-                DynamicWasmCallables::scoped_parameter_binding(
-                    binding,
-                    context.source,
-                    BindingProvenance::Callable,
-                )
-            } else {
-                ScopedBinding::from_declaration(
-                    binding,
-                    context.source,
-                    BindingProvenance::Callable,
-                )
-            };
-            if let Ok(scoped) = scoped {
-                self.bindings.push(scoped);
-            }
-        }
-        self
+    #[must_use]
+    fn record_callable(mut self, candidate: CallablePattern<'_>) -> Self {
+        let CallablePattern {
+            context,
+            authored,
+            binding,
+        } = candidate;
+        let scan = context.scan;
+        let exported = match scan.source.name(authored) {
+            ReferenceName::Static(name) if scan.callable_names.contains(&name) => name,
+            ReferenceName::Static(_)
+            | ReferenceName::Dynamic
+            | ReferenceName::Unsupported
+            | ReferenceName::Incomplete => return self,
+        };
+        let query = SymbolQuery {
+            module: context.module,
+            exported_name: &exported,
+            source_path: scan.source_path,
+        };
+        let name = match query.resolve() {
+            Ok(name) => name,
+            // Skip this property only. The scan owner handles unreadable modules.
+            Err(
+                ExportResolutionFailure::Read(_)
+                | ExportResolutionFailure::Module(_)
+                | ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::RepeatedExport
+                | ExportResolutionFailure::NoMatchingFactory,
+            ) => return self,
+        };
+        let scoped =
+            ScopedBinding::from_declaration(binding, scan.source, BindingProvenance::Callable)
+                .inspect(|scoped| {
+                    if let Rename::At(line) = Rename::from(AliasSpelling {
+                        original: &name,
+                        local: &scoped.name,
+                        line: 1 + authored.start_position().row,
+                    }) {
+                        self.lines.push(line);
+                    }
+                });
+        self.register(scoped)
     }
-}
 
-impl<'tree> From<tree_sitter::Node<'tree>> for PatternBinding<'tree> {
-    fn from(child: tree_sitter::Node<'tree>) -> Self {
-        match child.kind() {
-            "pair_pattern" => match (
-                child.child_by_field_name("key"),
-                child.child_by_field_name("value"),
-            ) {
-                (Some(authored), Some(binding)) => Self::Pair { authored, binding },
-                _ => Self::Unsupported,
+    #[must_use]
+    fn register(mut self, admission: Result<ScopedBinding, ScopeAdmissionFailure>) -> Self {
+        match admission {
+            Ok(scoped) => match scoped.provenance {
+                BindingProvenance::Callable => self.bindings.push(scoped),
+                BindingProvenance::Module(_) => self.scoped_wasm_namespaces.push(scoped),
+                BindingProvenance::Class(_) => {}
             },
+            // Incomplete syntax and unsupported patterns cannot create a
+            // binding outside the callback. Continue with sibling parameters.
+            Err(
+                ScopeAdmissionFailure::UnsupportedBinding
+                | ScopeAdmissionFailure::MissingFunctionBody
+                | ScopeAdmissionFailure::NoEnclosingScope
+                | ScopeAdmissionFailure::MissingDeclaration,
+            ) => {}
+        }
+        self
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ModulePattern<'a> {
+    scan: DynamicWasmCallables<'a>,
+    module: &'a ModuleSpecifier,
+    pattern: Node<'a>,
+}
+
+struct CallablePattern<'a> {
+    context: ModulePattern<'a>,
+    authored: Node<'a>,
+    binding: Node<'a>,
+}
+
+enum PatternBinding<'tree> {
+    Pair {
+        authored: Node<'tree>,
+        binding: Node<'tree>,
+    },
+    Unsupported,
+    Incomplete,
+}
+
+impl<'tree> From<Node<'tree>> for PatternBinding<'tree> {
+    fn from(child: Node<'tree>) -> Self {
+        match child.kind() {
+            "pair_pattern" => {
+                let Some(authored) = child.child_by_field_name("key") else {
+                    return Self::Incomplete;
+                };
+                let Some(binding) = child.child_by_field_name("value") else {
+                    return Self::Incomplete;
+                };
+                Self::Pair { authored, binding }
+            }
             "shorthand_property_identifier_pattern" => Self::Pair {
                 authored: child,
                 binding: child,
@@ -275,70 +318,9 @@ impl<'tree> From<tree_sitter::Node<'tree>> for PatternBinding<'tree> {
                     authored: binding,
                     binding,
                 },
-                None => Self::Unsupported,
+                None => Self::Incomplete,
             },
             _ => Self::Unsupported,
         }
     }
-}
-
-impl DynamicWasmCallables<'_> {
-    fn scoped_parameter_binding(
-        binding: tree_sitter::Node<'_>,
-        source: &str,
-        provenance: BindingProvenance,
-    ) -> Result<ScopedBinding, ScopeAdmissionFailure> {
-        let name = binding.utf8_text(source.as_bytes())?.to_owned();
-        let mut ancestor = binding.parent();
-        while let Some(function) = ancestor {
-            if matches!(
-                function.kind(),
-                "arrow_function" | "function_expression" | "generator_function"
-            ) {
-                let body = function
-                    .child_by_field_name("body")
-                    .ok_or(ScopeAdmissionFailure::MissingFunctionBody)?;
-                return Ok(ScopedBinding {
-                    name,
-                    scope_start: body.start_byte(),
-                    scope_end: body.end_byte(),
-                    declaration_end: body.start_byte(),
-                    provenance,
-                });
-            }
-            ancestor = function.parent();
-        }
-        Err(ScopeAdmissionFailure::NoEnclosingScope)
-    }
-}
-
-impl DynamicWasmCallables<'_> {
-    fn member_name(
-        node: tree_sitter::Node<'_>,
-        source: &str,
-    ) -> Result<String, JavaScriptLiteralFailure> {
-        let property = node
-            .child_by_field_name("property")
-            .or_else(|| node.child_by_field_name("index"))
-            .ok_or(JavaScriptLiteralFailure::MissingCallableName)?;
-        (JavaScriptLiteral {
-            node: property,
-            source,
-        })
-        .semantic_javascript_name()
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BindingContext {
-    Declaration,
-    Parameter,
-}
-
-enum PatternBinding<'tree> {
-    Pair {
-        authored: tree_sitter::Node<'tree>,
-        binding: tree_sitter::Node<'tree>,
-    },
-    Unsupported,
 }

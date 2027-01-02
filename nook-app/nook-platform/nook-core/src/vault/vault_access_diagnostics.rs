@@ -11,18 +11,19 @@
 //! age ciphertext parser as normal unlock, but it never returns plaintext keys,
 //! private device material, or decrypted secret values.
 
-use crate::{EventId, ProjectionEpoch};
-use nook_auth2::MultiDeviceError;
-
 use crate::errors::VaultResult;
 use crate::secret_types::StoredSecretRecord;
-use crate::vault_ids::{AuthKeyId, SecretId};
+use crate::vault_ids::SecretId;
 use crate::vault_wire::AgeArmoredCiphertext;
-use crate::{AppKey, AuthEnvelopes, SymmetricKey, VaultCrypto, VaultMetaRecord, VaultRecordView};
+use crate::{AppKey, EventId, ProjectionEpoch, StoredRecordPayload, VaultCrypto, VaultMetaRecord};
 use crate::{VaultEvent, VaultEventSchemaVersion, VaultOperation};
+use nook_auth2::VaultCryptoResult;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod access;
 mod model;
+
+use access::{DiagnosticAccess, ResolvedAccess};
 
 pub use model::*;
 
@@ -30,12 +31,6 @@ pub use model::*;
 enum SecretEpochRef<'a> {
     Unknown,
     Known(&'a EventId),
-}
-
-#[derive(Debug, Clone)]
-enum ResolvedSecretsKey {
-    Unavailable,
-    Available(SymmetricKey),
 }
 
 struct EpochIndex {
@@ -107,61 +102,6 @@ impl EpochIndex {
     }
 }
 
-impl VaultAccessDiagnosticRequest<'_> {
-    fn key_status(&self) -> VaultResult<VaultKeyAccessDiagnosticStatus> {
-        let Self {
-            records,
-            identity,
-            projection,
-            ..
-        } = *self;
-
-        if matches!(
-            projection,
-            ProjectionDiagnosticInput::Available(projection) if projection.unresolved_schema
-        ) {
-            return Ok(VaultKeyAccessDiagnosticStatus::UnsupportedEpoch);
-        }
-        // Classify the device's own join without parsing auth envelopes before
-        // their diagnostic status can be established.
-        if let Some(row) = records
-            .iter()
-            .find(|row| row.key.as_str() == identity.app_id().as_str())
-            && matches!(VaultMetaRecord::try_from(row)?, VaultMetaRecord::Join(..))
-        {
-            return Ok(VaultKeyAccessDiagnosticStatus::JoinPending);
-        }
-        let auth_id = identity.auth_id();
-        let auth_rows: Vec<&StoredSecretRecord> = records
-            .iter()
-            .filter(|record| crate::AuthKeyId::is_valid(record.key.as_str()))
-            .collect();
-        let Some(auth_record) = auth_rows
-            .iter()
-            .find(|record| record.key.as_str() == auth_id.as_str())
-        else {
-            return Ok(if auth_rows.is_empty() {
-                VaultKeyAccessDiagnosticStatus::AuthRowMissing
-            } else {
-                VaultKeyAccessDiagnosticStatus::DeviceIdentityMismatch
-            });
-        };
-        if AuthEnvelopes::parse(auth_record.value.as_str()).is_err() {
-            return Ok(VaultKeyAccessDiagnosticStatus::CorruptCiphertext);
-        }
-        if VaultRecordView::from(records)
-            .secrets_key(identity)
-            .is_err()
-            || VaultRecordView::from(records)
-                .members_key(identity)
-                .is_err()
-        {
-            return Ok(VaultKeyAccessDiagnosticStatus::EnvelopeDecryptFailed);
-        }
-        Ok(VaultKeyAccessDiagnosticStatus::EnrolledDecryptable)
-    }
-}
-
 impl EncryptedOperationDiagnostic<'_> {
     fn payload_count(self) -> usize {
         let operation = self.0;
@@ -190,74 +130,55 @@ impl EncryptedOperationDiagnostic<'_> {
     }
 }
 
-impl VaultAccessDiagnosticRequest<'_> {
-    fn auth_key_ids(&self) -> Vec<AuthKeyId> {
-        let records = self.records;
+enum DiagnosticCrypto {
+    Unavailable(VaultRecordDecryptabilityStatus),
+    Enrolled(VaultCryptoResult<VaultCrypto>),
+}
 
-        let mut auth_key_ids: Vec<AuthKeyId> = records
-            .iter()
-            .filter(|record| crate::AuthKeyId::is_valid(record.key.as_str()))
-            .filter_map(|record| AuthKeyId::parse(record.key.as_str()).ok())
-            .collect();
-        auth_key_ids.sort();
-        auth_key_ids.dedup();
-        auth_key_ids
+impl From<&ResolvedAccess> for DiagnosticCrypto {
+    fn from(access: &ResolvedAccess) -> Self {
+        let ResolvedAccess::Local(Ok(key)) = access else {
+            return Self::Unavailable(VaultKeyAccessDiagnosticStatus::from(access).into());
+        };
+        Self::Enrolled(VaultCrypto::new(key))
     }
 }
 
-enum DiagnosticCrypto {
-    Unavailable,
-    Ready(VaultCrypto),
+impl DiagnosticCrypto {
+    fn classify(&self, payload: &StoredRecordPayload) -> VaultRecordDecryptabilityStatus {
+        let crypto = match self {
+            Self::Unavailable(status) => return *status,
+            Self::Enrolled(Ok(crypto)) => crypto,
+            Self::Enrolled(Err(_invalid_key)) => {
+                return VaultRecordDecryptabilityStatus::CorruptCiphertext;
+            }
+        };
+        match AgeArmoredCiphertext::try_from(payload) {
+            Err(_invalid_armor) => VaultRecordDecryptabilityStatus::CorruptCiphertext,
+            Ok(ciphertext) => match crypto.decrypt_value(&ciphertext) {
+                Ok(_plaintext) => VaultRecordDecryptabilityStatus::Decryptable,
+                Err(_failed_decryption) => VaultRecordDecryptabilityStatus::CorruptCiphertext,
+            },
+        }
+    }
 }
 
 impl EvaluatedVaultAccess<'_> {
     fn secret_records(&self) -> VaultResult<Vec<VaultSecretAccessDiagnostic>> {
-        let records = self.request.records;
-        let key_status = self.key_access.status;
-        let secrets_key = &self.secrets_key;
         let epoch_index = &self.epoch_index;
-
-        let crypto = match secrets_key {
-            ResolvedSecretsKey::Unavailable => DiagnosticCrypto::Unavailable,
-            ResolvedSecretsKey::Available(key) => match VaultCrypto::new(key) {
-                Ok(crypto) => DiagnosticCrypto::Ready(crypto),
-                Err(_) => DiagnosticCrypto::Unavailable,
-            },
-        };
+        let crypto = DiagnosticCrypto::from(&self.access.resolved);
         let mut secrets = Vec::new();
-        for record in records {
-            let (secret_id, secret_type, payload) = match VaultMetaRecord::try_from(record) {
-                Ok(VaultMetaRecord::Secret(id, kind, payload)) => (id, kind, payload),
-                Ok(_) => continue,
-                // Only a local envelope already diagnosed as corrupt, or
-                // preempted by an unsupported epoch, belongs in key status.
-                Err(MultiDeviceError::AuthEnvelopeJson(_))
-                    if record.key.as_str() == self.key_access.auth_id.as_str()
-                        && matches!(
-                            key_status,
-                            VaultKeyAccessDiagnosticStatus::CorruptCiphertext
-                                | VaultKeyAccessDiagnosticStatus::UnsupportedEpoch
-                        ) =>
-                {
-                    continue;
-                }
-                Err(error) => return Err(error.into()),
+        for &record in &self.access.other_records {
+            let VaultMetaRecord::Secret(secret_id, secret_type, payload) =
+                VaultMetaRecord::try_from(record)?
+            else {
+                continue;
             };
             let epoch = match epoch_index.secret_epochs.get(&secret_id) {
                 Some(epoch) => SecretEpochRef::Known(epoch),
                 None => SecretEpochRef::Unknown,
             };
-            let mut status = VaultRecordDecryptabilityStatus::from(key_status);
-            if status == VaultRecordDecryptabilityStatus::Decryptable {
-                status = match (AgeArmoredCiphertext::parse(payload.as_str()), &crypto) {
-                    (Ok(armored), DiagnosticCrypto::Ready(crypto))
-                        if crypto.decrypt_value(&armored).is_ok() =>
-                    {
-                        VaultRecordDecryptabilityStatus::Decryptable
-                    }
-                    _ => VaultRecordDecryptabilityStatus::CorruptCiphertext,
-                };
-            }
+            let status = crypto.classify(&payload);
             secrets.push(VaultSecretAccessDiagnostic {
                 secret_id,
                 secret_type,
@@ -362,8 +283,7 @@ pub struct VaultAccessDiagnosticRequest<'a> {
 struct EvaluatedVaultAccess<'a> {
     request: VaultAccessDiagnosticRequest<'a>,
     epoch_index: EpochIndex,
-    key_access: VaultKeyAccessDiagnostic,
-    secrets_key: ResolvedSecretsKey,
+    access: DiagnosticAccess<'a>,
 }
 struct EncryptedOperationDiagnostic<'a>(&'a VaultOperation);
 impl<'a> VaultAccessDiagnosticRequest<'a> {
@@ -371,31 +291,12 @@ impl<'a> VaultAccessDiagnosticRequest<'a> {
         self.evaluate()?.report()
     }
     fn evaluate(self) -> VaultResult<EvaluatedVaultAccess<'a>> {
-        let records = self.records;
-        let identity = self.identity;
-
         let epoch_index = EpochIndex::from_projection(&self)?;
-        let key_status = self.key_status()?;
-        let key_access = VaultKeyAccessDiagnostic {
-            status: key_status,
-            device_id: identity.app_id().clone(),
-            auth_id: identity.auth_id(),
-            explanation: key_status.explanation().to_owned(),
-        };
-        let secrets_key = if key_status == VaultKeyAccessDiagnosticStatus::EnrolledDecryptable {
-            match VaultRecordView::from(records).secrets_key(identity) {
-                Ok(key) => ResolvedSecretsKey::Available(key),
-                Err(_) => ResolvedSecretsKey::Unavailable,
-            }
-        } else {
-            ResolvedSecretsKey::Unavailable
-        };
-
+        let access = DiagnosticAccess::try_from(&self)?;
         Ok(EvaluatedVaultAccess {
             request: self,
             epoch_index,
-            key_access,
-            secrets_key,
+            access,
         })
     }
 }
@@ -408,13 +309,18 @@ impl EvaluatedVaultAccess<'_> {
             }
         };
 
-        let auth_key_ids = self.request.auth_key_ids();
         let epoch_history = Vec::from(self.request.projection);
         let secrets = self.secret_records()?;
         let events = self.event_payloads()?;
+        let status = VaultKeyAccessDiagnosticStatus::from(&self.access.resolved);
         Ok(VaultAccessDiagnosticsReport {
-            key_access: self.key_access,
-            auth_key_ids,
+            key_access: VaultKeyAccessDiagnostic {
+                status,
+                device_id: self.request.identity.app_id().clone(),
+                auth_id: self.access.auth_id,
+                explanation: status.explanation().to_owned(),
+            },
+            auth_key_ids: self.access.ids.into_iter().collect(),
             current_epoch,
             epoch_history,
             secrets,
@@ -426,7 +332,10 @@ impl EvaluatedVaultAccess<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{GenesisImportRequest, RecordTypeDeclarationV1, SecretPayloadYaml};
+    use crate::{
+        GenesisImportRequest, RecordTypeDeclarationV1, SecretPayloadYaml, ValidationError,
+        VaultError,
+    };
     struct EncryptedSecretFixture<'a> {
         id: &'a str,
         crypto: &'a VaultCrypto,
@@ -437,11 +346,11 @@ mod tests {
     use super::*;
     use crate::{
         ApiKeySecret, EncryptedSecretPayload, GenesisImportPayload, IsoTimestamp, KeyEpoch,
-        SecretType, SecretValue, SigningIdentity, StoreId, StoredRecordPayload, VaultKeys,
-        VaultProjection, VaultResult,
+        SecretType, SecretValue, SigningIdentity, StoreId, VaultKeys, VaultProjection, VaultResult,
     };
     use ed25519_dalek::SigningKey;
-    use std::{ptr, slice};
+    use nook_auth2::MultiDeviceError;
+    use std::{error::Error, slice};
 
     #[test]
     fn encrypted_payload_count_preserves_scalar_json() -> serde_json::Result<()> {
@@ -557,12 +466,10 @@ mod tests {
             status(&request, &other)?,
             VaultKeyAccessDiagnosticStatus::AuthRowMissing
         );
-        request.key = SecretId::from_vault_record(other.app_id().as_str());
+        request.key = SecretId::from(other.app_id());
         assert!(matches!(
             status(&request, &other),
-            Err(crate::VaultError::MultiDevice(
-                MultiDeviceError::InvalidMemberId
-            ))
+            Err(VaultError::MultiDevice(MultiDeviceError::InvalidMemberId))
         ));
         Ok(())
     }
@@ -587,13 +494,76 @@ mod tests {
     }
 
     #[test]
+    fn malformed_auth_id_is_a_redacted_validation_failure_even_beside_a_valid_row()
+    -> anyhow::Result<()> {
+        let identity = AppKey::generate();
+        let keys = VaultKeys::generate()?;
+        let valid = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
+        let malformed = StoredSecretRecord {
+            key: SecretId::from_vault_record("key_private-diagnostic-probe"),
+            secret_type: RecordTypeDeclarationV1::Undeclared,
+            value: StoredRecordPayload::from("private-envelope-probe".to_owned()),
+        };
+        for rows in [vec![malformed.clone()], vec![valid, malformed]] {
+            let Err(error) = (VaultAccessDiagnosticRequest {
+                records: &rows,
+                identity: &identity,
+                projection: ProjectionDiagnosticInput::Unavailable,
+                events: &[],
+            })
+            .diagnose() else {
+                anyhow::bail!("malformed auth key reached the report");
+            };
+            assert!(matches!(
+                error,
+                VaultError::Validation(ValidationError::AuthKeyIdInvalid)
+            ));
+            assert_eq!(
+                error
+                    .source()
+                    .and_then(|cause| cause.downcast_ref::<ValidationError>()),
+                Some(&ValidationError::AuthKeyIdInvalid)
+            );
+            let diagnostic = format!("{error} {error:?} {:?}", error.source());
+            assert!(!diagnostic.contains("private-diagnostic-probe"));
+            assert!(!diagnostic.contains("private-envelope-probe"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn declared_secret_cannot_supply_an_auth_envelope() -> VaultResult<()> {
+        let identity = AppKey::generate();
+        let keys = VaultKeys::generate()?;
+        let mut row = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
+        row.secret_type = RecordTypeDeclarationV1::Secret(SecretType::ApiKey);
+        let result = VaultAccessDiagnosticRequest {
+            records: &[row],
+            identity: &identity,
+            projection: ProjectionDiagnosticInput::Unavailable,
+            events: &[],
+        }
+        .diagnose();
+        assert!(matches!(
+            result,
+            Err(VaultError::MultiDevice(MultiDeviceError::Validation(
+                ValidationError::SecretIdInvalid
+            )))
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn evaluation_binds_records_and_returns_sorted_metadata_without_mutation() -> anyhow::Result<()>
     {
         let identity = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let crypto = VaultCrypto::new(&keys.secrets_key)?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
-        let mut records = vec![auth.clone(), auth];
+        let other = AppKey::generate();
+        let foreign = other.auth_record(&keys.secrets_key, &keys.members_key)?;
+        let mut records = vec![auth.clone(), foreign, auth];
+        records.sort_by(|left, right| right.key.cmp(&left.key));
         for id in ["secret_diagzz00000", "secret_diagaa00000"] {
             records.push(
                 EncryptedSecretFixture {
@@ -605,27 +575,27 @@ mod tests {
             );
         }
         let original = records.clone();
-        let evaluated = VaultAccessDiagnosticRequest {
+        let report = VaultAccessDiagnosticRequest {
             records: &records,
             identity: &identity,
             projection: ProjectionDiagnosticInput::Unavailable,
             events: &[],
         }
-        .evaluate()?;
-        assert!(ptr::eq(
-            evaluated.request.records.as_ptr(),
-            records.as_ptr()
-        ));
-        let report = evaluated.report()?;
+        .diagnose()?;
         assert_eq!(records, original);
-        assert_eq!(report.auth_key_ids, vec![identity.auth_id()]);
+        let mut expected = vec![identity.auth_id(), other.auth_id()];
+        expected.sort();
+        assert_eq!(report.auth_key_ids, expected);
         assert_eq!(
             report
                 .secrets
                 .iter()
-                .map(|secret| secret.secret_id.as_str())
+                .map(|secret| &secret.secret_id)
                 .collect::<Vec<_>>(),
-            vec!["secret_diagaa00000", "secret_diagzz00000"]
+            vec![
+                &SecretId::parse("secret_diagaa00000")?,
+                &SecretId::parse("secret_diagzz00000")?
+            ]
         );
         let encoded = serde_json::to_string(&report)?;
         assert!(!encoded.contains("diagnostic-private-sentinel"));
@@ -672,16 +642,18 @@ mod tests {
         assert_eq!(report.auth_key_ids, vec![identity.auth_id()]);
         assert!(report.secrets.is_empty());
         let other = AppKey::generate();
-        assert!(
+        assert!(matches!(
             VaultAccessDiagnosticRequest {
                 records: &records,
                 identity: &other,
                 projection: ProjectionDiagnosticInput::Unavailable,
                 events: &[],
             }
-            .diagnose()
-            .is_err()
-        );
+            .diagnose(),
+            Err(VaultError::MultiDevice(MultiDeviceError::AuthEnvelopeJson(
+                _
+            )))
+        ));
         Ok(())
     }
 

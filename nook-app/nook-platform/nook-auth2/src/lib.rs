@@ -111,7 +111,8 @@ pub use auth::mock_passkey::{
 pub use auth::{
     EnrollmentKeyDerivationIterations, KeyringControlEpoch, MockPasskeyCredentialCount,
     PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
-    SentinelShareCount, SentinelShareIndex, SentinelThreshold,
+    SentinelShareCount, SentinelShareIndex, SentinelThreshold, SupportedSentinelQuorum,
+    UnsupportedSentinelQuorum,
 };
 pub use nook_authenticator_domain::{AuthenticatorDomainError, PasskeyDeviceProtectionMode};
 pub mod multi_device_api {
@@ -164,8 +165,8 @@ pub use errors::{
     VaultCryptoResult, VaultDecryptionSetupError,
 };
 pub use ids::{
-    AUTH_KEY_ID_PREFIX, AppId, AuthKeyId, CompactToken, SECRET_ID_PREFIX, STORE_ID_PREFIX,
-    SecretId, SecretLabelMatch, SecretMutationId, StoreId, UserSecretId,
+    AUTH_KEY_ID_PREFIX, AppId, AuthKeyId, AuthRecordKey, CompactToken, SECRET_ID_PREFIX,
+    STORE_ID_PREFIX, SecretId, SecretLabelMatch, SecretMutationId, StoreId, UserSecretId,
 };
 pub use multi_device_api::*;
 pub type RecordTypeDeclaration = nook_app_common::Current<RecordTypeDeclarationVersions>;

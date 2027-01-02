@@ -86,7 +86,7 @@ impl WebWorkspace {
         let generated = super::GENERATED_WASM_PATHS.iter().flat_map(|path| {
             ["js", "d.ts"].map(|extension| self.web.join(path).with_extension(extension))
         });
-        let parsed = Rc::new(ModuleInputs::parse(files.iter().cloned().chain(generated)));
+        let parsed = Rc::new(ModuleInputs::parse(files.iter().cloned().chain(generated))?);
         let mut groups = BTreeMap::<WebSurface, Vec<PathBuf>>::new();
         for path in files {
             let relative = path
@@ -116,6 +116,9 @@ impl WebWorkspace {
 #[cfg(test)]
 mod tests {
     use super::WebWorkspace;
+    use crate::javascript_references::{ModuleSpecifier, ReferenceName};
+    use crate::wasm_module_sources::ModuleResolutionFailure;
+    use anyhow::Context;
     use std::collections::BTreeSet;
     use std::env;
     use std::fs;
@@ -148,11 +151,22 @@ mod tests {
             let path = &self.path;
             assert!(path.is_file(), "missing consumer {}", path.display());
             let mut targets = BTreeSet::new();
+            let module = ModuleSpecifier::from(specifier);
             for project in self.ws.collect(vec![path.clone()])? {
-                if let Ok(target) = project.inputs.source(path).resolve(specifier) {
-                    targets.insert(target.strip_prefix(&self.ws.web)?.to_path_buf());
-                }
+                let resolved = module.resolve(&project.inputs.source(path));
                 project.inputs.finish()?;
+                let target = match resolved {
+                    Ok(target) => target,
+                    Err(
+                        ModuleResolutionFailure::Resolve(_)
+                        | ModuleResolutionFailure::OutsideRepository,
+                    ) => continue,
+                    Err(
+                        cause @ (ModuleResolutionFailure::ParentlessSource
+                        | ModuleResolutionFailure::Unreadable(_)),
+                    ) => return Err(cause.into()),
+                };
+                targets.insert(target.strip_prefix(&self.ws.web)?.to_path_buf());
             }
             Ok(targets)
         }
@@ -302,16 +316,24 @@ mod tests {
                 .parent()
                 .ok_or_else(|| anyhow::anyhow!("missing artifact parent"))?,
         )?;
-        fs::write(
-            &artifact,
-            "export declare function generate_secret_id(): string;",
-        )?;
+        let declaration = "export declare function generate_secret_id(): string;";
+        fs::write(&artifact, declaration)?;
         fs::write(&source, "")?;
         let projects = checkout.collect(vec![source.clone()])?;
         fs::remove_file(&artifact)?;
         for project in projects {
             let installed = project.inputs.module(&artifact)?;
-            assert!(installed.source.contains("generate_secret_id"));
+            let name = "generate_secret_id";
+            let start = declaration.find(name).context("function name in fixture")?;
+            let identifier = installed
+                .tree
+                .root_node()
+                .descendant_for_byte_range(start, start + name.len())
+                .context("installed function name")?;
+            assert_eq!(
+                installed.source.name(identifier),
+                ReferenceName::Static(name.into())
+            );
         }
         for project in checkout.collect(vec![source])? {
             assert!(project.inputs.module(&artifact).is_err());

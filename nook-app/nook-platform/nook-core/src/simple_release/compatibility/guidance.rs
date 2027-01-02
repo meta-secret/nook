@@ -7,7 +7,7 @@ use super::{
     SimpleVaultStorage,
 };
 use crate::VaultGenerationFormat;
-use crate::simple_release::{BuildDocument, SimpleReleaseBuild, SimpleReleaseRow};
+use crate::simple_release::{BuildDocument, BuildIdentification, SimpleReleaseRow};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -91,7 +91,7 @@ pub struct SimpleStartupCompatibility {
 
 impl From<SimpleStartupCompatibility> for SimpleCompatibilityReport {
     fn from(request: SimpleStartupCompatibility) -> Self {
-        let build = SimpleReleaseBuild::from(BuildDocument {
+        let build = BuildIdentification::from(BuildDocument {
             build_json: &request.build_json,
             mount: &request.mount,
         });
@@ -121,7 +121,7 @@ pub enum SimpleCompatibilityContext {
 
 /// Only the startup request can pair a validated build with the mount it was read from.
 pub struct SimpleFailedStartup {
-    build: SimpleReleaseBuild,
+    build: BuildIdentification,
     mount: String,
 }
 
@@ -131,12 +131,12 @@ pub(super) enum ArchiveDestination {
     Candidate,
 }
 
-impl<'a> From<&'a SimpleCompatibilityContext> for &'a SimpleReleaseBuild {
+impl<'a> From<&'a SimpleCompatibilityContext> for &'a BuildIdentification {
     fn from(context: &'a SimpleCompatibilityContext) -> Self {
         match context {
             SimpleCompatibilityContext::FailedStartup(startup) => &startup.build,
             SimpleCompatibilityContext::Archives | SimpleCompatibilityContext::Simple(_) => {
-                &SimpleReleaseBuild::Unknown
+                &BuildIdentification::NotRequested
             }
         }
     }
@@ -327,7 +327,10 @@ mod tests {
             SimpleCompatibilityContext::Simple(Baseline),
             SimpleCompatibilityContext::Archives,
             SimpleCompatibilityContext::FailedStartup(SimpleFailedStartup {
-                build: SimpleReleaseBuild::Unknown,
+                build: BuildIdentification::from(BuildDocument {
+                    build_json: "",
+                    mount: "/",
+                }),
                 mount: "/".into(),
             }),
         ] {

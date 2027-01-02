@@ -20,10 +20,12 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use nook_auth2::{KeyringId, StoreId};
+use nook_auth2::{KeyringId, StoreId, ValidationError};
 
-use crate::{EventError, EventId, EventResult};
-use std::fmt;
+use crate::canonical::EncodedEventDigest;
+use crate::{EventDigestError, EventError, EventFileName, EventId, EventResult};
+use std::{array, fmt};
+use thiserror::Error;
 
 /// The root every provider target keeps its keyrings and vaults under.
 pub const PROVIDER_ROOT_DIR: &str = "meta-secret-nook";
@@ -63,6 +65,193 @@ impl From<&EventLogLocation> for EventLogNamespaceKind {
 pub struct PlacedNamespace {
     keyring: KeyringId,
     location: EventLogLocation,
+}
+
+/// A provider folder or tag must use the exact spelling of its keyring ID.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExactKeyringSegment(KeyringId);
+
+#[derive(Debug, Error)]
+pub enum KeyringSegmentError {
+    #[error("invalid keyring identifier")]
+    Invalid(#[from] ValidationError),
+    #[error("noncanonical keyring identifier")]
+    Noncanonical,
+}
+
+impl TryFrom<&str> for ExactKeyringSegment {
+    type Error = KeyringSegmentError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        let keyring = KeyringId::parse(raw)?;
+        // The ID parser trims surrounding whitespace, but provider names
+        // must distinguish the original spelling.
+        match raw.trim() {
+            exact if exact == raw => Ok(Self(keyring)),
+            _ => Err(KeyringSegmentError::Noncanonical),
+        }
+    }
+}
+
+impl From<ExactKeyringSegment> for KeyringId {
+    fn from(ExactKeyringSegment(keyring): ExactKeyringSegment) -> Self {
+        keyring
+    }
+}
+
+/// A vault folder or tag, distinct from the reserved control log.
+pub struct ExactStoreSegment(StoreId);
+
+#[derive(Debug, Error)]
+pub enum StoreSegmentError {
+    #[error("invalid store identifier")]
+    Invalid(#[from] ValidationError),
+    #[error("noncanonical store identifier")]
+    Noncanonical,
+}
+
+impl TryFrom<&str> for ExactStoreSegment {
+    type Error = StoreSegmentError;
+
+    fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        // Store IDs have a strict parser. Check the unpadded candidate once
+        // to distinguish a spelling mismatch without accepting it.
+        let candidate = raw.trim();
+        let store = StoreId::parse(candidate)?;
+        match candidate {
+            exact if exact == raw => Ok(Self(store)),
+            _ => Err(StoreSegmentError::Noncanonical),
+        }
+    }
+}
+
+pub enum EventLogFolder {
+    KeyringLog,
+    Vault(ExactStoreSegment),
+}
+
+impl TryFrom<&str> for EventLogFolder {
+    type Error = StoreSegmentError;
+
+    fn try_from(folder: &str) -> Result<Self, Self::Error> {
+        match folder {
+            KEYRING_LOG_DIR => Ok(Self::KeyringLog),
+            _ => ExactStoreSegment::try_from(folder).map(Self::Vault),
+        }
+    }
+}
+
+impl ExactKeyringSegment {
+    /// A single admitted keyring can file multiple child folders.
+    #[must_use]
+    pub fn place(self, folder: EventLogFolder) -> PlacedNamespace {
+        let Self(keyring) = self;
+        match folder {
+            EventLogFolder::KeyringLog => PlacedNamespace::from(keyring),
+            EventLogFolder::Vault(ExactStoreSegment(store)) => {
+                PlacedNamespace::vault(keyring, store)
+            }
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum NamespaceError {
+    #[error("invalid namespace keyring")]
+    Keyring(#[from] KeyringSegmentError),
+    #[error("invalid namespace store")]
+    Store(#[from] StoreSegmentError),
+}
+
+/// Placement is independent of whether the filename names an event.
+pub enum EventPath<'a> {
+    OutsideNamespace,
+    File(PlacedFile<'a>),
+}
+
+/// The provider filename stays private until event recognition is requested.
+pub struct PlacedFile<'a> {
+    pub namespace: PlacedNamespace,
+    name: &'a str,
+}
+
+impl<'a> TryFrom<&'a str> for EventPath<'a> {
+    type Error = NamespaceError;
+
+    fn try_from(path: &'a str) -> Result<Self, Self::Error> {
+        let mut parts = path.split('/');
+        let segments: [_; 6] = array::from_fn(|_| parts.next());
+        match segments {
+            [
+                Some(PROVIDER_ROOT_DIR),
+                Some(keyring),
+                Some(folder),
+                Some(EVENTS_DIR),
+                Some(name),
+                None,
+            ] if !name.is_empty() => {
+                let keyring = ExactKeyringSegment::try_from(keyring)?;
+                let namespace = keyring.place(EventLogFolder::try_from(folder)?);
+                Ok(Self::File(PlacedFile { namespace, name }))
+            }
+            _ => Ok(Self::OutsideNamespace),
+        }
+    }
+}
+
+/// A direct YAML file is a candidate, even when its digest is damaged.
+#[derive(Debug)]
+pub enum EventFile {
+    Other,
+    InvalidDigest(EventDigestError),
+    Event(EventId),
+}
+
+impl From<&PlacedFile<'_>> for EventFile {
+    fn from(file: &PlacedFile<'_>) -> Self {
+        Self::from(file.name)
+    }
+}
+
+impl From<&str> for EventFile {
+    fn from(name: &str) -> Self {
+        let digest = match name.strip_suffix(".yaml") {
+            Some(digest) if !digest.contains('/') => digest,
+            Some(_) | None => return Self::Other,
+        };
+        match EventId::try_from(EncodedEventDigest::from(digest)) {
+            Ok(id) => Self::Event(id),
+            Err(reason) => Self::InvalidDigest(reason),
+        }
+    }
+}
+
+/// `CloudKit` discovery can ignore unrelated tags while change feeds require
+/// an exact namespace. Only the folder layout reserves `log`.
+pub enum CloudKitLocation {
+    Unrelated,
+    MissingKeyring,
+    Namespace(PlacedNamespace),
+}
+
+impl TryFrom<&str> for CloudKitLocation {
+    type Error = NamespaceError;
+
+    fn try_from(tag: &str) -> Result<Self, Self::Error> {
+        if let Some(raw) = tag.strip_prefix(KEYRING_TAG_PREFIX) {
+            let keyring = ExactKeyringSegment::try_from(raw)?;
+            return Ok(Self::Namespace(keyring.place(EventLogFolder::KeyringLog)));
+        }
+        let Some(vault) = tag.strip_prefix(VAULT_TAG_PREFIX) else {
+            return Ok(Self::Unrelated);
+        };
+        let Some((store, keyring)) = vault.split_once(':') else {
+            return Ok(Self::MissingKeyring);
+        };
+        let keyring = ExactKeyringSegment::try_from(keyring)?;
+        let folder = EventLogFolder::Vault(ExactStoreSegment::try_from(store)?);
+        Ok(Self::Namespace(keyring.place(folder)))
+    }
 }
 
 /// The same path is streamed directly into the inventory hash or rendered
@@ -141,60 +330,11 @@ impl PlacedNamespace {
     /// Immutable path of one event under this namespace.
     #[must_use]
     pub fn event_path(&self, event_id: &EventId) -> String {
-        format!("{}/{}.yaml", self.root(), event_id.encoded_digest())
-    }
-
-    /// Derive the event id from a path under this namespace, if it is one.
-    #[must_use]
-    pub fn event_id_from_path(&self, path: &str) -> Option<EventId> {
-        let root = self.root();
-        let file = path.strip_prefix(root.as_str())?.strip_prefix('/')?;
-        let digest = file.strip_suffix(".yaml")?;
-        if digest.contains('/') {
-            return None;
-        }
-        EventId::parse(&format!("sha256u:{digest}")).ok()
-    }
-
-    /// The namespace an event file path sits in, when it is an event file
-    /// directly under a namespace's `events` folder.
-    #[must_use]
-    pub fn from_event_path(path: &str) -> Option<Self> {
-        let rest = path.strip_prefix(PROVIDER_ROOT_DIR)?.strip_prefix('/')?;
-        let mut parts = rest.split('/');
-        let (Some(keyring), Some(folder), Some(EVENTS_DIR), Some(file), None) = (
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-        ) else {
-            return None;
-        };
-        if file.is_empty() {
-            return None;
-        }
-        Self::from_folders(keyring, folder)
-    }
-
-    /// The namespace a keyring folder name and a folder inside it name.
-    #[must_use]
-    pub fn from_folders(keyring: &str, folder: &str) -> Option<Self> {
-        let keyring = Self::exact_keyring(keyring)?;
-        if folder == KEYRING_LOG_DIR {
-            return Some(Self::from(keyring));
-        }
-        Self::exact_store(folder).map(|store_id| Self::vault(keyring, store_id))
-    }
-
-    /// A keyring id written out in full, as a folder or tag names it.
-    fn exact_keyring(raw: &str) -> Option<KeyringId> {
-        KeyringId::parse(raw).ok().filter(|id| id.as_str() == raw)
-    }
-
-    /// A store id written out in full, as a folder or tag names it.
-    fn exact_store(raw: &str) -> Option<StoreId> {
-        StoreId::parse(raw).ok().filter(|id| id.as_str() == raw)
+        format!(
+            "{}/{}",
+            NamespaceRoot::from(self),
+            EventFileName::from(event_id)
+        )
     }
 
     /// `CloudKit`'s namespace tag: `vault:<store id>:<keyring id>` or
@@ -212,19 +352,6 @@ impl PlacedNamespace {
                 format!("{KEYRING_TAG_PREFIX}{}", keyring.as_str())
             }
         }
-    }
-
-    /// The namespace a `CloudKit` tag names.
-    #[must_use]
-    pub fn from_cloudkit_tag(tag: &str) -> Option<Self> {
-        if let Some(keyring) = tag.strip_prefix(KEYRING_TAG_PREFIX) {
-            return Self::exact_keyring(keyring).map(Self::from);
-        }
-        let (store_id, keyring) = tag.strip_prefix(VAULT_TAG_PREFIX)?.split_once(':')?;
-        Some(Self::vault(
-            Self::exact_keyring(keyring)?,
-            Self::exact_store(store_id)?,
-        ))
     }
 
     /// The `CloudKit` tag prefix every record of one vault starts with,
@@ -279,19 +406,32 @@ impl VaultPlacement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Base64EncodingError;
+    use std::error::Error;
 
-    fn ids() -> anyhow::Result<(StoreId, KeyringId, KeyringId, EventId)> {
-        Ok((
-            StoreId::parse("store_abcdefghijk")?,
-            KeyringId::parse("idn_abcdefghijk")?,
-            KeyringId::parse("idn_zyxwvutsrqp")?,
-            EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?,
-        ))
+    struct Layout {
+        store: StoreId,
+        keyring: KeyringId,
+        event: EventId,
+    }
+
+    impl Layout {
+        fn fixture() -> anyhow::Result<Self> {
+            Ok(Self {
+                store: StoreId::parse("store_abcdefghijk")?,
+                keyring: KeyringId::parse("idn_abcdefghijk")?,
+                event: EventId::parse("sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0")?,
+            })
+        }
     }
 
     #[test]
     fn vaults_sit_in_their_keyring_folder_beside_its_log() -> anyhow::Result<()> {
-        let (store, keyring, _, event) = ids()?;
+        let Layout {
+            store,
+            keyring,
+            event,
+        } = Layout::fixture()?;
         let vault = PlacedNamespace::vault(keyring.clone(), store);
         let keyring_log = PlacedNamespace::from(keyring);
 
@@ -305,44 +445,160 @@ mod tests {
         );
         for placed in [&vault, &keyring_log] {
             let path = placed.event_path(&event);
-            assert_eq!(placed.event_id_from_path(&path), Some(event.clone()));
-            assert_eq!(
-                PlacedNamespace::from_event_path(&path).as_ref(),
-                Some(placed)
-            );
+            let EventPath::File(file) = EventPath::try_from(path.as_str())? else {
+                anyhow::bail!("canonical event path was outside its namespace")
+            };
+            assert_eq!(&file.namespace, placed);
+            assert!(matches!(EventFile::from(&file), EventFile::Event(id) if id == event));
         }
-        assert_eq!(
-            vault.event_id_from_path(&keyring_log.event_path(&event)),
-            None
-        );
         Ok(())
     }
 
     #[test]
     fn only_event_files_directly_under_a_namespace_name_it() -> anyhow::Result<()> {
-        let (store, keyring, _, _) = ids()?;
+        let Layout { store, keyring, .. } = Layout::fixture()?;
         let vault = PlacedNamespace::vault(keyring, store);
-        assert_eq!(
-            PlacedNamespace::from_event_path(&format!("{}/notes.yaml", vault.root())).as_ref(),
-            Some(&vault)
-        );
+        let EventPath::File(file) = EventPath::try_from(
+            "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events/notes.yaml",
+        )?
+        else {
+            anyhow::bail!("a direct file must identify its namespace")
+        };
+        assert_eq!(file.namespace, vault);
+        assert!(matches!(
+            EventFile::from(&file),
+            EventFile::InvalidDigest(EventDigestError::EncodedLength)
+        ));
+        let EventPath::File(other) = EventPath::try_from(
+            "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events/notes.txt",
+        )?
+        else {
+            anyhow::bail!("a direct file must identify its namespace")
+        };
+        assert_eq!(other.namespace, vault);
+        assert!(matches!(EventFile::from(&other), EventFile::Other));
         for path in [
             "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/notes/a.yaml",
             "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events",
             "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events/",
             "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events/a/b.yaml",
-            "meta-secret-nook/not-a-keyring/store_abcdefghijk/events/a.yaml",
-            "meta-secret-nook/idn_abcdefghijk/not-a-vault/events/a.yaml",
+            "meta-secret-nook/not-a-keyring/not-a-vault/notes/a.yaml",
             "nook-log/v1/vaults/store_abcdefghijk/events/a.yaml",
         ] {
-            assert_eq!(PlacedNamespace::from_event_path(path), None, "{path}");
+            assert!(matches!(
+                EventPath::try_from(path)?,
+                EventPath::OutsideNamespace
+            ));
         }
         Ok(())
     }
 
     #[test]
+    fn event_filenames_preserve_digest_errors_and_trailing_whitespace_recognition()
+    -> anyhow::Result<()> {
+        assert!(matches!(
+            EventFile::from(".yaml"),
+            EventFile::InvalidDigest(EventDigestError::EncodedLength)
+        ));
+        for name in ["event.json", "../event.yaml", "README"] {
+            assert!(matches!(EventFile::from(name), EventFile::Other));
+        }
+        let EventFile::InvalidDigest(error) =
+            EventFile::from("!j6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0.yaml")
+        else {
+            anyhow::bail!("the filename contains an invalid base64 character")
+        };
+        assert!(matches!(
+            error
+                .source()
+                .and_then(|source| source.downcast_ref::<Base64EncodingError>()),
+            Some(Base64EncodingError::InvalidCharacter)
+        ));
+        assert!(!format!("{error:?} {error}").contains("!j6ZES"));
+        let event = Layout::fixture()?.event;
+        assert_eq!(
+            EventId::parse(" sha256u:ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0 \t")?,
+            event
+        );
+        assert!(matches!(
+            EventFile::from("ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0 .yaml"),
+            EventFile::Event(id) if id == event
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_segments_retain_the_validation_cause_without_provider_text() -> anyhow::Result<()> {
+        let Err(error @ NamespaceError::Keyring(KeyringSegmentError::Invalid(_))) =
+            EventPath::try_from("meta-secret-nook/not-a-keyring/store_abcdefghijk/events/a.yaml")
+        else {
+            anyhow::bail!("invalid keyring syntax was not reported")
+        };
+        assert!(matches!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(|source| source.downcast_ref::<ValidationError>()),
+            Some(ValidationError::StoreIdInvalid)
+        ));
+        assert!(!format!("{error:?} {error}").contains("not-a-keyring"));
+        for tag in [
+            "identity:not-a-keyring",
+            "vault:store_abcdefghijk:not-a-keyring",
+        ] {
+            assert!(matches!(
+                CloudKitLocation::try_from(tag),
+                Err(NamespaceError::Keyring(KeyringSegmentError::Invalid(
+                    ValidationError::StoreIdInvalid
+                )))
+            ));
+        }
+        assert!(matches!(
+            EventPath::try_from("meta-secret-nook/idn_abcdefghijk/not-a-vault/events/a.yaml"),
+            Err(NamespaceError::Store(StoreSegmentError::Invalid(
+                ValidationError::StoreIdInvalid
+            )))
+        ));
+        let Err(error @ NamespaceError::Store(StoreSegmentError::Invalid(_))) =
+            CloudKitLocation::try_from("vault:log:idn_abcdefghijk")
+        else {
+            anyhow::bail!("the reserved folder cannot name a vault in a tag")
+        };
+        assert!(matches!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(|source| source.downcast_ref::<ValidationError>()),
+            Some(ValidationError::StoreIdInvalid)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn padded_folder_and_tag_segments_are_noncanonical() {
+        assert!(matches!(
+            EventPath::try_from("meta-secret-nook/idn_abcdefghijk /log/events/a.yaml"),
+            Err(NamespaceError::Keyring(KeyringSegmentError::Noncanonical))
+        ));
+        assert!(matches!(
+            CloudKitLocation::try_from("identity: idn_abcdefghijk"),
+            Err(NamespaceError::Keyring(KeyringSegmentError::Noncanonical))
+        ));
+        assert!(matches!(
+            EventPath::try_from(
+                "meta-secret-nook/idn_abcdefghijk/ store_abcdefghijk/events/a.yaml"
+            ),
+            Err(NamespaceError::Store(StoreSegmentError::Noncanonical))
+        ));
+        assert!(matches!(
+            CloudKitLocation::try_from("vault:store_abcdefghijk :idn_abcdefghijk"),
+            Err(NamespaceError::Store(StoreSegmentError::Noncanonical))
+        ));
+    }
+
+    #[test]
     fn cloudkit_tags_carry_both_ids_and_find_a_vault_by_prefix() -> anyhow::Result<()> {
-        let (store, keyring, _, _) = ids()?;
+        let Layout { store, keyring, .. } = Layout::fixture()?;
         let vault = PlacedNamespace::vault(keyring.clone(), store.clone());
         let keyring_log = PlacedNamespace::from(keyring);
 
@@ -357,20 +613,36 @@ mod tests {
         );
         assert_eq!(keyring_log.cloudkit_tag(), "identity:idn_abcdefghijk");
         for placed in [&vault, &keyring_log] {
-            assert_eq!(
-                PlacedNamespace::from_cloudkit_tag(&placed.cloudkit_tag()).as_ref(),
-                Some(placed)
-            );
+            assert!(matches!(
+                CloudKitLocation::try_from(placed.cloudkit_tag().as_str())?,
+                CloudKitLocation::Namespace(actual) if &actual == placed
+            ));
         }
-        for tag in ["vault:store_abcdefghijk", "vault:", "identity:", "other"] {
-            assert_eq!(PlacedNamespace::from_cloudkit_tag(tag), None, "{tag}");
+        for tag in ["vault:store_abcdefghijk", "vault:"] {
+            assert!(matches!(
+                CloudKitLocation::try_from(tag)?,
+                CloudKitLocation::MissingKeyring
+            ));
         }
+        assert!(matches!(
+            CloudKitLocation::try_from("identity:"),
+            Err(NamespaceError::Keyring(KeyringSegmentError::Invalid(_)))
+        ));
+        assert!(matches!(
+            CloudKitLocation::try_from("other")?,
+            CloudKitLocation::Unrelated
+        ));
         Ok(())
     }
 
     #[test]
     fn a_vault_stays_where_it_is_filed_and_is_new_only_once() -> anyhow::Result<()> {
-        let (store, owner, writer, _) = ids()?;
+        let Layout {
+            store,
+            keyring: owner,
+            ..
+        } = Layout::fixture()?;
+        let writer = KeyringId::parse("idn_zyxwvutsrqp")?;
         let other = StoreId::parse("store_otherstore1")?;
         let filed = PlacedNamespace::vault(owner.clone(), store.clone());
         let found = vec![

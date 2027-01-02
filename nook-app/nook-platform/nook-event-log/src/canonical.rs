@@ -34,6 +34,29 @@ const SHA256_BYTES_LEN: usize = 32;
 #[serde(try_from = "String")]
 pub struct EventId(String);
 
+/// The digest component shared by prefixed event IDs and event filenames.
+#[derive(derive_more::From)]
+pub(crate) struct EncodedEventDigest<'a>(&'a str);
+
+impl TryFrom<EncodedEventDigest<'_>> for EventId {
+    type Error = EventDigestError;
+
+    fn try_from(EncodedEventDigest(raw): EncodedEventDigest<'_>) -> Result<Self, Self::Error> {
+        // Event ID ingress permits trailing whitespace. A provider can still
+        // require an exact path after it recognizes the event.
+        let encoded = raw.trim_end();
+        let SHA256_BASE64URL_LEN = encoded.len() else {
+            return Err(EventDigestError::EncodedLength);
+        };
+        let bytes = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(Base64EncodingError::from)?;
+        <&[u8; SHA256_BYTES_LEN]>::try_from(bytes.as_slice())
+            .map_err(EventDigestError::DecodedLength)?;
+        Ok(Self(format!("{EVENT_ID_PREFIX}{encoded}")))
+    }
+}
+
 /// The filename used by event-file adapters, including its storage suffix.
 pub struct EventFileName<'a>(&'a EventId);
 
@@ -79,22 +102,11 @@ impl EventId {
     }
 
     pub fn parse(raw: &str) -> EventResult<Self> {
-        let trimmed = raw.trim();
-        let encoded = trimmed
+        let encoded = raw
+            .trim_start()
             .strip_prefix(EVENT_ID_PREFIX)
             .ok_or(EventError::EventIdMissingPrefix)?;
-        if encoded.len() != SHA256_BASE64URL_LEN {
-            return Err(EventError::EventIdInvalidDigest {
-                reason: EventDigestError::EncodedLength,
-            });
-        }
-        let bytes = URL_SAFE_NO_PAD
-            .decode(encoded)
-            .map_err(Base64EncodingError::from)
-            .map_err(EventDigestError::from)?;
-        <&[u8; SHA256_BYTES_LEN]>::try_from(bytes.as_slice())
-            .map_err(EventDigestError::DecodedLength)?;
-        Ok(Self(format!("{EVENT_ID_PREFIX}{encoded}")))
+        Ok(Self::try_from(EncodedEventDigest(encoded))?)
     }
 
     /// Automerge indexes the exact key. A padded spelling would create a

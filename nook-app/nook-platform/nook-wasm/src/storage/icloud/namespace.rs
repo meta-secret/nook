@@ -17,7 +17,10 @@ use super::wire::{
 };
 use super::{ICLOUD_EVENT_RECORD_TYPE, ICloudEventStore};
 use crate::NookError;
-use nook_core::{EventLogNamespaceKind, ICloudSharedTarget, PlacedNamespace, StoreId};
+use nook_core::{
+    CloudKitLocation, EventLogNamespaceKind, ICloudSharedTarget, NamespaceError, PlacedNamespace,
+    StoreId,
+};
 
 /// Named values required by `ICloudEventStore::namespaces_tagged`.
 struct TaggedNamespaces<'a> {
@@ -143,13 +146,17 @@ impl ICloudEventStore<'_> {
             location: prefix,
         })
         .await?;
-        let mut placed = records
-            .iter()
-            .filter_map(|record| match record.location() {
-                FieldText::Text(tag) => PlacedNamespace::from_cloudkit_tag(&tag),
-                FieldText::Unset => None,
-            })
-            .collect::<Vec<_>>();
+        let mut placed = Vec::new();
+        for record in records {
+            let FieldText::Text(tag) = record.location() else {
+                continue;
+            };
+            match CloudKitLocation::try_from(tag.as_str()) {
+                Ok(CloudKitLocation::Namespace(namespace)) => placed.push(namespace),
+                Ok(CloudKitLocation::Unrelated | CloudKitLocation::MissingKeyring)
+                | Err(NamespaceError::Keyring(_) | NamespaceError::Store(_)) => {}
+            }
+        }
         placed.sort();
         placed.dedup();
         Ok(placed)

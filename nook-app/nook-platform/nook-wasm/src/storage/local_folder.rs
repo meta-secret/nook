@@ -13,7 +13,9 @@ use crate::storage::provider_request::{
 use gloo_file::{File, futures};
 use js_sys::{Array, AsyncIterator, Function, JsString, Object, Promise, Reflect};
 use nook_core::{
-    EventId, LocalFolderHandleId, LocalFolderName, LocalFolderProvider, ValidationError,
+    EventFile, EventId, EventLogFolder, EventLogNamespaceKind, ExactKeyringSegment,
+    KeyringSegmentError, LocalFolderHandleId, LocalFolderName, LocalFolderProvider,
+    PlacedNamespace, StoreSegmentError, ValidationError,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -183,11 +185,6 @@ enum FolderFile {
     Unavailable,
     Opened(Object),
 }
-#[derive(Debug, PartialEq, Eq)]
-enum FolderEventName {
-    Unrelated,
-    Event(EventId),
-}
 impl FolderObject<'_> {
     async fn child_directory(
         &self,
@@ -348,12 +345,12 @@ impl FolderChild {
             Some(Ok(FolderEntryKind::Directory)) if !self.name.is_empty() => {
                 NamedFolderChild::Directory(self.name)
             }
-            Some(Ok(FolderEntryKind::File)) => match FolderEventName::from(self.name.as_str()) {
-                FolderEventName::Event(event_id) => NamedFolderChild::Event(FolderEventEntry {
+            Some(Ok(FolderEntryKind::File)) => match EventFile::from(self.name.as_str()) {
+                EventFile::Event(event_id) => NamedFolderChild::Event(FolderEventEntry {
                     event_id,
                     handle: self.handle,
                 }),
-                FolderEventName::Unrelated => NamedFolderChild::Unrelated,
+                EventFile::Other | EventFile::InvalidDigest(_) => NamedFolderChild::Unrelated,
             },
             None | Some(Err(_) | Ok(FolderEntryKind::Directory)) => NamedFolderChild::Unrelated,
         })
@@ -412,23 +409,34 @@ impl LocalFolderEventName<'_> {
     }
 }
 
-impl From<&str> for FolderEventName {
-    fn from(name: &str) -> Self {
-        let Some(digest) = name.strip_suffix(".yaml") else {
-            return FolderEventName::Unrelated;
-        };
-        match EventId::parse(&format!("sha256u:{digest}")) {
-            Ok(id) => FolderEventName::Event(id),
-            Err(_) => FolderEventName::Unrelated,
-        }
-    }
-}
-
 impl<'a> From<&'a EventId> for LocalFolderEventName<'a> {
     fn from(event_id: &'a EventId) -> Self {
         Self {
             file: event_id.into(),
         }
+    }
+}
+
+struct LocalKeyringFolder {
+    keyring: ExactKeyringSegment,
+    kind: EventLogNamespaceKind,
+}
+
+impl LocalKeyringFolder {
+    fn namespaces(self, names: Vec<String>) -> Vec<PlacedNamespace> {
+        let mut namespaces = Vec::new();
+        for name in names {
+            let child = match EventLogFolder::try_from(name.as_str()) {
+                Ok(child) => child,
+                Err(StoreSegmentError::Invalid(_) | StoreSegmentError::Noncanonical) => continue,
+            };
+            let namespace = self.keyring.clone().place(child);
+            match EventLogNamespaceKind::from(namespace.location()) {
+                kind if kind == self.kind => namespaces.push(namespace),
+                EventLogNamespaceKind::Keyring | EventLogNamespaceKind::Vault => {}
+            }
+        }
+        namespaces
     }
 }
 
@@ -515,13 +523,14 @@ impl OpenedLocalFolder {
             else {
                 continue;
             };
-            for folder in FolderObject::from(&keyring_dir).directory_names().await? {
-                if let Some(namespace) = nook_core::PlacedNamespace::from_folders(&keyring, &folder)
-                    && nook_core::EventLogNamespaceKind::from(namespace.location()) == kind
-                {
-                    placed.push(namespace);
+            let names = FolderObject::from(&keyring_dir).directory_names().await?;
+            let keyring = match ExactKeyringSegment::try_from(keyring.as_str()) {
+                Ok(segment) => segment,
+                Err(KeyringSegmentError::Invalid(_) | KeyringSegmentError::Noncanonical) => {
+                    continue;
                 }
-            }
+            };
+            placed.extend(LocalKeyringFolder { keyring, kind }.namespaces(names));
         }
         placed.sort();
         Ok(placed)
@@ -725,44 +734,14 @@ mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
-    fn filenames_preserve_digest_and_reject_non_event_entries() -> anyhow::Result<()> {
-        let id = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
-        let filename = format!("{}.yaml", "A".repeat(43));
-        assert_eq!(
-            serde_json::to_value(LocalFolderEventName::from(&id).file)?,
-            filename
-        );
-        assert_eq!(
-            FolderEventName::from(filename.as_str()),
-            FolderEventName::Event(id)
-        );
-        for name in [
-            "notes.yaml",
-            "event.json",
-            "../event.yaml",
-            "README",
-            ".yaml",
-        ] {
-            assert!(matches!(
-                FolderEventName::from(name),
-                FolderEventName::Unrelated
-            ));
-        }
-        Ok(())
-    }
-
-    #[wasm_bindgen_test]
-    #[cfg_attr(
-        dylint_lib = "nook_domain_api",
-        expect(
-            unowned_function,
-            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
-        )
-    )]
     async fn entries_and_values_filter_event_files_and_sort_records() -> anyhow::Result<()> {
         let first = EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         let second = EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?;
         let first_name = format!("{}.yaml", "A".repeat(43));
+        assert_eq!(
+            serde_json::to_value(LocalFolderEventName::from(&first).file)?,
+            first_name
+        );
         let second_name = "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo.yaml".to_owned();
         for method in ["entries", "values"] {
             let fixture = EventFixture::new(StreamOutcome::Success)?;
@@ -770,6 +749,7 @@ mod tests {
             for (name, kind) in [
                 (second_name.clone(), "file"),
                 ("notes.txt".to_owned(), "file"),
+                ("notes.yaml".to_owned(), "file"),
                 (first_name.clone(), "file"),
                 (second_name.clone(), "directory"),
             ] {

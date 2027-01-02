@@ -1,9 +1,11 @@
 //! The document identifies the running build. The independently published catalog
 //! supplies same-origin navigation targets and the ordering of available releases.
+mod build;
 mod catalog;
 pub mod compatibility;
 mod milestones;
 use crate::VaultGenerationFormat;
+use build::{BuildDocument, BuildIdentification, ChannelBase};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -144,6 +146,7 @@ pub enum SimpleReleaseMigration {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(untagged, deny_unknown_fields)]
 enum Stamp {
     Tagged {
@@ -157,18 +160,19 @@ enum Stamp {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(tag = "channel", rename_all = "lowercase", deny_unknown_fields)]
 enum ChannelStamp {
     Development {
         commit: String,
-        #[serde(rename = "baseTag")]
-        base_tag: Option<Release>,
+        #[serde(default, rename = "baseTag")]
+        base_tag: ChannelBase,
     },
     Preview {
         commit: String,
         preview: String,
-        #[serde(rename = "baseTag")]
-        base_tag: Option<Release>,
+        #[serde(default, rename = "baseTag")]
+        base_tag: ChannelBase,
     },
 }
 
@@ -245,15 +249,6 @@ impl Release {
         *version == Self::BASELINE
     }
 
-    fn channel_version(&self, commit: &str) -> SimpleBuildVersion {
-        let Self(version) = self;
-        let separator = if version.build.is_empty() { "+" } else { "." };
-        SimpleBuildVersion::Known {
-            display: version.to_string(),
-            full: format!("{version}{separator}git.{commit:.12}"),
-        }
-    }
-
     fn path(&self) -> String {
         if self.is_baseline() {
             "/simple/".to_owned()
@@ -265,13 +260,6 @@ impl Release {
 }
 
 impl Stamp {
-    fn valid_commit(commit: &str) -> bool {
-        commit.len() == 40
-            && commit
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-    }
-
     fn valid_preview(preview: &str) -> bool {
         (1..=60).contains(&preview.len())
             && !preview.starts_with('-')
@@ -280,84 +268,12 @@ impl Stamp {
                 .bytes()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
     }
-
-    fn identify(self, mount: &str) -> Option<SimpleReleaseBuild> {
-        if !mount.starts_with('/') || mount.starts_with("//") || mount.contains(['\\', '?', '#']) {
-            return None;
-        }
-        let pinned = mount == "/simple"
-            || mount.starts_with("/simple/")
-            || mount
-                .strip_prefix("/releases/")
-                .is_some_and(|rest| !matches!(rest, "" | "index.html" | "ru" | "ru/" | "ru.html"));
-        match self {
-            Self::Tagged {
-                tag,
-                version,
-                commit,
-                ..
-            } if Self::valid_commit(&commit) => {
-                let release = Release::try_from(tag.as_str()).ok()?;
-                if tag.strip_prefix('v') != Some(version.as_str()) {
-                    return None;
-                }
-                let path = release.path();
-                (!pinned || mount.starts_with(&path) || mount == path.trim_end_matches('/'))
-                    .then_some(SimpleReleaseBuild::Tagged {
-                        tag,
-                        version: SimpleBuildVersion::Known {
-                            display: version.clone(),
-                            full: version,
-                        },
-                        commit,
-                    })
-            }
-            Self::Channel(ChannelStamp::Development { commit, base_tag })
-                if !pinned && Self::valid_commit(&commit) =>
-            {
-                Some(SimpleReleaseBuild::Development {
-                    version: base_tag.map_or(SimpleBuildVersion::Unknown, |base| {
-                        base.channel_version(&commit)
-                    }),
-                    commit,
-                })
-            }
-            Self::Channel(ChannelStamp::Preview {
-                preview,
-                commit,
-                base_tag,
-            }) if !pinned && Self::valid_commit(&commit) && Self::valid_preview(&preview) => {
-                Some(SimpleReleaseBuild::Preview {
-                    version: base_tag.map_or(SimpleBuildVersion::Unknown, |base| {
-                        base.channel_version(&commit)
-                    }),
-                    preview,
-                    commit,
-                })
-            }
-            _ => None,
-        }
-    }
-}
-
-struct BuildDocument<'a> {
-    build_json: &'a str,
-    mount: &'a str,
-}
-
-impl From<BuildDocument<'_>> for SimpleReleaseBuild {
-    fn from(document: BuildDocument<'_>) -> Self {
-        serde_json::from_str::<Stamp>(document.build_json)
-            .ok()
-            .and_then(|stamp| stamp.identify(document.mount))
-            .unwrap_or(Self::Unknown)
-    }
 }
 
 impl SimpleReleaseSwitcher {
     #[must_use]
     pub fn read(build_json: &str, catalog_json: &str, mount: &str) -> Self {
-        let build = SimpleReleaseBuild::from(BuildDocument { build_json, mount });
+        let build = BuildIdentification::from(BuildDocument { build_json, mount });
         let catalog = match serde_json::from_str::<Catalog>(catalog_json) {
             Ok(catalog) => match catalog.validate(&build) {
                 Ok(ranked) => SimpleReleaseCatalog::from(ranked),
@@ -365,7 +281,10 @@ impl SimpleReleaseSwitcher {
             },
             Err(_) => SimpleReleaseCatalog::Unavailable,
         };
-        Self { build, catalog }
+        Self {
+            build: SimpleReleaseBuild::from(build),
+            catalog,
+        }
     }
 }
 
@@ -551,15 +470,6 @@ mod tests {
     }
 
     #[test]
-    fn invalid_tag_diagnostics_exclude_the_supplied_tag() {
-        assert!(matches!(
-            Release::try_from("sensitive-input".to_owned()),
-            Err(InvalidSimpleReleaseTag::MissingPrefix)
-        ));
-        assert!(Release::try_from("v3.0.1".to_owned()).is_ok());
-    }
-
-    #[test]
     fn unproven_or_tied_earlier_releases_do_not_acquire_a_migration_claim() {
         let candidate = published(
             "v3.2.0",
@@ -701,6 +611,34 @@ mod tests {
     }
 
     #[test]
+    fn matching_a_running_prerelease_requires_its_exact_build_metadata() -> anyhow::Result<()> {
+        let model = view(
+            &stamp("v3.2.0-rc.1+one"),
+            &[entry("v3.2.0-rc.1+two")],
+            "/releases/v3.2.0-rc.1+one/",
+        );
+        assert_eq!(
+            model.build,
+            SimpleReleaseBuild::Tagged {
+                tag: "v3.2.0-rc.1+one".into(),
+                version: SimpleBuildVersion::Known {
+                    display: "3.2.0-rc.1+one".into(),
+                    full: "3.2.0-rc.1+one".into(),
+                },
+                commit: SHA.into(),
+            }
+        );
+        let SimpleReleaseCatalog::Available { releases, .. } = model.catalog else {
+            anyhow::bail!("expected a valid catalog");
+        };
+        assert!(matches!(
+            releases.as_slice(),
+            [SimpleReleaseRow { active: false, .. }]
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn accepts_full_pinned_app_routes_and_requires_tag_and_mount_to_agree() {
         let tagged = stamp("v3.1.0-rc.1");
         assert!(matches!(
@@ -777,6 +715,25 @@ mod tests {
 
     #[test]
     fn channel_versions_report_the_release_base_and_exact_source_revision() {
+        let unrecorded = json!({"channel":"development","commit":SHA,"baseTag":null});
+        assert_eq!(
+            view(&unrecorded, &[], "/").build,
+            SimpleReleaseBuild::Development {
+                commit: SHA.into(),
+                version: SimpleBuildVersion::Unknown,
+            }
+        );
+        let baseline = json!({"channel":"development","commit":SHA,"baseTag":"v3.0.1"});
+        assert_eq!(
+            view(&baseline, &[], "/").build,
+            SimpleReleaseBuild::Development {
+                commit: SHA.into(),
+                version: SimpleBuildVersion::Known {
+                    display: "3.0.1".into(),
+                    full: "3.0.1+git.26cd6aac9ffd".into(),
+                },
+            }
+        );
         for tag in ["v3.2.0-rc.1+vendor", "not-a-tag"] {
             for stamp in [
                 json!({"channel":"preview","preview":"pr-1","commit":SHA,"baseTag":tag}),

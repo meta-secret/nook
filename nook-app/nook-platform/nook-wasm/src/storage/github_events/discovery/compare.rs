@@ -2,8 +2,8 @@
 //! files. At the file limit completeness is unknowable. Rebuild against
 //! the immutable target tree instead of accepting a prefix of changes.
 use super::{
-    File, GitHubRepository, GitHubRequest, GitHubStorageClient, GitSha, Inventory, NookError,
-    ObservedListing, Revision,
+    EntryKind, File, FileMode, GitHubRepository, GitHubRequest, GitHubStorageClient, GitSha,
+    Inventory, ListedFile, NookError, ObservedListing, Revision,
 };
 use crate::storage::provider_request::{InventoryError, ProviderRequestExt};
 use nook_core::{GitHubObject, GitHubRequest as Operation};
@@ -90,15 +90,15 @@ impl Comparison {
             if !matches!(file.status, Change::Added) {
                 return Ok(ComparisonResult::Reconcile);
             }
-            next.insert(
-                File {
-                    mode: super::FileMode::Regular,
+            next = next.with_file(ListedFile {
+                file: File {
+                    mode: FileMode::Regular,
                     path: file.filename,
                     sha: file.sha,
-                    kind: super::EntryKind::Blob,
+                    kind: EntryKind::Blob,
                 },
-                &prior.scope.location,
-            )?;
+                location: &prior.scope.location,
+            })?;
         }
         Ok(ComparisonResult::Applied(next))
     }
@@ -194,6 +194,33 @@ mod tests {
             anyhow::bail!("forward addition discarded")
         };
         assert!(updated.blobs.contains_key(&id));
+        let mut mixed = reply();
+        for path in [
+            "meta-secret-nook/idn_abcdefghijk/log/events/notes.yaml",
+            "meta-secret-nook/idn_abcdefghijk/log/events/notes.txt",
+            "meta-secret-nook/idn_abcdefghijk /log/events/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.yaml",
+            "meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events/ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0.yaml",
+            "README.md",
+        ] {
+            mixed.files.push(ChangedFile {
+                filename: path.into(),
+                status: Change::Added,
+                sha: head.clone(),
+            });
+        }
+        let ComparisonResult::Applied(filtered) = mixed.apply(&prior, &head)? else {
+            anyhow::bail!("unrelated additions must not reject the comparison")
+        };
+        assert!(filtered.blobs == updated.blobs);
+        let padded = Comparison::addition(
+            &prior,
+            &head,
+            "meta-secret-nook/idn_abcdefghijk/log/events/ej6ZESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN0 .yaml",
+        );
+        assert!(matches!(
+            padded.apply(&prior, &head),
+            Err(NookError::CloudInventoryConflict)
+        ));
         let mut wrong = reply();
         wrong.commits.clear();
         assert!(wrong.apply(&prior, &head).is_err());

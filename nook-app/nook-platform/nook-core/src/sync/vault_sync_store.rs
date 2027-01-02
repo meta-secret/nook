@@ -6,7 +6,7 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, num::ParseIntError};
 use thiserror::Error;
 
 use crate::vault_sync::ProjectionMatch;
@@ -32,19 +32,68 @@ pub enum StoreRevision {
     Version(RevisionTag),
 }
 
+/// Only generation interprets the counter. Guards compare the original tokens.
+#[derive(PartialEq, Eq)]
+enum MemoryRevision<'a> {
+    Unversioned,
+    Foreign(&'a RevisionTag),
+    MalformedLocal(ParseIntError),
+    Local(LocalRevision),
+}
+
+impl<'a> From<&'a StoreRevision> for MemoryRevision<'a> {
+    fn from(revision: &'a StoreRevision) -> Self {
+        match revision {
+            StoreRevision::Unversioned => Self::Unversioned,
+            StoreRevision::Version(tag) => tag.inspect_memory_counter(),
+        }
+    }
+}
+
+impl RevisionTag {
+    fn inspect_memory_counter(&self) -> MemoryRevision<'_> {
+        let Self(token) = self;
+        let Some(suffix) = token.strip_prefix("rev-") else {
+            return MemoryRevision::Foreign(self);
+        };
+        match suffix.parse::<u64>() {
+            Ok(current) => MemoryRevision::Local(current.into()),
+            Err(cause) => MemoryRevision::MalformedLocal(cause),
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, derive_more::From)]
+struct LocalRevision(u64);
+
+enum RevisionAdvance {
+    Advanced(RevisionTag),
+    AtMaximum(RevisionTag),
+}
+
+impl LocalRevision {
+    fn advance(self) -> RevisionAdvance {
+        let Self(current) = self;
+        match current.checked_add(1) {
+            Some(next) => RevisionAdvance::Advanced(RevisionTag::from(format!("rev-{next}"))),
+            None => RevisionAdvance::AtMaximum(RevisionTag::from(format!("rev-{current}"))),
+        }
+    }
+}
+
 impl StoreRevision {
-    /// An unversioned store or a foreign tag starts the in-memory sequence.
+    /// Missing, foreign and malformed counters start at one. A valid maximum
+    /// remains at the maximum, including when its original tag was noncanonical.
     #[must_use]
     pub fn next(&self) -> RevisionTag {
-        let current = match self {
-            Self::Unversioned => 0,
-            Self::Version(RevisionTag(tag)) => tag
-                .strip_prefix("rev-")
-                .and_then(|number| number.parse::<u64>().ok())
-                .unwrap_or(0),
-        };
-        let next = current.saturating_add(1);
-        RevisionTag(format!("rev-{next}"))
+        match MemoryRevision::from(self) {
+            MemoryRevision::Unversioned
+            | MemoryRevision::Foreign(_)
+            | MemoryRevision::MalformedLocal(_) => RevisionTag::from("rev-1"),
+            MemoryRevision::Local(current) => match current.advance() {
+                RevisionAdvance::Advanced(tag) | RevisionAdvance::AtMaximum(tag) => tag,
+            },
+        }
     }
 }
 
@@ -547,6 +596,7 @@ impl VaultSyncFanOut {
 mod tests {
     use super::*;
     use crate::{StoreId, test_support::SampleVault};
+    use std::num::IntErrorKind;
 
     #[test]
     fn cancellation_preserves_bytes_and_revisions_in_both_directions() -> anyhow::Result<()> {
@@ -644,12 +694,92 @@ mod tests {
     }
 
     #[test]
-    fn revision_advancement_starts_at_one_and_saturates() {
+    fn revision_advancement_starts_at_one_and_saturates() -> anyhow::Result<()> {
         let max = RevisionTag::from("rev-18446744073709551615");
         assert_eq!(StoreRevision::Version(max.clone()).next(), max);
+        let padded = StoreRevision::Version("rev-018446744073709551615".into());
+        let MemoryRevision::Local(current) = MemoryRevision::from(&padded) else {
+            anyhow::bail!("leading zeroes still identify a local counter");
+        };
+        let RevisionAdvance::AtMaximum(saturated) = current.advance() else {
+            anyhow::bail!("the maximum must saturate");
+        };
+        assert_eq!(saturated, max);
+        assert_eq!(padded.next(), max);
+        assert!(matches!(
+            MemoryRevision::from(&StoreRevision::Unversioned),
+            MemoryRevision::Unversioned
+        ));
         assert_eq!(
             StoreRevision::Unversioned.next(),
             RevisionTag::from("rev-1")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn foreign_and_malformed_revisions_restart_for_distinct_reasons() -> anyhow::Result<()> {
+        let foreign = StoreRevision::Version("provider-token".into());
+        let MemoryRevision::Foreign(tag) = MemoryRevision::from(&foreign) else {
+            anyhow::bail!("a different provider owns this tag");
+        };
+        assert_eq!(tag, &RevisionTag::from("provider-token"));
+        assert_eq!(foreign.next(), RevisionTag::from("rev-1"));
+
+        let empty = StoreRevision::Version("rev-".into());
+        let MemoryRevision::MalformedLocal(cause) = MemoryRevision::from(&empty) else {
+            anyhow::bail!("a missing counter is a malformed local token");
+        };
+        assert_eq!(cause.kind(), &IntErrorKind::Empty);
+        assert_eq!(empty.next(), RevisionTag::from("rev-1"));
+
+        let malformed = StoreRevision::Version("rev-not-numeric".into());
+        let MemoryRevision::MalformedLocal(cause) = MemoryRevision::from(&malformed) else {
+            anyhow::bail!("an invalid suffix must retain its parsing error");
+        };
+        assert_eq!(cause.kind(), &IntErrorKind::InvalidDigit);
+        assert_eq!(malformed.next(), RevisionTag::from("rev-1"));
+
+        let overflow = StoreRevision::Version("rev-18446744073709551616".into());
+        let MemoryRevision::MalformedLocal(cause) = MemoryRevision::from(&overflow) else {
+            anyhow::bail!("an overflowing suffix is not a valid maximum revision");
+        };
+        assert_eq!(cause.kind(), &IntErrorKind::PosOverflow);
+        assert_eq!(overflow.next(), RevisionTag::from("rev-1"));
+        Ok(())
+    }
+
+    #[test]
+    fn revision_guard_compares_opaque_tokens_before_advancing_the_counter() -> anyhow::Result<()> {
+        let VaultSyncSnapshot::Stored(content) = SampleVault::Local.snapshot(1.into())? else {
+            anyhow::bail!("expected a populated projection");
+        };
+        let remote = RemoteVaultStore::from(MemoryVaultStore {
+            blob: VaultSyncSnapshot::Empty,
+            revision: StoreRevision::Version("rev-01".into()),
+        });
+        let stale = RevisionGuardedWrite {
+            content: content.clone(),
+            expected_revision: StoreRevision::Version("rev-1".into()),
+        };
+        let Err(rejected) = remote.write_if_revision_matches_or_same_content(stale) else {
+            anyhow::bail!("equivalent counters are not interchangeable tokens");
+        };
+        assert!(matches!(
+            rejected.cause,
+            VaultSyncError::RemoteChangedDuringWrite
+        ));
+        let current = RevisionGuardedWrite {
+            content,
+            expected_revision: StoreRevision::Version("rev-01".into()),
+        };
+        let GuardedVaultWrite::Written(written) = rejected
+            .store
+            .write_if_revision_matches_or_same_content(current)?
+        else {
+            anyhow::bail!("the exact token must admit a write");
+        };
+        assert_eq!(written.revision, RevisionTag::from("rev-2"));
+        Ok(())
     }
 }

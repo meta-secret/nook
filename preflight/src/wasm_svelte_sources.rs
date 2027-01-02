@@ -1,211 +1,282 @@
-use crate::ScanError;
-use crate::rust_wasm_names::IndexedExports;
-use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
-use crate::wasm_module_sources::inputs::ModuleSource;
-use std::io;
+use crate::wasm_module_sources::inputs::{CheckedScript, ModuleReadFailure, ScriptInput};
+use std::fs;
+use std::ops::Range;
+use std::path::Path;
+use std::str;
+use tree_sitter::Node;
 
-pub(super) struct WasmSvelteSources<'scan> {
-    pub(super) source: &'scan str,
-    pub(super) source_path: &'scan ModuleSource<'scan>,
-    pub(super) exports: &'scan IndexedExports,
+/// Component scripts and module scripts have separate bindings but share the
+/// original file's byte and line coordinates. Project resolution happens later.
+pub(super) struct SvelteScripts {
+    pub(super) instance: CheckedScript,
+    pub(super) module: CheckedScript,
 }
 
-impl WasmSvelteSources<'_> {
-    pub(super) fn svelte_wasm_import_alias_lines(self) -> io::Result<Vec<usize>> {
-        let Self {
+impl TryFrom<&Path> for SvelteScripts {
+    type Error = ModuleReadFailure;
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        let source = fs::read_to_string(path).map_err(|source| ModuleReadFailure::SourceRead {
+            path: path.to_path_buf(),
             source,
-            source_path,
-            exports,
-        } = self;
+        })?;
         let mut parser = tree_sitter::Parser::new();
         parser
             .set_language(&tree_sitter_svelte_next::LANGUAGE.into())
-            .map_err(ScanError::Language)?;
-        let tree = parser
-            .parse(source, None)
-            .ok_or(io::ErrorKind::InvalidData)?;
-        let blank = source
-            .bytes()
-            .map(|byte| if byte == b'\n' { byte } else { b' ' })
-            .collect::<Vec<_>>();
-        let mut instance = blank.clone();
-        let mut module = blank;
-        if !WasmSvelteSources::collect_svelte_typescript(
-            tree.root_node(),
+            .map_err(|source| ModuleReadFailure::Language {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        let tree =
+            parser
+                .parse(&source, None)
+                .ok_or_else(|| ModuleReadFailure::ParseUnavailable {
+                    path: path.to_path_buf(),
+                })?;
+        let Projection {
+            instance, module, ..
+        } = Projection::from(source.as_str()).collect(tree.root_node())?;
+        Ok(Self {
+            instance: instance.admit(path)?,
+            module: module.admit(path)?,
+        })
+    }
+}
+
+enum ScriptContext {
+    Instance,
+    Module,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Composite(Vec<u8>);
+
+struct Projection<'a> {
+    source: &'a str,
+    instance: Composite,
+    module: Composite,
+}
+
+struct SourceRange<'a> {
+    source: &'a str,
+    range: Range<usize>,
+}
+
+impl<'a> From<&'a str> for Projection<'a> {
+    fn from(source: &'a str) -> Self {
+        let blank = Composite(
+            source
+                .bytes()
+                .map(|byte| match byte {
+                    b'\n' => byte,
+                    _ => b' ',
+                })
+                .collect(),
+        );
+        Self {
             source,
-            &mut instance,
-            &mut module,
-        ) {
-            return Ok(vec![1]);
+            instance: blank.clone(),
+            module: blank,
         }
-        let mut lines = Vec::new();
-        for composite in [instance, module] {
-            lines.extend(
-                WasmScript {
-                    source: &String::from_utf8_lossy(&composite),
-                    source_path,
-                    exports,
-                    language: ScriptLanguage::TypeScript,
-                }
-                .check()?,
-            );
-        }
-        lines.sort_unstable();
-        lines.dedup();
-        Ok(lines)
     }
 }
 
-impl WasmSvelteSources<'_> {
-    fn collect_svelte_typescript(
-        node: tree_sitter::Node<'_>,
-        source: &str,
-        instance: &mut [u8],
-        module: &mut [u8],
-    ) -> bool {
-        if !WasmSvelteSources::preserve_block_scope(node, source, instance) {
-            return false;
-        }
-        if node.kind() == "raw_text"
-            && node
-                .parent()
-                .is_some_and(|parent| parent.kind() == "script_element")
-        {
-            let Some(parent) = node.parent() else {
-                return false;
-            };
-            let Ok(parent_text) = parent.utf8_text(source.as_bytes()) else {
-                return false;
-            };
-            let opening = parent_text.split('>').next().unwrap_or_default();
-            let composite = if opening.contains("module") {
-                module
-            } else {
-                instance
-            };
-            return WasmSvelteSources::copy_source_range(
-                source,
-                composite,
-                node.start_byte(),
-                node.end_byte(),
-            );
-        }
-        if node.kind() == "const_tag" {
-            let (Some(start), Some(end)) = (
-                node.start_byte().checked_add("{@const".len()),
-                node.end_byte().checked_sub(1),
-            ) else {
-                return false;
-            };
-            if !WasmSvelteSources::copy_source_range(source, instance, start, end) {
-                return false;
-            }
-            let Some(terminator) = instance.get_mut(end) else {
-                return false;
-            };
-            *terminator = b';';
-            return true;
-        }
-        if node.kind() == "expression" {
-            return WasmSvelteSources::copy_source_range(
-                source,
-                instance,
-                node.start_byte(),
-                node.end_byte(),
-            );
-        }
+impl Composite {
+    fn admit(self, path: &Path) -> Result<CheckedScript, ModuleReadFailure> {
+        let Self(bytes) = self;
+        CheckedScript::try_from(ScriptInput {
+            path,
+            source: str::from_utf8(&bytes)?,
+        })
+    }
 
+    fn copy(mut self, input: SourceRange<'_>) -> Result<Self, ModuleReadFailure> {
+        let SourceRange { source, range } = input;
+        let value = source
+            .get(range.clone())
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        let destination = self
+            .0
+            .get_mut(range)
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        destination.copy_from_slice(value.as_bytes());
+        Ok(self)
+    }
+
+    fn const_tag(mut self, tag: SourceRange<'_>) -> Result<Self, ModuleReadFailure> {
+        let SourceRange { source, range } = tag;
+        let start = range
+            .start
+            .checked_add("{@const".len())
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        let end = range
+            .end
+            .checked_sub(1)
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        self = self.copy(SourceRange {
+            source,
+            range: start..end,
+        })?;
+        let terminator = self
+            .0
+            .get_mut(end)
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        *terminator = b';';
+        Ok(self)
+    }
+
+    fn block(mut self, block: BlockScope<'_>) -> Result<Self, ModuleReadFailure> {
+        let BlockScope { range, binding } = block;
+        let declaration = match binding.as_bytes().first() {
+            Some(b'{' | b'[') => format!("{{let {binding}=0;"),
+            Some(_) => format!("{{let {binding};"),
+            None => return Ok(self),
+        };
+        let end = range
+            .start
+            .checked_add(declaration.len())
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        match end {
+            // Incomplete block headers may not have room for a synthesized declaration.
+            end if end >= range.end => return Ok(self),
+            _ => {}
+        }
+        let destination = self
+            .0
+            .get_mut(range.start..end)
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        destination.copy_from_slice(declaration.as_bytes());
+        let closing = range
+            .end
+            .checked_sub(1)
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        *self
+            .0
+            .get_mut(closing)
+            .ok_or(ModuleReadFailure::InvalidProjection)? = b'}';
+        Ok(self)
+    }
+}
+
+struct BlockScope<'a> {
+    range: Range<usize>,
+    binding: &'a str,
+}
+
+impl Projection<'_> {
+    fn collect(mut self, node: Node<'_>) -> Result<Self, ModuleReadFailure> {
+        let span = SourceRange {
+            source: self.source,
+            range: node.byte_range(),
+        };
+        match node.kind() {
+            "raw_text" => return self.script(node),
+            "const_tag" => {
+                self.instance = self.instance.const_tag(span)?;
+                return Ok(self);
+            }
+            "expression" => {
+                self.instance = self.instance.copy(span)?;
+                return Ok(self);
+            }
+            "each_statement" | "snippet_statement" | "then_block" | "catch_block" => {
+                self = self.scope(node)?
+            }
+            _ => {}
+        }
         let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            if !WasmSvelteSources::collect_svelte_typescript(child, source, instance, module) {
-                return false;
+        for child in node.named_children(&mut cursor) {
+            self = self.collect(child)?;
+        }
+        Ok(self)
+    }
+
+    fn script(mut self, node: Node<'_>) -> Result<Self, ModuleReadFailure> {
+        let Some(script) = node
+            .parent()
+            .filter(|parent| parent.kind() == "script_element")
+        else {
+            return Ok(self);
+        };
+        let body = SourceRange {
+            source: self.source,
+            range: node.byte_range(),
+        };
+        match self.script_context(script)? {
+            ScriptContext::Module => self.module = self.module.copy(body)?,
+            ScriptContext::Instance => self.instance = self.instance.copy(body)?,
+        }
+        Ok(self)
+    }
+
+    fn script_context(&self, script: Node<'_>) -> Result<ScriptContext, ModuleReadFailure> {
+        let mut cursor = script.walk();
+        let tag = script
+            .named_children(&mut cursor)
+            .find(|child| child.kind() == "start_tag")
+            .ok_or(ModuleReadFailure::InvalidProjection)?;
+        let mut cursor = tag.walk();
+        let attributes = tag
+            .named_children(&mut cursor)
+            .filter(|child| child.kind() == "attribute");
+        for attribute in attributes {
+            let text = attribute.utf8_text(self.source.as_bytes())?;
+            match text.split_once('=') {
+                None if text.trim() == "module" => return Ok(ScriptContext::Module),
+                Some((name, value))
+                    if name.trim() == "context"
+                        && matches!(value.trim(), "module" | "\"module\"" | "'module'") =>
+                {
+                    return Ok(ScriptContext::Module);
+                }
+                _ => {}
             }
         }
-        true
+        Ok(ScriptContext::Instance)
     }
-}
 
-impl WasmSvelteSources<'_> {
-    fn copy_source_range(source: &str, composite: &mut [u8], start: usize, end: usize) -> bool {
-        let (Some(destination), Some(value)) = (
-            composite.get_mut(start..end),
-            source.as_bytes().get(start..end),
-        ) else {
-            return false;
+    fn scope(mut self, node: Node<'_>) -> Result<Self, ModuleReadFailure> {
+        let text = node.utf8_text(self.source.as_bytes())?;
+        let Some((header, _)) = text.split_once('}') else {
+            return Ok(self);
         };
-        destination.copy_from_slice(value);
-        true
-    }
-}
-
-impl WasmSvelteSources<'_> {
-    fn preserve_block_scope(
-        node: tree_sitter::Node<'_>,
-        source: &str,
-        composite: &mut [u8],
-    ) -> bool {
-        let Ok(text) = node.utf8_text(source.as_bytes()) else {
-            return false;
-        };
-        let header = text.split('}').next().unwrap_or_default();
-        let raw = match node.kind() {
+        let binding = match node.kind() {
             "each_statement" => header.split_once(" as ").map(|(_, value)| value),
             "snippet_statement" => header
                 .split_once('(')
-                .and_then(|(_, value)| value.split_once(')').map(|(parameters, _)| parameters)),
+                .and_then(|(_, value)| value.split_once(')').map(|(params, _)| params)),
             "then_block" | "catch_block" => header.split_once(' ').map(|(_, value)| value),
             _ => None,
         };
-        let Some(raw) = raw else { return true };
-        let raw = raw.trim();
-        if raw.is_empty() {
-            return true;
+        if let Some(binding) = binding {
+            self.instance = self.instance.block(BlockScope {
+                range: node.byte_range(),
+                binding: binding.trim(),
+            })?;
         }
-        let initializer = matches!(raw.as_bytes().first(), Some(b'{' | b'[')).then_some("=0");
-        let declaration = format!("{{let {raw}{};", initializer.unwrap_or_default());
-        let (Some(span_length), Some(declaration_end), Some(block_end)) = (
-            node.end_byte().checked_sub(node.start_byte()),
-            node.start_byte().checked_add(declaration.len()),
-            node.end_byte().checked_sub(1),
-        ) else {
-            return false;
-        };
-        if declaration.len() < span_length {
-            let Some(destination) = composite.get_mut(node.start_byte()..declaration_end) else {
-                return false;
-            };
-            destination.copy_from_slice(declaration.as_bytes());
-            let Some(terminator) = composite.get_mut(block_end) else {
-                return false;
-            };
-            *terminator = b'}';
-        }
-        true
+        Ok(self)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::WasmSvelteSources;
+    use super::{Composite, ModuleReadFailure, SourceRange};
 
     #[test]
-    fn checked_source_ranges_preserve_unicode_and_reject_truncation() {
+    fn checked_source_ranges_preserve_unicode_and_reject_truncation() -> anyhow::Result<()> {
         let source = "🔐vault";
-        let mut complete = vec![b' '; source.len()];
-        assert!(WasmSvelteSources::copy_source_range(
+        let complete = Composite(vec![b' '; source.len()]).copy(SourceRange {
             source,
-            &mut complete,
-            0,
-            source.len()
+            range: 0..source.len(),
+        })?;
+        assert_eq!(complete, Composite(source.as_bytes().to_vec()));
+        let truncated = Composite(vec![b' '; source.len() - 1]);
+        assert!(matches!(
+            truncated.copy(SourceRange {
+                source,
+                range: 0..source.len()
+            }),
+            Err(ModuleReadFailure::InvalidProjection)
         ));
-        assert_eq!(complete, source.as_bytes());
-
-        let mut truncated = vec![b' '; source.len() - 1];
-        assert!(!WasmSvelteSources::copy_source_range(
-            source,
-            &mut truncated,
-            0,
-            source.len()
-        ));
+        Ok(())
     }
 }

@@ -1,5 +1,6 @@
 pub mod dockerfile_cache;
 mod javascript_literals;
+mod javascript_references;
 mod javascript_scopes;
 mod rust_macros;
 mod rust_tsify_state;

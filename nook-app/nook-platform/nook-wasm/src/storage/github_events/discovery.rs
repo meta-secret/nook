@@ -20,7 +20,10 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use nook_core::{
     CredentialGeneration, GitBlobChecksum, GitHubObject, GitObjectId as GitSha, LocalEventBytes,
 };
-use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex, VaultPlacement};
+use nook_core::{
+    EventFile, EventId, EventLogLocation, EventPath, NamespaceError, PlacedNamespace, Sha256Hex,
+    VaultPlacement,
+};
 use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 use nook_core::{GithubRepoName, LocalEventWrite};
 pub(crate) use publication::GitHubPublication;
@@ -126,30 +129,48 @@ impl From<&Inventory> for GitHubListing {
     }
 }
 
+struct ListedFile<'a> {
+    file: File,
+    location: &'a EventLogLocation,
+}
+
 impl Inventory {
-    fn insert(&mut self, file: File, location: &EventLogLocation) -> Result<(), NookError> {
-        let Some(placed) = PlacedNamespace::from_event_path(&file.path)
-            .filter(|placed| placed.location() == location)
-        else {
-            return Ok(());
+    #[must_use = "the updated inventory must include every accepted file"]
+    fn with_file(mut self, listed: ListedFile<'_>) -> Result<Self, NookError> {
+        let ListedFile { file, location } = listed;
+        let candidate = match EventPath::try_from(file.path.as_str()) {
+            Ok(EventPath::File(candidate)) if candidate.namespace.location() == location => {
+                candidate
+            }
+            Ok(EventPath::OutsideNamespace | EventPath::File(_))
+            | Err(NamespaceError::Keyring(_) | NamespaceError::Store(_)) => return Ok(self),
         };
-        let Some(id) = placed.event_id_from_path(&file.path) else {
-            return Ok(());
+        let id = match EventFile::from(&candidate) {
+            EventFile::Event(id) => id,
+            EventFile::Other | EventFile::InvalidDigest(_) => return Ok(self),
         };
-        if !matches!(file.mode, FileMode::Regular | FileMode::Executable)
-            || !matches!(file.kind, EntryKind::Blob)
-            || file.path != placed.event_path(&id)
-            || self.blobs.insert(id, file.sha).is_some()
-        {
-            return Err(NookError::CloudInventoryConflict);
+        let placed = candidate.namespace;
+        match file.mode {
+            FileMode::Regular | FileMode::Executable => {}
+            FileMode::Other => return Err(NookError::CloudInventoryConflict),
         }
-        if let VaultPlacement::Filed(old) = &self.placement
-            && old != &placed
-        {
-            return Err(NookError::CloudInventoryConflict);
+        match file.kind {
+            EntryKind::Blob if file.path == placed.event_path(&id) => {}
+            EntryKind::Blob | EntryKind::Tree | EntryKind::Commit => {
+                return Err(NookError::CloudInventoryConflict);
+            }
         }
+        match &self.placement {
+            VaultPlacement::Filed(old) if old != &placed => {
+                return Err(NookError::CloudInventoryConflict);
+            }
+            VaultPlacement::Unfiled | VaultPlacement::Filed(_) => {}
+        }
+        let None = self.blobs.insert(id, file.sha) else {
+            return Err(NookError::CloudInventoryConflict);
+        };
         self.placement = VaultPlacement::Filed(placed);
-        Ok(())
+        Ok(self)
     }
 
     // A newly advertised name may already exist locally (another provider
@@ -307,7 +328,10 @@ impl GitHubRepository<'_> {
         }
         let mut inventory = Inventory::from(&scope.location);
         for file in pinned.tree {
-            inventory.insert(file, &scope.location)?;
+            inventory = inventory.with_file(ListedFile {
+                file,
+                location: &scope.location,
+            })?;
         }
         Ok(inventory)
     }
