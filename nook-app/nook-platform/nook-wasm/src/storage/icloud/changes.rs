@@ -13,7 +13,7 @@ use crate::storage::provider_request::{InventoryError, ProviderRequestExt, Respo
 use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderAnswer};
 use nook_core::{
     CloudKitLocation, EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget,
-    NamespaceError, PlacedNamespace, ProviderSecretText, VaultPlacement,
+    PlacedNamespace, ProviderSecretText, VaultPlacement,
 };
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -328,13 +328,12 @@ impl ZoneIndex {
                 }
                 return Err(NookError::CloudInventoryConflict);
             }
-            let placed = match CloudKitLocation::try_from(location.as_str()) {
-                Ok(CloudKitLocation::Namespace(namespace)) => namespace,
-                Ok(CloudKitLocation::Unrelated | CloudKitLocation::MissingKeyring)
-                | Err(NamespaceError::Keyring(_) | NamespaceError::Store(_)) => {
-                    return Err(ICloudRequest::ChangesFetch
-                        .violation(ICloudViolation::EventLocationMismatch));
-                }
+            let CloudKitLocation::Namespace(placed) = CloudKitLocation::try_from(location.as_str())
+                .map_err(|source| ICloudRequest::ChangesFetch.response_error(source))?
+            else {
+                return Err(
+                    ICloudRequest::ChangesFetch.violation(ICloudViolation::EventLocationMismatch)
+                );
             };
             let id = match record.event_id() {
                 EventIdentity::Declared(id) | EventIdentity::Padded(id) => id,
@@ -523,6 +522,7 @@ impl ICloudLocation<'_> {
 
 #[cfg(test)]
 mod tests {
+    mod location;
     use super::*;
     #[cfg(all(target_arch = "wasm32", feature = "browser-wasm-tests"))]
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
