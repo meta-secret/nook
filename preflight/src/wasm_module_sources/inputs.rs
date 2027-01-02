@@ -902,7 +902,7 @@ mod tests {
         let unrelated = fixture.root.join("other.ts");
         fs::write(
             &bridge,
-            "export * from './broken'; export * from './other';",
+            "export * from 'third-party'; export * from './broken'; export * from './other';",
         )?;
         fs::write(&broken, [0xff])?;
         fs::write(&unrelated, "export const unrelated = 0;")?;
@@ -924,7 +924,9 @@ mod tests {
                 .and_then(<dyn Error>::downcast_ref::<io::Error>)
                 .is_some_and(|cause| cause.kind() == io::ErrorKind::InvalidData)
         );
-        assert!(inputs.finish().is_err());
+        assert!(matches!(inputs.finish(), Err(error)
+            if matches!(error.as_ref(), ModuleReadFailure::SourceRead { source, .. }
+                if source.kind() == io::ErrorKind::InvalidData)));
         Ok(())
     }
 

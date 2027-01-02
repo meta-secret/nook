@@ -2,9 +2,7 @@ use crate::javascript_references::{
     CheckedSource, JavaScriptName, ModuleLoad, ModuleSpecifier, ReferenceName,
 };
 use crate::javascript_scopes::{BindingProvenance, ScopeAdmissionFailure, ScopedBinding};
-use crate::wasm_dynamic_aliases::{
-    AliasResolutionFailure, AliasSpelling, NamespaceScope, Rename,
-};
+use crate::wasm_dynamic_aliases::{AliasResolutionFailure, AliasSpelling, NamespaceScope, Rename};
 use crate::wasm_module_sources::inputs::ModuleSource;
 use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery, WasmModuleSources};
 use std::collections::{HashMap, HashSet};

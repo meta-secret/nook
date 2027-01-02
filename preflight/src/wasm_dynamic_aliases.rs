@@ -734,6 +734,29 @@ const stale = new Assigned().connect;"#,
     }
 
     #[test]
+    fn an_external_class_miss_preserves_a_namespace_from_another_wildcard() -> io::Result<()> {
+        let checkout = AliasScript(
+            r#"import { NookVaultManager } from "./barrel";
+const alias = NookVaultManager.first;
+const unrelated = new NookVaultManager().connect;"#,
+        )
+        .prepare()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        fs::write(
+            web.join("bridge.ts"),
+            r#"export * as NookVaultManager from "$app-wasm";"#,
+        )?;
+        fs::write(
+            web.join("barrel.ts"),
+            r#"export * from "third-party"; export * from "./bridge";"#,
+        )?;
+        let violations = RustWasmNames { root }.rust_wasm_callable_name_overrides()?;
+        assert_eq!(violations.iter().map(|v| v.line).collect::<Vec<_>>(), [2]);
+        Ok(())
+    }
+
+    #[test]
     fn namespace_classes_must_be_forwarded_by_the_selected_source() -> io::Result<()> {
         let checkout = AliasScript(
             r#"import * as facade from "./facade";

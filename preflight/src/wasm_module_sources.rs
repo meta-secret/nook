@@ -133,11 +133,18 @@ pub(super) enum ExportResolutionFailure {
 }
 
 impl SyntaxSearch for ExportResolutionFailure {
-    // Preserve the first concrete module error across siblings. In an
-    // otherwise empty search, a cycle is evidence that a branch was revisited.
+    // Keep the first unreadable input reported by finish(), even when a
+    // package miss came first. A cycle still outranks a plain shape mismatch.
     fn retain_cause(self, next: Self) -> Self {
         match self {
-            Self::Read(_) | Self::Module(_) => self,
+            Self::Read(_) | Self::Module(ModuleResolutionFailure::Unreadable(_)) => self,
+            Self::Module(_) => match next {
+                Self::Read(_) | Self::Module(ModuleResolutionFailure::Unreadable(_)) => next,
+                Self::Module(_)
+                | Self::NoMatchingFactory
+                | Self::NoMatchingExport
+                | Self::RepeatedExport => self,
+            },
             Self::NoMatchingFactory | Self::NoMatchingExport | Self::RepeatedExport => match next {
                 Self::Read(_) | Self::Module(_) | Self::RepeatedExport => next,
                 Self::NoMatchingFactory | Self::NoMatchingExport => self,
