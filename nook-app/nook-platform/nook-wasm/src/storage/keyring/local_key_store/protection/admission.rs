@@ -41,6 +41,7 @@ impl KeyringTransitionAdmission<'_> {
 mod tests {
     use super::*;
     use crate::IdbPutStringRequest;
+    use crate::storage::keyring::KeyringStoreError;
     use crate::storage::keyring::simple_genesis;
     use rexie::TransactionMode;
     use serde::Serialize;
@@ -63,29 +64,28 @@ mod tests {
         let db = NookDatabase::open_nook_database().await?;
         let transaction = db
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Marker test transaction error: {error:?}"))
-            })?;
+            .map_err(|error| KeyringStoreError::MarkerTestStart(error.into()))?;
         let store = transaction
             .store("vault")
-            .map_err(|error| NookError::IndexedDb(format!("Marker test store error: {error:?}")))?;
+            .map_err(|error| KeyringStoreError::MarkerTestStore(error.into()))?;
         let key =
             serde_wasm_bindgen::to_value(indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY)
-                .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+                .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let malformed = serde_wasm_bindgen::to_value(&Vec::<String>::new())
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let absent = None::<String>;
         let null = absent
             .serialize(&Serializer::json_compatible())
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let undefined = serde_wasm_bindgen::to_value(&absent)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         assert!(null.is_null());
         assert!(undefined.is_undefined());
         for value in [malformed, null, undefined] {
-            store.put(&value, Some(&key)).await.map_err(|error| {
-                NookError::IndexedDb(format!("Marker test write error: {error:?}"))
-            })?;
+            store
+                .put(&value, Some(&key))
+                .await
+                .map_err(|error| KeyringStoreError::MarkerTestWrite(error.into()))?;
             let result = KeyringTransitionAdmission { store: &store }.check().await;
             assert!(
                 matches!(result, Err(NookError::IndexedDb(message)) if message == "Pending Sentinel genesis decode error")
@@ -104,9 +104,7 @@ mod tests {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Marker test completion error: {error:?}"))
-            })?;
+            .map_err(|error| KeyringStoreError::MarkerTestCompletion(error.into()))?;
         NookDatabase::idb_delete_key(simple_genesis::PENDING_SIMPLE_GENESIS_KEY).await?;
         NookDatabase::idb_delete_key(indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY).await
     }

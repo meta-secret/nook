@@ -6,6 +6,7 @@
 )]
 
 use crate::storage::indexed_db::{ReadStringRecordRequest, StoredStringRecord};
+use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
 use crate::{NookDatabase, NookError};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -70,7 +71,7 @@ impl TryFrom<&str> for LocalKeyringRecoveryV1 {
             ));
         }
         let stored = serde_json::from_str(raw)
-            .map_err(|_| NookError::IndexedDb("Recovery cleanup decode error.".to_owned()))?;
+            .map_err(|error| KeyringOperationError::CleanupDecode(error.into()))?;
         Ok(LocalKeyringRecoveryVersions::V1(stored).curr())
     }
 }
@@ -106,18 +107,15 @@ impl LocalKeyringRecoveryV1 {
     }
 
     pub(super) async fn write_pending(&self, store: &rexie::Store) -> Result<(), NookError> {
-        let raw = serde_json::to_string(self)
-            .map_err(|_| NookError::IndexedDb("Recovery cleanup encode error.".to_owned()))?;
+        let raw = serde_json::to_string(self).map_err(KeyringOperationError::CleanupEncode)?;
         let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Recovery cleanup key error: {error:?}"))
-            })?;
-        let value = serde_wasm_bindgen::to_value(&raw).map_err(|error| {
-            NookError::IndexedDb(format!("Recovery cleanup value error: {error:?}"))
-        })?;
-        store.put(&value, Some(&key)).await.map_err(|error| {
-            NookError::IndexedDb(format!("Recovery cleanup write error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::CleanupKey(error.into()))?;
+        let value = serde_wasm_bindgen::to_value(&raw)
+            .map_err(|error| KeyringStoreError::CleanupValue(error.into()))?;
+        store
+            .put(&value, Some(&key))
+            .await
+            .map_err(|error| KeyringStoreError::CleanupWrite(error.into()))?;
         Ok(())
     }
 
@@ -125,14 +123,10 @@ impl LocalKeyringRecoveryV1 {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Recovery cleanup completion error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!(
-                "Recovery cleanup completion store error: {error:?}"
-            ))
-        })?;
+            .map_err(|error| KeyringStoreError::CleanupCompletion(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::CleanupStore(error.into()))?;
         if let RecoveryCleanupState::Pending(pending) = Self::load_pending(&store).await? {
             if pending != self {
                 return Err(NookError::Database(
@@ -140,20 +134,17 @@ impl LocalKeyringRecoveryV1 {
                 ));
             }
             let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY)
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("Recovery cleanup delete key error: {error:?}"))
-                })?;
-            store.delete(key).await.map_err(|error| {
-                NookError::IndexedDb(format!("Recovery cleanup delete error: {error:?}"))
-            })?;
+                .map_err(|error| KeyringStoreError::CleanupDeleteKey(error.into()))?;
+            store
+                .delete(key)
+                .await
+                .map_err(|error| KeyringStoreError::CleanupDelete(error.into()))?;
         }
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Recovery cleanup completion error: {error:?}"))
-            })?;
+            .map_err(|error| KeyringStoreError::CleanupCompletion(error.into()))?;
         Ok(())
     }
 }
@@ -212,15 +203,15 @@ mod tests {
         let database = NookDatabase::open_nook_database().await?;
         let transaction = database
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let store = transaction
             .store("vault")
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         recovery.write_pending(&store).await?;
         transaction
             .done()
             .await
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let original =
             match NookDatabase::idb_get_string(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY).await? {
                 StoredStringRecord::Stored(value) => Ok(value),
@@ -281,25 +272,25 @@ mod tests {
         let database = NookDatabase::open_nook_database().await?;
         let transaction = database
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let store = transaction
             .store("vault")
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let absent = None::<String>;
         let null = absent
             .serialize(&Serializer::json_compatible())
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let undefined = serde_wasm_bindgen::to_value(&absent)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         assert!(null.is_null());
         assert!(undefined.is_undefined());
         for value in [null, undefined] {
             store
                 .put(&value, Some(&key))
                 .await
-                .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+                .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
             assert!(LocalKeyringRecovery::load_pending(&store).await.is_err());
         }
         recovery.write_pending(&store).await?;
@@ -310,7 +301,7 @@ mod tests {
         transaction
             .done()
             .await
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         NookDatabase::clear_keyring_directory_for_test().await
     }
 
@@ -327,31 +318,36 @@ mod tests {
         let database = NookDatabase::open_nook_database().await?;
         let transaction = database
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let store = transaction
             .store("vault")
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let key = serde_wasm_bindgen::to_value(PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let malformed = serde_wasm_bindgen::to_value("{not-json")
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         store
             .put(&malformed, Some(&key))
             .await
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let Err(error) = LocalKeyringRecovery::load_pending(&store).await else {
             return Err(NookError::IndexedDb(
                 "malformed cleanup marker must be rejected".to_owned(),
             ));
         };
-        assert!(
-            matches!(error, NookError::IndexedDb(ref message) if message.contains("Recovery cleanup decode error")),
-            "unexpected error: {error}"
+        assert!(matches!(
+            &error,
+            NookError::KeyringOperation(KeyringOperationError::CleanupDecode(_))
+        ));
+        assert_eq!(
+            error.to_string(),
+            "IndexedDB error: Recovery cleanup decode error."
         );
+        assert!(!format!("{error:?}").contains("not-json"));
         transaction
             .done()
             .await
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         NookDatabase::clear_keyring_directory_for_test().await
     }
 }

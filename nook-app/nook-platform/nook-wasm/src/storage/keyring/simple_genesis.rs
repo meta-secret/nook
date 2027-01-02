@@ -5,6 +5,7 @@
 )]
 //! Crash-safe Simple-vault genesis marker lifecycle.
 
+use super::KeyringOperationError;
 use super::marker::PendingMarker;
 use crate::BrowserTimestamp;
 use crate::KeyringDbEnsureLocalKeyringForAppKey;
@@ -110,7 +111,7 @@ impl TryFrom<&str> for PendingSimpleGenesisV1 {
         let stored = PendingMarker::Genesis
             .check_objects(raw)
             .and_then(|()| serde_json::from_str::<Self>(raw))
-            .map_err(|_| NookError::IndexedDb("Pending Simple genesis decode error.".to_owned()))?;
+            .map_err(|error| KeyringOperationError::GenesisDecode(error.into()))?;
         Ok(PendingSimpleGenesisVersions::V1(stored).curr())
     }
 }
@@ -138,7 +139,8 @@ impl TryFrom<&PendingSimpleGenesisV1> for AtomicStringWrite {
         marker.validate_for_storage()?;
         serde_json::to_string(marker)
             .map(Self::from)
-            .map_err(|_| NookError::IndexedDb("Pending Simple genesis encode error.".to_owned()))
+            .map_err(KeyringOperationError::GenesisEncode)
+            .map_err(NookError::from)
     }
 }
 impl PendingSimpleGenesisV1 {
@@ -146,8 +148,7 @@ impl PendingSimpleGenesisV1 {
         if store_id.is_empty() {
             return Ok(SimpleGenesisProgress::NotPending);
         }
-        let store_id =
-            StoreId::parse(store_id).map_err(|error| NookError::Database(error.to_string()))?;
+        let store_id = StoreId::parse(store_id).map_err(KeyringOperationError::Validation)?;
         let SimpleGenesisProgress::Pending(pending) = PendingSimpleGenesis::load().await? else {
             return Ok(SimpleGenesisProgress::NotPending);
         };
@@ -185,11 +186,10 @@ impl OrdinarySimpleGenesisRequest<'_> {
             })
             .await?;
         let proposed = PendingSimpleGenesis {
-            store_id: nook_core::StoreId::generate()
-                .map_err(|error| NookError::Database(error.to_string()))?,
+            store_id: nook_core::StoreId::generate().map_err(KeyringOperationError::Membership)?,
             keyring_id: keyring.keyring_id,
             created_at: IsoTimestamp::try_from(BrowserTimestamp::now())
-                .map_err(|error| NookError::Database(error.to_string()))?,
+                .map_err(KeyringOperationError::Validation)?,
             event_state: PendingSimpleGenesisEvent::AwaitingEvent {},
         };
         let selected = Rc::new(RefCell::new(Err(NookError::IndexedDb(
@@ -260,8 +260,18 @@ mod tests {
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"awaiting-event","unexpected":true}}"#,
             r#"{"storeId":"store_abcdefghijk","identityId":"idn_abcdefghijk","createdAt":"2000-01-01T00:00:00Z","eventState":{"kind":"unknown-state"}}"#,
         ] {
-            assert!(matches!(PendingSimpleGenesis::try_from(invalid),
-                Err(NookError::IndexedDb(message)) if message == "Pending Simple genesis decode error."));
+            let Err(error) = PendingSimpleGenesis::try_from(invalid) else {
+                anyhow::bail!("invalid pending marker was accepted");
+            };
+            assert!(matches!(
+                &error,
+                NookError::KeyringOperation(super::KeyringOperationError::GenesisDecode(_))
+            ));
+            assert_eq!(
+                error.to_string(),
+                "IndexedDB error: Pending Simple genesis decode error."
+            );
+            assert!(!format!("{error:?}").contains("unknown-state"));
         }
         Ok(())
     }

@@ -21,6 +21,10 @@ use nook_core::{
     KeyringMemberSigningUpdate, KeyringVaultKeyOpening,
 };
 use rexie::TransactionMode;
+mod error;
+pub use error::KeyringOperationError;
+pub(super) use error::KeyringStoreError;
+use error::ProtectionChange;
 mod join_reservation;
 pub(crate) use join_reservation::JoinReservation;
 mod lookup;
@@ -169,9 +173,8 @@ impl NookDatabase {
 
 impl NookDatabase {
     fn decode_directory_value(raw: &str) -> Result<KeyringDirectory, NookError> {
-        let directory = KeyringDirectoryV1::decode(raw).map_err(|_| {
-            NookError::IndexedDb("Keyring directory decode error: invalid record.".into())
-        })?;
+        let directory = KeyringDirectoryV1::decode(raw)
+            .map_err(|error| KeyringOperationError::DirectoryDecode(error.into()))?;
         KeyringDirectory::try_from(directory).map_err(NookError::from)
     }
 }
@@ -180,42 +183,38 @@ impl NookDatabase {
     pub(super) async fn load_directory_for_write(
         store: &rexie::Store,
     ) -> Result<KeyringDirectory, NookError> {
-        let current_id = serde_wasm_bindgen::to_value(KEYRING_DIRECTORY_KEY).map_err(|error| {
-            NookError::IndexedDb(format!("Keyring update key error: {error:?}"))
-        })?;
-        let current = store.get(current_id).await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring update read error: {error:?}"))
-        })?;
+        let current_id = serde_wasm_bindgen::to_value(KEYRING_DIRECTORY_KEY)
+            .map_err(|error| KeyringStoreError::DirectoryKey(error.into()))?;
+        let current = store
+            .get(current_id)
+            .await
+            .map_err(|error| KeyringStoreError::DirectoryRead(error.into()))?;
         let Some(value) = current.filter(|value| !value.is_undefined() && !value.is_null()) else {
             return Ok(KeyringDirectory::empty());
         };
-        let raw: String = serde_wasm_bindgen::from_value(value).map_err(|error| {
-            NookError::IndexedDb(format!("Keyring update value error: {error:?}"))
-        })?;
+        let raw: String = serde_wasm_bindgen::from_value(value)
+            .map_err(|error| KeyringStoreError::DirectoryValue(error.into()))?;
         NookDatabase::decode_directory_value(&raw)
     }
 }
 
 impl NookDatabase {
     async fn load_retired_app_ids(store: &rexie::Store) -> Result<Vec<AppId>, NookError> {
-        let key = serde_wasm_bindgen::to_value(RETIRED_APP_IDS_KEY).map_err(|error| {
-            NookError::IndexedDb(format!("Retired app IDs key error: {error:?}"))
-        })?;
+        let key = serde_wasm_bindgen::to_value(RETIRED_APP_IDS_KEY)
+            .map_err(|error| KeyringStoreError::RetiredKey(error.into()))?;
         let Some(value) = store
             .get(key)
             .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Retired app IDs read error: {error:?}"))
-            })?
+            .map_err(|error| KeyringStoreError::RetiredRead(error.into()))?
             .filter(|value| !value.is_undefined() && !value.is_null())
         else {
             return Ok(Vec::new());
         };
-        let raw: String = serde_wasm_bindgen::from_value(value).map_err(|error| {
-            NookError::IndexedDb(format!("Retired app IDs value error: {error:?}"))
-        })?;
+        let raw: String = serde_wasm_bindgen::from_value(value)
+            .map_err(|error| KeyringStoreError::RetiredValue(error.into()))?;
         serde_json::from_str(&raw)
-            .map_err(|error| NookError::IndexedDb(format!("Retired app IDs decode error: {error}")))
+            .map_err(|error| KeyringOperationError::RetiredDecode(error.into()))
+            .map_err(NookError::from)
     }
 }
 
@@ -225,21 +224,16 @@ impl NookDatabase {
     ) -> Result<(), NookError> {
         let KeyringDbWriteKeyringDirectory { store, directory } = request;
         directory.validate()?;
-        let current_id = serde_wasm_bindgen::to_value(KEYRING_DIRECTORY_KEY).map_err(|error| {
-            NookError::IndexedDb(format!("Keyring update key error: {error:?}"))
-        })?;
-        let encoded = KeyringDirectoryV1::encode(directory).map_err(|error| {
-            NookError::IndexedDb(format!("Keyring directory encode error: {error}"))
-        })?;
-        let encoded = serde_wasm_bindgen::to_value(&encoded).map_err(|error| {
-            NookError::IndexedDb(format!("Keyring update value error: {error:?}"))
-        })?;
+        let current_id = serde_wasm_bindgen::to_value(KEYRING_DIRECTORY_KEY)
+            .map_err(|error| KeyringStoreError::DirectoryKey(error.into()))?;
+        let encoded = KeyringDirectoryV1::encode(directory)
+            .map_err(KeyringOperationError::DirectoryEncode)?;
+        let encoded = serde_wasm_bindgen::to_value(&encoded)
+            .map_err(|error| KeyringStoreError::DirectoryValue(error.into()))?;
         store
             .put(&encoded, Some(&current_id))
             .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring directory write error: {error:?}"))
-            })?;
+            .map_err(|error| KeyringStoreError::DirectoryWrite(error.into()))?;
         Ok(())
     }
 }
@@ -361,16 +355,23 @@ impl NookDatabase {
             target,
         } = request;
         let context = match target {
-            ProtectedKeyringTarget::Existing => "Keyring setup",
-            ProtectedKeyringTarget::New(_) => "Keyring creation",
+            ProtectedKeyringTarget::Existing => ProtectionChange::Setup,
+            ProtectedKeyringTarget::New(_) => ProtectionChange::Creation,
         };
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("{context} error: {error:?}")))?;
-        let store = transaction
-            .store("vault")
-            .map_err(|error| NookError::IndexedDb(format!("{context} store error: {error:?}")))?;
+            .map_err(|error| KeyringStoreError::ProtectionStart {
+                context,
+                source: error.into(),
+            })?;
+        let store =
+            transaction
+                .store("vault")
+                .map_err(|error| KeyringStoreError::ProtectionStore {
+                    context,
+                    source: error.into(),
+                })?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let publication = local_key_store::ProtectedKeyringPublication {
             store: &store,
@@ -392,21 +393,21 @@ impl NookDatabase {
         let keyring = match prepared.persist().await {
             Ok(saved) => saved,
             Err(error) => {
-                drop(transaction.abort().await);
-                return Err(error);
+                return Err(error.abort_transaction(transaction).await);
             }
         };
-        if !transaction
+        match transaction
             .done()
             .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("{context} completion error: {error:?}"))
-            })?
-            .is_committed()
-        {
-            return Err(NookError::IndexedDb(format!("{context} was aborted.")));
+            .map_err(|error| KeyringStoreError::ProtectionCompletion {
+                context,
+                source: error.into(),
+            })? {
+            rexie::TransactionResult::Committed => Ok(keyring),
+            rexie::TransactionResult::Aborted => {
+                Err(NookError::IndexedDb(format!("{context} was aborted.")))
+            }
         }
-        Ok(keyring)
     }
 }
 
@@ -564,13 +565,81 @@ mod tests {
     }
 
     #[test]
-    fn directory_decode_error_does_not_echo_stored_fields() {
+    fn directory_decode_error_does_not_echo_stored_fields() -> anyhow::Result<()> {
+        use anyhow::Context;
+        use nook_core::{JsonFailure, JsonInputError, LocalStoreFailure, NookFailure};
+        use std::error::Error;
+
         let invalid = r#"{"private-field":"private-value"}"#;
+        let Err(error) = NookDatabase::decode_directory_value(invalid) else {
+            anyhow::bail!("invalid directory was accepted");
+        };
+        assert_eq!(
+            error.to_string(),
+            "IndexedDB error: Keyring directory decode error: invalid record."
+        );
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::LocalStore(LocalStoreFailure::Transaction)
+        );
+        let operation = error.source().context("missing directory operation")?;
+        assert!(operation.is::<KeyringOperationError>());
+        let cause = operation.source().context("missing JSON classification")?;
+        assert!(cause.is::<JsonInputError>());
+        let reason = cause.source().context("missing safe JSON category")?;
         assert!(matches!(
-            NookDatabase::decode_directory_value(invalid),
-            Err(NookError::IndexedDb(message))
-                if message == "Keyring directory decode error: invalid record."
+            reason.downcast_ref::<JsonFailure>(),
+            Some(JsonFailure::Data)
         ));
+        assert!(reason.source().is_none());
+        assert!(!format!("{error:?} {cause} {reason}").contains("private-"));
+        Ok(())
+    }
+
+    #[test]
+    fn truncated_directory_preserves_the_json_parser_error() -> anyhow::Result<()> {
+        use anyhow::Context;
+        use std::error::Error;
+
+        let Err(error) = NookDatabase::decode_directory_value("{") else {
+            anyhow::bail!("truncated directory was accepted");
+        };
+        let parser = error
+            .source()
+            .context("missing directory operation")?
+            .source()
+            .context("missing JSON classification")?
+            .source()
+            .context("missing JSON parser cause")?
+            .downcast_ref::<serde_json::Error>()
+            .context("wrong parser cause")?;
+        assert!(parser.is_eof());
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    async fn invalid_projection_app_preserves_validation() -> anyhow::Result<()> {
+        use anyhow::Context;
+        use nook_core::{EngineFailure, EnginePrecondition, NookFailure, ValidationError};
+        use std::error::Error;
+
+        let Err(error) = NookDatabase::load_local_keyring_projection("private-input").await else {
+            anyhow::bail!("invalid projection app was accepted");
+        };
+        let operation = error.source().context("missing projection operation")?;
+        let cause = operation.source().context("missing validation cause")?;
+        assert!(matches!(
+            cause.downcast_ref::<ValidationError>(),
+            Some(ValidationError::DeviceIdInvalid)
+        ));
+        assert!(!format!("{error:?} {error}").contains("private-input"));
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::Engine(EngineFailure::Precondition(
+                EnginePrecondition::StateInvariant
+            ))
+        );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -626,8 +695,7 @@ mod tests {
         let keyring_id = resolved_keyring.keyring_id;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: KEYRING_DIRECTORY_KEY,
-            value: &serde_json::to_string(&directory)
-                .map_err(|error| NookError::IndexedDb(error.to_string()))?,
+            value: &serde_json::to_string(&directory).map_err(NookError::JsonEncoding)?,
         })
         .await?;
         let malformed_marker = "{\"futureFormat\":true}";

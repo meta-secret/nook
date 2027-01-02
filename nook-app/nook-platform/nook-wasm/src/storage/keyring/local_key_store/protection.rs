@@ -19,7 +19,8 @@ use crate::LocalKeyStoreDbValidateDirectoryBinding;
 use crate::LocalKeyStoreDbWrite;
 use crate::storage::indexed_db;
 use crate::storage::keyring::{
-    LocalKeyringBootstrap, NewKeyringScope, PENDING_SIMPLE_GENESIS_KEY, recovery,
+    KeyringOperationError, LocalKeyringBootstrap, NewKeyringScope, PENDING_SIMPLE_GENESIS_KEY,
+    recovery,
 };
 use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
@@ -246,7 +247,8 @@ impl<'a> SelectedProtection<'a> {
                 (key_store.insert(entry), public_key)
             }
         };
-        let key_store = updated.map_err(|error| NookError::Database(error.to_string()))?;
+        let key_store =
+            updated.map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
         let directory = directory
             .set_member_signing_public_key(DirectoryMemberSigningUpdate {
                 keyring_id: &keyring_id,
@@ -283,6 +285,7 @@ impl<'a> SelectedProtection<'a> {
 mod publication;
 #[cfg(test)]
 mod tests {
+    use crate::storage::keyring::KeyringStoreError;
 
     use super::*;
     use crate::storage::keyring::{self, LocalKeyringSigner};
@@ -375,12 +378,10 @@ mod tests {
         let db = NookDatabase::open_nook_database().await?;
         let transaction = db
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Prepared test transaction error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Prepared test store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::PreparedTestStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::PreparedTestStore(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         {
             let prepared = ProtectedKeyringPublication {
@@ -414,9 +415,10 @@ mod tests {
             .await?,
             original_directory
         );
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Prepared test completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .map_err(|error| KeyringStoreError::PreparedTestCompletion(error.into()))?;
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await
     }
