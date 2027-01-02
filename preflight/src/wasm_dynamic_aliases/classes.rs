@@ -4,6 +4,46 @@ use crate::javascript_scopes::{Assignment, BindingProvenance, ScopedBinding};
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
+pub(super) enum RootClass {
+    Visible(JavaScriptName),
+    Shadowed,
+    Unbound,
+}
+
+impl RootClass {
+    pub(super) fn lookup(
+        site: Assignment<'_>,
+        classes: &HashMap<JavaScriptName, JavaScriptName>,
+    ) -> Self {
+        let Assignment { reference, source } = site;
+        // A qualified root import is indexed by the whole path, but its
+        // visibility is determined by the namespace that introduces that path.
+        let ReferenceName::Static(full_name) = source.name(reference) else {
+            return Self::Unbound;
+        };
+        let Some(class) = classes.get(&full_name) else {
+            return Self::Unbound;
+        };
+        let (binding, root) = match reference.kind() {
+            "identifier" => (reference, full_name),
+            "member_expression" | "subscript_expression" => {
+                let Some(object) = reference.child_by_field_name("object") else {
+                    return Self::Unbound;
+                };
+                let ReferenceName::Static(owner) = source.name(object) else {
+                    return Self::Unbound;
+                };
+                (object, owner)
+            }
+            _ => return Self::Unbound,
+        };
+        match ScopedBinding::root_binding_is_visible(binding, &root, source) {
+            true => Self::Visible(class.clone()),
+            false => Self::Shadowed,
+        }
+    }
+}
+
 struct ClassScope<'a> {
     source: &'a CheckedSource,
     classes: &'a HashMap<JavaScriptName, JavaScriptName>,
@@ -280,19 +320,22 @@ impl ClassSearch<'_> {
     fn copied(&self, copy: ClassCopy<'_>) -> Result<ScopedBinding, AliasResolutionFailure> {
         let source = self.scope.source;
         let ClassCopy { binding, value, .. } = copy;
-        let ReferenceName::Static(source_name) = source.name(value) else {
-            return Err(AliasResolutionFailure::UnknownClass);
-        };
-        let class = match self.scope.classes.get(&source_name) {
-            Some(class) if ScopedBinding::root_binding_is_visible(value, &source_name, source) => {
-                class
+        let class = match RootClass::lookup(
+            Assignment {
+                reference: value,
+                source,
+            },
+            self.scope.classes,
+        ) {
+            RootClass::Visible(class) => class,
+            RootClass::Unbound | RootClass::Shadowed => {
+                return Err(AliasResolutionFailure::UnknownClass);
             }
-            Some(_) | None => return Err(AliasResolutionFailure::UnknownClass),
         };
         Ok(ScopedBinding::from_declaration(
             binding,
             source,
-            BindingProvenance::Class(class.clone()),
+            BindingProvenance::Class(class),
         )?)
     }
 

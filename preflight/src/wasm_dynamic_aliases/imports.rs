@@ -112,7 +112,11 @@ impl DirectAliasInventory {
             Err(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)) => {
                 return self;
             }
-            Err(_miss) => {}
+            Err(
+                ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::RepeatedExport,
+            ) => {}
         }
         self
     }

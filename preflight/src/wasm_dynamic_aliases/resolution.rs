@@ -1,4 +1,5 @@
-use super::factory_members::{FactoryOwner, RootFactory, RuntimeReceiver};
+use super::classes::RootClass;
+use super::factory_members::{FactoryOwner, RuntimeReceiver};
 use super::imports::ExportedSymbol;
 use super::{
     AliasResolutionFailure, BindingAliasObservation, DynamicScopeInventory, DynamicWasmAliases,
@@ -361,7 +362,7 @@ impl BindingAliasObservation<'_> {
                 Err(reason) => return Err(reason),
             }
         }
-        if let RootFactory::Visible(class) = self.root_factory(function) {
+        if let RootClass::Visible(class) = self.root_factory(function) {
             return Ok(class);
         }
         match &name {

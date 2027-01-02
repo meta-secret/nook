@@ -604,9 +604,15 @@ const after = new Assigned().connect;
 function local(Original: Foreign) {
   const Copied = Original;
   const hidden = new Copied().connect;
+}
+const Qualified = wasm.NookVaultManager;
+const visible = new Qualified().connect;
+function localNamespace(wasm: Foreign) {
+  const Shadowed = wasm.NookVaultManager;
+  const hidden = new Shadowed().connect;
 }"#,
         )
-        .assert_lines(&[6, 13])
+        .assert_lines(&[6, 13, 19])
     }
 
     #[test]

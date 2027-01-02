@@ -1,3 +1,4 @@
+use super::classes::RootClass;
 use super::{BindingAliasObservation, CallableAliasInventory};
 use crate::javascript_references::{JavaScriptName, ReferenceName};
 use crate::javascript_scopes::{
@@ -137,43 +138,15 @@ enum Rename {
     At(usize),
 }
 
-pub(super) enum RootFactory {
-    Visible(JavaScriptName),
-    Shadowed,
-    Unbound,
-}
-
 impl BindingAliasObservation<'_> {
-    pub(super) fn root_factory(&self, function: Node<'_>) -> RootFactory {
-        // A qualified root import is indexed by the whole path, but its
-        // visibility is determined by the namespace that introduces that path.
-        let ReferenceName::Static(full_name) = self.source.name(function) else {
-            return RootFactory::Unbound;
-        };
-        let Some(class) = self.wasm_instance_factories.get(&full_name) else {
-            return RootFactory::Unbound;
-        };
-        let binding = match function.kind() {
-            "identifier" => function,
-            "member_expression" | "subscript_expression" => {
-                let Some(object) = function.child_by_field_name("object") else {
-                    return RootFactory::Unbound;
-                };
-                object
-            }
-            _ => return RootFactory::Unbound,
-        };
-        match self.source.name(binding) {
-            ReferenceName::Static(root)
-                if ScopedBinding::root_binding_is_visible(binding, &root, self.source) =>
-            {
-                RootFactory::Visible(class.clone())
-            }
-            ReferenceName::Static(_) => RootFactory::Shadowed,
-            ReferenceName::Unsupported | ReferenceName::Dynamic | ReferenceName::Incomplete => {
-                RootFactory::Unbound
-            }
-        }
+    pub(super) fn root_factory(&self, function: Node<'_>) -> RootClass {
+        RootClass::lookup(
+            Assignment {
+                reference: function,
+                source: self.source,
+            },
+            self.wasm_instance_factories,
+        )
     }
 
     pub(super) fn factory_member(&self) -> FactoryMember {
@@ -200,8 +173,8 @@ impl BindingAliasObservation<'_> {
             ReferenceName::Incomplete => return FactoryMember::Incomplete,
         };
         let class = match self.root_factory(function) {
-            RootFactory::Visible(class) => class,
-            RootFactory::Shadowed | RootFactory::Unbound => {
+            RootClass::Visible(class) => class,
+            RootClass::Shadowed | RootClass::Unbound => {
                 match FactoryOwner::from(ScopedBinding::visible_scoped_binding(
                     function,
                     &name,
