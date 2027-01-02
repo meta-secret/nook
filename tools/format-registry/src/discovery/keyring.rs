@@ -3,7 +3,7 @@
 //! Other revisions and modules retain their compiler paths.
 use serde_json::{Value, json};
 
-use super::{DiscoveryError, Result};
+use super::{DiscoveryError, KeyringNameError, Result};
 
 pub(super) fn published_path(path: &str) -> &str {
     match path {
@@ -204,45 +204,56 @@ impl KeyringRename {
         Ok(())
     }
 
+    fn require_name(self, spelling: &str) -> std::result::Result<(), KeyringNameError> {
+        match spelling.parse::<Self>()? == self {
+            true => Ok(()),
+            false => Err(KeyringNameError::Mismatch),
+        }
+    }
+
     fn apply(self, owner: &str, definition: &mut Value) -> Result<()> {
-        let mismatch = || DiscoveryError::KeyringRename {
+        let mismatch = |source| DiscoveryError::KeyringRename {
             owner: owner.into(),
             rename: self,
+            source,
         };
         let list = match definition["kind"].as_str() {
             Some("enum") => "/variants",
             Some("struct") => "/body/fields",
-            _ => return Err(mismatch()),
+            _ => return Err(mismatch(KeyringNameError::MissingMember)),
         };
         let member = KeyringMember::from(&self);
-        let index = definition
+        let members = definition
             .pointer(list)
             .and_then(Value::as_array)
-            .and_then(|members| {
-                members.iter().position(|item| {
-                    item["name"].as_str().and_then(|name| name.parse().ok()) == Some(member)
-                })
+            .ok_or_else(|| mismatch(KeyringNameError::MissingMember))?;
+        // Other members have no keyring rename and stay untouched.
+        let index = members
+            .iter()
+            .position(|item| {
+                item["name"].as_str().map(str::parse::<KeyringMember>) == Some(Ok(member))
             })
-            .ok_or_else(mismatch)?;
+            .ok_or_else(|| mismatch(KeyringNameError::MissingMember))?;
         // An alias, default, hook, or directional rename changes the contract.
         // Only remove the annotation needed for this precise source rename.
         let names = &definition["serdeNames"][index];
         for value in [&names["read"], &names["write"]] {
-            if value.as_str().and_then(|name| name.parse().ok()) != Some(self) {
-                return Err(mismatch());
-            }
+            let spelling = value
+                .as_str()
+                .ok_or_else(|| mismatch(KeyringNameError::MissingName))?;
+            self.require_name(spelling).map_err(mismatch)?;
         }
-        let item = &mut definition.pointer_mut(list).ok_or_else(mismatch)?[index];
+        let item = &mut definition
+            .pointer_mut(list)
+            .ok_or_else(|| mismatch(KeyringNameError::MissingMember))?[index];
         let Some([Value::String(attribute)]) = item["attrs"].as_array().map(Vec::as_slice) else {
-            return Err(mismatch());
+            return Err(mismatch(KeyringNameError::InvalidAttribute));
         };
         let wire = attribute
             .strip_prefix(r#"#[serde(rename = ""#)
             .and_then(|name| name.strip_suffix(r#"")]"#))
-            .and_then(|name| name.parse().ok());
-        if wire != Some(self) {
-            return Err(mismatch());
-        }
+            .ok_or_else(|| mismatch(KeyringNameError::InvalidAttribute))?;
+        self.require_name(wire).map_err(mismatch)?;
         item["name"] = json!(member);
         item["attrs"] = json!([]);
         Ok(())
@@ -303,6 +314,7 @@ mod tests {
 
     #[test]
     fn keyring_field_requires_both_wire_names_and_no_other_serde_changes() -> Result<()> {
+        use std::error::Error;
         let owner = "nook_auth2::auth::keyring::Keyring";
         let field = json!({"name":"keyring_id","attrs":[r#"#[serde(rename = "identity_id")]"#],"ty":{"primitive":"u32"}});
         let source = json!({"kind":"struct","attrs":[],"name":"Keyring","body":{"style":"struct","fields":[field]}});
@@ -312,12 +324,19 @@ mod tests {
             changed["serdeNames"][0][direction] = "keyring_id".into();
             assert!(matches!(
                 KeyringRename::archive_members(owner, &mut changed),
-                Err(DiscoveryError::KeyringRename {
+                Err(error @ DiscoveryError::KeyringRename {
                     rename: KeyringRename::Id,
                     ..
-                })
+                }) if error.source().and_then(Error::source).is_some_and(|cause| cause.is::<strum::ParseError>())
             ));
         }
+        let mut invalid = descriptor.clone();
+        invalid["body"]["fields"][0]["attrs"][0] = r#"#[serde(rename = "unpublished")]"#.into();
+        assert!(matches!(
+            KeyringRename::archive_members(owner, &mut invalid),
+            Err(error @ DiscoveryError::KeyringRename { rename: KeyringRename::Id, .. })
+                if error.source().and_then(Error::source).is_some_and(|cause| cause.is::<strum::ParseError>())
+        ));
         let mut alias = descriptor.clone();
         alias["body"]["fields"][0]["attrs"][0] =
             r#"#[serde(rename = "identity_id", alias = "keyring_id")]"#.into();

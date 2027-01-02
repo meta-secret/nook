@@ -225,8 +225,10 @@ mod tests {
         let obsolete = root.join("nook-app/nook-platform/nook-core/src/generated/i18n_keys.rs");
         fs::create_dir_all(obsolete.parent().context("registry parent")?)?;
         fs::write(&obsolete, "")?;
-        let Err(error @ CheckError::Findings(_)) = catalog.check_sources() else {
-            anyhow::bail!("expected policy findings for invalid authored keys");
+        let error = match catalog.check_sources() {
+            Err(error @ CheckError::Findings(_)) => error,
+            Err(other) => return Err(other.into()),
+            Ok(()) => anyhow::bail!("expected policy findings for invalid authored keys"),
         };
         let diagnostic = error.to_string();
         assert!(diagnostic.contains("obsolete Rust key registry"));

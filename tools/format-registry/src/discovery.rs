@@ -21,7 +21,7 @@ use released::ReleasedGraph;
 use serde_json::Value;
 
 pub use document::VersionMember;
-pub use error::DiscoveryError;
+pub use error::{DiscoveryError, KeyringNameError, ObjectIdError};
 pub use keyring::KeyringRename;
 pub use released::ProtectionParameter;
 type Result<T> = std::result::Result<T, DiscoveryError>;

@@ -9,6 +9,28 @@ use super::{KeyringRename, ProtectionParameter, VersionMember};
 use crate::custom::CodecError;
 
 #[derive(Debug, Error)]
+pub enum ObjectIdError {
+    #[error("expected an ObjectId:: declaration")]
+    Unqualified,
+    #[error("unknown ObjectId variant")]
+    Variant(#[from] strum::ParseError),
+}
+
+#[derive(Debug, Error)]
+pub enum KeyringNameError {
+    #[error("missing keyring member")]
+    MissingMember,
+    #[error("missing Serde name")]
+    MissingName,
+    #[error("expected exactly one Serde rename attribute")]
+    InvalidAttribute,
+    #[error("unknown Serde rename")]
+    Unknown(#[from] strum::ParseError),
+    #[error("different published Serde rename")]
+    Mismatch,
+}
+
+#[derive(Debug, Error)]
 pub enum DiscoveryError {
     #[cfg(test)]
     #[error("missing fixture directory")]
@@ -161,7 +183,10 @@ pub enum DiscoveryError {
         owner: String,
     },
     #[error("expected a known ObjectId variant, got {value}")]
-    UnknownObjectId { value: String },
+    UnknownObjectId {
+        value: String,
+        source: ObjectIdError,
+    },
     #[error("expected transparent NonZeroU32 ObjectVersion, found {definition}")]
     ObjectVersionShape { definition: String },
     #[error("missing family {path}")]
@@ -221,6 +246,7 @@ pub enum DiscoveryError {
     KeyringRename {
         owner: String,
         rename: KeyringRename,
+        source: KeyringNameError,
     },
     #[error("no payload {owner}")]
     MissingParentPayload { owner: String },
@@ -237,6 +263,8 @@ pub enum DiscoveryError {
     NestedCodec { name: String },
     #[error("unexpected released codec for {path}")]
     ReleasedCodec { path: String },
+    #[error("unexpected released codec for {path}")]
+    ReleasedShape { path: String, source: Arc<Self> },
     #[error("missing released type {path}")]
     MissingReleasedKey { path: &'static str },
     #[error("missing released record {path}")]

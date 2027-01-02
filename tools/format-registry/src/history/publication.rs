@@ -200,10 +200,39 @@ impl PendingUpdate<'_> {
             })?;
         temporary
             .persist(snapshot)
-            .map_err(|e| HistoryError::Publish {
+            .map_err(|source| HistoryError::Publish {
                 path: snapshot.to_owned(),
-                source: e.error,
+                source,
             })?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::RegistryTestError;
+    use std::error::Error;
+
+    #[test]
+    fn publication_failure_retains_the_persist_and_io_errors() -> Result<(), RegistryTestError> {
+        let directory = tempfile::tempdir()?;
+        let destination = directory.path().join("occupied");
+        fs::create_dir(&destination)?;
+        let history =
+            Snapshot::read_previous(&Path::new(env!("CARGO_MANIFEST_DIR")).join("history.json"))?;
+        let pending = PendingUpdate {
+            snapshot: &destination,
+            canonical: CanonicalSnapshot::try_from(&history)?,
+        };
+        assert!(matches!(
+            pending.publish(),
+            Err(error @ HistoryError::Publish { .. }) if error
+                .source()
+                .and_then(|cause| cause.downcast_ref::<tempfile::PersistError>())
+                .and_then(Error::source)
+                .is_some_and(|cause| cause.is::<io::Error>())
+        ));
         Ok(())
     }
 }

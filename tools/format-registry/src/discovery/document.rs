@@ -4,7 +4,7 @@ use nook_app_common::{ObjectId, ObjectVersion};
 use serde_json::{Value, json};
 use std::path::Path;
 
-use super::{DiscoveryError, Result, conversions::Conversion};
+use super::{DiscoveryError, ObjectIdError, Result, conversions::Conversion};
 
 pub(super) const OBJECT_VERSION: &str = "nook_app_common::versioned::ObjectVersion";
 
@@ -48,12 +48,16 @@ pub(super) struct Family {
 
 impl Family {
     fn identity(value: &str) -> Result<ObjectId> {
-        value
+        let invalid = |source| DiscoveryError::UnknownObjectId {
+            value: value.to_owned(),
+            source,
+        };
+        let variant = value
             .strip_prefix("ObjectId::")
-            .and_then(|variant| variant.parse().ok())
-            .ok_or_else(|| DiscoveryError::UnknownObjectId {
-                value: value.to_string(),
-            })
+            .ok_or_else(|| invalid(ObjectIdError::Unqualified))?;
+        variant
+            .parse::<ObjectId>()
+            .map_err(|source| invalid(source.into()))
     }
 }
 
@@ -509,7 +513,10 @@ impl Doc<'_> {
         let member = |name: VersionMember| {
             members
                 .iter()
-                .find(|item| item["name"].as_str().and_then(|s| s.parse().ok()) == Some(name))
+                // Only the requested member matters. The impl also contains unrelated methods.
+                .find(|item| {
+                    item["name"].as_str().map(str::parse::<VersionMember>) == Some(Ok(name))
+                })
                 .copied()
                 .ok_or_else(|| DiscoveryError::MissingMember {
                     name,
@@ -745,6 +752,17 @@ mod tests {
             assert!(Family::identity(value).is_err());
         }
         Ok(())
+    }
+
+    #[test]
+    fn unknown_object_variant_keeps_the_variant_parser_failure() {
+        use std::error::Error;
+        assert!(matches!(
+            Family::identity("ObjectId::Unknown"),
+            Err(error @ DiscoveryError::UnknownObjectId { .. })
+                if error.to_string() == "expected a known ObjectId variant, got ObjectId::Unknown"
+                    && error.source().and_then(Error::source).is_some_and(|cause| cause.is::<strum::ParseError>())
+        ));
     }
 
     #[test]
