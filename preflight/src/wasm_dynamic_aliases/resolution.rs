@@ -13,7 +13,9 @@ use crate::javascript_scopes::{
 };
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_module_sources::inputs::ModuleSource;
-use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery, WasmModuleSources};
+use crate::wasm_module_sources::{
+    ExportResolutionFailure, ModuleResolutionFailure, SymbolQuery, WasmModuleSources,
+};
 use tree_sitter::Node;
 
 pub(super) enum DefaultCallable {
@@ -346,12 +348,17 @@ impl BindingAliasObservation<'_> {
             });
             match result {
                 Ok(_) => return Ok(class.clone()),
+                // A missing free export leaves the resolved JavaScript factory eligible.
                 Err(
                     AliasResolutionFailure::NotModuleLoad
                     | AliasResolutionFailure::UnresolvedBinding
                     | AliasResolutionFailure::Export(
                         ExportResolutionFailure::NoMatchingExport
                         | ExportResolutionFailure::NoMatchingFactory
+                        | ExportResolutionFailure::Module(
+                            ModuleResolutionFailure::Resolve(_)
+                            | ModuleResolutionFailure::OutsideRepository,
+                        )
                         | ExportResolutionFailure::RepeatedExport,
                     )
                     | AliasResolutionFailure::WrongBindingProvenance,

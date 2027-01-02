@@ -523,6 +523,7 @@ mod tests {
 #[wasm_bindgen] pub struct NookVaultManager;
 #[wasm_bindgen] impl NookVaultManager { pub fn connect(&self) {} }
 #[wasm_bindgen] pub struct Other;
+#[wasm_bindgen] pub fn create() -> Other { Other }
 #[wasm_bindgen] impl Other { pub fn inspect(&self) {} }",
             )?;
             fs::write(web.join("consumer.ts"), script)?;
@@ -734,25 +735,38 @@ const stale = new Assigned().connect;"#,
     }
 
     #[test]
-    fn an_external_class_miss_preserves_a_namespace_from_another_wildcard() -> io::Result<()> {
+    fn external_misses_preserve_sibling_namespaces_class_copies_and_factories() -> io::Result<()> {
         let checkout = AliasScript(
             r#"import { NookVaultManager } from "./barrel";
 const alias = NookVaultManager.first;
-const unrelated = new NookVaultManager().connect;"#,
+const unrelated = new NookVaultManager().connect;
+import * as barrel from "./barrel";
+import * as wasm from "$app-wasm";
+function ignored() { const { NookVaultManager: Copy } = barrel; }
+const { NookVaultManager: Copy } = wasm;
+const visible = new Copy().connect;
+const manager = barrel.create();
+const actual = manager.connect;
+const wrong = manager.inspect;"#,
         )
         .prepare()?;
         let root = checkout.path();
         let web = root.join("nook-app/nook-web");
         fs::write(
             web.join("bridge.ts"),
-            r#"export * as NookVaultManager from "$app-wasm";"#,
+            r#"export * as NookVaultManager from "$app-wasm";
+import { NookVaultManager as Vault } from "$app-wasm";
+export function create(): Vault { throw new Error(); }"#,
         )?;
         fs::write(
             web.join("barrel.ts"),
             r#"export * from "third-party"; export * from "./bridge";"#,
         )?;
         let violations = RustWasmNames { root }.rust_wasm_callable_name_overrides()?;
-        assert_eq!(violations.iter().map(|v| v.line).collect::<Vec<_>>(), [2]);
+        assert_eq!(
+            violations.iter().map(|v| v.line).collect::<Vec<_>>(),
+            [2, 8, 10]
+        );
         Ok(())
     }
 

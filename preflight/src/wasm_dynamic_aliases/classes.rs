@@ -6,7 +6,7 @@ use crate::javascript_scopes::{
 };
 use crate::wasm_member_aliases::WasmMemberAliases;
 use crate::wasm_module_sources::inputs::ModuleSource;
-use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery};
+use crate::wasm_module_sources::{ExportResolutionFailure, ModuleResolutionFailure, SymbolQuery};
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
@@ -154,9 +154,14 @@ impl ClassScope<'_> {
         };
         match query.resolve() {
             Ok(name) => Ok(name),
+            // Other declarations may still supply this class.
             Err(
                 ExportResolutionFailure::NoMatchingExport
                 | ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::Module(
+                    ModuleResolutionFailure::Resolve(_)
+                    | ModuleResolutionFailure::OutsideRepository,
+                )
                 | ExportResolutionFailure::RepeatedExport,
             ) => Err(AliasResolutionFailure::UnknownClass),
             Err(reason) => Err(reason.into()),
