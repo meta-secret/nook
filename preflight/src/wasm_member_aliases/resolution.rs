@@ -300,7 +300,9 @@ const alternative = ready ? other : (api.connect as Handler);
 const finalItem = (other, api.connect);
 register({ any: api.connect || other });
 const conditional = ready && api.connect;
-register({ selectedWhenMissing: other ?? api.connect });"#,
+register({ selectedWhenMissing: other ?? api.connect });
+register({ guarded: api.connect && other });
+const guard = api.connect && other;"#,
         )?;
         let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(

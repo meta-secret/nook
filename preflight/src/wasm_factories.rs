@@ -622,6 +622,11 @@ function shadow(bridge: Other) { const hidden = bridge.create().open; }"#,
         Ok(())
     }
 
+    struct FactoryCase<'test> {
+        file: &'test str,
+        header: &'test str,
+    }
+
     #[test]
     fn local_and_imported_factories_infer_only_values_they_can_return() -> anyhow::Result<()> {
         let checkout = tempfile::tempdir()?;
@@ -643,14 +648,22 @@ export function early() { return (new Vault(), other); }
 export function condition() { return new Vault() ? yes : no; }
 export function compare() { return new Vault() === other; }
 export function selected() { return flag ? run(new Vault()) : other; }
+export function guarded() { return new Vault() && other; }
+export function arithmetic() { return (cached += new Vault()); }
 export function direct() { return new Vault(); }
 export const wrapped = () => (new Vault() as Vault)!;
 export function last() { return (other, new Vault()); }
 export function choose() { return flag ? other : new Vault(); }
 export function first() { return flag ? new Vault() : other; }
 export function logical() { return flag && (value ?? new Vault()); }
-export function assigned() { return (current = new Vault()); }"#;
-        let imports = r#"import { array, argument, object, early, condition, compare, selected, direct, wrapped, last, choose, first, logical, assigned } from "./bridge";"#;
+export function assigned() { return (current = new Vault()); }
+export function cachedOr() { return (cached ||= new Vault()); }
+export function cachedAnd() { return (cached &&= new Vault()); }
+export function cachedMissing() { return (cached ??= new Vault()); }"#;
+        let imports = r#"import {
+  array, argument, object, early, condition, compare, selected, guarded, arithmetic,
+  direct, wrapped, last, choose, first, logical, assigned, cachedOr, cachedAnd, cachedMissing
+} from "./bridge";"#;
         let calls = r#"const fromArray = array().open;
 const fromArgument = argument().open;
 const fromObject = object().open;
@@ -658,25 +671,41 @@ const fromEarly = early().open;
 const fromCondition = condition().open;
 const fromComparison = compare().open;
 const fromCallInArm = selected().open;
+const fromGuard = guarded().open;
+const fromArithmetic = arithmetic().open;
 const fromDirect = direct().open;
 const fromWrapped = wrapped().open;
 const fromLast = last().open;
 const fromChoice = choose().open;
 const fromFirst = first().open;
 const fromLogical = logical().open;
-const fromAssignment = assigned().open;"#;
+const fromAssignment = assigned().open;
+const fromCachedOr = cachedOr().open;
+const fromCachedAnd = cachedAnd().open;
+const fromCachedMissing = cachedMissing().open;"#;
         fs::write(web.join("bridge.ts"), definitions)?;
         let locals = definitions.replace("export ", "");
-        fs::write(web.join("local.ts"), format!("{locals}\n{calls}"))?;
-        fs::write(web.join("imported.ts"), format!("{imports}\n{calls}"))?;
+        let cases = [
+            FactoryCase {
+                file: "local.ts",
+                header: &locals,
+            },
+            FactoryCase {
+                file: "imported.ts",
+                header: imports,
+            },
+        ];
+        for FactoryCase { file, header } in &cases {
+            fs::write(web.join(file), format!("{header}\n{calls}"))?;
+        }
         let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
-        for (file, header) in [("local.ts", locals.as_str()), ("imported.ts", imports)] {
+        for FactoryCase { file, header } in cases {
             let aliases = findings
                 .iter()
                 .filter(|finding| finding.path.ends_with(file))
                 .map(|finding| finding.line)
                 .collect::<Vec<_>>();
-            let expected = (8..=14)
+            let expected = (10..=19)
                 .map(|line| line + header.lines().count())
                 .collect::<Vec<_>>();
             assert_eq!(aliases, expected, "{file}");
