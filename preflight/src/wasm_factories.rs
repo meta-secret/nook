@@ -415,7 +415,7 @@ impl ImportedFactories<'_> {
         if let "import_statement" = site.node.kind() {
             return match site.source.import_statement(site.node) {
                 ImportStatement::Static(import)
-                    if matches!(ImportUse::from(site.node), ImportUse::Runtime) =>
+                    if ImportUse::from(site.node) == ImportUse::Runtime =>
                 {
                     self.specifiers(FactoryImport {
                         site,

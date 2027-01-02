@@ -10,17 +10,19 @@ impl From<Node<'_>> for ImportUse {
     fn from(site: Node<'_>) -> Self {
         let mut ancestor = Some(site);
         while let Some(node) = ancestor {
-            let mut cursor = node.walk();
+            ancestor = node.parent();
             match node.kind() {
-                "import_statement" | "import_specifier"
-                    if node
-                        .children(&mut cursor)
-                        .any(|child| matches!(child.kind(), "type" | "typeof")) =>
-                {
-                    return Self::TypeOnly;
-                }
-                "import_statement" => return Self::Runtime,
-                _ => ancestor = node.parent(),
+                "import_statement" | "import_specifier" => {}
+                _ => continue,
+            }
+            let mut cursor = node.walk();
+            let modifier = node
+                .children(&mut cursor)
+                .find(|child| matches!(child.kind(), "type" | "typeof"));
+            match modifier {
+                Some(_) => return Self::TypeOnly,
+                None if node.kind() == "import_statement" => return Self::Runtime,
+                None => {}
             }
         }
         Self::Runtime

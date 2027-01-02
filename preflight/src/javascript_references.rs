@@ -143,12 +143,14 @@ impl CheckedSource {
             // beside the specifier after intervening comments. A comma
             // terminates this specifier and protects its valid siblings.
             None if node.has_error() => return Specifier::Incomplete,
-            None => match iter::successors(node.next_sibling(), Node::next_sibling)
-                .find(|sibling| sibling.kind() != "comment")
-            {
-                Some(sibling) if sibling.is_error() => return Specifier::Incomplete,
-                Some(_) | None => SpecifierName::Original,
-            },
+            None => {
+                let next = iter::successors(node.next_sibling(), Node::next_sibling)
+                    .find(|sibling| sibling.kind() != "comment");
+                match next {
+                    Some(sibling) if sibling.is_error() => return Specifier::Incomplete,
+                    Some(_) | None => SpecifierName::Original,
+                }
+            }
             Some(alias) => match self.name(alias) {
                 ReferenceName::Static(local) => SpecifierName::from(ExplicitSpecifier {
                     imported: &imported,
