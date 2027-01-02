@@ -99,16 +99,20 @@ pub(super) enum ArraySelection {
 impl FromIterator<OnePasswordValue> for ArraySelection {
     fn from_iter<I: IntoIterator<Item = OnePasswordValue>>(values: I) -> Self {
         let mut excluded = ExclusionCounts::default();
-        let mut joined = ImportText::Blank;
+        let mut fragments = Vec::new();
         for value in values {
             match NonBlankImportText::try_from(value) {
-                Ok(next) => joined = joined.join(next),
+                Ok(next) => fragments.push(next),
                 Err(reason) => excluded = excluded.including(reason),
             }
         }
-        match joined {
-            ImportText::Present(text) => Self::Joined { text, excluded },
-            ImportText::Blank => Self::NoText(excluded),
+        let mut fragments = fragments.into_iter();
+        let Some(first) = fragments.next() else {
+            return Self::NoText(excluded);
+        };
+        Self::Joined {
+            text: first.join(fragments.as_slice()),
+            excluded,
         }
     }
 }
@@ -224,6 +228,27 @@ mod tests {
             ExclusionCounts {
                 null: 1.into(),
                 blank: 1.into(),
+                textless_array: 0.into(),
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn multibyte_arrays_keep_long_fragments_and_exact_separators() -> anyhow::Result<()> {
+        let long = "é🔑".repeat(128);
+        let mut array = serde_json::json!(["a", null, [" 漢字 ", long], " "]);
+        let OnePasswordValue::Array(ArraySelection::Joined { text, excluded }) =
+            OnePasswordValue::from(&mut array)
+        else {
+            anyhow::bail!("expected joined fragments")
+        };
+        assert!(ImportText::Present(text) == ImportText::from(format!("a,  漢字 , {long}")));
+        assert_eq!(
+            excluded,
+            ExclusionCounts {
+                blank: 1.into(),
+                null: 1.into(),
                 textless_array: 0.into(),
             }
         );

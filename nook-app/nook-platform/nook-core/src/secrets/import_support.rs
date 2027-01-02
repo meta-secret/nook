@@ -229,9 +229,11 @@ pub(super) struct ImportMetadataKey(String);
 #[derive(Clone, Copy, derive_more::From)]
 pub(super) struct ImportFieldPosition(usize);
 
-impl From<ImportFieldPosition> for ImportMetadataKey {
-    fn from(ImportFieldPosition(index): ImportFieldPosition) -> Self {
-        Self(format!("field[{}]", index + 1))
+impl ImportFieldPosition {
+    /// Provider notes use one-based positions, even after earlier fields were excluded.
+    pub(super) fn numbered_key(self) -> ImportMetadataKey {
+        let Self(index) = self;
+        format!("field[{}]", index + 1).into()
     }
 }
 
@@ -241,8 +243,13 @@ impl ImportMetadataKey {
         let Self(key) = &self;
         match section {
             "" => self,
-            _ => Self(format!("{section}.{key}")),
+            _ => Self([section, ".", key].concat()),
         }
+    }
+
+    fn measure(&self, size: NoteSize) -> NoteSize {
+        let Self(key) = self;
+        size.including("\n- ").including(key).including(": ")
     }
 
     fn append_to(&self, notes: &mut String) {
@@ -266,9 +273,10 @@ impl ExcludedFieldCount {
 }
 
 /// Keep whitespace in a selected value. Only blank classification inspects its trim.
-#[derive(PartialEq, Eq, serde::Deserialize)]
+#[derive(Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(from = "String")]
 pub(super) enum ImportText {
+    #[default]
     Blank,
     Present(NonBlankImportText),
 }
@@ -287,14 +295,6 @@ impl From<String> for ImportText {
 }
 
 impl ImportText {
-    #[must_use]
-    pub(super) fn join(self, next: NonBlankImportText) -> Self {
-        match self {
-            Self::Blank => Self::Present(next),
-            Self::Present(text) => Self::Present(text.joined(next)),
-        }
-    }
-
     /// A rejected wrapper can still be part of its object's opaque JSON rendering.
     pub(super) fn take_nonblank(text: &mut String) -> Self {
         match text.trim() {
@@ -307,25 +307,55 @@ impl ImportText {
 }
 
 impl NonBlankImportText {
+    /// The first fragment is already guarded. Never grow it in place.
     #[must_use]
-    fn joined(mut self, next: Self) -> Self {
-        self.text.push_str(", ");
-        self.text.push_str(&next.text);
-        self
+    pub(super) fn join(self, remaining: &[Self]) -> Self {
+        const SEPARATOR: &str = ", ";
+        if let [] = remaining {
+            return self;
+        }
+        let capacity = remaining.iter().fold(self.text.len(), |size, next| {
+            size + SEPARATOR.len() + next.text.len()
+        });
+        let mut joined = Zeroizing::new(String::with_capacity(capacity));
+        joined.push_str(&self.text);
+        for next in remaining {
+            joined.push_str(SEPARATOR);
+            joined.push_str(&next.text);
+        }
+        Self {
+            text: mem::take(&mut *joined),
+        }
+    }
+
+    fn measure(&self, size: NoteSize) -> NoteSize {
+        size.including(&self.text)
     }
 
     fn append_to(&self, notes: &mut String) {
         notes.push_str(&self.text);
     }
 
-    pub(super) fn apply_username(mut self, mut login: LoginSecret) -> LoginSecret {
-        mem::swap(&mut self.text, &mut login.username);
-        login
+    pub(super) fn apply_username(mut self, login: LoginSecret) -> LoginSecret {
+        login.with_imported_username(Zeroizing::new(mem::take(&mut self.text)))
     }
 
-    pub(super) fn apply_password(mut self, mut login: LoginSecret) -> LoginSecret {
-        mem::swap(&mut self.text, &mut login.password);
-        login
+    pub(super) fn apply_password(mut self, login: LoginSecret) -> LoginSecret {
+        login.with_imported_password(Zeroizing::new(mem::take(&mut self.text)))
+    }
+}
+
+impl LoginSecret {
+    #[must_use]
+    fn with_imported_username(mut self, mut username: Zeroizing<String>) -> Self {
+        mem::swap(&mut self.username, &mut *username);
+        self
+    }
+
+    #[must_use]
+    fn with_imported_password(mut self, mut password: Zeroizing<String>) -> Self {
+        mem::swap(&mut self.password, &mut *password);
+        self
     }
 }
 
@@ -336,22 +366,20 @@ pub(super) struct ImportMetadataEntry {
     pub(super) value: ImportText,
 }
 
-enum MetadataHeading<'a> {
-    Pending(&'a str),
-    Written,
-}
+/// Measure UTF-8 bytes while the source buffers still own all plaintext.
+#[derive(Default)]
+struct NoteSize(usize);
 
-impl MetadataHeading<'_> {
+impl NoteSize {
     #[must_use]
-    fn write(self, notes: &mut String) -> Self {
-        if let Self::Pending(heading) = self {
-            if let 1.. = notes.len() {
-                notes.push_str("\n\n");
-            }
-            notes.push_str("## ");
-            notes.push_str(heading);
-        }
-        Self::Written
+    fn including(self, fragment: &str) -> Self {
+        let Self(bytes) = self;
+        Self(bytes + fragment.len())
+    }
+
+    fn allocate(self) -> Zeroizing<String> {
+        let Self(bytes) = self;
+        Zeroizing::new(String::with_capacity(bytes))
     }
 }
 
@@ -364,15 +392,39 @@ where
     I: IntoIterator<Item = ImportMetadataEntry>,
 {
     pub(super) fn append_to(self, notes: &mut String) {
-        let mut heading = MetadataHeading::Pending(self.heading);
+        let separator = match notes.len() {
+            0 => "",
+            _ => "\n\n",
+        };
+        let mut size = NoteSize::default()
+            .including(notes)
+            .including(separator)
+            .including("## ")
+            .including(self.heading);
+        let mut lines = Vec::new();
         for entry in self.entries {
             let ImportText::Present(value) = entry.value else {
                 continue;
             };
-            heading = heading.write(notes);
-            entry.key.append_to(notes);
-            value.append_to(notes);
+            size = value.measure(entry.key.measure(size));
+            lines.push((entry.key, value));
         }
+        if let [] = lines.as_slice() {
+            return;
+        }
+
+        // A growing String could free the old allocation before zeroization.
+        let mut rendered = size.allocate();
+        rendered.push_str(notes);
+        rendered.push_str(separator);
+        rendered.push_str("## ");
+        rendered.push_str(self.heading);
+        for (key, value) in lines {
+            key.append_to(&mut rendered);
+            value.append_to(&mut rendered);
+        }
+        // The guard wipes the original allocation after the swap.
+        mem::swap(notes, &mut *rendered);
     }
 }
 
@@ -467,6 +519,28 @@ mod tests {
     }
 
     #[test]
+    fn metadata_preserves_multibyte_note_heading_keys_and_values() {
+        let mut notes = "初".to_owned();
+        let long = " 🗝️ ".repeat(128);
+        let expected = format!("初\n\n## coffre-fort 🔒\n- clé: {long}\n- 漢字: été");
+        ImportMetadata {
+            heading: "coffre-fort 🔒",
+            entries: [
+                ImportMetadataEntry {
+                    key: "clé".to_owned().into(),
+                    value: long.into(),
+                },
+                ImportMetadataEntry {
+                    key: "漢字".to_owned().into(),
+                    value: "été".to_owned().into(),
+                },
+            ],
+        }
+        .append_to(&mut notes);
+        assert!(notes == expected);
+    }
+
+    #[test]
     fn empty_metadata_keeps_existing_notes_exactly() {
         for original in ["", " ", "note\n"] {
             let mut notes = original.to_owned();
@@ -543,14 +617,14 @@ mod tests {
     }
 }
 
-#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
+#[derive(Default, PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
 pub(super) struct ImportedCardMonth(String);
 
-#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
+#[derive(Default, PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
 pub(super) struct ImportedCardYear(String);
 
 /// The two expiry components stay together until card validation consumes them.
-#[derive(PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 pub(super) struct ImportedCardExpiry {
     pub(super) month: ImportedCardMonth,
     pub(super) year: ImportedCardYear,
@@ -599,26 +673,34 @@ pub(super) struct YearMonthExpiry(ImportText);
 
 impl From<YearMonthExpiry> for ImportedCardExpiry {
     fn from(YearMonthExpiry(expiry): YearMonthExpiry) -> Self {
-        let raw = match &expiry {
-            ImportText::Present(value) => value.text.trim(),
-            ImportText::Blank => "",
-        };
-        let digits = Zeroizing::new(raw.chars().filter(char::is_ascii_digit).collect::<String>());
-        match digits.len() {
-            6 => Self {
-                month: digits.chars().skip(4).collect::<String>().into(),
-                year: digits.chars().take(4).collect::<String>().into(),
+        match expiry {
+            ImportText::Present(value) => value.year_month_expiry(),
+            ImportText::Blank => Self::default(),
+        }
+    }
+}
+
+impl NonBlankImportText {
+    fn year_month_expiry(&self) -> ImportedCardExpiry {
+        let raw = self.text.trim();
+        let mut digits = raw.chars().filter(char::is_ascii_digit);
+        // Count before writing. The two destinations are the final component buffers.
+        if let 6 = digits.clone().take(7).count() {
+            let mut year = Zeroizing::new(String::with_capacity(4));
+            let mut month = Zeroizing::new(String::with_capacity(2));
+            year.extend(digits.by_ref().take(4));
+            month.extend(digits);
+            return ImportedCardExpiry {
+                month: mem::take(&mut *month).into(),
+                year: mem::take(&mut *year).into(),
+            };
+        }
+        match raw.split_once(['/', '-']) {
+            Some((month, year)) => ImportedCardExpiry {
+                month: month.trim().to_owned().into(),
+                year: year.trim().to_owned().into(),
             },
-            _ => match raw.split_once(['/', '-']) {
-                Some((month, year)) => Self {
-                    month: month.trim().to_owned().into(),
-                    year: year.trim().to_owned().into(),
-                },
-                None => Self {
-                    month: String::new().into(),
-                    year: String::new().into(),
-                },
-            },
+            None => ImportedCardExpiry::default(),
         }
     }
 }

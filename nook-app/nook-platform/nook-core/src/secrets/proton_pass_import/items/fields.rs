@@ -41,15 +41,15 @@ impl FieldLabel {
     fn key(&self, position: ImportFieldPosition) -> ImportMetadataKey {
         let Self(label) = self;
         match label.trim() {
-            "" => position.into(),
-            name => format!("field.{name}").into(),
+            "" => position.numbered_key(),
+            name => ["field.", name].concat().into(),
         }
     }
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ProtonPassField {
+struct ProtonPassField {
     #[serde(default)]
     field_name: FieldLabel,
     #[serde(rename = "type", default)]
@@ -138,7 +138,9 @@ impl ProtonPassField {
     }
 }
 
-#[derive(Default)]
+/// Admission precedes the login decision. These same entries become its notes.
+#[derive(Default, Deserialize)]
+#[serde(from = "Vec<ProtonPassField>")]
 pub(super) struct ExtraFieldMetadata {
     pub(super) entries: Vec<ImportMetadataEntry>,
     unsupported_kind: ExcludedFieldCount,

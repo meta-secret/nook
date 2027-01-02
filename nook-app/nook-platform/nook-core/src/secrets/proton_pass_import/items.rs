@@ -11,13 +11,12 @@ mod passkeys;
 use super::super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use super::{ProtonPassImportPlan, ProtonPassPasskeySkips};
 use crate::secrets::import_support::{
-    ImportItemDisposition, ImportSkipReason, ImportedCardDetails, ImportedCardExpiry,
+    ImportItemDisposition, ImportSkipReason, ImportText, ImportedCardDetails, ImportedCardExpiry,
 };
 use crate::{LoginSecret, SecretValue, SecureNoteSecret};
-use fields::{ExtraFieldMetadata, ProtonPassField};
+use fields::ExtraFieldMetadata;
 use identity::ProtonPassIdentityContent;
 use nook_auth2::JsonInputError;
-use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use std::{collections::BTreeMap, mem, str};
@@ -89,7 +88,7 @@ struct ProtonPassItemData {
     #[serde(default)]
     metadata: ProtonPassMetadata,
     #[serde(default)]
-    extra_fields: Vec<ProtonPassField>,
+    extra_fields: ExtraFieldMetadata,
     #[serde(rename = "type")]
     item_type: ProtonPassItemKind,
     #[serde(default)]
@@ -119,7 +118,7 @@ struct ProtonPassContent {
     urls: Vec<String>,
     #[serde(default)]
     #[zeroize(skip)]
-    totp_uri: SecretString,
+    totp_uri: ImportText,
     #[serde(default)]
     #[zeroize(skip)]
     passkeys: passkeys::ProtonPasskeys,
@@ -153,6 +152,7 @@ impl ProtonPassNotes<'_> {
 struct ProtonPassMetadataSelection<'a> {
     primary_url: &'a str,
     username: &'a str,
+    totp_uri: ImportText,
     extra_fields: ExtraFieldMetadata,
 }
 struct ProtonPassVaultItem<'a> {
@@ -191,10 +191,10 @@ impl ProtonPassVaultItem<'_> {
                 value: content.item_email.trim().to_owned().into(),
             });
         }
-        if !content.totp_uri.expose_secret().trim().is_empty() {
+        if let ImportText::Present(uri) = selection.totp_uri {
             metadata.push(ImportMetadataEntry {
                 key: "totp".to_owned().into(),
-                value: content.totp_uri.expose_secret().to_owned().into(),
+                value: ImportText::Present(uri),
             });
         }
         metadata.extend(
@@ -220,7 +220,8 @@ impl ProtonPassVaultItem<'_> {
 }
 impl ProtonPassVaultItem<'_> {
     fn login(mut self) -> SecretValue {
-        let extra_fields = ExtraFieldMetadata::from(mem::take(&mut self.item.data.extra_fields));
+        let extra_fields = mem::take(&mut self.item.data.extra_fields);
+        let totp_uri = mem::take(&mut self.item.data.content.totp_uri);
         let item = &self.item;
 
         let content = &item.data.content;
@@ -243,6 +244,7 @@ impl ProtonPassVaultItem<'_> {
         let metadata = self.metadata(ProtonPassMetadataSelection {
             primary_url: &website_url,
             username,
+            totp_uri,
             extra_fields,
         });
         let metadata = SourceLabelMetadata {
@@ -252,36 +254,45 @@ impl ProtonPassVaultItem<'_> {
         }
         .prepend_to(metadata);
         let username = username.to_owned();
-        let mut notes = mem::take(&mut self.item.data.metadata.note);
-        let content = &mut self.item.data.content;
-        ProtonPassNotes { notes: &mut notes }.append(metadata);
+        ProtonPassNotes {
+            notes: &mut self.item.data.metadata.note,
+        }
+        .append(metadata);
         SecretValue::Login(LoginSecret {
             website_url,
             username,
-            password: mem::take(&mut content.password),
-            notes,
+            password: mem::take(&mut self.item.data.content.password),
+            notes: mem::take(&mut self.item.data.metadata.note),
         })
     }
 }
 impl ProtonPassVaultItem<'_> {
     fn note(mut self) -> SecretValue {
-        let extra_fields = ExtraFieldMetadata::from(mem::take(&mut self.item.data.extra_fields));
+        let extra_fields = mem::take(&mut self.item.data.extra_fields);
+        let totp_uri = mem::take(&mut self.item.data.content.totp_uri);
         let item = &self.item;
 
         let metadata = self.metadata(ProtonPassMetadataSelection {
             primary_url: "",
             username: "",
+            totp_uri,
             extra_fields,
         });
         let title = item.data.metadata.name.trim().to_owned();
-        let mut note = mem::take(&mut self.item.data.metadata.note);
-        ProtonPassNotes { notes: &mut note }.append(metadata);
-        SecretValue::SecureNote(SecureNoteSecret { title, note })
+        ProtonPassNotes {
+            notes: &mut self.item.data.metadata.note,
+        }
+        .append(metadata);
+        SecretValue::SecureNote(SecureNoteSecret {
+            title,
+            note: mem::take(&mut self.item.data.metadata.note),
+        })
     }
 }
 impl ProtonPassVaultItem<'_> {
     fn credit_card(mut self) -> ImportItemDisposition {
-        let extra_fields = ExtraFieldMetadata::from(mem::take(&mut self.item.data.extra_fields));
+        let extra_fields = mem::take(&mut self.item.data.extra_fields);
+        let totp_uri = mem::take(&mut self.item.data.content.totp_uri);
         let item = &self.item;
 
         let content = &item.data.content;
@@ -291,6 +302,7 @@ impl ProtonPassVaultItem<'_> {
         let mut metadata = self.metadata(ProtonPassMetadataSelection {
             primary_url: "",
             username: "",
+            totp_uri,
             extra_fields,
         });
         if !content.pin.trim().is_empty() {
@@ -361,7 +373,9 @@ impl ProtonPassExport {
                     ProtonPassItemKind::Login => {
                         let keys = mem::take(&mut item.item.data.content.passkeys);
                         let converted = passkeys::Converted::from(keys);
-                        if converted.keep_login(&item.item.data) {
+                        if let passkeys::LoginRetention::Keep =
+                            converted.login_retention(&item.item.data)
+                        {
                             items.push(item.login());
                         }
                         items.extend(converted.records);
@@ -395,7 +409,7 @@ impl ProtonPassExport {
 mod tests {
     use super::ImportedCardExpiry;
     use super::{ProtonPassExpiration, ProtonPassExport, ProtonPassItemKind};
-    use crate::SecretValue;
+    use crate::{LoginSecret, SecretValue, SecureNoteSecret};
 
     #[test]
     fn item_labels_preserve_case_and_reject_non_strings() -> serde_json::Result<()> {
@@ -419,13 +433,13 @@ mod tests {
         let plan = ProtonPassExport::try_from(json)?.plan();
         assert_eq!(plan.source_count, 4.into());
         assert_eq!(plan.skipped_unsupported, 1.into());
-        for (item, expected) in plan.items.iter().zip(["first", "second", "last"]) {
-            let SecretValue::SecureNote(note) = item else {
-                anyhow::bail!("expected note")
-            };
-            assert_eq!(note.title, expected);
-        }
-        assert_eq!(plan.items.len(), 3);
+        assert_eq!(
+            plan.items,
+            ["first", "second", "last"].map(|title| SecretValue::SecureNote(SecureNoteSecret {
+                title: title.to_owned(),
+                note: String::new(),
+            }))
+        );
         Ok(())
     }
 
@@ -433,14 +447,14 @@ mod tests {
     fn username_precedence_trims_selection_but_preserves_password_bytes() -> anyhow::Result<()> {
         let json = r#"{"vaults":{"a":{"name":"Vault","items":[{"data":{"type":"login","metadata":{"name":"Title"},"content":{"itemUsername":"  alice  ","username":"legacy","itemEmail":"email","password":"  sécret 🔑  ","urls":[" https://example.com "]}}}]}}}"#;
         let plan = ProtonPassExport::try_from(json)?.plan();
-        let [SecretValue::Login(login)] = plan.items.as_slice() else {
-            anyhow::bail!("expected login")
-        };
-        assert_eq!(login.username, "alice");
-        assert_eq!(login.password, "  sécret 🔑  ");
         assert_eq!(
-            login.notes,
-            "## Proton Pass\n- name: Title\n- vault: Vault\n- email: email"
+            plan.items,
+            [SecretValue::Login(LoginSecret {
+                website_url: "https://example.com".to_owned(),
+                username: "alice".to_owned(),
+                password: "  sécret 🔑  ".to_owned(),
+                notes: "## Proton Pass\n- name: Title\n- vault: Vault\n- email: email".to_owned(),
+            })]
         );
         Ok(())
     }
@@ -465,11 +479,13 @@ mod tests {
     #[test]
     fn unsupported_custom_data_does_not_discard_valid_export_items() -> anyhow::Result<()> {
         let plan = ProtonPassExport::try_from(r#"{"vaults":{"a":{"items":[{"data":{"type":"note","metadata":{"name":"Kept"},"extraFields":[{"fieldName":"ignored","type":"text","data":null},{"fieldName":"array","type":"text","data":[1]},{"fieldName":"scalar","type":"text","data":true},{"fieldName":"known","type":"text","data":{"content":"retained"}}]}}]}}}"#)?.plan();
-        let [SecretValue::SecureNote(note)] = plan.items.as_slice() else {
-            anyhow::bail!("expected retained note")
-        };
-        assert_eq!(note.title, "Kept");
-        assert!(note.note == "## Proton Pass\n- field.known: retained");
+        assert_eq!(
+            plan.items,
+            [SecretValue::SecureNote(SecureNoteSecret {
+                title: "Kept".to_owned(),
+                note: "## Proton Pass\n- field.known: retained".to_owned(),
+            })]
+        );
         assert_eq!(plan.source_count, 1.into());
         assert_eq!(plan.skipped_unsupported, 0.into());
         Ok(())

@@ -147,7 +147,7 @@ impl MetadataField<'_> {
             title => title,
         };
         let key = match name {
-            "" => self.position.into(),
+            "" => self.position.numbered_key(),
             label => ImportMetadataKey::from(label.to_owned()),
         };
         key.in_section(self.section)
