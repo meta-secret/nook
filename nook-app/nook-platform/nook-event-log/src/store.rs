@@ -110,7 +110,7 @@ mod tests {
     use crate::graph::EventInsertStatus;
     use crate::signing::SigningIdentity;
     use crate::test_support::signing_key;
-    use crate::{EventResult, GenesisImportRequest, SecretFingerprint};
+    use crate::{EventResult, EventStorageError, GenesisImportRequest, SecretFingerprint};
     use ed25519_dalek::SigningKey;
     use nook_auth2::SecretType;
     use nook_auth2::{DeviceSigningPublicKey, IsoTimestamp, OpaqueCiphertext, Sha256Hex};
@@ -198,10 +198,12 @@ mod tests {
             event_id: wrong,
             bytes: VaultEvent::serialize_event_storage_yaml(&genesis)?,
         });
-        assert!(
-            matches!(local.load_graph(STORE), Err(EventError::ParseStoredEvent(message))
-            if message == "stored event address mismatch")
-        );
+        assert!(matches!(
+            local.load_graph(STORE),
+            Err(EventError::ParseStoredEvent(
+                EventStorageError::AddressMismatch
+            ))
+        ));
         let Err(rejected) = local.append_event(LocalEventAppend {
             event: &child,
             store_id: STORE,
@@ -215,10 +217,10 @@ mod tests {
         }) else {
             anyhow::bail!("union accepted a misaddressed row");
         };
-        assert!(
-            matches!(EventError::from(rejected), EventError::ParseStoredEvent(message)
-            if message == "stored event address mismatch")
-        );
+        assert!(matches!(
+            EventError::from(rejected),
+            EventError::ParseStoredEvent(EventStorageError::AddressMismatch)
+        ));
         Ok(())
     }
 
@@ -411,7 +413,7 @@ mod tests {
         }
         .err()
         .ok_or_else(|| anyhow::anyhow!("store test should reject invalid input"))?;
-        assert!(matches!(err, EventError::SignatureVerificationFailed));
+        assert!(matches!(err, EventError::SignatureVerificationFailed(_)));
         assert!(matches!(
             local.get_bytes(&event_id),
             LocalEventBytes::UnknownEvent

@@ -1,7 +1,7 @@
 //! One ephemeral Automerge document per forked lineage. The signed DAG supplies
 //! observation heads. Automerge decides which concurrent assignments survive.
 use super::{Change, Fork, Lineage, ProjectedSecretLifecycle, Resolution, VaultProjection};
-use crate::{EventError, EventGraph, EventId, EventResult};
+use crate::{ConflictProjectionError, DocumentError, EventError, EventGraph, EventId, EventResult};
 use automerge::{
     ActorId, Automerge, ChangeHash, PatchLog, ROOT, ReadDoc, transaction::Transactable,
 };
@@ -44,11 +44,12 @@ impl<'a> Register<'a> {
         let mut txn = self
             .document
             .transaction_at(PatchLog::inactive(), &heads)
-            .map_err(|_| EventError::ConflictProjectionFailed)?;
+            .map_err(ConflictProjectionError::Transaction)?;
         txn.put(ROOT, VERSION, token.as_str())
-            .map_err(|_| EventError::ConflictProjectionFailed)?;
+            .map_err(DocumentError::from)
+            .map_err(ConflictProjectionError::Write)?;
         let (hash, _) = txn.commit();
-        writes.push((event, hash.ok_or(EventError::ConflictProjectionFailed)?));
+        writes.push((event, hash.ok_or(ConflictProjectionError::MissingChange)?));
         self.versions.insert(token, id);
         Ok(())
     }
@@ -56,14 +57,17 @@ impl<'a> Register<'a> {
     pub(super) fn read(&self) -> EventResult<BTreeSet<&'a SecretId>> {
         self.document
             .get_all(ROOT, VERSION)
-            .map_err(|_| EventError::ConflictProjectionFailed)?
+            .map_err(DocumentError::from)
+            .map_err(ConflictProjectionError::Read)?
             .into_iter()
             .map(|(value, _)| {
                 value
                     .as_str()
                     .and_then(|key| self.versions.get(key))
                     .copied()
-                    .ok_or(EventError::ConflictProjectionFailed)
+                    .ok_or(EventError::ConflictProjectionFailed(
+                        ConflictProjectionError::UnknownVersion,
+                    ))
             })
             .collect()
     }
@@ -98,7 +102,8 @@ impl<'a> Register<'a> {
         let eligible = self
             .document
             .get_all_at(ROOT, VERSION, &visible)
-            .map_err(|_| EventError::ConflictProjectionFailed)?
+            .map_err(DocumentError::from)
+            .map_err(ConflictProjectionError::Read)?
             .iter()
             .any(|(value, _)| {
                 value

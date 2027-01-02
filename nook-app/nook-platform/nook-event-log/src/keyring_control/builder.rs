@@ -21,6 +21,7 @@ use super::wire::{
     KeyringEventSchemaVersion, KeyringEventV2, KeyringInvite, KeyringInviteProof,
     KeyringMemberKeys, KeyringVaultDekGrant, MemberDevice, MemberSealedName, MemberVaultDek,
 };
+use crate::KeyringControlError;
 use crate::signing::SigningIdentity;
 use crate::{EventError, EventId, EventResult};
 
@@ -89,7 +90,7 @@ impl KeyringResealing<'_> {
             app_id: keys.app_id.clone(),
             name_ciphertext: name
                 .seal_for(&keys.encryption_public_key)
-                .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?,
+                .map_err(KeyringControlError::SealName)?,
         })
     }
 }
@@ -184,11 +185,7 @@ impl KeyringControlLog {
         signing: &KeyringEventSigning<'_>,
     ) -> EventResult<KeyringEvent> {
         let mut heads = self.applicable_heads().into_iter();
-        let first = heads.next().ok_or_else(|| {
-            EventError::KeyringControlInvalid(
-                "keyring log has no applicable genesis to extend".to_owned(),
-            )
-        })?;
+        let first = heads.next().ok_or(KeyringControlError::NoGenesisToExtend)?;
         KeyringAppend::Extension {
             id: self.keyring_id(),
             first,
@@ -219,7 +216,7 @@ impl KeyringMemberKeys {
     pub(super) fn wrap_vault_keys(&self, keys: &VaultKeys) -> EventResult<MemberVaultDek> {
         let seal = |key: &SymmetricKey| {
             key.seal_for(&self.encryption_public_key)
-                .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))
+                .map_err(KeyringControlError::SealVaultKey)
         };
         Ok(MemberVaultDek {
             app_id: self.app_id.clone(),
@@ -336,12 +333,9 @@ impl KeyringControlState {
         &self,
         request: &KeyringApprovalRequest<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        let join = self.pending_join(request.app_id).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!(
-                "no pending keyring join for app {}",
-                request.app_id
-            ))
-        })?;
+        let join = self
+            .pending_join(request.app_id)
+            .ok_or_else(|| KeyringControlError::MissingPendingJoin(request.app_id.clone()))?;
         self.current_vaults(request.vaults)?.approve(ApprovedApp {
             member: &join.member,
             device: MemberDevice::Own,
@@ -357,19 +351,17 @@ impl KeyringControlState {
         request: &KeyringMemberAddition<'_>,
     ) -> EventResult<KeyringControlOperation> {
         if self.member(&request.member.app_id).is_some() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app {} is already a keyring member",
-                request.member.app_id
-            )));
+            return Err(KeyringControlError::DuplicateMember(request.member.app_id.clone()).into());
         }
         request.member.signing_actor()?;
         if let MemberDevice::SameAs { app_id } = request.device
             && self.member(app_id).is_none()
         {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app {} cannot share the device of app {app_id}, which is not a member",
-                request.member.app_id
-            )));
+            return Err(KeyringControlError::DeviceOwnerMissing {
+                app: request.member.app_id.clone(),
+                owner: app_id.clone(),
+            }
+            .into());
         }
         self.current_vaults(request.vaults)?.approve(ApprovedApp {
             member: request.member,
@@ -398,17 +390,14 @@ impl KeyringControlState {
         }
         match vaults.len() {
             count if count == self.vaults.len() => Ok(CurrentVaults(vaults)),
-            _ => Err(EventError::KeyringControlInvalid(
-                "a grant must cover each current vault exactly once".to_owned(),
-            )),
+            _ => Err(KeyringControlError::GrantCoverage.into()),
         }
     }
 
     /// Deny a pending join.
     pub fn denial_operation(&self, app_id: &AppId) -> EventResult<KeyringControlOperation> {
-        self.pending_join(app_id).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!("no pending keyring join for app {app_id}"))
-        })?;
+        self.pending_join(app_id)
+            .ok_or_else(|| KeyringControlError::MissingPendingJoin(app_id.clone()))?;
         Ok(KeyringControlOperation::MemberJoinDenied {
             app_id: app_id.clone(),
         })
@@ -417,16 +406,12 @@ impl KeyringControlState {
     /// Revoke an active member: an app key or a recovery passphrase. The
     /// keyring always keeps one app key.
     pub fn revocation_operation(&self, app_id: &AppId) -> EventResult<KeyringControlOperation> {
-        let member = self.member(app_id).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!(
-                "app {app_id} is not an active keyring member"
-            ))
-        })?;
+        let member = self
+            .member(app_id)
+            .ok_or_else(|| KeyringControlError::InactiveMember(app_id.clone()))?;
         match (&member.kind, self.app_members().count()) {
             (KeyringMemberKind::App { .. }, 1) => {
-                return Err(EventError::KeyringControlInvalid(
-                    "a keyring must keep at least one app key".to_owned(),
-                ));
+                return Err(KeyringControlError::LastAppKey.into());
             }
             (KeyringMemberKind::App { .. } | KeyringMemberKind::Recovery(_), _) => {}
         }
@@ -441,8 +426,8 @@ impl KeyringControlState {
         &self,
         naming: &KeyringNaming<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        let name = SealableKeyringName::try_from(naming.name)
-            .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?;
+        let name =
+            SealableKeyringName::try_from(naming.name).map_err(KeyringControlError::BlankName)?;
         self.resealing_operation(match naming.joining {
             Some(member) => KeyringResealing::Joining {
                 name: &name,
@@ -487,10 +472,7 @@ impl KeyringControlState {
         request: KeyringVaultRegistration<'_>,
     ) -> EventResult<KeyringControlOperation> {
         if self.vault(request.dek.store_id).is_some() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "vault {} is already registered with this keyring",
-                request.dek.store_id
-            )));
+            return Err(KeyringControlError::DuplicateVault(request.dek.store_id.clone()).into());
         }
         Ok(KeyringControlOperation::VaultRegistered {
             store_id: request.dek.store_id.clone(),
@@ -506,10 +488,7 @@ impl KeyringControlState {
         dek: &OpenedVaultDek<'_>,
     ) -> EventResult<KeyringControlOperation> {
         if self.vault(dek.store_id).is_none() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "vault {} is not registered with this keyring",
-                dek.store_id
-            )));
+            return Err(KeyringControlError::MissingVault(dek.store_id.clone()).into());
         }
         Ok(KeyringControlOperation::VaultDekGranted {
             store_id: dek.store_id.clone(),

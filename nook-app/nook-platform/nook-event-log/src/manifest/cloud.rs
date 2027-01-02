@@ -6,6 +6,7 @@ use super::{
     MAX_CHANGES, ManifestAddition, ManifestChange, ManifestDigest, ManifestDocument,
     ManifestPlacement, ManifestPublisher,
 };
+use crate::ManifestError;
 use crate::location::NamespaceRoot;
 use crate::{EventError, EventId, EventResult, PlacedNamespace, Sha256Hex};
 pub use checkpoint::{CloudInventoryCheckpoint, CloudInventorySave};
@@ -68,8 +69,7 @@ impl TryFrom<&PlacedNamespace> for ManifestPlacement {
 
     fn try_from(namespace: &PlacedNamespace) -> EventResult<Self> {
         let mut hasher = ManifestHasher::default();
-        write!(hasher, "{}", NamespaceRoot::from(namespace))
-            .map_err(|_| EventError::InvalidManifestChange)?;
+        write!(hasher, "{}", NamespaceRoot::from(namespace)).map_err(ManifestError::Format)?;
         let digest = Sha256Hex::try_from(hex::encode(hasher.0.finalize()))?;
         Ok(Self(ManifestDigest(digest)))
     }
@@ -90,13 +90,13 @@ impl TryFrom<&EventId> for ManifestActorDigest {
 
     fn try_from(event: &EventId) -> EventResult<Self> {
         let mut hasher = ManifestHasher::default();
-        write!(hasher, "{event}").map_err(|_| EventError::InvalidManifestChange)?;
+        write!(hasher, "{event}").map_err(ManifestError::Format)?;
         let encoded = hex::encode(hasher.0.finalize());
         let prefix = encoded
             .as_bytes()
             .first_chunk()
             .copied()
-            .ok_or(EventError::InvalidManifestChange)?;
+            .ok_or(ManifestError::DigestSpelling)?;
         Ok(Self {
             digest: Sha256Hex::try_from(encoded)?,
             partition: ManifestPartition(prefix),
@@ -144,13 +144,13 @@ impl CloudInventory {
     /// The receipt cannot initialize a new inventory or add missing entries.
     pub fn confirm(self, update: CloudInventoryUpdate<'_>) -> EventResult<Self> {
         let InventoryState::Admitted(observed) = &self.state else {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::Uninitialized.into());
         };
         if &observed.target != update.scope
             || observed.placement != ManifestPlacement::try_from(update.placement)?
             || &observed.materialized != update.ids
         {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::Confirmation.into());
         }
         Ok(self)
     }
@@ -171,10 +171,8 @@ impl CloudInventory {
     fn stage<'a>(&self, evidence: InventoryEvidence<'a>) -> EventResult<StagedInventory<'a>> {
         let (InventoryEvidence::CompleteListing(update)
         | InventoryEvidence::VerifiedWrites(update)) = &evidence;
-        if u64::try_from(update.ids.len()).map_err(|_| EventError::InvalidManifestChange)?
-            > MAX_CHANGES
-        {
-            return Err(EventError::InvalidManifestChange);
+        if u64::try_from(update.ids.len()).map_err(ManifestError::Count)? > MAX_CHANGES {
+            return Err(ManifestError::ChangeLimit.into());
         }
         let placement = ManifestPlacement::try_from(update.placement)?;
         let mut observed = match &self.state {
@@ -187,7 +185,7 @@ impl CloudInventory {
             InventoryState::Admitted(prior)
                 if &prior.target != update.scope || prior.placement != placement =>
             {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::Placement.into());
             }
             InventoryState::Admitted(prior) => Arc::clone(prior),
         };
@@ -233,11 +231,10 @@ impl CloudInventory {
 impl Observed {
     fn extend<'a>(&mut self, additions: impl Iterator<Item = &'a EventId>) -> EventResult<()> {
         let mut groups = BTreeMap::<ManifestPartition, Vec<_>>::new();
-        let count = u64::try_from(self.materialized.len())
-            .map_err(|_| EventError::InvalidManifestChange)?;
+        let count = u64::try_from(self.materialized.len()).map_err(ManifestError::Count)?;
         for (count, event) in (count..).zip(additions) {
             if count >= MAX_CHANGES {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::ChangeLimit.into());
             }
             // An event's actor is independent of local arrival order and feed
             // batching. ManifestChange binds it to the exact placement.
@@ -248,10 +245,9 @@ impl Observed {
             let publisher = ManifestPublisher(ManifestDigest(digest));
             let group = groups.entry(key).or_default();
             let prior = self.partitions.get(&key).map_or(0, |doc| doc.count);
-            let pending =
-                u64::try_from(group.len()).map_err(|_| EventError::InvalidManifestChange)?;
+            let pending = u64::try_from(group.len()).map_err(ManifestError::Count)?;
             if prior + pending >= MAX_PARTITION_ACTORS {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::ActorLimit.into());
             }
             group.push((event, publisher));
         }

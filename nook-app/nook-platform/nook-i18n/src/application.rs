@@ -6,6 +6,7 @@ use super::{
 };
 use crate::locale_option::LocaleOption;
 use flate2::read::ZlibDecoder;
+use serde_json::error::Category;
 use std::{io::Read, sync::OnceLock};
 
 struct EmbeddedCatalog {
@@ -39,17 +40,37 @@ impl EmbeddedCatalog {
             .get_or_init(|| TranslationCatalog::try_from(self.text()))
     }
 
-    fn lookup(&self, key: &str) -> Result<ParsedMessage, InvalidCatalog> {
+    fn lookup(&'static self, key: &str) -> Result<ParsedMessage, InvalidCatalog> {
         self.parsed()
             .as_ref()
             .map(|catalog| catalog.search(key))
-            .map_err(|_| InvalidCatalog)
+            .map_err(InvalidCatalog::Bundled)
     }
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("invalid translation catalog")]
-struct InvalidCatalog;
+enum InvalidCatalog {
+    #[error("invalid translation catalog")]
+    Bundled(#[source] &'static serde_json::Error),
+    #[error("invalid translation catalog")]
+    Syntax(#[source] serde_json::Error),
+    #[error("invalid translation catalog")]
+    Data,
+    #[error("invalid translation catalog")]
+    Input,
+}
+
+impl From<serde_json::Error> for InvalidCatalog {
+    fn from(error: serde_json::Error) -> Self {
+        // Syntax failures retain safe positions. Data errors may quote a
+        // supplied translation, and I/O errors can carry an arbitrary cause.
+        match error.classify() {
+            Category::Syntax | Category::Eof => Self::Syntax(error),
+            Category::Data => Self::Data,
+            Category::Io => Self::Input,
+        }
+    }
+}
 
 // TranslationLookup is the existing public presentation contract. Materialize
 // its text only when the caller requests a lookup without a fallback.
@@ -58,7 +79,7 @@ impl From<Result<ParsedMessage, InvalidCatalog>> for TranslationLookup {
         match outcome {
             Ok(ParsedMessage::Found(template)) => Self::Found(template.render(&[])),
             Ok(ParsedMessage::Missing) => Self::Missing,
-            Err(InvalidCatalog) => Self::InvalidCatalog,
+            Err(_) => Self::InvalidCatalog,
         }
     }
 }
@@ -80,8 +101,7 @@ impl LookupPlan<'_> {
             Self::Bundled { catalog, key } => catalog.lookup(key),
             Self::OutsideApplication => Ok(ParsedMessage::Missing),
             Self::Authorized(request) => {
-                let catalog = TranslationCatalog::try_from(request.catalog_json)
-                    .map_err(|_| InvalidCatalog)?;
+                let catalog = TranslationCatalog::try_from(request.catalog_json)?;
                 Ok(catalog.search(request.key))
             }
         }
@@ -123,7 +143,7 @@ impl Fallback<'_> {
             Self::ShowKey(key) => Template(key.to_owned()),
             Self::RetryEnglish { catalog, key } => match catalog.lookup(key) {
                 Ok(ParsedMessage::Found(template)) => template,
-                Ok(ParsedMessage::Missing) | Err(InvalidCatalog) => Template(key.to_owned()),
+                Ok(ParsedMessage::Missing) | Err(_) => Template(key.to_owned()),
             },
         }
     }
@@ -261,7 +281,7 @@ impl CatalogApplication {
             .lookup(request.key)
         {
             Ok(ParsedMessage::Missing) => LookupPlan::Authorized(request),
-            Ok(ParsedMessage::Found(_)) | Err(InvalidCatalog) => LookupPlan::OutsideApplication,
+            Ok(ParsedMessage::Found(_)) | Err(_) => LookupPlan::OutsideApplication,
         }
     }
 
@@ -372,7 +392,34 @@ impl SupportedAppLocale {
 mod tests {
     use super::*;
     use crate::keys::{CommonKey, ExtensionKey, VaultMigrationKey};
+    use serde_json::Error as JsonError;
     use serde_json::json;
+    use std::error::Error;
+
+    #[test]
+    fn malformed_catalog_retains_safe_json_syntax_failures() -> anyhow::Result<()> {
+        let plan = CatalogApplication::Full.plan(LookupTranslationRequest {
+            catalog_json: "{",
+            key: "custom",
+        });
+        let Err(error) = plan.execute() else {
+            anyhow::bail!("truncated catalog was accepted");
+        };
+        assert!(
+            error
+                .source()
+                .and_then(|cause| cause.downcast_ref::<JsonError>())
+                .is_some_and(JsonError::is_eof)
+        );
+        let Err(rejected) = serde_json::from_str::<u64>(r#""private-marker""#) else {
+            anyhow::bail!("text was accepted as a number");
+        };
+        let redacted = InvalidCatalog::from(rejected);
+        assert!(matches!(redacted, InvalidCatalog::Data));
+        assert!(!format!("{redacted:?}").contains("private-marker"));
+        assert!(redacted.source().is_none());
+        Ok(())
+    }
 
     #[test]
     fn missing_custom_text_only_skips_fallback_for_exact_english() {

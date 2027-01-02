@@ -1,6 +1,7 @@
 //! Non-authoritative site hints. A second actor signature binds these to the
 //! original event without changing its content address or its control signature.
 
+use crate::KeyringControlError;
 use ed25519_dalek::VerifyingKey;
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -30,9 +31,8 @@ impl TryFrom<String> for CreationOrigin {
             {
                 Ok(Self(raw))
             }
-            _ => Err(EventError::KeyringControlInvalid(
-                "invalid creation origin".to_owned(),
-            )),
+            Ok(_) => Err(KeyringControlError::InvalidOrigin.into()),
+            Err(cause) => Err(KeyringControlError::OriginParse(cause).into()),
         }
     }
 }
@@ -69,9 +69,8 @@ impl TryFrom<String> for ObservedRpId {
             {
                 Ok(Self(raw))
             }
-            _ => Err(EventError::KeyringControlInvalid(
-                "invalid creation RP ID".to_owned(),
-            )),
+            Ok(_) => Err(KeyringControlError::InvalidRpId.into()),
+            Err(cause) => Err(KeyringControlError::RpIdParse(cause).into()),
         }
     }
 }
@@ -290,9 +289,7 @@ impl KeyringEventV2 {
             {
                 self.id()
             }
-            _ => Err(EventError::KeyringControlInvalid(
-                "provenance requires keyring creation or vault registration".to_owned(),
-            )),
+            _ => Err(KeyringControlError::InvalidProvenance.into()),
         }
     }
 

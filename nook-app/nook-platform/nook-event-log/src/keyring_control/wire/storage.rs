@@ -3,6 +3,7 @@
 use super::{
     EventError, EventId, EventResult, KeyringEventBody, KeyringEventV2, KeyringEventVersions,
 };
+use crate::EventStorageError;
 use crate::{
     CanonicalEventBodyBytes, CreationRpIdV1, EventStorageBytes, KeyringProvenanceV2,
     KeyringProvenanceVersions,
@@ -19,22 +20,16 @@ impl KeyringEventVersions {
     fn tagged_data(fields: &Mapping) -> EventResult<&Mapping> {
         match (fields.get("version"), fields.get("data")) {
             (Some(Yaml::String(_)), Some(Yaml::Mapping(data))) => Ok(data),
-            _ => Err(EventError::ParseStoredEvent(
-                "expected a text version and a data mapping".to_owned(),
-            )),
+            _ => Err(EventStorageError::VersionEnvelope.into()),
         }
     }
 
     fn read_storage(bytes: &EventStorageBytes) -> EventResult<Self> {
-        let input = str::from_utf8(bytes.as_ref()).map_err(|e| {
-            EventError::ParseStoredEvent(format!("keyring event bytes are not UTF-8: {e}"))
-        })?;
+        let input = str::from_utf8(bytes.as_ref()).map_err(EventStorageError::KeyringText)?;
         let fields: Mapping = serde_yaml::from_str(input)?;
         let data = Self::tagged_data(&fields)?;
         if !matches!(data.get("body"), Some(Yaml::Mapping(_))) {
-            return Err(EventError::ParseStoredEvent(
-                "expected a signed body mapping".to_owned(),
-            ));
+            return Err(EventStorageError::SignedBody.into());
         }
         let Self::V2(current) = serde_yaml::from_str::<Self>(input)?;
         current.provenance.require_evidence_shape(data)?;
@@ -46,7 +41,7 @@ impl KeyringProvenanceVersions {
     // A derived unit variant can discard extra fields or accept explicit
     // null content. Inspect the decoded variant, never a second tag list.
     fn require_evidence_shape(&self, fields: &Mapping) -> EventResult<()> {
-        let invalid = || EventError::ParseStoredEvent("invalid evidence state".to_owned());
+        let invalid = || EventError::from(EventStorageError::EvidenceState);
         let Some(Yaml::Mapping(evidence)) = fields.get("provenance") else {
             return Err(invalid());
         };
@@ -112,9 +107,9 @@ impl KeyringEventV2 {
             (None, Some(_)) => {
                 // v3.6.0 flattened the signed schema-1 body beside the signature.
                 // The frozen body codec rejects any remaining envelope fields.
-                let signature = fields.remove("signature").ok_or_else(|| {
-                    EventError::ParseStoredEvent("missing keyring signature".to_owned())
-                })?;
+                let signature = fields
+                    .remove("signature")
+                    .ok_or(EventStorageError::MissingSignature)?;
                 let event = Self {
                     body: serde_yaml::from_value(Yaml::Mapping(fields))?,
                     signature: serde_yaml::from_value(signature)?,
@@ -123,9 +118,7 @@ impl KeyringEventV2 {
                 event.validate_envelope(expected)?;
                 Ok(KeyringEventMigration::Migrated(Box::new(event)))
             }
-            (None, None) | (Some(_), Some(_)) => Err(EventError::ParseStoredEvent(
-                "expected a single keyring event revision".to_owned(),
-            )),
+            (None, None) | (Some(_), Some(_)) => Err(EventStorageError::Revision.into()),
         }
     }
 
@@ -137,7 +130,7 @@ impl KeyringEventV2 {
 
     pub fn serialize_storage_yaml(&self) -> EventResult<EventStorageBytes> {
         let mut yaml = serde_yaml::to_string(&KeyringEventVersions::V2(self.clone()))
-            .map_err(|e| EventError::EventSerialize(e.to_string()))?;
+            .map_err(EventError::EventSerialize)?;
         if !yaml.ends_with('\n') {
             yaml.push('\n');
         }

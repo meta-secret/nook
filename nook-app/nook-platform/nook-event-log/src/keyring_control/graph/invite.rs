@@ -1,11 +1,12 @@
 //! Check issuance, proofs and competing claims against the causal history.
 
-use super::{KeyringControlLog, KeyringEventRejection};
+use super::{KeyringControlLog, KeyringEventRejection, KeyringEvidenceFailure};
 use crate::EventId;
 use crate::keyring_control::wire::{
     KeyringControlOperation, KeyringEvent, KeyringInvite, KeyringInviteProof,
 };
 use nook_auth2::{AppId, KeyringInviteId};
+use std::sync::Arc;
 
 impl KeyringControlLog {
     /// The invite a member issued in `parents`' causal history.
@@ -46,20 +47,34 @@ impl KeyringControlLog {
 
     /// An invite join stands when its invite was issued before it and the
     /// invite key proves the joiner's keys.
-    fn invite_join_holds(&self, event: &KeyringEvent) -> bool {
+    fn verified_invite<'a>(
+        &self,
+        id: &EventId,
+        event: &'a KeyringEvent,
+    ) -> Result<Option<&'a KeyringInviteId>, KeyringEventRejection> {
         let Some((invite_id, member, signature)) = event.invite_join() else {
-            return false;
+            return Ok(None);
         };
-        self.issued_invite(&event.body.parents, invite_id)
-            .is_some_and(|invite| {
-                KeyringInviteProof {
-                    keyring_id: &self.keyring_id,
-                    invite_id,
-                    member,
-                }
-                .verify(invite, signature)
-                .is_ok()
-            })
+        let invite = self
+            .issued_invite(&event.body.parents, invite_id)
+            .ok_or_else(|| KeyringEventRejection::InvalidInvite {
+                invite_id: invite_id.clone(),
+                proof: None,
+            })?;
+        KeyringInviteProof {
+            keyring_id: &self.keyring_id,
+            invite_id,
+            member,
+        }
+        .verify(invite, signature)
+        .map_err(|cause| KeyringEventRejection::InvalidInvite {
+            invite_id: invite_id.clone(),
+            proof: Some(Arc::new(KeyringEvidenceFailure {
+                event: id.clone(),
+                cause,
+            })),
+        })?;
+        Ok(Some(invite_id))
     }
 
     /// Why an invite join is refused: no issued invite, a failed proof, or
@@ -70,18 +85,15 @@ impl KeyringControlLog {
         id: &EventId,
         event: &KeyringEvent,
     ) -> Result<(), KeyringEventRejection> {
-        let Some((invite_id, _, _)) = event.invite_join() else {
+        let Some(invite_id) = self.verified_invite(id, event)? else {
             return Ok(());
         };
-        if !self.invite_join_holds(event) {
-            return Err(KeyringEventRejection::InvalidInvite(invite_id.clone()));
-        }
         let used_first = self.events.iter().any(|(other_id, other)| {
             other_id < id
                 && other
                     .invite_join()
                     .is_some_and(|(other_invite, _, _)| other_invite == invite_id)
-                && self.invite_join_holds(other)
+                && self.verified_invite(other_id, other).is_ok()
         });
         if used_first {
             return Err(KeyringEventRejection::InviteUsed(invite_id.clone()));
@@ -93,6 +105,9 @@ impl KeyringControlLog {
 #[cfg(test)]
 mod tests {
     use crate::keyring_control::test_fixtures::*;
+    use ed25519_dalek::SignatureError;
+    use std::error::Error;
+    use std::iter::successors;
 
     #[test]
     fn an_invite_holder_joins_with_its_vault_keys_and_no_approval() -> anyhow::Result<()> {
@@ -176,7 +191,12 @@ mod tests {
         let inserted = fixture.log.clone().insert(join)?;
         assert!(matches!(
             inserted.status,
-            KeyringEventInsertStatus::Quarantined { .. }
+            KeyringEventInsertStatus::Quarantined {
+                reason: KeyringQuarantineReason::Policy(KeyringEventRejection::InvalidInvite {
+                    proof: None,
+                    ..
+                })
+            }
         ));
 
         // The invite exists, but the proof is made with another key.
@@ -190,10 +210,13 @@ mod tests {
             },
         )?;
         let inserted = fixture.log.clone().insert(forged)?;
-        assert!(matches!(
-            inserted.status,
-            KeyringEventInsertStatus::Quarantined { .. }
-        ));
+        let KeyringEventInsertStatus::Quarantined { reason } = inserted.status else {
+            anyhow::bail!("a forged invite proof was not quarantined");
+        };
+        assert!(
+            successors(reason.source(), |&cause| cause.source())
+                .any(|cause| cause.is::<SignatureError>())
+        );
         assert!(
             KeyringControlState::project(&inserted.log)?
                 .member(joiner.app.app_id())

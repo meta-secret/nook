@@ -15,7 +15,7 @@ use nook_auth2::{AppId, RecoverySealedSecret, RecoveryStrength};
 use super::builder::{ApprovedApp, OpenedVaultDek};
 use super::projection::KeyringControlState;
 use super::wire::{KeyringControlOperation, KeyringMemberKeys, MemberDevice};
-use crate::{EventError, EventResult};
+use crate::{EventResult, KeyringControlError};
 
 /// Named values a member needs to add a recovery passphrase.
 pub struct KeyringRecoveryAddition<'a> {
@@ -49,10 +49,7 @@ impl KeyringControlState {
     ) -> EventResult<Vec<KeyringControlOperation>> {
         let member = addition.member;
         if self.member(&member.app_id).is_some() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app {} is already a keyring member",
-                member.app_id
-            )));
+            return Err(KeyringControlError::DuplicateMember(member.app_id.clone()).into());
         }
         member.signing_actor()?;
         let covered = self.current_vaults(addition.vaults)?;
@@ -71,17 +68,12 @@ impl KeyringControlState {
         &self,
         approval: &KeyringRecoveryApproval<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        self.recovery_member(approval.recovery).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!(
-                "{} is not a recovery passphrase of this keyring",
-                approval.recovery
-            ))
-        })?;
+        self.recovery_member(approval.recovery)
+            .ok_or_else(|| KeyringControlError::NotRecoveryPassphrase(approval.recovery.clone()))?;
         if self.member(&approval.member.app_id).is_some() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app {} is already a keyring member",
-                approval.member.app_id
-            )));
+            return Err(
+                KeyringControlError::DuplicateMember(approval.member.app_id.clone()).into(),
+            );
         }
         approval.member.signing_actor()?;
         self.current_vaults(approval.vaults)?.approve(ApprovedApp {
