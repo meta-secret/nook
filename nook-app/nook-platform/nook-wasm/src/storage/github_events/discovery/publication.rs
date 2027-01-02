@@ -425,7 +425,10 @@ impl GitHubEventStore<'_> {
                 return Err(NookError::CloudInventoryConflict);
             }
             if let Some(sha) = inventory.blobs.get(id) {
-                if event.compare(&self.blob(sha).await?) == nook_core::EventCopyComparison::Diverged
+                if event
+                    .compare(&self.blob(sha).await?)
+                    .map_err(InventoryError::Event)?
+                    == nook_core::EventCopyComparison::Diverged
                 {
                     return Err(NookError::CloudInventoryConflict);
                 }
@@ -669,10 +672,14 @@ mod tests {
             placement: &elsewhere,
             ids: &approved,
         })?;
-        assert!(matches!(
-            confirmed.reconcile(unrelated),
-            Err(NookError::CloudInventoryConflict)
-        ));
+        let Err(conflict) = confirmed.reconcile(unrelated) else {
+            anyhow::bail!("unrelated inventory was reconciled")
+        };
+        assert!(conflict.is_publication_conflict());
+        assert_eq!(
+            NookFailure::from(&conflict),
+            NookFailure::Vault(nook_core::VaultFailure::CloudInventoryConflict)
+        );
         assert_eq!(stub.calls().len(), 2);
         Ok(())
     }

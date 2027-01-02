@@ -179,7 +179,9 @@ impl Inventory {
                         location: placed.location(),
                         provider: EventWriteProvider::GitHub,
                     })?;
-                    if local.compare(&store.blob(sha).await?)
+                    if local
+                        .compare(&store.blob(sha).await?)
+                        .map_err(InventoryError::Event)?
                         == nook_core::EventCopyComparison::Diverged
                     {
                         return Err(NookError::CloudInventoryConflict);

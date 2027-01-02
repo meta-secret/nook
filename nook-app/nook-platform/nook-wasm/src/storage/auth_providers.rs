@@ -9,7 +9,6 @@ use crate::storage::provider_request::ProviderOperationError;
 use crate::storage::provider_request::store::AuthOperation;
 mod cleanup;
 mod publication;
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::NookDatabase;
 use crate::NookError;
 pub(crate) use publication::{
@@ -112,6 +111,7 @@ impl AuthProviderDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| AuthOperation::Finish.failed(error))?;
         Ok(value)
     }
