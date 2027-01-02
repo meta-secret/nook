@@ -703,6 +703,7 @@ pub(super) enum BindingInvalidation {
     Invalidated,
 }
 
+#[derive(Clone)]
 pub(super) enum BindingProvenance {
     Callable,
     Class(JavaScriptName),

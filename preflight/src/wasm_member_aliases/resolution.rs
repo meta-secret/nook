@@ -203,14 +203,9 @@ impl<'scan> WasmMemberAliases<'scan> {
         let Some(constructor) = expression.child_by_field_name("constructor") else {
             return ReceiverType::Incomplete;
         };
-        match DynamicWasmAliases::constructor_wasm_class(
-            constructor,
-            self.source,
-            self.wasm_class_bindings,
-            self.wasm_namespace_bindings,
-            self.scoped_wasm_namespaces,
-            self.wasm_type_names,
-        ) {
+        match crate::wasm_dynamic_aliases::ClassScope::from(self)
+            .constructor_wasm_class(constructor)
+        {
             Ok(class) => ReceiverType::Class(class),
             Err(
                 AliasResolutionFailure::MissingModuleArgument

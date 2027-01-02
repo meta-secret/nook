@@ -4,6 +4,7 @@ use crate::typescript_runtime::TypeScriptRuntimeNode;
 mod classes;
 mod factory_members;
 mod resolution;
+pub(crate) use classes::ClassScope;
 use factory_members::{FactoryMember, RuntimeReceivers};
 use resolution::DefaultCallable;
 
@@ -661,6 +662,91 @@ import("$app-wasm").then((api) => { const actual = api.first; });
 const unrelated = api.first;"#,
         )
         .assert_lines(&[1, 2, 9])
+    }
+
+    #[test]
+    fn factory_owners_do_not_cross_qualified_or_independent_bindings() -> io::Result<()> {
+        AliasScript(
+            r#"import type { NookVaultManager } from "$app-wasm";
+function make(): NookVaultManager { throw new Error(); }
+const valid = make().connect;
+const unrelated = sdk.make().connect;
+const foreign = sdk.make();
+const wrong = foreign.connect;
+target.connect = make().connect;
+const detached = connect;
+const actual = make();
+const good = actual.connect;"#,
+        )
+        .assert_lines(&[3, 10])
+    }
+
+    #[test]
+    fn assigned_classes_follow_outer_declarations_and_invocation_boundaries() -> io::Result<()> {
+        AliasScript(
+            r#"import { NookVaultManager as Original } from "$app-wasm";
+let Assigned;
+const early = new Assigned().connect;
+{ Assigned = Original; }
+const valid = new Assigned().connect;
+let Shadowed;
+{ let Shadowed; Shadowed = Original; }
+const unrelated = new Shadowed().connect;
+let Deferred;
+function activate() { Deferred = Original; }
+const pending = new Deferred().connect;
+activate();
+const observed = new Deferred().connect;
+let Idle;
+function uncalled() { Idle = Original; }
+const never = new Idle().connect;"#,
+        )
+        .assert_lines(&[5, 13])
+    }
+
+    #[test]
+    fn namespace_classes_must_be_forwarded_by_the_selected_source() -> io::Result<()> {
+        let checkout = AliasScript(
+            r#"import * as facade from "./facade";
+import * as real from "$app-wasm";
+const foreign = new facade.NookVaultManager().connect;
+const { NookVaultManager: Shadow } = facade;
+const local = new Shadow().connect;
+const direct = new real.NookVaultManager().connect;
+const { NookVaultManager: Checked } = real;
+const actual = new Checked().connect;
+const scoped = require("./facade");
+const loaded = new scoped.NookVaultManager().connect;
+const { NookVaultManager: Scoped } = scoped;
+const nested = new Scoped().connect;
+const preserved = facade.first;"#,
+        )
+        .prepare()?;
+        let root = checkout.path();
+        fs::write(
+            root.join("nook-app/nook-web/facade.ts"),
+            r#"export { first } from "$app-wasm";
+export class NookVaultManager { connect() {} }"#,
+        )?;
+        let violations = RustWasmNames { root }.rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations.iter().map(|v| v.line).collect::<Vec<_>>(),
+            [6, 8, 13]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn callback_module_belongs_to_the_fulfillment_value() -> io::Result<()> {
+        AliasScript(
+            r#"import("$app-wasm").then(api => { const single = api.first; });
+import("$app-wasm").then(({ first: resolved },
+    { second: extra }) => {},
+    ({ third: rejected }) => {});
+import("$app-wasm").then(handle, ({ first: fail }) => {});
+import("$app-wasm").then(/* fulfilled */ ({ second: kept }) => {});"#,
+        )
+        .assert_lines(&[1, 2, 6])
     }
 
     #[test]
