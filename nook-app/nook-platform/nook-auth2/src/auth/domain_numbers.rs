@@ -244,9 +244,9 @@ impl TryFrom<SentinelParticipantCount> for SupportedSentinelQuorum {
     type Error = UnsupportedSentinelQuorum;
 
     fn try_from(participants: SentinelParticipantCount) -> Result<Self, Self::Error> {
-        match participants.is_supported_quorum() {
-            true => Ok(Self(participants)),
-            false => Err(UnsupportedSentinelQuorum),
+        match participants {
+            count if count.is_supported_quorum() => Ok(Self(count)),
+            _ => Err(UnsupportedSentinelQuorum),
         }
     }
 }

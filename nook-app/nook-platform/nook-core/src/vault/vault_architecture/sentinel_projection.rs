@@ -242,10 +242,11 @@ impl DraftInteger {
         quorum: SupportedSentinelQuorum,
     ) -> Result<AcceptedPolicy, ThresholdRejection> {
         let Self(value) = self;
-        let threshold = SentinelThreshold::from(value);
-        match threshold.is_valid_for(quorum.into()) {
-            true => Ok(AcceptedPolicy { quorum, threshold }),
-            false => Err(ThresholdRejection::IncompatibleWithQuorum(quorum)),
+        match SentinelThreshold::from(value) {
+            threshold if threshold.is_valid_for(quorum.into()) => {
+                Ok(AcceptedPolicy { quorum, threshold })
+            }
+            _ => Err(ThresholdRejection::IncompatibleWithQuorum(quorum)),
         }
     }
 }
