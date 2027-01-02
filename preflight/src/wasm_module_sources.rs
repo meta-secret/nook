@@ -1,12 +1,14 @@
 use crate::javascript_references::JavaScriptName;
 use crate::scan_error::SyntaxSearch;
+pub(crate) use bindings::DeclarationScope;
 use inputs::ModuleSource;
-pub(crate) use local_resolution::ModuleSpecifier;
+pub(crate) use local_resolution::{ModuleResolutionFailure, ModuleSpecifier};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use traversal::{CallableQuery, FactoryQuery, ModuleTraversal, SymbolQuery, SymbolTraversal};
+pub(crate) use traversal::SymbolQuery;
+use traversal::{CallableQuery, FactoryQuery, ModuleTraversal, SymbolTraversal};
 
 mod bindings;
 mod commonjs;
@@ -66,105 +68,42 @@ enum ForwardedExport {
 }
 
 impl WasmModuleSources<'_> {
-    pub fn is_wasm_callable_source(&self) -> bool {
-        let (_, found) = ModuleTraversal::default().any(self);
-        // Read and resolver failures are also recorded by ModuleInputs for finish().
-        match found {
-            Ok(_) => true,
-            Err(
-                ExportResolutionFailure::Read(_)
-                | ExportResolutionFailure::Module(_)
-                | ExportResolutionFailure::NoMatchingFactory
-                | ExportResolutionFailure::RepeatedExport
-                | ExportResolutionFailure::NoMatchingExport,
-            ) => false,
-        }
+    pub(crate) fn resolve(self) -> Result<ModuleSpecifier, ExportResolutionFailure> {
+        let (_, path) = ModuleTraversal::default().any(&self);
+        // A successful load binds the requested namespace in the caller's
+        // project, including when its exports came through a local facade.
+        path.map(|_| self.module.clone())
     }
 }
 
-impl WasmModuleSources<'_> {
-    pub(super) fn is_wasm_callable_export(
-        module: &ModuleSpecifier,
-        exported_name: &JavaScriptName,
-        source_path: &ModuleSource<'_>,
-    ) -> bool {
-        Self::is_wasm_export(module, exported_name, source_path)
+impl SymbolQuery<'_> {
+    pub(crate) fn resolve(self) -> Result<JavaScriptName, ExportResolutionFailure> {
+        let (_, name) = SymbolTraversal::default().symbol(self);
+        name.cloned()
     }
-}
 
-impl WasmModuleSources<'_> {
-    pub(super) fn wasm_callable_export_name(
-        module: &ModuleSpecifier,
-        exported_name: &JavaScriptName,
-        source_path: &ModuleSource<'_>,
+    pub(crate) fn callable_name(
+        self,
         callable_names: &HashSet<JavaScriptName>,
     ) -> Result<JavaScriptName, ExportResolutionFailure> {
         let (_, name) = SymbolTraversal::default().callable(CallableQuery {
-            symbol: SymbolQuery {
-                module,
-                exported_name,
-                source_path,
-            },
+            symbol: self,
             callable_names,
         });
         name
     }
-}
 
-impl WasmModuleSources<'_> {
-    pub(super) fn is_wasm_export(
-        module: &ModuleSpecifier,
-        exported_name: &JavaScriptName,
-        source_path: &ModuleSource<'_>,
-    ) -> bool {
-        let (_, found) = SymbolTraversal::default().symbol(SymbolQuery {
-            module,
-            exported_name,
-            source_path,
-        });
-        // Only a resolved binding is usable. ModuleInputs retains fatal
-        // read and resolution errors for the enclosing scan to report.
-        match found {
-            Ok(()) => true,
-            Err(
-                ExportResolutionFailure::Read(_)
-                | ExportResolutionFailure::Module(_)
-                | ExportResolutionFailure::NoMatchingFactory
-                | ExportResolutionFailure::RepeatedExport
-                | ExportResolutionFailure::NoMatchingExport,
-            ) => false,
-        }
-    }
-}
-
-impl WasmModuleSources<'_> {
-    pub(super) fn wasm_namespace_export_source(
-        module: &ModuleSpecifier,
-        exported_name: &JavaScriptName,
-        source_path: &ModuleSource<'_>,
-    ) -> Result<ModuleSpecifier, ExportResolutionFailure> {
-        let (_, namespace) = SymbolTraversal::default().namespace(SymbolQuery {
-            module,
-            exported_name,
-            source_path,
-        });
+    pub(crate) fn namespace(self) -> Result<ModuleSpecifier, ExportResolutionFailure> {
+        let (_, namespace) = SymbolTraversal::default().namespace(self);
         namespace.map(|path| path.to_string_lossy().into_owned().into())
     }
-}
 
-impl WasmModuleSources<'_> {
-    pub(super) fn wasm_factory_return_type(
-        module: &ModuleSpecifier,
-        exported_name: &JavaScriptName,
-        source_path: &ModuleSource<'_>,
+    pub(crate) fn factory_return_type(
+        self,
         wasm_type_names: &HashSet<JavaScriptName>,
     ) -> Result<JavaScriptName, ExportResolutionFailure> {
         let (_, return_type) = SymbolTraversal::default().factory(FactoryQuery {
-            symbol: SymbolQuery {
-                module,
-                exported_name,
-                source_path,
-            },
+            symbol: self,
             wasm_type_names,
         });
         return_type
@@ -193,4 +132,16 @@ pub(super) enum ExportResolutionFailure {
     Module(#[from] local_resolution::ModuleResolutionFailure),
 }
 
-impl SyntaxSearch for ExportResolutionFailure {}
+impl SyntaxSearch for ExportResolutionFailure {
+    // Preserve the first concrete module error across siblings. In an
+    // otherwise empty search, a cycle is evidence that a branch was revisited.
+    fn retain_cause(self, next: Self) -> Self {
+        match self {
+            Self::Read(_) | Self::Module(_) => self,
+            Self::NoMatchingFactory | Self::NoMatchingExport | Self::RepeatedExport => match next {
+                Self::Read(_) | Self::Module(_) | Self::RepeatedExport => next,
+                Self::NoMatchingFactory | Self::NoMatchingExport => self,
+            },
+        }
+    }
+}

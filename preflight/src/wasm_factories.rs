@@ -2,11 +2,13 @@ use crate::javascript_references::{
     CheckedSource, ImportStatement, JavaScriptName, ModuleSpecifier, NamespaceImport,
     ReferenceName, Specifier, TypeAnnotation,
 };
-use crate::javascript_scopes::{BindingProvenance, ScopeAdmissionFailure, ScopedBinding};
+use crate::javascript_scopes::{
+    BindingProvenance, BindingQuery, BindingVisibility, ScopeAdmissionFailure, ScopedBinding,
+};
 use crate::typescript_runtime::{ImportUse, TypeScriptRuntimeNode};
 use crate::wasm_inventory::WasmInventory;
 use crate::wasm_module_sources::inputs::ModuleSource;
-use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
+use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery};
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
@@ -154,15 +156,25 @@ impl WasmInstanceFactories<'_> {
         let Some(constructor) = node.child_by_field_name("constructor") else {
             return FactoryEvidence::Incomplete;
         };
-        match self.source.name(constructor) {
-            ReferenceName::Static(name) => match self.wasm_class_bindings.get(&name) {
-                Some(class) => FactoryEvidence::Inferred(class.clone()),
-                None => FactoryEvidence::NoConstructedClass,
-            },
+        let name = match self.source.name(constructor) {
+            ReferenceName::Static(name) => name,
             ReferenceName::Dynamic | ReferenceName::Unsupported => {
+                return FactoryEvidence::NoConstructedClass;
+            }
+            ReferenceName::Incomplete => return FactoryEvidence::Incomplete,
+        };
+        let Some(class) = self.wasm_class_bindings.get(&name) else {
+            return FactoryEvidence::NoConstructedClass;
+        };
+        let query = BindingQuery {
+            name: &name,
+            source: self.source,
+        };
+        match query.root_visibility(constructor) {
+            BindingVisibility::Visible => FactoryEvidence::Inferred(class.clone()),
+            BindingVisibility::Shadowed | BindingVisibility::OutsideScope => {
                 FactoryEvidence::NoConstructedClass
             }
-            ReferenceName::Incomplete => FactoryEvidence::Incomplete,
         }
     }
 }
@@ -505,12 +517,13 @@ impl ImportedFactories<'_> {
         let Some(_) = self.calls.get(&local) else {
             return self;
         };
-        match WasmModuleSources::wasm_factory_return_type(
-            import.module,
-            &exported,
-            import.site.source_path,
-            &import.site.inventory.type_names,
-        ) {
+        match (SymbolQuery {
+            module: import.module,
+            exported_name: &exported,
+            source_path: import.site.source_path,
+        })
+        .factory_return_type(&import.site.inventory.type_names)
+        {
             Ok(class) => {
                 self.bindings.insert(local, class);
             }
@@ -566,12 +579,19 @@ const inner = generator().open;
 function object() { return { create() { return new Vault(); } }; }
 const method = object().open;
 function make() { function other() { return new Socket(); } if (skip) return unrelated; return new Vault(); }
-const laterReturn = make().open;"#,
+const laterReturn = make().open;
+function shadow(Vault) { return new Vault(); }
+const parameter = shadow().open;
+import * as api from "$app-wasm";
+function qualified(api) { return new api.Vault(); }
+const hidden = qualified().open;
+const makeQualified = () => new api.Vault();
+const visible = makeQualified().open;"#,
         )?;
         let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(
             findings.iter().map(|v| v.line).collect::<Vec<_>>(),
-            [4, 7, 15]
+            [4, 7, 15, 22]
         );
         Ok(())
     }

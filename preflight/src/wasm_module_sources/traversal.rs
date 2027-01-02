@@ -16,10 +16,10 @@ pub(super) struct SymbolTraversal {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct SymbolQuery<'a> {
-    pub(super) module: &'a ModuleSpecifier,
-    pub(super) exported_name: &'a JavaScriptName,
-    pub(super) source_path: &'a ModuleSource<'a>,
+pub(crate) struct SymbolQuery<'a> {
+    pub(crate) module: &'a ModuleSpecifier,
+    pub(crate) exported_name: &'a JavaScriptName,
+    pub(crate) source_path: &'a ModuleSource<'a>,
 }
 
 #[derive(Clone, Copy)]
@@ -164,10 +164,13 @@ impl ModuleTraversal {
 }
 
 impl SymbolTraversal {
-    pub(super) fn symbol(
+    pub(super) fn symbol<'query>(
         mut self,
-        query: SymbolQuery<'_>,
-    ) -> (Self, Result<(), ExportResolutionFailure>) {
+        query: SymbolQuery<'query>,
+    ) -> (
+        Self,
+        Result<&'query JavaScriptName, ExportResolutionFailure>,
+    ) {
         let SymbolQuery {
             module,
             exported_name,
@@ -182,7 +185,7 @@ impl SymbolTraversal {
         )) {
             let found = match exported_name {
                 name if name == &"default" => Err(ExportResolutionFailure::NoMatchingExport),
-                _ => Ok(()),
+                _ => Ok(exported_name),
             };
             return (self, found);
         }
@@ -210,7 +213,8 @@ impl SymbolTraversal {
                 source_path: &next,
             });
             match found {
-                Ok(found) => return (self, Ok(found)),
+                // Expose this module's spelling, including renamed re-exports.
+                Ok(_) => return (self, Ok(exported_name)),
                 Err(error) => failure = failure.retain_cause(error),
             }
         }

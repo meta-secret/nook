@@ -385,8 +385,10 @@ impl ModuleBindings<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::wasm_module_sources::WasmModuleSources;
+    use crate::javascript_references::JavaScriptName;
     use crate::wasm_module_sources::inputs::ModuleInputs;
+    use crate::wasm_module_sources::local_resolution::ModuleResolutionFailure;
+    use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery};
     use std::fs;
 
     #[test]
@@ -412,17 +414,27 @@ mod tests {
         let inputs = ModuleInputs::for_directory(&root)?;
         let consumer = root.join("consumer.ts");
         let source = inputs.source(&consumer);
-        assert!(!WasmModuleSources::is_wasm_callable_export(
-            &"./bridge".into(),
-            &"connect".into(),
-            &source,
+        assert!(matches!(
+            SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"connect".into(),
+                source_path: &source
+            }
+            .resolve(),
+            Err(ExportResolutionFailure::Module(
+                ModuleResolutionFailure::Resolve(_)
+            ))
         ));
         for exported in ["generate_secret_id", "top", "alias"] {
-            assert!(WasmModuleSources::is_wasm_callable_export(
-                &"./bridge".into(),
-                &exported.into(),
-                &source,
-            ));
+            assert_eq!(
+                SymbolQuery {
+                    module: &"./bridge".into(),
+                    exported_name: &exported.into(),
+                    source_path: &source
+                }
+                .resolve()?,
+                JavaScriptName::from(exported)
+            );
         }
         inputs.finish()?;
         Ok(())
@@ -455,10 +467,14 @@ mod tests {
             "remaining",
         ] {
             assert!(
-                !WasmModuleSources::is_wasm_callable_export(
-                    &"./bridge".into(),
-                    &exported.into(),
-                    &source,
+                matches!(
+                    SymbolQuery {
+                        module: &"./bridge".into(),
+                        exported_name: &exported.into(),
+                        source_path: &source
+                    }
+                    .resolve(),
+                    Err(ExportResolutionFailure::NoMatchingExport)
                 ),
                 "{exported} is local"
             );
@@ -470,12 +486,14 @@ mod tests {
             "other",
             "generate_secret_id",
         ] {
-            assert!(
-                WasmModuleSources::is_wasm_callable_export(
-                    &"./bridge".into(),
-                    &exported.into(),
-                    &source,
-                ),
+            assert_eq!(
+                SymbolQuery {
+                    module: &"./bridge".into(),
+                    exported_name: &exported.into(),
+                    source_path: &source
+                }
+                .resolve()?,
+                JavaScriptName::from(exported),
                 "{exported} is not a binding"
             );
         }

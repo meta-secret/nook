@@ -1,18 +1,19 @@
 use super::classes::{ClassScope, NamedReference, RootClass};
 use super::factory_members::{FactoryOwner, RuntimeReceiver};
-use super::imports::ExportedSymbol;
 use super::{
     AliasResolutionFailure, BindingAliasObservation, DynamicScopeInventory, DynamicWasmAliases,
-    HashMap, ScopedBinding, WasmModuleSources,
+    HashMap, ScopedBinding,
 };
 use crate::javascript_references::{
     CheckedSource, JavaScriptName, ModuleLoad, ModuleSpecifier, ReferenceName,
 };
 use crate::javascript_scopes::{
-    Assignment, BindingProvenance, Invocation, ScopeAdmissionFailure, VisibleBinding,
+    Assignment, BindingProvenance, BindingQuery, BindingVisibility, Invocation,
+    ScopeAdmissionFailure, VisibleBinding,
 };
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_module_sources::inputs::ModuleSource;
+use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery, WasmModuleSources};
 use tree_sitter::Node;
 
 pub(super) enum DefaultCallable {
@@ -20,7 +21,7 @@ pub(super) enum DefaultCallable {
     OtherCall,
     Dynamic,
     ShadowedRequire,
-    UnknownExport,
+    UnresolvedExport(ExportResolutionFailure),
     Incomplete,
     OtherPattern,
 }
@@ -37,14 +38,13 @@ impl BindingAliasObservation<'_> {
             ModuleLoad::Incomplete => return DefaultCallable::Incomplete,
             ModuleLoad::OtherCall => return DefaultCallable::OtherCall,
         };
-        if let ExportedSymbol::Missing =
-            ExportedSymbol::from(WasmModuleSources::is_wasm_callable_export(
-                &module,
-                &"default".into(),
-                self.source_path,
-            ))
-        {
-            return DefaultCallable::UnknownExport;
+        let query = SymbolQuery {
+            module: &module,
+            exported_name: &"default".into(),
+            source_path: self.source_path,
+        };
+        if let Err(reason) = query.resolve() {
+            return DefaultCallable::UnresolvedExport(reason);
         }
         match ScopedBinding::from_declaration(
             self.binding,
@@ -187,13 +187,13 @@ impl DynamicScopeInventory {
                 .map_err(AliasResolutionFailure::from)
         };
         if let "identifier" = request.binding.kind() {
-            let namespace = DynamicWasmAliases::wasm_module_specifier(
-                request.value,
-                request.source,
-                request.source_path,
-                request.wasm_namespace_bindings,
-                &self.namespaces,
-            )
+            let namespace = (NamespaceScope {
+                source: request.source,
+                source_path: request.source_path,
+                imported: request.wasm_namespace_bindings,
+                scoped: &self.namespaces,
+            })
+            .resolve(request.value)
             .map(BindingProvenance::Module);
             self = self.record_binding(namespace.and_then(resolve));
         }
@@ -211,6 +211,8 @@ impl DynamicScopeInventory {
                 BindingProvenance::Class(_) => self.instances.push(scoped),
                 BindingProvenance::Callable => self.callable.callables.push(scoped),
             },
+            // Failed reads and resolver faults already belong to ModuleInputs::finish.
+            Err(AliasResolutionFailure::Export(_)) => return self,
             // The admission traversal already rejected malformed static text.
             // A shape, visibility, or recovered-scope miss contributes no binding.
             Err(
@@ -294,14 +296,18 @@ impl BindingAliasObservation<'_> {
         match FactoryOwner::from(scoped) {
             FactoryOwner::Class(class) => Ok(class),
             FactoryOwner::DifferentBinding => Err(AliasResolutionFailure::WrongBindingProvenance),
-            FactoryOwner::OutsideScope => match self.wasm_instance_bindings.get(&name) {
-                Some(class)
-                    if ScopedBinding::root_binding_is_visible(self.value, &name, self.source) =>
+            FactoryOwner::OutsideScope => {
+                let query = BindingQuery {
+                    name: &name,
+                    source: self.source,
+                };
+                if let Some(class) = self.wasm_instance_bindings.get(&name)
+                    && let BindingVisibility::Visible = query.root_visibility(self.value)
                 {
-                    Ok(class.clone())
+                    return Ok(class.clone());
                 }
-                Some(_) | None => Err(AliasResolutionFailure::UnknownInstance),
-            },
+                Err(AliasResolutionFailure::UnknownInstance)
+            }
         }
     }
 
@@ -323,26 +329,31 @@ impl BindingAliasObservation<'_> {
         if let Some(object) = function.child_by_field_name("object")
             && let Some(class) = self.wasm_types.free_returns.get(&name)
         {
-            match DynamicWasmAliases::wasm_module_specifier(
-                object,
-                self.source,
-                self.source_path,
-                self.wasm_namespace_bindings,
-                scope.namespaces,
-            ) {
-                Ok(module)
-                    if WasmModuleSources::is_wasm_callable_export(
-                        &module,
-                        &name,
-                        self.source_path,
-                    ) =>
-                {
-                    return Ok(class.clone());
-                }
-                Ok(_)
-                | Err(
+            let result = (NamespaceScope {
+                source: self.source,
+                source_path: self.source_path,
+                imported: self.wasm_namespace_bindings,
+                scoped: scope.namespaces,
+            })
+            .resolve(object)
+            .and_then(|module| {
+                let query = SymbolQuery {
+                    module: &module,
+                    exported_name: &name,
+                    source_path: self.source_path,
+                };
+                query.resolve().map_err(AliasResolutionFailure::from)
+            });
+            match result {
+                Ok(_) => return Ok(class.clone()),
+                Err(
                     AliasResolutionFailure::NotModuleLoad
                     | AliasResolutionFailure::UnresolvedBinding
+                    | AliasResolutionFailure::Export(
+                        ExportResolutionFailure::NoMatchingExport
+                        | ExportResolutionFailure::NoMatchingFactory
+                        | ExportResolutionFailure::RepeatedExport,
+                    )
                     | AliasResolutionFailure::WrongBindingProvenance,
                 ) => {}
                 Err(reason) => return Err(reason),
@@ -378,23 +389,32 @@ impl BindingAliasObservation<'_> {
     }
 }
 
-impl DynamicWasmAliases<'_> {
-    pub(crate) fn wasm_module_specifier(
-        value: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        source_path: &ModuleSource<'_>,
-        wasm_namespace_bindings: &HashMap<JavaScriptName, ModuleSpecifier>,
-        scoped_wasm_namespaces: &[ScopedBinding],
+pub(crate) struct NamespaceScope<'scan> {
+    pub(crate) source: &'scan CheckedSource,
+    pub(crate) source_path: &'scan ModuleSource<'scan>,
+    pub(crate) imported: &'scan HashMap<JavaScriptName, ModuleSpecifier>,
+    pub(crate) scoped: &'scan [ScopedBinding],
+}
+
+impl NamespaceScope<'_> {
+    pub(crate) fn resolve(
+        self,
+        value: Node<'_>,
     ) -> Result<ModuleSpecifier, AliasResolutionFailure> {
+        let Self {
+            source,
+            source_path,
+            imported,
+            scoped,
+        } = self;
         match source.module_load(value) {
             ModuleLoad::StaticImport(module) | ModuleLoad::StaticRequire(module) => {
                 return (WasmModuleSources {
                     module: &module,
                     source_path,
                 })
-                .is_wasm_callable_source()
-                .then_some(module)
-                .ok_or(AliasResolutionFailure::UnresolvedBinding);
+                .resolve()
+                .map_err(AliasResolutionFailure::from);
             }
             ModuleLoad::Incomplete => return Err(AliasResolutionFailure::MissingModuleArgument),
             ModuleLoad::Dynamic | ModuleLoad::ShadowedRequire => {
@@ -405,12 +425,16 @@ impl DynamicWasmAliases<'_> {
         let ReferenceName::Static(name) = source.name(value) else {
             return Err(AliasResolutionFailure::NotModuleLoad);
         };
-        if let Some(module) = wasm_namespace_bindings.get(&name)
-            && ScopedBinding::root_binding_is_visible(value, &name, source)
+        let query = BindingQuery {
+            name: &name,
+            source,
+        };
+        if let Some(module) = imported.get(&name)
+            && let BindingVisibility::Visible = query.root_visibility(value)
         {
             return Ok(module.clone());
         }
-        Self::scoped_wasm_module_visible(value, &name, source, scoped_wasm_namespaces)
+        DynamicWasmAliases::scoped_wasm_module_visible(value, &name, source, scoped)
     }
 }
 

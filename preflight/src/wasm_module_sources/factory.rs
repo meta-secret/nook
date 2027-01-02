@@ -3,8 +3,9 @@ use super::bindings::ImportOrigin;
 use super::exports::ExportForm;
 use super::inputs::{ModuleSource, ParsedModule};
 use super::local_resolution::ModuleResolutionFailure;
-use super::traversal::{FactoryQuery, SymbolQuery, SymbolTraversal};
+use super::traversal::{FactoryQuery, SymbolQuery};
 use crate::javascript_references::{JavaScriptName, ReferenceName, TypeAnnotation};
+use crate::javascript_scopes::{BindingQuery, BindingVisibility};
 use crate::scan_error::SyntaxSearch;
 use crate::wasm_factories::values::{FactoryResult, FactorySite};
 use std::collections::HashSet;
@@ -180,13 +181,13 @@ impl FactorySearch<'_> {
         let Some(name) = self.wasm_type_names.get(&member.imported) else {
             return Err(ExportResolutionFailure::NoMatchingFactory);
         };
-        let (_, found) = SymbolTraversal::default().symbol(SymbolQuery {
+        let query = SymbolQuery {
             module: &member.module,
             exported_name: name,
             source_path: self.source_path,
-        });
-        match found {
-            Ok(()) => Ok(name.clone()),
+        };
+        match query.resolve() {
+            Ok(class) => Ok(class),
             Err(
                 ExportResolutionFailure::NoMatchingExport
                 | ExportResolutionFailure::RepeatedExport
@@ -222,9 +223,18 @@ impl FactorySearch<'_> {
         let ReferenceName::Static(name) = self.module.source.name(constructor) else {
             return Err(ExportResolutionFailure::NoMatchingFactory);
         };
-        match self.module.imports.get(&name) {
-            Some(origin) => self.imported_type(origin),
-            None => Err(ExportResolutionFailure::NoMatchingFactory),
+        let Some(origin) = self.module.imports.get(&name) else {
+            return Err(ExportResolutionFailure::NoMatchingFactory);
+        };
+        let query = BindingQuery {
+            name: &name,
+            source: &self.module.source,
+        };
+        match query.root_visibility(constructor) {
+            BindingVisibility::Visible => self.imported_type(origin),
+            BindingVisibility::Shadowed | BindingVisibility::OutsideScope => {
+                Err(ExportResolutionFailure::NoMatchingFactory)
+            }
         }
     }
 }
@@ -232,7 +242,7 @@ impl FactorySearch<'_> {
 #[cfg(test)]
 mod tests {
     use super::{ExportResolutionFailure, HashSet, JavaScriptName};
-    use crate::wasm_module_sources::WasmModuleSources;
+    use crate::wasm_module_sources::SymbolQuery;
     use crate::wasm_module_sources::inputs::{ModuleInputs, ModuleReadFailure};
     use std::fs;
 
@@ -248,7 +258,8 @@ mod tests {
             function get() { return new Vault(); }
             export { get } from "socket-lib";
             function build() { return new Vault(); }
-            export { build as make, build as default };
+            function local(Vault) { return new Vault(); }
+            export { build as make, build as default, local as shadowed };
         "#,
         )?;
         fs::write(
@@ -260,32 +271,41 @@ mod tests {
         let source = inputs.source(&consumer);
         let classes = HashSet::from([JavaScriptName::from("NookVaultManager")]);
         assert!(matches!(
-            WasmModuleSources::wasm_factory_return_type(
-                &"./factories".into(),
-                &"get".into(),
-                &source,
-                &classes,
-            ),
+            (SymbolQuery {
+                module: &"./factories".into(),
+                exported_name: &"get".into(),
+                source_path: &source
+            })
+            .factory_return_type(&classes),
             Err(ExportResolutionFailure::Module(_))
+        ));
+        assert!(matches!(
+            (SymbolQuery {
+                module: &"./factories".into(),
+                exported_name: &"shadowed".into(),
+                source_path: &source
+            })
+            .factory_return_type(&classes),
+            Err(ExportResolutionFailure::NoMatchingExport)
         ));
         for name in ["make", "default"] {
             assert_eq!(
-                WasmModuleSources::wasm_factory_return_type(
-                    &"./factories".into(),
-                    &name.into(),
-                    &source,
-                    &classes,
-                )?,
+                (SymbolQuery {
+                    module: &"./factories".into(),
+                    exported_name: &name.into(),
+                    source_path: &source
+                })
+                .factory_return_type(&classes)?,
                 JavaScriptName::from("NookVaultManager")
             );
         }
         assert_eq!(
-            WasmModuleSources::wasm_factory_return_type(
-                &"./relay".into(),
-                &"default".into(),
-                &source,
-                &classes,
-            )?,
+            (SymbolQuery {
+                module: &"./relay".into(),
+                exported_name: &"default".into(),
+                source_path: &source
+            })
+            .factory_return_type(&classes)?,
             JavaScriptName::from("NookVaultManager")
         );
         inputs.finish()?;
@@ -314,23 +334,23 @@ mod tests {
         let classes = HashSet::from([JavaScriptName::from("NookVaultManager")]);
         for name in ["get", "load"] {
             assert!(matches!(
-                WasmModuleSources::wasm_factory_return_type(
-                    &"./factories".into(),
-                    &name.into(),
-                    &source,
-                    &classes,
-                ),
+                (SymbolQuery {
+                    module: &"./factories".into(),
+                    exported_name: &name.into(),
+                    source_path: &source
+                })
+                .factory_return_type(&classes),
                 Err(ExportResolutionFailure::NoMatchingExport)
             ));
         }
         for name in ["build", "iterate"] {
             assert_eq!(
-                WasmModuleSources::wasm_factory_return_type(
-                    &"./factories".into(),
-                    &name.into(),
-                    &source,
-                    &classes,
-                )?,
+                (SymbolQuery {
+                    module: &"./factories".into(),
+                    exported_name: &name.into(),
+                    source_path: &source
+                })
+                .factory_return_type(&classes)?,
                 JavaScriptName::from("NookVaultManager")
             );
         }
@@ -359,21 +379,21 @@ mod tests {
         let source = inputs.source(&consumer);
         let classes = HashSet::from([JavaScriptName::from("NookVaultManager")]);
         assert_eq!(
-            WasmModuleSources::wasm_factory_return_type(
-                &"./factories".into(),
-                &"external".into(),
-                &source,
-                &classes,
-            )?,
+            (SymbolQuery {
+                module: &"./factories".into(),
+                exported_name: &"external".into(),
+                source_path: &source
+            })
+            .factory_return_type(&classes)?,
             JavaScriptName::from("NookVaultManager")
         );
         assert!(matches!(
-            WasmModuleSources::wasm_factory_return_type(
-                &"./factories".into(),
-                &"broken".into(),
-                &source,
-                &classes,
-            ),
+            (SymbolQuery {
+                module: &"./factories".into(),
+                exported_name: &"broken".into(),
+                source_path: &source
+            })
+            .factory_return_type(&classes),
             Err(ExportResolutionFailure::Read(_))
         ));
         assert!(
@@ -403,24 +423,24 @@ mod tests {
         for name in ["object", "wrapped"] {
             assert!(
                 matches!(
-                    WasmModuleSources::wasm_factory_return_type(
-                        &"./factories".into(),
-                        &name.into(),
-                        &source,
-                        &classes,
-                    ),
+                    (SymbolQuery {
+                        module: &"./factories".into(),
+                        exported_name: &name.into(),
+                        source_path: &source
+                    })
+                    .factory_return_type(&classes),
                     Err(ExportResolutionFailure::NoMatchingExport)
                 ),
                 "{name} does not return a Vault"
             );
         }
         assert_eq!(
-            WasmModuleSources::wasm_factory_return_type(
-                &"./factories".into(),
-                &"direct".into(),
-                &source,
-                &classes,
-            )?,
+            (SymbolQuery {
+                module: &"./factories".into(),
+                exported_name: &"direct".into(),
+                source_path: &source
+            })
+            .factory_return_type(&classes)?,
             JavaScriptName::from("NookVaultManager")
         );
         inputs.finish()?;

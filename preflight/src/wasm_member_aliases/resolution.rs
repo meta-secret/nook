@@ -1,10 +1,12 @@
 use super::{ModuleMember, WasmMemberAliases};
 use crate::javascript_references::{JavaScriptName, ModuleSpecifier, ReferenceName};
-use crate::javascript_scopes::{BindingProvenance, ScopedBinding, VisibleBinding};
+use crate::javascript_scopes::{
+    BindingProvenance, BindingQuery, BindingVisibility, ScopedBinding, VisibleBinding,
+};
 use crate::typescript_runtime::TypeScriptRuntimeNode;
-use crate::wasm_dynamic_aliases::{AliasResolutionFailure, DynamicWasmAliases};
+use crate::wasm_dynamic_aliases::{AliasResolutionFailure, NamespaceScope};
 use crate::wasm_factories::values::ExpressionValue;
-use crate::wasm_module_sources::WasmModuleSources;
+use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery};
 use tree_sitter::Node;
 
 pub(super) enum MemberResolution {
@@ -24,6 +26,7 @@ pub(super) enum ReceiverType {
 
 pub(super) enum ModuleOrigin {
     Known(ModuleSpecifier),
+    Unavailable,
     Unrelated,
     Incomplete,
 }
@@ -106,38 +109,61 @@ impl<'scan> WasmMemberAliases<'scan> {
                 name: &name,
             }),
             ModuleOrigin::Unrelated => class_match,
+            ModuleOrigin::Unavailable => MemberResolution::UnknownReceiver,
             ModuleOrigin::Incomplete => MemberResolution::Incomplete,
         }
     }
 
     pub(super) fn module_member(self, member: ModuleMember<'_>) -> MemberResolution {
         let ModuleMember { module, name } = member;
-        match self.callable_names.get(name) {
-            Some(name)
-                if WasmModuleSources::is_wasm_callable_export(module, name, self.source_path) =>
-            {
-                MemberResolution::Callable(name.clone())
+        let Some(exported_name) = self.callable_names.get(name) else {
+            return MemberResolution::UnknownCallable;
+        };
+        let query = SymbolQuery {
+            module,
+            exported_name,
+            source_path: self.source_path,
+        };
+        match query.resolve() {
+            Ok(name) => MemberResolution::Callable(name),
+            Err(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)) => {
+                MemberResolution::UnknownReceiver
             }
-            Some(_) | None => MemberResolution::UnknownCallable,
+            Err(
+                ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::RepeatedExport,
+            ) => MemberResolution::UnknownCallable,
         }
     }
 
     pub(super) fn module(self, value: Node<'_>) -> ModuleOrigin {
-        match DynamicWasmAliases::wasm_module_specifier(
-            value,
-            self.source,
-            self.source_path,
-            self.wasm_namespace_bindings,
-            self.scoped_wasm_namespaces,
-        ) {
+        match (NamespaceScope {
+            source: self.source,
+            source_path: self.source_path,
+            imported: self.wasm_namespace_bindings,
+            scoped: self.scoped_wasm_namespaces,
+        })
+        .resolve(value)
+        {
             Ok(module) => ModuleOrigin::Known(module),
+            // ModuleInputs::finish retains fatal dependency errors. An
+            // unavailable source cannot be interpreted as a class binding.
+            Err(AliasResolutionFailure::Export(
+                ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_),
+            )) => ModuleOrigin::Unavailable,
             Err(
                 AliasResolutionFailure::MissingModuleArgument
                 | AliasResolutionFailure::MissingMember
                 | AliasResolutionFailure::Scope(_),
             ) => ModuleOrigin::Incomplete,
             Err(
-                AliasResolutionFailure::UnsupportedBinding
+                AliasResolutionFailure::Export(
+                    ExportResolutionFailure::NoMatchingExport
+                    | ExportResolutionFailure::NoMatchingFactory
+                    | ExportResolutionFailure::RepeatedExport,
+                )
+                | AliasResolutionFailure::UnsupportedBinding
                 | AliasResolutionFailure::UnresolvedBinding
                 | AliasResolutionFailure::UnknownInstance
                 | AliasResolutionFailure::UnsupportedConstructor
@@ -167,17 +193,17 @@ impl<'scan> WasmMemberAliases<'scan> {
             ) {
                 return ReceiverType::Class(owner.clone());
             }
-            match self
+            let query = BindingQuery {
+                name: &name,
+                source: self.source,
+            };
+            if let Some(owner) = self
                 .wasm_class_bindings
                 .get(&name)
                 .or_else(|| self.wasm_instance_bindings.get(&name))
+                && let BindingVisibility::Visible = query.root_visibility(receiver)
             {
-                Some(owner)
-                    if ScopedBinding::root_binding_is_visible(receiver, &name, self.source) =>
-                {
-                    return ReceiverType::Class(owner.clone());
-                }
-                Some(_) | None => {}
+                return ReceiverType::Class(owner.clone());
             }
         }
         self.namespace_type(receiver)
@@ -197,7 +223,8 @@ impl<'scan> WasmMemberAliases<'scan> {
                 | AliasResolutionFailure::Scope(_),
             ) => ReceiverType::Incomplete,
             Err(
-                AliasResolutionFailure::UnsupportedBinding
+                AliasResolutionFailure::Export(_)
+                | AliasResolutionFailure::UnsupportedBinding
                 | AliasResolutionFailure::UnresolvedBinding
                 | AliasResolutionFailure::UnknownInstance
                 | AliasResolutionFailure::UnsupportedConstructor
@@ -220,24 +247,45 @@ impl<'scan> WasmMemberAliases<'scan> {
         let Some(object) = function.child_by_field_name("object") else {
             return ReceiverType::Incomplete;
         };
-        match self.module(object) {
-            ModuleOrigin::Known(module)
-                if WasmModuleSources::is_wasm_callable_export(&module, &name, self.source_path) =>
-            {
-                if let Some(class) = self.wasm_types.free_returns.get(&name)
-                    && let Some(class) = self.wasm_type_names.get(class)
-                {
-                    return ReceiverType::Class(class.clone());
-                }
-            }
+        let returned = match self.module(object) {
+            ModuleOrigin::Known(module) => self.exported_return(SymbolQuery {
+                module: &module,
+                exported_name: &name,
+                source_path: self.source_path,
+            }),
             ModuleOrigin::Incomplete => return ReceiverType::Incomplete,
-            ModuleOrigin::Known(_) | ModuleOrigin::Unrelated => {}
+            ModuleOrigin::Unavailable => return ReceiverType::Unknown,
+            ModuleOrigin::Unrelated => ReceiverType::Unknown,
+        };
+        if let ReceiverType::Class(_) = returned {
+            return returned;
         }
         let owner = match self.receiver_type(object) {
             ReceiverType::Class(owner) => owner,
             other @ (ReceiverType::Unknown | ReceiverType::Incomplete) => return other,
         };
         match self.wasm_types.returns.get(&(owner, name)) {
+            Some(class) if self.wasm_type_names.contains(class) => {
+                ReceiverType::Class(class.clone())
+            }
+            Some(_) | None => ReceiverType::Unknown,
+        }
+    }
+
+    fn exported_return(self, query: SymbolQuery<'_>) -> ReceiverType {
+        let name = match query.resolve() {
+            Ok(name) => name,
+            // An unresolved export contributes no free-function return. A
+            // fatal dependency error still prevents publication at finish().
+            Err(
+                ExportResolutionFailure::Read(_)
+                | ExportResolutionFailure::Module(_)
+                | ExportResolutionFailure::RepeatedExport
+                | ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::NoMatchingExport,
+            ) => return ReceiverType::Unknown,
+        };
+        match self.wasm_types.free_returns.get(&name) {
             Some(class) if self.wasm_type_names.contains(class) => {
                 ReceiverType::Class(class.clone())
             }
@@ -256,14 +304,25 @@ impl<'scan> WasmMemberAliases<'scan> {
         let Some(namespace) = expression.child_by_field_name("object") else {
             return ReceiverType::Incomplete;
         };
-        match self.module(namespace) {
-            ModuleOrigin::Known(module)
-                if WasmModuleSources::is_wasm_export(&module, &class, self.source_path) =>
-            {
-                ReceiverType::Class(class)
-            }
-            ModuleOrigin::Known(_) | ModuleOrigin::Unrelated => ReceiverType::Unknown,
-            ModuleOrigin::Incomplete => ReceiverType::Incomplete,
+        let module = match self.module(namespace) {
+            ModuleOrigin::Known(module) => module,
+            ModuleOrigin::Unavailable | ModuleOrigin::Unrelated => return ReceiverType::Unknown,
+            ModuleOrigin::Incomplete => return ReceiverType::Incomplete,
+        };
+        let query = SymbolQuery {
+            module: &module,
+            exported_name: &class,
+            source_path: self.source_path,
+        };
+        match query.resolve() {
+            Ok(name) => ReceiverType::Class(name),
+            Err(
+                ExportResolutionFailure::Read(_)
+                | ExportResolutionFailure::Module(_)
+                | ExportResolutionFailure::RepeatedExport
+                | ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::NoMatchingExport,
+            ) => ReceiverType::Unknown,
         }
     }
 }

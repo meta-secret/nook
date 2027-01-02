@@ -305,18 +305,20 @@ impl WasmModuleSources<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::inputs::{ModuleInputs, ModuleSource};
-    use std::{fs, io};
+    use std::fs;
 
-    use super::WasmModuleSources;
+    use super::{ModuleSpecifier, WasmModuleSources};
+    use crate::javascript_references::JavaScriptName;
+    use crate::wasm_module_sources::SymbolQuery;
 
     #[test]
-    fn follows_arbitrary_local_reexport_chains() -> Result<(), io::Error> {
+    fn follows_arbitrary_local_reexport_chains() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = &directory.path().canonicalize()?;
         fs::write(root.join("bridge.ts"), "export * from '$app-wasm';")?;
         let consumer = root.join("consumer.ts");
         fs::write(&consumer, "")?;
-        assert!(
+        assert_eq!(
             (WasmModuleSources {
                 module: &"./bridge".into(),
                 source_path: &ModuleSource {
@@ -324,14 +326,15 @@ mod tests {
                     inputs: &ModuleInputs::for_directory(root)?
                 }
             })
-            .is_wasm_callable_source()
+            .resolve()?,
+            ModuleSpecifier::from("./bridge")
         );
         directory.close()?;
         Ok(())
     }
 
     #[test]
-    fn follows_import_then_export_facades() -> Result<(), io::Error> {
+    fn follows_import_then_export_facades() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = &directory.path().canonicalize()?;
         fs::write(
@@ -340,20 +343,24 @@ mod tests {
         )?;
         let consumer = root.join("consumer.ts");
         fs::write(&consumer, "")?;
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"./bridge".into(),
-            &"generate_secret_id".into(),
-            &ModuleSource {
-                path: &consumer,
-                inputs: &ModuleInputs::for_directory(root)?
-            },
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"./bridge".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &ModuleSource {
+                    path: &consumer,
+                    inputs: &ModuleInputs::for_directory(root)?
+                }
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
         directory.close()?;
         Ok(())
     }
 
     #[test]
-    fn follows_commonjs_facade_exports() -> Result<(), io::Error> {
+    fn follows_commonjs_facade_exports() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let root = &directory.path().canonicalize()?;
         fs::write(
@@ -362,14 +369,18 @@ mod tests {
         )?;
         let consumer = root.join("consumer.ts");
         fs::write(&consumer, "")?;
-        assert!(WasmModuleSources::is_wasm_callable_export(
-            &"./bridge.cjs".into(),
-            &"generate_secret_id".into(),
-            &ModuleSource {
-                path: &consumer,
-                inputs: &ModuleInputs::for_directory(root)?
-            },
-        ));
+        assert_eq!(
+            SymbolQuery {
+                module: &"./bridge.cjs".into(),
+                exported_name: &"generate_secret_id".into(),
+                source_path: &ModuleSource {
+                    path: &consumer,
+                    inputs: &ModuleInputs::for_directory(root)?
+                }
+            }
+            .resolve()?,
+            JavaScriptName::from("generate_secret_id")
+        );
         directory.close()?;
         Ok(())
     }

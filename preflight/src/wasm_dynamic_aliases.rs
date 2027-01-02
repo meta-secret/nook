@@ -7,6 +7,7 @@ mod resolution;
 pub(crate) use classes::ClassScope;
 use factory_members::{FactoryMember, RuntimeReceivers};
 use resolution::DefaultCallable;
+pub(crate) use resolution::NamespaceScope;
 
 #[derive(Clone, Copy)]
 pub(super) struct DynamicWasmAliases<'scan> {
@@ -27,7 +28,7 @@ use crate::wasm_local_reexports::LocalWasmReexports;
 use crate::wasm_member_aliases::{
     AliasDescent, CallableAliasInventory, MemberBinding, PatternAliases, WasmMemberAliases,
 };
-use crate::wasm_module_sources::WasmModuleSources;
+use crate::wasm_module_sources::{ExportResolutionFailure, ModuleResolutionFailure};
 use tree_sitter::Tree;
 
 mod imports;
@@ -362,12 +363,36 @@ impl DynamicScopeInventory {
             wasm_instance_bindings,
             ..
         } = request;
-        if let DefaultCallable::Bound(scoped) = request.default_callable() {
-            self.callable
-                .lines
-                .push(first_line + binding.start_position().row);
-            self.callable.callables.push(scoped);
-            return (self, AliasDescent::Complete);
+        match request.default_callable() {
+            DefaultCallable::Bound(scoped) => {
+                self.callable
+                    .lines
+                    .push(first_line + binding.start_position().row);
+                self.callable.callables.push(scoped);
+                return (self, AliasDescent::Complete);
+            }
+            // ModuleInputs retains unreadable dependencies for the enclosing scan.
+            DefaultCallable::UnresolvedExport(
+                ExportResolutionFailure::Read(_)
+                | ExportResolutionFailure::Module(
+                    ModuleResolutionFailure::Unreadable(_)
+                    | ModuleResolutionFailure::ParentlessSource
+                    | ModuleResolutionFailure::OutsideRepository,
+                ),
+            ) => return (self, AliasDescent::Descend),
+            // The default can point at an external package while the same
+            // facade still forwards individual WASM members.
+            DefaultCallable::UnresolvedExport(
+                ExportResolutionFailure::Module(ModuleResolutionFailure::Resolve(_))
+                | ExportResolutionFailure::RepeatedExport
+                | ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::NoMatchingFactory,
+            )
+            | DefaultCallable::OtherCall
+            | DefaultCallable::OtherPattern
+            | DefaultCallable::Dynamic
+            | DefaultCallable::ShadowedRequire
+            | DefaultCallable::Incomplete => {}
         }
         self = self.collect_bindings(request);
         let descent;
@@ -408,9 +433,7 @@ impl DynamicScopeInventory {
             | FactoryMember::DifferentBinding => {}
         }
         self.callable = self.callable.collect_namespace_member_alias(member);
-        self.callable = self
-            .callable
-            .collect_named_callable_copy_alias(binding, value, source, first_line);
+        self.callable = self.callable.collect_named_callable_copy_alias(member);
         (self, AliasDescent::Descend)
     }
 }
@@ -429,40 +452,6 @@ struct DynamicAliasTraversal<'a> {
     wasm_instance_factories: &'a HashMap<JavaScriptName, JavaScriptName>,
     scoped_wasm_factories: &'a [ScopedBinding],
     scoped_wasm_runtime_receivers: &'a RuntimeReceivers,
-}
-
-impl CallableAliasInventory {
-    fn collect_named_callable_copy_alias(
-        mut self,
-        binding: tree_sitter::Node<'_>,
-        value: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        first_line: usize,
-    ) -> Self {
-        if binding.kind() != "identifier" || value.kind() != "identifier" {
-            return self;
-        }
-        let ReferenceName::Static(ref source_name) = source.name(value) else {
-            return self;
-        };
-        let is_root_callable = self.imported.contains(source_name)
-            && ScopedBinding::root_binding_is_visible(value, source_name, source);
-        let is_scoped_callable =
-            ScopedBinding::scoped_binding_is_visible(value, source_name, source, &self.callables);
-        if !is_root_callable && !is_scoped_callable {
-            return self;
-        }
-        let ReferenceName::Static(ref binding_name) = source.name(binding) else {
-            return self;
-        };
-        if binding_name != source_name {
-            self.lines.push(first_line + binding.start_position().row);
-        }
-        if ScopedBinding::declaration_is_in_program_scope(binding) {
-            self.imported.insert(binding_name.to_owned());
-        }
-        self
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -485,6 +474,8 @@ struct BindingAliasObservation<'a> {
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum AliasResolutionFailure {
+    #[error("could not resolve WASM export")]
+    Export(#[from] ExportResolutionFailure),
     #[error("unsupported binding")]
     UnsupportedBinding,
     #[error("unresolved binding")]
