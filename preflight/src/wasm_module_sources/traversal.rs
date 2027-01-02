@@ -1,3 +1,4 @@
+use super::factory::LocalFactory;
 use super::inputs::ModuleSource;
 use super::{ExportResolutionFailure, ForwardedExport, HashSet, PathBuf, WasmModuleSources};
 use crate::javascript_references::{JavaScriptName, ModuleSpecifier};
@@ -49,7 +50,7 @@ enum SymbolOrigin<'export> {
         imported: &'export JavaScriptName,
     },
     Namespace(&'export ModuleSpecifier),
-    Local,
+    Local(&'export JavaScriptName),
     Unrelated,
 }
 
@@ -58,6 +59,7 @@ impl<'query> SymbolQuery<'query> {
         let name = self.exported_name;
         let precedence = match exports.iter().any(|export| {
             matches!(export, ForwardedExport::Local { exported }
+                | ForwardedExport::LocalBinding { exported, .. }
                 | ForwardedExport::Named { exported, .. }
                 | ForwardedExport::Namespace { exported, .. } if exported == name)
         }) {
@@ -79,7 +81,12 @@ impl ExportSelection<'_> {
             ForwardedExport::Namespace { exported, module } if exported == self.name => {
                 SymbolOrigin::Namespace(module)
             }
-            ForwardedExport::Local { exported } if exported == self.name => SymbolOrigin::Local,
+            ForwardedExport::Local { exported } if exported == self.name => {
+                SymbolOrigin::Local(exported)
+            }
+            ForwardedExport::LocalBinding { exported, local } if exported == self.name => {
+                SymbolOrigin::Local(local)
+            }
             // An ES star export never includes the default binding. CommonJS
             // replaces the whole object and can forward its callable default.
             ForwardedExport::All { module }
@@ -102,6 +109,7 @@ impl ExportSelection<'_> {
             ForwardedExport::All { .. }
             | ForwardedExport::CommonJs { .. }
             | ForwardedExport::Local { .. }
+            | ForwardedExport::LocalBinding { .. }
             | ForwardedExport::Named { .. }
             | ForwardedExport::Namespace { .. } => SymbolOrigin::Unrelated,
         }
@@ -135,7 +143,7 @@ impl ModuleTraversal {
         let mut failure = ExportResolutionFailure::NoMatchingExport;
         for export in exports {
             let module = match export {
-                ForwardedExport::Local { .. } => continue,
+                ForwardedExport::Local { .. } | ForwardedExport::LocalBinding { .. } => continue,
                 ForwardedExport::All { module }
                 | ForwardedExport::CommonJs { module }
                 | ForwardedExport::Named { module, .. }
@@ -311,7 +319,7 @@ impl SymbolTraversal {
                         source_path: &next,
                     });
                 }
-                SymbolOrigin::Local | SymbolOrigin::Unrelated => continue,
+                SymbolOrigin::Local(_) | SymbolOrigin::Unrelated => continue,
             }
             match found {
                 Ok(found) => return (self, Ok(found)),
@@ -345,28 +353,34 @@ impl SymbolTraversal {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
         let next = source_path.inputs.source(&resolved);
-        let mut failure = match query.local(&next) {
-            Ok(found) => return (self, Ok(found)),
-            Err(error) => ExportResolutionFailure::NoMatchingExport.retain_cause(error),
-        };
-        let exports = match WasmModuleSources::local_forwarded_exports(&next) {
-            Ok(exports) => exports,
+        let module = match source_path.inputs.module(&resolved) {
+            Ok(module) => module,
             Err(failure) => return (self, Err(failure)),
         };
-        let selection = query.symbol.select(&exports);
-        for export in &exports {
-            let SymbolOrigin::Member { module, imported } = selection.origin(export) else {
-                continue;
-            };
+        let mut failure = ExportResolutionFailure::NoMatchingExport;
+        let selection = query.symbol.select(&module.exports);
+        for export in &module.exports {
             let found;
-            (self, found) = self.factory(FactoryQuery {
-                symbol: SymbolQuery {
-                    module,
-                    exported_name: imported,
-                    source_path: &next,
-                },
-                wasm_type_names,
-            });
+            match selection.origin(export) {
+                SymbolOrigin::Local(name) => {
+                    found = query.local(LocalFactory {
+                        module: &module,
+                        source_path: &next,
+                        name,
+                    });
+                }
+                SymbolOrigin::Member { module, imported } => {
+                    (self, found) = self.factory(FactoryQuery {
+                        symbol: SymbolQuery {
+                            module,
+                            exported_name: imported,
+                            source_path: &next,
+                        },
+                        wasm_type_names,
+                    });
+                }
+                SymbolOrigin::Namespace(_) | SymbolOrigin::Unrelated => continue,
+            }
             match found {
                 Ok(found) => return (self, Ok(found)),
                 Err(error) => failure = failure.retain_cause(error),

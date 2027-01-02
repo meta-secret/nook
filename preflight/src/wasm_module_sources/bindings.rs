@@ -119,15 +119,25 @@ impl<'tree> BindingSyntax<'tree> {
     }
 
     #[must_use]
-    fn import(self, syntax: ModuleSyntax<'tree>) -> Self {
-        match syntax.source.import_statement(syntax.node) {
-            ImportStatement::Static(import) => self.specifiers(ImportClause {
-                syntax,
-                module: &import.into(),
-            }),
+    fn import(mut self, syntax: ModuleSyntax<'tree>) -> Self {
+        let module = match syntax.source.import_statement(syntax.node) {
+            ImportStatement::Static(import) => ModuleSpecifier::from(import),
             // TypeScript's import-equals binding is handled by the direct alias collector.
-            ImportStatement::RequireClause | ImportStatement::Incomplete => self,
+            ImportStatement::RequireClause | ImportStatement::Incomplete => return self,
+        };
+        if let ReferenceName::Static(local) = syntax.source.default_import(syntax.node) {
+            self.imports.insert(
+                local,
+                ImportOrigin::Named(ForwardedMember {
+                    module: module.clone(),
+                    imported: "default".into(),
+                }),
+            );
         }
+        self.specifiers(ImportClause {
+            syntax,
+            module: &module,
+        })
     }
 
     #[must_use]
@@ -178,7 +188,63 @@ struct ImportClause<'tree> {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum DeclarationScope {
     Program,
+    Exported,
     Nested,
+}
+
+impl From<Node<'_>> for DeclarationScope {
+    fn from(node: Node<'_>) -> Self {
+        let Some(declaration) = node.parent() else {
+            return Self::Nested;
+        };
+        let Some(container) = declaration.parent() else {
+            return Self::Nested;
+        };
+        match container.kind() {
+            "program" => Self::Program,
+            "export_statement"
+                if container
+                    .parent()
+                    .is_some_and(|parent| parent.kind() == "program") =>
+            {
+                Self::Exported
+            }
+            _ => Self::Nested,
+        }
+    }
+}
+
+impl ModuleSyntax<'_> {
+    // Traverse binding positions only. Property keys and default expressions
+    // are references, never declarations of the enclosing export.
+    fn pattern_names(self) -> Vec<JavaScriptName> {
+        let Self { node, source } = self;
+        match node.kind() {
+            "identifier" | "shorthand_property_identifier_pattern" => match source.name(node) {
+                ReferenceName::Static(name) => vec![name],
+                ReferenceName::Unsupported | ReferenceName::Dynamic | ReferenceName::Incomplete => {
+                    Vec::new()
+                }
+            },
+            "assignment_pattern" | "object_assignment_pattern" | "pair_pattern" => {
+                let nested = match node.kind() {
+                    "pair_pattern" => node.child_by_field_name("value"),
+                    _ => node.child_by_field_name("left"),
+                };
+                let Some(node) = nested else {
+                    return Vec::new();
+                };
+                Self { node, source }.pattern_names()
+            }
+            "object_pattern" | "array_pattern" | "rest_pattern" => {
+                let mut cursor = node.walk();
+                node.named_children(&mut cursor)
+                    .flat_map(|node| Self { node, source }.pattern_names())
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -187,7 +253,10 @@ pub(super) enum DeclaratorTarget {
         local: JavaScriptName,
         scope: DeclarationScope,
     },
-    Pattern,
+    Pattern {
+        names: Vec<JavaScriptName>,
+        scope: DeclarationScope,
+    },
     Incomplete,
 }
 
@@ -196,17 +265,23 @@ impl From<ModuleSyntax<'_>> for DeclaratorTarget {
         let Some(binding) = syntax.node.child_by_field_name("name") else {
             return Self::Incomplete;
         };
+        let scope = DeclarationScope::from(syntax.node);
         match binding.kind() {
-            "object_pattern" | "array_pattern" => return Self::Pattern,
+            "object_pattern" | "array_pattern" => {
+                return Self::Pattern {
+                    names: ModuleSyntax {
+                        node: binding,
+                        source: syntax.source,
+                    }
+                    .pattern_names(),
+                    scope,
+                };
+            }
             "identifier" => {}
             _ => return Self::Incomplete,
         }
         let ReferenceName::Static(local) = syntax.source.name(binding) else {
             return Self::Incomplete;
-        };
-        let scope = match ScopedBinding::declaration_is_in_program_scope(binding) {
-            true => DeclarationScope::Program,
-            false => DeclarationScope::Nested,
         };
         Self::Identifier { local, scope }
     }
@@ -293,7 +368,9 @@ impl ModuleBindings<'_> {
             Initializer::Require(module) if *scope == DeclarationScope::Program => {
                 ImportOrigin::Namespace(module.clone())
             }
-            Initializer::NamespaceMember(MemberOrigin::Imported(member)) => {
+            Initializer::NamespaceMember(MemberOrigin::Imported(member))
+                if *scope != DeclarationScope::Nested =>
+            {
                 ImportOrigin::Named(member.clone())
             }
             Initializer::Require(_)
@@ -309,8 +386,10 @@ impl ModuleBindings<'_> {
     }
 
     fn initializer(&self, node: Node<'_>) -> Initializer {
-        let Some(value) = node.child_by_field_name("value") else {
-            return Initializer::Missing;
+        let value = match node.child_by_field_name("value") {
+            Some(value) => value,
+            None if node.has_error() => return Initializer::Incomplete,
+            None => return Initializer::Missing,
         };
         match value.kind() {
             _ if value.is_missing() || value.is_error() => Initializer::Incomplete,

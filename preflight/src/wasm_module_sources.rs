@@ -44,6 +44,10 @@ enum ForwardedExport {
     Local {
         exported: JavaScriptName,
     },
+    LocalBinding {
+        exported: JavaScriptName,
+        local: JavaScriptName,
+    },
     All {
         module: ModuleSpecifier,
     },
