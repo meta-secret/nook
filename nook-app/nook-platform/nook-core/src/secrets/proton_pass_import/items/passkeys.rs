@@ -13,7 +13,7 @@
 //! empty `rpId` (written when the site omitted `rp.id`) defers to it.
 mod credential;
 
-use super::{ImportText, ProtonPassItemData};
+use super::{ImportText, ProtonPassItemData, fields::FieldAdmission};
 use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport, PasskeyImportRejection};
 use crate::{
     PasskeySecret, PasskeySecretV1, ProtonPassPasskeyField as Field,
@@ -170,9 +170,10 @@ impl Converted {
             [] | [_, ..] => {}
         }
         let content = &data.content;
-        let [] = data.extra_fields.entries.as_slice() else {
-            return LoginRetention::Keep;
-        };
+        match FieldAdmission::from(&data.extra_fields) {
+            FieldAdmission::NoFields => {}
+            FieldAdmission::ExcludedOnly | FieldAdmission::Included => return LoginRetention::Keep,
+        }
         match &content.totp_uri {
             ImportText::Present(_) => return LoginRetention::Keep,
             ImportText::Blank => {}
@@ -908,28 +909,33 @@ mod tests {
     }
 
     #[test]
-    fn rejected_fields_cannot_keep_a_login_after_a_malformed_passkey() -> anyhow::Result<()> {
-        let bytes = serde_json::to_vec(&json!({"vaults":{"a":{"items":[{"data":{
-            "type":"login",
-            "content":{"passkeys":[{}]},
-            "extraFields":[{"type":"text","data":[1]}]
-        }}]}}}))?;
+    fn rejected_fields_keep_login_metadata_after_a_malformed_passkey() -> anyhow::Result<()> {
+        let bytes =
+            serde_json::to_vec(&json!({"vaults":{"a":{"name":"Personal","items":[{"data":{
+                "type":"login",
+                "metadata":{"name":"Site"},
+                "content":{"urls":["https://example.com"],"passkeys":[{}]},
+                "extraFields":[{"type":"text","data":[1]}]
+            }}]}}}))?;
         let plan = ProtonPassImportInput::from(bytes.as_slice()).plan()?;
-        assert!(plan.items.is_empty());
+        let expected = SecretValue::Login(LoginSecret {
+            website_url: "https://example.com".to_owned(),
+            username: String::new(),
+            password: String::new(),
+            notes: "## Proton Pass\n- name: Site\n- vault: Personal".to_owned(),
+        });
+        assert_eq!(plan.items, [expected]);
         assert_eq!(plan.source_count, 1.into());
-        assert_eq!(
-            plan.passkey_skips.counts().collect::<Vec<_>>(),
-            [ProtonPassPasskeySkip {
-                reason: Reason::MalformedEntry,
-                count: 1.into(),
-            }]
-        );
+        assert!(plan.passkey_skips.counts().eq([ProtonPassPasskeySkip {
+            reason: Reason::MalformedEntry,
+            count: 1.into(),
+        }]));
         assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }
 
     #[test]
-    fn excluded_fields_do_not_add_a_login_to_a_supported_passkey() -> anyhow::Result<()> {
+    fn excluded_fields_keep_the_login_alongside_a_supported_passkey() -> anyhow::Result<()> {
         let bytes = serde_json::to_vec(&json!({"vaults":{"a":{"items":[{"data":{
             "type":"login",
             "content":{"itemUsername":" alice@example.com ", "passkeys":[UpstreamPasskey::new()?.entry()?]},
@@ -940,7 +946,15 @@ mod tests {
             ]
         }}]}}}))?;
         let plan = ProtonPassImportInput::from(bytes.as_slice()).plan()?;
-        assert!(matches!(plan.items.as_slice(), [SecretValue::Passkey(_)]));
+        let expected = SecretValue::Login(LoginSecret {
+            website_url: String::new(),
+            username: "alice@example.com".to_owned(),
+            password: String::new(),
+            notes: String::new(),
+        });
+        assert!(
+            matches!(plan.items.as_slice(), [login, SecretValue::Passkey(_)] if login == &expected)
+        );
         assert_eq!(plan.source_count, 1.into());
         assert!(plan.passkey_skips.is_empty());
         assert_eq!(plan.skipped_unsupported, 0.into());
