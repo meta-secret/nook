@@ -252,6 +252,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|source| StoreOperation::TransactionDone.failed(source))?;
         Ok(record)
     }

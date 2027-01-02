@@ -43,8 +43,15 @@ impl NookDatabase {
                 store_id,
             })
             .await;
-        match (result, transaction.done().await) {
-            (result, Ok(_)) => result,
+        Self::finish_strict_read(result, transaction.done().await)
+    }
+
+    fn finish_strict_read(
+        result: Result<LocalEventStore, NookError>,
+        completion: rexie::Result<rexie::TransactionResult>,
+    ) -> Result<LocalEventStore, NookError> {
+        match (result, completion.and_then(Self::require_commit)) {
+            (result, Ok(())) => result,
             (Ok(_), Err(source)) => Err(StoreOperation::TransactionDone.failed(source)),
             (Err(primary), Err(source)) => Err(StorageError::Completion {
                 primary: Box::new(primary),
@@ -176,5 +183,43 @@ impl VaultEventRow<'_> {
         }
 
         Ok(LocalEventWrite { event_id, bytes })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rexie::TransactionResult;
+
+    #[test]
+    fn strict_read_requires_commit_and_keeps_both_failures() {
+        assert!(
+            NookDatabase::finish_strict_read(
+                Ok(LocalEventStore::new()),
+                Ok(TransactionResult::Committed),
+            )
+            .is_ok()
+        );
+        assert!(matches!(
+            NookDatabase::finish_strict_read(
+                Ok(LocalEventStore::new()),
+                Ok(TransactionResult::Aborted),
+            ),
+            Err(NookError::Storage(StorageError::Browser {
+                operation: StoreOperation::TransactionDone,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            NookDatabase::finish_strict_read(
+                Err(NookError::CloudInventoryConflict),
+                Ok(TransactionResult::Aborted),
+            ),
+            Err(NookError::Storage(StorageError::Completion { primary, completion }))
+                if matches!(*primary, NookError::CloudInventoryConflict)
+                    && matches!(*completion, NookError::Storage(StorageError::Browser {
+                        operation: StoreOperation::TransactionDone, ..
+                    }))
+        ));
     }
 }

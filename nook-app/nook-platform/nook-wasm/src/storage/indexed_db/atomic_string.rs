@@ -127,6 +127,7 @@ impl AtomicStringWrite {
                 transaction
                     .done()
                     .await
+                    .and_then(NookDatabase::require_commit)
                     .map_err(|source| StoreOperation::AtomicStringGuardCompletion.failed(source))?;
                 return Ok(StringUpdateResult::GuardRejected);
             }

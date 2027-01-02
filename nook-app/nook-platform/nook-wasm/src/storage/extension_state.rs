@@ -63,6 +63,7 @@ impl ExtensionPairingDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|source| StoreOperation::ExtensionTransactionDone.failed(source))?;
 
         let mut entries = HashMap::with_capacity(keys.len());
