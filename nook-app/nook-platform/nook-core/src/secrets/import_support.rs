@@ -524,7 +524,7 @@ mod tests {
             ],
         }
         .append_to(&mut notes);
-        assert!(notes == expected);
+        assert_eq!(notes, expected);
     }
 
     #[test]

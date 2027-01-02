@@ -835,14 +835,17 @@ mod tests {
     }
 
     impl CanonicalControlDestination {
-        fn assert_claim_policy(&self, expected: AmazonClaimRoute) {
+        fn assert_claim_policy(&self, expected: &AmazonClaimRoute) {
             assert!(self.route_identity.contains("Retail-Checkout"));
             match expected {
                 AmazonClaimRoute::UseClaimPath => {
-                    assert!(self.authentication_policy_route_identity == "/ax/claim");
+                    assert_eq!(self.authentication_policy_route_identity, "/ax/claim");
                 }
                 AmazonClaimRoute::KeepFullRoute => {
-                    assert!(self.authentication_policy_route_identity == self.route_identity);
+                    assert_eq!(
+                        self.authentication_policy_route_identity,
+                        self.route_identity
+                    );
                 }
             }
         }
@@ -858,7 +861,7 @@ mod tests {
                 destination_identity: destination,
             },
         )?;
-        canonical.assert_claim_policy(AmazonClaimRoute::UseClaimPath);
+        canonical.assert_claim_policy(&AmazonClaimRoute::UseClaimPath);
 
         for source_origin in [
             "https://shop.amazon.com",
@@ -872,7 +875,7 @@ mod tests {
                     destination_identity: &other,
                 },
             )?;
-            canonical.assert_claim_policy(AmazonClaimRoute::KeepFullRoute);
+            canonical.assert_claim_policy(&AmazonClaimRoute::KeepFullRoute);
         }
 
         for hostile in [
@@ -894,7 +897,7 @@ mod tests {
                     destination_identity: &hostile,
                 },
             )?;
-            canonical.assert_claim_policy(AmazonClaimRoute::KeepFullRoute);
+            canonical.assert_claim_policy(&AmazonClaimRoute::KeepFullRoute);
         }
         Ok(())
     }
