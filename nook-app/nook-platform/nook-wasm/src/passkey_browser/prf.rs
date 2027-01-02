@@ -1,8 +1,7 @@
 //! PRF evaluation admission for browser credential ceremonies.
 use super::{
     AssertionCredential, BrowserBooleanProperty, BrowserBufferProperty, BrowserObjectProperty,
-    BrowserPasskeyClient, BrowserPasskeyGetOptionalBool, BrowserPasskeyGetOptionalBuffer,
-    BrowserPasskeyGetOptionalObject, RegistrationCredential,
+    PasskeyField, RegistrationCredential,
 };
 use crate::NookError;
 use js_sys::Uint8Array;
@@ -22,10 +21,7 @@ enum PrfAdmission {
 impl PrfAdmission {
     fn extension(credential: &PublicKeyCredential) -> Result<BrowserObjectProperty, NookError> {
         let extension_results: js_sys::Object = credential.get_client_extension_results().into();
-        BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-            target: &extension_results,
-            field: "prf",
-        })
+        PasskeyField::Prf.optional_object(&extension_results)
     }
 }
 
@@ -39,10 +35,7 @@ impl TryFrom<RegistrationCredential> for PrfAdmission {
                 PasskeyRefusal::PrfUnavailable,
             )));
         };
-        match BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
-            target: &prf,
-            field: "enabled",
-        })? {
+        match PasskeyField::Enabled.optional_bool(&prf)? {
             BrowserBooleanProperty::Enabled => Ok(Self::Readable(prf)),
             BrowserBooleanProperty::Unreported | BrowserBooleanProperty::Disabled => Err(
                 NookError::Refusal(Refusal::Passkey(PasskeyRefusal::PrfUnavailable)),
@@ -71,18 +64,12 @@ impl TryFrom<PrfAdmission> for PasskeyPrfEvaluation {
             return Ok(Self::NotEvaluated);
         };
         let BrowserObjectProperty::Reported(results) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &prf,
-                field: "results",
-            })?
+            PasskeyField::Results.optional_object(&prf)?
         else {
             return Ok(PasskeyPrfEvaluation::NotEvaluated);
         };
         let BrowserBufferProperty::Reported(first) =
-            BrowserPasskeyClient::get_optional_buffer(BrowserPasskeyGetOptionalBuffer {
-                target: &results,
-                field: "first",
-            })?
+            PasskeyField::First.optional_buffer(&results)?
         else {
             return Ok(PasskeyPrfEvaluation::NotEvaluated);
         };

@@ -27,14 +27,31 @@ pub enum PasskeyOptionsError {
     Normalization(#[source] Box<NookError>),
 }
 
-/// Only names declared by the adapter can enter a property diagnostic.
-#[derive(Debug)]
-pub struct PasskeyField(&'static str);
-
-impl fmt::Display for PasskeyField {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
-    }
+/// Browser property spellings also identify the operation in diagnostics.
+#[derive(Clone, Copy, Debug, strum::Display)]
+#[strum(serialize_all = "camelCase")]
+pub enum PasskeyField {
+    #[strum(serialize = "PublicKeyCredential")]
+    PublicKeyCredential,
+    Credentials,
+    SignalCurrentUserDetails,
+    RpId,
+    UserId,
+    Name,
+    DisplayName,
+    PublicKey,
+    Challenge,
+    User,
+    Id,
+    AllowCredentials,
+    Extensions,
+    Prf,
+    Eval,
+    EvalByCredential,
+    First,
+    Second,
+    Enabled,
+    Results,
 }
 
 /// Browser throws may carry account data. Keep the operation instead of the
@@ -70,7 +87,6 @@ pub enum PasskeyBrowserError {
 }
 
 use crate::NookError;
-use std::fmt;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{CredentialCreationOptions, CredentialRequestOptions, PublicKeyCredential};
@@ -212,41 +228,6 @@ pub(crate) struct BrowserPasskeyTrySignalCurrentUserDetails<'a> {
     pub(crate) passkey_label: &'a str,
 }
 
-/// Named values required by `BrowserPasskeyClient::get_required_object`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyGetRequiredObject<'a> {
-    pub(crate) target: &'a js_sys::Object,
-    pub(crate) field: &'static str,
-}
-
-/// Named values required by `BrowserPasskeyClient::get_optional_object`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyGetOptionalObject<'a> {
-    pub(crate) target: &'a js_sys::Object,
-    pub(crate) field: &'static str,
-}
-
-/// Named values required by `BrowserPasskeyClient::get_optional_array`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyGetOptionalArray<'a> {
-    pub(crate) target: &'a js_sys::Object,
-    pub(crate) field: &'static str,
-}
-
-/// Named values required by `BrowserPasskeyClient::get_optional_buffer`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyGetOptionalBuffer<'a> {
-    pub(crate) target: &'a js_sys::Object,
-    pub(crate) field: &'static str,
-}
-
-/// Named values required by `BrowserPasskeyClient::get_optional_bool`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeyGetOptionalBool<'a> {
-    pub(crate) target: &'a js_sys::Object,
-    pub(crate) field: &'static str,
-}
-
 impl BrowserPasskeyClient {
     pub(crate) async fn create_credential(
         options: &CredentialCreationOptions,
@@ -385,10 +366,8 @@ impl BrowserPasskeyClient {
         Self::require_secure_context(window.is_secure_context())?;
 
         if !matches!(
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &js_sys::global().unchecked_into(),
-                field: "PublicKeyCredential",
-            })?,
+            PasskeyField::PublicKeyCredential
+                .optional_object(&js_sys::global().unchecked_into())?,
             BrowserObjectProperty::Reported(_)
         ) {
             return Err(NookError::Refusal(Refusal::Passkey(
@@ -398,10 +377,7 @@ impl BrowserPasskeyClient {
 
         let navigator: js_sys::Object = window.navigator().into();
         if !matches!(
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &navigator,
-                field: "credentials",
-            })?,
+            PasskeyField::Credentials.optional_object(&navigator)?,
             BrowserObjectProperty::Reported(_)
         ) {
             return Err(NookError::Refusal(Refusal::Passkey(
@@ -472,26 +448,15 @@ impl BrowserPasskeyClient {
     async fn try_signal_current_user_details(
         request: BrowserPasskeyTrySignalCurrentUserDetails<'_>,
     ) -> Result<(), NookError> {
-        let BrowserPasskeyTrySignalCurrentUserDetails {
-            rp_id,
-            user_handle,
-            passkey_label,
-        } = request;
         let global: js_sys::Object = js_sys::global().unchecked_into();
         let BrowserObjectProperty::Reported(public_key_credential) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &global,
-                field: "PublicKeyCredential",
-            })?
+            PasskeyField::PublicKeyCredential.optional_object(&global)?
         else {
             return Ok(());
         };
 
         let BrowserObjectProperty::Reported(method_value) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &public_key_credential,
-                field: "signalCurrentUserDetails",
-            })?
+            PasskeyField::SignalCurrentUserDetails.optional_object(&public_key_credential)?
         else {
             return Ok(());
         };
@@ -499,32 +464,8 @@ impl BrowserPasskeyClient {
             .dyn_into()
             .map_err(|_| PasskeyBrowserError::SignalUnsupported)?;
 
-        let label = BrowserPasskeyClient::normalized_passkey_label(passkey_label);
         let details = Object::new();
-        Reflect::set(
-            details.as_ref(),
-            &JsString::from("rpId"),
-            &JsString::from(rp_id),
-        )
-        .map_err(|_| PasskeyBrowserError::SignalField(PasskeyField("rpId")))?;
-        Reflect::set(
-            details.as_ref(),
-            &JsString::from("userId"),
-            Uint8Array::from(user_handle).as_ref(),
-        )
-        .map_err(|_| PasskeyBrowserError::SignalField(PasskeyField("userId")))?;
-        Reflect::set(
-            details.as_ref(),
-            &JsString::from("name"),
-            &JsString::from(label.as_str()),
-        )
-        .map_err(|_| PasskeyBrowserError::SignalField(PasskeyField("name")))?;
-        Reflect::set(
-            details.as_ref(),
-            &JsString::from("displayName"),
-            &JsString::from(label.as_str()),
-        )
-        .map_err(|_| PasskeyBrowserError::SignalField(PasskeyField("displayName")))?;
+        request.write_to(&details)?;
 
         let promise = method_fn
             .call1(&public_key_credential, details.as_ref())
@@ -536,29 +477,38 @@ impl BrowserPasskeyClient {
     }
 }
 
-impl BrowserPasskeyClient {
-    fn get_required_object(
-        request: BrowserPasskeyGetRequiredObject<'_>,
-    ) -> Result<Object, NookError> {
-        let BrowserPasskeyGetRequiredObject { target, field } = request;
-        match BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-            target,
-            field,
-        })? {
+impl BrowserPasskeyTrySignalCurrentUserDetails<'_> {
+    fn write_to(self, details: &Object) -> Result<(), PasskeyBrowserError> {
+        let label = BrowserPasskeyClient::normalized_passkey_label(self.passkey_label);
+        let name = Object::from(JsString::from(label));
+        let rp_id = Object::from(JsString::from(self.rp_id));
+        let user_id = Object::from(Uint8Array::from(self.user_handle));
+        for (field, value) in [
+            (PasskeyField::RpId, &rp_id),
+            (PasskeyField::UserId, &user_id),
+            (PasskeyField::Name, &name),
+            (PasskeyField::DisplayName, &name),
+        ] {
+            Reflect::set(details, &JsString::from(field.to_string()), value)
+                .map_err(|_| PasskeyBrowserError::SignalField(field))?;
+        }
+        Ok(())
+    }
+}
+
+impl PasskeyField {
+    fn required_object(self, target: &Object) -> Result<Object, NookError> {
+        match self.optional_object(target)? {
             BrowserObjectProperty::Reported(value) => Ok(value),
             BrowserObjectProperty::Undefined | BrowserObjectProperty::Null => {
-                Err(PasskeyBrowserError::MissingField(PasskeyField(field)).into())
+                Err(PasskeyBrowserError::MissingField(self).into())
             }
         }
     }
-}
-impl BrowserPasskeyClient {
-    fn get_optional_object(
-        request: BrowserPasskeyGetOptionalObject<'_>,
-    ) -> Result<BrowserObjectProperty, NookError> {
-        let BrowserPasskeyGetOptionalObject { target, field } = request;
-        let value = Reflect::get(target, &JsString::from(field))
-            .map_err(|_| PasskeyBrowserError::ReadField(PasskeyField(field)))?;
+
+    fn optional_object(self, target: &Object) -> Result<BrowserObjectProperty, NookError> {
+        let value = Reflect::get(target, &JsString::from(self.to_string()))
+            .map_err(|_| PasskeyBrowserError::ReadField(self))?;
         if value.is_undefined() {
             Ok(BrowserObjectProperty::Undefined)
         } else if value.is_null() {
@@ -567,52 +517,30 @@ impl BrowserPasskeyClient {
             Ok(BrowserObjectProperty::Reported(value.unchecked_into()))
         }
     }
-}
-impl BrowserPasskeyClient {
-    fn get_optional_array(
-        request: BrowserPasskeyGetOptionalArray<'_>,
-    ) -> Result<BrowserArrayProperty, NookError> {
-        let BrowserPasskeyGetOptionalArray { target, field } = request;
-        Ok(
-            match BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target,
-                field,
-            })? {
-                BrowserObjectProperty::Undefined => BrowserArrayProperty::Undefined,
-                BrowserObjectProperty::Null => BrowserArrayProperty::Null,
-                BrowserObjectProperty::Reported(value) => {
-                    BrowserArrayProperty::Reported(value.unchecked_into())
-                }
-            },
-        )
+
+    fn optional_array(self, target: &Object) -> Result<BrowserArrayProperty, NookError> {
+        Ok(match self.optional_object(target)? {
+            BrowserObjectProperty::Undefined => BrowserArrayProperty::Undefined,
+            BrowserObjectProperty::Null => BrowserArrayProperty::Null,
+            BrowserObjectProperty::Reported(value) => {
+                BrowserArrayProperty::Reported(value.unchecked_into())
+            }
+        })
     }
-}
-impl BrowserPasskeyClient {
-    fn get_optional_buffer(
-        request: BrowserPasskeyGetOptionalBuffer<'_>,
-    ) -> Result<BrowserBufferProperty, NookError> {
-        let BrowserPasskeyGetOptionalBuffer { target, field } = request;
-        Ok(
-            match BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target,
-                field,
-            })? {
-                BrowserObjectProperty::Undefined => BrowserBufferProperty::Undefined,
-                BrowserObjectProperty::Null => BrowserBufferProperty::Null,
-                BrowserObjectProperty::Reported(value) => {
-                    BrowserBufferProperty::Reported(value.unchecked_into())
-                }
-            },
-        )
+
+    fn optional_buffer(self, target: &Object) -> Result<BrowserBufferProperty, NookError> {
+        Ok(match self.optional_object(target)? {
+            BrowserObjectProperty::Undefined => BrowserBufferProperty::Undefined,
+            BrowserObjectProperty::Null => BrowserBufferProperty::Null,
+            BrowserObjectProperty::Reported(value) => {
+                BrowserBufferProperty::Reported(value.unchecked_into())
+            }
+        })
     }
-}
-impl BrowserPasskeyClient {
-    fn get_optional_bool(
-        request: BrowserPasskeyGetOptionalBool<'_>,
-    ) -> Result<BrowserBooleanProperty, NookError> {
-        let BrowserPasskeyGetOptionalBool { target, field } = request;
-        let value = Reflect::get(target, &JsString::from(field))
-            .map_err(|_| PasskeyBrowserError::ReadField(PasskeyField(field)))?;
+
+    fn optional_bool(self, target: &Object) -> Result<BrowserBooleanProperty, NookError> {
+        let value = Reflect::get(target, &JsString::from(self.to_string()))
+            .map_err(|_| PasskeyBrowserError::ReadField(self))?;
         Ok(match value.as_bool() {
             Some(true) => BrowserBooleanProperty::Enabled,
             Some(false) => BrowserBooleanProperty::Disabled,
@@ -631,6 +559,22 @@ pub use options::{BrowserCredentialCreationOptions, BrowserCredentialRequestOpti
 mod tests {
     use super::*;
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn signal_details_use_the_browser_property_names() -> anyhow::Result<()> {
+        let details = Object::new();
+        BrowserPasskeyTrySignalCurrentUserDetails {
+            rp_id: "example.org",
+            user_handle: &[2, 7],
+            passkey_label: " Laptop ",
+        }
+        .write_to(&details)?;
+        let keys = Object::keys(&details);
+        for expected in ["rpId", "userId", "name", "displayName"] {
+            assert!(keys.includes(&JsString::from(expected), 0));
+        }
+        Ok(())
+    }
 
     #[wasm_bindgen_test]
     fn insecure_origins_block_the_passkey_ceremony() -> anyhow::Result<()> {
@@ -713,47 +657,38 @@ mod browser_tests {
 
         let target = Object::new();
         assert!(!matches!(
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &target,
-                field: "missing"
-            })?,
+            PasskeyField::PublicKey.optional_object(&target)?,
             BrowserObjectProperty::Reported(_)
         ));
         let null = js_sys::JSON::parse("null")
             .map_err(|_| NookError::invariant("failed to create null fixture"))?;
-        Reflect::set(&target, &JsString::from("nullable"), &null)
+        Reflect::set(&target, &JsString::from("user"), &null)
             .map_err(|_| NookError::invariant("failed to set nullable fixture"))?;
         assert!(!matches!(
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &target,
-                field: "nullable"
-            })?,
+            PasskeyField::User.optional_object(&target)?,
             BrowserObjectProperty::Reported(_)
         ));
-        assert!(
-            BrowserPasskeyClient::get_required_object(BrowserPasskeyGetRequiredObject {
-                target: &target,
-                field: "missing"
-            })
-            .is_err()
-        );
-
-        Reflect::set(&target, &JsString::from("array"), &js_sys::Array::new())
-            .map_err(|_| NookError::invariant("failed to set array fixture"))?;
         assert!(matches!(
-            BrowserPasskeyClient::get_optional_array(BrowserPasskeyGetOptionalArray {
-                target: &target,
-                field: "array"
-            })?,
+            PasskeyField::PublicKey.required_object(&target),
+            Err(NookError::PasskeyBrowser(
+                PasskeyBrowserError::MissingField(PasskeyField::PublicKey)
+            ))
+        ));
+
+        Reflect::set(
+            &target,
+            &JsString::from("allowCredentials"),
+            &js_sys::Array::new(),
+        )
+        .map_err(|_| NookError::invariant("failed to set array fixture"))?;
+        assert!(matches!(
+            PasskeyField::AllowCredentials.optional_array(&target)?,
             BrowserArrayProperty::Reported(_)
         ));
-        Reflect::set(&target, &JsString::from("buffer"), &buffer)
+        Reflect::set(&target, &JsString::from("first"), &buffer)
             .map_err(|_| NookError::invariant("failed to set buffer fixture"))?;
         assert!(matches!(
-            BrowserPasskeyClient::get_optional_buffer(BrowserPasskeyGetOptionalBuffer {
-                target: &target,
-                field: "buffer"
-            })?,
+            PasskeyField::First.optional_buffer(&target)?,
             BrowserBufferProperty::Reported(_)
         ));
 
@@ -764,10 +699,7 @@ mod browser_tests {
         )
         .map_err(|_| NookError::invariant("failed to set bool fixture"))?;
         assert_eq!(
-            BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
-                target: &target,
-                field: "enabled"
-            })?,
+            PasskeyField::Enabled.optional_bool(&target)?,
             BrowserBooleanProperty::Enabled
         );
         Reflect::set(
@@ -777,19 +709,13 @@ mod browser_tests {
         )
         .map_err(|_| NookError::invariant("failed to set bool fixture"))?;
         assert_eq!(
-            BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
-                target: &target,
-                field: "enabled"
-            })?,
+            PasskeyField::Enabled.optional_bool(&target)?,
             BrowserBooleanProperty::Disabled
         );
         Reflect::set(&target, &JsString::from("enabled"), &JsString::from("true"))
             .map_err(|_| NookError::invariant("failed to set string fixture"))?;
         assert_eq!(
-            BrowserPasskeyClient::get_optional_bool(BrowserPasskeyGetOptionalBool {
-                target: &target,
-                field: "enabled"
-            })?,
+            PasskeyField::Enabled.optional_bool(&target)?,
             BrowserBooleanProperty::Unreported
         );
         Ok(())
