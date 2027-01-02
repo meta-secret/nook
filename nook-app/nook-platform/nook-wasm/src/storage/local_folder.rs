@@ -156,12 +156,22 @@ impl ChildLookup {
                 Err(error) => (FolderOperation::Rejected(member), error),
             },
         };
-        match (self, error.dyn_ref::<DomException>()) {
-            (Self::Existing, Some(exception)) if exception.name() == "NotFoundError" => {
-                Ok(ChildHandle::Missing)
+        if let Self::Existing = self {
+            // Get the native accessor from a fresh DOMException. Calling it directly
+            // checks the receiver's brand and bypasses any shadowing name getter.
+            let native_name = DomException::new()
+                .and_then(|sample| Reflect::get_prototype_of(&sample))
+                .and_then(|prototype| {
+                    Reflect::get_own_property_descriptor(&prototype, &JsString::from("name"))
+                })
+                .and_then(|descriptor| Reflect::get(&descriptor, &JsString::from("get")))
+                .and_then(JsCast::dyn_into::<Function>)
+                .and_then(|getter| getter.call0(&error));
+            if matches!(native_name, Ok(name) if name == "NotFoundError") {
+                return Ok(ChildHandle::Missing);
             }
-            _ => Err(FolderFailure::from(error.unchecked_ref::<Object>()).into_error(operation)),
         }
+        Err(FolderFailure::from(error.unchecked_ref::<Object>()).into_error(operation))
     }
 }
 

@@ -393,6 +393,25 @@ pub(super) mod tests {
                 "return Promise.reject(new Error('NotFoundError'));",
                 "getFileHandle failed",
             ),
+            (
+                "const denied = new DOMException('private filename', 'NotAllowedError');
+                 Object.defineProperty(denied, 'name', { value: 'NotFoundError' });
+                 throw denied;",
+                "getFileHandle call failed",
+            ),
+            (
+                "const denied = new DOMException('private filename', 'NotAllowedError');
+                 Object.defineProperty(denied, 'name', { get: () => {
+                     this.nameRead = true;
+                     throw new Error('private filename');
+                 } });
+                 return Promise.reject(denied);",
+                "getFileHandle failed",
+            ),
+            (
+                "return Promise.reject(Object.create(DOMException.prototype));",
+                "getFileHandle failed",
+            ),
         ] {
             let fixture = EventFixture::new(StreamOutcome::Success)?;
             EventFixture::record("original")
@@ -424,11 +443,14 @@ pub(super) mod tests {
                 format!("Database error: {expected}: JavaScript error")
             );
             assert!(!format!("{error:?}").contains("private filename"));
-            assert!(
-                Reflect::get(directory, &JsString::from("retried"))
-                    .map_err(fail)?
-                    .is_undefined()
-            );
+            for property in ["nameRead", "retried"] {
+                assert!(
+                    Reflect::get(directory, &JsString::from(property))
+                        .map_err(fail)?
+                        .is_undefined(),
+                    "{property} must remain unset"
+                );
+            }
             assert!(fixture.calls.borrow().is_empty());
             assert_eq!(*fixture.content.borrow(), "original");
         }
