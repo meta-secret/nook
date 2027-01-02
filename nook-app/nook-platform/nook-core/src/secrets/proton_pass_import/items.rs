@@ -4,25 +4,22 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Decoded Proton Pass vaults and ordered item metadata conversion.
+mod fields;
 mod identity;
 mod passkeys;
-#[derive(Debug, PartialEq, Eq)]
-enum ExportFieldExclusion {
-    EmptyText,
-    UnsupportedValue,
-}
+
 use super::super::import_support::{ImportMetadata, ImportMetadataEntry, SourceLabelMetadata};
 use super::{ProtonPassImportPlan, ProtonPassPasskeySkips};
 use crate::secrets::import_support::{
     ImportItemDisposition, ImportSkipReason, ImportedCardDetails, ImportedCardExpiry,
 };
 use crate::{LoginSecret, SecretValue, SecureNoteSecret};
+use fields::{ExtraFieldMetadata, ProtonPassField};
 use identity::ProtonPassIdentityContent;
 use nook_auth2::JsonInputError;
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use serde_json::Number;
 use std::{collections::BTreeMap, mem, str};
 #[derive(Deserialize)]
 pub(super) struct ProtonPassExport {
@@ -69,25 +66,6 @@ enum ProtonPassItemKind {
 }
 
 impl From<String> for ProtonPassItemKind {
-    fn from(value: String) -> Self {
-        value.parse().unwrap_or(Self::Unsupported)
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, Deserialize, strum::EnumString)]
-#[serde(from = "String")]
-#[strum(serialize_all = "lowercase")]
-enum ProtonPassFieldKind {
-    Totp,
-    Timestamp,
-    Text,
-    Hidden,
-    #[default]
-    #[strum(disabled)]
-    Unsupported,
-}
-
-impl From<String> for ProtonPassFieldKind {
     fn from(value: String) -> Self {
         value.parse().unwrap_or(Self::Unsupported)
     }
@@ -160,76 +138,6 @@ struct ProtonPassContent {
     identity: ProtonPassIdentityContent,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProtonPassField {
-    #[serde(default)]
-    field_name: String,
-    #[serde(rename = "type", default)]
-    field_type: ProtonPassFieldKind,
-    #[serde(default)]
-    data: ProtonPassFieldContent,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum ProtonPassFieldContent {
-    Object(ProtonPassFieldData),
-    Unsupported(IgnoredAny),
-}
-impl Default for ProtonPassFieldContent {
-    fn default() -> Self {
-        Self::Unsupported(IgnoredAny)
-    }
-}
-/// Only recognized scalar field content enters imported metadata.
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ProtonPassFieldData {
-    #[serde(default)]
-    content: ProtonPassFieldScalar,
-    #[serde(default)]
-    totp_uri: ProtonPassFieldScalar,
-    #[serde(default)]
-    timestamp: ProtonPassFieldScalar,
-}
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum ProtonPassFieldScalar {
-    Text(SecretString),
-    Number(Number),
-    Unsupported(IgnoredAny),
-}
-impl Default for ProtonPassFieldScalar {
-    fn default() -> Self {
-        Self::Unsupported(IgnoredAny)
-    }
-}
-impl ProtonPassFieldScalar {
-    fn text(&self) -> Result<String, ExportFieldExclusion> {
-        match self {
-            Self::Text(value) if !value.expose_secret().trim().is_empty() => {
-                Ok(value.expose_secret().to_owned())
-            }
-            Self::Number(value) => Ok(value.to_string()),
-            Self::Text(_) => Err(ExportFieldExclusion::EmptyText),
-            Self::Unsupported(_) => Err(ExportFieldExclusion::UnsupportedValue),
-        }
-    }
-}
-impl ProtonPassField {
-    fn value(&self) -> Result<String, ExportFieldExclusion> {
-        let ProtonPassFieldContent::Object(data) = &self.data else {
-            return Err(ExportFieldExclusion::UnsupportedValue);
-        };
-        match self.field_type {
-            ProtonPassFieldKind::Totp => data.totp_uri.text(),
-            ProtonPassFieldKind::Timestamp => data.timestamp.text(),
-            ProtonPassFieldKind::Text | ProtonPassFieldKind::Hidden => data.content.text(),
-            ProtonPassFieldKind::Unsupported => Err(ExportFieldExclusion::UnsupportedValue),
-        }
-    }
-}
 struct ProtonPassNotes<'a> {
     notes: &'a mut String,
 }
@@ -245,13 +153,14 @@ impl ProtonPassNotes<'_> {
 struct ProtonPassMetadataSelection<'a> {
     primary_url: &'a str,
     username: &'a str,
+    extra_fields: ExtraFieldMetadata,
 }
 struct ProtonPassVaultItem<'a> {
     item: ProtonPassItem,
     vault_name: &'a str,
 }
 impl ProtonPassVaultItem<'_> {
-    fn metadata(&self, selection: &ProtonPassMetadataSelection<'_>) -> Vec<ImportMetadataEntry> {
+    fn metadata(&self, selection: ProtonPassMetadataSelection<'_>) -> Vec<ImportMetadataEntry> {
         let item = &self.item;
         let vault_name = self.vault_name;
         let primary_url = selection.primary_url;
@@ -299,24 +208,7 @@ impl ProtonPassVaultItem<'_> {
                     value: url.trim().to_owned().into(),
                 }),
         );
-        metadata.extend(
-            item.data
-                .extra_fields
-                .iter()
-                .enumerate()
-                .filter_map(|(index, field)| {
-                    let value = field.value().ok()?;
-                    let name = if field.field_name.trim().is_empty() {
-                        format!("field[{}]", index + 1)
-                    } else {
-                        format!("field.{}", field.field_name.trim())
-                    };
-                    Some(ImportMetadataEntry {
-                        key: name.into(),
-                        value: value.into(),
-                    })
-                }),
-        );
+        metadata.extend(selection.extra_fields.entries);
         if !item.files.is_empty() {
             metadata.push(ImportMetadataEntry {
                 key: "attachments_skipped".to_owned().into(),
@@ -328,6 +220,7 @@ impl ProtonPassVaultItem<'_> {
 }
 impl ProtonPassVaultItem<'_> {
     fn login(mut self) -> SecretValue {
+        let extra_fields = ExtraFieldMetadata::from(mem::take(&mut self.item.data.extra_fields));
         let item = &self.item;
 
         let content = &item.data.content;
@@ -347,17 +240,17 @@ impl ProtonPassVaultItem<'_> {
         .into_iter()
         .find(|candidate| !candidate.trim().is_empty())
         .map_or("", str::trim);
-        let mut metadata = self.metadata(&ProtonPassMetadataSelection {
-            primary_url: website_url.as_str(),
+        let metadata = self.metadata(ProtonPassMetadataSelection {
+            primary_url: &website_url,
             username,
+            extra_fields,
         });
-        if let Ok(name) = ImportMetadataEntry::try_from(SourceLabelMetadata {
+        let metadata = SourceLabelMetadata {
             key: "name",
             label: &item.data.metadata.name,
-            website_url: website_url.as_str(),
-        }) {
-            metadata.insert(0, name);
+            website_url: &website_url,
         }
+        .prepend_to(metadata);
         let username = username.to_owned();
         let mut notes = mem::take(&mut self.item.data.metadata.note);
         let content = &mut self.item.data.content;
@@ -372,11 +265,13 @@ impl ProtonPassVaultItem<'_> {
 }
 impl ProtonPassVaultItem<'_> {
     fn note(mut self) -> SecretValue {
+        let extra_fields = ExtraFieldMetadata::from(mem::take(&mut self.item.data.extra_fields));
         let item = &self.item;
 
-        let metadata = self.metadata(&ProtonPassMetadataSelection {
+        let metadata = self.metadata(ProtonPassMetadataSelection {
             primary_url: "",
             username: "",
+            extra_fields,
         });
         let title = item.data.metadata.name.trim().to_owned();
         let mut note = mem::take(&mut self.item.data.metadata.note);
@@ -386,15 +281,17 @@ impl ProtonPassVaultItem<'_> {
 }
 impl ProtonPassVaultItem<'_> {
     fn credit_card(mut self) -> ImportItemDisposition {
+        let extra_fields = ExtraFieldMetadata::from(mem::take(&mut self.item.data.extra_fields));
         let item = &self.item;
 
         let content = &item.data.content;
         let expiration = ImportedCardExpiry::from(ProtonPassExpiration {
             raw: &content.expiration_date,
         });
-        let mut metadata = self.metadata(&ProtonPassMetadataSelection {
+        let mut metadata = self.metadata(ProtonPassMetadataSelection {
             primary_url: "",
             username: "",
+            extra_fields,
         });
         if !content.pin.trim().is_empty() {
             metadata.push(ImportMetadataEntry {
@@ -497,7 +394,7 @@ impl ProtonPassExport {
 #[cfg(test)]
 mod tests {
     use super::ImportedCardExpiry;
-    use super::{ProtonPassExpiration, ProtonPassExport, ProtonPassField, ProtonPassItemKind};
+    use super::{ProtonPassExpiration, ProtonPassExport, ProtonPassItemKind};
     use crate::SecretValue;
 
     #[test]
@@ -512,36 +409,6 @@ mod tests {
         ));
         for malformed in ["0", "null", r#"{"login":null}"#] {
             assert!(serde_json::from_str::<ProtonPassItemKind>(malformed).is_err());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn dynamic_fields_keep_type_selection_and_exact_text() -> anyhow::Result<()> {
-        for (json, expected) in [
-            (
-                r#"{"type":"hidden","data":{"content":"  secret  "}}"#,
-                Some("  secret  "),
-            ),
-            (
-                r#"{"type":"totp","data":{"content":"ignored","totpUri":"otp"}}"#,
-                Some("otp"),
-            ),
-            (
-                r#"{"type":"timestamp","data":{"timestamp":123}}"#,
-                Some("123"),
-            ),
-            (r#"{"type":"unknown","data":{"content":"secret"}}"#, None),
-            (r#"{"type":"text","data":{"content":false}}"#, None),
-            (r#"{"type":"text","data":null}"#, None),
-            (r#"{"type":"text","data":42}"#, None),
-            (r#"{"type":"text","data":true}"#, None),
-            (r#"{"type":"text","data":"ignored"}"#, None),
-            (r#"{"type":"text","data":[]}"#, None),
-            (r#"{"type":"text","data":{"content":" "}}"#, None),
-        ] {
-            let field: ProtonPassField = serde_json::from_str(json)?;
-            assert_eq!(field.value().ok().as_deref(), expected);
         }
         Ok(())
     }
@@ -602,8 +469,7 @@ mod tests {
             anyhow::bail!("expected retained note")
         };
         assert_eq!(note.title, "Kept");
-        assert!(note.note.contains("retained"));
-        assert!(!note.note.contains("ignored"));
+        assert!(note.note == "## Proton Pass\n- field.known: retained");
         assert_eq!(plan.source_count, 1.into());
         assert_eq!(plan.skipped_unsupported, 0.into());
         Ok(())
