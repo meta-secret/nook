@@ -20,7 +20,7 @@ mod tests {
         VaultFormatErrorKind, VaultSyncError,
     };
 
-    use crate::{SecretPayloadErrorKind, SeedPhraseError};
+    use crate::{SecretPayloadErrorKind, SeedPhraseError, VaultYamlError};
     use age::DecryptError;
     use nook_event_log::EventQuarantineReason;
     use strum::ParseError;
@@ -35,7 +35,7 @@ mod tests {
         );
         assert_eq!(
             NookFailure::from(&SecretPayloadError::InvalidSeedPhrase(
-                SeedPhraseError::Yaml
+                SeedPhraseError::Yaml(VaultYamlError::Malformed)
             )),
             NookFailure::Vault(VaultFailure::SecretPayload(
                 SecretPayloadErrorKind::InvalidSeedPhrase

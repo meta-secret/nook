@@ -71,9 +71,9 @@ impl From<EventError> for VaultGenerationRecordError {
         match error {
             EventError::ActorSigningKeyMismatch { .. }
             | EventError::EventStoreIdMismatch { .. }
-            | EventError::KeyringControlInvalid(
-                KeyringControlError::AppIdMismatch(_) | KeyringControlError::KeyringMismatch { .. },
-            ) => Self::EventIdentity((&error).into()),
+            | EventError::KeyringControlInvalid(KeyringControlError::AppIdMismatch(_)) => {
+                Self::EventIdentity((&error).into())
+            }
             other => Self::Event(other),
         }
     }

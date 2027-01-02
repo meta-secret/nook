@@ -554,6 +554,27 @@ mod tests {
     }
 
     #[test]
+    fn out_of_range_catalog_bucket_preserves_its_diagnostic() -> anyhow::Result<()> {
+        use crate::VaultError;
+        let mut catalog = SecretSearchCatalog::default();
+        let bucket = SECRET_SEARCH_CATALOG_BUCKET_COUNT.into();
+        let Err(error) = catalog.restore_bucket_json(bucket, "{}") else {
+            anyhow::bail!("out-of-range bucket was admitted");
+        };
+        assert!(matches!(
+            &error,
+            VaultError::Session(SessionError::SearchCatalogInvalid(
+                SearchCatalogError::BucketOutOfRange(rejected)
+            )) if *rejected == bucket
+        ));
+        assert_eq!(
+            error.to_string(),
+            "Secret search catalog is invalid: bucket 64 is out of range"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn catalog_rejects_unknown_bucket_versions_and_mismatched_keys() {
         let mut catalog = SecretSearchCatalog::default();
         for invalid in [
