@@ -86,9 +86,7 @@ impl TryFrom<&str> for VaultTypeV2 {
         match value {
             "simple" => Ok(Self::Simple),
             "sentinel" => Ok(Self::Sentinel),
-            other => Err(ValidationError::UnknownVaultType {
-                vault_type: other.to_owned(),
-            }),
+            _ => Err(ValidationError::UnknownVaultType),
         }
     }
 }
@@ -161,9 +159,7 @@ impl TryFrom<&str> for ReplicationTypeV2 {
         match value {
             "personal" => Ok(Self::Personal),
             "shared" => Ok(Self::Shared),
-            other => Err(ValidationError::UnknownReplicationType {
-                replication_type: other.to_owned(),
-            }),
+            _ => Err(ValidationError::UnknownReplicationType),
         }
     }
 }
@@ -367,6 +363,8 @@ mod tests {
     use crate::{
         CreateSentinelRootShareRecordsRequest, RecordTypeDeclarationV1, SentinelShareEnvelope,
     };
+    use crate::{MultiDeviceError, NookFailure, ValidationKind, VaultRecordValidationError};
+    use std::error::Error;
 
     use std::slice;
 
@@ -523,19 +521,23 @@ mod tests {
         let auth = first.auth_record(&keys.secrets_key, &keys.members_key)?;
         let mut shares_with_auth = shares.clone();
         shares_with_auth.push(auth);
-        assert_eq!(
+        assert!(matches!(
             architecture.validate_records(&shares_with_auth),
-            Err(ValidationError::SentinelVaultHasFullKeyEnvelopes)
-        );
+            Err(VaultRecordValidationError::Policy(
+                ValidationError::SentinelVaultHasFullKeyEnvelopes
+            ))
+        ));
 
-        assert_eq!(
+        assert!(matches!(
             architecture.validate_records(
                 shares
                     .get(..1)
                     .unwrap_or_else(|| panic!("sentinel fixture must contain one share"))
             ),
-            Err(ValidationError::InvalidSentinelShareSet)
-        );
+            Err(VaultRecordValidationError::Policy(
+                ValidationError::InvalidSentinelShareSet
+            ))
+        ));
 
         let stale_readiness = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,
@@ -545,10 +547,12 @@ mod tests {
                 ready_participants: 1.into(),
             },
         );
-        assert_eq!(
+        assert!(matches!(
             stale_readiness.validate_records(&shares),
-            Err(ValidationError::InvalidSentinelShareSet)
-        );
+            Err(VaultRecordValidationError::Policy(
+                ValidationError::InvalidSentinelShareSet
+            ))
+        ));
 
         let mut duplicate_index = shares;
         let first_envelope = SentinelShareEnvelope::parse_sentinel_share_envelope(
@@ -568,10 +572,12 @@ mod tests {
             anyhow::bail!("sentinel fixture must contain two shares");
         };
         second_share.value = StoredRecordPayload::from(serde_json::to_string(&second_envelope)?);
-        assert_eq!(
+        assert!(matches!(
             architecture.validate_records(&duplicate_index),
-            Err(ValidationError::InvalidSentinelShareSet)
-        );
+            Err(VaultRecordValidationError::Policy(
+                ValidationError::InvalidSentinelShareSet
+            ))
+        ));
         Ok(())
     }
 
@@ -585,10 +591,12 @@ mod tests {
                 threshold: 2.into(),
             },
         )?;
-        assert_eq!(
+        assert!(matches!(
             VaultArchitecture::default().validate_records(&shares),
-            Err(ValidationError::SimpleVaultHasSentinelShares)
-        );
+            Err(VaultRecordValidationError::Policy(
+                ValidationError::SimpleVaultHasSentinelShares
+            ))
+        ));
         Ok(())
     }
 
@@ -608,14 +616,23 @@ mod tests {
             },
         );
 
-        assert_eq!(
-            sentinel.validate_records(slice::from_ref(&malformed)),
-            Err(ValidationError::InvalidSentinelShareSet)
+        let Err(error) = sentinel.validate_records(slice::from_ref(&malformed)) else {
+            panic!("malformed Sentinel share must not be accepted");
+        };
+        assert!(
+            error
+                .source()
+                .is_some_and(|cause| cause.is::<MultiDeviceError>())
         );
         assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::Validation(ValidationKind::InvalidSentinelShareSet)
+        );
+        assert!(!format!("{error} {error:?}").contains("not-a-share-envelope"));
+        assert!(matches!(
             VaultArchitecture::default().validate_records(&[malformed]),
-            Err(ValidationError::InvalidSentinelShareSet)
-        );
+            Err(VaultRecordValidationError::ShareSet(_))
+        ));
     }
 }
 

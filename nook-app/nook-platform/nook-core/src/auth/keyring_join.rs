@@ -19,7 +19,8 @@ use nook_auth2::{
     KeyringInvitationBindingRequest, LocalKeyringLog, MultiDeviceError,
 };
 use nook_event_log::{
-    EventError, KeyringControlOperation, KeyringControlState, KeyringMemberKeys, SigningIdentity,
+    EventError, KeyringControlError, KeyringControlOperation, KeyringControlState,
+    KeyringMemberKeys, SigningIdentity,
 };
 
 mod admission;
@@ -106,10 +107,9 @@ impl KeyringJoinKey<'_> {
                 local_log: self.local_log,
             }) {
             Ok(KeyringInvitationBinding::Adopt { .. }) => Ok(KeyringConnectionKey::CurrentAppKey),
-            Ok(KeyringInvitationBinding::AlreadyBound) => Err(EventError::KeyringControlInvalid(
-                "this browser already belongs to the keyring".to_owned(),
-            )
-            .into()),
+            Ok(KeyringInvitationBinding::AlreadyBound) => {
+                Err(EventError::from(KeyringControlError::AlreadyBound).into())
+            }
             Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. }) => {
                 Ok(KeyringConnectionKey::NewAppKey)
             }
@@ -199,14 +199,12 @@ impl KeyringJoinCompletion<'_> {
                         })?,
                 ))
             }
-            InstallationStanding::Revoked => Err(EventError::KeyringControlInvalid(
-                "this app key was removed from the keyring".to_owned(),
-            )
-            .into()),
-            InstallationStanding::NotListed => Err(EventError::KeyringControlInvalid(
-                "the keyring log holds no join request from this app key".to_owned(),
-            )
-            .into()),
+            InstallationStanding::Revoked => {
+                Err(EventError::from(KeyringControlError::AppRemoved).into())
+            }
+            InstallationStanding::NotListed => {
+                Err(EventError::from(KeyringControlError::JoinNotRequested).into())
+            }
         }
     }
 }

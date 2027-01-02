@@ -1,7 +1,7 @@
 //! Why one storage provider request failed: which request, and what its
 //! answer, or the lack of one, was.
 
-use http::StatusCode;
+use http::{StatusCode, status::InvalidStatusCode};
 use nook_i18n::keys;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -235,11 +235,11 @@ impl From<ProviderAnswer> for ProviderAnswerWire {
 }
 
 /// Why a decoded provider answer was rejected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum ProviderAnswerMismatch {
     /// The number is no HTTP status.
     #[error("provider answer status is not an HTTP status")]
-    InvalidStatus,
+    InvalidStatus(#[from] InvalidStatusCode),
     /// The meaning is not what the status means.
     #[error("provider answer meaning does not match its status")]
     MeaningMismatch,
@@ -249,10 +249,11 @@ impl TryFrom<ProviderAnswerWire> for ProviderAnswer {
     type Error = ProviderAnswerMismatch;
 
     fn try_from(wire: ProviderAnswerWire) -> Result<Self, Self::Error> {
-        match StatusCode::from_u16(wire.status).map(Self::from) {
-            Ok(answer) if wire.meaning == StatusMeaning::from(answer) => Ok(answer),
-            Ok(_) => Err(ProviderAnswerMismatch::MeaningMismatch),
-            Err(_) => Err(ProviderAnswerMismatch::InvalidStatus),
+        let answer = Self::from(StatusCode::from_u16(wire.status)?);
+        if wire.meaning == StatusMeaning::from(answer) {
+            Ok(answer)
+        } else {
+            Err(ProviderAnswerMismatch::MeaningMismatch)
         }
     }
 }

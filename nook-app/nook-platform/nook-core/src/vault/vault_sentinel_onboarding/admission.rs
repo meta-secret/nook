@@ -4,6 +4,7 @@ use crate::{
     ActiveVaultScope, AppKey, AuthProvidersSnapshot, MultiDeviceError, ProviderVaultScope,
     SentinelGenesisDeliveryRecipient, StorageProvider, StoredSecretRecord,
 };
+use nook_auth2::SentinelPayloadError;
 
 /// Exact package and recipient observations for a consuming admission attempt.
 /// ```compile_fail
@@ -62,8 +63,10 @@ impl CheckedOnboardingRecipient<'_> {
         let mut provider: StorageProvider = identity
             .open_compressed_json(&package.provider_snapshot)
             .map_err(|error| match error {
-                MultiDeviceError::InvalidCompressedPayload => {
-                    MultiDeviceError::InvalidSentinelGenesisPayload
+                MultiDeviceError::InvalidCompressedPayload(source) => {
+                    MultiDeviceError::InvalidSentinelGenesisPayload(
+                        SentinelPayloadError::Compression(source),
+                    )
                 }
                 other => other,
             })?;
@@ -111,7 +114,7 @@ mod tests {
                 identity: &fixture.member
             }
             .accept(),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
         ));
         Ok(())
     }
@@ -131,7 +134,7 @@ mod tests {
                 identity: &fixture.member
             }
             .accept(),
-            Err(MultiDeviceError::InvalidSentinelGenesisSignature)
+            Err(MultiDeviceError::InvalidSentinelGenesisSignature(_))
         ));
         Ok(())
     }
@@ -168,7 +171,7 @@ mod tests {
                 identity: &fixture.member
             }
             .accept(),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
         ));
         Ok(())
     }

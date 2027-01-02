@@ -22,7 +22,7 @@ pub enum PasskeyDetailReadError {
     ConflictingReplacements,
     #[error("The selected passkey replacement history is inconsistent.")]
     BrokenLineage,
-    #[error(transparent)]
+    #[error("{0}")]
     Vault(#[from] VaultError),
 }
 

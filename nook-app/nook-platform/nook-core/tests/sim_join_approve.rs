@@ -58,9 +58,7 @@ fn rejected_decisions_preserve_the_request_and_world() -> anyhow::Result<()> {
         .store
         .load_graph(approved.device.store_id())?;
     let mut resolved = VaultMetaState::default();
-    VaultMetaGraphProjection::from(&graph)
-        .materialize(&mut resolved)
-        .map_err(VaultError::from)?;
+    VaultMetaGraphProjection::from(&graph).materialize(&mut resolved)?;
     assert!(resolved.enrolled_devices.contains_key(joiner.app_id()));
     assert!(!resolved.joins.contains_key(joiner.app_id()));
     Ok(())

@@ -4,7 +4,7 @@ use super::migration::VaultGenerationChange;
 use super::{
     EventStorageBytes, KeyringEvent, KeyringId, StoreId, VaultFormatDocument,
     VaultGenerationImage as Image, VaultGenerationMigrationError as Error,
-    VaultGenerationStoreV1 as Store, VaultGenerationValueV1 as Value,
+    VaultGenerationRecordError, VaultGenerationStoreV1 as Store, VaultGenerationValueV1 as Value,
 };
 use crate::{ProjectionMigration, StoredVaultYaml};
 use nook_auth2::{LocalKeyStore, LocalKeyStoreVersions};
@@ -106,13 +106,15 @@ impl Value {
         match store {
             Store::Vault if key == "local_identity_keyring_v1" => {
                 let raw = self.text()?;
-                let header: Header = serde_json::from_str(raw).map_err(|_| invalid)?;
+                let header: Header =
+                    serde_json::from_str(raw).map_err(VaultGenerationRecordError::from)?;
                 match header {
                     Header::Tagged { .. } => Ok(Row::Preserve),
                     Header::Numeric { .. } => {
-                        let store = LocalKeyStore::migrate_v3_6_0(raw).map_err(|_| invalid)?;
+                        let store = LocalKeyStore::migrate_v3_6_0(raw)
+                            .map_err(VaultGenerationRecordError::from)?;
                         let tagged = serde_json::to_string(&LocalKeyStoreVersions::from(store))
-                            .map_err(|_| invalid)?;
+                            .map_err(VaultGenerationRecordError::Serialize)?;
                         Ok(Row::Replace(Replacement::Record(Self::Text(tagged))))
                     }
                 }
@@ -121,10 +123,10 @@ impl Value {
                 let Some(id) = key.strip_prefix("vault:") else {
                     return Ok(Row::Preserve);
                 };
-                let store = StoreId::parse(id).map_err(|_| invalid)?;
+                let store = StoreId::parse(id).map_err(VaultGenerationRecordError::Validation)?;
                 match VaultFormatDocument::from(self.text()?)
                     .migrate_v1(&store)
-                    .map_err(|_| invalid)?
+                    .map_err(VaultGenerationRecordError::Projection)?
                 {
                     ProjectionMigration::Current => Ok(Row::Preserve),
                     ProjectionMigration::Converted(document) => {
@@ -137,13 +139,20 @@ impl Value {
                     return Ok(Row::Preserve);
                 };
                 let (keyring, _) = scope.split_once(':').ok_or(invalid)?;
-                let keyring = KeyringId::parse(keyring).map_err(|_| invalid)?;
+                let keyring =
+                    KeyringId::parse(keyring).map_err(VaultGenerationRecordError::Validation)?;
                 let bytes = EventStorageBytes::from(self.text()?.as_bytes().to_vec());
-                match KeyringEvent::migrate_storage_bytes(&bytes, &keyring).map_err(|_| invalid)? {
+                match KeyringEvent::migrate_storage_bytes(&bytes, &keyring)
+                    .map_err(VaultGenerationRecordError::from)?
+                {
                     KeyringEventMigration::Current => Ok(Row::Preserve),
                     KeyringEventMigration::Migrated(event) => {
-                        let bytes = event.serialize_storage_yaml().map_err(|_| invalid)?;
-                        let yaml = String::from_utf8(bytes.into()).map_err(|_| invalid)?;
+                        let bytes = event
+                            .serialize_storage_yaml()
+                            .map_err(VaultGenerationRecordError::from)?;
+                        let yaml = String::from_utf8(bytes.into()).map_err(|error| {
+                            VaultGenerationRecordError::EventText(error.utf8_error())
+                        })?;
                         Ok(Row::Replace(Replacement::Record(Self::Text(yaml))))
                     }
                 }
@@ -339,7 +348,10 @@ mod tests {
             (Store::Vault, "signing_seed", "rejected"),
         ] {
             let source = Baseline::image(vec![(store, name, Value::Text(raw.to_owned()))])?;
-            assert_eq!(plan.validate_source(&source), Err(Error::InvalidRecord));
+            assert!(matches!(
+                plan.validate_source(&source),
+                Err(Error::InvalidRecord)
+            ));
             assert!(matches!(plan.execute(&source), Err(Error::InvalidRecord)));
         }
         Ok(())

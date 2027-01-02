@@ -7,6 +7,8 @@ mod baseline;
 mod fingerprint;
 mod local_key_store;
 mod migration;
+mod record_error;
+pub use record_error::{VaultGenerationMigrationError, VaultGenerationRecordError};
 mod vault_key;
 pub use migration::{VaultMigrationPlan, VerifiedVaultGeneration};
 
@@ -19,13 +21,13 @@ use std::collections::BTreeMap;
 use crate::format_history::{FormatChange, FormatHistory, FormatHistoryError};
 use semver::Version;
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 use tsify::Tsify;
 use zeroize::Zeroizing;
 
 use crate::{
-    AgeArmoredCiphertext, EventStorageBytes, KeyringDirectory, KeyringEvent, KeyringId, StoreId,
-    VaultCrypto, VaultEvent, VaultFormatDocument,
+    AgeArmoredCiphertext, DeviceAccessProfile, DeviceAccessProfileDecodeResult, EventStorageBytes,
+    KeyringDirectory, KeyringEvent, KeyringId, StoreId, VaultCrypto, VaultEvent,
+    VaultFormatDocument,
 };
 
 /// Physical format identity is independent of the projection schema and save revision.
@@ -270,7 +272,7 @@ impl VersionFamily for VaultGenerationValueVersions {
 impl VaultGenerationValueV1 {
     pub(crate) fn validate_outbox_index(&self) -> Result<(), VaultGenerationMigrationError> {
         let pending = serde_json::from_str::<Vec<String>>(self.text()?)
-            .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+            .map_err(VaultGenerationRecordError::from)?;
         let pending = Zeroizing::new(pending);
         match pending.as_slice() {
             [] => Ok(()),
@@ -284,24 +286,6 @@ impl VaultGenerationValueV1 {
             Self::Bytes(_) | Self::TextList(_) => Err(VaultGenerationMigrationError::InvalidRecord),
         }
     }
-}
-
-/// Errors deliberately contain no row keys, event bytes, decrypted values or
-/// parser diagnostics, all of which can contain user-identifying information.
-#[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
-pub enum VaultGenerationMigrationError {
-    #[error("The source and target have no unique, complete adjacent migration path")]
-    InvalidPath,
-    #[error("The source generation is missing an object store")]
-    MissingStore,
-    #[error("The source generation contains duplicate object keys")]
-    DuplicateKey,
-    #[error("Sync pending edits in the previous release before upgrading")]
-    PendingOutbox,
-    #[error("A stored record cannot be opened by this release")]
-    InvalidRecord,
-    #[error("The observed generation differs from the expected image")]
-    ImageMismatch,
 }
 
 type RecordMap = BTreeMap<String, VaultGenerationValue>;
@@ -405,27 +389,30 @@ impl VaultGenerationImage {
             .ok_or(VaultGenerationMigrationError::MissingStore)?;
         Self::validate_keyring(vault)?;
         for (key, value) in vault {
-            if (key == "device_access_profile" || key.starts_with("device_access_profile:"))
-                && !matches!(
-                    crate::DeviceAccessProfile::decode(value.text()?),
-                    crate::DeviceAccessProfileDecodeResult::Current(_)
-                )
-            {
-                return Err(VaultGenerationMigrationError::InvalidRecord);
+            if key == "device_access_profile" || key.starts_with("device_access_profile:") {
+                match DeviceAccessProfile::decode(value.text()?) {
+                    DeviceAccessProfileDecodeResult::Current(_) => {}
+                    DeviceAccessProfileDecodeResult::FutureVersion => {
+                        return Err(VaultGenerationMigrationError::InvalidRecord);
+                    }
+                    DeviceAccessProfileDecodeResult::Invalid(error) => {
+                        return Err(VaultGenerationRecordError::DeviceAccess(error).into());
+                    }
+                }
             }
             if key.starts_with("secret_search_v2:") {
                 let envelope = AgeArmoredCiphertext::parse(value.text()?)
-                    .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+                    .map_err(VaultGenerationRecordError::Validation)?;
                 if !VaultCrypto::is_search_catalog_envelope(&envelope) {
                     return Err(VaultGenerationMigrationError::InvalidRecord);
                 }
             }
             if let Some(id) = key.strip_prefix("vault:") {
                 let expected =
-                    StoreId::parse(id).map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+                    StoreId::parse(id).map_err(VaultGenerationRecordError::Validation)?;
                 VaultFormatDocument::from(value.text()?)
                     .validate_for_store(&expected)
-                    .map_err(|_| VaultGenerationMigrationError::InvalidRecord)?;
+                    .map_err(VaultGenerationRecordError::Projection)?;
             }
         }
         for (key, value) in self.rows(VaultGenerationStore::Events) {
@@ -435,12 +422,12 @@ impl VaultGenerationImage {
     }
 
     fn validate_keyring(vault: &RecordMap) -> Result<(), VaultGenerationMigrationError> {
-        let invalid = VaultGenerationMigrationError::InvalidRecord;
         let directory = match vault.get(KeyringDirectoryV1::STORAGE_KEY) {
             Some(value) => KeyringDirectory::try_from(
-                KeyringDirectoryV1::decode(value.text()?).map_err(|_| invalid)?,
+                KeyringDirectoryV1::decode(value.text()?)
+                    .map_err(VaultGenerationRecordError::from)?,
             )
-            .map_err(|_| invalid)?,
+            .map_err(VaultGenerationRecordError::from)?,
             None => KeyringDirectory::empty(),
         };
         if let Some(value) = vault.get("local_identity_keyring_v1") {
@@ -449,7 +436,7 @@ impl VaultGenerationImage {
                 if !directory.keyrings().iter().any(|keyring| {
                     &keyring.keyring_id == entry.keyring_id() && keyring.has_app_id(entry.app_id())
                 }) {
-                    return Err(invalid);
+                    return Err(VaultGenerationMigrationError::InvalidRecord);
                 }
             }
         }
@@ -460,40 +447,50 @@ impl VaultGenerationImage {
         key: &str,
         value: &VaultGenerationValue,
     ) -> Result<(), VaultGenerationMigrationError> {
-        let invalid = VaultGenerationMigrationError::InvalidRecord;
         if let Some(key) = key.strip_prefix("event:") {
-            let (scope, id) = key.split_once(':').ok_or(invalid)?;
-            let store = StoreId::parse(scope).map_err(|_| invalid)?;
+            let (scope, id) = key
+                .split_once(':')
+                .ok_or(VaultGenerationMigrationError::InvalidRecord)?;
+            let store = StoreId::parse(scope).map_err(VaultGenerationRecordError::Validation)?;
             if store.as_str() != scope {
-                return Err(invalid);
+                return Err(VaultGenerationMigrationError::InvalidRecord);
             }
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
-            let event = VaultEvent::parse_event_storage_bytes(&bytes).map_err(|_| invalid)?;
-            event.validate_encrypted_payloads().map_err(|_| invalid)?;
+            let event = VaultEvent::parse_event_storage_bytes(&bytes)
+                .map_err(VaultGenerationRecordError::from)?;
+            event
+                .validate_encrypted_payloads()
+                .map_err(VaultGenerationRecordError::from)?;
             if event
                 .validate_envelope(&store)
-                .map_err(|_| invalid)?
+                .map_err(VaultGenerationRecordError::from)?
                 .as_str()
                 != id
             {
-                return Err(invalid);
+                return Err(VaultGenerationMigrationError::InvalidRecord);
             }
         } else if let Some(key) = key.strip_prefix("identity_event:") {
-            let (scope, id) = key.split_once(':').ok_or(invalid)?;
-            let keyring = KeyringId::parse(scope).map_err(|_| invalid)?;
+            let (scope, id) = key
+                .split_once(':')
+                .ok_or(VaultGenerationMigrationError::InvalidRecord)?;
+            let keyring =
+                KeyringId::parse(scope).map_err(VaultGenerationRecordError::Validation)?;
             if keyring.as_str() != scope {
-                return Err(invalid);
+                return Err(VaultGenerationMigrationError::InvalidRecord);
             }
             let bytes = EventStorageBytes::from(value.text()?.as_bytes().to_vec());
-            let event = KeyringEvent::parse_storage_bytes(&bytes).map_err(|_| invalid)?;
-            event.validate_encrypted_payloads().map_err(|_| invalid)?;
+            let event = KeyringEvent::parse_storage_bytes(&bytes)
+                .map_err(VaultGenerationRecordError::from)?;
+            event
+                .validate_encrypted_payloads()
+                .map_err(VaultGenerationRecordError::from)?;
             if event
                 .validate_envelope(&keyring)
-                .map_err(|_| invalid)?
+                .map_err(VaultGenerationRecordError::from)?
                 .as_str()
                 != id
             {
-                return Err(invalid);
+                return Err(VaultGenerationMigrationError::InvalidRecord);
             }
         }
         Ok(())
@@ -571,10 +568,12 @@ mod tests {
                 r#"{"version":1}"#,
                 r#"{"version":1,"passkey":{"createdAt":"2026-06-21T00:00:00Z"},"verifiedVaults":[]}"#,
             ] {
-                assert_eq!(
+                assert!(matches!(
                     profile(old)?.validate_migration(),
-                    Err(VaultGenerationMigrationError::InvalidRecord)
-                );
+                    Err(VaultGenerationMigrationError::Record(
+                        VaultGenerationRecordError::DeviceAccess(_)
+                    ))
+                ));
             }
         }
         Ok(())
@@ -647,10 +646,10 @@ mod tests {
             "event:store_requestvlt1:wrong",
             VaultGenerationValue::Text(text),
         )])?;
-        assert_eq!(
+        assert!(matches!(
             wrong.validate_migration(),
             Err(VaultGenerationMigrationError::InvalidRecord)
-        );
+        ));
         Ok(())
     }
 
@@ -801,10 +800,10 @@ mod tests {
                 VaultGenerationValue::Text("1".to_owned()),
             )],
         ] {
-            assert_eq!(
+            assert!(matches!(
                 source.verify(&SourceFixture::image(rows)?),
                 Err(VaultGenerationMigrationError::ImageMismatch)
-            );
+            ));
         }
         Ok(())
     }
@@ -812,7 +811,7 @@ mod tests {
     #[test]
     fn admission_rejects_unknown_rows_pending_writes_and_unopenable_records() -> anyhow::Result<()>
     {
-        use VaultGenerationMigrationError::{InvalidRecord, PendingOutbox};
+        use VaultGenerationMigrationError::{InvalidRecord, PendingOutbox, Record};
         use VaultGenerationStoreV1::{Events, Outbox, Vault};
         for (store, key, value, error) in [
             (Vault, "unknown_row", "unrecognized", InvalidRecord),
@@ -858,8 +857,16 @@ mod tests {
                 key,
                 VaultGenerationValue::Text(value.to_owned()),
             )])?;
-            assert_eq!(source.validate_migration(), Err(error));
-            assert!(matches!(SourceFixture::isolate(&source), Err(actual) if actual == error));
+            for result in [
+                source.validate_migration(),
+                SourceFixture::isolate(&source).map(|_| ()),
+            ] {
+                assert!(matches!(
+                    (&error, result),
+                    (PendingOutbox, Err(PendingOutbox))
+                        | (InvalidRecord, Err(InvalidRecord | Record(_)))
+                ));
+            }
             assert_eq!(source.rows(store).count(), 1);
         }
         Ok(())

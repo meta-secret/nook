@@ -1,5 +1,6 @@
 //! Apply a verified snapshot to the local keyring that already owns this vault or app.
 use super::VerifiedVaultReconciliation;
+use nook_auth2::DeviceIdentityFailure;
 use nook_auth2::{
     AppKeyMembership, DeviceSigningPublicKey, Keyring, KeyringDirectory, KeyringDirectoryRejection,
     KeyringDirectoryResolution, KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch,
@@ -115,7 +116,7 @@ impl VerifiedVaultReconciliation<'_> {
                 }
                 Some(_) => {
                     return Err(MultiDeviceError::InvalidDeviceIdentity(
-                        "keyring member differs from the verified vault".to_owned(),
+                        DeviceIdentityFailure::MemberMismatch,
                     ));
                 }
                 // An unapproved app ID cannot claim an active member's auth ID.

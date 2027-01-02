@@ -10,6 +10,7 @@ use crate::{
     DeviceSigningPublicKey, KeyringMember, MemberLabel, MemberLabelState, VaultKeys,
     VaultMetaState, VaultOperation,
 };
+use nook_auth2::DeviceIdentityFailure;
 use nook_auth2::{Keyring, KeyringVaultGenesisRecordsRequest, MultiDeviceError};
 
 /// Inputs for the immutable Simple-vault keyring roster written at genesis.
@@ -52,7 +53,7 @@ impl<'a> TryFrom<&'a SimpleKeyringGenesisOperationsInput<'a>> for GenesisRoster<
         match request.current_signing_public_key {
             DeviceSigningPublicKey::Unavailable => {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "the current app is missing its event signing public key".to_owned(),
+                    DeviceIdentityFailure::AppSignerMissing,
                 ));
             }
             DeviceSigningPublicKey::Ed25519Hex(_)
@@ -60,7 +61,7 @@ impl<'a> TryFrom<&'a SimpleKeyringGenesisOperationsInput<'a>> for GenesisRoster<
                     || &current.signing_public_key == request.current_signing_public_key => {}
             DeviceSigningPublicKey::Ed25519Hex(_) => {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "the current signer does not match the enrolled app".to_owned(),
+                    DeviceIdentityFailure::AppSignerMismatch,
                 ));
             }
         }
@@ -90,9 +91,7 @@ impl GenesisRoster<'_> {
         member: &KeyringMember,
     ) -> nook_auth2::MultiDeviceResult<VaultOperation> {
         let envelopes = self.grants.auth.get(&member.auth_id).ok_or_else(|| {
-            MultiDeviceError::InvalidDeviceIdentity(
-                "keyring genesis is missing a member authorization envelope".to_owned(),
-            )
+            MultiDeviceError::InvalidDeviceIdentity(DeviceIdentityFailure::GenesisEnvelopeMissing)
         })?;
         let signing_public_key = match &member.signing_public_key {
             key if key.is_empty() && &member.app_id == self.request.current_app_id => {
@@ -101,7 +100,7 @@ impl GenesisRoster<'_> {
             }
             key if key.is_empty() => {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring member is missing its event signing public key".to_owned(),
+                    DeviceIdentityFailure::MemberSignerMissing,
                 ));
             }
             key => key,

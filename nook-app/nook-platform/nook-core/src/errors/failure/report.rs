@@ -597,12 +597,15 @@ mod tests {
     #[test]
     fn invite_decryption_and_authorization_keep_actionable_messages() {
         use crate::EnrollmentError;
+        use nook_auth2::{EnrollmentCodeError, EnrollmentDecryptionError};
 
         let operation = MessageKey::from(keys::AuthStorageKey::SyncFailed);
         for (step, cause, key) in [
             (
                 InviteJoinStep::PayloadDecryption,
-                NookFailure::from(&EnrollmentError::WrongPassword),
+                NookFailure::from(&EnrollmentError::WrongPassword(
+                    EnrollmentDecryptionError::Payload,
+                )),
                 MessageKey::from(keys::ReceiverKey::UnlockFailed),
             ),
             (
@@ -612,7 +615,7 @@ mod tests {
             ),
             (
                 InviteJoinStep::PayloadDecryption,
-                NookFailure::from(&EnrollmentError::InvalidCode),
+                NookFailure::from(&EnrollmentError::InvalidCode(EnrollmentCodeError::Invalid)),
                 MessageKey::from(keys::ReceiverKey::Unavailable),
             ),
             (

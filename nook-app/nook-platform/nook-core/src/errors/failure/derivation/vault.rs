@@ -1,17 +1,28 @@
 //! Vault storage, session, and payload errors become vault failures;
 //! rejected inputs become validation failures.
 
-use super::super::{NookFailure, VaultFailure};
+use super::super::{EngineFailure, EnginePrecondition, NookFailure, VaultFailure};
 use crate::{
-    DatabaseError, DatabaseErrorKind, EnrollmentError, EnrollmentErrorKind, PasswordError,
-    PasswordErrorKind, SecretPayloadError, SecretPayloadErrorKind, SessionError, SessionErrorKind,
-    ValidationError, ValidationKind, VaultEpochError, VaultEpochErrorKind, VaultError,
-    VaultFormatError, VaultFormatErrorKind, VaultSyncError, VaultSyncErrorKind,
+    DatabaseError, DatabaseErrorKind, DriveInviteError, EnrollmentError, EnrollmentErrorKind,
+    MultiDeviceErrorKind, PasswordError, PasswordErrorKind, SecretImportError, SecretPayloadError,
+    SecretPayloadErrorKind, SeedPhraseError, SessionError, SessionErrorKind, ValidationError,
+    ValidationKind, VaultEpochError, VaultEpochErrorKind, VaultError, VaultFormatError,
+    VaultFormatErrorKind, VaultHistoryError, VaultRecordValidationError, VaultSyncError,
+    VaultSyncErrorKind,
 };
 
 impl From<&VaultError> for NookFailure {
     fn from(error: &VaultError) -> Self {
         match error {
+            VaultError::History(error) => Self::Vault(VaultFailure::MultiDevice(match error {
+                VaultHistoryError::SigningActor(_) => MultiDeviceErrorKind::InvalidMemberId,
+                VaultHistoryError::Roster(_)
+                | VaultHistoryError::Order(_)
+                | VaultHistoryError::MissingEvent(_)
+                | VaultHistoryError::SignedHistory(_) => {
+                    MultiDeviceErrorKind::InvalidDeviceIdentity
+                }
+            })),
             VaultError::Event(inner) => Self::from(inner),
             VaultError::Enrollment(inner) => Self::from(inner),
             VaultError::Validation(inner) => Self::from(inner),
@@ -36,6 +47,17 @@ impl From<&ValidationError> for NookFailure {
     }
 }
 
+impl From<&DriveInviteError> for NookFailure {
+    fn from(error: &DriveInviteError) -> Self {
+        match error {
+            DriveInviteError::Enrollment(error) => Self::from(error),
+            DriveInviteError::Time(_) => {
+                Self::Vault(VaultFailure::Enrollment(EnrollmentErrorKind::InvalidCode))
+            }
+        }
+    }
+}
+
 impl From<&EnrollmentError> for NookFailure {
     fn from(error: &EnrollmentError) -> Self {
         Self::Vault(VaultFailure::Enrollment(EnrollmentErrorKind::from(error)))
@@ -48,14 +70,37 @@ impl From<&PasswordError> for NookFailure {
     }
 }
 
+impl From<&SecretImportError> for NookFailure {
+    fn from(error: &SecretImportError) -> Self {
+        match error {
+            SecretImportError::Validation(cause) => Self::from(cause),
+            SecretImportError::Crypto(cause) => Self::from(cause),
+            SecretImportError::GenerateId(cause) => Self::from(cause),
+            SecretImportError::Payload(cause) => Self::from(cause),
+            SecretImportError::MissingType(_)
+            | SecretImportError::AmbiguousPasskey
+            | SecretImportError::InvalidBatchPosition
+            | SecretImportError::MismatchedRecord => Self::Engine(EngineFailure::Precondition(
+                EnginePrecondition::StateInvariant,
+            )),
+        }
+    }
+}
+
 impl From<&SecretPayloadError> for NookFailure {
     fn from(error: &SecretPayloadError) -> Self {
         match error {
             SecretPayloadError::Validation(inner) => Self::from(inner),
-            SecretPayloadError::UnknownSecretType { .. }
+            SecretPayloadError::InvalidSeedPhrase(SeedPhraseError::Empty) => {
+                Self::Validation(ValidationKind::Bip39Empty)
+            }
+            SecretPayloadError::InvalidSeedPhrase(SeedPhraseError::Invalid(_)) => {
+                Self::Validation(ValidationKind::Bip39Invalid)
+            }
+            SecretPayloadError::UnknownSecretType(_)
             | SecretPayloadError::InvalidLogin
             | SecretPayloadError::InvalidApiKey
-            | SecretPayloadError::InvalidSeedPhrase
+            | SecretPayloadError::InvalidSeedPhrase(SeedPhraseError::Yaml)
             | SecretPayloadError::InvalidSecureNote
             | SecretPayloadError::InvalidPasskey { .. }
             | SecretPayloadError::InvalidPasskeyYaml
@@ -84,7 +129,7 @@ impl From<&DatabaseError> for NookFailure {
             DatabaseError::VaultCrypto(inner) => Self::from(inner),
             DatabaseError::SecretPayload(inner) => Self::from(inner),
             DatabaseError::Validation(inner) => Self::from(inner),
-            DatabaseError::MissingSecretType { .. } => {
+            DatabaseError::MissingSecretType => {
                 Self::Vault(VaultFailure::Database(DatabaseErrorKind::from(error)))
             }
         }
@@ -117,9 +162,19 @@ impl From<&VaultEpochError> for NookFailure {
             VaultEpochError::VaultCrypto(inner) => Self::from(inner),
             VaultEpochError::SecretPayload(inner) => Self::from(inner),
             VaultEpochError::Validation(inner) => Self::from(inner),
-            VaultEpochError::MemberRecordsSerialize(_)
-            | VaultEpochError::MissingSecretType { .. } => {
+            VaultEpochError::MemberRecordsSerialize(_) | VaultEpochError::MissingSecretType => {
                 Self::Vault(VaultFailure::VaultEpoch(VaultEpochErrorKind::from(error)))
+            }
+        }
+    }
+}
+
+impl From<&VaultRecordValidationError> for NookFailure {
+    fn from(error: &VaultRecordValidationError) -> Self {
+        match error {
+            VaultRecordValidationError::Policy(cause) => Self::from(cause),
+            VaultRecordValidationError::ShareSet(_) => {
+                Self::Validation(ValidationKind::InvalidSentinelShareSet)
             }
         }
     }

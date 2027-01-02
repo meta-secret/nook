@@ -106,10 +106,10 @@ mod tests {
             "companion-pairing-activation:unknown:providers",
             &format!("companion-pairing-activation:{digest}:unknown"),
         ] {
-            assert_eq!(
+            assert!(matches!(
                 VaultGenerationImage::validate_vault_key(key),
                 Err(VaultGenerationMigrationError::InvalidRecord)
-            );
+            ));
         }
     }
 }

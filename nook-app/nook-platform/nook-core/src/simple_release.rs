@@ -202,8 +202,14 @@ struct Entry {
 struct Release(Version);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("invalid Simple release tag")]
-struct InvalidSimpleReleaseTag;
+enum InvalidSimpleReleaseTag {
+    #[error("invalid Simple release tag")]
+    MissingPrefix,
+    #[error("invalid Simple release tag")]
+    InvalidVersion,
+    #[error("invalid Simple release tag")]
+    BeforeBaseline,
+}
 
 impl TryFrom<String> for Release {
     type Error = InvalidSimpleReleaseTag;
@@ -217,13 +223,16 @@ impl TryFrom<&str> for Release {
     type Error = InvalidSimpleReleaseTag;
 
     fn try_from(tag: &str) -> Result<Self, Self::Error> {
-        let tag = tag.strip_prefix('v').ok_or(InvalidSimpleReleaseTag)?;
-        let version = Version::parse(tag).map_err(|_| InvalidSimpleReleaseTag)?;
+        let tag = tag
+            .strip_prefix('v')
+            .ok_or(InvalidSimpleReleaseTag::MissingPrefix)?;
+        // A semver diagnostic can quote a rejected character from the supplied tag.
+        let version = Version::parse(tag).map_err(|_| InvalidSimpleReleaseTag::InvalidVersion)?;
         version
             .cmp_precedence(&Self::BASELINE)
             .is_ge()
             .then_some(Self(version))
-            .ok_or(InvalidSimpleReleaseTag)
+            .ok_or(InvalidSimpleReleaseTag::BeforeBaseline)
     }
 }
 
@@ -545,7 +554,7 @@ mod tests {
     fn invalid_tag_diagnostics_exclude_the_supplied_tag() {
         assert!(matches!(
             Release::try_from("sensitive-input".to_owned()),
-            Err(InvalidSimpleReleaseTag)
+            Err(InvalidSimpleReleaseTag::MissingPrefix)
         ));
         assert!(Release::try_from("v3.0.1".to_owned()).is_ok());
     }

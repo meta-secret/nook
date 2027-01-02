@@ -12,7 +12,8 @@ use crate::{
     VaultOperation, VaultRecordView,
 };
 use nook_auth2::{
-    BuildMembersRecordsRequest, MultiDeviceError, ResolveMemberRosterRequest, VaultMember,
+    BuildMembersRecordsRequest, MultiDeviceError, ResolveMemberRosterRequest,
+    VaultDecryptionSetupError, VaultMember,
 };
 use nook_event_log::{
     EpochCheckpointIssue, EpochCheckpointRequirement, EventError, VaultOperationV2,
@@ -58,12 +59,11 @@ impl<'a> SecretEpochReencryption<'a> {
         let mut out = Vec::new();
         for record in records {
             let RecordTypeDeclarationV1::Secret(secret_type) = record.secret_type else {
-                return Err(VaultEpochError::MissingSecretType {
-                    key: record.key.to_string(),
-                });
+                return Err(VaultEpochError::MissingSecretType);
             };
             let armored = AgeArmoredCiphertext::try_from(&record.value)
-                .map_err(|error| VaultCryptoError::DecryptSetup(error.to_string()))?;
+                .map_err(VaultDecryptionSetupError::Armor)
+                .map_err(VaultCryptoError::DecryptSetup)?;
             let plaintext = old_crypto.decrypt_value(&armored)?;
             let value = SecretValue::from_yaml_str(secret_type, plaintext.as_str())?;
             let identity_fingerprint = value.identity_fingerprint(new_secrets_key)?;
@@ -109,7 +109,8 @@ impl<'a> VaultNameEpochReencryption<'a> {
             return Ok(crate::EpochVaultName::Unnamed);
         };
         let armored = AgeArmoredCiphertext::try_from(name)
-            .map_err(|error| VaultCryptoError::DecryptSetup(error.to_string()))?;
+            .map_err(VaultDecryptionSetupError::Armor)
+            .map_err(VaultCryptoError::DecryptSetup)?;
         let plaintext = VaultCrypto::new(self.old_secrets_key)?.decrypt_value(&armored)?;
         let ciphertext = VaultCrypto::new(self.new_secrets_key)?.encrypt_value(&plaintext)?;
         drop(plaintext);
@@ -539,7 +540,7 @@ mod tests {
                 owner,
                 joiner,
                 old_keys,
-                records: state.to_stored_records(),
+                records: state.to_stored_records()?,
             })
         }
 
@@ -691,7 +692,7 @@ mod tests {
         })?;
         assert_ne!(state.auth, old_grants);
         assert_eq!(state.members.len(), 2);
-        let replayed = state.to_stored_records();
+        let replayed = state.to_stored_records()?;
         for identity in [&owner, &joiner] {
             assert_eq!(
                 VaultRecordView::from(replayed.as_slice()).secrets_key(identity)?,

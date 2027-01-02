@@ -3,7 +3,7 @@ mod migration;
 pub use migration::ProjectionMigration;
 
 use super::{VaultName, VaultNameVersions, VaultStoreIdentity, VaultStoreIdentityVersions};
-use crate::errors::{VaultFormatError, VaultFormatResult};
+use crate::errors::{VaultFormatError, VaultFormatResult, VaultRecordError, VaultRecordFailure};
 use crate::{
     AgeArmoredCiphertext, AuthEnvelopes, AuthKeyId, SecretId, StoredRecordPayload,
     StoredSecretRecord, VaultArchitecture, VaultMetaRecord,
@@ -126,14 +126,13 @@ impl ProjectionRecord {
             secret_type: self.secret_type.into(),
             value: self.value,
         };
-        let kind = VaultMetaRecord::try_from(&row)
-            .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
+        let kind = VaultMetaRecord::try_from(&row).map_err(VaultRecordError::from)?;
         match (section, kind) {
             (ProjectionSection::Secret, VaultMetaRecord::Secret(..))
             | (ProjectionSection::Join, VaultMetaRecord::Join(..))
             | (ProjectionSection::SentinelShare, VaultMetaRecord::SentinelShare(..)) => Ok(row),
             _ => Err(VaultFormatError::InvalidAuthRecord(
-                "vault record does not match its section".to_owned(),
+                VaultRecordFailure::Section.into(),
             )),
         }
     }
@@ -235,7 +234,7 @@ impl TryFrom<StoredVaultYamlV2> for ValidatedProjection {
             .any(|record| DeviceWrapper::detected_in(record.value.as_str()))
         {
             return Err(VaultFormatError::InvalidAuthRecord(
-                "browser-local device wrapper in vault projection".to_owned(),
+                VaultRecordFailure::DeviceWrapper.into(),
             ));
         }
         let architecture = VaultArchitecture::from(projection.architecture);
@@ -257,8 +256,8 @@ impl TryFrom<&StoredSecretRecord> for AuthYamlRecord {
     type Error = VaultFormatError;
 
     fn try_from(record: &StoredSecretRecord) -> Result<Self, Self::Error> {
-        let envelopes = crate::AuthEnvelopes::parse(record.value.as_str())
-            .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
+        let envelopes =
+            AuthEnvelopes::parse(record.value.as_str()).map_err(VaultRecordError::from)?;
         Ok(Self {
             pk_id: AuthKeyId::parse(record.key.as_str())?.to_string(),
             secrets_key: envelopes.secrets_key.as_str().to_owned(),
@@ -319,12 +318,10 @@ impl TryFrom<&[StoredSecretRecord]> for StoredVaultYamlV2 {
             // mixes an IndexedDB wrapper into the vault record collection.
             if DeviceWrapper::detected_in(record.value.as_str()) {
                 return Err(VaultFormatError::InvalidAuthRecord(
-                    "browser-local device wrapper in vault projection".to_owned(),
+                    VaultRecordFailure::DeviceWrapper.into(),
                 ));
             }
-            match VaultMetaRecord::try_from(record)
-                .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?
-            {
+            match VaultMetaRecord::try_from(record).map_err(VaultRecordError::from)? {
                 VaultMetaRecord::Join(..) => vault.joins.push(record.clone().into()),
                 VaultMetaRecord::Member(auth_id, _) => vault.members.push(MembersYamlRecord {
                     pk_id: auth_id.to_string(),
@@ -345,7 +342,10 @@ impl TryFrom<&[StoredSecretRecord]> for StoredVaultYamlV2 {
 
 #[cfg(test)]
 mod tests {
-    use crate::{AppKey, DeviceMode, DeviceSigningPublicKey, SecretType};
+    use crate::{
+        AppKey, DeviceMode, DeviceSigningPublicKey, SecretType, ValidationError,
+        VaultRecordValidationError,
+    };
     use crate::{CreateSentinelRootShareRecordsRequest, SentinelShareEnvelope};
     use crate::{
         PasskeyDeviceProtectionMode, PasskeyRegistration, PasskeyRegistrationInput,
@@ -550,7 +550,9 @@ secrets:
         assert!(matches!(
             VaultFormatDocument::from(invalid.as_str()).deserialize_yaml(),
             Err(VaultFormatError::Validation(
-                crate::ValidationError::SentinelVaultHasFullKeyEnvelopes
+                VaultRecordValidationError::Policy(
+                    ValidationError::SentinelVaultHasFullKeyEnvelopes
+                )
             ))
         ));
         VaultYamlTestData::assert_rejected(&invalid);

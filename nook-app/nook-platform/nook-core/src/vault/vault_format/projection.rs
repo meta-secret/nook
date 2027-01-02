@@ -3,7 +3,10 @@
 use super::VaultFormatDocument;
 use super::{StoredVaultYamlVersions, VaultFormatError, VaultFormatResult};
 use crate::vault_sync::VaultRevision;
-use crate::{StoreId, StoredSecretRecord, VaultStoreIdentity, VaultSyncError};
+use crate::{
+    StoreId, StoredSecretRecord, VaultRecordFailure, VaultStoreIdentity, VaultSyncError,
+    VaultYamlError,
+};
 use serde_yaml::{Mapping, Value};
 
 impl VaultFormatDocument<'_> {
@@ -37,7 +40,7 @@ impl VaultFormatDocument<'_> {
             .find(|record| !record.is_protected_for_storage())
         {
             Some(_) => Err(VaultFormatError::InvalidAuthRecord(
-                "missing encrypted storage envelope".to_owned(),
+                VaultRecordFailure::MissingEnvelope.into(),
             )),
             None => Ok(()),
         }
@@ -53,8 +56,8 @@ impl TryFrom<VaultFormatDocument<'_>> for VaultRevision {
         let projection = document
             .decode_yaml_projection()
             .map_err(|error| match error {
-                VaultFormatError::InvalidAuthRecord(_) => {
-                    VaultFormatError::InvalidAuthRecord("invalid vault record".to_owned())
+                VaultFormatError::InvalidAuthRecord(reason) => {
+                    VaultFormatError::InvalidAuthRecord(reason.for_sync())
                 }
                 other => other,
             })?;
@@ -72,17 +75,22 @@ impl TryFrom<VaultFormatDocument<'_>> for VaultRevision {
 impl StoredVaultYamlVersions {
     pub(super) fn decode(
         stored: &str,
-        parse_error: fn(serde_yaml::Error) -> VaultFormatError,
+        parse_error: fn(VaultYamlError) -> VaultFormatError,
     ) -> VaultFormatResult<Self> {
         // Mapping admission rejects duplicate keys in either order. Decode the
         // original bytes below so scalar spelling stays with the owning codec.
-        let Value::Mapping(root) = serde_yaml::from_str(stored).map_err(parse_error)? else {
+        let Value::Mapping(root) = serde_yaml::from_str(stored)
+            .map_err(VaultYamlError::from)
+            .map_err(parse_error)?
+        else {
             return Err(VaultFormatError::YamlMissingSections);
         };
         if !matches!(root.get("data"), Some(Value::Mapping(_))) || !Self::named_fields(&root) {
             return Err(VaultFormatError::YamlMissingSections);
         }
-        serde_yaml::from_str(stored).map_err(parse_error)
+        serde_yaml::from_str(stored)
+            .map_err(VaultYamlError::from)
+            .map_err(parse_error)
     }
 
     // Serde also accepts structs as sequences and enum tags as ordinals.

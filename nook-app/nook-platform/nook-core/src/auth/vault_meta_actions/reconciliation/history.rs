@@ -5,9 +5,10 @@
 use super::{VaultReconciliationCommit, VaultReconciliationRequest};
 use crate::{
     EpochCheckpoint, EventGraph, EventId, EventLookup, KeyEpoch, KeyringVaultEventId,
-    ProjectionEpoch, StoreId, VaultEventBody, VaultOperation, VaultProjection,
+    ProjectionEpoch, StoreId, VaultError, VaultEventBody, VaultHistoryError, VaultOperation,
+    VaultProjection, VaultResult,
 };
-use nook_auth2::{MultiDeviceError, MultiDeviceResult};
+use nook_auth2::{DeviceIdentityFailure, MultiDeviceError, MultiDeviceResult};
 use nook_event_log::{EpochCheckpointRequirement, ProjectionIntegrity, SecurityRotationTrigger};
 use std::collections::BTreeMap;
 
@@ -21,7 +22,7 @@ pub(super) struct SignedHistory<'a> {
 }
 
 impl<'a> SignedHistory<'a> {
-    pub(super) fn verify(request: &VaultReconciliationRequest<'a>) -> MultiDeviceResult<Self> {
+    pub(super) fn verify(request: &VaultReconciliationRequest<'a>) -> VaultResult<Self> {
         let graph = request.graph;
         let heads = graph.heads();
         let [head] = heads.as_slice() else {
@@ -31,8 +32,8 @@ impl<'a> SignedHistory<'a> {
             return Err(Self::invalid());
         };
         let previous_epoch = Self::verify_epochs(graph, request.key_epoch)?;
-        let projection =
-            VaultProjection::for_store(graph, request.store_id).map_err(|_| Self::invalid())?;
+        let projection = VaultProjection::for_store(graph, request.store_id)
+            .map_err(VaultHistoryError::SignedHistory)?;
         match (&projection.epoch, projection.integrity()) {
             (ProjectionEpoch::Current(KeyEpoch(epoch)), ProjectionIntegrity::Resolved)
                 if epoch == request.key_epoch => {}
@@ -52,13 +53,11 @@ impl<'a> SignedHistory<'a> {
         })
     }
 
-    fn invalid() -> MultiDeviceError {
-        MultiDeviceError::InvalidDeviceIdentity(
-            "Vault reconciliation requires a complete, consistent signed history.".to_owned(),
-        )
+    fn invalid() -> VaultError {
+        MultiDeviceError::InvalidDeviceIdentity(DeviceIdentityFailure::SignedHistory).into()
     }
 
-    fn body(graph: &'a EventGraph, id: &EventId) -> MultiDeviceResult<&'a VaultEventBody> {
+    fn body(graph: &'a EventGraph, id: &EventId) -> VaultResult<&'a VaultEventBody> {
         match graph.get(id) {
             EventLookup::Recorded(event) => Ok(&event.body),
             EventLookup::UnknownEvent => Err(Self::invalid()),
@@ -71,7 +70,7 @@ impl<'a> SignedHistory<'a> {
     pub(super) fn verify_epochs(
         graph: &'a EventGraph,
         expected: &EventId,
-    ) -> MultiDeviceResult<Option<&'a EventId>> {
+    ) -> VaultResult<Option<&'a EventId>> {
         let complete = graph.pending_events().is_empty() && graph.quarantined().is_empty();
         let true = complete else {
             return Err(Self::invalid());
@@ -79,8 +78,12 @@ impl<'a> SignedHistory<'a> {
         // EventGraph admits signed envelopes. Validate the entire set, including
         // parent closure and security triggers, before trusting any projection.
         let ids = graph.events().map(|(id, _)| id.clone()).collect();
-        graph.validate_manifest(&ids).map_err(|_| Self::invalid())?;
-        let order = graph.topological_order().map_err(|_| Self::invalid())?;
+        graph
+            .validate_manifest(&ids)
+            .map_err(VaultHistoryError::SignedHistory)?;
+        let order = graph
+            .topological_order()
+            .map_err(VaultHistoryError::SignedHistory)?;
         let Some(root) = order.first() else {
             return Err(Self::invalid());
         };
@@ -94,7 +97,7 @@ impl<'a> SignedHistory<'a> {
             let event = Self::body(graph, id)?;
             match event
                 .epoch_checkpoint_requirement()
-                .map_err(|_| Self::invalid())?
+                .map_err(VaultHistoryError::SignedHistory)?
             {
                 EpochCheckpointRequirement::NotRequired => {
                     let mut inherited = None;
@@ -143,7 +146,7 @@ impl<'a> SignedHistory<'a> {
         }
         let committed = graph
             .current_epoch_checkpoint()
-            .map_err(|_| Self::invalid())?;
+            .map_err(VaultHistoryError::SignedHistory)?;
         (latest == committed && current == expected)
             .then_some(previous)
             .ok_or_else(Self::invalid)
@@ -153,17 +156,14 @@ impl<'a> SignedHistory<'a> {
         self.recorded.get(id).copied()
     }
 
-    pub(super) fn validate_commit(
-        &self,
-        marker: VaultReconciliationCommit<'_>,
-    ) -> MultiDeviceResult<()> {
+    pub(super) fn validate_commit(&self, marker: VaultReconciliationCommit<'_>) -> VaultResult<()> {
         let commit_id = self
             .recorded_event(marker.checkpoint)
             .ok_or_else(Self::invalid)?;
         let commit = Self::body(self.graph, commit_id)?;
         let EpochCheckpointRequirement::SecurityRotationParent(trigger_id) = commit
             .epoch_checkpoint_requirement()
-            .map_err(|_| Self::invalid())?
+            .map_err(VaultHistoryError::SignedHistory)?
         else {
             return Err(Self::invalid());
         };

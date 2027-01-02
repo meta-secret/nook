@@ -13,12 +13,23 @@ use crate::{
     EnrollmentProviderDataRef, EnrollmentProviders, EnrollmentRandomError, IsoTimestamp,
     SharedEnrollmentProviderData,
 };
-use nook_auth2::{DriveEnrollmentHint, EnrollmentResult, RecoveryWord};
+use nook_auth2::{
+    DriveEnrollmentHint, EnrollmentCodeError, EnrollmentResult, RecoveryWord, SharedGrantError,
+};
 use serde::{Deserialize, Serialize};
+use time::error::Parse;
 use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime};
 use tsify::Tsify;
 use zeroize::Zeroizing;
+
+#[derive(Debug, thiserror::Error)]
+pub enum DriveInviteError {
+    #[error("{0}")]
+    Enrollment(#[from] EnrollmentError),
+    #[error("Invalid enrollment code.")]
+    Time(#[from] Parse),
+}
 
 /// Only a recipient-checked grant with its own discovery hint can be sealed.
 pub struct DriveInvite {
@@ -112,7 +123,9 @@ impl DriveInvite {
         account: &AuthorizedAccountEmail,
     ) -> EnrollmentResult<()> {
         if !account.same_account(&Self::recipient(providers)?) {
-            return Err(EnrollmentError::MalformedSharedProviderGrant);
+            return Err(EnrollmentError::MalformedSharedProviderGrant(
+                SharedGrantError::Invalid,
+            ));
         }
         Ok(())
     }
@@ -130,11 +143,12 @@ impl DriveInvite {
                 ..
             }) if providers.iter().nth(1).is_none() && !storage_target_id.trim().is_empty() => {
                 AuthorizedAccountEmail::try_from(joiner_identity.as_str())
-                    .map_err(|_| EnrollmentError::MalformedSharedProviderGrant)
+                    .map_err(SharedGrantError::Account)
+                    .map_err(EnrollmentError::MalformedSharedProviderGrant)
             }
-            EnrollmentProviderDataRef::Personal(_) | EnrollmentProviderDataRef::Shared(_) => {
-                Err(EnrollmentError::MalformedSharedProviderGrant)
-            }
+            EnrollmentProviderDataRef::Personal(_) | EnrollmentProviderDataRef::Shared(_) => Err(
+                EnrollmentError::MalformedSharedProviderGrant(SharedGrantError::Invalid),
+            ),
         }
     }
 
@@ -144,7 +158,7 @@ impl DriveInvite {
         input: EnrollmentIssueInput,
         account: &AuthorizedAccountEmail,
         now: &IsoTimestamp,
-    ) -> EnrollmentResult<(String, DriveInvitePassphrase)> {
+    ) -> Result<(String, DriveInvitePassphrase), DriveInviteError> {
         Self::check_recipient(&input.providers, account)?;
         Self::instant(now.as_str())?;
         Self {
@@ -152,6 +166,7 @@ impl DriveInvite {
             hint: account.drive_hint(now),
         }
         .seal()
+        .map_err(DriveInviteError::from)
     }
 
     fn seal(self) -> EnrollmentResult<(String, DriveInvitePassphrase)> {
@@ -172,19 +187,19 @@ impl DriveInvite {
         file: &str,
         account: &AuthorizedAccountEmail,
         now: &IsoTimestamp,
-    ) -> EnrollmentResult<Option<String>> {
+    ) -> Result<Option<String>, DriveInviteError> {
         let checked = CheckedEnrollmentEnvelope::parse_current(file)?;
         let envelope = checked.envelope();
         let age = Self::instant(now.as_str())? - Self::instant(&envelope.issued_at)?;
         if age.is_negative() || envelope.entry_label != EnrollmentEntryLabel::Unlabeled {
-            return Err(EnrollmentError::InvalidCode);
+            return Err(EnrollmentError::InvalidCode(EnrollmentCodeError::Invalid).into());
         }
         account.check_drive_hint(envelope)?;
         Ok((age < Duration::hours(24)).then(|| file.trim().to_owned()))
     }
 
-    fn instant(value: &str) -> EnrollmentResult<OffsetDateTime> {
-        OffsetDateTime::parse(value, &Rfc3339).map_err(|_| EnrollmentError::InvalidCode)
+    fn instant(value: &str) -> Result<OffsetDateTime, Parse> {
+        OffsetDateTime::parse(value, &Rfc3339)
     }
 }
 
@@ -195,6 +210,20 @@ mod tests {
         EnrollmentInvite, EnrollmentKeyringTarget, EnrollmentProvider, InviteSigningSeed,
         KeyringId, KeyringInviteId, PersonalEnrollmentProvider, SharedEnrollmentProvider,
     };
+
+    #[test]
+    fn malformed_invitation_time_retains_the_parser_without_disclosing_text() -> anyhow::Result<()>
+    {
+        use std::error::Error;
+        let failure = DriveInvite::instant("private timestamp").map_err(DriveInviteError::from);
+        let Err(error) = failure else {
+            anyhow::bail!("invalid timestamp was accepted");
+        };
+        assert!(error.source().is_some_and(|source| source.is::<Parse>()));
+        assert_eq!(error.to_string(), "Invalid enrollment code.");
+        assert!(!format!("{error:?}").contains("private timestamp"));
+        Ok(())
+    }
 
     const OWNER: &str = "owner@example.com";
     const ISSUED: &str = "2026-10-31T12:00:00Z";
@@ -305,7 +334,7 @@ mod tests {
         assert_eq!(payload.keyring.label, "Private keyring");
         assert!(matches!(
             DriveInvitePassphrase::from("wrong".to_owned()).decrypt(&code),
-            Err(EnrollmentError::WrongPassword)
+            Err(EnrollmentError::WrongPassword(_))
         ));
         let expires = IsoTimestamp::parse("2026-11-01T12:00:00Z")?;
         assert!(DriveInvite::open(&file, &owner, &expires)?.is_none());
@@ -359,7 +388,7 @@ mod tests {
         assert!(matches!(
             CheckedEnrollmentEnvelope::parse(&code)?
                 .decrypt("one two three four five six seven eight nine ten"),
-            Err(EnrollmentError::WrongPassword)
+            Err(EnrollmentError::WrongPassword(_))
         ));
         for typed in [
             original,

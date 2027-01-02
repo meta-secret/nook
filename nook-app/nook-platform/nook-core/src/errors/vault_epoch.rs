@@ -1,6 +1,7 @@
 //! Key-epoch rotation errors.
 
-use nook_auth2::{MultiDeviceError, SecretPayloadError, ValidationError, VaultCryptoError};
+use super::SecretPayloadError;
+use nook_auth2::{MultiDeviceError, ValidationError, VaultCryptoError};
 use thiserror::Error;
 
 pub type VaultEpochResult<T> = Result<T, VaultEpochError>;
@@ -14,18 +15,18 @@ pub enum VaultEpochError {
     #[error("failed to serialize member records")]
     MemberRecordsSerialize(#[source] serde_json::Error),
 
-    #[error("Secret {key} missing type metadata.")]
-    MissingSecretType { key: String },
+    #[error("Secret missing type metadata.")]
+    MissingSecretType,
 
-    #[error(transparent)]
+    #[error("{0}")]
     MultiDevice(#[from] MultiDeviceError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultCrypto(#[from] VaultCryptoError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     SecretPayload(#[from] SecretPayloadError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Validation(#[from] ValidationError),
 }

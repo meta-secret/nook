@@ -15,12 +15,14 @@
 
 pub use nook_auth2::SealableKeyringName as RecoveredKeyringName;
 use nook_auth2::{
-    AdoptedKeyringLabel, AppId, IsoTimestamp, KeyringPublicName, MultiDeviceError,
-    RecoveryPassphraseError, RecoveryPhrase, RecoverySecret, TypedRecoveryWords,
+    AdoptedKeyringLabel, AppId, DeviceIdentityFailure, IsoTimestamp, KeyringPublicName,
+    MultiDeviceError, RecoveryPassphraseError, RecoveryPhrase, RecoverySealError, RecoverySecret,
+    TypedRecoveryWords,
 };
 use nook_event_log::{
-    EventError, KeyringControlLog, KeyringControlState, KeyringEvent, KeyringEventInsertStatus,
-    KeyringEventSigning, KeyringMemberKeys, KeyringMemberKind, KeyringResealing, SigningIdentity,
+    EventError, KeyringControlError, KeyringControlLog, KeyringControlState, KeyringEvent,
+    KeyringEventInsertStatus, KeyringEventSigning, KeyringMemberKeys, KeyringMemberKind,
+    KeyringResealing, SigningIdentity,
 };
 
 use super::opened_keyring_vaults::{Applicant, OpenedKeyringVaults};
@@ -137,8 +139,8 @@ impl AppliedAppend<'_> {
             KeyringEventInsertStatus::Applied => Ok(inserted.log),
             KeyringEventInsertStatus::Pending { .. }
             | KeyringEventInsertStatus::Quarantined { .. }
-            | KeyringEventInsertStatus::Duplicate => Err(EventError::KeyringControlInvalid(
-                format!("the recovery event did not apply: {:?}", inserted.status),
+            | KeyringEventInsertStatus::Duplicate => Err(EventError::from(
+                KeyringControlError::RecoveryDidNotApply(inserted.status),
             )
             .into()),
         }
@@ -186,9 +188,8 @@ impl<'a> TryFrom<RecoveryPassphraseUse<'a>> for VerifiedRecovery<'a> {
     fn try_from(request: RecoveryPassphraseUse<'a>) -> VaultResult<Self> {
         let state = KeyringControlState::project(request.log)?;
         let (member, recovery) = state.recovery_member(request.recovery).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!(
-                "{} is not a recovery passphrase of this keyring",
-                request.recovery
+            EventError::from(KeyringControlError::NotRecoveryPassphrase(
+                request.recovery.clone(),
             ))
         })?;
         let phrase = RecoveryPhrase::parse(request.typed, recovery.strength)?;
@@ -197,16 +198,15 @@ impl<'a> TryFrom<RecoveryPassphraseUse<'a>> for VerifiedRecovery<'a> {
         if secret.app_key().app_id() != &member.keys.app_id
             || crate::DeviceSigningPublicKey::from(&signer) != member.keys.signing_public_key
         {
-            return Err(RecoveryPassphraseError::Unreadable(
-                "the sealed keys are not this recovery passphrase's".to_owned(),
-            )
-            .into());
+            return Err(
+                RecoveryPassphraseError::Unreadable(RecoverySealError::MemberMismatch).into(),
+            );
         }
         let public_key = match crate::DeviceSigningPublicKey::from(request.device_signer) {
             key if key == request.member.signing_public_key => key,
             _ => {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "the recovery applicant does not match its signing key".to_owned(),
+                    DeviceIdentityFailure::ApplicantSignerMismatch,
                 )
                 .into());
             }
@@ -222,7 +222,7 @@ impl<'a> TryFrom<RecoveryPassphraseUse<'a>> for VerifiedRecovery<'a> {
             }
             Some(_) => {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "the recovery applicant does not match the active member".to_owned(),
+                    DeviceIdentityFailure::ApplicantMemberMismatch,
                 )
                 .into());
             }
@@ -713,7 +713,7 @@ mod tests {
         assert!(matches!(
             attempt(&other.words().join(" ")),
             Err(VaultError::RecoveryPassphrase(
-                RecoveryPassphraseError::WrongWords
+                RecoveryPassphraseError::WrongWords(_)
             ))
         ));
         // Words outside the list and a wrong count are refused before scrypt.
@@ -799,7 +799,7 @@ mod tests {
         assert!(matches!(
             attempt(&other.words().join(" ")),
             Err(VaultError::RecoveryPassphrase(
-                RecoveryPassphraseError::WrongWords
+                RecoveryPassphraseError::WrongWords(_)
             ))
         ));
         let other = Device::new()?;

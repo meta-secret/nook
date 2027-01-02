@@ -8,7 +8,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::{MemberLabel, MultiDeviceError, SentinelConfiguration, VaultOperation};
+use crate::{
+    MemberLabel, MultiDeviceError, SentinelConfiguration, VaultFormatError, VaultOperation,
+};
+use nook_auth2::SentinelPayloadError;
 
 use crate::{
     AppKey, DeviceMode, ReadySentinelGenesis, ReplicationType, SentinelGenesisReadiness,
@@ -157,14 +160,16 @@ impl SentinelGenesisOutput {
     /// as one result after all `N` signed participant responses are verified.
     pub fn from_ready(
         ready: ReadySentinelGenesis<'_>,
-    ) -> Result<SentinelGenesisOutput, crate::MultiDeviceError> {
+    ) -> crate::VaultResult<SentinelGenesisOutput> {
         let store_id = crate::StoreId::generate()?;
         let issued = ready.issue(&store_id)?;
         let policy = issued
             .deliveries
             .first()
             .map(|delivery| delivery.policy)
-            .ok_or(MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .ok_or(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Invalid,
+            ))?;
         let stored_records = issued.records;
         let architecture = VaultArchitecture {
             device_mode: DeviceMode::Standard,
@@ -177,7 +182,9 @@ impl SentinelGenesisOutput {
                 ready_participants: policy.participant_count,
             }),
         };
-        architecture.validate_records(&stored_records)?;
+        architecture
+            .validate_records(&stored_records)
+            .map_err(VaultFormatError::from)?;
         Ok(SentinelGenesisOutput {
             store_id,
             architecture,

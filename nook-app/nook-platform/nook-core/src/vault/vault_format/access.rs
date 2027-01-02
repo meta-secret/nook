@@ -6,6 +6,7 @@ use crate::{
     SessionError, StoreId, StoredSecretRecord, VaultContentMetadata, VaultKeys, VaultMetaState,
     VaultRecordView, VaultResult, VaultType,
 };
+use nook_auth2::SentinelThresholdError;
 
 impl TryFrom<Projection> for VaultContentMetadata {
     type Error = VaultFormatError;
@@ -82,9 +83,13 @@ impl TryFrom<Projection> for SentinelRecords {
 
     fn try_from(projection: Projection) -> Result<Self, Self::Error> {
         match projection {
-            Projection::Empty => Err(MultiDeviceError::InvalidSentinelThreshold),
+            Projection::Empty => Err(MultiDeviceError::InvalidSentinelThreshold(
+                SentinelThresholdError::Policy,
+            )),
             Projection::Stored(vault) => match vault.architecture.vault_type {
-                VaultType::Simple => Err(MultiDeviceError::InvalidSentinelThreshold),
+                VaultType::Simple => Err(MultiDeviceError::InvalidSentinelThreshold(
+                    SentinelThresholdError::Policy,
+                )),
                 VaultType::Sentinel => Ok(Self {
                     records: vault.records,
                 }),

@@ -3,6 +3,7 @@ use super::SentinelOnboardingPackage;
 use crate::MultiDeviceError;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
+use nook_auth2::SentinelPayloadError;
 use std::io::{Read, Write};
 const MAX_ENCODED_PACKAGE_BYTES: usize = 16 * 1024;
 const MAX_DECOMPRESSED_PACKAGE_BYTES: u64 = 64 * 1024;
@@ -11,41 +12,61 @@ impl SentinelOnboardingPackage {
         let package = self;
 
         let json = serde_json::to_vec(package)
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(SentinelPayloadError::Serialize)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         if json.len() as u64 > MAX_DECOMPRESSED_PACKAGE_BYTES {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Size,
+            ));
         }
         let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
         encoder
             .write_all(&json)
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(SentinelPayloadError::Write)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         let compressed = encoder
             .finish()
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(SentinelPayloadError::Finish)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         let wire = Engine::encode(&URL_SAFE_NO_PAD, compressed);
         if wire.len() > MAX_ENCODED_PACKAGE_BYTES {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Size,
+            ));
         }
         Ok(wire)
     }
     pub fn decode(encoded: &str) -> Result<Self, MultiDeviceError> {
         let encoded = encoded.trim();
-        if encoded.is_empty() || encoded.len() > MAX_ENCODED_PACKAGE_BYTES {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+        if encoded.is_empty() {
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Invalid,
+            ));
+        }
+        if encoded.len() > MAX_ENCODED_PACKAGE_BYTES {
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Size,
+            ));
         }
         let compressed = Engine::decode(&URL_SAFE_NO_PAD, encoded)
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(|error| SentinelPayloadError::Base64(error.into()))
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         let mut decoder = DeflateDecoder::new(compressed.as_slice());
         let mut json = Vec::new();
         decoder
             .by_ref()
             .take(MAX_DECOMPRESSED_PACKAGE_BYTES + 1)
             .read_to_end(&mut json)
-            .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)?;
+            .map_err(SentinelPayloadError::Read)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)?;
         if json.len() as u64 > MAX_DECOMPRESSED_PACKAGE_BYTES {
-            return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+            return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Size,
+            ));
         }
-        serde_json::from_slice(&json).map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+        serde_json::from_slice(&json)
+            .map_err(|error| SentinelPayloadError::Json(error.into()))
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 #[cfg(test)]
@@ -54,6 +75,7 @@ mod tests {
     use crate::MultiDeviceError;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use flate2::{Compression, write::DeflateEncoder};
+    use nook_auth2::SentinelPayloadError;
     use std::io::Write;
 
     #[test]
@@ -67,13 +89,17 @@ mod tests {
             .seal_bytes(&vec![0; super::MAX_ENCODED_PACKAGE_BYTES])?;
         assert!(matches!(
             package.encode(),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Size
+            ))
         ));
         let mut package = fixture.package()?;
         package.delivery.signature = "x".repeat(usize::try_from(MAX_DECOMPRESSED_PACKAGE_BYTES)?);
         assert!(matches!(
             package.encode(),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Size
+            ))
         ));
         Ok(())
     }
@@ -88,7 +114,9 @@ mod tests {
 
         assert!(matches!(
             SentinelOnboardingPackage::decode(&compressed_payload),
-            Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+            Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Size
+            ))
         ));
         Ok(())
     }
@@ -114,7 +142,7 @@ mod tests {
         ] {
             assert!(matches!(
                 SentinelOnboardingPackage::decode(&encoded),
-                Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+                Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
             ));
         }
     }
@@ -136,7 +164,9 @@ mod tests {
             let encoded = EncodedPackageFixture { json }.encode()?;
             assert!(matches!(
                 SentinelOnboardingPackage::decode(&encoded),
-                Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+                Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                    SentinelPayloadError::Json(_)
+                ))
             ));
         }
         Ok(())

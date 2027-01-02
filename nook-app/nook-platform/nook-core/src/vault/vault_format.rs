@@ -322,7 +322,10 @@ impl From<VaultNameRef<'_>> for VaultNameV1 {
 #[allow(clippy::items_after_test_module, clippy::unnecessary_wraps)]
 mod tests {
     use crate::RecordTypeDeclarationV1;
-    use crate::{DeviceMode, ReplicationType, SecretType, SentinelConfiguration, VaultType};
+    use crate::{
+        DeviceMode, ReplicationType, SecretType, SentinelConfiguration, ValidationError, VaultType,
+        VaultYamlError,
+    };
 
     use std::{error, io};
 
@@ -639,12 +642,14 @@ mod tests {
             .ok_or_else(|| io::Error::other("vault format test should reject invalid input"))?;
         let source = error
             .source()
-            .ok_or_else(|| io::Error::other("test source value must exist"))?
-            .to_string();
-        assert!(
-            source.contains("errors.validation.unknown_device_mode:future-device-mode"),
-            "{source}"
-        );
+            .ok_or_else(|| io::Error::other("missing YAML failure"))?;
+        assert!(source.is::<VaultYamlError>());
+        assert!(!format!("{error:?} {source}").contains("future-device-mode"));
+        let Err(mode) = DeviceMode::try_from("future-device-mode") else {
+            return Err(io::Error::other("unknown mode was admitted").into());
+        };
+        assert_eq!(mode, ValidationError::UnknownDeviceMode);
+        assert_eq!(mode.to_string(), "errors.validation.unknown_device_mode");
         Ok(())
     }
 

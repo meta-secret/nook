@@ -19,12 +19,12 @@ impl From<&MultiDeviceError> for NookFailure {
             }
             MultiDeviceError::GenerateKey(_)
             | MultiDeviceError::GenerateId(_)
-            | MultiDeviceError::InvalidRecipientPublicKey(_)
+            | MultiDeviceError::InvalidRecipientPublicKey
             | MultiDeviceError::AuthEnvelopeJson(_)
             | MultiDeviceError::AuthEnvelopeMissingKeys
             | MultiDeviceError::InvalidDeviceIdentity(_)
             | MultiDeviceError::KeyringLabelEmpty
-            | MultiDeviceError::DuplicateKeyring { .. }
+            | MultiDeviceError::DuplicateKeyring
             | MultiDeviceError::KeyringNotFound { .. }
             | MultiDeviceError::KeyringEnrollmentRequired
             | MultiDeviceError::RetiredAppKey
@@ -38,10 +38,10 @@ impl From<&MultiDeviceError> for NookFailure {
             | MultiDeviceError::DuplicateAppKeyOwnership { .. }
             | MultiDeviceError::InvalidKeyringSelection
             | MultiDeviceError::StagedKeyringConflict { .. }
-            | MultiDeviceError::UnsealedProviderCredential
+            | MultiDeviceError::UnsealedProviderCredential(_)
             | MultiDeviceError::JoinRequestJson(_)
             | MultiDeviceError::MemberEntrySerialize(_)
-            | MultiDeviceError::MemberEntryJson
+            | MultiDeviceError::MemberEntryJson(_)
             | MultiDeviceError::MemberRecordKeyMismatch { .. }
             | MultiDeviceError::InvalidMemberId
             | MultiDeviceError::DeviceNameTooLong
@@ -51,30 +51,30 @@ impl From<&MultiDeviceError> for NookFailure {
             | MultiDeviceError::JoinRequestSerialize(_)
             | MultiDeviceError::AuthEnvelopeNotFound { .. }
             | MultiDeviceError::SentinelShareNotFound { .. }
-            | MultiDeviceError::InvalidSentinelThreshold
+            | MultiDeviceError::InvalidSentinelThreshold(_)
             | MultiDeviceError::InvalidSentinelGenesisSession
-            | MultiDeviceError::InvalidSentinelGenesisSignature
+            | MultiDeviceError::InvalidSentinelGenesisSignature(_)
             | MultiDeviceError::DuplicateSentinelGenesisParticipant { .. }
             | MultiDeviceError::SentinelGenesisRosterFull
-            | MultiDeviceError::SentinelParticipantCountOverflow
+            | MultiDeviceError::SentinelParticipantCountOverflow(_)
             | MultiDeviceError::SentinelGenesisIncomplete { .. }
             | MultiDeviceError::SentinelGenesisDeliveryRecipientMismatch
-            | MultiDeviceError::InvalidSentinelGenesisPayload
-            | MultiDeviceError::InvalidCompressedPayload
+            | MultiDeviceError::InvalidSentinelGenesisPayload(_)
+            | MultiDeviceError::InvalidCompressedPayload(_)
             | MultiDeviceError::StandaloneSentinelGenesisAnnouncementRejected
             | MultiDeviceError::InvalidSentinelUnlockSession
-            | MultiDeviceError::InvalidSentinelUnlockSignature
-            | MultiDeviceError::InvalidSentinelUnlockPayload
+            | MultiDeviceError::InvalidSentinelUnlockSignature(_)
+            | MultiDeviceError::InvalidSentinelUnlockPayload(_)
             | MultiDeviceError::DuplicateSentinelUnlockParticipant { .. }
             | MultiDeviceError::SentinelUnlockRecipientMismatch
             | MultiDeviceError::NotEnoughSentinelShares { .. }
             | MultiDeviceError::SentinelShareJson(_)
             | MultiDeviceError::SentinelShareSerialize(_)
-            | MultiDeviceError::SentinelSharePayload
-            | MultiDeviceError::InvalidSentinelShareEncoding
+            | MultiDeviceError::SentinelSharePayload(_)
+            | MultiDeviceError::InvalidSentinelShareEncoding(_)
             | MultiDeviceError::SentinelRevocationUnsupported
             | MultiDeviceError::MemberRosterBuildFailed
-            | MultiDeviceError::MissingSecretType { .. } => {
+            | MultiDeviceError::MissingSecretType => {
                 Self::Vault(VaultFailure::MultiDevice(MultiDeviceErrorKind::from(error)))
             }
         }

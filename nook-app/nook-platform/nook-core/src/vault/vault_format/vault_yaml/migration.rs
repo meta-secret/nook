@@ -6,6 +6,7 @@ use super::{
     StoredVaultYamlVersions, VaultArchitecture, VaultFormatError, VaultFormatResult, VaultName,
     VaultStoreIdentity,
 };
+use crate::VaultYamlError;
 use crate::vault_wire::StoredVaultYaml;
 use crate::{
     DeviceMode, RecordTypeDeclarationV1, ReplicationType, SecretId, SentinelConfiguration, StoreId,
@@ -134,14 +135,16 @@ impl VaultFormatDocument<'_> {
     /// Select by the explicit root discriminator before invoking either codec.
     /// Preserve current bytes and require the physical row's exact store ID.
     pub fn migrate_v1(&self, expected: &StoreId) -> VaultFormatResult<ProjectionMigration> {
-        let Value::Mapping(root) =
-            serde_yaml::from_str(self.stored).map_err(VaultFormatError::YamlParseVersion)?
+        let Value::Mapping(root) = serde_yaml::from_str(self.stored)
+            .map_err(VaultYamlError::from)
+            .map_err(VaultFormatError::YamlParseVersion)?
         else {
             return Err(VaultFormatError::YamlMissingSections);
         };
         match (root.get("schema_version"), root.get("version")) {
             (Some(Value::Number(_)), None) if FlatProjection::admits_fields(&root) => {
                 let source: FlatProjection = serde_yaml::from_str(self.stored)
+                    .map_err(VaultYamlError::from)
                     .map_err(VaultFormatError::YamlParseVersion)?;
                 source.convert(expected).map(ProjectionMigration::Converted)
             }

@@ -1,7 +1,9 @@
 //! Only a current member can answer. Only a member who opened every DEK
 //! may grant access, and only an approved member can receive the name.
 use nook_auth2::{AppId, AppKey, KeyringPublicName, SealableKeyringName};
-use nook_event_log::{EventError, KeyringControlOperation, KeyringControlState, KeyringResealing};
+use nook_event_log::{
+    EventError, KeyringControlError, KeyringControlOperation, KeyringControlState, KeyringResealing,
+};
 
 use super::super::opened_keyring_vaults::{Applicant, OpenedKeyringVaults, RecoveryEnrollment};
 use crate::{VaultError, VaultResult};
@@ -27,12 +29,7 @@ impl<'a> TryFrom<RespondingInstallation<'a>> for RespondingMember<'a> {
                 &member.keys.app_id == installation.key.app_id()
                     && member.keys.encryption_public_key == installation.key.public_key()
             })
-            .ok_or_else(|| {
-                EventError::KeyringControlInvalid(
-                    "only an active app can answer joins or enroll a recovery passphrase"
-                        .to_owned(),
-                )
-            })?;
+            .ok_or_else(|| EventError::from(KeyringControlError::ActiveAppRequired))?;
         Ok(Self {
             installation,
             app_id: &member.keys.app_id,
@@ -90,13 +87,11 @@ impl RespondingMember<'_> {
             return Ok(vec![approval]);
         };
         let KeyringControlOperation::MemberApproved { member, .. } = &approval else {
-            return Err(EventError::KeyringControlInvalid(
-                "expected a keyring approval".to_owned(),
-            )
-            .into());
+            return Err(EventError::from(KeyringControlError::ExpectedApproval).into());
         };
         let name = SealableKeyringName::try_from(self.installation.key.open_utf8(sealed)?)
-            .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?;
+            .map_err(KeyringControlError::BlankName)
+            .map_err(EventError::from)?;
         let naming = state.resealing_operation(KeyringResealing::Joining {
             name: &name,
             member,
