@@ -530,11 +530,12 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn an_existing_app_key_has_its_own_actionable_failure() -> Result<(), NookRejection> {
-        let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-            keyring_id: nook_core::KeyringId::parse("idn_abcdefghijk").map_err(NookError::from)?,
-        });
-        assert!(!String::from(rejection.message()).contains("idn_abcdefghijk"));
+        use nook_core::{InviteRefusal, Refusal};
+        let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherKeyring);
+        let expected = NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse));
+        assert_eq!(String::from(rejection.message()), format!("{expected:?}"));
         let failure = read_nook_failure(&rejection)?;
+        assert_eq!(failure.decode()?, expected);
         assert!(!failure_ends_invite(&failure)?);
         let report = failure
             .decode()?
@@ -543,6 +544,61 @@ mod tests {
             report.message_key,
             MessageKey::from(keys::ErrorsKey::IdentityJoinPasskeyInUse)
         );
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn naming_failure_keeps_the_domain_cause_without_the_stored_keyring_id() -> anyhow::Result<()> {
+        use anyhow::Context;
+        use nook_auth2::KeyringDirectoryV1;
+        use nook_core::{
+            AppKey, FreshKeyringNaming, KeyringCreation, KeyringDirectory, LocalKeyringLog,
+            MemberLabelState, MultiDeviceErrorKind,
+        };
+        use std::error::Error;
+
+        let key = AppKey::generate();
+        let created = KeyringDirectory::empty()
+            .create_keyring(KeyringCreation {
+                label: "Personal",
+                app_key: &key,
+                member_label: MemberLabelState::Unnamed,
+            })
+            .map_err(MultiDeviceError::from)?;
+        let marker = "private persisted identifier";
+        let persisted = created
+            .directory
+            .encode()?
+            .replace(created.keyring_id.as_str(), marker);
+        let directory = KeyringDirectory::try_from(KeyringDirectoryV1::decode(&persisted)?)?;
+        assert_eq!(directory.selected()?.keyring_id.as_str(), marker);
+        let Err(cause) = directory.fresh_keyring_for_naming(&FreshKeyringNaming {
+            app_key: &key,
+            label: "Family",
+            local_log: LocalKeyringLog::Replicated,
+        }) else {
+            anyhow::bail!("an established keyring was available for renaming");
+        };
+
+        let error = NookError::from(cause);
+        let source = error.source().context("missing keyring failure")?;
+        assert!(matches!(
+            source.downcast_ref::<MultiDeviceError>(),
+            Some(MultiDeviceError::KeyringAlreadyInUse)
+        ));
+        assert!(source.source().is_none());
+        assert!(!format!("{error:?} {error} {source:?} {source}").contains(marker));
+        let expected = NookFailure::Vault(VaultFailure::MultiDevice(
+            MultiDeviceErrorKind::KeyringAlreadyInUse,
+        ));
+        assert_eq!(NookFailure::from(&error), expected);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let rejection = NookRejection::from(error);
+            assert!(!String::from(rejection.message()).contains(marker));
+            assert_eq!(NookFailure::from(&rejection), expected);
+        }
         Ok(())
     }
 
