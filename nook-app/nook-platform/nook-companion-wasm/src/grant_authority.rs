@@ -108,7 +108,8 @@ mod tests {
             &Ts::new_unchecked(JsValue::from_str(&response)),
             &NookPairingVaultId::new("store_abcdefghijk")?,
         )?;
-        GrantAuthorityFixture::assert_missing(result)
+        GrantAuthorityFixture::assert_missing(result)?;
+        Ok(())
     }
 
     #[wasm_bindgen_test]

@@ -110,7 +110,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn typed_persistence_observations_classify_matching_names_and_reject_invalid_ingress()
-    -> Result<(), JsError> {
+    -> Result<(), wasm_bindgen::JsError> {
         use nook_companion_core::ExtensionPersistenceObservation;
         use tsify::{Ts, Tsify};
         use wasm_bindgen::JsValue;
