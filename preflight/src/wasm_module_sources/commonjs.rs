@@ -269,7 +269,9 @@ mod tests {
                 "wrapper.cjs",
                 "var require, module; if (flag) { var exports; }",
             ),
+            ("typed-wrapper.cts", "var require, module, exports;"),
             ("local.cjs", "var module = {}, exports = {};"),
+            ("typed-local.cts", "var module = {}, exports = {};"),
         ] {
             fs::write(
                 root.join(file),
@@ -286,17 +288,24 @@ mod tests {
         let consumer = root.join("consumer.ts");
         let source = inputs.source(&consumer);
         for name in ["first", "second"] {
-            let query = SymbolQuery {
-                module: &"./wrapper.cjs".into(),
-                exported_name: &name.into(),
-                source_path: &source,
-            };
-            assert_eq!(query.resolve()?, JavaScriptName::from(name));
-            for module in ["./bridge", "./local.cjs"] {
+            let exported_name = JavaScriptName::from(name);
+            for module in ["./wrapper.cjs", "./typed-wrapper.cjs"] {
+                assert_eq!(
+                    SymbolQuery {
+                        module: &module.into(),
+                        exported_name: &exported_name,
+                        source_path: &source,
+                    }
+                    .resolve()?,
+                    exported_name
+                );
+            }
+            for module in ["./bridge", "./local.cjs", "./typed-local.cjs"] {
                 assert!(matches!(
                     SymbolQuery {
                         module: &module.into(),
-                        ..query
+                        exported_name: &exported_name,
+                        source_path: &source,
                     }
                     .resolve(),
                     Err(ExportResolutionFailure::NoMatchingExport)
