@@ -569,7 +569,13 @@ const renamed = wasm["generate_\x73ecret_id"];
 import legacy = require("nook\x2dwasm");
 const legacyAlias = legacy.generate_secret_id;
 import n\u006fok = require("nook\x2dwasm");
-const escapedAlias = n\u006fok.generate_secret_id;"#,
+const escapedAlias = n\u006fok.generate_secret_id;
+export {
+  direct as
+    published,
+  forwarded as forw\u0061rded
+};
+export { direct as missing } from ;"#,
         )?;
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(
