@@ -1,4 +1,5 @@
 use crate::javascript_scopes::ScopedBinding;
+use crate::typescript_runtime::TypeScriptRuntimeNode;
 use std::str::Utf8Error;
 pub struct JavaScriptLiteral<'scan> {
     pub node: tree_sitter::Node<'scan>,
@@ -129,13 +130,23 @@ impl JavaScriptLiteral<'_> {
         {
             return false;
         }
-        let Some(parent) = self.node.parent() else {
+        // Observe the same runtime binding as the alias collector, including
+        // assignments through parentheses and TypeScript assertions.
+        let mut parent = node.parent();
+        while let Some(wrapper) = parent.filter(|host| host.runtime_expression().id() == node.id())
+        {
+            parent = wrapper.parent();
+        }
+        let Some(parent) = parent else {
             return false;
         };
         match parent.kind() {
+            "required_parameter" | "optional_parameter" => {
+                parent.child_by_field_name("value").is_some()
+            }
             "assignment_pattern" | "object_assignment_pattern" => parent
                 .child_by_field_name("left")
-                .is_some_and(|left| left.id() == node.id()),
+                .is_some_and(|left| left.runtime_expression().id() == node.id()),
             "import_clause"
             | "namespace_import"
             | "import_specifier"
@@ -144,12 +155,15 @@ impl JavaScriptLiteral<'_> {
             | "export_statement"
             | "variable_declarator"
             | "assignment_expression"
+            | "augmented_assignment_expression"
             | "member_expression"
             | "subscript_expression"
             | "call_expression"
             | "new_expression"
             | "function_declaration"
+            | "function_expression"
             | "generator_function_declaration"
+            | "generator_function"
             | "class_declaration"
             | "public_field_definition"
             | "pair"
