@@ -553,26 +553,20 @@ mod tests {
         use anyhow::Context;
         use nook_auth2::KeyringDirectoryV1;
         use nook_core::{
-            AppKey, FreshKeyringNaming, KeyringCreation, KeyringDirectory, LocalKeyringLog,
-            MemberLabelState, MultiDeviceErrorKind,
+            AppKey, FreshKeyringNaming, Keyring, KeyringDirectory, KeyringId, KeyringSelection,
+            LocalKeyringLog, MemberLabelState, MultiDeviceErrorKind,
         };
         use std::error::Error;
 
         let key = AppKey::generate();
-        let created = KeyringDirectory::empty()
-            .create_keyring(KeyringCreation {
-                label: "Personal",
-                app_key: &key,
-                member_label: MemberLabelState::Unnamed,
-            })
-            .map_err(MultiDeviceError::from)?;
+        let mut record = Keyring::create_with_app_key("Personal", &key, MemberLabelState::Unnamed)?;
         let marker = "private persisted identifier";
-        let persisted = created
-            .directory
-            .encode()?
-            .replace(created.keyring_id.as_str(), marker);
+        let stored_id: KeyringId = serde_json::from_value(marker.into())?;
+        record.keyring_id.clone_from(&stored_id);
+        let selection = KeyringSelection::Selected(stored_id.clone());
+        let persisted = KeyringDirectory::from_records(vec![record], selection)?.encode()?;
         let directory = KeyringDirectory::try_from(KeyringDirectoryV1::decode(&persisted)?)?;
-        assert_eq!(directory.selected()?.keyring_id.as_str(), marker);
+        assert_eq!(directory.selected()?.keyring_id, stored_id);
         let Err(cause) = directory.fresh_keyring_for_naming(&FreshKeyringNaming {
             app_key: &key,
             label: "Family",
