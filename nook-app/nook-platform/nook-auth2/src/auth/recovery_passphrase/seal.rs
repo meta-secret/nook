@@ -19,9 +19,9 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::{RecoveryPassphraseError, RecoveryPhrase};
-use crate::RecoverySealError;
 use crate::wire::UnlockedDeviceIdentity;
 use crate::{AgeArmoredCiphertext, AppKey, DeviceIdentitySecret, SigningSeedHex};
+use crate::{AgeEncryptionSetupError, RecoverySealError};
 
 /// The scrypt work factor (log2 N) of a recovery seal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,6 +108,8 @@ impl RecoverySecret {
         recipient.set_work_factor(work_factor);
         let encryptor =
             age::Encryptor::with_recipients(iter::once(&recipient as &dyn age::Recipient))
+                .map_err(AgeEncryptionSetupError)
+                .map_err(Box::new)
                 .map_err(RecoverySealError::EncryptSetup)?;
         let mut armored = Vec::new();
         let armor = ArmoredWriter::wrap_output(&mut armored, Format::AsciiArmor)

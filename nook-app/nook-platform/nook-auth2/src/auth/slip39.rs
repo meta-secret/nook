@@ -351,15 +351,16 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("fixture must contain a valid share"))?
             .split_whitespace()
-            .map(|word| {
-                WordList::values()
-                    .binary_search(&word)
-                    .map_err(|_insertion_point| {
-                        io::Error::other("word must exist in SLIP-0039 wordlist")
-                    })
-                    .and_then(|index| u16::try_from(index).map_err(io::Error::other))
+            .map(|word| -> anyhow::Result<u16> {
+                let index =
+                    WordList::values()
+                        .binary_search(&word)
+                        .map_err(|_insertion_point| {
+                            anyhow::anyhow!("word must exist in SLIP-0039 wordlist")
+                        })?;
+                Ok(u16::try_from(index)?)
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<anyhow::Result<Vec<_>>>()?;
         *indices
             .get_mut(METADATA_WORDS)
             .ok_or_else(|| anyhow::anyhow!("share must contain metadata words"))? |= 1 << 9;

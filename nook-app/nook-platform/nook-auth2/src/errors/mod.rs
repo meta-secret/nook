@@ -13,7 +13,7 @@ mod sentinel;
 mod validation;
 mod vault_crypto;
 
-pub use age_crypto::{AgeCryptoError, AgeCryptoErrorKind};
+pub use age_crypto::{AgeCryptoError, AgeCryptoErrorKind, AgeEncryptionSetupError};
 pub use age_input::{AgeHeaderError, AgeReadError};
 pub use device_identity::DeviceIdentityFailure;
 pub use device_key_protection::{
