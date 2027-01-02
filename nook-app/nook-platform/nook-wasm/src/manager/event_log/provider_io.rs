@@ -8,6 +8,7 @@ use crate::EventDbSaveEventBytes;
 use crate::EventDbSaveHeads;
 use crate::KeyringDbSetKeyringMemberSigningPublicKey;
 use crate::NookDatabase;
+use crate::manager::ManagerError;
 use crate::manager::prepared_provider::{InventoryRead, ProviderFloorRef};
 use crate::storage::keyring::StoredKeyring;
 use crate::storage::remote_event::RemoteEventRead;
@@ -89,8 +90,7 @@ impl TryFrom<&VaultSessionState> for EventLogLocation {
 
     /// Where the open vault's events live at the prepared provider.
     fn try_from(vault: &VaultSessionState) -> Result<Self, Self::Error> {
-        let store_id = StoreId::parse(vault.store_id.trim())
-            .map_err(crate::manager::ManagerError::SyncTarget)?;
+        let store_id = StoreId::parse(vault.store_id.trim()).map_err(ManagerError::SyncTarget)?;
         Ok(Self::Vault(store_id))
     }
 }

@@ -2,6 +2,7 @@
 //! every device (this one first) drops its local copy.
 
 use crate::TypedInput;
+use crate::manager::ManagerError;
 use nook_core::{
     EventLogLocation, KeyringControlOperation, StorageMode, StoreId, VaultDeletionPlan,
     VaultDeletionRequest,
@@ -82,8 +83,8 @@ impl NookVaultManager {
                 .await
         {
             return Err(match result {
-                Ok(_) => restore,
-                Err(operation) => crate::manager::ManagerError::ProviderRestore {
+                Ok(()) => restore,
+                Err(operation) => ManagerError::ProviderRestore {
                     restore: Box::new(restore),
                     operation: Box::new(operation),
                 }

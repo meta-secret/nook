@@ -1,5 +1,6 @@
 //! Open a single vault from the exact cloud location the person selected.
 
+use crate::manager::ManagerError;
 use crate::manager::NookVaultManager;
 use crate::manager::verified_access::AccessProjection;
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
@@ -292,7 +293,7 @@ impl NookVaultManager {
                 .await;
                 return Err(match restored {
                     Ok(()) => error,
-                    Err(restore) => crate::manager::ManagerError::ListedVaultRestore {
+                    Err(restore) => ManagerError::ListedVaultRestore {
                         restore: Box::new(restore),
                         opening: Box::new(error),
                     }

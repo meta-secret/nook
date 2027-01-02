@@ -2,6 +2,7 @@
 
 use super::NookPrevalidatedCompanionPairingApproval;
 use crate::NookError;
+use crate::manager::ManagerError;
 use crate::manager::NookExternalEventLogRecords;
 use nook_core::DeviceAuthorization;
 use nook_core::VaultEvent;
@@ -76,7 +77,7 @@ pub enum CompanionPairingPreparationFailure {
 
 impl From<CompanionPairingPreparationFailure> for NookError {
     fn from(failure: CompanionPairingPreparationFailure) -> Self {
-        Self::from(crate::manager::ManagerError::PairingGraph(failure))
+        Self::from(ManagerError::PairingGraph(failure))
     }
 }
 

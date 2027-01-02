@@ -1,5 +1,6 @@
 //! Device-encrypted restart material is a starting position for one live
 //! provider query. It cannot add events to either signed graph.
+use crate::manager::ManagerError;
 use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor, Cursor, Restart};
 use crate::storage::drive_events::DriveDiscovery;
 use crate::storage::github_events::GitHubDiscovery;
@@ -177,7 +178,7 @@ impl LocalCoverage<'_> {
                             {
                                 Ok(inventory) => inventory,
                                 Err(inventory) => {
-                                    return Err(crate::manager::ManagerError::ResumeInventory {
+                                    return Err(ManagerError::ResumeInventory {
                                         inventory: Box::new(inventory),
                                         read: Box::new(error),
                                     }

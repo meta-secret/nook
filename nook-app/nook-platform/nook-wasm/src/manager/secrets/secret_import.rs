@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 use super::NookVaultManager;
+use crate::manager::ManagerError;
 use crate::manager::search_catalog::extension_hint::{
     ImportedSearchCatalogHintSource, NookEncryptedSearchCatalogHint,
 };
@@ -259,7 +260,7 @@ impl NookVaultManager {
             password: BitwardenExportAccess::PasswordProvided(password.as_str()),
         }
         .plan()
-        .map_err(crate::manager::ManagerError::BitwardenImport)?;
+        .map_err(ManagerError::BitwardenImport)?;
         drop(password);
         drop(json);
         self.commit_secret_import(SecretImportRequest {
@@ -306,7 +307,7 @@ impl NookVaultManager {
         let csv = Zeroizing::new(csv);
         let plan = LastPassCsvInput::from(csv.as_str())
             .plan()
-            .map_err(crate::manager::ManagerError::LastPassImport)?;
+            .map_err(ManagerError::LastPassImport)?;
         drop(csv);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -357,7 +358,7 @@ impl NookVaultManager {
         let archive = Zeroizing::new(archive);
         let plan = OnePasswordExport::from(archive.as_slice())
             .plan()
-            .map_err(crate::manager::ManagerError::OnePasswordImport)?;
+            .map_err(ManagerError::OnePasswordImport)?;
         drop(archive);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -386,7 +387,7 @@ impl NookVaultManager {
         let export = Zeroizing::new(export);
         let plan = ApplePasswordsExportInput::from(export.as_slice())
             .plan()
-            .map_err(crate::manager::ManagerError::ApplePasswordsImport)?;
+            .map_err(ManagerError::ApplePasswordsImport)?;
         drop(export);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -407,7 +408,7 @@ impl NookVaultManager {
         let csv = Zeroizing::new(csv);
         let plan = ChromePasswordsCsvInput::from(csv.as_str())
             .plan()
-            .map_err(crate::manager::ManagerError::ChromePasswordsImport)?;
+            .map_err(ManagerError::ChromePasswordsImport)?;
         drop(csv);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -435,7 +436,7 @@ impl NookVaultManager {
         let export = Zeroizing::new(export);
         let plan = DashlaneExport::from(export.as_slice())
             .plan()
-            .map_err(crate::manager::ManagerError::DashlaneImport)?;
+            .map_err(ManagerError::DashlaneImport)?;
         drop(export);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -456,7 +457,7 @@ impl NookVaultManager {
         let migration_uris = Zeroizing::new(migration_uris);
         let plan = GoogleAuthenticatorMigrationInput::from(migration_uris.as_slice())
             .plan()
-            .map_err(crate::manager::ManagerError::GoogleAuthenticatorImport)?;
+            .map_err(ManagerError::GoogleAuthenticatorImport)?;
         drop(migration_uris);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),

@@ -11,6 +11,9 @@ use nook_core::{
     Refusal, ValidationError, VaultFailure,
 };
 use std::fmt;
+use std::num::TryFromIntError;
+use std::str::Utf8Error;
+use std::time::TryFromFloatSecsError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ManagerError {
@@ -80,11 +83,11 @@ pub enum ManagerError {
     #[error("Serialization error: {}", EnvelopeMessage(source))]
     EpochEnvelope { source: MultiDeviceError },
     #[error("Serialization error: {0}")]
-    EventDocument(#[source] std::str::Utf8Error),
+    EventDocument(#[source] Utf8Error),
     #[error("Serialization error: Event storage content is not UTF-8: {0}")]
-    EventStorageUtf8(#[source] std::str::Utf8Error),
+    EventStorageUtf8(#[source] Utf8Error),
     #[error("Engine precondition failed: KeyringEventInvalid")]
-    KeyringUtf8(#[source] std::str::Utf8Error),
+    KeyringUtf8(#[source] Utf8Error),
     #[error("Engine precondition failed: KeyringEventMismatched")]
     KeyringMismatch(#[source] nook_core::EventError),
     #[error("Database error: Vault changed before the event could commit.")]
@@ -94,13 +97,13 @@ pub enum ManagerError {
     #[error("Database error: Choose a vault before syncing its events.")]
     SyncTarget(#[source] ValidationError),
     #[error("Database error: imported event count exceeds the browser contract")]
-    EventCount(#[source] std::num::TryFromIntError),
+    EventCount(#[source] TryFromIntError),
     #[error("Typed WASM output could not be encoded.")]
-    ProviderShareCount(#[source] std::num::TryFromIntError),
+    ProviderShareCount(#[source] TryFromIntError),
     #[error("Engine precondition failed: StatusChannelClosed")]
     StatusChannel(#[source] flume::RecvError),
     #[error("Database error: Invalid system time.")]
-    SystemTime(#[source] std::time::TryFromFloatSecsError),
+    SystemTime(#[source] TryFromFloatSecsError),
     #[error("{}", ValidationError::AuthenticatorBackupCodesInvalid)]
     BackupAttachment(#[source] <BackupCodeAttachMode as TryFrom<&'static str>>::Error),
     #[error("Database error: {0}")]

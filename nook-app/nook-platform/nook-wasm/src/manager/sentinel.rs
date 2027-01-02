@@ -9,6 +9,7 @@ use crate::NookDatabase;
 use crate::SentinelDbLoadSentinelGenesisShareDelivery;
 use crate::SentinelDbSaveSentinelGenesisShareDelivery;
 use crate::TypedInput;
+use crate::manager::ManagerError;
 use crate::storage::indexed_db::{SentinelFinalizationJournal, StoredSentinelShareDelivery};
 use nook_core::AppId;
 use nook_core::CheckedSentinelGenesisResponse;
@@ -57,7 +58,7 @@ impl StoredSentinelGenesisDelivery {
         json: &str,
     ) -> Result<(), NookError> {
         let stored: Self = serde_json::from_str(json)
-            .map_err(|source| crate::manager::ManagerError::SentinelDelivery(source.into()))?;
+            .map_err(|source| ManagerError::SentinelDelivery(source.into()))?;
         if stored.delivery.store_id.as_str() != store_id
             || stored.delivery.device_id.as_str() != device_id
         {
@@ -311,7 +312,7 @@ impl NookVaultManager {
                     identity: &identity,
                 })
                 .and_then(nook_core::StoredSecretRecord::try_from)
-                .map_err(crate::manager::ManagerError::SentinelUnlock)?;
+                .map_err(ManagerError::SentinelUnlock)?;
             if stored.request.initiator_device_id != request.requester_device_id
                 || stored.delivery.store_id != request.store_id
                 || stored.delivery.policy.threshold != request.policy.threshold

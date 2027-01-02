@@ -6,6 +6,7 @@
 //! revocations rotate the vault first, then the keyring records the vault's
 //! current key epoch for every active member.
 
+use crate::manager::ManagerError;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AuthProvidersSnapshot, EventLogLocation, KeyringControlState, KeyringNameStatus,
@@ -137,7 +138,7 @@ impl NookVaultManager {
         let store_id = StoreId::parse(store_id)?;
         let row = snapshot
             .vault_row(&store_id)
-            .map_err(crate::manager::ManagerError::VaultProvider)?;
+            .map_err(ManagerError::VaultProvider)?;
         Ok(row.encode()?)
     }
 

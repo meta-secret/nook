@@ -17,6 +17,7 @@ use nook_core::{
     AppKey, AuthEnvelopes, AuthenticatedRecipient, EventId, EventStorageBytes, ProviderRows,
     StoreId, VaultApplication, VaultType,
 };
+use std::num::TryFromIntError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod storage;
@@ -136,7 +137,7 @@ enum CompanionPairingCandidateFailure {
     #[error("pairing candidate integrity rejected")]
     Encode(#[source] serde_json::Error),
     #[error("pairing candidate integrity rejected")]
-    Count(#[source] std::num::TryFromIntError),
+    Count(#[source] TryFromIntError),
     #[error("pairing candidate integrity rejected")]
     BrowserValue(#[source] BrowserStoreFailure),
     #[error("pairing candidate storage failed")]

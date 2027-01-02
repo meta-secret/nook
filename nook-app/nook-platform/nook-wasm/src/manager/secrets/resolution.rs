@@ -2,6 +2,7 @@
 
 use super::NookVaultManager;
 use crate::NookError;
+use crate::manager::ManagerError;
 use nook_auth2::UserSecretId;
 use nook_core::VaultOperation;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -27,7 +28,7 @@ impl NookVaultManager {
         self.vault.crypto.get()?;
         observed
             .verify_parents(&self.event_log.heads)
-            .map_err(crate::manager::ManagerError::ConflictParents)?;
+            .map_err(ManagerError::ConflictParents)?;
         if !self.list_projection_conflicts().await?.contains(&observed) {
             return Err(NookError::Database(
                 "Vault changed before the event could commit.".to_owned(),

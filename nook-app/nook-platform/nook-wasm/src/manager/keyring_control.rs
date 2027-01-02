@@ -23,6 +23,7 @@ mod vault_access;
 mod vault_names;
 mod vault_removal;
 
+use crate::manager::ManagerError;
 use crate::{NookDatabase, NookError, TypedInput, TypedOutput};
 use creation_site::{CreationSite, SiteObservation};
 use membership::MemberKeyPublication;
@@ -137,7 +138,7 @@ impl NookVaultManager {
         {
             return Err(match result {
                 Ok(_) => restore,
-                Err(operation) => crate::manager::ManagerError::ProviderRestore {
+                Err(operation) => ManagerError::ProviderRestore {
                     restore: Box::new(restore),
                     operation: Box::new(operation),
                 }

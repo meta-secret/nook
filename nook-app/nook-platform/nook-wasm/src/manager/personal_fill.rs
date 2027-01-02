@@ -6,6 +6,7 @@
 
 use super::NookVaultManager;
 use crate::NookError;
+use crate::manager::ManagerError;
 use crate::types::{NookPersonalFillRequest, NookPersonalFillResponse};
 use crate::{TypedInput, TypedOutput};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -26,7 +27,7 @@ impl NookVaultManager {
                 kinds: &request.kinds,
             }
             .reveal()
-            .map_err(|source| crate::manager::ManagerError::PersonalFill { source })?,
+            .map_err(|source| ManagerError::PersonalFill { source })?,
         );
         Ok(NookPersonalFillResponse::from(&*values))
     }

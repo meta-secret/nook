@@ -3,6 +3,7 @@
 //! providers, so a local-folder mount is unioned through its own handle.
 
 use crate::TypedOutput;
+use crate::manager::ManagerError;
 use nook_core::{EventId, KeyringControlState, LocalEventWrite, PlacedNamespace};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -57,9 +58,8 @@ impl NookVaultManager {
             }
             writes.push(LocalFolderEventWrite {
                 event_id: event_id.as_str().to_owned(),
-                content: String::from_utf8(Vec::from(bytes)).map_err(|error| {
-                    crate::manager::ManagerError::EventDocument(error.utf8_error())
-                })?,
+                content: String::from_utf8(Vec::from(bytes))
+                    .map_err(|error| ManagerError::EventDocument(error.utf8_error()))?,
             });
         }
         if !writes.is_empty() {
