@@ -281,7 +281,12 @@ mod tests {
         let web = root.join("nook-app/nook-web");
         fs::create_dir_all(&rust)?;
         fs::create_dir_all(&web)?;
-        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub fn connect() {}
+             #[wasm_bindgen] pub struct Vault;
+             #[wasm_bindgen] impl Vault { pub fn open(&self) {} }",
+        )?;
         fs::write(
             web.join("consumer.ts"),
             r#"import * as api from "$app-wasm";
@@ -297,12 +302,21 @@ register({ any: api.connect || other });
 const conditional = ready && api.connect;
 register({ selectedWhenMissing: other ?? api.connect });
 register({ guarded: api.connect && other });
-const guard = api.connect && other;"#,
+const guard = api.connect && other;
+const first = await api.connect;
+register({ second: await api.connect });
+let connect;
+const assigned = (connect ||= api.connect);
+register({ renamed: (connect ||= api.connect) });
+const v = new api.Vault();
+const existing = (v.open ||= other);
+register({ existingIfPresent: (v.open ??= other) });
+const replaced = (v.open &&= other);"#,
         )?;
         let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(
             findings.iter().map(|v| v.line).collect::<Vec<_>>(),
-            [7, 8, 9, 10, 11, 12]
+            [7, 8, 9, 10, 11, 12, 15, 16, 18, 19, 21, 22]
         );
         Ok(())
     }

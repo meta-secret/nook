@@ -455,7 +455,9 @@ impl<'scan> From<WasmMemberAliases<'scan>> for ObjectValue<'scan> {
             "member_expression"
             | "subscript_expression"
             | "sequence_expression"
+            | "await_expression"
             | "assignment_expression"
+            | "augmented_assignment_expression"
             | "ternary_expression"
             | "binary_expression"
             | "call_expression" => Self::Member(WasmMemberAliases {
