@@ -421,6 +421,20 @@ pub enum SecretLabelMatch {
 }
 
 impl SecretId {
+    /// Only a well-formed key for this device identifies a local envelope.
+    #[must_use]
+    pub fn classify_auth_record(&self, local_id: &AuthKeyId) -> AuthRecordKey {
+        let Self(key) = self;
+        let Some(digest) = key.strip_prefix(AUTH_KEY_ID_PREFIX) else {
+            return AuthRecordKey::OtherRecord;
+        };
+        match AuthKeyId::from_digest_hex(digest) {
+            Err(error) => AuthRecordKey::MalformedAuth(error),
+            Ok(id) if &id == local_id => AuthRecordKey::Local(id),
+            Ok(id) => AuthRecordKey::Foreign(id),
+        }
+    }
+
     /// Search only the label. Legacy app and auth-key rows are never searchable.
     pub fn match_visible_label(&self, folded_query: &str) -> SecretLabelMatch {
         let Self(label) = self;
@@ -503,6 +517,14 @@ impl AsRef<str> for SecretId {
 #[serde(try_from = "String")]
 pub struct AuthKeyId(String);
 
+/// An auth key identifies a candidate row. Envelope admission is a separate step.
+pub enum AuthRecordKey {
+    OtherRecord,
+    MalformedAuth(ValidationError),
+    Local(AuthKeyId),
+    Foreign(AuthKeyId),
+}
+
 impl TryFrom<String> for AuthKeyId {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
@@ -581,6 +603,43 @@ mod tests {
     const TOKEN: &str = "Abcdef_1234";
     const DEVICE_ID: &str = "0123456789abcdef";
     const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    #[test]
+    fn auth_record_keys_distinguish_other_namespaces_from_invalid_digests() -> ValidationResult<()>
+    {
+        let auth_id = AuthKeyId::from_digest_hex(DIGEST)?;
+        for other in [
+            SecretId::from(&AppId::parse(DEVICE_ID)?),
+            SecretId::from_raw_token(TOKEN)?,
+            SecretId::from_vault_record(&auth_id.member_record_key()),
+        ] {
+            assert!(matches!(
+                other.classify_auth_record(&auth_id),
+                AuthRecordKey::OtherRecord
+            ));
+        }
+        for invalid in [
+            "key_",
+            "key_not-a-digest",
+            &format!("key_{}", "g".repeat(64)),
+        ] {
+            assert!(matches!(
+                SecretId::from_vault_record(invalid).classify_auth_record(&auth_id),
+                AuthRecordKey::MalformedAuth(ValidationError::AuthKeyIdInvalid)
+            ));
+        }
+        let key = SecretId::from(auth_id.clone());
+        assert!(matches!(
+            key.classify_auth_record(&auth_id),
+            AuthRecordKey::Local(id) if id == auth_id
+        ));
+        let other = AuthKeyId::from_digest_hex(&"b".repeat(64))?;
+        assert!(matches!(
+            key.classify_auth_record(&other),
+            AuthRecordKey::Foreign(id) if id == auth_id
+        ));
+        Ok(())
+    }
 
     #[test]
     fn compact_token_and_device_id_validate_expected_shapes() -> anyhow::Result<()> {
