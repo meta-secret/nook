@@ -1,37 +1,54 @@
 //! Validate the document independently of the archive. Catalog entries can
 //! match a running build, but cannot establish its identity.
 use super::{
-    ChannelStamp, Entry, InvalidSimpleReleaseTag, Release, SimpleBuildVersion, SimpleReleaseBuild,
-    Stamp,
+    ChannelStamp, InvalidSimpleReleaseTag, Release, SimpleBuildVersion, SimpleReleaseBuild, Stamp,
 };
+use crate::JsonInputError;
 use serde::Deserialize;
-use serde_json::error::Category;
+use std::borrow::Cow;
 
 pub(super) struct BuildDocument<'a> {
     pub(super) build_json: &'a str,
     pub(super) mount: &'a str,
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub(super) enum BuildRejection {
-    #[error("invalid Simple build document ({0:?})")]
-    Document(Category),
+    #[error("invalid Simple build document")]
+    Document(#[from] JsonInputError),
     #[error("invalid Simple build tag")]
     Tag(#[from] InvalidSimpleReleaseTag),
     #[error("Simple build version differs from its tag")]
     VersionMismatch,
     #[error("invalid Simple build commit")]
-    InvalidCommit,
+    InvalidCommit(#[from] InvalidBuildCommit),
     #[error("invalid Simple preview identifier")]
     InvalidPreview,
     #[error("Simple build does not match its mount")]
     MountMismatch,
 }
 
-impl From<serde_json::Error> for BuildRejection {
-    fn from(error: serde_json::Error) -> Self {
-        // A deserializer diagnostic can quote an untrusted field or value.
-        Self::Document(error.classify())
+#[derive(Debug, thiserror::Error)]
+#[error("invalid Simple source commit")]
+pub(super) struct InvalidBuildCommit;
+
+/// Catalog comparisons can borrow the input. The running build owns its commit.
+#[derive(PartialEq, Eq)]
+pub(super) struct BuildCommit<'a>(Cow<'a, str>);
+
+impl<'a> TryFrom<Cow<'a, str>> for BuildCommit<'a> {
+    type Error = InvalidBuildCommit;
+
+    fn try_from(commit: Cow<'a, str>) -> Result<Self, Self::Error> {
+        match commit.len() {
+            40 if commit
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) =>
+            {
+                Ok(Self(commit))
+            }
+            _ => Err(InvalidBuildCommit),
+        }
     }
 }
 
@@ -46,11 +63,18 @@ pub(super) enum ChannelBase {
     Submitted(String),
 }
 
-impl ChannelBase {
-    fn version(self, commit: &str) -> Result<SimpleBuildVersion, InvalidSimpleReleaseTag> {
-        match self {
-            Self::Unrecorded => Ok(SimpleBuildVersion::Unknown),
-            Self::Submitted(tag) => Ok(Release::try_from(tag)?.channel_version(commit)),
+enum ChannelVersion {
+    Unrecorded,
+    BasedOn(Release),
+}
+
+impl TryFrom<ChannelBase> for ChannelVersion {
+    type Error = InvalidSimpleReleaseTag;
+
+    fn try_from(base: ChannelBase) -> Result<Self, Self::Error> {
+        match base {
+            ChannelBase::Unrecorded => Ok(Self::Unrecorded),
+            ChannelBase::Submitted(tag) => Ok(Self::BasedOn(Release::try_from(tag)?)),
         }
     }
 }
@@ -89,18 +113,9 @@ impl<'a> TryFrom<BuildDocument<'a>> for MountedStamp<'a> {
     type Error = BuildRejection;
 
     fn try_from(document: BuildDocument<'a>) -> Result<Self, Self::Error> {
-        let stamp = serde_json::from_str(document.build_json)?;
+        let stamp = serde_json::from_str(document.build_json).map_err(JsonInputError::from)?;
         let mount = BuildMount::try_from(document.mount)?;
-        let commit = match &stamp {
-            Stamp::Tagged { commit, .. }
-            | Stamp::Channel(
-                ChannelStamp::Development { commit, .. } | ChannelStamp::Preview { commit, .. },
-            ) => commit,
-        };
-        match commit {
-            value if Stamp::valid_commit(value) => Ok(Self { stamp, mount }),
-            _ => Err(BuildRejection::InvalidCommit),
-        }
+        Ok(Self { stamp, mount })
     }
 }
 
@@ -110,14 +125,10 @@ struct StampedVersion<'a> {
 }
 
 impl Release {
-    fn confirm_version(
-        &self,
-        stamp: StampedVersion<'_>,
-    ) -> Result<SimpleBuildVersion, BuildRejection> {
-        let Self(parsed) = self;
-        let display = parsed.to_string();
-        let full = match stamp.version {
-            version if version == display => version,
+    fn confirm_version(self, stamp: StampedVersion<'_>) -> Result<Self, BuildRejection> {
+        let Self(parsed) = &self;
+        match stamp.version {
+            version if version == parsed.to_string() => {}
             _ => return Err(BuildRejection::VersionMismatch),
         };
         let path = self.path();
@@ -127,14 +138,34 @@ impl Release {
                 if value.starts_with(&path) || value == path.trim_end_matches('/') => {}
             BuildMount::Pinned(_) => return Err(BuildRejection::MountMismatch),
         }
-        Ok(SimpleBuildVersion::Known { display, full })
+        Ok(self)
     }
 }
 
-/// Only a successful stamp check can construct this evidence. Keep the
-/// presentation fields together for the switcher and borrowed startup view.
+/// A catalog candidate has passed both the tag and commit parsers.
+pub(super) struct CatalogBuild<'a> {
+    pub(super) release: &'a Release,
+    pub(super) commit: BuildCommit<'a>,
+}
+
+enum BuildProvenance {
+    Tagged(Release),
+    Channel {
+        channel: BuildChannel,
+        base: ChannelVersion,
+    },
+}
+
+enum BuildChannel {
+    Development,
+    Preview(String),
+}
+
+/// The running build has a valid commit and either a mounted release or
+/// an admitted channel. An unknown public build cannot supply this evidence.
 pub(super) struct IdentifiedBuild {
-    projection: SimpleReleaseBuild,
+    commit: BuildCommit<'static>,
+    provenance: BuildProvenance,
 }
 
 impl TryFrom<MountedStamp<'_>> for IdentifiedBuild {
@@ -142,43 +173,50 @@ impl TryFrom<MountedStamp<'_>> for IdentifiedBuild {
 
     fn try_from(document: MountedStamp<'_>) -> Result<Self, Self::Error> {
         let MountedStamp { stamp, mount } = document;
-        let projection = match stamp {
+        match stamp {
             Stamp::Tagged {
                 tag,
                 version,
                 commit,
                 ..
             } => {
-                let release = Release::try_from(tag.as_str())?;
-                SimpleReleaseBuild::Tagged {
-                    tag,
-                    version: release.confirm_version(StampedVersion { version, mount })?,
+                let commit = BuildCommit::try_from(Cow::Owned(commit))?;
+                let release =
+                    Release::try_from(tag)?.confirm_version(StampedVersion { version, mount })?;
+                Ok(Self {
                     commit,
-                }
+                    provenance: BuildProvenance::Tagged(release),
+                })
             }
             Stamp::Channel(_) if matches!(mount, BuildMount::Pinned(_)) => {
-                return Err(BuildRejection::MountMismatch);
+                Err(BuildRejection::MountMismatch)
             }
-            Stamp::Channel(ChannelStamp::Development { commit, base_tag }) => {
-                SimpleReleaseBuild::Development {
-                    version: base_tag.version(&commit)?,
-                    commit,
-                }
-            }
+            Stamp::Channel(ChannelStamp::Development { commit, base_tag }) => Ok(Self {
+                commit: BuildCommit::try_from(Cow::Owned(commit))?,
+                provenance: BuildProvenance::Channel {
+                    channel: BuildChannel::Development,
+                    base: ChannelVersion::try_from(base_tag)?,
+                },
+            }),
             Stamp::Channel(ChannelStamp::Preview {
                 preview,
                 commit,
                 base_tag,
-            }) if Stamp::valid_preview(&preview) => SimpleReleaseBuild::Preview {
-                version: base_tag.version(&commit)?,
-                preview,
-                commit,
-            },
-            Stamp::Channel(ChannelStamp::Preview { .. }) => {
-                return Err(BuildRejection::InvalidPreview);
+            }) => {
+                let commit = BuildCommit::try_from(Cow::Owned(commit))?;
+                let channel = match preview {
+                    name if Stamp::valid_preview(&name) => BuildChannel::Preview(name),
+                    _ => return Err(BuildRejection::InvalidPreview),
+                };
+                Ok(Self {
+                    commit,
+                    provenance: BuildProvenance::Channel {
+                        channel,
+                        base: ChannelVersion::try_from(base_tag)?,
+                    },
+                })
             }
-        };
-        Ok(Self { projection })
+        }
     }
 }
 
@@ -204,11 +242,14 @@ pub(super) enum ReleaseActivity {
 }
 
 impl BuildIdentification {
-    pub(super) fn activity(&self, entry: &Entry) -> ReleaseActivity {
+    pub(super) fn activity(&self, candidate: &CatalogBuild<'_>) -> ReleaseActivity {
         match self {
             Self::Identified(IdentifiedBuild {
-                projection: SimpleReleaseBuild::Tagged { tag, commit, .. },
-            }) if tag == &entry.tag && commit == &entry.commit => ReleaseActivity::Running,
+                provenance: BuildProvenance::Tagged(release),
+                commit,
+            }) if release == candidate.release && commit == &candidate.commit => {
+                ReleaseActivity::Running
+            }
             Self::Identified(_) | Self::Unknown(_) | Self::NotRequested => {
                 ReleaseActivity::Inactive
             }
@@ -219,12 +260,25 @@ impl BuildIdentification {
 impl From<BuildIdentification> for SimpleReleaseBuild {
     fn from(identification: BuildIdentification) -> Self {
         match identification {
-            BuildIdentification::Identified(build) => build.projection,
+            BuildIdentification::Identified(IdentifiedBuild {
+                commit,
+                provenance: BuildProvenance::Tagged(release),
+            }) => release.publish_tag(commit),
+            BuildIdentification::Identified(IdentifiedBuild {
+                commit,
+                provenance: BuildProvenance::Channel { channel, base },
+            }) => {
+                let version = match base {
+                    ChannelVersion::Unrecorded => SimpleBuildVersion::Unknown,
+                    ChannelVersion::BasedOn(release) => release.channel_version(&commit),
+                };
+                commit.publish_channel(ChannelDisplay { channel, version })
+            }
             BuildIdentification::Unknown(
                 BuildRejection::Document(_)
                 | BuildRejection::Tag(_)
                 | BuildRejection::VersionMismatch
-                | BuildRejection::InvalidCommit
+                | BuildRejection::InvalidCommit(_)
                 | BuildRejection::InvalidPreview
                 | BuildRejection::MountMismatch,
             )
@@ -233,13 +287,77 @@ impl From<BuildIdentification> for SimpleReleaseBuild {
     }
 }
 
-impl<'a> From<&'a BuildIdentification> for &'a SimpleReleaseBuild {
-    fn from(identification: &'a BuildIdentification) -> Self {
-        match identification {
-            BuildIdentification::Identified(build) => &build.projection,
-            BuildIdentification::Unknown(_) | BuildIdentification::NotRequested => {
-                &SimpleReleaseBuild::Unknown
-            }
+// These fields belong only to the final switcher projection.
+struct TagDisplay {
+    tag: String,
+    version: SimpleBuildVersion,
+}
+
+struct ChannelDisplay {
+    channel: BuildChannel,
+    version: SimpleBuildVersion,
+}
+
+struct ChannelVersionPrefix {
+    display: String,
+    full_prefix: String,
+}
+
+impl Release {
+    fn publish_tag(self, commit: BuildCommit<'static>) -> SimpleReleaseBuild {
+        let Self(version) = self;
+        let display = version.to_string();
+        commit.publish_tag(TagDisplay {
+            tag: format!("v{display}"),
+            version: SimpleBuildVersion::Known {
+                full: display.clone(),
+                display,
+            },
+        })
+    }
+
+    fn channel_version(&self, commit: &BuildCommit<'_>) -> SimpleBuildVersion {
+        let Self(version) = self;
+        let separator = match version.build.as_str() {
+            "" => "+",
+            _ => ".",
+        };
+        commit.append_revision(ChannelVersionPrefix {
+            display: version.to_string(),
+            full_prefix: format!("{version}{separator}git."),
+        })
+    }
+}
+
+impl BuildCommit<'_> {
+    fn append_revision(&self, version: ChannelVersionPrefix) -> SimpleBuildVersion {
+        let Self(commit) = self;
+        SimpleBuildVersion::Known {
+            display: version.display,
+            full: format!("{}{commit:.12}", version.full_prefix),
+        }
+    }
+
+    fn publish_tag(self, display: TagDisplay) -> SimpleReleaseBuild {
+        let Self(commit) = self;
+        SimpleReleaseBuild::Tagged {
+            tag: display.tag,
+            version: display.version,
+            commit: commit.into_owned(),
+        }
+    }
+
+    fn publish_channel(self, display: ChannelDisplay) -> SimpleReleaseBuild {
+        let Self(commit) = self;
+        let commit = commit.into_owned();
+        let ChannelDisplay { channel, version } = display;
+        match channel {
+            BuildChannel::Development => SimpleReleaseBuild::Development { commit, version },
+            BuildChannel::Preview(preview) => SimpleReleaseBuild::Preview {
+                preview,
+                commit,
+                version,
+            },
         }
     }
 }
@@ -247,7 +365,54 @@ impl<'a> From<&'a BuildIdentification> for &'a SimpleReleaseBuild {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::JsonFailure;
+    use serde_json::error::Category;
     use std::error::Error;
+
+    impl BuildDocument<'_> {
+        fn check_document_error(self, expected: Category) -> anyhow::Result<()> {
+            let identification = BuildIdentification::from(self);
+            let BuildIdentification::Unknown(rejection @ BuildRejection::Document(_)) =
+                &identification
+            else {
+                anyhow::bail!("expected a build document error");
+            };
+            let Some(input) = rejection
+                .source()
+                .and_then(|source| source.downcast_ref::<JsonInputError>())
+            else {
+                anyhow::bail!("missing JSON input error");
+            };
+            let Some(cause) = input.source() else {
+                anyhow::bail!("missing safe JSON cause");
+            };
+            match expected {
+                Category::Syntax | Category::Eof => {
+                    let Some(parser) = cause.downcast_ref::<serde_json::Error>() else {
+                        anyhow::bail!("missing parser error");
+                    };
+                    assert_eq!(parser.classify(), expected);
+                }
+                Category::Data => {
+                    assert!(matches!(input, JsonInputError::Rejected(JsonFailure::Data)));
+                    assert_eq!(
+                        cause.downcast_ref::<JsonFailure>(),
+                        Some(&JsonFailure::Data)
+                    );
+                }
+                Category::Io => anyhow::bail!("a borrowed JSON document does not perform I/O"),
+            }
+            assert!(cause.source().is_none());
+            assert!(!format!("{rejection:?}").contains("private-input"));
+            assert!(!input.to_string().contains("private-input"));
+            assert!(!cause.to_string().contains("private-input"));
+            assert_eq!(
+                SimpleReleaseBuild::from(identification),
+                SimpleReleaseBuild::Unknown
+            );
+            Ok(())
+        }
+    }
 
     impl BuildRejection {
         fn check_stamp(self, stamp: &Stamp) -> anyhow::Result<()> {
@@ -262,21 +427,30 @@ mod tests {
             let BuildIdentification::Unknown(rejection) = &identification else {
                 anyhow::bail!("the submitted stamp did not produce a build rejection");
             };
-            assert_eq!(*rejection, self);
             assert!(!format!("{rejection:?}").contains("private-input"));
             assert!(!rejection.to_string().contains("private-input"));
             match self {
-                Self::Tag(tag) => assert_eq!(
-                    rejection
-                        .source()
-                        .and_then(|source| source.downcast_ref::<InvalidSimpleReleaseTag>()),
-                    Some(&tag)
-                ),
-                Self::Document(_)
-                | Self::InvalidCommit
-                | Self::VersionMismatch
-                | Self::InvalidPreview
-                | Self::MountMismatch => assert!(rejection.source().is_none()),
+                Self::Tag(tag) => {
+                    assert!(matches!(rejection, Self::Tag(_)));
+                    assert_eq!(
+                        rejection
+                            .source()
+                            .and_then(|source| source.downcast_ref::<InvalidSimpleReleaseTag>()),
+                        Some(&tag)
+                    );
+                }
+                Self::InvalidCommit(_) => {
+                    assert!(matches!(rejection, Self::InvalidCommit(_)));
+                    assert!(
+                        rejection
+                            .source()
+                            .is_some_and(|source| source.is::<InvalidBuildCommit>())
+                    );
+                }
+                Self::VersionMismatch => assert!(matches!(rejection, Self::VersionMismatch)),
+                Self::InvalidPreview => assert!(matches!(rejection, Self::InvalidPreview)),
+                Self::MountMismatch => assert!(matches!(rejection, Self::MountMismatch)),
+                Self::Document(_) => anyhow::bail!("a decoded stamp cannot cause a JSON error"),
             }
             assert_eq!(
                 SimpleReleaseBuild::from(identification),
@@ -287,15 +461,26 @@ mod tests {
     }
 
     #[test]
-    fn malformed_documents_and_rejected_tags_retain_safe_causes() -> anyhow::Result<()> {
-        BuildRejection::Document(Category::Eof).check_projection(BuildDocument {
+    fn malformed_documents_retain_only_safe_causes() -> anyhow::Result<()> {
+        BuildDocument {
+            build_json: "{!",
+            mount: "/",
+        }
+        .check_document_error(Category::Syntax)?;
+        BuildDocument {
             build_json: "{",
             mount: "/",
-        })?;
-        BuildRejection::Document(Category::Data).check_projection(BuildDocument {
+        }
+        .check_document_error(Category::Eof)?;
+        BuildDocument {
             build_json: r#"{"channel":"private-input"}"#,
             mount: "/",
-        })?;
+        }
+        .check_document_error(Category::Data)
+    }
+
+    #[test]
+    fn rejected_tags_retain_safe_causes() -> anyhow::Result<()> {
         BuildRejection::Tag(InvalidSimpleReleaseTag::MissingPrefix).check_stamp(
             &Stamp::Channel(ChannelStamp::Preview {
                 preview: "pr-1".into(),
@@ -327,10 +512,12 @@ mod tests {
             commit: Release::BASELINE_COMMIT.into(),
             _released_at: None,
         })?;
-        BuildRejection::InvalidCommit.check_stamp(&Stamp::Channel(ChannelStamp::Development {
-            commit: Release::BASELINE_COMMIT.to_ascii_uppercase(),
-            base_tag: ChannelBase::Unrecorded,
-        }))?;
+        BuildRejection::InvalidCommit(InvalidBuildCommit).check_stamp(&Stamp::Channel(
+            ChannelStamp::Development {
+                commit: Release::BASELINE_COMMIT.to_ascii_uppercase(),
+                base_tag: ChannelBase::Unrecorded,
+            },
+        ))?;
         BuildRejection::InvalidPreview.check_stamp(&Stamp::Channel(ChannelStamp::Preview {
             preview: "private-input/".into(),
             commit: Release::BASELINE_COMMIT.into(),

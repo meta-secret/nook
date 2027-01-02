@@ -249,15 +249,6 @@ impl Release {
         *version == Self::BASELINE
     }
 
-    fn channel_version(&self, commit: &str) -> SimpleBuildVersion {
-        let Self(version) = self;
-        let separator = if version.build.is_empty() { "+" } else { "." };
-        SimpleBuildVersion::Known {
-            display: version.to_string(),
-            full: format!("{version}{separator}git.{commit:.12}"),
-        }
-    }
-
     fn path(&self) -> String {
         if self.is_baseline() {
             "/simple/".to_owned()
@@ -269,13 +260,6 @@ impl Release {
 }
 
 impl Stamp {
-    fn valid_commit(commit: &str) -> bool {
-        commit.len() == 40
-            && commit
-                .bytes()
-                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
-    }
-
     fn valid_preview(preview: &str) -> bool {
         (1..=60).contains(&preview.len())
             && !preview.starts_with('-')
@@ -624,6 +608,34 @@ mod tests {
                 milestones: vec![]
             }
         );
+    }
+
+    #[test]
+    fn matching_a_running_prerelease_requires_its_exact_build_metadata() -> anyhow::Result<()> {
+        let model = view(
+            &stamp("v3.2.0-rc.1+one"),
+            &[entry("v3.2.0-rc.1+two")],
+            "/releases/v3.2.0-rc.1+one/",
+        );
+        assert_eq!(
+            model.build,
+            SimpleReleaseBuild::Tagged {
+                tag: "v3.2.0-rc.1+one".into(),
+                version: SimpleBuildVersion::Known {
+                    display: "3.2.0-rc.1+one".into(),
+                    full: "3.2.0-rc.1+one".into(),
+                },
+                commit: SHA.into(),
+            }
+        );
+        let SimpleReleaseCatalog::Available { releases, .. } = model.catalog else {
+            anyhow::bail!("expected a valid catalog");
+        };
+        assert!(matches!(
+            releases.as_slice(),
+            [SimpleReleaseRow { active: false, .. }]
+        ));
+        Ok(())
     }
 
     #[test]

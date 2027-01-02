@@ -1,14 +1,17 @@
 //! Validate immutable destinations before ranking them. Each ranked row
 //! keeps the exact source entry that supplied its archive evidence.
-use super::build::{BuildIdentification, ReleaseActivity};
+use super::build::{
+    BuildCommit, BuildIdentification, CatalogBuild, InvalidBuildCommit, ReleaseActivity,
+};
 use super::milestones::StableArchive;
 use super::{
     Catalog, Entry, InvalidSimpleReleaseTag, Release, SimpleReleaseCatalog, SimpleReleaseMigration,
-    SimpleReleaseRow, Stamp,
+    SimpleReleaseRow,
 };
 use crate::{VaultGenerationFormat, VaultGenerationLineage};
 use serde::Deserialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::vec;
@@ -20,7 +23,7 @@ pub(super) enum CatalogError {
     #[error("invalid release destination")]
     Destination,
     #[error("invalid release commit")]
-    Commit,
+    Commit(#[from] InvalidBuildCommit),
     #[error("duplicate release")]
     Duplicate,
 }
@@ -143,10 +146,10 @@ impl Catalog {
                 path if path == &release.path() => {}
                 _ => return Err(CatalogError::Destination),
             }
-            match &entry.commit {
-                commit if Stamp::valid_commit(commit) => {}
-                _ => return Err(CatalogError::Commit),
-            }
+            let candidate = CatalogBuild {
+                release: &release,
+                commit: BuildCommit::try_from(Cow::Borrowed(entry.commit.as_str()))?,
+            };
             let format = entry.format(&release);
             let baseline = release.is_baseline()
                 && format == ArchiveFormat::Known(VaultGenerationFormat::Baseline);
@@ -161,7 +164,7 @@ impl Catalog {
                 tag: entry.tag.clone(),
                 commit: entry.commit.clone(),
                 path: entry.path.clone(),
-                active: matches!(build.activity(entry), ReleaseActivity::Running),
+                active: matches!(build.activity(&candidate), ReleaseActivity::Running),
                 latest: false,
                 baseline,
                 migration: SimpleReleaseMigration::Ordinary,

@@ -7,9 +7,7 @@ use super::{
     SimpleVaultStorage,
 };
 use crate::VaultGenerationFormat;
-use crate::simple_release::{
-    BuildDocument, BuildIdentification, SimpleReleaseBuild, SimpleReleaseRow,
-};
+use crate::simple_release::{BuildDocument, BuildIdentification, SimpleReleaseRow};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -131,13 +129,6 @@ pub struct SimpleFailedStartup {
 pub(super) enum ArchiveDestination {
     FailedBuild,
     Candidate,
-}
-
-impl<'a> From<&'a SimpleCompatibilityContext> for &'a SimpleReleaseBuild {
-    fn from(context: &'a SimpleCompatibilityContext) -> Self {
-        let identification: &BuildIdentification = context.into();
-        identification.into()
-    }
 }
 
 impl<'a> From<&'a SimpleCompatibilityContext> for &'a BuildIdentification {

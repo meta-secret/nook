@@ -834,6 +834,20 @@ mod tests {
         Ok(())
     }
 
+    impl CanonicalControlDestination {
+        fn assert_claim_policy(&self, expected: AmazonClaimRoute) {
+            assert!(self.route_identity.contains("Retail-Checkout"));
+            match expected {
+                AmazonClaimRoute::UseClaimPath => {
+                    assert!(self.authentication_policy_route_identity == "/ax/claim");
+                }
+                AmazonClaimRoute::KeepFullRoute => {
+                    assert!(self.authentication_policy_route_identity == self.route_identity);
+                }
+            }
+        }
+    }
+
     #[test]
     fn amazon_claim_metadata_uses_the_exact_authentication_route_for_policy()
     -> Result<(), InvalidControlDestination> {
@@ -844,11 +858,7 @@ mod tests {
                 destination_identity: destination,
             },
         )?;
-        assert!(canonical.route_identity.contains("Retail-Checkout"));
-        assert_eq!(
-            canonical.authentication_policy_route_identity(),
-            "/ax/claim"
-        );
+        canonical.assert_claim_policy(AmazonClaimRoute::UseClaimPath);
 
         for source_origin in [
             "https://shop.amazon.com",
@@ -862,10 +872,7 @@ mod tests {
                     destination_identity: &other,
                 },
             )?;
-            assert_eq!(
-                canonical.authentication_policy_route_identity(),
-                canonical.route_identity
-            );
+            canonical.assert_claim_policy(AmazonClaimRoute::KeepFullRoute);
         }
 
         for hostile in [
@@ -887,10 +894,7 @@ mod tests {
                     destination_identity: &hostile,
                 },
             )?;
-            assert_eq!(
-                canonical.authentication_policy_route_identity(),
-                canonical.route_identity
-            );
+            canonical.assert_claim_policy(AmazonClaimRoute::KeepFullRoute);
         }
         Ok(())
     }
