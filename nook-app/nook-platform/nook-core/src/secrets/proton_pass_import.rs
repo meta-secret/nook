@@ -407,7 +407,7 @@ pub(super) mod tests {
 
     #[test]
     fn json_errors_preserve_syntax_and_redact_data_values() -> anyhow::Result<()> {
-        use std::error::Error as _;
+        use std::error::Error;
 
         let Err(error) = ProtonPassImportInput::from(b"{".as_slice()).plan() else {
             anyhow::bail!("truncated export was accepted");
@@ -418,7 +418,7 @@ pub(super) mod tests {
         assert!(
             cause
                 .source()
-                .is_some_and(|source| source.is::<serde_json::Error>())
+                .is_some_and(<dyn Error>::is::<serde_json::Error>)
         );
         let Err(error) =
             ProtonPassImportInput::from(br#"{"vaults":"private-marker"}"#.as_slice()).plan()

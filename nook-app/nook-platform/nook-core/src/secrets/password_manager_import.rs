@@ -174,12 +174,12 @@ mod tests {
 
     #[test]
     fn malformed_csv_keeps_its_safe_cause_and_public_refusal() -> anyhow::Result<()> {
-        use std::{error::Error as _, str::Utf8Error};
+        use std::{error::Error, str::Utf8Error};
 
         let Err(error) = Fixture::import(b"private-marker,\xff", "") else {
             anyhow::bail!("invalid UTF-8 was accepted");
         };
-        assert!(error.source().is_some_and(|cause| cause.is::<Utf8Error>()));
+        assert!(error.source().is_some_and(<dyn Error>::is::<Utf8Error>));
         assert_eq!(error.to_string(), "Invalid password manager export.");
         assert!(!format!("{error:?}").contains("private-marker"));
         let Err(error) = Fixture::import(b"Group,Title,Username\n", "") else {
@@ -188,7 +188,7 @@ mod tests {
         assert!(
             error
                 .source()
-                .is_some_and(|cause| cause.is::<KeePassXcImportError>())
+                .is_some_and(<dyn Error>::is::<KeePassXcImportError>)
         );
         assert_eq!(error.to_string(), "Invalid password manager export.");
         Ok(())

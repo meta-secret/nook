@@ -125,7 +125,7 @@ pub(super) mod tests {
 
     #[test]
     fn invalid_standalone_text_keeps_the_csv_and_utf8_causes() -> anyhow::Result<()> {
-        use std::{error::Error as _, str::Utf8Error};
+        use std::{error::Error, str::Utf8Error};
 
         let Err(error) = ApplePasswordsExportInput::from(b"private-marker\xff".as_slice()).plan()
         else {
@@ -137,7 +137,7 @@ pub(super) mod tests {
         let csv = archive
             .source()
             .ok_or_else(|| anyhow::anyhow!("missing CSV error"))?;
-        assert!(csv.source().is_some_and(|source| source.is::<Utf8Error>()));
+        assert!(csv.source().is_some_and(<dyn Error>::is::<Utf8Error>));
         assert!(!format!("{error:?}").contains("private-marker"));
         Ok(())
     }

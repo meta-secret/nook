@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn rejected_credential_preserves_counter_cause_and_redacts_key_bytes() -> anyhow::Result<()> {
-        use std::error::Error as _;
+        use std::error::Error;
         let bad_counter = CREDENTIAL
             .replace("KEY", "AQID")
             .replace("\"13\"", "\"4294967296\"");
@@ -270,21 +270,13 @@ mod tests {
         let Err(error) = credential.convert("login") else {
             anyhow::bail!("counter overflow was accepted");
         };
-        assert!(
-            error
-                .source()
-                .is_some_and(|source| source.is::<ParseIntError>())
-        );
+        assert!(error.source().is_some_and(<dyn Error>::is::<ParseIntError>));
         let credential: ExportedCredential =
             serde_json::from_str(&CREDENTIAL.replace("KEY", "private-marker!"))?;
         let Err(error) = credential.convert("login") else {
             anyhow::bail!("malformed key was accepted");
         };
-        assert!(
-            error
-                .source()
-                .is_some_and(|source| source.is::<Base64Failure>())
-        );
+        assert!(error.source().is_some_and(<dyn Error>::is::<Base64Failure>));
         assert!(!format!("{error:?} {error}").contains("private-marker"));
         Ok(())
     }

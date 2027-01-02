@@ -440,7 +440,7 @@ mod tests {
         BitwardenExportAccess, BitwardenImportError, BitwardenKdfRange, EncStringParts,
         EncryptedBitwardenExport,
     };
-    use base64::Engine;
+    use base64::{DecodeError, Engine};
 
     impl EncryptedBitwardenExport {
         fn fixture() -> anyhow::Result<Self> {
@@ -505,7 +505,7 @@ mod tests {
             (
                 "2.invalid",
                 BitwardenEncryptedExportError::InvalidIv(EncryptedPartError::Encoding(
-                    Base64Failure::InvalidPadding,
+                    Base64Failure::from(DecodeError::InvalidPadding),
                 )),
                 "encrypted data has an invalid IV.",
             ),
