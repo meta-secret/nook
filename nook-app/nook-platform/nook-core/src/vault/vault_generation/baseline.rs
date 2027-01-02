@@ -327,6 +327,30 @@ mod tests {
     }
 
     #[test]
+    fn malformed_event_store_id_blocks_consent_and_execution() -> anyhow::Result<()> {
+        let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
+        let source = Baseline::image(vec![(
+            Store::Events,
+            "event:store_requestvlt1 :sha256u:4qqou7VpmiFgS3pZvRqFNfS7M6nHIh9N5Je-rDX84Xo",
+            Value::Text(
+                include_str!("../../../fixtures/generation/v3.0.1-signed-genesis.yaml").to_owned(),
+            ),
+        )])?;
+        for result in [
+            plan.validate_source(&source),
+            plan.execute(&source).map(drop),
+        ] {
+            assert!(matches!(
+                result,
+                Err(Error::Record(VaultGenerationRecordError::Validation(
+                    crate::ValidationError::StoreIdInvalid
+                )))
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn bad_event_id_and_unprotected_rows_block_consent_and_execution() -> anyhow::Result<()> {
         let plan = VaultGenerationFormat::Baseline.migration_to(VaultGenerationFormat::Isolated)?;
         for (store, name, raw) in [
@@ -339,11 +363,6 @@ mod tests {
                 Store::Events,
                 "identity_event: idn_abcdefghijk:sha256u:gz8dmegGa32h7CHt_iNCXfr5-eYB52gmnACQMZIK6u0",
                 Baseline::SIGNED,
-            ),
-            (
-                Store::Events,
-                "event:store_requestvlt1 :sha256u:4qqou7VpmiFgS3pZvRqFNfS7M6nHIh9N5Je-rDX84Xo",
-                include_str!("../../../fixtures/generation/v3.0.1-signed-genesis.yaml"),
             ),
             (Store::Vault, "signing_seed", "rejected"),
         ] {

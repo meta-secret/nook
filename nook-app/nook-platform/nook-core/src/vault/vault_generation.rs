@@ -177,7 +177,7 @@ impl VaultGenerationLineage {
 }
 
 /// Object stores in the v3.0.1 baseline browser vault layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::EnumString)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, strum::EnumString, strum::Display)]
 #[strum(serialize_all = "snake_case")]
 pub enum VaultGenerationStoreV1 {
     Vault,
