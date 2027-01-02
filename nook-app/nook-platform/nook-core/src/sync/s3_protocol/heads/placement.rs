@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     Address, DigestKey, EventLogLocation, S3Connection, S3HeadNamespace, S3HeadPayload,
     S3HttpRequest, S3ListObjects, S3ListPage, S3RequestFailure, S3RequestSigner, S3Response,
-    S3SigningError, StoreId, Validator, Version,
+    S3SigningFailure, StoreId, Validator, Version,
 };
 use crate::{KeyringId, PlacedNamespace, VaultPlacement};
 
@@ -94,11 +94,10 @@ impl S3Response {
         }
         self.require_success()?;
         S3HeadPayload::Marker.check_chunk(&[], &self.body)?;
-        let record: Record =
-            serde_json::from_slice(&self.body).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        let record: Record = serde_json::from_slice(&self.body)
+            .map_err(|error| S3RequestFailure::Decode(error.into()))?;
         if record.store != *store
-            || self.body
-                != serde_json::to_vec(&record).map_err(|_| S3RequestFailure::MalformedResponse)?
+            || self.body != serde_json::to_vec(&record).map_err(S3RequestFailure::Encode)?
         {
             return Err(S3RequestFailure::MalformedResponse);
         }
@@ -115,7 +114,7 @@ impl TryFrom<S3Response> for Listing {
     fn try_from(response: S3Response) -> Result<Self, Self::Error> {
         response.require_success()?;
         S3HeadPayload::Listing.check_chunk(&[], &response.body)?;
-        de::from_reader(response.body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)
+        de::from_reader(response.body.as_ref()).map_err(Into::into)
     }
 }
 
@@ -154,9 +153,9 @@ impl S3PlacementClaim {
         )
     }
 
-    fn url(&self, signer: S3RequestSigner<'_>) -> Result<String, S3SigningError> {
+    fn url(&self, signer: S3RequestSigner<'_>) -> Result<String, S3SigningFailure> {
         if Address::provider(signer.connection) != self.provider {
-            return Err(S3SigningError::Unsignable);
+            return Err(S3SigningFailure::WrongScope);
         }
         Ok(signer.key_url(&self.key))
     }
@@ -164,7 +163,7 @@ impl S3PlacementClaim {
     pub fn lookup(
         signer: S3RequestSigner<'_>,
         store: &StoreId,
-    ) -> Result<S3HttpRequest, S3SigningError> {
+    ) -> Result<S3HttpRequest, S3SigningFailure> {
         signer.sign(
             Request::get(signer.key_url(&Self::key(signer.connection, store))).body(Bytes::new()),
         )
@@ -177,8 +176,8 @@ impl S3PlacementClaim {
         response.resolve_placement(store)
     }
 
-    pub fn create(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
-        let bytes = serde_json::to_vec(&self.record).map_err(|_| S3SigningError::Unsignable)?;
+    pub fn create(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
+        let bytes = serde_json::to_vec(&self.record).map_err(S3SigningFailure::Body)?;
         signer.sign(
             Request::put(self.url(signer)?)
                 .header(IF_NONE_MATCH, "*")
@@ -186,7 +185,7 @@ impl S3PlacementClaim {
         )
     }
 
-    pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
         signer.sign(Request::get(self.url(signer)?).body(Bytes::new()))
     }
 
@@ -221,7 +220,7 @@ impl S3PlacementDelete {
     pub fn read(
         self,
         signer: S3RequestSigner<'_>,
-    ) -> Result<S3ConditionalPlacementRead<'_>, S3SigningError> {
+    ) -> Result<S3ConditionalPlacementRead<'_>, S3SigningFailure> {
         let request = signer.sign(
             Request::get(self.claim.url(signer)?)
                 .header(IF_MATCH, self.validator.0.as_str())
@@ -251,14 +250,10 @@ impl<'a> S3ConditionalPlacementRead<'a> {
 }
 
 impl<'a> TryFrom<S3PlacementAnswer<'a>> for S3VerifiedPlacementDelete<'a> {
-    type Error = S3SigningError;
+    type Error = S3SigningFailure;
 
-    fn try_from(answer: S3PlacementAnswer<'a>) -> Result<Self, S3SigningError> {
-        answer
-            .removal
-            .claim
-            .verify(answer.response)
-            .map_err(|_| S3SigningError::Unsignable)?;
+    fn try_from(answer: S3PlacementAnswer<'a>) -> Result<Self, S3SigningFailure> {
+        answer.removal.claim.verify(answer.response)?;
         Ok(Self {
             removal: answer.removal,
             signer: answer.signer,
@@ -267,7 +262,7 @@ impl<'a> TryFrom<S3PlacementAnswer<'a>> for S3VerifiedPlacementDelete<'a> {
 }
 
 impl S3VerifiedPlacementDelete<'_> {
-    pub fn delete(self) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn delete(self) -> Result<S3HttpRequest, S3SigningFailure> {
         self.signer.sign(
             Request::delete(self.removal.claim.url(self.signer)?)
                 .header(IF_MATCH, self.removal.validator.0)
@@ -431,7 +426,12 @@ mod tests {
             delete.headers().get(IF_MATCH),
             Some(&HeaderValue::from_static("\"v1\""))
         );
-        assert!(S3VerifiedPlacementDelete::try_from(owner.answer(other.stored()?)?).is_err());
+        assert!(matches!(
+            S3VerifiedPlacementDelete::try_from(owner.answer(other.stored()?)?),
+            Err(S3SigningFailure::Manifest(
+                S3RequestFailure::ManifestRollback
+            ))
+        ));
         assert!(
             S3VerifiedPlacementDelete::try_from(owner.answer(S3Response {
                 status: StatusCode::PRECONDITION_FAILED,
@@ -447,7 +447,7 @@ mod tests {
                 connection: &foreign,
                 ..S3RequestSigner::from(&owner)
             }),
-            Err(S3SigningError::Unsignable)
+            Err(S3SigningFailure::WrongScope)
         ));
         assert!(
             owner

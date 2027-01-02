@@ -407,7 +407,7 @@ impl CheckedVaultSource {
         else {
             return Ok(VaultCheckOutcome::DoesNotOpen);
         };
-        let records = meta.to_stored_records();
+        let records = meta.to_stored_records()?;
         let key = VaultRecordView::from(records.as_slice()).secrets_key(app_key)?;
         Ok(VaultCheckOutcome::Opens {
             name: self.name(&key)?,

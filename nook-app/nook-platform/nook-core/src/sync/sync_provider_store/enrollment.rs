@@ -66,7 +66,7 @@ impl EnrollmentCredentialChoice {
         }
         for secret in provider.secrets() {
             match ProviderCredentialEncoding::from(secret) {
-                ProviderCredentialEncoding::Unsealed(_) => {}
+                ProviderCredentialEncoding::Unsealed { .. } => {}
                 ProviderCredentialEncoding::RecipientEnvelope(_) => {
                     return Err(ValidationError::ProviderCredentialSealed);
                 }

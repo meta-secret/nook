@@ -16,7 +16,7 @@
 
 use std::cmp::Ordering;
 
-use crate::errors::{ValidationError, ValidationResult};
+use crate::ProviderValidationError;
 use crate::provider_vault_access::{
     MissingVaultInspection, ProviderVaultAccess, ProviderVaultKeyholding,
 };
@@ -46,12 +46,11 @@ pub struct ProviderInstant(i64);
 impl ProviderInstant {
     /// Parse an RFC 3339 timestamp such as Drive's `createdTime`
     /// (`2024-05-01T12:30:00.123Z`). Offsets other than `Z` are applied.
-    pub fn parse_rfc3339(raw: &str) -> ValidationResult<Self> {
-        let parsed = time::OffsetDateTime::parse(raw.trim(), &Rfc3339)
-            .map_err(|_| ValidationError::IsoTimestampInvalid)?;
-        i64::try_from(parsed.unix_timestamp_nanos() / NANOS_PER_MILLI)
-            .map(Self)
-            .map_err(|_| ValidationError::IsoTimestampInvalid)
+    pub fn parse_rfc3339(raw: &str) -> Result<Self, ProviderValidationError> {
+        let parsed = time::OffsetDateTime::parse(raw.trim(), &Rfc3339)?;
+        Ok(Self(i64::try_from(
+            parsed.unix_timestamp_nanos() / NANOS_PER_MILLI,
+        )?))
     }
 }
 
@@ -427,7 +426,7 @@ mod tests {
     use crate::{InspectedVaults, ProviderVaultStanding};
     use crate::{
         ProviderKeyringDetails, ProviderKeyringDevices, ProviderKeyringJoin, ProviderKeyringVault,
-        ProviderLogCount, ProviderSiteHint,
+        ProviderLogCount, ProviderSiteHint, ValidationKind,
     };
     use std::{collections::BTreeMap, slice};
 
@@ -483,9 +482,11 @@ mod tests {
             "2024-05-01T12:30:00+2:00",
             "24-05-01T12:30:00Z",
         ] {
-            assert_eq!(
-                ProviderInstant::parse_rfc3339(raw),
-                Err(ValidationError::IsoTimestampInvalid),
+            assert!(
+                matches!(
+                    ProviderInstant::parse_rfc3339(raw),
+                    Err(error @ ProviderValidationError::Timestamp(_)) if ValidationKind::from(&error) == ValidationKind::IsoTimestampInvalid
+                ),
                 "{raw}"
             );
         }

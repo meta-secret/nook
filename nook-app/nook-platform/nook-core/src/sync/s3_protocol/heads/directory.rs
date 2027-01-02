@@ -49,7 +49,7 @@ impl TryFrom<S3Response> for Listing {
     fn try_from(response: S3Response) -> Result<Self, Self::Error> {
         response.require_success()?;
         S3HeadPayload::Listing.check_chunk(&[], &response.body)?;
-        de::from_reader(response.body.as_ref()).map_err(|_| S3RequestFailure::MalformedResponse)
+        de::from_reader(response.body.as_ref()).map_err(Into::into)
     }
 }
 

@@ -3,10 +3,11 @@
 use crate::{AppKey, Sha256Hex};
 use aes_gcm::{
     Aes256Gcm,
-    aead::{Aead, KeyInit, Payload, array::Array},
+    aead::{Aead, KeyInit, Payload, array::Array, common::InvalidLength},
 };
 use bytes::Bytes;
 use hkdf::Hkdf;
+use nook_auth2::JsonInputError;
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::Sha256;
 use std::io::{self, Write};
@@ -21,8 +22,24 @@ const TAG: usize = 16;
 pub enum CloudCheckpointError {
     #[error("Cloud checkpoint exceeds the local cache limit.")]
     Oversize,
+    #[error("Cloud checkpoint exceeds the local cache limit.")]
+    WriteLimit(#[source] serde_json::Error),
     #[error("Cloud checkpoint unavailable.")]
-    Unavailable,
+    MissingNonce,
+    #[error("Cloud checkpoint unavailable.")]
+    KeyDerivation(#[from] hkdf::InvalidLength),
+    #[error("Cloud checkpoint unavailable.")]
+    Cipher(#[from] InvalidLength),
+    #[error("Cloud checkpoint unavailable.")]
+    Random(#[from] getrandom::Error),
+    #[error("Cloud checkpoint unavailable.")]
+    Encrypt(#[source] aes_gcm::Error),
+    #[error("Cloud checkpoint unavailable.")]
+    Decrypt(#[source] aes_gcm::Error),
+    #[error("Cloud checkpoint unavailable.")]
+    Encode(#[source] JsonInputError),
+    #[error("Cloud checkpoint unavailable.")]
+    Decode(#[source] JsonInputError),
 }
 
 /// Validate before copying a browser-provided buffer into WASM memory.
@@ -71,9 +88,8 @@ impl CloudCheckpointCipher<'_> {
         let mut key = Zeroizing::new([0_u8; 32]);
         let secret = self.device.secret_string();
         Hkdf::<Sha256>::new(Some(DOMAIN), secret.as_str().as_bytes())
-            .expand(self.target.as_str().as_bytes(), key.as_mut())
-            .map_err(|_| CloudCheckpointError::Unavailable)?;
-        Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| CloudCheckpointError::Unavailable)
+            .expand(self.target.as_str().as_bytes(), key.as_mut())?;
+        Aes256Gcm::new_from_slice(key.as_ref()).map_err(Into::into)
     }
 
     fn payload<'a>(&'a self, msg: &'a [u8]) -> Payload<'a, 'a> {
@@ -87,18 +103,19 @@ impl CloudCheckpointCipher<'_> {
         let mut plaintext = BoundedJson::default();
         serde_json::to_writer(&mut plaintext, value).map_err(|error| {
             if error.io_error_kind() == Some(io::ErrorKind::FileTooLarge) {
-                CloudCheckpointError::Oversize
+                CloudCheckpointError::WriteLimit(error)
             } else {
-                CloudCheckpointError::Unavailable
+                // The serializer is caller supplied and may include plaintext in custom errors.
+                CloudCheckpointError::Encode(error.into())
             }
         })?;
         let mut nonce = [0; NONCE];
-        getrandom::fill(&mut nonce).map_err(|_| CloudCheckpointError::Unavailable)?;
+        getrandom::fill(&mut nonce)?;
         let mut envelope = nonce.to_vec();
         let ciphertext = self
             .cipher()?
             .encrypt(&Array(nonce), self.payload(&plaintext.0))
-            .map_err(|_| CloudCheckpointError::Unavailable)?;
+            .map_err(CloudCheckpointError::Encrypt)?;
         envelope.extend_from_slice(&ciphertext);
         Ok(envelope.into())
     }
@@ -109,19 +126,21 @@ impl CloudCheckpointCipher<'_> {
         }
         let (nonce, ciphertext) = envelope
             .split_first_chunk::<NONCE>()
-            .ok_or(CloudCheckpointError::Unavailable)?;
+            .ok_or(CloudCheckpointError::MissingNonce)?;
         let plaintext = Zeroizing::new(
             self.cipher()?
                 .decrypt(&Array(*nonce), self.payload(ciphertext))
-                .map_err(|_| CloudCheckpointError::Unavailable)?,
+                .map_err(CloudCheckpointError::Decrypt)?,
         );
-        serde_json::from_slice(&plaintext).map_err(|_| CloudCheckpointError::Unavailable)
+        serde_json::from_slice(&plaintext)
+            .map_err(|error| CloudCheckpointError::Decode(error.into()))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::error::Error;
 
     #[test]
     fn only_the_same_device_target_and_history_can_restore() -> anyhow::Result<()> {
@@ -156,12 +175,26 @@ mod tests {
         *bytes
             .last_mut()
             .ok_or_else(|| anyhow::anyhow!("Empty sealed checkpoint"))? ^= 1;
-        assert!(cipher.open::<String>(&bytes.into()).is_err());
-        assert!(cipher.open::<String>(&Bytes::new()).is_err());
+        let Err(failure @ CloudCheckpointError::Decrypt(_)) = cipher.open::<String>(&bytes.into())
+        else {
+            anyhow::bail!("tampered ciphertext did not fail authentication");
+        };
+        let Some(source) = failure.source() else {
+            anyhow::bail!("missing checkpoint authentication error");
+        };
+        assert!(source.is::<aes_gcm::Error>());
         assert!(matches!(
-            cipher.seal(&"a".repeat(LIMIT)),
-            Err(CloudCheckpointError::Oversize)
+            cipher.open::<String>(&Bytes::new()),
+            Err(CloudCheckpointError::MissingNonce)
         ));
+        let Err(CloudCheckpointError::WriteLimit(cause)) = cipher.seal(&"a".repeat(LIMIT)) else {
+            anyhow::bail!("the checkpoint writer did not report the size limit");
+        };
+        assert_eq!(cause.io_error_kind(), Some(io::ErrorKind::FileTooLarge));
+        let Err(rejection @ CloudCheckpointError::Decode(_)) = cipher.open::<u32>(&sealed) else {
+            anyhow::bail!("the wrong checkpoint schema was accepted");
+        };
+        assert!(!format!("{rejection:?}").contains("change-token"));
         Ok(())
     }
 }

@@ -39,4 +39,5 @@ pub use object_keys::{
 };
 pub use request::{
     S3HttpRequest, S3ListObjects, S3ListPage, S3ObjectUpload, S3RequestSigner, S3SigningError,
+    S3SigningFailure,
 };

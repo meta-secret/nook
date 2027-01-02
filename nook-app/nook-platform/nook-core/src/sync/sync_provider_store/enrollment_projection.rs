@@ -5,7 +5,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::errors::ValidationResult;
+use crate::ProviderValidationError;
 use crate::{
     EnrollmentProvider, EnrollmentProviderDataRef, GithubDraft, GithubDraftToken,
     GithubEnrollmentToken, GoogleDriveAuthorization, GoogleDriveFolderId, GoogleDriveProvider,
@@ -19,12 +19,12 @@ use crate::{
 /// row seals its secret. A provider that carries no personal S3 connection
 /// has none to give.
 impl TryFrom<&EnrollmentProvider> for S3Connection {
-    type Error = ValidationError;
-    fn try_from(provider: &EnrollmentProvider) -> ValidationResult<Self> {
+    type Error = ProviderValidationError;
+    fn try_from(provider: &EnrollmentProvider) -> Result<Self, Self::Error> {
         let EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::S3(connection)) =
             EnrollmentProviderDataRef::from(provider)
         else {
-            return Err(ValidationError::S3StorageTargetInvalid);
+            return Err(ValidationError::S3StorageTargetInvalid.into());
         };
         Self::try_from(connection)
     }
@@ -35,8 +35,8 @@ impl TryFrom<&EnrollmentProvider> for S3Connection {
 /// to the joiner; a shared grant names the target and leaves the sign-in to
 /// the joiner's own account.
 impl TryFrom<&EnrollmentProvider> for ProviderDraft {
-    type Error = ValidationError;
-    fn try_from(provider: &EnrollmentProvider) -> ValidationResult<Self> {
+    type Error = ProviderValidationError;
+    fn try_from(provider: &EnrollmentProvider) -> Result<Self, Self::Error> {
         Ok(match EnrollmentProviderDataRef::from(provider) {
             EnrollmentProviderDataRef::Personal(PersonalEnrollmentProviderData::Local) => {
                 Self::Local {}
@@ -241,20 +241,26 @@ mod tests {
                     secret_access_key: ProviderSecretText::try_from(S3_SECRET.to_owned())?,
                 },
             }));
-        assert_eq!(
+        assert!(matches!(
             S3Connection::try_from(&tampered),
-            Err(ValidationError::S3EndpointInsecure)
-        );
-        assert_eq!(
+            Err(ProviderValidationError::Field(
+                ValidationError::S3EndpointInsecure
+            ))
+        ));
+        assert!(matches!(
             ProviderDraft::try_from(&tampered),
-            Err(ValidationError::S3EndpointInsecure)
-        );
-        assert_eq!(
+            Err(ProviderValidationError::Field(
+                ValidationError::S3EndpointInsecure
+            ))
+        ));
+        assert!(matches!(
             S3Connection::try_from(&EnrollmentProvider::from(
                 PersonalEnrollmentProvider::local()
             )),
-            Err(ValidationError::S3StorageTargetInvalid)
-        );
+            Err(ProviderValidationError::Field(
+                ValidationError::S3StorageTargetInvalid
+            ))
+        ));
         Ok(())
     }
 
@@ -268,10 +274,12 @@ mod tests {
         let draft = ProviderDraft::try_from(&s3)?;
         assert_eq!(draft, ProviderDraft::S3(S3Draft::AwaitingKey(location)));
         // The invite gives no connection until the joiner adds its key.
-        assert_eq!(
+        assert!(matches!(
             S3Connection::try_from(&s3),
-            Err(ValidationError::S3AccessKeyIdRequired)
-        );
+            Err(ProviderValidationError::Field(
+                ValidationError::S3AccessKeyIdRequired
+            ))
+        ));
         // The S3 form completes the location with just the key.
         let typed = S3KeyDraft {
             access_key_id: "device-a".to_owned(),

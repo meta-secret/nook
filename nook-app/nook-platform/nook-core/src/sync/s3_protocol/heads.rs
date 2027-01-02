@@ -26,7 +26,7 @@ use zeroize::Zeroizing;
 
 use super::{
     S3HttpRequest, S3ListObjects, S3ListPage, S3RequestFailure, S3RequestSigner, S3Response,
-    S3SigningError,
+    S3SigningFailure,
 };
 use crate::{AppId, EventId, EventLogLocation, PlacedNamespace, S3Connection, StoreId};
 const MAX_LIST_BYTES: usize = 1024 * 1024;
@@ -180,9 +180,9 @@ impl Address {
         DigestKey(hex::encode(hash.finalize()))
     }
 
-    fn url(&self, signer: S3RequestSigner<'_>, path: &str) -> Result<String, S3SigningError> {
+    fn url(&self, signer: S3RequestSigner<'_>, path: &str) -> Result<String, S3SigningFailure> {
         if self.provider != Self::provider(signer.connection) {
-            return Err(S3SigningError::Unsignable);
+            return Err(S3SigningFailure::WrongScope);
         }
         Ok(signer.key_url(&format!("{}/{path}", self.directory)))
     }
@@ -260,12 +260,12 @@ impl S3HeadNamespace<'_> {
         self,
         signer: S3RequestSigner<'_>,
         key: &str,
-    ) -> Result<S3HttpRequest, S3SigningError> {
+    ) -> Result<S3HttpRequest, S3SigningFailure> {
         if self.connection != signer.connection {
-            return Err(S3SigningError::Unsignable);
+            return Err(S3SigningFailure::WrongScope);
         }
         let prefix = self.segments().prefix;
-        let digest = DigestKey::listed(key, &prefix).map_err(|_| S3SigningError::Unsignable)?;
+        let digest = DigestKey::listed(key, &prefix)?;
         signer.sign(
             Request::delete(signer.key_url(&format!("{prefix}{}.json", digest.0)))
                 .body(Bytes::new()),
@@ -468,21 +468,21 @@ impl S3HeadMarker {
         self.address == other.address
     }
 
-    fn url(&self, signer: S3RequestSigner<'_>) -> Result<String, S3SigningError> {
+    fn url(&self, signer: S3RequestSigner<'_>) -> Result<String, S3SigningFailure> {
         self.address.url(
             signer,
             &format!("manifests/{}.json", self.address.publisher.0),
         )
     }
 
-    fn validator(&self) -> Result<&str, S3SigningError> {
+    fn validator(&self) -> Result<&str, S3SigningFailure> {
         match &self.condition {
             Condition::Existing(tag) => Ok(&tag.0),
-            Condition::Missing => Err(S3SigningError::Unsignable),
+            Condition::Missing => Err(S3SigningFailure::MissingValidator),
         }
     }
 
-    pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
         signer.sign(
             Request::get(self.url(signer)?)
                 .header(IF_MATCH, self.validator()?)
@@ -490,7 +490,7 @@ impl S3HeadMarker {
         )
     }
 
-    pub fn delete(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn delete(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
         signer.sign(
             Request::delete(self.url(signer)?)
                 .header(IF_MATCH, self.validator()?)
@@ -549,9 +549,7 @@ impl S3HeadMarker {
             event: event.clone(),
             previous,
         };
-        let body = Bytes::from(
-            serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?,
-        );
+        let body = Bytes::from(serde_json::to_vec(&wire).map_err(S3RequestFailure::Encode)?);
         S3HeadPayload::Segment.check_chunk(&[], &body)?;
         let segment = S3Segment {
             head: change.head().clone(),
@@ -569,16 +567,16 @@ impl S3HeadMarker {
 }
 
 impl S3Segment {
-    fn url(&self, signer: S3RequestSigner<'_>) -> Result<String, S3SigningError> {
+    fn url(&self, signer: S3RequestSigner<'_>) -> Result<String, S3SigningFailure> {
         self.address
             .url(signer, &format!("segments/{}.json", self.digest.0))
     }
 
-    pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn read(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
         signer.sign(Request::get(self.url(signer)?).body(Bytes::new()))
     }
 
-    pub fn delete(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn delete(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
         signer.sign(Request::delete(self.url(signer)?).body(Bytes::new()))
     }
 
@@ -605,11 +603,10 @@ impl S3Segment {
             return Err(S3RequestFailure::MalformedResponse);
         }
         let wire: SegmentWire =
-            serde_json::from_slice(body).map_err(|_| S3RequestFailure::MalformedResponse)?;
+            serde_json::from_slice(body).map_err(|error| S3RequestFailure::Decode(error.into()))?;
         if wire.placement != self.address.placement
             || wire.publisher != self.address.publisher
-            || serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?
-                != body.as_ref()
+            || serde_json::to_vec(&wire).map_err(S3RequestFailure::Encode)? != body.as_ref()
         {
             return Err(S3RequestFailure::MalformedResponse);
         }
@@ -652,7 +649,7 @@ impl S3SegmentWrite {
         &self.segment
     }
 
-    pub fn create(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn create(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
         signer.sign(
             Request::put(self.segment.url(signer)?)
                 .header(IF_NONE_MATCH, "*")
@@ -666,7 +663,7 @@ impl S3SegmentWrite {
 
     /// No unconditional overwrite exists. A competing publisher requires a
     /// fresh listing, conditional pointer read, and rebasing the pending IDs.
-    pub fn publish(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn publish(&self, signer: S3RequestSigner<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
         let pointer = Pointer {
             version: ManifestVersion::V2,
             head: self.segment.head.clone(),
@@ -674,10 +671,8 @@ impl S3SegmentWrite {
             publisher: self.marker.address.publisher.clone(),
             tip: self.segment.digest.clone(),
         };
-        let body = serde_json::to_vec(&pointer).map_err(|_| S3SigningError::Unsignable)?;
-        S3HeadPayload::Marker
-            .check_chunk(&[], &body)
-            .map_err(|_| S3SigningError::Unsignable)?;
+        let body = serde_json::to_vec(&pointer).map_err(S3SigningFailure::Body)?;
+        S3HeadPayload::Marker.check_chunk(&[], &body)?;
         let request = Request::put(self.marker.url(signer)?);
         let conditional = match &self.marker.condition {
             Condition::Missing => request.header(IF_NONE_MATCH, "*"),

@@ -157,15 +157,15 @@ impl S3EndpointService {
 mod tests {
     use super::{S3EndpointService, S3KnownService};
 
-    fn service_of(endpoint: &str) -> Result<S3KnownService, String> {
+    fn service_of(endpoint: &str) -> anyhow::Result<S3KnownService> {
         match S3EndpointService::for_endpoint(endpoint) {
             S3EndpointService::Known { guide } => Ok(guide.service),
-            S3EndpointService::Other => Err(format!("{endpoint} was not recognised")),
+            S3EndpointService::Other => anyhow::bail!("expected a known S3 service"),
         }
     }
 
     #[test]
-    fn each_service_is_recognised_by_its_endpoint() -> Result<(), String> {
+    fn each_service_is_recognised_by_its_endpoint() -> anyhow::Result<()> {
         assert_eq!(
             service_of("https://s3.eu-west-1.amazonaws.com")?,
             S3KnownService::Aws
