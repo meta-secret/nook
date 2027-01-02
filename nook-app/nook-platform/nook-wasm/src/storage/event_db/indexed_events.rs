@@ -4,7 +4,7 @@ use super::{EventDbEventKey, EventDbLoadLocalEventStoreFromStore, STORE_EVENTS, 
 use crate::storage::{StorageError, error::StoreOperation};
 use crate::{NookDatabase, NookError};
 use nook_core::{EventId, LocalEventStore, LocalEventWrite, VaultEvent};
-use rexie::TransactionMode;
+use rexie::{TransactionMode, TransactionResult};
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -48,7 +48,7 @@ impl NookDatabase {
 
     fn finish_strict_read(
         result: Result<LocalEventStore, NookError>,
-        completion: rexie::Result<rexie::TransactionResult>,
+        completion: rexie::Result<TransactionResult>,
     ) -> Result<LocalEventStore, NookError> {
         match (result, completion.and_then(Self::require_commit)) {
             (result, Ok(())) => result,
@@ -60,6 +60,11 @@ impl NookDatabase {
             .into()),
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn aborted_strict_read() -> Result<LocalEventStore, NookError> {
+        Self::finish_strict_read(Ok(LocalEventStore::new()), Ok(TransactionResult::Aborted))
+    }
 }
 
 pub(super) struct IndexedEvents {
@@ -70,7 +75,7 @@ pub(super) struct IndexedEvents {
 impl IndexedEvents {
     fn missing_event(raw: &str) -> NookError {
         match EventId::parse(raw) {
-            Ok(id) => NookError::IndexedDb(format!("Event index references missing event {id}.")),
+            Ok(id) => StorageError::MissingIndexedEvent(id).into(),
             Err(source) => StorageError::InvalidMissingEvent(source).into(),
         }
     }
@@ -189,7 +194,32 @@ impl VaultEventRow<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rexie::TransactionResult;
+
+    #[test]
+    fn only_a_valid_missing_event_is_a_repair_candidate() -> anyhow::Result<()> {
+        use nook_core::{LocalStoreFailure, NookFailure};
+        let raw = "sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo";
+        let id = EventId::parse(raw)?;
+        let missing = IndexedEvents::missing_event(raw);
+        assert!(
+            matches!(&missing, NookError::Storage(StorageError::MissingIndexedEvent(body)) if body == &id)
+        );
+        assert_eq!(
+            NookFailure::from(&missing),
+            NookFailure::LocalStore(LocalStoreFailure::Transaction)
+        );
+        assert_eq!(
+            missing.to_string(),
+            format!("IndexedDB error: Event index references missing event {id}.")
+        );
+        let invalid = IndexedEvents::missing_event("private-canary");
+        assert!(matches!(
+            &invalid,
+            NookError::Storage(StorageError::InvalidMissingEvent(_))
+        ));
+        assert!(!format!("{invalid:?} {invalid}").contains("private-canary"));
+        Ok(())
+    }
 
     #[test]
     fn strict_read_requires_commit_and_keeps_both_failures() {
@@ -201,10 +231,7 @@ mod tests {
             .is_ok()
         );
         assert!(matches!(
-            NookDatabase::finish_strict_read(
-                Ok(LocalEventStore::new()),
-                Ok(TransactionResult::Aborted),
-            ),
+            NookDatabase::aborted_strict_read(),
             Err(NookError::Storage(StorageError::Browser {
                 operation: StoreOperation::TransactionDone,
                 ..

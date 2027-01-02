@@ -1,7 +1,7 @@
 //! One read-only snapshot of what is actually present, not just advertised in the index.
 use super::{EventString, VaultEventPersistence};
 use crate::storage::error::StoreOperation;
-use crate::storage::indexed_db::StoredStringRecord;
+use crate::storage::indexed_db::{RecordContext, StoredStringRecord};
 use crate::{NookDatabase, NookError};
 use nook_core::{EventId, Sha256Hex};
 use rexie::{KeyRange, TransactionMode};
@@ -66,21 +66,21 @@ impl VaultEventPersistence<'_> {
         let index = EventString {
             store: &events,
             key: &self.index_key(),
-            context: "Event index",
+            context: RecordContext::EventIndex,
         }
         .list()
         .await?;
         let heads = EventString {
             store: &projections,
             key: &self.heads_key(),
-            context: "Event heads",
+            context: RecordContext::EventHeads,
         }
         .list()
         .await?;
         let epoch = EventString {
             store: &projections,
             key: &NookDatabase::epoch_key(self.store_id),
-            context: "Event epoch",
+            context: RecordContext::EventEpoch,
         }
         .read()
         .await?;
