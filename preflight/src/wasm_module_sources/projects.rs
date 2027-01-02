@@ -117,6 +117,7 @@ impl WebWorkspace {
 mod tests {
     use super::WebWorkspace;
     use crate::javascript_references::{ModuleSpecifier, ReferenceName};
+    use crate::wasm_module_sources::ModuleResolutionFailure;
     use anyhow::Context;
     use std::collections::BTreeSet;
     use std::env;
@@ -150,13 +151,22 @@ mod tests {
             let path = &self.path;
             assert!(path.is_file(), "missing consumer {}", path.display());
             let mut targets = BTreeSet::new();
+            let module = ModuleSpecifier::from(specifier);
             for project in self.ws.collect(vec![path.clone()])? {
-                if let Ok(target) =
-                    ModuleSpecifier::from(specifier).resolve(&project.inputs.source(path))
-                {
-                    targets.insert(target.strip_prefix(&self.ws.web)?.to_path_buf());
-                }
+                let resolved = module.resolve(&project.inputs.source(path));
                 project.inputs.finish()?;
+                let target = match resolved {
+                    Ok(target) => target,
+                    Err(
+                        ModuleResolutionFailure::Resolve(_)
+                        | ModuleResolutionFailure::OutsideRepository,
+                    ) => continue,
+                    Err(
+                        cause @ (ModuleResolutionFailure::ParentlessSource
+                        | ModuleResolutionFailure::Unreadable(_)),
+                    ) => return Err(cause.into()),
+                };
+                targets.insert(target.strip_prefix(&self.ws.web)?.to_path_buf());
             }
             Ok(targets)
         }
