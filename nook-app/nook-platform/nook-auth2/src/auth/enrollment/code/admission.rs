@@ -193,7 +193,8 @@ mod tests {
         EnrollmentKdf,
     };
     use crate::errors::{EnrollmentError, EnrollmentErrorKind, EnrollmentField};
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use base64::{DecodeError, Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::error::Error;
 
     struct EnrollmentDecryptionRejection<'a> {
         password: &'a str,
@@ -229,6 +230,39 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn invalid_padding_preserves_the_decoder_error_without_exposing_rejected_bytes()
+    -> anyhow::Result<()> {
+        let Err(error) = CheckedEnrollmentEnvelope::parse("AA==") else {
+            anyhow::bail!("accepted a padded enrollment code");
+        };
+        assert_eq!(
+            EnrollmentErrorKind::from(&error),
+            EnrollmentErrorKind::InvalidCode
+        );
+        assert_eq!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(Error::source)
+                .and_then(|cause| cause.downcast_ref::<DecodeError>()),
+            Some(&DecodeError::InvalidPadding)
+        );
+        let Err(rejected) = CheckedEnrollmentEnvelope::parse("!AAA") else {
+            anyhow::bail!("accepted a non-alphabet byte");
+        };
+        let reason = rejected
+            .source()
+            .and_then(Error::source)
+            .ok_or_else(|| anyhow::anyhow!("missing enrollment encoding failure"))?;
+        assert_eq!(
+            reason.downcast_ref::<crate::Base64Failure>(),
+            Some(&crate::Base64Failure::InvalidByte)
+        );
+        assert!(reason.source().is_none());
+        Ok(())
     }
 
     #[test]

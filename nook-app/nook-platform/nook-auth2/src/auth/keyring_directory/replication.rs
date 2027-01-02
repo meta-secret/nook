@@ -90,9 +90,7 @@ impl Keyring {
         } = *mirror;
         let own_app_id = request.app_key.app_id();
         if request.revoked.contains(own_app_id) {
-            return Err(MultiDeviceError::AppKeyRevokedFromKeyring {
-                keyring_id: self.keyring_id.to_string(),
-            });
+            return Err(MultiDeviceError::AppKeyRevokedFromKeyring);
         }
         let own = self
             .members
@@ -249,9 +247,7 @@ impl KeyringDirectoryV1 {
                 .keyrings
                 .iter_mut()
                 .find(|record| &record.keyring_id == request.keyring_id)
-                .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.keyring_id.clone(),
-                })?;
+                .ok_or(MultiDeviceError::KeyringNotFound)?;
             record.apply_replicated_membership(&MembershipMirror {
                 request,
                 listed_elsewhere: &listed_elsewhere,
@@ -279,26 +275,18 @@ impl KeyringDirectoryV1 {
                 .iter()
                 .any(|record| &record.keyring_id == request.replicated_keyring_id)
             {
-                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: request.replicated_keyring_id.clone(),
-                });
+                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal);
             }
             let record = candidate
                 .keyrings
                 .iter_mut()
                 .find(|record| &record.keyring_id == request.local_keyring_id)
-                .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.local_keyring_id.clone(),
-                })?;
+                .ok_or(MultiDeviceError::KeyringNotFound)?;
             // The storage transaction checks the old log. Recheck the
             // directory read in that transaction too, since a vault or a
             // second member may have arrived since the join was planned.
-            if let LocalKeyringState::Established(keyring_id) =
-                record.local_state(LocalKeyringLog::Empty)
-            {
-                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: keyring_id.clone(),
-                });
+            if let LocalKeyringState::Established(_) = record.local_state(LocalKeyringLog::Empty) {
+                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring);
             }
             record.reserved_joins.clear();
             record.keyring_id = request.replicated_keyring_id.clone();
@@ -349,14 +337,12 @@ impl KeyringDirectoryV1 {
                 .iter()
                 .any(|record| &record.keyring_id == membership.keyring_id)
             {
-                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: membership.keyring_id.clone(),
-                });
+                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal);
             }
-            if let AppKeyMembership::Enrolled(keyring_id) =
+            if let AppKeyMembership::Enrolled(_) =
                 candidate.keyring_for_app_key(membership.app_key)?
             {
-                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { keyring_id });
+                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring);
             }
             let mut record = request.label.replicated_keyring(membership.app_key)?;
             record.keyring_id = membership.keyring_id.clone();
@@ -489,7 +475,7 @@ mod tests {
         });
         assert!(matches!(
             revoked.map_err(MultiDeviceError::from),
-            Err(MultiDeviceError::AppKeyRevokedFromKeyring { .. })
+            Err(MultiDeviceError::AppKeyRevokedFromKeyring)
         ));
         Ok(())
     }
@@ -584,7 +570,7 @@ mod tests {
             assert_eq!(rejection.directory, directory);
             assert!(matches!(
                 rejection.cause,
-                MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. }
+                MultiDeviceError::AppKeyBelongsToAnotherKeyring
             ));
         }
         Ok(())
@@ -618,7 +604,7 @@ mod tests {
         });
         assert!(matches!(
             duplicate.map_err(MultiDeviceError::from),
-            Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. })
+            Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal)
         ));
         Ok(())
     }
@@ -825,7 +811,7 @@ mod tests {
         assert_eq!(again.directory, directory);
         assert!(matches!(
             again.cause,
-            MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. }
+            MultiDeviceError::ReplicatedKeyringAlreadyLocal
         ));
 
         let other = KeyringId::generate()?;
@@ -837,7 +823,7 @@ mod tests {
         )?);
         assert!(matches!(
             held.map_err(MultiDeviceError::from),
-            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. })
+            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring)
         ));
         Ok(())
     }

@@ -53,9 +53,7 @@ impl KeyringDirectoryV1 {
         else {
             return Err(KeyringDirectoryRejection {
                 directory: self,
-                cause: MultiDeviceError::KeyringNotFound {
-                    keyring_id: keyring_id.clone(),
-                },
+                cause: MultiDeviceError::KeyringNotFound,
             });
         };
         let record = self.keyrings.remove(index);
