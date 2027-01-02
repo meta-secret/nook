@@ -744,9 +744,10 @@ mod tests {
         assert!(
             matches!(EventFile::from(filename.as_str()), EventFile::Event(actual) if actual == id)
         );
-        for name in ["notes.yaml", ".yaml"] {
-            assert!(matches!(EventFile::from(name), EventFile::InvalidDigest(_)));
-        }
+        assert!(matches!(
+            EventFile::from(".yaml"),
+            EventFile::InvalidDigest(_)
+        ));
         for name in ["event.json", "../event.yaml", "README"] {
             assert!(matches!(EventFile::from(name), EventFile::Other));
         }
@@ -772,6 +773,7 @@ mod tests {
             for (name, kind) in [
                 (second_name.clone(), "file"),
                 ("notes.txt".to_owned(), "file"),
+                ("notes.yaml".to_owned(), "file"),
                 (first_name.clone(), "file"),
                 (second_name.clone(), "directory"),
             ] {
