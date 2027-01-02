@@ -137,7 +137,7 @@ impl NookLogEntries {
     }
 }
 
-/// Only the operation and safe store classification survive an IndexedDB
+/// Only the operation and safe store classification survive an `IndexedDB`
 /// failure. Neither the JS exception nor a serialized log row is retained.
 #[derive(Debug, thiserror::Error)]
 pub enum LogStoreError {
