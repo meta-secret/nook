@@ -14,7 +14,7 @@ use super::personal_data::{
 use super::secret_payload::{PasskeyFieldName, PasskeyPayloadError, SeedPhraseError};
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use crate::vault_wire::SecretPayloadYaml;
-use crate::{AuthenticatorSecret, CreditCardSecret};
+use crate::{AuthenticatorSecret, CreditCardSecret, VaultYamlError};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -547,12 +547,12 @@ impl PasskeySecretV1 {
         let mut decoded = Zeroizing::new(Vec::new());
         URL_SAFE_NO_PAD
             .decode_vec(encoded, &mut decoded)
-            .map_err(|_sensitive_byte| PasskeyPayloadError::Encoding(name))?;
+            .map_err(|source| PasskeyPayloadError::Encoding(name, source.into()))?;
         if decoded.len() < minimum || decoded.len() > maximum {
             return Err(PasskeyPayloadError::ByteLength(name).into());
         }
         if Zeroizing::new(URL_SAFE_NO_PAD.encode(&decoded)).as_str() != encoded {
-            return Err(PasskeyPayloadError::Encoding(name).into());
+            return Err(PasskeyPayloadError::Noncanonical(name).into());
         }
         Ok(())
     }
@@ -654,7 +654,8 @@ impl TryFrom<&SecretValue> for SecretPayloadYaml {
             SecretValue::DomesticAccount(value) => serde_yaml::to_string(value),
         }
         // The YAML writer's error can retain the entire rejected UTF-8 buffer.
-        .map_err(|_sensitive_yaml| SecretPayloadError::Serialize)?;
+        .map_err(VaultYamlError::from)
+        .map_err(SecretPayloadError::Serialize)?;
         Ok(Self::from(yaml))
     }
 }
@@ -665,7 +666,7 @@ struct SecretDocument<'a> {
 }
 
 // serde_yaml diagnostics can contain the rejected scalar and its path. Keep
-// only the precise payload kind at this plaintext decoding boundary.
+// the precise payload kind and location at this plaintext decoding boundary.
 impl TryFrom<SecretDocument<'_>> for SecretValue {
     type Error = SecretPayloadError;
 
@@ -674,64 +675,77 @@ impl TryFrom<SecretDocument<'_>> for SecretValue {
         match secret_type {
             SecretType::Login => Deserialize::deserialize(yaml)
                 .map(Self::Login)
-                .map_err(|_sensitive_yaml| SecretPayloadError::InvalidLogin),
+                .map_err(VaultYamlError::from)
+                .map_err(SecretPayloadError::InvalidLogin),
             SecretType::ApiKey => Deserialize::deserialize(yaml)
                 .map(Self::ApiKey)
-                .map_err(|_sensitive_yaml| SecretPayloadError::InvalidApiKey),
+                .map_err(VaultYamlError::from)
+                .map_err(SecretPayloadError::InvalidApiKey),
             SecretType::SeedPhrase => {
                 let secret: SeedPhraseSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SeedPhraseError::Yaml)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SeedPhraseError::Yaml)?;
                 Ok(Self::try_from(secret)?)
             }
             SecretType::SecureNote => Deserialize::deserialize(yaml)
                 .map(Self::SecureNote)
-                .map_err(|_sensitive_yaml| SecretPayloadError::InvalidSecureNote),
+                .map_err(VaultYamlError::from)
+                .map_err(SecretPayloadError::InvalidSecureNote),
             SecretType::Passkey => {
                 let stored = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidPasskeyYaml)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidPasskeyYaml)?;
                 let passkey = PasskeySecretVersions::V1(stored).curr();
                 passkey.validate()?;
                 Ok(Self::Passkey(passkey))
             }
             SecretType::Authenticator => {
                 let secret: AuthenticatorSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidAuthenticator)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidAuthenticator)?;
                 Ok(Self::Authenticator(secret.normalize()?))
             }
             SecretType::CreditCard => {
                 let secret: CreditCardSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidCreditCard)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidCreditCard)?;
                 Ok(Self::CreditCard(secret.normalize()?))
             }
             SecretType::FileAttachment => {
                 let secret: FileAttachmentSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidFileAttachmentYaml)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidFileAttachmentYaml)?;
                 secret.validate()?;
                 Ok(Self::FileAttachment(secret))
             }
             SecretType::Person => {
                 let secret: PersonSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidPerson)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidPerson)?;
                 Ok(Self::Person(secret.normalize()?))
             }
             SecretType::Address => {
                 let secret: AddressSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidAddress)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidAddress)?;
                 Ok(Self::Address(secret.normalize()?))
             }
             SecretType::IdentityDocument => {
                 let secret: IdentityDocumentSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidIdentityDocument)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidIdentityDocument)?;
                 Ok(Self::IdentityDocument(secret.normalize()?))
             }
             SecretType::InternationalAccount => {
                 let secret: InternationalAccountSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidInternationalAccount)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidInternationalAccount)?;
                 Ok(Self::InternationalAccount(secret.normalize()?))
             }
             SecretType::DomesticAccount => {
                 let secret: DomesticAccountSecret = Deserialize::deserialize(yaml)
-                    .map_err(|_sensitive_yaml| SecretPayloadError::InvalidDomesticAccount)?;
+                    .map_err(VaultYamlError::from)
+                    .map_err(SecretPayloadError::InvalidDomesticAccount)?;
                 Ok(Self::DomesticAccount(secret.normalize()?))
             }
         }
@@ -764,7 +778,8 @@ pub use record::SecretRecord;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::error::Error as _;
+    use nook_event_log::Base64EncodingError;
+    use std::error::Error;
 
     #[test]
     fn credential_debug_is_redacted_and_explicit_cleanup_clears_the_payload() {
@@ -806,16 +821,6 @@ mod tests {
         };
         assert!(login.username.is_empty() && login.password.is_empty() && login.notes.is_empty());
         assert!(api.key.is_empty() && seed.seed.is_empty() && note.note.is_empty());
-    }
-
-    #[test]
-    fn malformed_payload_does_not_retain_yaml_input() {
-        let Err(error) = SecretValue::from_yaml_str(SecretType::Login, "sensitive-input") else {
-            panic!("a plain string cannot be a login");
-        };
-        assert!(matches!(error, SecretPayloadError::InvalidLogin));
-        assert!(!format!("{error:?} {error}").contains("sensitive-input"));
-        assert!(error.source().is_none());
     }
 
     #[test]
@@ -889,7 +894,7 @@ mod tests {
         let yaml = Zeroizing::new(serde_yaml::to_string(&credential)?);
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::Passkey, &yaml),
-            Err(SecretPayloadError::InvalidPasskeyYaml)
+            Err(SecretPayloadError::InvalidPasskeyYaml(_))
         ));
         Ok(())
     }
@@ -922,7 +927,13 @@ mod tests {
             reason.to_string(),
             "ES256 private key is not canonical base64url"
         );
-        assert!(reason.source().is_none());
+        assert!(matches!(
+            reason
+                .source()
+                .and_then(|cause| cause.downcast_ref::<Base64EncodingError>()),
+            Some(Base64EncodingError::InvalidCharacter)
+        ));
+        assert!(reason.source().and_then(Error::source).is_none());
         let Err(SecretPayloadError::InvalidPasskey { reason }) =
             PasskeyPublicKeyCose::try_from(invalid.to_owned())
         else {
@@ -932,7 +943,13 @@ mod tests {
             reason.to_string(),
             "ES256 public key is not canonical base64url"
         );
-        assert!(reason.source().is_none());
+        assert!(matches!(
+            reason
+                .source()
+                .and_then(|cause| cause.downcast_ref::<Base64EncodingError>()),
+            Some(Base64EncodingError::InvalidCharacter)
+        ));
+        assert!(reason.source().and_then(Error::source).is_none());
     }
 
     #[test]

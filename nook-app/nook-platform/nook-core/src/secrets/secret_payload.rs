@@ -2,8 +2,9 @@
 
 use super::passkey_authenticator::PasskeyKeyError;
 use super::secret_types::FILE_ATTACHMENT_MAX_BYTES;
-use crate::ValidationError;
+use crate::{ValidationError, VaultYamlError};
 use nook_auth2::UnknownSecretType;
+use nook_event_log::Base64EncodingError;
 use nook_i18n::keys;
 use std::num::TryFromIntError;
 use thiserror::Error;
@@ -20,16 +21,16 @@ pub enum SecretPayloadError {
     UnknownSecretType(#[from] UnknownSecretType),
 
     #[error("Invalid login payload")]
-    InvalidLogin,
+    InvalidLogin(#[source] VaultYamlError),
 
     #[error("Invalid API key payload")]
-    InvalidApiKey,
+    InvalidApiKey(#[source] VaultYamlError),
 
     #[error("{0}")]
     InvalidSeedPhrase(#[from] SeedPhraseError),
 
     #[error("Invalid secure note payload")]
-    InvalidSecureNote,
+    InvalidSecureNote(#[source] VaultYamlError),
 
     #[error("Invalid passkey payload: {reason}")]
     InvalidPasskey {
@@ -38,31 +39,31 @@ pub enum SecretPayloadError {
     },
 
     #[error("Invalid passkey YAML payload")]
-    InvalidPasskeyYaml,
+    InvalidPasskeyYaml(#[source] VaultYamlError),
 
     #[error("Passkeys must be created through the authenticated WebAuthn flow.")]
     PasskeyCreationRequiresAuthenticator,
 
     #[error("Invalid authenticator payload")]
-    InvalidAuthenticator,
+    InvalidAuthenticator(#[source] VaultYamlError),
 
     #[error("Invalid credit card payload")]
-    InvalidCreditCard,
+    InvalidCreditCard(#[source] VaultYamlError),
 
     #[error("Invalid person payload")]
-    InvalidPerson,
+    InvalidPerson(#[source] VaultYamlError),
 
     #[error("Invalid address payload")]
-    InvalidAddress,
+    InvalidAddress(#[source] VaultYamlError),
 
     #[error("Invalid identity document payload")]
-    InvalidIdentityDocument,
+    InvalidIdentityDocument(#[source] VaultYamlError),
 
     #[error("Invalid international account payload")]
-    InvalidInternationalAccount,
+    InvalidInternationalAccount(#[source] VaultYamlError),
 
     #[error("Invalid domestic account payload")]
-    InvalidDomesticAccount,
+    InvalidDomesticAccount(#[source] VaultYamlError),
 
     #[error("Secret type {secret_type} has no personal data view")]
     PersonalDataViewUnavailable { secret_type: crate::SecretType },
@@ -74,20 +75,20 @@ pub enum SecretPayloadError {
     },
 
     #[error("Invalid file attachment YAML payload")]
-    InvalidFileAttachmentYaml,
+    InvalidFileAttachmentYaml(#[source] VaultYamlError),
 
     #[error("Failed to serialize secret payload")]
-    Serialize,
+    Serialize(#[source] VaultYamlError),
 
     #[error("{0}")]
     Validation(#[from] ValidationError),
 }
 
 /// Syntax errors can echo plaintext. Mnemonic admission only reports counts and indices.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Error)]
 pub enum SeedPhraseError {
     #[error("Invalid seed phrase payload")]
-    Yaml,
+    Yaml(#[source] VaultYamlError),
     #[error("{}", keys::ErrorsKey::ValidationBip39Empty)]
     Empty,
     #[error("{}", keys::ErrorsKey::ValidationBip39Invalid)]
@@ -121,7 +122,9 @@ pub enum PasskeyPayloadError {
     #[error("{0} contains control characters")]
     Control(PasskeyFieldName),
     #[error("{0} is not canonical base64url")]
-    Encoding(PasskeyFieldName),
+    Encoding(PasskeyFieldName, #[source] Base64EncodingError),
+    #[error("{0} is not canonical base64url")]
+    Noncanonical(PasskeyFieldName),
     #[error("{0} has an invalid byte length")]
     ByteLength(PasskeyFieldName),
     #[error("RP id must be a canonical DNS domain or localhost")]
@@ -131,7 +134,7 @@ pub enum PasskeyPayloadError {
     #[error("backup state requires backup eligibility")]
     BackupState,
     #[error("public key is not canonical base64url")]
-    PublicKeyEncoding,
+    PublicKeyEncoding(#[source] Base64EncodingError),
     #[error("Conflicting passkey record type")]
     RecordTypeConflict,
     #[error("Conflicting passkey identity or key material")]
@@ -165,7 +168,7 @@ pub enum FileAttachmentError {
     #[error("mime type has an invalid format")]
     MimeFormat,
     #[error("content is not valid standard base64")]
-    Encoding,
+    Encoding(#[source] Base64EncodingError),
     #[error("file content is empty")]
     Empty,
     #[error("sizeBytes does not match decoded content length")]
@@ -176,4 +179,28 @@ pub enum FileAttachmentError {
     TooLarge,
     #[error("content is not canonical standard base64")]
     Noncanonical,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SecretPayloadError, VaultYamlError};
+    use crate::{SecretType, SecretValue};
+    use std::error::Error;
+
+    #[test]
+    fn malformed_payload_does_not_retain_yaml_input() {
+        let Err(error) = SecretValue::from_yaml_str(SecretType::Login, "sensitive-input") else {
+            panic!("a plain string cannot be a login");
+        };
+        assert!(matches!(error, SecretPayloadError::InvalidLogin(_)));
+        assert!(!format!("{error:?} {error}").contains("sensitive-input"));
+        let Some(VaultYamlError::Located(location)) = error
+            .source()
+            .and_then(|cause| cause.downcast_ref::<VaultYamlError>())
+        else {
+            panic!("expected a YAML location");
+        };
+        assert_eq!((location.line(), location.column()), (1, 1));
+        assert!(error.source().and_then(Error::source).is_none());
+    }
 }

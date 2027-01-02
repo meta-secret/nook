@@ -179,18 +179,18 @@ mod tests {
 
     #[test]
     fn mnemonic_ingress_distinguishes_blank_unknown_and_short_input() {
-        assert_eq!(
+        assert!(matches!(
             SeedPhraseSecret::validate_bip39_mnemonic("   "),
             Err(SeedPhraseError::Empty)
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             SeedPhraseSecret::validate_bip39_mnemonic("abandon abandon abandon"),
             Err(SeedPhraseError::Invalid(MnemonicError::BadWordCount(3)))
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             SeedPhraseSecret::validate_bip39_mnemonic(&"notaword ".repeat(12)),
             Err(SeedPhraseError::Invalid(MnemonicError::UnknownWord(0)))
-        );
+        ));
     }
 
     #[test]
@@ -201,7 +201,7 @@ mod tests {
         };
         assert!(matches!(
             malformed,
-            SecretPayloadError::InvalidSeedPhrase(SeedPhraseError::Yaml)
+            SecretPayloadError::InvalidSeedPhrase(SeedPhraseError::Yaml(_))
         ));
         assert!(!format!("{malformed:?} {malformed}").contains("private-input"));
 

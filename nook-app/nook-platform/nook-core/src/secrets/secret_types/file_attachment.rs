@@ -1,7 +1,8 @@
 use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use crate::secrets::secret_payload::FileAttachmentError;
-use crate::{FileAttachmentSecretForm, SecretPayloadYaml};
+use crate::{FileAttachmentSecretForm, SecretPayloadYaml, VaultYamlError};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use nook_event_log::Base64EncodingError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use zeroize::{Zeroize, Zeroizing};
@@ -155,7 +156,8 @@ impl<'a> AttachmentMetadata<'a> {
         let mut decoded = Zeroizing::new(Vec::new());
         STANDARD
             .decode_vec(file.content_base64, &mut decoded)
-            .map_err(|_sensitive_byte| FileAttachmentError::Encoding)?;
+            .map_err(Base64EncodingError::from)
+            .map_err(FileAttachmentError::Encoding)?;
         let length = match decoded.len() {
             0 => return Err(FileAttachmentError::Empty.into()),
             bytes @ 1..=FILE_ATTACHMENT_MAX_BYTES => FileAttachmentByteCount::from(
@@ -196,7 +198,8 @@ impl TryFrom<&FileAttachmentSecretForm> for SecretPayloadYaml {
         let checked = AttachmentMetadata::try_from(AttachmentView::from(form))?.admit()?;
         serde_yaml::to_string(&checked)
             .map(Self::from)
-            .map_err(|_sensitive_yaml| SecretPayloadError::Serialize)
+            .map_err(VaultYamlError::from)
+            .map_err(SecretPayloadError::Serialize)
     }
 }
 

@@ -220,6 +220,7 @@ impl From<&PasskeyAuthenticatorError> for PasskeyRefusal {
     fn from(error: &PasskeyAuthenticatorError) -> Self {
         match error {
             PasskeyAuthenticatorError::InvalidRequest(_)
+            | PasskeyAuthenticatorError::RequestEncoding { .. }
             | PasskeyAuthenticatorError::Origin(_)
             | PasskeyAuthenticatorError::CredentialLength(_) => Self::InvalidRequest,
             PasskeyAuthenticatorError::RpOriginMismatch => Self::RpOriginMismatch,
@@ -342,12 +343,13 @@ mod tests {
 
     #[test]
     fn every_authenticator_error_keeps_its_passkey_refusal() {
-        use crate::SecretPayloadError;
         use crate::secrets::passkey_authenticator::{PasskeyKeyError, PasskeySerializationError};
+        use crate::{SecretPayloadError, VaultYamlError};
         use PasskeyAuthenticatorError as Authenticator;
         use PasskeyRefusal as Refused;
         use coset::CoseError;
         use getrandom::Error as RandomError;
+        use nook_event_log::Base64EncodingError;
         use url::ParseError;
         let Err(overflow) = u16::try_from(usize::MAX) else {
             panic!("expected a credential length overflow");
@@ -355,6 +357,13 @@ mod tests {
         for (error, refusal) in [
             (
                 Authenticator::InvalidRequest(crate::PasskeyRequestField::RelyingPartyPublicSuffix),
+                Refused::InvalidRequest,
+            ),
+            (
+                Authenticator::RequestEncoding {
+                    field: crate::PasskeyRequestField::Challenge,
+                    source: Base64EncodingError::InvalidCharacter,
+                },
                 Refused::InvalidRequest,
             ),
             (
@@ -383,7 +392,9 @@ mod tests {
                 Refused::InvalidKeyMaterial,
             ),
             (
-                Authenticator::Credential(SecretPayloadError::InvalidPasskeyYaml),
+                Authenticator::Credential(SecretPayloadError::InvalidPasskeyYaml(
+                    VaultYamlError::Malformed,
+                )),
                 Refused::InvalidKeyMaterial,
             ),
             (
