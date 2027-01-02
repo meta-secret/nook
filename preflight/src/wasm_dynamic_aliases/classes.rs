@@ -355,9 +355,12 @@ impl ClassSearch<'_> {
                     })
                 })
             }
-            CopyTarget::Assignment(copy) if copy.bound == self.name => {
-                // Even a non-WASM replacement ends the preceding class range.
-                // Keep conditional and shadowed writes under the shared scope rules.
+            // The previous value is still visible while the right-hand side runs.
+            // Only completed writes can end its range at this reference.
+            CopyTarget::Assignment(copy)
+                if copy.bound == self.name && node.end_byte() <= self.reference.start_byte() =>
+            {
+                // A non-WASM replacement also ends the preceding class range.
                 (self.bindings, _) = ScopedBinding::invalidate_visible_scoped_binding(
                     copy.binding,
                     &copy.bound,

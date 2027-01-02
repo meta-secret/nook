@@ -737,6 +737,18 @@ const never = new Idle().connect;"#,
     }
 
     #[test]
+    fn class_assignment_reads_the_previous_value_before_replacing_it() -> io::Result<()> {
+        AliasScript(
+            r#"import { NookVaultManager as Original } from "$app-wasm";
+let Assigned;
+{ Assigned = Original; }
+Assigned = new Assigned().connect;
+const stale = new Assigned().connect;"#,
+        )
+        .assert_lines(&[4])
+    }
+
+    #[test]
     fn namespace_classes_must_be_forwarded_by_the_selected_source() -> io::Result<()> {
         let checkout = AliasScript(
             r#"import * as facade from "./facade";
