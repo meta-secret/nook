@@ -7,7 +7,7 @@ mod model;
 
 pub use history::{ArchiveRequest, HistoryError, HistoryPlan, SourceBase};
 
-pub use custom::{CodecError, StaticNameError};
+pub use custom::{CodecError, StaticCodec, StaticNameError};
 pub use custom_events::CheckpointField;
 pub use discovery::{
     DiscoveryError, KeyringNameError, KeyringRename, ObjectIdError, ProtectionParameter,
