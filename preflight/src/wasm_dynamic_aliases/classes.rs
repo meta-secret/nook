@@ -128,6 +128,7 @@ impl ClassScope<'_> {
             scope: self,
             reference,
             name,
+            bindings: Vec::new(),
         }
         .find(root)
     }
@@ -320,10 +321,26 @@ struct ClassSearch<'a> {
     scope: &'a ClassScope<'a>,
     reference: Node<'a>,
     name: JavaScriptName,
+    bindings: Vec<ScopedBinding>,
 }
 
 impl ClassSearch<'_> {
-    fn find(&self, node: Node<'_>) -> Result<JavaScriptName, AliasResolutionFailure> {
+    fn find(self, root: Node<'_>) -> Result<JavaScriptName, AliasResolutionFailure> {
+        let search = self.collect(root)?;
+        match DynamicWasmAliases::scoped_wasm_type_visible(
+            search.reference,
+            &search.name,
+            search.scope.source,
+            &search.bindings,
+        ) {
+            Err(AliasResolutionFailure::UnresolvedBinding) => {
+                Err(AliasResolutionFailure::UnknownClass)
+            }
+            result => result,
+        }
+    }
+
+    fn collect(mut self, node: Node<'_>) -> Result<Self, AliasResolutionFailure> {
         let target = CopyTarget::from(Assignment {
             reference: node,
             source: self.scope.source,
@@ -339,6 +356,14 @@ impl ClassSearch<'_> {
                 })
             }
             CopyTarget::Assignment(copy) if copy.bound == self.name => {
+                // Even a non-WASM replacement ends the preceding class range.
+                // Keep conditional and shadowed writes under the shared scope rules.
+                (self.bindings, _) = ScopedBinding::invalidate_visible_scoped_binding(
+                    copy.binding,
+                    &copy.bound,
+                    self.scope.source,
+                    self.bindings,
+                );
                 self.copied_class(copy.value).and_then(|class| {
                     Ok(ScopedBinding::try_from(ValueAssignment {
                         target: Assignment {
@@ -355,16 +380,8 @@ impl ClassSearch<'_> {
             | CopyTarget::Incomplete
             | CopyTarget::OtherPattern => Err(AliasResolutionFailure::UnknownClass),
         };
-        let visible = candidate.and_then(|scoped| {
-            DynamicWasmAliases::scoped_wasm_type_visible(
-                self.reference,
-                &self.name,
-                self.scope.source,
-                &[scoped],
-            )
-        });
-        match visible {
-            Ok(class) => return Ok(class),
+        match candidate {
+            Ok(scoped) => self.bindings.push(scoped),
             Err(
                 AliasResolutionFailure::UnknownClass
                 | AliasResolutionFailure::UnresolvedBinding
@@ -374,12 +391,9 @@ impl ClassSearch<'_> {
         }
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
-            match self.find(child) {
-                Err(AliasResolutionFailure::UnknownClass) => {}
-                found => return found,
-            }
+            self = self.collect(child)?;
         }
-        Err(AliasResolutionFailure::UnknownClass)
+        Ok(self)
     }
 
     fn copied_class(&self, value: Node<'_>) -> Result<JavaScriptName, AliasResolutionFailure> {
