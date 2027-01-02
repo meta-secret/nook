@@ -164,10 +164,17 @@ impl Entries {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PasswordManagerImportError;
     use keepass::Database;
+    use keepass::error::{
+        DatabaseFormatError, DatabaseOpenError, Kdbx4InnerHeaderError as InnerHeader,
+        Kdbx4OpenError, Kdbx4OuterHeaderError as OuterHeader,
+    };
+    use quick_xml::errors::IllFormedError;
+    use std::error::Error;
+
     #[test]
     fn xml_failures_retain_syntax_but_exclude_element_names() -> anyhow::Result<()> {
-        use std::error::Error;
         let Err(syntax) = AdmittedDatabase::check_xml(b"<tag") else {
             anyhow::bail!("unclosed tag was accepted");
         };
@@ -181,6 +188,23 @@ mod tests {
             safe.source()
                 .is_some_and(<dyn Error>::is::<quick_xml::Error>)
         );
+        let Err(reference) = AdmittedDatabase::check_xml(b"<tag>&</tag>") else {
+            anyhow::bail!("unclosed reference was accepted");
+        };
+        assert_eq!(
+            PasswordManagerImportError::from(&reference),
+            PasswordManagerImportError::Invalid
+        );
+        assert!(matches!(
+            reference
+                .source()
+                .and_then(Error::source)
+                .and_then(Error::source)
+                .and_then(<dyn Error>::downcast_ref::<quick_xml::Error>),
+            Some(quick_xml::Error::IllFormed(
+                IllFormedError::UnclosedReference
+            ))
+        ));
         let Err(mismatch) = AdmittedDatabase::check_xml(b"<private-marker></wrong>") else {
             anyhow::bail!("mismatched tags were accepted");
         };
@@ -191,6 +215,48 @@ mod tests {
         assert!(cause.source().is_none());
         assert_eq!(mismatch.to_string(), "Invalid password manager export.");
         Ok(())
+    }
+
+    #[test]
+    fn database_header_failures_keep_fixed_causes_and_redact_imported_bytes() {
+        for header in [
+            Kdbx4OpenError::InnerHeader(InnerHeader::UnexpectedEof),
+            Kdbx4OpenError::InnerHeader(InnerHeader::Incomplete("Inner random stream key")),
+            Kdbx4OpenError::OuterHeader(OuterHeader::UnexpectedEof),
+            Kdbx4OpenError::OuterHeader(OuterHeader::Incomplete("Master seed")),
+        ] {
+            let failure = ErrorKind::from(DatabaseOpenError::Format(DatabaseFormatError::Kdbx4(
+                header,
+            )));
+            assert_eq!(
+                PasswordManagerImportError::from(&failure),
+                PasswordManagerImportError::UnlockFailed
+            );
+            assert!(
+                failure
+                    .source()
+                    .and_then(Error::source)
+                    .and_then(Error::source)
+                    .is_some_and(<dyn Error>::is::<DatabaseOpenError>)
+            );
+        }
+        for header in [
+            Kdbx4OpenError::InnerHeader(InnerHeader::InvalidEntry(247)),
+            Kdbx4OpenError::OuterHeader(OuterHeader::InvalidEntry(247)),
+            Kdbx4OpenError::InnerHeader(InnerHeader::Incomplete("private-marker")),
+        ] {
+            let failure = ErrorKind::from(DatabaseOpenError::Format(DatabaseFormatError::Kdbx4(
+                header,
+            )));
+            assert_eq!(
+                PasswordManagerImportError::from(&failure),
+                PasswordManagerImportError::UnlockFailed
+            );
+            let diagnostic = format!("{failure:?} {failure}");
+            assert!(!diagnostic.contains("247"));
+            assert!(!diagnostic.contains("private-marker"));
+            assert!(failure.source().and_then(Error::source).is_none());
+        }
     }
 
     #[test]

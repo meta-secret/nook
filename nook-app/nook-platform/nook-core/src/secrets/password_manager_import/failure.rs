@@ -2,8 +2,11 @@
 use super::PasswordManagerImportError;
 use crate::secrets::import_support::csv_reader::CsvTooLarge;
 use crate::{KeePassXcImportError, KeeperImportError};
-use keepass::error::{DatabaseFormatError, DatabaseKeyError, DatabaseOpenError, Kdbx4OpenError};
-use quick_xml::Error as XmlError;
+use keepass::error::{
+    DatabaseFormatError, DatabaseKeyError, DatabaseOpenError, Kdbx4InnerHeaderError as InnerHeader,
+    Kdbx4OpenError, Kdbx4OuterHeaderError as OuterHeader,
+};
+use quick_xml::{Error as XmlError, errors::IllFormedError};
 use std::{array::TryFromSliceError, fmt, io::ErrorKind, str::Utf8Error};
 use thiserror::Error;
 
@@ -108,6 +111,25 @@ impl From<DatabaseOpenError> for PasswordManagerImportFailure {
             Open::VersionParse(_) => Rejected::Version,
             Open::Key(_) => Rejected::Key,
             Open::Format(DatabaseFormatError::Kdbx4(Kdbx4OpenError::Xml(_))) => Rejected::Xml,
+            // The parser uses fixed field labels for missing entries. Invalid
+            // entries and cipher configuration errors can contain imported bytes.
+            Open::Format(DatabaseFormatError::Kdbx4(
+                Kdbx4OpenError::InnerHeader(
+                    InnerHeader::UnexpectedEof
+                    | InnerHeader::Incomplete("Inner random stream" | "Inner random stream key"),
+                )
+                | Kdbx4OpenError::OuterHeader(
+                    OuterHeader::UnexpectedEof
+                    | OuterHeader::Incomplete(
+                        "Outer Cipher ID"
+                        | "Compression ID"
+                        | "Master seed"
+                        | "Outer IV"
+                        | "Key Derivation Function Parameters"
+                        | "Key Derivation Function Seed",
+                    ),
+                ),
+            )) => Rejected::Reader(DatabaseDiagnostic(error)),
             Open::Format(DatabaseFormatError::Kdbx4(
                 Kdbx4OpenError::InnerHeader(_) | Kdbx4OpenError::OuterHeader(_),
             )) => Rejected::Header,
@@ -140,9 +162,16 @@ impl From<XmlError> for PasswordManagerImportFailure {
     fn from(error: XmlError) -> Self {
         // In particular, mismatched element names can contain private export data.
         Self::Xml(match error {
-            XmlError::Syntax(_) | XmlError::InvalidAttr(_) | XmlError::Encoding(_) => {
-                XmlRejection::Reader(XmlDiagnostic(error))
-            }
+            XmlError::Syntax(_)
+            | XmlError::InvalidAttr(_)
+            | XmlError::Encoding(_)
+            | XmlError::IllFormed(
+                IllFormedError::MissingDeclVersion(None)
+                | IllFormedError::UnknownVersion
+                | IllFormedError::MissingDoctypeName
+                | IllFormedError::DoubleHyphenInComment
+                | IllFormedError::UnclosedReference,
+            ) => XmlRejection::Reader(XmlDiagnostic(error)),
             XmlError::Io(ref io) if io.get_ref().is_none() => {
                 XmlRejection::Reader(XmlDiagnostic(error))
             }
