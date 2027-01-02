@@ -1,9 +1,9 @@
 use crate::javascript_references::{
     CheckedSource, ImportStatement, JavaScriptName, ModuleSpecifier, NamespaceImport,
-    ReferenceName, TypeAnnotation,
+    ReferenceName, Specifier, TypeAnnotation,
 };
 use crate::javascript_scopes::{BindingProvenance, ScopeAdmissionFailure, ScopedBinding};
-use crate::typescript_runtime::TypeScriptRuntimeNode;
+use crate::typescript_runtime::{ImportUse, TypeScriptRuntimeNode};
 use crate::wasm_inventory::WasmInventory;
 use crate::wasm_module_sources::inputs::ModuleSource;
 use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
@@ -414,11 +414,14 @@ impl ImportedFactories<'_> {
     fn visit(mut self, site: WasmInstanceFactories<'_>) -> Self {
         if let "import_statement" = site.node.kind() {
             return match site.source.import_statement(site.node) {
-                ImportStatement::Static(import) if !site.node.is_type_only_import() => self
-                    .specifiers(FactoryImport {
+                ImportStatement::Static(import)
+                    if matches!(ImportUse::from(site.node), ImportUse::Runtime) =>
+                {
+                    self.specifiers(FactoryImport {
                         site,
                         module: &import.into(),
-                    }),
+                    })
+                }
                 ImportStatement::Static(_)
                 | ImportStatement::RequireClause
                 | ImportStatement::Incomplete => self,
@@ -445,8 +448,7 @@ impl ImportedFactories<'_> {
                 }
             }
             "namespace_import" => return self.namespace(import),
-            "import_specifier" if !site.node.is_type_only_import() => return self.named(import),
-            "import_specifier" => return self,
+            "import_specifier" => return self.named(import),
             _ => {}
         }
         let mut cursor = site.node.walk();
@@ -480,26 +482,17 @@ impl ImportedFactories<'_> {
     #[must_use]
     fn named(self, import: FactoryImport<'_>) -> Self {
         let WasmInstanceFactories { node, source, .. } = import.site;
-        let Some(name) = node.child_by_field_name("name") else {
+        let Specifier::Named(specifier) = source.specifier(node) else {
             return self;
         };
-        let ReferenceName::Static(exported) = source.name(name) else {
-            return self;
-        };
-        let local = match node.child_by_field_name("alias") {
-            None => exported.clone(),
-            Some(alias) => match source.name(alias) {
-                ReferenceName::Static(local) => local,
-                ReferenceName::Incomplete | ReferenceName::Dynamic | ReferenceName::Unsupported => {
-                    return self;
-                }
-            },
-        };
-        self.resolve(CalledExport {
-            import,
-            exported,
-            local,
-        })
+        match specifier.usage {
+            ImportUse::TypeOnly => self,
+            ImportUse::Runtime => self.resolve(CalledExport {
+                import,
+                local: specifier.local().clone(),
+                exported: specifier.imported,
+            }),
+        }
     }
 
     #[must_use]

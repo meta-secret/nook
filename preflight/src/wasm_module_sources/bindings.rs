@@ -1,10 +1,10 @@
 use super::{ForwardedExport, ModuleSpecifier};
 use crate::javascript_references::{
     CheckedSource, ImportStatement, JavaScriptName, ModuleLoad, NamespaceImport, ReferenceName,
+    Specifier,
 };
 use crate::javascript_scopes::ScopedBinding;
 use std::collections::HashMap;
-use std::iter;
 use tree_sitter::Node;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,61 +36,6 @@ impl ImportOrigin {
 pub(super) struct ModuleSyntax<'tree> {
     pub(super) node: Node<'tree>,
     pub(super) source: &'tree CheckedSource,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum SpecifierSpelling {
-    Original,
-    Explicit(JavaScriptName),
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Specifier {
-    Complete {
-        name: JavaScriptName,
-        spelling: SpecifierSpelling,
-    },
-    Incomplete,
-}
-
-impl From<ModuleSyntax<'_>> for Specifier {
-    fn from(syntax: ModuleSyntax<'_>) -> Self {
-        let ModuleSyntax { node, source } = syntax;
-        let Some(identifier) = node.child_by_field_name("name") else {
-            return Self::Incomplete;
-        };
-        let ReferenceName::Static(name) = source.name(identifier) else {
-            return Self::Incomplete;
-        };
-        let spelling = match node.child_by_field_name("alias") {
-            Some(alias) => match source.name(alias) {
-                ReferenceName::Static(alias) => SpecifierSpelling::Explicit(alias),
-                ReferenceName::Dynamic | ReferenceName::Incomplete | ReferenceName::Unsupported => {
-                    return Self::Incomplete;
-                }
-            },
-            None if node.has_error() => return Self::Incomplete,
-            // The grammar can place a dangling `as` in an ERROR sibling.
-            // Stop at the comma so an unrelated broken specifier cannot
-            // invalidate a complete earlier one.
-            None => match iter::successors(node.next_sibling(), Node::next_sibling)
-                .find(|sibling| sibling.kind() != "comment")
-            {
-                Some(sibling) if sibling.is_error() => return Self::Incomplete,
-                Some(_) | None => SpecifierSpelling::Original,
-            },
-        };
-        Self::Complete { name, spelling }
-    }
-}
-
-impl SpecifierSpelling {
-    pub(super) fn apply(self, original: &JavaScriptName) -> JavaScriptName {
-        match self {
-            Self::Original => original.clone(),
-            Self::Explicit(name) => name,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -152,15 +97,13 @@ impl<'tree> BindingSyntax<'tree> {
                 }
             }
             "import_specifier" => {
-                if let Specifier::Complete { name, spelling } = Specifier::from(syntax) {
+                if let Specifier::Named(specifier) = source.specifier(node) {
+                    let local = specifier.local().clone();
                     let member = ForwardedMember {
                         module: module.clone(),
-                        imported: name,
+                        imported: specifier.imported,
                     };
-                    self.imports.insert(
-                        spelling.apply(&member.imported),
-                        ImportOrigin::Named(member),
-                    );
+                    self.imports.insert(local, ImportOrigin::Named(member));
                 }
             }
             _ => {
@@ -457,53 +400,5 @@ impl ModuleBindings<'_> {
             BindingOrigin::Incomplete => MemberOrigin::Incomplete,
             BindingOrigin::Other => MemberOrigin::Other,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CheckedSource, ModuleSyntax, Specifier, SpecifierSpelling};
-    use crate::javascript_literals::JavaScriptLiteral;
-    use anyhow::Context;
-
-    #[test]
-    fn explicit_alias_spelling_survives_even_when_both_names_decode_identically()
-    -> anyhow::Result<()> {
-        let mut parser = tree_sitter::Parser::new();
-        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-        let source = r"export { original, value as v\u0061lue, item as renamed };";
-        let tree = parser.parse(source, None).context("export clause")?;
-        let node = tree.root_node();
-        let source = CheckedSource::try_from(JavaScriptLiteral { node, source })?;
-        let statement = node.named_child(0).context("export statement")?;
-        let clause = statement.named_child(0).context("named exports")?;
-        let mut cursor = clause.walk();
-        let specifiers = clause
-            .named_children(&mut cursor)
-            .map(|node| {
-                Specifier::from(ModuleSyntax {
-                    node,
-                    source: &source,
-                })
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            specifiers,
-            [
-                Specifier::Complete {
-                    name: "original".into(),
-                    spelling: SpecifierSpelling::Original
-                },
-                Specifier::Complete {
-                    name: "value".into(),
-                    spelling: SpecifierSpelling::Explicit("value".into())
-                },
-                Specifier::Complete {
-                    name: "item".into(),
-                    spelling: SpecifierSpelling::Explicit("renamed".into())
-                },
-            ]
-        );
-        Ok(())
     }
 }

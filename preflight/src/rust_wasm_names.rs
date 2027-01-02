@@ -256,6 +256,86 @@ const wrapped = api.connect;"#,
     }
 
     #[test]
+    fn callbacks_called_after_a_block_use_the_actual_target_declaration() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&web)?;
+        fs::create_dir_all(&rust)?;
+        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"let first = socket;
+{ var load = async function load() { first = await import("$app-wasm"); }; }
+await load();
+const hoisted = first.connect;
+let second = socket;
+let refresh;
+{ refresh = async function start() { second = await import("$app-wasm"); }; }
+{ let refresh = other; refresh(); }
+const before = second.connect;
+await refresh();
+const assigned = second.connect;
+let third = socket;
+let hidden = other;
+{ let hidden = async function load() { third = await import("$app-wasm"); }; }
+await hidden();
+const outside = third.connect;
+async function enclosing() {
+  let fourth = socket;
+  { var prepare = async function start() { fourth = await import("$app-wasm"); }; await prepare(); }
+  const inside = fourth.connect;
+}"#,
+        )?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations
+                .iter()
+                .map(|finding| finding.line)
+                .collect::<Vec<_>>(),
+            [4, 11, 20]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_factory_aliases_cannot_bind_a_call_under_the_original_name() -> anyhow::Result<()>
+    {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let web = root.join("nook-app/nook-web");
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        fs::create_dir_all(&web)?;
+        fs::create_dir_all(&rust)?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub struct Manager; #[wasm_bindgen] impl Manager { pub fn connect(&self) {} }",
+        )?;
+        fs::write(
+            web.join("factory.ts"),
+            r#"import { Manager } from "$app-wasm";
+export function create(): Manager { throw new Error(); }
+export function make(): Manager { throw new Error(); }"#,
+        )?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"import { create as build, make /* alias */ as } from "./factory";
+const ignored = make().connect;
+const renamed = build().connect;"#,
+        )?;
+        let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations
+                .iter()
+                .map(|finding| finding.line)
+                .collect::<Vec<_>>(),
+            [3]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn only_static_visible_module_arguments_are_admitted() -> anyhow::Result<()> {
         let checkout = tempfile::tempdir()?;
         let root = checkout.path();
@@ -534,6 +614,7 @@ const ignored = OnlyTypes.generate_secret_id;"#;
         )?;
         for source in [
             r#"const [load = require] = []; require("private-module\uD800");"#,
+            r#"import { require /* alias */ as } from "external"; require("private-module\uD800");"#,
             r#"namespace Library { var require = local; } require("private-module\uD800");"#,
             r#"for (require of loaders) { require("private-module\uD800"); }"#,
             r#"class Api { "private-module\uD800": Manager; }"#,

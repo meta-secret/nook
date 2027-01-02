@@ -1,13 +1,14 @@
 use tree_sitter::Node;
 
-pub(crate) trait TypeScriptRuntimeNode {
-    fn is_type_only_import(&self) -> bool;
-    fn runtime_expression(self) -> Self;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ImportUse {
+    TypeOnly,
+    Runtime,
 }
 
-impl TypeScriptRuntimeNode for Node<'_> {
-    fn is_type_only_import(&self) -> bool {
-        let mut ancestor = Some(*self);
+impl From<Node<'_>> for ImportUse {
+    fn from(site: Node<'_>) -> Self {
+        let mut ancestor = Some(site);
         while let Some(node) = ancestor {
             let mut cursor = node.walk();
             match node.kind() {
@@ -16,15 +17,21 @@ impl TypeScriptRuntimeNode for Node<'_> {
                         .children(&mut cursor)
                         .any(|child| matches!(child.kind(), "type" | "typeof")) =>
                 {
-                    return true;
+                    return Self::TypeOnly;
                 }
-                "import_statement" => return false,
+                "import_statement" => return Self::Runtime,
                 _ => ancestor = node.parent(),
             }
         }
-        false
+        Self::Runtime
     }
+}
 
+pub(crate) trait TypeScriptRuntimeNode {
+    fn runtime_expression(self) -> Self;
+}
+
+impl TypeScriptRuntimeNode for Node<'_> {
     fn runtime_expression(self) -> Self {
         let mut node = self;
         while matches!(

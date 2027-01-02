@@ -1,9 +1,9 @@
 use super::DynamicWasmAliases;
-use crate::javascript_references::{JavaScriptName, NamespaceImport};
-use crate::typescript_runtime::TypeScriptRuntimeNode;
-use crate::wasm_direct_aliases::{
-    DirectAliasInventory, DirectWasmAliases, ImportOrigin, NamedSpecifier, Specifier, SpecifierName,
+use crate::javascript_references::{
+    JavaScriptName, NamedSpecifier, NamespaceImport, Specifier, SpecifierName,
 };
+use crate::typescript_runtime::ImportUse;
+use crate::wasm_direct_aliases::{DirectAliasInventory, DirectWasmAliases, ImportOrigin};
 use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
 
 impl DirectAliasInventory {
@@ -77,7 +77,7 @@ impl DirectAliasInventory {
             Some(_) | None => return self,
         }
         if let SpecifierName::Renamed(_) = specifier.spelling {
-            self.lines.push(1 + specifier.name.start_position().row);
+            self.lines.push(1 + specifier.position.row);
         }
         match origin {
             ImportOrigin::Wasm | ImportOrigin::Other => {
@@ -100,7 +100,7 @@ impl DirectAliasInventory {
             }
             Some(_) | None => {}
         }
-        if let ImportUse::TypeOnly = ImportUse::from(site.node) {
+        if let ImportUse::TypeOnly = specifier.usage {
             return self;
         }
         match WasmModuleSources::wasm_namespace_export_source(module, imported, site.source_path) {
@@ -124,26 +124,12 @@ impl DirectAliasInventory {
 
 struct ImportBinding<'scan> {
     aliases: DynamicWasmAliases<'scan>,
-    specifier: NamedSpecifier<'scan>,
+    specifier: NamedSpecifier,
 }
 
 struct NamespaceBinding<'scan> {
     aliases: DynamicWasmAliases<'scan>,
     namespace: JavaScriptName,
-}
-
-enum ImportUse {
-    TypeOnly,
-    Runtime,
-}
-
-impl From<tree_sitter::Node<'_>> for ImportUse {
-    fn from(node: tree_sitter::Node<'_>) -> Self {
-        match node.is_type_only_import() {
-            true => Self::TypeOnly,
-            false => Self::Runtime,
-        }
-    }
 }
 
 pub(super) enum ExportedSymbol {

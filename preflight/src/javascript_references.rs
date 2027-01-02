@@ -1,8 +1,9 @@
 use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure, ModuleArgument};
 use crate::javascript_scopes::{RequireOrigin, ScopedBinding};
-use crate::typescript_runtime::TypeScriptRuntimeNode;
+use crate::typescript_runtime::{ImportUse, TypeScriptRuntimeNode};
 pub(crate) use crate::wasm_module_sources::ModuleSpecifier;
 use std::collections::HashMap;
+use std::iter;
 use std::rc::Rc;
 use tree_sitter::Node;
 
@@ -73,6 +74,100 @@ pub(crate) enum ReferenceName {
     Unsupported,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum SpecifierName {
+    Original,
+    Repeated,
+    Renamed(JavaScriptName),
+}
+
+pub(crate) struct ExplicitSpecifier<'a> {
+    pub(crate) imported: &'a JavaScriptName,
+    pub(crate) local: JavaScriptName,
+}
+
+impl From<ExplicitSpecifier<'_>> for SpecifierName {
+    fn from(ExplicitSpecifier { imported, local }: ExplicitSpecifier<'_>) -> Self {
+        match imported == &local {
+            true => Self::Repeated,
+            false => Self::Renamed(local),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct NamedSpecifier {
+    pub(crate) imported: JavaScriptName,
+    pub(crate) spelling: SpecifierName,
+    pub(crate) position: tree_sitter::Point,
+    pub(crate) usage: ImportUse,
+}
+
+impl NamedSpecifier {
+    pub(crate) fn local(&self) -> &JavaScriptName {
+        match &self.spelling {
+            SpecifierName::Original | SpecifierName::Repeated => &self.imported,
+            SpecifierName::Renamed(local) => local,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Specifier {
+    Named(NamedSpecifier),
+    Dynamic,
+    Incomplete,
+    Unsupported,
+}
+
+impl CheckedSource {
+    pub(crate) fn specifier(&self, node: Node<'_>) -> Specifier {
+        match self.specifiers.get(&node.into()) {
+            Some(specifier) => specifier.clone(),
+            None => Specifier::Unsupported,
+        }
+    }
+
+    fn classify_specifier(&self, node: Node<'_>) -> Specifier {
+        let Some(name) = node.child_by_field_name("name") else {
+            return Specifier::Incomplete;
+        };
+        let imported = match self.name(name) {
+            ReferenceName::Static(imported) => imported,
+            ReferenceName::Incomplete => return Specifier::Incomplete,
+            ReferenceName::Dynamic => return Specifier::Dynamic,
+            ReferenceName::Unsupported => return Specifier::Unsupported,
+        };
+        let spelling = match node.child_by_field_name("alias") {
+            // In an unfinished "name as", the grammar may place ERROR
+            // beside the specifier after intervening comments. A comma
+            // terminates this specifier and protects its valid siblings.
+            None if node.has_error() => return Specifier::Incomplete,
+            None => match iter::successors(node.next_sibling(), Node::next_sibling)
+                .find(|sibling| sibling.kind() != "comment")
+            {
+                Some(sibling) if sibling.is_error() => return Specifier::Incomplete,
+                Some(_) | None => SpecifierName::Original,
+            },
+            Some(alias) => match self.name(alias) {
+                ReferenceName::Static(local) => SpecifierName::from(ExplicitSpecifier {
+                    imported: &imported,
+                    local,
+                }),
+                ReferenceName::Incomplete => return Specifier::Incomplete,
+                ReferenceName::Dynamic => return Specifier::Dynamic,
+                ReferenceName::Unsupported => return Specifier::Unsupported,
+            },
+        };
+        Specifier::Named(NamedSpecifier {
+            position: name.start_position(),
+            usage: ImportUse::from(node),
+            imported,
+            spelling,
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) enum NamespaceImport {
     Bound(JavaScriptName),
@@ -135,6 +230,7 @@ impl From<Node<'_>> for ReferenceId {
 /// No borrowed node outlives the tree and no consumer can decode a token again.
 pub(crate) struct CheckedSource {
     names: HashMap<ReferenceId, ReferenceName>,
+    specifiers: HashMap<ReferenceId, Specifier>,
     imports: HashMap<ReferenceId, ImportStatement>,
     namespaces: HashMap<ReferenceId, NamespaceImport>,
     exports: HashMap<ReferenceId, ExportOrigin>,
@@ -169,6 +265,7 @@ impl TryFrom<JavaScriptLiteral<'_>> for CheckedSource {
         } = Admission {
             checked: Self {
                 names: HashMap::new(),
+                specifiers: HashMap::new(),
                 imports: HashMap::new(),
                 namespaces: HashMap::new(),
                 exports: HashMap::new(),
@@ -227,6 +324,11 @@ impl<'tree> Admission<'tree> {
                 checked
                     .annotations
                     .insert(node.into(), checked.classify_annotation(node));
+            }
+            "import_specifier" | "export_specifier" => {
+                checked
+                    .specifiers
+                    .insert(node.into(), checked.classify_specifier(node));
             }
             "namespace_import" => {
                 let namespace = match checked.identifier_child(node) {
@@ -517,8 +619,59 @@ impl Loader {
 
 #[cfg(test)]
 mod tests {
-    use super::{CheckedSource, JavaScriptLiteral, ModuleLoad, ReferenceName};
+    use super::{
+        CheckedSource, ImportUse, JavaScriptLiteral, ModuleLoad, NamedSpecifier, ReferenceName,
+        Specifier, SpecifierName,
+    };
     use anyhow::Context;
+
+    #[test]
+    fn named_specifiers_keep_spelling_and_source_positions_across_recovery() -> anyhow::Result<()> {
+        let source = r"export { original, value as v\u0061lue,
+  item as
+    renamed, broken /* name */ as };";
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
+        let tree = parser.parse(source, None).context("export clause")?;
+        let node = tree.root_node();
+        let checked = CheckedSource::try_from(JavaScriptLiteral { node, source })?;
+        let clause = node
+            .named_child(0)
+            .context("export")?
+            .named_child(0)
+            .context("named exports")?;
+        let mut cursor = clause.walk();
+        let specifiers = clause
+            .named_children(&mut cursor)
+            .filter(|node| node.kind() == "export_specifier")
+            .map(|node| checked.specifier(node))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            specifiers,
+            [
+                Specifier::Named(NamedSpecifier {
+                    imported: "original".into(),
+                    spelling: SpecifierName::Original,
+                    position: tree_sitter::Point::new(0, 9),
+                    usage: ImportUse::Runtime,
+                }),
+                Specifier::Named(NamedSpecifier {
+                    imported: "value".into(),
+                    spelling: SpecifierName::Repeated,
+                    position: tree_sitter::Point::new(0, 19),
+                    usage: ImportUse::Runtime,
+                }),
+                Specifier::Named(NamedSpecifier {
+                    imported: "item".into(),
+                    spelling: SpecifierName::Renamed("renamed".into()),
+                    position: tree_sitter::Point::new(1, 2),
+                    usage: ImportUse::Runtime,
+                }),
+                Specifier::Incomplete,
+            ],
+        );
+        Ok(())
+    }
 
     #[test]
     fn dynamic_and_incomplete_calls_do_not_hide_later_static_loads() -> anyhow::Result<()> {
