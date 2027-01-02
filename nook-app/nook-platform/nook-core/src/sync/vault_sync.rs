@@ -393,7 +393,7 @@ mod tests {
         assert!(matches!(
             VaultSyncBlob::try_from(malformed),
             Err(VaultSyncError::VaultFormat(
-                VaultFormatError::InvalidAuthRecord(VaultRecordError::InvalidRecord)
+                VaultFormatError::InvalidAuthRecord(VaultRecordError::InvalidRecord(_))
             ))
         ));
     }
