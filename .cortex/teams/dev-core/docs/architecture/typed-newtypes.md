@@ -279,13 +279,10 @@ impl TryFrom<ImportSpecifier> for SpecifierName {
         let imported = BindingName::try_from(specifier.name)?;
         match specifier.alias {
             AliasSyntax::Omitted => Ok(Self::Original(imported)),
-            AliasSyntax::Explicit(token) => {
-                let local = BindingName::try_from(token)?;
-                match local == imported {
-                    true => Ok(Self::Repeated(local)),
-                    false => Ok(Self::Renamed(local)),
-                }
-            }
+            AliasSyntax::Explicit(token) => match BindingName::try_from(token)? {
+                local if local == imported => Ok(Self::Repeated(local)),
+                local => Ok(Self::Renamed(local)),
+            },
         }
     }
 }
