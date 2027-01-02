@@ -138,7 +138,31 @@ impl ProtonPassField {
     }
 }
 
-/// Admission precedes the login decision. These same entries become its notes.
+/// Even fields excluded from the notes indicate an associated login in the export.
+pub(super) enum FieldAdmission {
+    NoFields,
+    ExcludedOnly,
+    Included,
+}
+
+impl From<&ExtraFieldMetadata> for FieldAdmission {
+    fn from(metadata: &ExtraFieldMetadata) -> Self {
+        let zero = ExcludedFieldCount::default();
+        match metadata.entries.as_slice() {
+            [_, ..] => Self::Included,
+            [] if metadata.unsupported_kind == zero
+                && metadata.invalid_shape == zero
+                && metadata.unsupported_value == zero
+                && metadata.blank == zero =>
+            {
+                Self::NoFields
+            }
+            [] => Self::ExcludedOnly,
+        }
+    }
+}
+
+/// Admission precedes the login decision. Only included entries become notes.
 #[derive(Default, Deserialize)]
 #[serde(from = "Vec<ProtonPassField>")]
 pub(super) struct ExtraFieldMetadata {
@@ -173,7 +197,7 @@ impl From<Vec<ProtonPassField>> for ExtraFieldMetadata {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExtraFieldMetadata, ProtonFieldDecision, ProtonPassField};
+    use super::{ExtraFieldMetadata, FieldAdmission, ProtonFieldDecision, ProtonPassField};
     use crate::secrets::import_support::{ImportFieldPosition, ImportMetadataEntry};
 
     #[test]
@@ -269,6 +293,23 @@ mod tests {
 
     #[test]
     fn custom_field_counts_leave_original_field_positions_intact() -> serde_json::Result<()> {
+        let empty: ExtraFieldMetadata = serde_json::from_str("[]")?;
+        assert!(matches!(
+            FieldAdmission::from(&empty),
+            FieldAdmission::NoFields
+        ));
+        for json in [
+            r#"[{"type":"unknown"}]"#,
+            r#"[{"type":"text","data":[1]}]"#,
+            r#"[{"type":"text","data":{"content":false}}]"#,
+            r#"[{"type":"totp","data":{"totpUri":" "}}]"#,
+        ] {
+            let excluded: ExtraFieldMetadata = serde_json::from_str(json)?;
+            assert!(matches!(
+                FieldAdmission::from(&excluded),
+                FieldAdmission::ExcludedOnly
+            ));
+        }
         let fields: Vec<ProtonPassField> = serde_json::from_str(
             r#"[
             {"type":"unknown","data":{"content":"ignored"}},
@@ -279,6 +320,10 @@ mod tests {
         ]"#,
         )?;
         let selected = ExtraFieldMetadata::from(fields);
+        assert!(matches!(
+            FieldAdmission::from(&selected),
+            FieldAdmission::Included
+        ));
         assert_eq!(selected.unsupported_kind, 1.into());
         assert_eq!(selected.invalid_shape, 1.into());
         assert_eq!(selected.unsupported_value, 1.into());
