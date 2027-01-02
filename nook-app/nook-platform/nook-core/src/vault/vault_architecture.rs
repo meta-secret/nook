@@ -622,7 +622,7 @@ mod tests {
         assert!(
             error
                 .source()
-                .is_some_and(|cause| cause.is::<MultiDeviceError>())
+                .is_some_and(<dyn Error>::is::<MultiDeviceError>)
         );
         assert_eq!(
             NookFailure::from(&error),

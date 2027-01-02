@@ -112,7 +112,7 @@ mod tests {
             error
                 .source()
                 .and_then(Error::source)
-                .is_some_and(|cause| cause.is::<Parse>())
+                .is_some_and(<dyn Error>::is::<Parse>)
         );
         assert!(!format!("{error} {error:?}").contains("private timestamp"));
         Ok(())
