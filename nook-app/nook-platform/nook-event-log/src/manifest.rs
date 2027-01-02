@@ -5,6 +5,7 @@ pub use cloud::{
     CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,
 };
 
+use crate::{DocumentError, ManifestError};
 use crate::{EventError, EventId, EventResult, Sha256Hex};
 use automerge::ObjId;
 use automerge::legacy::{Key, ObjectId, Op, OpType, SortedVec};
@@ -26,9 +27,9 @@ struct ManifestDigest(Sha256Hex);
 
 impl ManifestDigest {
     fn parse(raw: &str) -> EventResult<Self> {
-        let digest = Sha256Hex::parse(raw).map_err(|_| EventError::InvalidManifestChange)?;
+        let digest = Sha256Hex::parse(raw).map_err(ManifestError::Digest)?;
         if raw != digest.as_str() || raw.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::DigestSpelling.into());
         }
         Ok(Self(digest))
     }
@@ -77,7 +78,7 @@ impl TryFrom<WireHead> for ManifestHead {
     type Error = EventError;
     fn try_from(value: WireHead) -> EventResult<Self> {
         if value.sequence.get() > MAX_CHANGES {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::Sequence.into());
         }
         Ok(Self {
             hash: ManifestDigest::parse(&value.hash)?,
@@ -132,11 +133,11 @@ impl ManifestChange {
                     .sequence
                     .checked_add(1)
                     .filter(|seq| seq.get() <= MAX_CHANGES)
-                    .ok_or(EventError::InvalidManifestChange)?;
+                    .ok_or(ManifestError::Sequence)?;
                 let dep = prior
                     .hash()
                     .parse::<ChangeHash>()
-                    .map_err(|_| EventError::InvalidManifestChange)?;
+                    .map_err(ManifestError::from)?;
                 (next, vec![dep])
             }
         };
@@ -218,7 +219,7 @@ impl ManifestDocument {
                 .as_ref()
                 .is_some_and(|scope| scope != &addition.placement)
             {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::Placement.into());
             }
             self.placement.get_or_insert(addition.placement);
             let change = addition.change;
@@ -236,11 +237,12 @@ impl ManifestDocument {
                 || self
                     .document
                     .get_all(ROOT, addition.event.as_str())
-                    .map_err(|_| EventError::InvalidManifestChange)?
+                    .map_err(DocumentError::from)
+                    .map_err(ManifestError::Read)?
                     .iter()
                     .any(|(_, op)| matches!(op,ObjId::Id(_,publisher,_) if publisher == actor))
             {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::Change.into());
             }
             self.tips.insert(actor.clone(), (hash, change.seq()));
             self.count += 1;
@@ -249,7 +251,8 @@ impl ManifestDocument {
         if !batch.is_empty() {
             self.document
                 .apply_changes(batch)
-                .map_err(|_| EventError::InvalidManifestChange)?;
+                .map_err(DocumentError::from)
+                .map_err(ManifestError::Apply)?;
             if !self.document.get_missing_deps(&[]).is_empty()
                 || self
                     .document
@@ -258,7 +261,7 @@ impl ManifestDocument {
                     .collect::<BTreeSet<_>>()
                     != self.tips.values().map(|(hash, _)| *hash).collect()
             {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::Heads.into());
             }
         }
         Ok(())

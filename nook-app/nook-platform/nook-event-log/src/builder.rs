@@ -148,7 +148,7 @@ mod tests {
     fn observed_heads_rejects_invalid_parent_id() {
         assert!(matches!(
             ObservedHeads::try_from(["not-an-event-id".to_owned()].as_slice()),
-            Err(EventError::EventIdMissingPrefix { .. })
+            Err(EventError::EventIdMissingPrefix)
         ));
     }
 }

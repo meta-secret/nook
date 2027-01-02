@@ -9,6 +9,7 @@ use std::{fmt, str};
 
 #[cfg(test)]
 use crate::EpochMetadataState;
+use crate::EventStorageError;
 use crate::canonical::{Ed25519Signature, EventId};
 use crate::signing::SigningIdentity;
 use crate::{CanonicalEventBodyBytes, EventError, EventResult, EventStorageBytes};
@@ -491,8 +492,7 @@ impl VaultEventV2 {
 /// persisted event envelope is pretty YAML so humans can inspect provider files.
 impl VaultEventV2 {
     pub fn serialize_event_storage_yaml(event: &VaultEvent) -> EventResult<EventStorageBytes> {
-        let mut yaml =
-            serde_yaml::to_string(event).map_err(|e| EventError::EventSerialize(e.to_string()))?;
+        let mut yaml = serde_yaml::to_string(event).map_err(EventError::EventSerialize)?;
         if !yaml.ends_with('\n') {
             yaml.push('\n');
         }
@@ -503,9 +503,7 @@ impl VaultEventV2 {
 /// Parse a stored event from YAML bytes.
 impl VaultEventV2 {
     pub fn parse_event_storage_bytes(bytes: &EventStorageBytes) -> EventResult<VaultEvent> {
-        let text = str::from_utf8(bytes.as_ref()).map_err(|e| {
-            EventError::ParseStoredEvent(format!("event storage bytes are not UTF-8: {e}"))
-        })?;
+        let text = str::from_utf8(bytes.as_ref()).map_err(EventStorageError::VaultText)?;
         let stored = serde_yaml::from_str::<VaultEventV2>(text)?;
         stored.body.schema_version.require_supported()?;
         Ok(VaultEventVersions::V2(stored).curr())

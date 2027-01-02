@@ -9,6 +9,7 @@ mod storage;
 
 pub use storage::KeyringEventMigration;
 
+use crate::KeyringControlError;
 use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
@@ -73,8 +74,7 @@ pub struct ProviderMountId(String);
 
 impl ProviderMountId {
     pub fn generate() -> EventResult<Self> {
-        let token = CompactToken::generate()
-            .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?;
+        let token = CompactToken::generate().map_err(KeyringControlError::GenerateMount)?;
         Ok(Self(format!(
             "{PROVIDER_MOUNT_ID_PREFIX}{}",
             token.as_str()
@@ -85,9 +85,7 @@ impl ProviderMountId {
         let trimmed = raw.trim();
         match trimmed.strip_prefix(PROVIDER_MOUNT_ID_PREFIX) {
             Some(token) if CompactToken::is_valid(token) => Ok(Self(trimmed.to_owned())),
-            _ => Err(EventError::KeyringControlInvalid(format!(
-                "invalid provider mount id {trimmed:?}"
-            ))),
+            _ => Err(KeyringControlError::InvalidMount.into()),
         }
     }
 
@@ -130,19 +128,14 @@ impl KeyringMemberKeys {
     /// Validate the key tuple and return the member's event actor id.
     pub fn signing_actor(&self) -> EventResult<AuthKeyId> {
         if self.signing_public_key.is_empty() {
-            return Err(EventError::KeyringControlInvalid(
-                "keyring members require an Ed25519 signing key".to_owned(),
-            ));
+            return Err(KeyringControlError::SigningKeyRequired.into());
         }
         let derived = self
             .encryption_public_key
             .try_app_id()
-            .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?;
+            .map_err(KeyringControlError::MemberKey)?;
         if derived != self.app_id {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app id {} does not match its encryption public key",
-                self.app_id
-            )));
+            return Err(KeyringControlError::AppIdMismatch(self.app_id.clone()).into());
         }
         SigningIdentity::actor_id_for_public_key_hex(self.signing_public_key.as_str())
     }
@@ -574,15 +567,14 @@ impl KeyringEventV2 {
         let body = &self.body;
         body.schema_version.require_supported()?;
         if &body.keyring_id != expected {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "event belongs to keyring {} instead of {}",
-                body.keyring_id, expected
-            )));
+            return Err(KeyringControlError::KeyringMismatch {
+                actual: body.keyring_id.clone(),
+                expected: expected.clone(),
+            }
+            .into());
         }
         if body.operations.is_empty() {
-            return Err(EventError::KeyringControlInvalid(
-                "keyring events require at least one operation".to_owned(),
-            ));
+            return Err(KeyringControlError::MissingOperation.into());
         }
         self.validate_operation_structure()?;
         self.check_member_devices()?;
@@ -604,9 +596,7 @@ impl KeyringEventV2 {
             )
         });
         if beside_itself {
-            return Err(EventError::KeyringControlInvalid(
-                "a member cannot share a device with itself".to_owned(),
-            ));
+            return Err(KeyringControlError::SelfSharedDevice.into());
         }
         Ok(())
     }
@@ -631,21 +621,15 @@ impl KeyringEventV2 {
         match (body.is_genesis(), body.operations.as_slice()) {
             (true, [KeyringControlOperation::KeyringCreated { founder }]) => {
                 if founder.signing_actor()? != body.actor_id {
-                    return Err(EventError::KeyringControlInvalid(
-                        "keyring genesis must be signed by its founder".to_owned(),
-                    ));
+                    return Err(KeyringControlError::GenesisSigner.into());
                 }
                 return Ok(());
             }
             (true, _) => {
-                return Err(EventError::KeyringControlInvalid(
-                    "keyring genesis must be one identity-created operation".to_owned(),
-                ));
+                return Err(KeyringControlError::GenesisOperation.into());
             }
             (false, _) if creates > 0 => {
-                return Err(EventError::KeyringControlInvalid(
-                    "only the parentless genesis may create a keyring".to_owned(),
-                ));
+                return Err(KeyringControlError::UnexpectedCreation.into());
             }
             (false, _) => {}
         }
@@ -653,10 +637,7 @@ impl KeyringEventV2 {
             match operation {
                 KeyringControlOperation::MemberJoinRequested { member } => {
                     if body.operations.len() != 1 || member.signing_actor()? != body.actor_id {
-                        return Err(EventError::KeyringControlInvalid(
-                            "a join request must be the sole operation, signed by the joiner"
-                                .to_owned(),
-                        ));
+                        return Err(KeyringControlError::InvalidJoinRequest.into());
                     }
                 }
                 KeyringControlOperation::MemberApproved {
@@ -674,10 +655,7 @@ impl KeyringEventV2 {
                     member, vault_deks, ..
                 } => {
                     if body.operations.len() != 1 || member.signing_actor()? != body.actor_id {
-                        return Err(EventError::KeyringControlInvalid(
-                            "an invite join must be the sole operation, signed by the joiner"
-                                .to_owned(),
-                        ));
+                        return Err(KeyringControlError::InvalidInviteJoin.into());
                     }
                     Self::check_one_grant_per_vault(vault_deks)?;
                 }
@@ -690,9 +668,7 @@ impl KeyringEventV2 {
                     apps.sort();
                     apps.dedup();
                     if apps.len() != recipients.len() || recipients.is_empty() {
-                        return Err(EventError::KeyringControlInvalid(
-                            "vault DEK recipients must be non-empty and unique".to_owned(),
-                        ));
+                        return Err(KeyringControlError::InvalidDekRecipients.into());
                     }
                 }
                 KeyringControlOperation::KeyringNamed { recipients } => {
@@ -703,9 +679,7 @@ impl KeyringEventV2 {
                     apps.sort();
                     apps.dedup();
                     if apps.len() != recipients.len() || recipients.is_empty() {
-                        return Err(EventError::KeyringControlInvalid(
-                            "keyring name recipients must be non-empty and unique".to_owned(),
-                        ));
+                        return Err(KeyringControlError::InvalidNameRecipients.into());
                     }
                 }
                 KeyringControlOperation::KeyringCreated { .. }
@@ -730,9 +704,7 @@ impl KeyringEventV2 {
         stores.sort();
         stores.dedup();
         if stores.len() != vault_deks.len() {
-            return Err(EventError::KeyringControlInvalid(
-                "a member is granted each vault at most once".to_owned(),
-            ));
+            return Err(KeyringControlError::DuplicateGrant.into());
         }
         Ok(())
     }

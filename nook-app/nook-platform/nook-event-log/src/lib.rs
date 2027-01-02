@@ -51,7 +51,11 @@ pub use epoch_checkpoint_state::{
     EpochMetadataState, EpochMetadataStateV2, EpochMetadataStateVersions,
 };
 pub use epoch_vault_name::{EpochVaultName, EpochVaultNameV1, EpochVaultNameVersions};
-pub use errors::{EpochCheckpointIssue, EventError, EventErrorKind, EventResult};
+pub use errors::{
+    ActorKeyError, Base64EncodingError, ConflictProjectionError, DocumentError,
+    EpochCheckpointIssue, EventDigestError, EventError, EventErrorKind, EventResult,
+    EventStorageError, HexEncodingError, KeyringControlError, ManifestError,
+};
 pub use event::{
     EncryptedSecretPayload, EpochCheckpointRequirement, GenesisImportContents,
     GenesisImportPayload, GenesisImportRequest, SecurityRotationTrigger,
@@ -77,11 +81,11 @@ pub use keyring_control::{
     KeyringControlRejection, KeyringControlState, KeyringControlVault, KeyringEvent,
     KeyringEventBody, KeyringEventInsertStatus, KeyringEventMigration, KeyringEventRejection,
     KeyringEventSchemaVersion, KeyringEventSigning, KeyringEventV2, KeyringEventVersions,
-    KeyringGenesisRequest, KeyringInvite, KeyringInviteIssue, KeyringInviteJoin,
-    KeyringInviteProof, KeyringJoinRequest, KeyringMemberAddition, KeyringMemberApprover,
-    KeyringMemberKeys, KeyringMemberKind, KeyringMountTarget, KeyringMountTargetV1,
-    KeyringMountTargetVersions, KeyringNaming, KeyringProvenance, KeyringProvenanceV2,
-    KeyringProvenanceVersions, KeyringProviderMount, KeyringQuarantineReason,
+    KeyringEvidenceFailure, KeyringGenesisRequest, KeyringInvite, KeyringInviteIssue,
+    KeyringInviteJoin, KeyringInviteProof, KeyringJoinRequest, KeyringMemberAddition,
+    KeyringMemberApprover, KeyringMemberKeys, KeyringMemberKind, KeyringMountTarget,
+    KeyringMountTargetV1, KeyringMountTargetVersions, KeyringNaming, KeyringProvenance,
+    KeyringProvenanceV2, KeyringProvenanceVersions, KeyringProviderMount, KeyringQuarantineReason,
     KeyringRecoveryAddition, KeyringRecoveryApproval, KeyringRecoveryMember, KeyringResealing,
     KeyringVaultDekGrant, KeyringVaultDekLookup, KeyringVaultEpochDeks, KeyringVaultRegistration,
     MemberDevice, MemberDeviceV1, MemberDeviceVersions, MemberSealedName, MemberSealedPlatform,

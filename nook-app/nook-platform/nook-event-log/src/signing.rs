@@ -1,7 +1,9 @@
 //! Ed25519 signing identity for vault events (separate from age PQ encryption keys).
 
 use crate::canonical::Ed25519Signature;
-use crate::{CanonicalEventBodyBytes, EventError, EventResult, VaultEvent, VaultEventBody};
+use crate::{
+    ActorKeyError, CanonicalEventBodyBytes, EventError, EventResult, VaultEvent, VaultEventBody,
+};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use nook_auth2::{AuthKeyId, DeviceSigningPublicKeyV1, SigningSeedHex};
 use sha2::{Digest, Sha256};
@@ -49,8 +51,7 @@ impl TryFrom<&str> for SigningIdentity {
 impl SigningIdentity {
     pub fn generate() -> EventResult<(Self, SigningSeedHex)> {
         let mut bytes = Zeroizing::new([0_u8; SIGNING_SEED_LEN]);
-        getrandom::fill(bytes.as_mut_slice())
-            .map_err(|error| EventError::SigningSeedGeneration(error.to_string()))?;
+        getrandom::fill(bytes.as_mut_slice())?;
         let seed = SigningSeedHex::try_from(hex::encode(bytes.as_slice()))?;
         let signing_key = SigningKey::from_bytes(&bytes);
         Ok((Self { signing_key }, seed))
@@ -61,7 +62,7 @@ impl SigningIdentity {
         if body.actor_signing_public_key != DeviceSigningPublicKeyV1::from(self)
             || body.actor_id != self.actor_id()?
         {
-            return Err(EventError::ActorSigningPublicKeyInvalid);
+            return Err(ActorKeyError::SignerMismatch.into());
         }
         VaultEvent::sign(body, &self.signing_key)
     }
@@ -84,9 +85,10 @@ impl SigningIdentity {
     pub fn verifying_key_from_public_key_hex(raw: &str) -> EventResult<VerifyingKey> {
         let bytes = hex::decode(raw.trim()).map_err(EventError::from)?;
         let array: [u8; 32] = bytes
+            .as_slice()
             .try_into()
-            .map_err(|_| EventError::ActorSigningPublicKeyWrongLength)?;
-        VerifyingKey::from_bytes(&array).map_err(|_| EventError::ActorSigningPublicKeyInvalid)
+            .map_err(EventError::ActorSigningPublicKeyWrongLength)?;
+        Ok(VerifyingKey::from_bytes(&array).map_err(ActorKeyError::Decode)?)
     }
 
     pub fn actor_id_for_public_key_hex(raw: &str) -> EventResult<AuthKeyId> {

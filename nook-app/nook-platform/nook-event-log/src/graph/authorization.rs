@@ -86,8 +86,8 @@ impl EventGraph {
                         EventQuarantineReason::Policy(VaultRejection::InvalidCheckpoint(reason)),
                     ))
                 }
-                // Only checkpoint structure errors classify an event for quarantine here.
-                Ok(()) | Err(_) => self.classify_event_actor_quarantine(event),
+                Ok(()) => self.classify_event_actor_quarantine(event),
+                Err(cause) => Err(cause),
             }
         }
     }

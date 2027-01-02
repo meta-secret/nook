@@ -563,7 +563,7 @@ mod tests {
         ));
         assert!(matches!(
             CheckedRemoteEvent::parse(id, &bytes),
-            Err(EventError::SignatureVerificationFailed)
+            Err(EventError::SignatureVerificationFailed(_))
         ));
         Ok(())
     }
