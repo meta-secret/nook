@@ -6,6 +6,7 @@
 //! Rust-owned `WebAuthn` software authenticator for Nook website passkeys.
 
 use crate::SecretPayloadError;
+use nook_event_log::Base64EncodingError;
 use p256::SecretKey;
 use p256::pkcs8::{self, der::ErrorKind, spki};
 use std::fmt;
@@ -63,9 +64,9 @@ pub enum PasskeyRequestField {
 #[derive(Debug, thiserror::Error)]
 pub enum PasskeyKeyError {
     #[error("invalid base64url private key")]
-    PrivateEncoding,
+    PrivateEncoding(#[source] Base64EncodingError),
     #[error("invalid base64url public key")]
-    PublicEncoding,
+    PublicEncoding(#[source] Base64EncodingError),
     #[error("invalid private key structure")]
     PrivateStructure(#[source] pkcs8::Error),
     #[error("invalid private key DER")]
@@ -147,6 +148,12 @@ pub enum PasskeySerializationError {
 pub enum PasskeyAuthenticatorError {
     #[error("invalid WebAuthn request: {0}")]
     InvalidRequest(PasskeyRequestField),
+    #[error("invalid WebAuthn request: {field}")]
+    RequestEncoding {
+        field: PasskeyRequestField,
+        #[source]
+        source: Base64EncodingError,
+    },
     #[error("invalid WebAuthn request: origin")]
     Origin(#[from] url::ParseError),
     #[error("invalid WebAuthn request: credential id")]
@@ -413,7 +420,10 @@ impl PasskeyRegistrationRequest {
 impl PasskeyAuthenticatorError {
     fn assert_admission_error(&self, expected: &Self) {
         match (self, expected) {
-            (Self::InvalidRequest(field), Self::InvalidRequest(expected)) => {
+            (
+                Self::InvalidRequest(field) | Self::RequestEncoding { field, .. },
+                Self::InvalidRequest(expected),
+            ) => {
                 assert_eq!(field, expected);
             }
             (Self::RpOriginMismatch, Self::RpOriginMismatch)

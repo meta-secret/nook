@@ -356,9 +356,10 @@ mod tests {
             assertion_request
                 .prepare(slice::from_ref(&credential))
                 .and_then(CheckedPasskeyAssertion::sign),
-            Err(PasskeyAuthenticatorError::InvalidRequest(
-                PasskeyRequestField::AllowedCredentialId
-            ))
+            Err(PasskeyAuthenticatorError::RequestEncoding {
+                field: PasskeyRequestField::AllowedCredentialId,
+                ..
+            })
         ));
 
         let mut exhausted = credential;

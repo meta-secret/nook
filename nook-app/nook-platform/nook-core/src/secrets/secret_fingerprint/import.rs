@@ -612,7 +612,9 @@ mod tests {
                 items: vec![item],
                 live: vec![stored],
             }),
-            Err(SecretImportError::Payload(SecretPayloadError::InvalidLogin))
+            Err(SecretImportError::Payload(
+                SecretPayloadError::InvalidLogin(_)
+            ))
         ));
         Ok(())
     }

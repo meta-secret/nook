@@ -466,7 +466,7 @@ mod tests {
         })?);
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::Authenticator, &incomplete),
-            Err(SecretPayloadError::InvalidAuthenticator)
+            Err(SecretPayloadError::InvalidAuthenticator(_))
         ));
         let unexpected = Zeroizing::new(serde_yaml::to_string(&UnexpectedField {
             item: &item,
@@ -474,7 +474,7 @@ mod tests {
         })?);
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::Authenticator, &unexpected),
-            Err(SecretPayloadError::InvalidAuthenticator)
+            Err(SecretPayloadError::InvalidAuthenticator(_))
         ));
         let value = SecretValue::Authenticator(item);
         assert_eq!(
