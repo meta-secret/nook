@@ -218,6 +218,13 @@ impl SentinelParticipantCount {
             .map(Self)
             .collect()
     }
+
+    #[must_use]
+    pub fn threshold_choices_for(quorum: SupportedSentinelQuorum) -> Vec<SentinelThreshold> {
+        let Self(minimum) = Self::MIN_QUORUM;
+        let Self(maximum) = Self::from(quorum);
+        (minimum..=maximum).map(SentinelThreshold::from).collect()
+    }
 }
 impl SentinelThreshold {
     pub const fn is_valid_for(self, participants: SentinelParticipantCount) -> bool {
@@ -247,15 +254,6 @@ impl TryFrom<SentinelParticipantCount> for SupportedSentinelQuorum {
 impl From<SupportedSentinelQuorum> for SentinelParticipantCount {
     fn from(SupportedSentinelQuorum(participants): SupportedSentinelQuorum) -> Self {
         participants
-    }
-}
-
-impl SupportedSentinelQuorum {
-    #[must_use]
-    pub fn threshold_choices(self) -> Vec<SentinelThreshold> {
-        let Self(SentinelParticipantCount(maximum)) = self;
-        let SentinelParticipantCount(minimum) = SentinelParticipantCount::MIN_QUORUM;
-        (minimum..=maximum).map(SentinelThreshold).collect()
     }
 }
 
@@ -304,12 +302,12 @@ mod tests {
         }
         let smallest = SupportedSentinelQuorum::try_from(SentinelParticipantCount::MIN_QUORUM)?;
         assert_eq!(
-            smallest.threshold_choices(),
+            SentinelParticipantCount::threshold_choices_for(smallest),
             vec![SentinelThreshold::from(2)]
         );
         let largest = SupportedSentinelQuorum::try_from(SentinelParticipantCount::MAX_QUORUM)?;
         assert_eq!(
-            largest.threshold_choices(),
+            SentinelParticipantCount::threshold_choices_for(largest),
             (2..=16).map(SentinelThreshold::from).collect::<Vec<_>>()
         );
         Ok(())

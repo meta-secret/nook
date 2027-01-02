@@ -84,17 +84,17 @@ impl<'a> TryFrom<&VaultAccessDiagnosticRequest<'a>> for DiagnosticAccess<'a> {
                 other_records.push(record);
                 continue;
             }
-            match AuthRecordKey::from(&record.key) {
+            match record.key.classify_auth_record(&auth_id) {
                 AuthRecordKey::OtherRecord if record.key == join_key => {
                     local.enrollment = LocalEnrollment::try_from(record)?;
                 }
                 AuthRecordKey::OtherRecord => other_records.push(record),
                 AuthRecordKey::MalformedAuth(error) => return Err(error.into()),
-                AuthRecordKey::Auth(id) if id == auth_id => {
+                AuthRecordKey::Local(id) => {
                     local.rows.push(&record.value);
                     ids.insert(id);
                 }
-                AuthRecordKey::Auth(id) => {
+                AuthRecordKey::Foreign(id) => {
                     AuthEnvelopes::try_from(&record.value)?;
                     ids.insert(id);
                 }
@@ -180,6 +180,15 @@ mod tests {
 
     #[test]
     fn both_envelopes_must_open_for_the_selected_identity() -> anyhow::Result<()> {
+        enum ForeignEnvelope {
+            Members,
+            Secrets,
+        }
+        struct MixedEnvelopes {
+            foreign: ForeignEnvelope,
+            envelopes: AuthEnvelopes,
+        }
+
         let identity = AppKey::generate();
         let other = AppKey::generate();
         let keys = VaultKeys::generate()?;
@@ -187,18 +196,24 @@ mod tests {
         let remote = other.auth_record(&keys.secrets_key, &keys.members_key)?;
         let local_keys = AuthEnvelopes::try_from(&local.value)?;
         let foreign_keys = AuthEnvelopes::try_from(&remote.value)?;
-        for mixed in [
-            AuthEnvelopes {
-                secrets_key: local_keys.secrets_key,
-                members_key: foreign_keys.members_key,
+        for MixedEnvelopes { foreign, envelopes } in [
+            MixedEnvelopes {
+                foreign: ForeignEnvelope::Members,
+                envelopes: AuthEnvelopes {
+                    secrets_key: local_keys.secrets_key,
+                    members_key: foreign_keys.members_key,
+                },
             },
-            AuthEnvelopes {
-                secrets_key: foreign_keys.secrets_key,
-                members_key: local_keys.members_key,
+            MixedEnvelopes {
+                foreign: ForeignEnvelope::Secrets,
+                envelopes: AuthEnvelopes {
+                    secrets_key: foreign_keys.secrets_key,
+                    members_key: local_keys.members_key,
+                },
             },
         ] {
             let row =
-                StoredSecretRecord::try_from(VaultMetaRecord::Auth(identity.auth_id(), mixed))?;
+                StoredSecretRecord::try_from(VaultMetaRecord::Auth(identity.auth_id(), envelopes))?;
             let rows = [row, local.clone()];
             let evaluated = VaultAccessDiagnosticRequest {
                 records: &rows,
@@ -210,6 +225,10 @@ mod tests {
             let ResolvedAccess::Local(Err(failure)) = &evaluated.access.resolved else {
                 anyhow::bail!("misaddressed envelope did not fail to open");
             };
+            match foreign {
+                ForeignEnvelope::Members => assert!(matches!(failure, EnvelopeFailure::Members(_))),
+                ForeignEnvelope::Secrets => assert!(matches!(failure, EnvelopeFailure::Secrets(_))),
+            }
             assert!(
                 failure
                     .source()

@@ -421,6 +421,20 @@ pub enum SecretLabelMatch {
 }
 
 impl SecretId {
+    /// Only a well-formed key for this device identifies a local envelope.
+    #[must_use]
+    pub fn classify_auth_record(&self, local_id: &AuthKeyId) -> AuthRecordKey {
+        let Self(key) = self;
+        let Some(digest) = key.strip_prefix(AUTH_KEY_ID_PREFIX) else {
+            return AuthRecordKey::OtherRecord;
+        };
+        match AuthKeyId::from_digest_hex(digest) {
+            Err(error) => AuthRecordKey::MalformedAuth(error),
+            Ok(id) if &id == local_id => AuthRecordKey::Local(id),
+            Ok(id) => AuthRecordKey::Foreign(id),
+        }
+    }
+
     /// Search only the label. Legacy app and auth-key rows are never searchable.
     pub fn match_visible_label(&self, folded_query: &str) -> SecretLabelMatch {
         let Self(label) = self;
@@ -507,19 +521,8 @@ pub struct AuthKeyId(String);
 pub enum AuthRecordKey {
     OtherRecord,
     MalformedAuth(ValidationError),
-    Auth(AuthKeyId),
-}
-
-impl From<&SecretId> for AuthRecordKey {
-    fn from(SecretId(key): &SecretId) -> Self {
-        let Some(digest) = key.strip_prefix(AUTH_KEY_ID_PREFIX) else {
-            return Self::OtherRecord;
-        };
-        match AuthKeyId::from_digest_hex(digest) {
-            Ok(id) => Self::Auth(id),
-            Err(error) => Self::MalformedAuth(error),
-        }
-    }
+    Local(AuthKeyId),
+    Foreign(AuthKeyId),
 }
 
 impl TryFrom<String> for AuthKeyId {
@@ -531,9 +534,7 @@ impl TryFrom<String> for AuthKeyId {
 
 impl AuthKeyId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let digest = raw
-            .strip_prefix(AUTH_KEY_ID_PREFIX)
-            .ok_or(ValidationError::AuthKeyIdInvalid)?;
+        let digest = Self::digest_from(raw)?;
         Self::from_digest_hex(digest)
     }
 
@@ -613,7 +614,7 @@ mod tests {
             SecretId::from_vault_record(&auth_id.member_record_key()),
         ] {
             assert!(matches!(
-                AuthRecordKey::from(&other),
+                other.classify_auth_record(&auth_id),
                 AuthRecordKey::OtherRecord
             ));
         }
@@ -623,12 +624,20 @@ mod tests {
             &format!("key_{}", "g".repeat(64)),
         ] {
             assert!(matches!(
-                AuthRecordKey::from(&SecretId::from_vault_record(invalid)),
+                SecretId::from_vault_record(invalid).classify_auth_record(&auth_id),
                 AuthRecordKey::MalformedAuth(ValidationError::AuthKeyIdInvalid)
             ));
         }
         let key = SecretId::from(auth_id.clone());
-        assert!(matches!(AuthRecordKey::from(&key), AuthRecordKey::Auth(id) if id == auth_id));
+        assert!(matches!(
+            key.classify_auth_record(&auth_id),
+            AuthRecordKey::Local(id) if id == auth_id
+        ));
+        let other = AuthKeyId::from_digest_hex(&"b".repeat(64))?;
+        assert!(matches!(
+            key.classify_auth_record(&other),
+            AuthRecordKey::Foreign(id) if id == auth_id
+        ));
         Ok(())
     }
 
