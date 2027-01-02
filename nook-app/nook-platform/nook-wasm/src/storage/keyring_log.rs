@@ -178,6 +178,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|error| KeyringStoreError::LogCompletion(error.into()))?;
         Ok(log)
     }

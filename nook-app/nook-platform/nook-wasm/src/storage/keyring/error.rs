@@ -21,6 +21,10 @@ pub enum KeyringOperationError {
     Signing(#[source] EventError),
     #[error("Database error: The selected applicant changed while checking this request.")]
     Applicant(#[source] MultiDeviceError),
+    #[error("Database error: Local key store entry is absent from the directory.")]
+    MissingDirectoryEntry,
+    #[error("Database error: Local keyring app id is not a member of the keyring.")]
+    AppOutsideKeyring,
     #[error("Serialization error: Keyring event bytes are not UTF-8: {0}")]
     LogText(#[source] Utf8Error),
     #[error("Serialization error: {0}")]
@@ -63,6 +67,8 @@ impl From<&KeyringOperationError> for NookFailure {
             KeyringOperationError::Validation(_)
             | KeyringOperationError::Membership(_)
             | KeyringOperationError::Signing(_)
+            | KeyringOperationError::MissingDirectoryEntry
+            | KeyringOperationError::AppOutsideKeyring
             | KeyringOperationError::Applicant(_) => Self::Engine(EngineFailure::Precondition(
                 EnginePrecondition::StateInvariant,
             )),
