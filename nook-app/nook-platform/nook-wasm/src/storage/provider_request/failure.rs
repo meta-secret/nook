@@ -5,6 +5,7 @@ use super::store::ProviderStoreError;
 use crate::NookError;
 use crate::storage::BrowserStoreFailure;
 use crate::storage::drive_events::DriveFileIdError;
+use gloo_file::FileReadError;
 use nook_auth2::Base64Failure;
 use nook_core::JsonInputError;
 use nook_core::{
@@ -228,11 +229,12 @@ impl From<HistoryError> for NookError {
     }
 }
 
-/// Browser file errors include a DOM message that can contain the local path.
+/// Only an early abort is free of browser messages that can contain a local path.
 #[derive(Debug, thiserror::Error)]
 pub enum FolderReadError {
+    #[non_exhaustive]
     #[error("FileReader aborted early")]
-    Aborted,
+    Aborted(#[source] FileReadError),
     #[error("FileReader cannot find blob")]
     NotFound,
     #[error("FileReader cannot read contents of blob")]
@@ -241,14 +243,59 @@ pub enum FolderReadError {
     Security,
 }
 
-impl From<gloo_file::FileReadError> for FolderReadError {
-    fn from(error: gloo_file::FileReadError) -> Self {
-        use gloo_file::FileReadError;
+impl From<FileReadError> for FolderReadError {
+    fn from(error: FileReadError) -> Self {
         match error {
-            FileReadError::AbortedEarly => Self::Aborted,
+            FileReadError::AbortedEarly => Self::Aborted(error),
             FileReadError::NotFound(_) => Self::NotFound,
             FileReadError::NotReadable(_) => Self::NotReadable,
             FileReadError::Security(_) => Self::Security,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FileReadError, FolderReadError, ProviderOperationError};
+    use std::error::Error;
+
+    #[test]
+    fn aborted_file_read_preserves_the_original_error() {
+        let error = ProviderOperationError::FileRead(FileReadError::AbortedEarly.into());
+        assert_eq!(
+            error.to_string(),
+            "Database error: Local folder file read failed: FileReader aborted early"
+        );
+        assert!(matches!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(|cause| cause.downcast_ref::<FileReadError>()),
+            Some(FileReadError::AbortedEarly)
+        ));
+    }
+
+    #[test]
+    fn file_read_errors_discard_browser_messages_containing_paths() {
+        let path = "/private/secret-folder/event";
+        for (source, diagnostic) in [
+            (
+                FileReadError::NotFound(path.into()),
+                "FileReader cannot find blob",
+            ),
+            (
+                FileReadError::NotReadable(path.into()),
+                "FileReader cannot read contents of blob",
+            ),
+            (
+                FileReadError::Security(path.into()),
+                "FileReader encountered a security exception",
+            ),
+        ] {
+            let error = FolderReadError::from(source);
+            assert_eq!(error.to_string(), diagnostic);
+            assert!(!format!("{error:?}").contains(path));
+            assert!(error.source().is_none());
         }
     }
 }
