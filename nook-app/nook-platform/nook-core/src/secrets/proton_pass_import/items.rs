@@ -355,53 +355,56 @@ impl TryFrom<&str> for ProtonPassExport {
     }
 }
 
+impl ProtonPassVaultItem<'_> {
+    #[must_use]
+    fn add_to_plan(mut self, mut plan: ProtonPassImportPlan) -> ProtonPassImportPlan {
+        let disposition = match self.item.data.item_type {
+            ProtonPassItemKind::Login => {
+                let keys = mem::take(&mut self.item.data.content.passkeys);
+                let converted = passkeys::Converted::from(keys);
+                match converted.login_retention(&self.item.data) {
+                    passkeys::LoginRetention::Keep => plan.items.push(self.login()),
+                    passkeys::LoginRetention::PasskeysOnly => {}
+                }
+                plan.items.extend(converted.records);
+                plan.passkey_skips = plan.passkey_skips.absorb(converted.skips);
+                return plan;
+            }
+            ProtonPassItemKind::Note => ImportItemDisposition::Imported(self.note()),
+            ProtonPassItemKind::CreditCard => self.credit_card(),
+            ProtonPassItemKind::Identity => self.identity(),
+            ProtonPassItemKind::Unsupported => {
+                ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
+            }
+        };
+        let skipped = disposition.append(&mut plan.items);
+        plan.skipped_unsupported = plan.skipped_unsupported.plus(skipped.into());
+        plan
+    }
+}
+
 impl ProtonPassExport {
     #[must_use]
     pub(super) fn plan(self) -> ProtonPassImportPlan {
-        let mut source_count = 0;
-        let mut skipped_unsupported = 0;
-        let mut passkey_skips = ProtonPassPasskeySkips::default();
-        let mut items = Vec::new();
+        let mut plan = ProtonPassImportPlan {
+            items: Vec::new(),
+            source_count: 0.into(),
+            skipped_unsupported: 0.into(),
+            passkey_skips: ProtonPassPasskeySkips::default(),
+        };
         for vault in self.vaults.into_values() {
-            source_count += vault.items.len();
+            plan.source_count = plan.source_count.plus(vault.items.len().into());
             for item in vault.items {
-                let mut item = ProtonPassVaultItem {
+                plan = ProtonPassVaultItem {
                     item,
                     vault_name: &vault.name,
-                };
-                let disposition = match item.item.data.item_type {
-                    ProtonPassItemKind::Login => {
-                        let keys = mem::take(&mut item.item.data.content.passkeys);
-                        let converted = passkeys::Converted::from(keys);
-                        if let passkeys::LoginRetention::Keep =
-                            converted.login_retention(&item.item.data)
-                        {
-                            items.push(item.login());
-                        }
-                        items.extend(converted.records);
-                        passkey_skips = passkey_skips.absorb(converted.skips);
-                        continue;
-                    }
-                    ProtonPassItemKind::Note => ImportItemDisposition::Imported(item.note()),
-                    ProtonPassItemKind::CreditCard => item.credit_card(),
-                    ProtonPassItemKind::Identity => item.identity(),
-                    ProtonPassItemKind::Unsupported => {
-                        ImportItemDisposition::Skipped(ImportSkipReason::UnsupportedKind)
-                    }
-                };
-                skipped_unsupported += disposition.append(&mut items);
+                }
+                .add_to_plan(plan);
             }
         }
-        passkey_skips.log();
-        ProtonPassImportPlan {
-            items,
-            source_count: source_count.into(),
-            skipped_unsupported: crate::SecretImportUnsupportedRecordCount::from(
-                skipped_unsupported,
-            )
-            .plus(passkey_skips.total()),
-            passkey_skips,
-        }
+        plan.passkey_skips.log();
+        plan.skipped_unsupported = plan.skipped_unsupported.plus(plan.passkey_skips.total());
+        plan
     }
 }
 

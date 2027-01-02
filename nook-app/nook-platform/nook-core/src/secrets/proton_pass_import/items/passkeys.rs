@@ -164,17 +164,23 @@ impl PasskeySecretV1 {
 
 impl Converted {
     pub(super) fn login_retention(&self, data: &ProtonPassItemData) -> LoginRetention {
-        if let ([], true) = (self.records.as_slice(), self.skips.is_empty()) {
-            // An ordinary login has no passkey payload to stand in for it.
-            return LoginRetention::Keep;
+        // An ordinary login has no passkey payload to stand in for it.
+        match self.records.as_slice() {
+            [] if self.skips.is_empty() => return LoginRetention::Keep,
+            [] | [_, ..] => {}
         }
         let content = &data.content;
-        let ([], ImportText::Blank, 0, "") = (
-            data.extra_fields.entries.as_slice(),
-            &content.totp_uri,
-            content.password.len(),
-            data.metadata.note.trim(),
-        ) else {
+        let [] = data.extra_fields.entries.as_slice() else {
+            return LoginRetention::Keep;
+        };
+        match &content.totp_uri {
+            ImportText::Present(_) => return LoginRetention::Keep,
+            ImportText::Blank => {}
+        }
+        let 0 = content.password.len() else {
+            return LoginRetention::Keep;
+        };
+        let "" = data.metadata.note.trim() else {
             return LoginRetention::Keep;
         };
         let mut urls = content.urls.iter().filter(|url| !url.trim().is_empty());
@@ -298,7 +304,8 @@ mod tests {
         ProtonPassMessagePackFailure as Failure, ProtonPassPasskeyAlgorithm as Algorithm,
         ProtonPassPasskeyCurve as Curve, ProtonPassPasskeyField as Field,
         ProtonPassPasskeyKeyParameter as Parameter, ProtonPassPasskeyKeyType as KeyType,
-        ProtonPassPasskeyMember as Member, ProtonPassPasskeySkipReason as Reason, SecretValue,
+        ProtonPassPasskeyMember as Member, ProtonPassPasskeySkip,
+        ProtonPassPasskeySkipReason as Reason, SecretValue,
     };
     use anyhow::Context as _;
     use base64::{
@@ -894,7 +901,13 @@ mod tests {
         let plan = ProtonPassImportInput::from(bytes.as_slice()).plan()?;
         assert!(plan.items.is_empty());
         assert_eq!(plan.source_count, 1.into());
-        assert_eq!(Vec::from(&plan), [(Reason::MalformedEntry, 1.into())]);
+        assert_eq!(
+            plan.passkey_skips.counts().collect::<Vec<_>>(),
+            [ProtonPassPasskeySkip {
+                reason: Reason::MalformedEntry,
+                count: 1.into(),
+            }]
+        );
         assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }
@@ -942,7 +955,13 @@ mod tests {
             })
         );
         assert_eq!(plan.source_count, 1.into());
-        assert_eq!(Vec::from(&plan), [(Reason::MalformedEntry, 1.into())]);
+        assert_eq!(
+            plan.passkey_skips.counts().collect::<Vec<_>>(),
+            [ProtonPassPasskeySkip {
+                reason: Reason::MalformedEntry,
+                count: 1.into(),
+            }]
+        );
         assert_eq!(plan.skipped_unsupported, 1.into());
         Ok(())
     }

@@ -366,6 +366,11 @@ pub(super) struct ImportMetadataEntry {
     pub(super) value: ImportText,
 }
 
+struct MetadataLine {
+    key: ImportMetadataKey,
+    value: NonBlankImportText,
+}
+
 /// Measure UTF-8 bytes while the source buffers still own all plaintext.
 #[derive(Default)]
 struct NoteSize(usize);
@@ -407,7 +412,10 @@ where
                 continue;
             };
             size = value.measure(entry.key.measure(size));
-            lines.push((entry.key, value));
+            lines.push(MetadataLine {
+                key: entry.key,
+                value,
+            });
         }
         if let [] = lines.as_slice() {
             return;
@@ -419,9 +427,9 @@ where
         rendered.push_str(separator);
         rendered.push_str("## ");
         rendered.push_str(self.heading);
-        for (key, value) in lines {
-            key.append_to(&mut rendered);
-            value.append_to(&mut rendered);
+        for line in lines {
+            line.key.append_to(&mut rendered);
+            line.value.append_to(&mut rendered);
         }
         // The guard wipes the original allocation after the swap.
         mem::swap(notes, &mut *rendered);

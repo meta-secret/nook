@@ -701,14 +701,47 @@ mod tests {
 
     #[test]
     fn expiry_keeps_six_digit_and_delimited_interpretation() {
-        for (raw, month, year) in [
-            ("203012", "12", "2030"),
-            (" 20年30 - 12 ", "12", "2030"),
-            ("1234567", "", ""),
-            ("", "", ""),
-            ("12/30", "12", "30"),
-            (" 12 - 30 ", "12", "30"),
-            ("invalid", "", ""),
+        struct ExpiryCase<'a> {
+            raw: &'a str,
+            month: &'a str,
+            year: &'a str,
+        }
+        for ExpiryCase { raw, month, year } in [
+            ExpiryCase {
+                raw: "203012",
+                month: "12",
+                year: "2030",
+            },
+            ExpiryCase {
+                raw: " 20年30 - 12 ",
+                month: "12",
+                year: "2030",
+            },
+            ExpiryCase {
+                raw: "1234567",
+                month: "",
+                year: "",
+            },
+            ExpiryCase {
+                raw: "",
+                month: "",
+                year: "",
+            },
+            ExpiryCase {
+                raw: "12/30",
+                month: "12",
+                year: "30",
+            },
+            ExpiryCase {
+                raw: " 12 - 30 ",
+                month: "12",
+                year: "30",
+            },
+            ExpiryCase {
+                raw: "invalid",
+                month: "",
+                year: "",
+            },
         ] {
             assert!(
                 ImportedCardExpiry::from(YearMonthExpiry::from(ImportText::from(raw.to_owned())))
