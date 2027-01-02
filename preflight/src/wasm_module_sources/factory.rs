@@ -2,6 +2,7 @@ use super::ExportResolutionFailure;
 use super::bindings::ImportOrigin;
 use super::exports::ExportForm;
 use super::inputs::{ModuleSource, ParsedModule};
+use super::local_resolution::ModuleResolutionFailure;
 use super::traversal::{FactoryQuery, SymbolQuery, SymbolTraversal};
 use crate::javascript_references::{JavaScriptName, ReferenceName, TypeAnnotation};
 use crate::scan_error::SyntaxSearch;
@@ -49,16 +50,26 @@ struct FactoryValue<'tree> {
     context: ValueContext,
 }
 
+pub(super) struct LocalFactory<'scan> {
+    pub(super) module: &'scan ParsedModule,
+    pub(super) source_path: &'scan ModuleSource<'scan>,
+    pub(super) name: &'scan JavaScriptName,
+}
+
 impl FactoryQuery<'_> {
     pub(super) fn local(
         &self,
-        path: &ModuleSource<'_>,
+        definition: LocalFactory<'_>,
     ) -> Result<JavaScriptName, ExportResolutionFailure> {
-        let module = path.inputs.module(path.path)?;
+        let LocalFactory {
+            module,
+            source_path,
+            name,
+        } = definition;
         FactorySearch {
-            module: &module,
-            source_path: path,
-            target: self.symbol.exported_name.into(),
+            module,
+            source_path,
+            target: name.into(),
             wasm_type_names: self.wasm_type_names,
         }
         .find(module.tree.root_node())
@@ -81,6 +92,16 @@ impl FactorySearch<'_> {
                 Err(error) => failure = failure.retain_cause(error),
             },
             FactoryCandidate::Unrelated | FactoryCandidate::Incomplete => {}
+        }
+        // Local exports select module bindings, never same-named functions
+        // nested inside an unrelated function or class.
+        match node.kind() {
+            "program"
+            | "export_statement"
+            | "lexical_declaration"
+            | "variable_declaration"
+            | "variable_declarator" => {}
+            _ => return Err(failure),
         }
         let mut cursor = node.walk();
         failure.first_match(
@@ -207,7 +228,9 @@ impl FactorySearch<'_> {
         match found {
             Ok(()) => Ok(name.clone()),
             Err(
-                ExportResolutionFailure::NoMatchingExport | ExportResolutionFailure::RepeatedExport,
+                ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::RepeatedExport
+                | ExportResolutionFailure::Module(ModuleResolutionFailure::Resolve(_)),
             ) => Err(ExportResolutionFailure::NoMatchingFactory),
             Err(error) => Err(error),
         }
@@ -259,8 +282,108 @@ impl FactorySearch<'_> {
 mod tests {
     use super::{ExportResolutionFailure, HashSet, JavaScriptName};
     use crate::wasm_module_sources::WasmModuleSources;
-    use crate::wasm_module_sources::inputs::ModuleInputs;
+    use crate::wasm_module_sources::inputs::{ModuleInputs, ModuleReadFailure};
     use std::fs;
+
+    #[test]
+    fn imported_factory_uses_its_exported_binding_and_follows_local_aliases() -> anyhow::Result<()>
+    {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("factories.ts"),
+            r#"
+            import { NookVaultManager as Vault } from "$app-wasm";
+            function get() { return new Vault(); }
+            export { get } from "socket-lib";
+            function build() { return new Vault(); }
+            export { build as make, build as default };
+        "#,
+        )?;
+        fs::write(
+            root.join("relay.ts"),
+            "import factory from './factories'; export default factory;",
+        )?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        let classes = HashSet::from([JavaScriptName::from("NookVaultManager")]);
+        assert!(matches!(
+            WasmModuleSources::wasm_factory_return_type(
+                &"./factories".into(),
+                &"get".into(),
+                &source,
+                &classes,
+            ),
+            Err(ExportResolutionFailure::Module(_))
+        ));
+        for name in ["make", "default"] {
+            assert_eq!(
+                WasmModuleSources::wasm_factory_return_type(
+                    &"./factories".into(),
+                    &name.into(),
+                    &source,
+                    &classes,
+                )?,
+                JavaScriptName::from("NookVaultManager")
+            );
+        }
+        assert_eq!(
+            WasmModuleSources::wasm_factory_return_type(
+                &"./relay".into(),
+                &"default".into(),
+                &source,
+                &classes,
+            )?,
+            JavaScriptName::from("NookVaultManager")
+        );
+        inputs.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn external_annotation_miss_allows_inference_but_an_unreadable_module_fails()
+    -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("factories.ts"),
+            r#"
+            import type { NookVaultManager } from "third-party";
+            import { NookVaultManager as Vault } from "$app-wasm";
+            import type { NookVaultManager as Broken } from "./broken";
+            export function external(): NookVaultManager { return new Vault(); }
+            export function broken(): Broken { return new Vault(); }
+        "#,
+        )?;
+        fs::write(root.join("broken.ts"), [0xff])?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        let classes = HashSet::from([JavaScriptName::from("NookVaultManager")]);
+        assert_eq!(
+            WasmModuleSources::wasm_factory_return_type(
+                &"./factories".into(),
+                &"external".into(),
+                &source,
+                &classes,
+            )?,
+            JavaScriptName::from("NookVaultManager")
+        );
+        assert!(matches!(
+            WasmModuleSources::wasm_factory_return_type(
+                &"./factories".into(),
+                &"broken".into(),
+                &source,
+                &classes,
+            ),
+            Err(ExportResolutionFailure::Read(_))
+        ));
+        assert!(
+            matches!(inputs.finish(), Err(error) if matches!(error.as_ref(), ModuleReadFailure::SourceRead { .. }))
+        );
+        Ok(())
+    }
 
     #[test]
     fn imported_factories_require_a_returned_constructor_not_a_nested_one() -> anyhow::Result<()> {

@@ -1,6 +1,6 @@
 use super::bindings::{ImportOrigin, ModuleBindings, ModuleSyntax};
 use super::exports::ExportCollector;
-use super::local_resolution::ModuleResolver;
+use super::local_resolution::{ModuleResolutionFailure, ModuleResolver};
 #[cfg(test)]
 use super::projects::{WebSurface, WebWorkspace};
 use super::{ExportResolutionFailure, ForwardedExport, GENERATED_WASM_PATHS, WasmModuleSources};
@@ -197,7 +197,7 @@ impl ModuleInputs {
 
     // Per-symbol searches legitimately miss external packages and unrelated
     // bindings. A resolver failure must still abort publication of findings.
-    pub(super) fn observe_resolution(&self, error: &ResolveError) {
+    pub(super) fn observe_resolution(&self, error: ResolveError) -> ModuleResolutionFailure {
         let failure = match error {
             ResolveError::Ignored(_)
             | ResolveError::NotFound(_)
@@ -208,12 +208,16 @@ impl ModuleInputs {
             | ResolveError::PathNotSupported(_)
             | ResolveError::InvalidModuleSpecifier(..)
             | ResolveError::PackagePathNotExported { .. }
-            | ResolveError::PackageImportNotDefined(..) => return,
+            | ResolveError::PackageImportNotDefined(..) => {
+                return ModuleResolutionFailure::Resolve(error);
+            }
             // This variant embeds the authored target text.
             ResolveError::InvalidPackageTarget(..) => ModuleReadFailure::InvalidPackageTarget,
-            other => ModuleReadFailure::Resolution(other.clone()),
+            other => ModuleReadFailure::Resolution(other),
         };
-        self.unreadable.get_or_init(|| Arc::new(failure));
+        let failure = Arc::new(failure);
+        self.unreadable.get_or_init(|| Arc::clone(&failure));
+        ModuleResolutionFailure::Unreadable(failure)
     }
 
     pub(crate) fn finish(self) -> Result<(), Arc<ModuleReadFailure>> {
@@ -423,6 +427,9 @@ mod tests {
             module.exports,
             [
                 ForwardedExport::Local {
+                    exported: "a".into()
+                },
+                ForwardedExport::Local {
                     exported: "local".into()
                 },
                 ForwardedExport::Local {
@@ -432,6 +439,9 @@ mod tests {
                     exported: "picked".into(),
                     imported: "foo".into(),
                     module: library.clone()
+                },
+                ForwardedExport::Local {
+                    exported: "missing".into()
                 },
                 ForwardedExport::Named {
                     exported: "last".into(),

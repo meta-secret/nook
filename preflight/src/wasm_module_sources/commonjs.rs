@@ -1,14 +1,24 @@
 use super::ForwardedExport;
-use super::bindings::{BindingOrigin, ImportOrigin, MemberOrigin, ModuleBindings};
+use super::bindings::{
+    BindingOrigin, DeclarationScope, DeclaratorTarget, ImportOrigin, MemberOrigin, ModuleBindings,
+};
 use super::exports::ExportCollector;
 use crate::javascript_references::{JavaScriptName, ModuleLoad, ReferenceName};
+use crate::javascript_scopes::ScopedBinding;
 use tree_sitter::Node;
 
 enum CommonJsTarget {
     WholeModule,
     Named(JavaScriptName),
+    Shadowed,
     Unsupported,
     Incomplete,
+}
+
+struct CommonJsReference<'tree> {
+    node: Node<'tree>,
+    global: JavaScriptName,
+    target: CommonJsTarget,
 }
 
 enum CommonJsAssignment<'tree> {
@@ -61,10 +71,16 @@ impl ModuleBindings<'_> {
         let Some(left) = node.child_by_field_name("left") else {
             return CommonJsTarget::Incomplete;
         };
-        let module_exports = JavaScriptName::from("module").qualify(&"exports".into());
+        let module = JavaScriptName::from("module");
+        let exports = JavaScriptName::from("exports");
+        let module_exports = module.qualify(&exports);
         match self.source.name(left) {
             ReferenceName::Static(name) if name == module_exports => {
-                return CommonJsTarget::WholeModule;
+                return self.visible_target(CommonJsReference {
+                    node: left,
+                    global: module,
+                    target: CommonJsTarget::WholeModule,
+                });
             }
             ReferenceName::Incomplete => return CommonJsTarget::Incomplete,
             ReferenceName::Static(_) | ReferenceName::Dynamic | ReferenceName::Unsupported => {}
@@ -72,18 +88,54 @@ impl ModuleBindings<'_> {
         let Some(object) = left.child_by_field_name("object") else {
             return CommonJsTarget::Unsupported;
         };
-        match self.source.name(object) {
-            ReferenceName::Static(name) if name == "exports" || name == module_exports => {}
+        let global = match self.source.name(object) {
+            ReferenceName::Static(name) if name == exports => exports,
+            ReferenceName::Static(name) if name == module_exports => module,
             ReferenceName::Incomplete => return CommonJsTarget::Incomplete,
             ReferenceName::Static(_) | ReferenceName::Dynamic | ReferenceName::Unsupported => {
                 return CommonJsTarget::Unsupported;
             }
-        }
+        };
         match self.source.member_name(left) {
-            ReferenceName::Static(name) => CommonJsTarget::Named(name),
+            ReferenceName::Static(name) => self.visible_target(CommonJsReference {
+                node: left,
+                global,
+                target: CommonJsTarget::Named(name),
+            }),
             ReferenceName::Dynamic | ReferenceName::Unsupported => CommonJsTarget::Unsupported,
             ReferenceName::Incomplete => CommonJsTarget::Incomplete,
         }
+    }
+
+    fn visible_target(&self, reference: CommonJsReference<'_>) -> CommonJsTarget {
+        let CommonJsReference {
+            node,
+            global,
+            target,
+        } = reference;
+        match ScopedBinding::root_binding_is_visible(node, &global, self.source) {
+            false => return CommonJsTarget::Shadowed,
+            true if self.imports.contains_key(&global) => return CommonJsTarget::Shadowed,
+            true => {}
+        }
+        for declarator in self.declarations.values() {
+            match &declarator.target {
+                DeclaratorTarget::Identifier { local, scope }
+                    if *scope != DeclarationScope::Nested && local == &global =>
+                {
+                    return CommonJsTarget::Shadowed;
+                }
+                DeclaratorTarget::Pattern { names, scope }
+                    if *scope != DeclarationScope::Nested && names.contains(&global) =>
+                {
+                    return CommonJsTarget::Shadowed;
+                }
+                DeclaratorTarget::Identifier { .. }
+                | DeclaratorTarget::Pattern { .. }
+                | DeclaratorTarget::Incomplete => {}
+            }
+        }
+        target
     }
 
     fn assignment<'tree>(&self, node: Node<'tree>) -> CommonJsAssignment<'tree> {
@@ -92,7 +144,9 @@ impl ModuleBindings<'_> {
             return CommonJsAssignment::Incomplete;
         };
         match target {
-            CommonJsTarget::Unsupported => CommonJsAssignment::Unsupported,
+            CommonJsTarget::Unsupported | CommonJsTarget::Shadowed => {
+                CommonJsAssignment::Unsupported
+            }
             CommonJsTarget::Incomplete => CommonJsAssignment::Incomplete,
             CommonJsTarget::WholeModule if value.kind() == "object" => {
                 CommonJsAssignment::Object(value)
@@ -152,13 +206,12 @@ impl ModuleBindings<'_> {
             return CommonJsProperty::Incomplete;
         };
         match self.member_origin(value) {
-            MemberOrigin::Imported(member) => {
+            MemberOrigin::Imported(member) | MemberOrigin::Required(member) => {
                 CommonJsProperty::Forwarded(ImportOrigin::Named(member).forward_as(exported))
             }
             MemberOrigin::Incomplete => CommonJsProperty::Incomplete,
             MemberOrigin::Dynamic => CommonJsProperty::Unsupported,
-            MemberOrigin::Required(_)
-            | MemberOrigin::NotNamespace
+            MemberOrigin::NotNamespace
             | MemberOrigin::Unbound
             | MemberOrigin::Shadowed
             | MemberOrigin::Other => CommonJsProperty::Local,
@@ -186,7 +239,7 @@ impl CommonJsTarget {
         let exported = match self {
             Self::WholeModule => "default".into(),
             Self::Named(name) => name,
-            Self::Unsupported => return CommonJsAssignment::Unsupported,
+            Self::Unsupported | Self::Shadowed => return CommonJsAssignment::Unsupported,
             Self::Incomplete => return CommonJsAssignment::Incomplete,
         };
         match origin {
@@ -200,5 +253,44 @@ impl CommonJsTarget {
             | MemberOrigin::Shadowed
             | MemberOrigin::Other => CommonJsAssignment::Local,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::wasm_module_sources::WasmModuleSources;
+    use crate::wasm_module_sources::inputs::ModuleInputs;
+    use std::fs;
+
+    #[test]
+    fn only_visible_common_js_targets_forward_checked_require_members() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("bridge.cjs"),
+            r#"
+            function first(module) { module.exports.hidden = require("$app-wasm").hidden; }
+            function second(exports) { exports.local = require("$app-wasm").local; }
+            function third(module) { module.exports = { inner: require("$app-wasm").inner }; }
+            module.exports = { connect: require("$app-wasm").connect };
+        "#,
+        )?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        for name in ["hidden", "local", "inner"] {
+            assert!(!WasmModuleSources::is_wasm_callable_export(
+                &"./bridge.cjs".into(),
+                &name.into(),
+                &source,
+            ));
+        }
+        assert!(WasmModuleSources::is_wasm_callable_export(
+            &"./bridge.cjs".into(),
+            &"connect".into(),
+            &source,
+        ));
+        inputs.finish()?;
+        Ok(())
     }
 }

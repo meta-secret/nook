@@ -1,4 +1,4 @@
-use super::inputs::ModuleSource;
+use super::inputs::{ModuleReadFailure, ModuleSource};
 use super::projects::{WebSurface, WebWorkspace};
 use super::{
     Component, GENERATED_WASM_PATHS, MODULE_EXTENSIONS, OsStr, Path, PathBuf, WASM_FACADE_PATHS,
@@ -196,7 +196,9 @@ pub(crate) enum ModuleResolutionFailure {
     #[error("module is outside the repository")]
     OutsideRepository,
     #[error("could not resolve module")]
-    Resolve(#[from] ResolveError),
+    Resolve(#[source] ResolveError),
+    #[error("{0}")]
+    Unreadable(#[source] Arc<ModuleReadFailure>),
 }
 
 impl ModuleSpecifier {
@@ -243,7 +245,7 @@ impl ModuleSpecifier {
         let target = resolver
             .resolver
             .resolve(parent, module)
-            .inspect_err(|error| source.inputs.observe_resolution(error))?
+            .map_err(|error| source.inputs.observe_resolution(error))?
             .into_path_buf();
         if target.starts_with(&resolver.workspace.root) {
             Ok(target)

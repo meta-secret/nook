@@ -110,7 +110,7 @@ enum DefaultTarget {
 enum VariableExport {
     Forwarded(ForwardedExport),
     Local(JavaScriptName),
-    Pattern,
+    Pattern(Vec<JavaScriptName>),
     Incomplete,
 }
 
@@ -118,17 +118,18 @@ impl From<&Declarator> for VariableExport {
     fn from(declarator: &Declarator) -> Self {
         let local = match &declarator.target {
             DeclaratorTarget::Identifier { local, .. } => local,
-            DeclaratorTarget::Pattern => return Self::Pattern,
+            DeclaratorTarget::Pattern { names, .. } => return Self::Pattern(names.clone()),
             DeclaratorTarget::Incomplete => return Self::Incomplete,
         };
         match &declarator.initializer {
             Initializer::NamespaceMember(MemberOrigin::Imported(member)) => {
                 Self::Forwarded(ImportOrigin::Named(member.clone()).forward_as(local.clone()))
             }
-            Initializer::Missing
-            | Initializer::Incomplete
-            | Initializer::NamespaceMember(MemberOrigin::Incomplete) => Self::Incomplete,
+            Initializer::Incomplete | Initializer::NamespaceMember(MemberOrigin::Incomplete) => {
+                Self::Incomplete
+            }
             Initializer::Local
+            | Initializer::Missing
             | Initializer::Require(_)
             | Initializer::ShadowedRequire
             | Initializer::DynamicLoad
@@ -302,7 +303,12 @@ impl<'tree> ExportCollector<'_, 'tree> {
                 VariableExport::Local(exported) => {
                     self.exports.push(ForwardedExport::Local { exported })
                 }
-                VariableExport::Pattern | VariableExport::Incomplete => {}
+                VariableExport::Pattern(names) => self.exports.extend(
+                    names
+                        .into_iter()
+                        .map(|exported| ForwardedExport::Local { exported }),
+                ),
+                VariableExport::Incomplete => {}
             }
         }
         self
@@ -344,7 +350,10 @@ impl ModuleBindings<'_> {
         let LocalExport { name, exported } = local;
         match self.imports.get(&name) {
             Some(origin) => origin.clone().forward_as(exported),
-            None => ForwardedExport::Local { exported },
+            None => ForwardedExport::LocalBinding {
+                exported,
+                local: name,
+            },
         }
     }
 
@@ -366,5 +375,99 @@ impl ModuleBindings<'_> {
                 | DeclarationExport::Other => DefaultTarget::Other,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::wasm_module_sources::WasmModuleSources;
+    use crate::wasm_module_sources::inputs::ModuleInputs;
+    use std::fs;
+
+    #[test]
+    fn nested_member_declarations_cannot_replace_root_imports_or_exports() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("bridge.ts"),
+            r#"
+            function inspect() {
+                const connect = wasm.connect;
+                const generate_secret_id = socket.generate_secret_id;
+                const top = socket.top;
+            }
+            import * as wasm from "$app-wasm";
+            import * as socket from "socket-lib";
+            import { connect } from "socket-lib";
+            import { generate_secret_id } from "$app-wasm";
+            export const top = wasm.top;
+            export { connect, generate_secret_id, top as alias };
+        "#,
+        )?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        assert!(!WasmModuleSources::is_wasm_callable_export(
+            &"./bridge".into(),
+            &"connect".into(),
+            &source,
+        ));
+        for exported in ["generate_secret_id", "top", "alias"] {
+            assert!(WasmModuleSources::is_wasm_callable_export(
+                &"./bridge".into(),
+                &exported.into(),
+                &source,
+            ));
+        }
+        inputs.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn declared_names_in_patterns_and_uninitialized_locals_block_wildcards() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path().canonicalize()?;
+        fs::write(
+            root.join("bridge.ts"),
+            r#"
+            export * from "$app-wasm";
+            export let noValue;
+            export const { connect, nested: { source: alias = fallback }, ...rest } = socket;
+            export const [first, , second = other, ...remaining] = values;
+        "#,
+        )?;
+        let inputs = ModuleInputs::for_directory(&root)?;
+        let consumer = root.join("consumer.ts");
+        let source = inputs.source(&consumer);
+        for exported in [
+            "noValue",
+            "connect",
+            "alias",
+            "rest",
+            "first",
+            "second",
+            "remaining",
+        ] {
+            assert!(
+                !WasmModuleSources::is_wasm_callable_export(
+                    &"./bridge".into(),
+                    &exported.into(),
+                    &source,
+                ),
+                "{exported} is local"
+            );
+        }
+        for exported in ["nested", "source", "fallback", "other"] {
+            assert!(
+                WasmModuleSources::is_wasm_callable_export(
+                    &"./bridge".into(),
+                    &exported.into(),
+                    &source,
+                ),
+                "{exported} is not a binding"
+            );
+        }
+        inputs.finish()?;
+        Ok(())
     }
 }
