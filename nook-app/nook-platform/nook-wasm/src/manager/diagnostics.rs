@@ -22,7 +22,7 @@ impl NookVaultManager {
         &mut self,
     ) -> Result<NookVaultAccessReport, crate::NookRejection> {
         let identity = self.unlocked_app_key()?;
-        let records = self.stored_records_snapshot();
+        let records = self.stored_records_snapshot()?;
         let mut events = Vec::new();
         let mut projection = DiagnosticProjection::Unavailable;
         let mut warnings = Vec::new();

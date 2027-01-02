@@ -666,8 +666,9 @@ impl NookVaultManager {
             .map(|(event_id, content)| {
                 Ok(LocalFolderEventWrite {
                     event_id: event_id.into_inner(),
-                    content: String::from_utf8(content.into())
-                        .map_err(|error| NookError::Serialization(error.to_string()))?,
+                    content: String::from_utf8(content.into()).map_err(|error| {
+                        crate::manager::ManagerError::EventDocument(error.utf8_error())
+                    })?,
                 })
             })
             .collect::<Result<Vec<_>, NookError>>()?;

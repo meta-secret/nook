@@ -122,7 +122,7 @@ impl NookVaultManager {
             .await?;
             taken += provider_count;
         }
-        Ok(u32::try_from(taken).map_err(|_| crate::TypedBoundaryError::Output)?)
+        Ok(u32::try_from(taken).map_err(crate::manager::ManagerError::ProviderShareCount)?)
     }
 
     /// Save sync providers for a keyring added beside the one in use,

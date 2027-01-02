@@ -161,7 +161,12 @@ impl NookVaultManager {
             | StorageMode::S3 => Ok(()),
         };
         match (sync_result, restore_result) {
-            (Err(sync_error), _) => Err(sync_error),
+            (Err(operation), Err(restore)) => Err(super::ManagerError::ProviderReturn {
+                operation: Box::new(operation),
+                restore: Box::new(restore),
+            }
+            .into()),
+            (Err(sync_error), Ok(())) => Err(sync_error),
             (Ok(_), Err(restore_error)) => Err(restore_error),
             (Ok(result), Ok(())) => Ok(result),
         }

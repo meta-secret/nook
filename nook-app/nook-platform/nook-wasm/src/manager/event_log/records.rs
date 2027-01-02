@@ -57,9 +57,7 @@ impl TryFrom<&ExtensionEventLogImportStatus> for nook_companion_core::ExtensionE
         Ok(Self {
             vault_store_id: vault_store_id.clone(),
             event_count: u32::try_from(*event_count)
-                .map_err(|_| {
-                    crate::NookError::invariant("imported event count exceeds the browser contract")
-                })?
+                .map_err(crate::manager::ManagerError::EventCount)?
                 .into(),
             heads,
             access_granted,

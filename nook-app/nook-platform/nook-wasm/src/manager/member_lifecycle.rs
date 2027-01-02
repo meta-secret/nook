@@ -17,7 +17,7 @@ impl NookVaultManager {
         auth_id: String,
         label: String,
     ) -> Result<(), crate::NookRejection> {
-        let records = self.stored_records_snapshot();
+        let records = self.stored_records_snapshot()?;
         let parsed_auth_id = AuthKeyId::parse(&auth_id)?;
         let members_key = &self.vault.crypto.keys()?.members_key;
         let member_records = VaultMember::rename_vault_member(RenameVaultMemberRequest {
@@ -36,7 +36,9 @@ impl NookVaultManager {
             .find(|member| member.auth_id == parsed_auth_id)
             .map(|member| member.device_id.clone())
             .ok_or_else(|| {
-                MultiDeviceError::InvalidDeviceIdentity("Vault member missing.".to_owned())
+                MultiDeviceError::InvalidDeviceIdentity(
+                    nook_auth2::DeviceIdentityFailure::VaultMemberMissing,
+                )
             })?;
         self.persist_vault_change(vec![VaultOperation::MemberRenamed {
             device_id,
@@ -56,7 +58,7 @@ impl NookVaultManager {
         let identity = self.device_identity()?;
         let parsed_auth_id = AuthKeyId::parse(&auth_id)?;
         let is_self = parsed_auth_id == identity.auth_id();
-        let records = self.stored_records_snapshot();
+        let records = self.stored_records_snapshot()?;
         let members_key = &self.vault.crypto.keys()?.members_key;
         let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
             records: &records,
@@ -67,7 +69,9 @@ impl NookVaultManager {
             .into_iter()
             .find(|member| member.auth_id == parsed_auth_id)
             .ok_or_else(|| {
-                MultiDeviceError::InvalidDeviceIdentity("Vault member missing.".to_owned())
+                MultiDeviceError::InvalidDeviceIdentity(
+                    nook_auth2::DeviceIdentityFailure::VaultMemberMissing,
+                )
             })?;
         if is_self {
             let updated = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {

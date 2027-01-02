@@ -51,6 +51,8 @@ pub use device_protection::device_passphrase::{
 use device_protection::first_device::FirstDeviceSlot;
 pub use device_protection::first_device::NookPendingFirstDevice;
 mod diagnostics;
+mod error;
+pub use error::ManagerError;
 mod event_log;
 mod genesis;
 mod keyring;
@@ -162,7 +164,8 @@ impl NookVaultManager {
             .into());
         }
         architecture
-            .validate_records(&self.stored_records_snapshot())
+            .validate_records(&self.stored_records_snapshot()?)
+            .map_err(nook_core::VaultFormatError::from)
             .map_err(NookError::from)?;
         self.vault.architecture.clone_from(architecture);
         Ok(())
@@ -170,9 +173,11 @@ impl NookVaultManager {
 
     #[wasm_bindgen]
     pub fn can_create_secret_for_vault_architecture(&self) -> bool {
-        self.vault
-            .architecture
-            .can_create_secret_with_records(&self.stored_records_snapshot())
+        self.stored_records_snapshot().is_ok_and(|records| {
+            self.vault
+                .architecture
+                .can_create_secret_with_records(&records)
+        })
     }
 
     #[wasm_bindgen(getter, js_name = vaultNameState)]
@@ -224,11 +229,12 @@ impl NookVaultManager {
         if !self.device.has_private_key() {
             return String::new();
         }
-        DeviceIdentitySecret::parse(self.device.identity_private_key.expose_secret())
-            .ok()
-            .and_then(|secret| AppKey::try_from(&secret).ok())
-            .map(|identity| String::from(identity.public_key()))
-            .unwrap_or_default()
+        // The published getter represents an unusable identity as an absent key.
+        // Rust operations use device_identity() and retain its typed rejection.
+        match self.device_identity() {
+            Ok(identity) => String::from(identity.public_key()),
+            Err(_) => String::new(),
+        }
     }
 
     /// Drop in-memory vault session state when switching storage providers.
@@ -266,25 +272,25 @@ impl NookVaultManager {
 
         let mut errors = Vec::new();
         if let Err(error) = LoggerState::clear_logs_db().await {
-            errors.push(error.to_string());
+            errors.push(error);
         }
         if let Err(error) = LocalFolderHandles::current().clear().await {
-            errors.push(error.to_string());
+            errors.push(error);
         }
         if let Err(error) = AuthProviderDatabase::clear_auth_providers_db().await {
-            errors.push(error.to_string());
+            errors.push(error);
         }
         if let Err(error) = SimpleGeneration::clear_browser_vaults().await {
-            errors.push(error.to_string());
+            errors.push(error);
         }
-        if errors.is_empty() {
-            Ok(())
-        } else {
-            Err(NookError::invariant(&format!(
-                "Could not clear all local browser databases: {}",
-                errors.join("; ")
-            ))
-            .into())
+        let mut errors = errors.into_iter();
+        match errors.next() {
+            None => Ok(()),
+            Some(first) => Err(ManagerError::BrowserCleanup {
+                first: Box::new(first),
+                remaining: errors.collect(),
+            }
+            .into()),
         }
     }
 }
@@ -333,7 +339,7 @@ impl NookVaultManager {
 
     pub(crate) fn pending_joins(&self) -> Result<Vec<NookJoinRequest>, NookError> {
         Ok(
-            nook_core::VaultRecordView::from(self.stored_records_snapshot().as_slice())
+            nook_core::VaultRecordView::from(self.stored_records_snapshot()?.as_slice())
                 .list_join_requests()?
                 .into_iter()
                 .map(NookJoinRequest::from)
@@ -341,10 +347,18 @@ impl NookVaultManager {
         )
     }
 
+    /// Sync can report the public vault state before its member key is unlocked.
+    pub(crate) fn sync_vault_members(&self) -> Result<Vec<NookVaultMember>, NookError> {
+        match &self.vault.crypto {
+            VaultCryptoState::Locked => Ok(Vec::new()),
+            VaultCryptoState::Unlocked(_) => self.vault_members(),
+        }
+    }
+
     pub(crate) fn vault_members(&self) -> Result<Vec<NookVaultMember>, NookError> {
         Ok(
             nook_core::VaultMember::resolve_member_roster(nook_core::ResolveMemberRosterRequest {
-                records: &self.stored_records_snapshot(),
+                records: &self.stored_records_snapshot()?,
                 members_key: &self.vault.crypto.keys()?.members_key,
             })?
             .into_iter()
@@ -361,7 +375,7 @@ impl NookVaultManager {
                 "Vault store id is not initialized.".to_owned(),
             ));
         }
-        let records = self.vault.meta.to_stored_records();
+        let records = self.stored_records_snapshot()?;
         Ok(
             nook_core::VaultRecordSet::serialize_yaml_with_name_architecture(
                 &records,
@@ -528,13 +542,15 @@ impl NookVaultManager {
         Ok(changed)
     }
 
-    pub(in crate::manager) fn stored_records_snapshot(&self) -> Vec<nook_core::StoredSecretRecord> {
+    pub(in crate::manager) fn stored_records_snapshot(
+        &self,
+    ) -> Result<Vec<nook_core::StoredSecretRecord>, MultiDeviceError> {
         self.vault.meta.to_stored_records()
     }
 
     pub(in crate::manager) fn needs_genesis_persist(&self) -> Result<bool, NookError> {
         Ok(
-            !nook_core::VaultRecordView::from(self.stored_records_snapshot().as_slice())
+            !nook_core::VaultRecordView::from(self.stored_records_snapshot()?.as_slice())
                 .has_multi_device_records()?,
         )
     }
@@ -635,7 +651,7 @@ mod tests {
     }
 
     #[wasm_bindgen_test]
-    fn device_public_key_projects_only_a_valid_identity() {
+    fn device_public_key_projects_only_a_valid_identity() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         assert!(manager.device_public_key().is_empty());
 
@@ -644,8 +660,49 @@ mod tests {
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         assert_eq!(manager.device_public_key(), expected);
 
-        manager.device.identity_private_key = "malformed".into();
+        let rejected = "TEST-ONLY-rejected-device-identity";
+        manager.device.identity_private_key = rejected.into();
+        let Err(error) = manager.device_identity() else {
+            anyhow::bail!("malformed identity accepted");
+        };
+        assert!(
+            std::error::Error::source(&error)
+                .is_some_and(|cause| cause.is::<nook_core::ValidationError>())
+        );
+        assert!(!format!("{error:?}").contains(rejected));
         assert!(manager.device_public_key().is_empty());
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    fn sync_target_retains_the_store_id_rejection() -> anyhow::Result<()> {
+        use std::error::Error;
+
+        let manager = NookVaultManager::new();
+        let Err(error) = nook_core::EventLogLocation::try_from(&manager.vault) else {
+            anyhow::bail!("an unselected vault acquired a sync target");
+        };
+        let cause = error
+            .source()
+            .and_then(|cause| cause.downcast_ref::<ManagerError>())
+            .ok_or_else(|| anyhow::anyhow!("missing manager cause"))?;
+        assert!(matches!(cause, ManagerError::SyncTarget(_)));
+        assert!(
+            cause
+                .source()
+                .is_some_and(|cause| cause.is::<nook_core::ValidationError>())
+        );
+        assert_eq!(
+            error.to_string(),
+            "Database error: Choose a vault before syncing its events."
+        );
+        assert_eq!(
+            nook_core::NookFailure::from(&error),
+            nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
+                nook_core::EnginePrecondition::StateInvariant
+            ))
+        );
+        Ok(())
     }
 
     #[wasm_bindgen_test]
@@ -757,10 +814,7 @@ mod tests {
         };
         let mut manager = NookVaultManager::new();
         // Preparing S3 reads nothing yet: the first request signs with the key.
-        manager
-            .prepare_storage(&connection)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        manager.prepare_storage(&connection).await?;
         assert_eq!(StorageMode::from(&manager.storage), StorageMode::S3);
         // The cache and the outbox name the location, never the key.
         assert_eq!(
@@ -780,10 +834,7 @@ mod tests {
             ProviderCacheRef::from("s3:http://127.0.0.1:8333/nook-dev/e2e")
         );
 
-        manager
-            .prepare_storage(&StorageConnection::Local)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        manager.prepare_storage(&StorageConnection::Local).await?;
         assert!(matches!(
             manager.storage.provider,
             PreparedProvider::ThisBrowser
@@ -803,19 +854,12 @@ mod tests {
         manager.vault.vault_name = VaultNameState::Named("Kept".to_owned());
         manager
             .prepare_storage_preserving_vault_metadata(&s3)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+            .await?;
         assert!(matches!(&manager.vault.vault_name, VaultNameState::Named(name) if name == "Kept"));
         // The same storage again is no move.
-        manager
-            .prepare_storage(&s3)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        manager.prepare_storage(&s3).await?;
         assert!(matches!(&manager.vault.vault_name, VaultNameState::Named(name) if name == "Kept"));
-        manager
-            .prepare_storage(&StorageConnection::Local)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        manager.prepare_storage(&StorageConnection::Local).await?;
         assert!(matches!(manager.vault.vault_name, VaultNameState::Unnamed));
         Ok(())
     }
@@ -827,7 +871,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         manager.vault.store_id = nook_core::StoreId::generate()?.as_str().to_owned();
-        let stub = FetchStub::install(Vec::new()).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let stub = FetchStub::install(Vec::new())?;
         let event_id = nook_core::EventId::parse(&format!("sha256u:{}", "A".repeat(43)))?;
         match manager
             .publish_events_at(
@@ -839,10 +883,19 @@ mod tests {
             )
             .await
         {
-            Err(NookError::Serialization(message)) => {
-                assert!(message.starts_with("S3 event parse:"));
+            Err(
+                error @ NookError::Storage(crate::storage::StorageError::ProviderEvent {
+                    provider: crate::storage::checked_event_write::EventWriteProvider::S3,
+                    ..
+                }),
+            ) => {
+                assert!(
+                    error
+                        .to_string()
+                        .starts_with("Serialization error: S3 event parse:")
+                );
             }
-            Err(_) => anyhow::bail!("unexpected refusal"),
+            Err(error) => return Err(anyhow::Error::new(error).context("unexpected refusal")),
             Ok(()) => anyhow::bail!("a malformed event was written"),
         }
         assert!(stub.calls().is_empty());
@@ -856,8 +909,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         let _stub =
-            FetchStub::install(vec![FetchRoute::failing("GET", "api.github.com/user", 401)])
-                .map_err(|error| anyhow::anyhow!("{error}"))?;
+            FetchStub::install(vec![FetchRoute::failing("GET", "api.github.com/user", 401)])?;
         let github = WasmFixture::github_connection("rejected-token", "repo")?;
         assert!(manager.prepare_storage(&github).await.is_err());
         assert_eq!(StorageMode::from(&manager.storage), StorageMode::S3);
@@ -871,7 +923,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn stored_snapshot_and_genesis_requirement_follow_current_records() -> Result<(), NookError> {
         let manager = NookVaultManager::new();
-        assert!(manager.stored_records_snapshot().is_empty());
+        assert!(manager.stored_records_snapshot()?.is_empty());
         assert!(manager.needs_genesis_persist()?);
         Ok(())
     }

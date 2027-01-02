@@ -40,7 +40,7 @@ impl NookVaultManager {
         }
         let members_key = &self.vault.crypto.keys()?.members_key;
         let roster = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-            records: &self.stored_records_snapshot(),
+            records: &self.stored_records_snapshot()?,
             members_key,
         })?;
         let local_signer = match &self.event_log.signing_public_key {

@@ -57,8 +57,9 @@ impl NookVaultManager {
             }
             writes.push(LocalFolderEventWrite {
                 event_id: event_id.as_str().to_owned(),
-                content: String::from_utf8(Vec::from(bytes))
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
+                content: String::from_utf8(Vec::from(bytes)).map_err(|error| {
+                    crate::manager::ManagerError::EventDocument(error.utf8_error())
+                })?,
             });
         }
         if !writes.is_empty() {

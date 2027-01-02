@@ -84,8 +84,10 @@ impl NookVaultManager {
             .storage_bytes()?
             .into_iter()
             .map(|(_, bytes)| {
-                String::from_utf8(Vec::from(bytes)).map_err(|_| {
-                    NookError::Precondition(nook_core::EnginePrecondition::KeyringEventInvalid)
+                String::from_utf8(Vec::from(bytes)).map_err(|error| {
+                    NookError::from(crate::manager::ManagerError::KeyringUtf8(
+                        error.utf8_error(),
+                    ))
                 })
             })
             .collect::<Result<Vec<_>, NookError>>()?;

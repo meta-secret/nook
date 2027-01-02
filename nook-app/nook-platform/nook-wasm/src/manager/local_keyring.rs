@@ -349,6 +349,8 @@ mod tests {
 mod browser_tests {
     use super::*;
     use crate::storage::provider_vault_listing::BrowserHeldVaults;
+    use crate::test_fixtures::FixtureFailure;
+    use anyhow::Context as _;
 
     use wasm_bindgen_test::*;
 
@@ -378,20 +380,24 @@ mod browser_tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear browser data")?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|error| anyhow::anyhow!("protect personal keyring: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect personal keyring")?;
         let personal_app_id = manager.device.public_app_id();
         manager
             .begin_local_keyring_creation("Work")
             .await
-            .map_err(|error| anyhow::anyhow!("begin work keyring: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("begin work keyring")?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|error| anyhow::anyhow!("protect work keyring: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect work keyring")?;
         assert_ne!(manager.device.public_app_id(), personal_app_id);
 
         manager.device.id.clone_from(&personal_app_id);
@@ -399,7 +405,8 @@ mod browser_tests {
         let previous_app_id = manager
             .activate_local_keyring_for_app_id(personal_app_id.clone())
             .await
-            .map_err(|error| anyhow::anyhow!("activate personal keyring: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("activate personal keyring")?;
 
         assert_ne!(previous_app_id, personal_app_id);
         let selected = match NookDatabase::load_selected_entry().await? {
@@ -430,7 +437,8 @@ mod browser_tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear browser data")?;
         Ok(())
     }
 }

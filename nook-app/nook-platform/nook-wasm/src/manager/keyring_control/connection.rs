@@ -93,6 +93,7 @@ impl NookVaultManager {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::test_fixtures::FixtureFailure;
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
@@ -104,7 +105,7 @@ mod browser_tests {
         Ok(manager
             .begin_keyring_connection(label)
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?
+            .map_err(FixtureFailure::from)?
             .decode()?)
     }
 
@@ -114,11 +115,11 @@ mod browser_tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
 
         // Nothing ties the key to a keyring yet: it connects the first one.
         assert_eq!(
@@ -129,7 +130,7 @@ mod browser_tests {
         manager
             .ensure_keyring_control_log()
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert_eq!(
             begin(&mut manager, "Work").await?,
             NookKeyringConnectionStart::NewKeyStaged
@@ -137,7 +138,7 @@ mod browser_tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         Ok(())
     }
 }

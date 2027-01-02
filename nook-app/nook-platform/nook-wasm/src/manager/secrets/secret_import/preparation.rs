@@ -2,25 +2,8 @@
 
 use crate::NookError;
 use gloo_timers::future;
-use nook_core::{
-    CoalescedSecretImport, ImportTarget, PreparedSecretImport, SecretImportError, SecretImportStep,
-};
+use nook_core::{CoalescedSecretImport, ImportTarget, PreparedSecretImport, SecretImportStep};
 use std::time::Duration;
-
-impl From<SecretImportError> for NookError {
-    fn from(error: SecretImportError) -> Self {
-        match error {
-            SecretImportError::Validation(cause) => Self::Validation(cause),
-            SecretImportError::Crypto(cause) => Self::VaultCrypto(cause),
-            SecretImportError::GenerateId(cause) => Self::MultiDevice(cause),
-            SecretImportError::Payload(cause) => Self::SecretPayload(cause),
-            SecretImportError::MissingType(_)
-            | SecretImportError::AmbiguousPasskey
-            | SecretImportError::InvalidBatchPosition
-            | SecretImportError::MismatchedRecord => Self::SecretImport(error),
-        }
-    }
-}
 
 pub(super) struct BrowserImport<'vault> {
     pub(super) batch: CoalescedSecretImport<'vault>,
@@ -64,8 +47,8 @@ mod tests {
     use futures_util::future::{Either, select};
     use nook_core::{
         EventGraph, ImportCatalogMode, ImportProjection, IncomingSecretImport, LiveSecretIndex,
-        SecretId, SecretImportChanges, SecretValue, SecureNoteSecret, VaultKeys, VaultOperation,
-        VaultProjection, VaultSessionCrypto,
+        SecretId, SecretImportChanges, SecretImportError, SecretValue, SecureNoteSecret, VaultKeys,
+        VaultOperation, VaultProjection, VaultSessionCrypto,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 

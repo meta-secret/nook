@@ -13,8 +13,6 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-#[cfg(all(test, feature = "browser-wasm-tests"))]
-use crate::NookError;
 use crate::{TypedInput, TypedOutput};
 use nook_core::ProviderKeyringDiscovery;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -87,8 +85,7 @@ mod tests {
         let discovered = manager
             .discover_provider_keyrings(&Tsify::into_ts(&nook_core::StorageConnection::Local)?)
             .await?
-            .to_rust()
-            .map_err(|_| NookError::invariant("discovery must decode"))?;
+            .decode()?;
 
         assert_eq!(discovered, ProviderKeyringDiscovery::Empty);
         assert!(manager.vault.store_id.is_empty());

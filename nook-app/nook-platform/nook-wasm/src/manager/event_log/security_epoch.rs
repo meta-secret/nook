@@ -65,7 +65,7 @@ impl EpochRevocation {
         // before removing the member from the rows that will be re-encrypted.
         frontier.require_frontier(&graph.heads())?;
         manager.apply_loaded_event_projection(&graph)?;
-        let records = manager.stored_records_snapshot();
+        let records = manager.stored_records_snapshot()?;
         match self {
             Self::Member(member) => {
                 let remaining = nook_core::VaultMember::revoke_vault_member(
@@ -189,8 +189,8 @@ impl SecurityEpochRecoveryPlan {
         }
         .seal_for(identity)
         .map_err(|error| match error {
-            nook_core::MultiDeviceError::AuthEnvelopesSerialize(source) => {
-                NookError::Serialization(source.to_string())
+            source @ nook_core::MultiDeviceError::AuthEnvelopesSerialize(_) => {
+                crate::manager::ManagerError::EpochEnvelope { source }.into()
             }
             other => NookError::from(other),
         })
@@ -287,9 +287,9 @@ impl NookVaultManager {
             checkpoint: &checkpoint_event.event,
         })?;
         let trigger_event_yaml = EventStorageDocument::try_from(trigger_event.bytes)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+            .map_err(crate::manager::ManagerError::EventDocument)?;
         let checkpoint_event_yaml = EventStorageDocument::try_from(checkpoint_event.bytes)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+            .map_err(crate::manager::ManagerError::EventDocument)?;
         let plan = SecurityEpochRecoveryPlan {
             new_secrets_key: new_keys.secrets_key,
             new_members_key: new_keys.members_key,
@@ -350,12 +350,17 @@ impl PersistedSecurityEpochRecoveryPlan {
         manager.event_log.heads = match saved_heads {
             Ok(heads) => heads,
             Err(error) => {
-                KeyringReconciliationStore::from(&self.store_id)
+                if let Err(abort) = KeyringReconciliationStore::from(&self.store_id)
                     .abort(&self.plan_envelope)
-                    .await?;
-                return Err(NookError::Database(format!(
-                    "Vault changed before security rotation committed; retry the operation: {error}"
-                )));
+                    .await
+                {
+                    return Err(crate::manager::ManagerError::EpochAbort {
+                        abort: Box::new(abort),
+                        append: Box::new(error),
+                    }
+                    .into());
+                }
+                return Err(crate::manager::ManagerError::EpochAppend(Box::new(error)).into());
             }
         };
         Ok(CommittedSecurityEpochExecution {
@@ -505,8 +510,8 @@ impl NookVaultManager {
             } => (plan_envelope, EpochPublication::Published(key_epoch)),
         };
         let plan_json = identity.open_utf8(&plan_envelope)?;
-        let plan: SecurityEpochRecoveryPlan = serde_json::from_str(plan_json.as_str())
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let plan: SecurityEpochRecoveryPlan =
+            serde_json::from_str(plan_json.as_str()).map_err(NookError::from)?;
         drop(plan_json);
         self.execute_security_epoch_recovery_plan(PersistedSecurityEpochRecoveryPlan {
             store_id,

@@ -87,7 +87,7 @@ impl PendingUnlockCompletion<'_> {
             },
         )?;
         let keys = ready.finalize()?;
-        let records = self.manager.stored_records_snapshot();
+        let records = self.manager.stored_records_snapshot()?;
         let meta = VaultMetaState::try_from(records.as_slice())?;
         self.manager.apply_vault_keys(keys)?;
         self.manager.vault.meta = meta;
@@ -180,6 +180,7 @@ impl CompletionCheckpoint {
 mod tests {
     use super::*;
     use crate::manager::{OutboxTarget, PreparedProvider, ProviderCacheRef, SyncOutbox};
+    use crate::test_fixtures::FixtureFailure;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{
         DeviceMode, SentinelGenesisOutput, SentinelUnlockSigning, SentinelVaultUnlockState,
@@ -287,10 +288,10 @@ mod tests {
             Ok(manager)
         }
 
-        fn assert_reset(&self, manager: &NookVaultManager) {
+        fn assert_reset(&self, manager: &NookVaultManager) -> anyhow::Result<()> {
             assert!(manager.vault.crypto.keys().is_err());
             assert!(!manager.vault.crypto.is_unlocked());
-            assert!(manager.stored_records_snapshot().is_empty());
+            assert!(manager.stored_records_snapshot()?.is_empty());
             assert!(manager.vault.store_id.is_empty());
             assert!(manager.vault.last_synced_content.is_empty());
             assert!(!manager.vault.search_catalog.is_ready());
@@ -328,6 +329,7 @@ mod tests {
                 secrecy::ExposeSecret::expose_secret(&manager.device.identity_private_key)
                     == self.identity.secret_string().as_str()
             );
+            Ok(())
         }
     }
 
@@ -352,7 +354,7 @@ mod tests {
             Poll::Pending
         ));
         drop(future);
-        fixture.assert_reset(&manager);
+        fixture.assert_reset(&manager)?;
         assert_eq!(
             manager.sentinel_unlock_status(),
             SentinelVaultUnlockState::AwaitingShares
@@ -397,7 +399,7 @@ mod tests {
                 Poll::Ready(Err(_))
             ));
             drop(future);
-            fixture.assert_reset(&manager);
+            fixture.assert_reset(&manager)?;
         }
         Ok(())
     }
@@ -421,10 +423,7 @@ mod tests {
                     .is_err()
             );
             assert!(manager.finalize_sentinel_unlock().await.is_err());
-            let stored = manager
-                .sentinel_unlock
-                .session()
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            let stored = manager.sentinel_unlock.session()?;
             assert_eq!(stored.request(), request);
             assert_eq!(stored.status().collected, 0.into());
             assert_eq!(manager.vault.store_id, fixture.output.store_id.as_str());
@@ -438,7 +437,7 @@ mod tests {
             // Valid contributions cannot finalize against an absent original share set.
             manager.sentinel_unlock = UnlockCeremony::from(fixture.ready_session(&[])?);
             assert!(manager.finalize_sentinel_unlock().await.is_err());
-            fixture.assert_reset(&manager);
+            fixture.assert_reset(&manager)?;
             Ok(())
         }
 
@@ -501,7 +500,7 @@ mod tests {
                     "completion failed before injected {step:?}; error variant: {:?}",
                     mem::discriminant(&error)
                 );
-                fixture.assert_reset(&manager);
+                fixture.assert_reset(&manager)?;
                 assert!(
                     DeviceAccessProfileKey::companion()
                         .load()
@@ -517,7 +516,7 @@ mod tests {
             manager
                 .finalize_sentinel_unlock()
                 .await
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+                .map_err(FixtureFailure::from)?;
             assert!(manager.vault.meta.secrets.is_empty());
             assert!(manager.vault.crypto.is_unlocked());
             assert!(manager.vault.crypto.keys().is_ok());

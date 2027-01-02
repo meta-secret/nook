@@ -31,16 +31,8 @@ impl NookVaultManager {
         }
         .reveal()
         .map(NookFocusedLoginFillCredential::from)
-        .map_err(|error| {
-            NookError::Precondition(match error {
-                nook_core::FocusedLoginFillError::NotLogin => {
-                    nook_core::EnginePrecondition::LoginExpected
-                }
-                nook_core::FocusedLoginFillError::OriginMismatch => {
-                    nook_core::EnginePrecondition::LoginOriginMismatch
-                }
-            })
-        })
+        .map_err(|source| crate::manager::ManagerError::FocusedLogin { source })
+        .map_err(NookError::from)
     }
 
     fn ensure_login_fill_extension_capability(&self) -> Result<(), NookError> {

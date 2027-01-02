@@ -20,13 +20,22 @@ impl NookVaultManager {
         let before = log.event_ids().len();
         match self.union_provider_keyring_events(log).await {
             Err(error) if error.is_publication_conflict() => {
-                let durable = NookDatabase::load_keyring_log(keyring_id).await?;
-                self.union_provider_keyring_events(durable)
-                    .await
-                    .map(|(merged, mut outcome)| {
+                let retry = async {
+                    let durable = NookDatabase::load_keyring_log(keyring_id).await?;
+                    self.union_provider_keyring_events(durable).await
+                }
+                .await;
+                match retry {
+                    Ok((merged, mut outcome)) => {
                         outcome.pulled_new_events |= merged.event_ids().len() > before;
-                        (merged, outcome)
-                    })
+                        Ok((merged, outcome))
+                    }
+                    Err(retry) => Err(crate::manager::ManagerError::PublicationRetry {
+                        retry: Box::new(retry),
+                        conflict: Box::new(error),
+                    }
+                    .into()),
+                }
             }
             result => result,
         }
@@ -82,7 +91,7 @@ impl NookVaultManager {
             .normalize_provider_copy(&location)
             .map_err(|error| match error {
                 nook_core::EventError::RemoteEventIdMismatch { .. } => {
-                    NookError::Precondition(nook_core::EnginePrecondition::KeyringEventMismatched)
+                    NookError::from(crate::manager::ManagerError::KeyringMismatch(error))
                 }
                 other => other.into(),
             })?
