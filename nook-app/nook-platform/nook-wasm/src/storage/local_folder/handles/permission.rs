@@ -2,6 +2,7 @@
 //! Acquiring a handle does not prevent a later browser operation from refusing it.
 use super::{FolderCallArgument, FolderInvocation, FolderMethod, FolderObject};
 use crate::NookError;
+use crate::storage::provider_request::{ProviderOperationError, folder::FolderMember};
 use js_sys::Object;
 
 #[derive(strum::EnumString)]
@@ -56,7 +57,7 @@ impl WritePermission {
     async fn query(handle: Object) -> Result<Self, NookError> {
         let descriptor = FolderObject::permission_descriptor()?;
         let folder = FolderObject::from(&handle);
-        let FolderMethod::Callable(query) = folder.method("queryPermission")? else {
+        let FolderMethod::Callable(query) = folder.method(FolderMember::QueryPermission)? else {
             return Ok(Self::Ready(OpenedLocalFolder {
                 access: FolderAccess::BrowserEnforced(handle),
             }));
@@ -65,7 +66,7 @@ impl WritePermission {
             .invoke(FolderInvocation {
                 function: query,
                 call: FolderCallArgument {
-                    name: "queryPermission",
+                    name: FolderMember::QueryPermission,
                     argument: &descriptor,
                 },
             })
@@ -87,7 +88,8 @@ impl WritePermission {
 impl PendingPermission {
     async fn request(self) -> Result<OpenedLocalFolder, NookError> {
         let folder = FolderObject::from(&self.handle);
-        let FolderMethod::Callable(request) = folder.method("requestPermission")? else {
+        let FolderMethod::Callable(request) = folder.method(FolderMember::RequestPermission)?
+        else {
             return Err(NookError::Database(
                 "Folder permission was not granted.".to_owned(),
             ));
@@ -96,7 +98,7 @@ impl PendingPermission {
             .invoke(FolderInvocation {
                 function: request,
                 call: FolderCallArgument {
-                    name: "requestPermission",
+                    name: FolderMember::RequestPermission,
                     argument: &self.descriptor,
                 },
             })
@@ -105,7 +107,8 @@ impl PendingPermission {
             Some(Ok(FolderPermission::Granted)) => Ok(OpenedLocalFolder {
                 access: FolderAccess::Granted(self.handle),
             }),
-            None | Some(Ok(FolderPermission::Prompt | FolderPermission::Denied) | Err(_)) => Err(
+            Some(Err(source)) => Err(ProviderOperationError::Permission(source).into()),
+            None | Some(Ok(FolderPermission::Prompt | FolderPermission::Denied)) => Err(
                 NookError::Database("Folder permission was not granted.".to_owned()),
             ),
         }

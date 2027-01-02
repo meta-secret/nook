@@ -7,8 +7,8 @@ use futures_util::{
 };
 use gloo_timers::future::TimeoutFuture;
 use nook_core::{
-    AnswerDefect, S3HeadBody, S3HeadPayload, S3HttpRequest, S3Request, S3RequestFailure,
-    S3Response, S3SigningError,
+    S3HeadBody, S3HeadPayload, S3HttpRequest, S3Request, S3RequestFailure, S3Response,
+    S3SigningFailure,
 };
 use reqwest::{Client, Request, Response};
 
@@ -25,9 +25,12 @@ pub(super) trait SignedFor {
     fn signed_for(self, operation: S3Request) -> Result<SignedRequest, NookError>;
 }
 
-impl SignedFor for Result<S3HttpRequest, S3SigningError> {
+impl SignedFor for Result<S3HttpRequest, S3SigningFailure> {
     fn signed_for(self, operation: S3Request) -> Result<SignedRequest, NookError> {
-        let http = self.map_err(|reason| NookError::S3Signing(operation, reason))?;
+        let http = self.map_err(|reason| NookError::S3Signing {
+            request: operation,
+            reason,
+        })?;
         Ok(SignedRequest { operation, http })
     }
 }
@@ -82,7 +85,7 @@ impl SignedRequest {
             200..=299 => response
                 .bytes()
                 .await
-                .map_err(|_| operation.malformed(AnswerDefect::Unreadable))?,
+                .map_err(|error| operation.response_error(error))?,
             _ => Vec::new().into(),
         };
         Ok(S3Response { status, body })
@@ -104,7 +107,7 @@ impl SignedRequest {
                     while let Some(chunk) = stream
                         .try_next()
                         .await
-                        .map_err(|_| operation.malformed(AnswerDefect::Unreadable))?
+                        .map_err(|error| operation.response_error(error))?
                     {
                         body = body.with_chunk(&chunk).at(operation)?;
                     }

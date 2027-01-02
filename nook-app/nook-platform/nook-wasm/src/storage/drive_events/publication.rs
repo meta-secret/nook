@@ -7,7 +7,7 @@ use super::{
     DriveEventStore, DriveFileId, EventId, ListedEvent, NookError,
 };
 use crate::DriveStorageClient;
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{ProviderOperationError, ProviderRequestExt, ResponseError};
 use crate::storage::remote_event::{ConfirmedHistory, RemoteEventRead};
 use nook_core::{DriveRequest, ProtocolViolation};
 use nook_core::{EventCopyComparison, EventStorageText, MultipartEvent, Sha256Hex};
@@ -130,15 +130,14 @@ impl DriveEventUpload<'_> {
     fn event_upload_body(&self) -> Result<Body, NookError> {
         let event_id = self.write.checked.event_id();
         let content = EventStorageText::try_from(self.write.checked.storage())
-            .map_err(|e| NookError::Serialization(format!("Event YAML must be UTF-8: {e}")))?;
+            .map_err(ProviderOperationError::DriveEvent)?;
         let metadata = DriveEventMetadata {
             name: format!("{}.yaml", event_id.encoded_digest()),
             parents: [&self.write.store.target.event_parent().folder_id],
             app_properties: DriveEventProperties { event_id },
         };
         let boundary = Self::BOUNDARY;
-        let metadata = serde_json::to_string(&metadata)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let metadata = serde_json::to_string(&metadata).map_err(NookError::JsonEncoding)?;
         let part = MultipartEvent {
             boundary,
             document: content,
@@ -218,7 +217,9 @@ impl CreatedDriveEvent {
         if self.trashed
             || !matches!(self.parents.as_slice(), [id] if id == &parent.folder_id)
             || self.metadata.id == *parent
-            || !matches!(ListedEvent::try_from(&self.metadata), Ok(ListedEvent::Event(id)) if &id == event_id)
+            || !matches!(ListedEvent::try_from(&self.metadata)
+                .map_err(|source| DriveRequest::EventCreate.response_error(ResponseError::Attestation(source)))?,
+                ListedEvent::Event(id) if &id == event_id)
             || matches!(self.metadata.sha256_checksum, DriveChecksum::Known(value) if value != digest)
         {
             return Err(DriveRequest::EventCreate.protocol(ProtocolViolation::UnexpectedEvent));

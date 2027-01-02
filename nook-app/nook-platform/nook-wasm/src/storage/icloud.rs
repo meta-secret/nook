@@ -6,7 +6,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use super::provider_request::ProviderRequestExt;
+use super::provider_request::{ProviderRequestExt, ResponseError};
 use diagnostics::{CloudKitQuery, CloudKitRequest};
 use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProviderSecretText};
 use reqwest::Client;
@@ -226,7 +226,12 @@ impl ICloudEventStore<'_> {
             EventIdentity::Missing => {
                 return Err(ICloudRequest::RecordLookup.malformed(AnswerDefect::UnexpectedShape));
             }
-            EventIdentity::Declared(_) | EventIdentity::Padded(_) | EventIdentity::Invalid => {
+            EventIdentity::Invalid(source) => {
+                return Err(
+                    ICloudRequest::RecordLookup.response_error(ResponseError::Identity(source))
+                );
+            }
+            EventIdentity::Declared(_) | EventIdentity::Padded(_) => {
                 return Err(ICloudRequest::RecordLookup.violation(ICloudViolation::EventIdMismatch));
             }
         }
@@ -325,7 +330,7 @@ mod tests {
             extended.location(),
             FieldText::Text("share-root".to_owned())
         );
-        assert_eq!(extended.event_id(), EventIdentity::Missing);
+        assert!(matches!(extended.event_id(), EventIdentity::Missing));
         assert!(matches!(extended.fields, RecordFields::Declared(fields) if fields.len() == 3));
         assert!(
             serde_json::from_str::<ICloudRecord>(r#"{"recordName":"r","fields":{"extra":{}}}"#)
@@ -450,14 +455,14 @@ mod tests {
             record.location(),
             FieldText::Text("vault:store_abcdefghijk".to_owned())
         );
-        assert_eq!(record.event_id(), EventIdentity::Declared(event_id));
+        assert!(matches!(record.event_id(), EventIdentity::Declared(id) if id == event_id));
 
         // An event id is only ever read from its field, never from the name.
         let undisclosed = ICloudRecord {
             record_name,
             fields: RecordFields::Undisclosed,
         };
-        assert_eq!(undisclosed.event_id(), EventIdentity::Missing);
+        assert!(matches!(undisclosed.event_id(), EventIdentity::Missing));
         Ok(())
     }
 }

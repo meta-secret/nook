@@ -1,13 +1,66 @@
 //! Classify HTTP failures at the adapter that knows the request. Only the
 //! request kind and safe cause leave this module, never URLs, bodies or headers.
 
+mod failure;
+pub(super) mod folder;
+pub(super) mod store;
 use crate::NookError;
+pub use failure::ProviderOperationError;
+pub(crate) use failure::ResponseError;
+pub(super) use failure::{HistoryError, InventoryError};
 use nook_core::{
-    AnswerDefect, DriveRequest, GitHubRequest, ICloudRequest, ProtocolViolation, ProviderFailure,
-    ProviderFailureCause, ProviderRequest, S3Request, TransportFailure,
+    AnswerDefect, DriveRequest, GitHubRequest, ICloudRequest, ProtocolViolation, ProviderAnswer,
+    ProviderFailure, ProviderFailureCause, ProviderRequest, S3Request, TransportFailure,
 };
 use reqwest::{Error, RequestBuilder, Response, StatusCode};
 use serde::de::DeserializeOwned;
+
+/// Classify reqwest failures here. Even a low-level source can hold the URL.
+struct TransportObservation {
+    kind: TransportFailure,
+}
+
+impl From<Error> for TransportObservation {
+    fn from(error: Error) -> Self {
+        let kind = match &error {
+            e if e.is_timeout() => TransportFailure::Timeout,
+            e if e.is_builder() => TransportFailure::Builder,
+            #[cfg(not(target_arch = "wasm32"))]
+            e if e.is_connect() => TransportFailure::Connect,
+            e if e.is_redirect() => TransportFailure::Redirect,
+            e if e.is_body() => TransportFailure::Body,
+            e if e.is_decode() => TransportFailure::Decode,
+            e if e.is_upgrade() => TransportFailure::Upgrade,
+            _ => TransportFailure::Request,
+        };
+        Self { kind }
+    }
+}
+
+impl From<Error> for ResponseError {
+    fn from(error: Error) -> Self {
+        Self::Unreadable(TransportObservation::from(error).kind)
+    }
+}
+
+/// Some rejected requests can carry a protocol answer. When its body cannot
+/// be decoded, keep the diagnostic internally and project the HTTP status.
+#[derive(Clone, Copy)]
+pub(crate) struct RejectedResponse {
+    request: ProviderRequest,
+    answer: ProviderAnswer,
+}
+
+impl RejectedResponse {
+    pub(super) fn failed(self, cause: impl Into<ResponseError>) -> NookError {
+        ProviderOperationError::RejectedBody {
+            request: self.request,
+            answer: self.answer,
+            source: cause.into(),
+        }
+        .into()
+    }
+}
 
 pub(crate) trait ProviderRequestExt: Copy + Into<ProviderRequest> {
     fn failure(self, cause: ProviderFailureCause) -> NookError {
@@ -29,22 +82,28 @@ pub(crate) trait ProviderRequestExt: Copy + Into<ProviderRequest> {
         self.failure(ProviderFailureCause::MalformedAnswer(defect))
     }
 
+    fn response_error(self, cause: impl Into<ResponseError>) -> NookError {
+        ProviderOperationError::Response {
+            request: self.into(),
+            source: cause.into(),
+        }
+        .into()
+    }
+
+    fn rejected(self, status: StatusCode) -> RejectedResponse {
+        RejectedResponse {
+            request: self.into(),
+            answer: status.into(),
+        }
+    }
+
     fn transport(self, error: Error) -> NookError {
         if let Some(status) = error.status() {
             return self.answered(status);
         }
-        let kind = match &error {
-            e if e.is_timeout() => TransportFailure::Timeout,
-            e if e.is_builder() => TransportFailure::Builder,
-            #[cfg(not(target_arch = "wasm32"))]
-            e if e.is_connect() => TransportFailure::Connect,
-            e if e.is_redirect() => TransportFailure::Redirect,
-            e if e.is_body() => TransportFailure::Body,
-            e if e.is_decode() => TransportFailure::Decode,
-            e if e.is_upgrade() => TransportFailure::Upgrade,
-            _ => TransportFailure::Request,
-        };
-        self.failure(ProviderFailureCause::Transport(kind))
+        self.failure(ProviderFailureCause::Transport(
+            TransportObservation::from(error).kind,
+        ))
     }
 
     /// GitHub callers decide whether a missing path is expected and whether
@@ -53,15 +112,17 @@ pub(crate) trait ProviderRequestExt: Copy + Into<ProviderRequest> {
     async fn response_text(self, response: Response) -> Result<String, NookError> {
         let status = response.status();
         match status {
-            StatusCode::NOT_FOUND | StatusCode::CONFLICT => {
-                response.text().await.map_err(|_| self.answered(status))
-            }
+            StatusCode::NOT_FOUND | StatusCode::CONFLICT => response
+                .text()
+                .await
+                .map_err(|error| self.rejected(status).failed(error)),
             success if success.is_success() => {
                 let body = response
                     .bytes()
                     .await
-                    .map_err(|_| self.malformed(AnswerDefect::Unreadable))?;
-                String::from_utf8(body.to_vec()).map_err(|_| self.malformed(AnswerDefect::NotUtf8))
+                    .map_err(|error| self.response_error(error))?;
+                String::from_utf8(body.to_vec())
+                    .map_err(|error| self.response_error(error.utf8_error()))
             }
             other => Err(self.answered(other)),
         }
@@ -80,11 +141,16 @@ pub(crate) trait ProviderRequestExt: Copy + Into<ProviderRequest> {
     }
 
     async fn decode<T: DeserializeOwned>(self, response: Response) -> Result<T, NookError> {
+        let status = response.status();
+        let failure = |cause: ResponseError| match status {
+            success if success.is_success() => self.response_error(cause),
+            rejected => self.rejected(rejected).failed(cause),
+        };
         let bytes = response
             .bytes()
             .await
-            .map_err(|_| self.malformed(AnswerDefect::Unreadable))?;
-        serde_json::from_slice(&bytes).map_err(|_| self.malformed(AnswerDefect::UnexpectedShape))
+            .map_err(|source| failure(source.into()))?;
+        serde_json::from_slice(&bytes).map_err(|source| failure(source.into()))
     }
 
     async fn json<T: DeserializeOwned>(self, request: RequestBuilder) -> Result<T, NookError> {

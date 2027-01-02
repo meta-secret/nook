@@ -13,6 +13,10 @@ use wasm_bindgen::JsCast;
 
 use super::S3EventStore;
 use super::transport::{Classified, SignedFor};
+use crate::storage::provider_request::{
+    ProviderOperationError,
+    store::{ProviderStoreError, StoreOperation},
+};
 use crate::{NookDatabase, NookError};
 
 const RECEIPTS: &str = "provider_receipts";
@@ -24,17 +28,30 @@ struct Receipts {
 }
 
 impl Receipts {
-    fn failed(_: rexie::Error) -> NookError {
-        NookError::IndexedDb("S3 receipt transaction failed".into())
-    }
-
     async fn open(mode: TransactionMode) -> Result<Self, NookError> {
         let database = NookDatabase::open_nook_database().await?;
         let transaction = database
             .transaction(&[RECEIPTS], mode)
-            .map_err(Self::failed)?;
-        let rows = transaction.store(RECEIPTS).map_err(Self::failed)?;
+            .map_err(|error| StoreOperation::S3.failed(error))?;
+        let rows = transaction
+            .store(RECEIPTS)
+            .map_err(|error| StoreOperation::S3.failed(error))?;
         Ok(Self { transaction, rows })
+    }
+
+    async fn evict(self, key: JsString, invalid: ProviderStoreError) -> NookError {
+        let result = match self.rows.delete(key.into()).await {
+            Ok(()) => self.finish().await,
+            Err(error) => Err(StoreOperation::S3.failed(error)),
+        };
+        match result {
+            Ok(()) => invalid.into(),
+            Err(cleanup) => ProviderOperationError::Eviction {
+                invalid,
+                cleanup: Box::new(cleanup),
+            }
+            .into(),
+        }
     }
 
     async fn finish(self) -> Result<(), NookError> {
@@ -42,7 +59,7 @@ impl Receipts {
             .transaction
             .done()
             .await
-            .map_err(Self::failed)?
+            .map_err(|error| StoreOperation::S3.failed(error))?
             .is_committed()
         {
             return Err(NookError::IndexedDb(
@@ -79,24 +96,24 @@ impl SegmentCache {
             .rows
             .get(key.clone().into())
             .await
-            .map_err(Receipts::failed)?
+            .map_err(|error| StoreOperation::S3.failed(error))?
         {
-            None => Ok(Cached::Missing),
+            None => Cached::Missing,
             Some(value) => {
-                if let Some(bytes) = value.dyn_ref::<Uint8Array>()
-                    && let Ok(entry) = Self::decode(segment, bytes)
-                {
-                    Ok(Cached::Verified(Box::new(entry)))
-                } else {
-                    db.rows.delete(key.into()).await.map_err(Receipts::failed)?;
-                    Err(NookError::IndexedDb(
-                        "Invalid S3 manifest segment in local storage".into(),
-                    ))
+                let verified = value
+                    .dyn_ref::<Uint8Array>()
+                    .ok_or(ProviderStoreError::SegmentType)
+                    .and_then(|bytes| {
+                        Self::decode(segment, bytes).map_err(ProviderStoreError::Segment)
+                    });
+                match verified {
+                    Ok(entry) => Cached::Verified(Box::new(entry)),
+                    Err(invalid) => return Err(db.evict(key, invalid).await),
                 }
             }
         };
         db.finish().await?;
-        result
+        Ok(result)
     }
 
     async fn save(segment: &S3Segment, bytes: &[u8]) -> Result<(), NookError> {
@@ -104,7 +121,7 @@ impl SegmentCache {
         db.rows
             .put(&Uint8Array::from(bytes), Some(&Self::key(segment)))
             .await
-            .map_err(Receipts::failed)?;
+            .map_err(|error| StoreOperation::S3.failed(error))?;
         db.finish().await
     }
 
@@ -185,23 +202,18 @@ impl TryFrom<&Array> for RemovalSnapshot {
         }
         let mut pins = BTreeSet::new();
         for item in array.iter() {
-            let text = item
-                .dyn_into::<JsString>()
-                .map_err(|_| NookError::S3Request {
-                    request: S3Request::HeadRead,
-                    failure: S3RequestFailure::ManifestRollback,
-                })?;
+            let text = item.dyn_ref::<JsString>().ok_or(NookError::S3Request {
+                request: S3Request::HeadRead,
+                failure: S3RequestFailure::ManifestRollback,
+            })?;
             if text.length() != 64 {
                 return Err(NookError::S3Request {
                     request: S3Request::HeadRead,
                     failure: S3RequestFailure::ManifestRollback,
                 });
             }
-            let key =
-                Sha256Hex::try_from(String::from(text)).map_err(|_| NookError::S3Request {
-                    request: S3Request::HeadRead,
-                    failure: S3RequestFailure::ManifestRollback,
-                })?;
+            let key = Sha256Hex::try_from(String::from(text))
+                .map_err(ProviderOperationError::PublisherPin)?;
             if !pins.insert(key) {
                 return Err(NookError::S3Request {
                     request: S3Request::HeadRead,
@@ -218,7 +230,7 @@ impl RemovalSnapshot {
             .rows
             .get(Self::key(scope).into())
             .await
-            .map_err(Receipts::failed)?
+            .map_err(|error| StoreOperation::S3.failed(error))?
         {
             None => Ok(Self::default()),
             Some(value) => {
@@ -300,11 +312,11 @@ impl SegmentCache {
         }
         prior.validate(&current, lineage)?;
         let pins = serde_wasm_bindgen::to_value(&current)
-            .map_err(|_| NookError::IndexedDb("S3 receipt transaction failed".into()))?;
+            .map_err(|error| StoreOperation::S3.failed(error))?;
         db.rows
             .put(&pins, Some(&RemovalSnapshot::key(&scope)))
             .await
-            .map_err(Receipts::failed)?;
+            .map_err(|error| StoreOperation::S3.failed(error))?;
         db.finish().await
     }
 
@@ -331,7 +343,7 @@ impl SegmentCache {
         db.rows
             .delete(RemovalSnapshot::key(&scope).into())
             .await
-            .map_err(Receipts::failed)?;
+            .map_err(|error| StoreOperation::S3.failed(error))?;
         db.finish().await
     }
 }
@@ -347,6 +359,7 @@ mod tests {
         S3SegmentWrite,
     };
     use reqwest::StatusCode;
+    use std::error::Error;
     use std::{iter, str};
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -404,7 +417,7 @@ mod tests {
             db.rows
                 .put(value, Some(key))
                 .await
-                .map_err(Receipts::failed)?;
+                .map_err(|error| StoreOperation::S3.failed(error))?;
             db.finish().await
         }
     }
@@ -440,10 +453,21 @@ mod tests {
             Uint8Array::from(another.as_ref()),
         ] {
             Fixture::tamper(&SegmentCache::key(&segment), &value).await?;
-            assert!(matches!(
-                SegmentCache::read(&S3EventStore::from(&f), &segment).await,
-                Err(NookError::IndexedDb(_))
-            ));
+            let Err(error) = SegmentCache::read(&S3EventStore::from(&f), &segment).await else {
+                anyhow::bail!("corrupt S3 cache entry was admitted")
+            };
+            assert_eq!(
+                nook_core::NookFailure::from(&error),
+                nook_core::NookFailure::LocalStore(nook_core::LocalStoreFailure::Transaction)
+            );
+
+            assert!(
+                error
+                    .source()
+                    .and_then(Error::source)
+                    .and_then(Error::source)
+                    .is_some_and(|cause| cause.is::<S3RequestFailure>())
+            );
             assert!(matches!(
                 SegmentCache::load(&segment).await?,
                 Cached::Missing

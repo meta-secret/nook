@@ -6,6 +6,11 @@
 
 //! Handle registry and bound browser operations for local-folder transport.
 use super::NookLocalFolderConfig;
+use crate::storage::provider_request::store::HandleOperation;
+use crate::storage::provider_request::{
+    ProviderOperationError,
+    folder::{FolderFailure, FolderMember, FolderOperation, PickerFailure},
+};
 mod permission;
 use crate::NookDatabase;
 use crate::NookError;
@@ -62,15 +67,11 @@ pub(super) struct FolderObject<'a> {
 }
 #[derive(Clone, Copy)]
 pub(super) struct FolderCallArgument<'a> {
-    pub(super) name: &'a str,
+    pub(super) name: FolderMember,
     pub(super) argument: &'a Object,
 }
 pub(super) struct FolderPromise {
     pub(super) value: Object,
-}
-#[derive(derive_more::From)]
-pub(super) struct FolderFailure<'a> {
-    value: &'a Object,
 }
 #[derive(Clone, Copy)]
 pub(super) enum ChildLookup {
@@ -82,60 +83,67 @@ pub(super) struct ChildLookupRequest<'a> {
     pub(super) name: &'a str,
     pub(super) lookup: ChildLookup,
 }
-impl FolderFailure<'_> {
-    pub(super) fn into_error(self, context: &str) -> NookError {
-        let value = self.value;
-        let message = value
-            .as_string()
-            .or_else(|| {
-                Reflect::get(value, &JsString::from("message"))
-                    .ok()
-                    .and_then(|message| message.as_string())
-            })
-            .unwrap_or_else(|| "JavaScript error".to_owned());
-        NookError::Database(format!("{context}: {message}"))
-    }
-}
-
 impl FolderObject<'_> {
-    pub(super) fn property(&self, property: &str) -> Result<Object, NookError> {
-        let target = self.object;
-        Reflect::get(target, &JsString::from(property))
+    pub(super) fn property(&self, member: FolderMember) -> Result<Object, NookError> {
+        let property = match member {
+            FolderMember::Close => "close",
+            FolderMember::CreateWritable => "createWritable",
+            FolderMember::Done => "done",
+            FolderMember::Entries => "entries",
+            FolderMember::GetDirectoryHandle => "getDirectoryHandle",
+            FolderMember::GetFile => "getFile",
+            FolderMember::GetFileHandle => "getFileHandle",
+            FolderMember::Handle => "handle",
+            FolderMember::Kind => "kind",
+            FolderMember::Name => "name",
+            FolderMember::QueryPermission => "queryPermission",
+            FolderMember::RemoveEntry => "removeEntry",
+            FolderMember::RequestPermission => "requestPermission",
+            FolderMember::ShowDirectoryPicker => "showDirectoryPicker",
+            FolderMember::Value => "value",
+            FolderMember::Values => "values",
+            FolderMember::Write => "write",
+        };
+        Reflect::get(self.object, &JsString::from(property))
             .map(JsCast::unchecked_into)
             .map_err(|e| {
                 FolderFailure::from(e.unchecked_ref::<Object>())
-                    .into_error(&format!("Could not read {property}"))
+                    .into_error(FolderOperation::Read(member))
             })
     }
 }
 
 impl FolderObject<'_> {
-    pub(super) fn method(&self, name: &str) -> Result<FolderMethod, NookError> {
+    pub(super) fn method(&self, name: FolderMember) -> Result<FolderMethod, NookError> {
         let target = self.object;
         let value = FolderObject::from(target).property(name)?;
         if value.is_undefined() || value.is_null() {
             return Ok(FolderMethod::Unsupported);
         }
         value
-            .dyn_into::<Function>()
+            .dyn_ref::<Function>()
+            .cloned()
             .map(FolderMethod::Callable)
-            .map_err(|_| NookError::Database(format!("{name} is not a function.")))
+            .ok_or_else(|| NookError::Database(format!("{name} is not a function.")))
     }
 }
 
 impl FolderPromise {
-    pub(super) async fn resolve(self, context: &str) -> Result<Object, NookError> {
+    pub(super) async fn resolve(self, member: FolderMember) -> Result<Object, NookError> {
         let value = self.value;
         let promise: Promise = value.unchecked_into();
         JsFuture::from(promise)
             .await
             .map(JsCast::unchecked_into)
-            .map_err(|e| FolderFailure::from(e.unchecked_ref::<Object>()).into_error(context))
+            .map_err(|e| {
+                FolderFailure::from(e.unchecked_ref::<Object>())
+                    .into_error(FolderOperation::Rejected(member))
+            })
     }
 }
 
 impl FolderObject<'_> {
-    pub(super) async fn call(&self, name: &str) -> Result<Object, NookError> {
+    pub(super) async fn call(&self, name: FolderMember) -> Result<Object, NookError> {
         let target = self.object;
         let FolderMethod::Callable(function) = FolderObject::from(target).method(name)? else {
             return Err(NookError::Database(format!("{name} is missing.")));
@@ -145,11 +153,9 @@ impl FolderObject<'_> {
             .map(JsCast::unchecked_into)
             .map_err(|e| {
                 FolderFailure::from(e.unchecked_ref::<Object>())
-                    .into_error(&format!("{name} call failed"))
+                    .into_error(FolderOperation::Call(name))
             })?;
-        FolderPromise { value: promise }
-            .resolve(&format!("{name} failed"))
-            .await
+        FolderPromise { value: promise }.resolve(name).await
     }
 }
 
@@ -174,11 +180,9 @@ impl FolderObject<'_> {
             .map(JsCast::unchecked_into)
             .map_err(|e| {
                 FolderFailure::from(e.unchecked_ref::<Object>())
-                    .into_error(&format!("{name} call failed"))
+                    .into_error(FolderOperation::Call(name))
             })?;
-        FolderPromise { value: promise }
-            .resolve(&format!("{name} failed"))
-            .await
+        FolderPromise { value: promise }.resolve(name).await
     }
 }
 
@@ -191,7 +195,7 @@ impl TryFrom<ChildLookup> for Object {
         let object = Object::new();
         Reflect::set(&object, &JsString::from(name), &Boolean::from(value)).map_err(|e| {
             FolderFailure::from(e.unchecked_ref::<Object>())
-                .into_error("Could not build options object")
+                .into_error(FolderOperation::LookupOptions)
         })?;
         Ok(object)
     }
@@ -207,7 +211,7 @@ impl FolderObject<'_> {
         )
         .map_err(|e| {
             FolderFailure::from(e.unchecked_ref::<Object>())
-                .into_error("Could not build permission descriptor")
+                .into_error(FolderOperation::PermissionDescriptor)
         })?;
         Ok(object)
     }
@@ -220,7 +224,7 @@ impl LocalFolderHandles {
             .add_object_store(ObjectStore::new(STORE_NAME).key_path("id"))
             .build()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Local folder IndexedDB build error: {e:?}")))
+            .map_err(|error| HandleOperation::Open.failed(error))
     }
 }
 
@@ -229,22 +233,18 @@ impl LocalFolderHandles {
         let rexie = Self::open_database().await?;
         let transaction = rexie
             .transaction(&[STORE_NAME], TransactionMode::ReadWrite)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("Local folder clear transaction error: {e:?}"))
-            })?;
+            .map_err(|error| HandleOperation::ClearTransaction.failed(error))?;
         transaction
             .store(STORE_NAME)
-            .map_err(|e| NookError::IndexedDb(format!("Local folder clear store error: {e:?}")))?
+            .map_err(|error| HandleOperation::ClearStore.failed(error))?
             .clear()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Local folder clear error: {e:?}")))?;
+            .map_err(|error| HandleOperation::Clear.failed(error))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("Local folder clear completion error: {e:?}"))
-            })?;
+            .map_err(|error| HandleOperation::ClearFinish.failed(error))?;
         self.memory.borrow_mut().clear();
         Ok(())
     }
@@ -257,30 +257,27 @@ impl LocalFolderHandles {
         let rexie = Self::open_database().await?;
         let transaction = rexie
             .transaction(&[STORE_NAME], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("Local folder transaction error: {e:?}")))?;
+            .map_err(|error| HandleOperation::Transaction.failed(error))?;
         let store = transaction
             .store(STORE_NAME)
-            .map_err(|e| NookError::IndexedDb(format!("Local folder store error: {e:?}")))?;
+            .map_err(|error| HandleOperation::Store.failed(error))?;
         let row = Object::new();
         Reflect::set(&row, &JsString::from("id"), &JsString::from(handle_id)).map_err(|e| {
-            FolderFailure::from(e.unchecked_ref::<Object>())
-                .into_error("Could not store local folder id")
+            FolderFailure::from(e.unchecked_ref::<Object>()).into_error(FolderOperation::StoreId)
         })?;
         Reflect::set(&row, &JsString::from("handle"), handle).map_err(|e| {
             FolderFailure::from(e.unchecked_ref::<Object>())
-                .into_error("Could not store local folder handle")
+                .into_error(FolderOperation::StoreHandle)
         })?;
         store
             .put(&row, None)
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Local folder handle put error: {e:?}")))?;
+            .map_err(|error| HandleOperation::Write.failed(error))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("Local folder transaction done error: {e:?}"))
-            })?;
+            .map_err(|error| HandleOperation::Finish.failed(error))?;
         self.memory
             .borrow_mut()
             .insert(handle_id.to_owned(), handle.clone());
@@ -297,24 +294,25 @@ impl LocalFolderHandles {
         let rexie = Self::open_database().await?;
         let transaction = rexie
             .transaction(&[STORE_NAME], TransactionMode::ReadOnly)
-            .map_err(|e| NookError::IndexedDb(format!("Local folder transaction error: {e:?}")))?;
+            .map_err(|error| HandleOperation::Transaction.failed(error))?;
         let store = transaction
             .store(STORE_NAME)
-            .map_err(|e| NookError::IndexedDb(format!("Local folder store error: {e:?}")))?;
+            .map_err(|error| HandleOperation::Store.failed(error))?;
         let key = JsString::from(handle_id);
         let row = store
             .get(key.into())
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Local folder handle get error: {e:?}")))?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("Local folder transaction done error: {e:?}"))
-        })?;
+            .map_err(|error| HandleOperation::Read.failed(error))?;
+        transaction
+            .done()
+            .await
+            .map_err(|error| HandleOperation::Finish.failed(error))?;
 
         let Some(row) = row.filter(|value| !value.is_undefined() && !value.is_null()) else {
             return Ok(SavedFolderHandle::Unregistered);
         };
         let row: Object = row.unchecked_into();
-        let handle = FolderObject::from(&row).property("handle")?;
+        let handle = FolderObject::from(&row).property(FolderMember::Handle)?;
         if handle.is_undefined() || handle.is_null() {
             return Ok(SavedFolderHandle::Unregistered);
         }
@@ -333,23 +331,19 @@ impl LocalFolderHandles {
         let rexie = Self::open_database().await?;
         let transaction = rexie
             .transaction(&[STORE_NAME], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("Local folder transaction error: {e:?}")))?;
+            .map_err(|error| HandleOperation::Transaction.failed(error))?;
         let store = transaction
             .store(STORE_NAME)
-            .map_err(|e| NookError::IndexedDb(format!("Local folder store error: {e:?}")))?;
+            .map_err(|error| HandleOperation::Store.failed(error))?;
         store
             .delete(JsString::from(handle_id.as_str()).into())
             .await
-            .map_err(|e| {
-                NookError::IndexedDb(format!("Local folder handle delete error: {e:?}"))
-            })?;
+            .map_err(|error| HandleOperation::Delete.failed(error))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("Local folder transaction done error: {e:?}"))
-            })?;
+            .map_err(|error| HandleOperation::Finish.failed(error))?;
         self.memory.borrow_mut().remove(&handle_id);
         Ok(())
     }
@@ -360,7 +354,7 @@ impl NookLocalFolderConfig {
     pub(crate) fn is_supported() -> bool {
         web_sys::window().is_some_and(|window| {
             matches!(
-                FolderObject::from(&Object::from(window)).method("showDirectoryPicker"),
+                FolderObject::from(&Object::from(window)).method(FolderMember::ShowDirectoryPicker),
                 Ok(FolderMethod::Callable(_))
             )
         })
@@ -380,14 +374,24 @@ impl NookLocalFolderConfig {
 impl NookLocalFolderConfig {
     /// Show automation-specific guidance only after the actual picker
     /// rejected the request. The browser's exception text stays private.
-    fn picker_failure(navigator: &Object) -> NookError {
-        let automated = Reflect::get(navigator, &JsString::from("webdriver"))
-            .ok()
-            .and_then(|value| value.as_bool());
-        match automated {
-            Some(true) => NookError::Browser(BrowserFailure::LocalFolderAutomationUnavailable),
-            Some(false) | None => NookError::Browser(BrowserFailure::LocalFolderUnavailable),
+    fn picker_failure(navigator: &Object, source: PickerFailure) -> NookError {
+        let (guidance, automation_probe) =
+            match Reflect::get(navigator, &JsString::from("webdriver")) {
+                Ok(value) if value.as_bool() == Some(true) => {
+                    (BrowserFailure::LocalFolderAutomationUnavailable, None)
+                }
+                Ok(_) => (BrowserFailure::LocalFolderUnavailable, None),
+                Err(error) => (
+                    BrowserFailure::LocalFolderUnavailable,
+                    Some(FolderFailure::from(error.unchecked_ref::<Object>())),
+                ),
+            };
+        ProviderOperationError::Picker {
+            guidance,
+            source,
+            automation_probe,
         }
+        .into()
     }
 
     pub(crate) async fn choose() -> Result<Self, NookError> {
@@ -396,7 +400,7 @@ impl NookLocalFolderConfig {
         let navigator = window.navigator();
         let window: Object = window.into();
         let FolderMethod::Callable(picker) =
-            FolderObject::from(&window).method("showDirectoryPicker")?
+            FolderObject::from(&window).method(FolderMember::ShowDirectoryPicker)?
         else {
             return Err(NookError::Browser(BrowserFailure::LocalFolderUnsupported));
         };
@@ -408,7 +412,7 @@ impl NookLocalFolderConfig {
         )
         .map_err(|e| {
             FolderFailure::from(e.unchecked_ref::<Object>())
-                .into_error("Could not build directory picker options")
+                .into_error(FolderOperation::PickerOptions)
         })?;
         Reflect::set(
             &options,
@@ -417,18 +421,26 @@ impl NookLocalFolderConfig {
         )
         .map_err(|e| {
             FolderFailure::from(e.unchecked_ref::<Object>())
-                .into_error("Could not build directory picker options")
+                .into_error(FolderOperation::PickerOptions)
         })?;
-        let selected = picker
-            .call1(&window, &options)
-            .map_err(|_| Self::picker_failure(&navigator))?;
+        let selected = picker.call1(&window, &options).map_err(|error| {
+            Self::picker_failure(
+                &navigator,
+                PickerFailure::Call(FolderFailure::from(error.unchecked_ref::<Object>())),
+            )
+        })?;
         let handle: Object = JsFuture::from(Promise::resolve(&selected))
             .await
             .map(JsCast::unchecked_into)
-            .map_err(|_| Self::picker_failure(&navigator))?;
+            .map_err(|error| {
+                Self::picker_failure(
+                    &navigator,
+                    PickerFailure::Rejected(FolderFailure::from(error.unchecked_ref::<Object>())),
+                )
+            })?;
         let folder = OpenedLocalFolder::observe(handle).await?;
         let directory_name = FolderObject::from(&folder)
-            .property("name")?
+            .property(FolderMember::Name)?
             .as_string()
             .unwrap_or_default();
         let handle_id = Self::random_handle_id();
@@ -469,7 +481,9 @@ impl LocalFolderHandles {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod private_folders {
     use super::super::LocalFolderEventWrite;
-    use super::{FolderRegistration, LocalFolderHandles, OpenedLocalFolder};
+    use super::{
+        FolderFailure, FolderOperation, FolderRegistration, LocalFolderHandles, OpenedLocalFolder,
+    };
     use js_sys::{Boolean, Function, JsString, Object, Promise, Reflect};
     use nook_core::{EventId, EventStorageBytes, KeyringId, PlacedNamespace};
     use wasm_bindgen::JsCast;
@@ -480,7 +494,10 @@ mod private_folders {
         /// registered under that id as if the person had picked it. The same id
         /// opens the same folder again.
         pub(crate) async fn register_private_folder(&self, handle_id: &str) -> anyhow::Result<()> {
-            let fail = |error| anyhow::anyhow!("{error:?}");
+            let fail = |error| {
+                FolderFailure::from(JsCast::unchecked_ref::<Object>(&error))
+                    .into_error(FolderOperation::Fixture)
+            };
             let navigator =
                 Reflect::get(&js_sys::global(), &JsString::from("navigator")).map_err(fail)?;
             let storage = Reflect::get(&navigator, &JsString::from("storage")).map_err(fail)?;
@@ -552,6 +569,7 @@ mod private_folders {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
+    use std::error::Error;
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -584,7 +602,7 @@ mod tests {
             Reflect::set(&self.handle, &JsString::from(method), callback.as_ref()).map_err(
                 |error| {
                     FolderFailure::from(error.unchecked_ref::<Object>())
-                        .into_error("fixture method")
+                        .into_error(FolderOperation::Fixture)
                 },
             )?;
             self.callbacks.push(callback);
@@ -667,7 +685,8 @@ mod tests {
             &JsString::from("not callable"),
         )
         .map_err(|error| {
-            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture query")
+            FolderFailure::from(error.unchecked_ref::<Object>())
+                .into_error(FolderOperation::Fixture)
         })?;
         match OpenedLocalFolder::observe(fixture.handle.clone()).await {
             Err(NookError::Database(message)) => {
@@ -723,7 +742,8 @@ mod tests {
             &JsString::from("original"),
         )
         .map_err(|error| {
-            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture name")
+            FolderFailure::from(error.unchecked_ref::<Object>())
+                .into_error(FolderOperation::Fixture)
         })?;
         registry
             .store(FolderRegistration {
@@ -739,8 +759,18 @@ mod tests {
                 })
                 .await
             {
-                Err(NookError::IndexedDb(message)) => {
-                    assert!(message.starts_with("Local folder handle put error:"));
+                Err(error @ NookError::ProviderOperation(ProviderOperationError::Store(_))) => {
+                    assert!(
+                        error
+                            .to_string()
+                            .starts_with("IndexedDB error: Local folder handle put error")
+                    );
+                    assert_eq!(
+                        nook_core::NookFailure::from(&error),
+                        nook_core::NookFailure::LocalStore(
+                            nook_core::LocalStoreFailure::Transaction
+                        )
+                    );
                 }
                 Err(error) => return Err(error.into()),
                 Ok(()) => anyhow::bail!("a function-bearing object must not be structured-cloned"),
@@ -759,7 +789,7 @@ mod tests {
             let reopened = current.open_folder(handle_id).await?;
             assert_eq!(
                 FolderObject::from(&reopened)
-                    .property("name")?
+                    .property(FolderMember::Name)?
                     .as_string()
                     .as_deref(),
                 Some("original")
@@ -784,26 +814,47 @@ mod tests {
     )]
     fn browser_boundary_helpers_preserve_error_and_option_shapes() -> anyhow::Result<()> {
         let navigator = Object::new();
-        assert!(matches!(
-            NookLocalFolderConfig::picker_failure(&navigator),
-            NookError::Browser(BrowserFailure::LocalFolderUnavailable)
-        ));
+        let failure = || {
+            PickerFailure::Call(FolderFailure::from(
+                &js_sys::TypeError::new("private picker data").unchecked_into::<Object>(),
+            ))
+        };
+        let error = NookLocalFolderConfig::picker_failure(&navigator, failure());
+        assert_eq!(
+            nook_core::NookFailure::from(&error),
+            nook_core::NookFailure::Browser(BrowserFailure::LocalFolderUnavailable)
+        );
+        assert!(!format!("{error:?}").contains("private picker data"));
+        assert!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(Error::source)
+                .is_some_and(|source| source.is::<FolderFailure>()
+                    && source.to_string() == "JavaScript error (TypeError)")
+        );
         Reflect::set(
             &navigator,
             &JsString::from("webdriver"),
             &Boolean::from(true),
         )
-        .map_err(|_| anyhow::anyhow!("fixture navigator"))?;
-        assert!(matches!(
-            NookLocalFolderConfig::picker_failure(&navigator),
-            NookError::Browser(BrowserFailure::LocalFolderAutomationUnavailable)
-        ));
+        .map_err(|error| {
+            FolderFailure::from(error.unchecked_ref::<Object>())
+                .into_error(FolderOperation::Fixture)
+        })?;
+        assert_eq!(
+            nook_core::NookFailure::from(&NookLocalFolderConfig::picker_failure(
+                &navigator,
+                failure()
+            )),
+            nook_core::NookFailure::Browser(BrowserFailure::LocalFolderAutomationUnavailable)
+        );
         let string_error = JsString::from("permission denied");
         assert_eq!(
             FolderFailure::from(string_error.unchecked_ref::<Object>())
-                .into_error("query failed")
+                .into_error(FolderOperation::Rejected(FolderMember::QueryPermission))
                 .to_string(),
-            "Database error: query failed: permission denied"
+            "Database error: queryPermission failed: JavaScript error"
         );
         let object = Object::new();
         Reflect::set(
@@ -812,11 +863,14 @@ mod tests {
             &JsString::from("bad handle"),
         )
         .map_err(|error| {
-            FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture")
+            FolderFailure::from(error.unchecked_ref::<Object>())
+                .into_error(FolderOperation::Fixture)
         })?;
         assert_eq!(
-            FolderFailure::from(&object).into_error("open").to_string(),
-            "Database error: open: bad handle"
+            FolderFailure::from(&object)
+                .into_error(FolderOperation::Call(FolderMember::GetDirectoryHandle))
+                .to_string(),
+            "Database error: getDirectoryHandle call failed: JavaScript error"
         );
 
         for (lookup, expected) in [(ChildLookup::Existing, false), (ChildLookup::Create, true)] {
@@ -825,7 +879,7 @@ mod tests {
                 Reflect::get(&options, &JsString::from("create"))
                     .map_err(|error| {
                         FolderFailure::from(error.unchecked_ref::<Object>())
-                            .into_error("Could not read options object")
+                            .into_error(FolderOperation::Fixture)
                     })?
                     .as_bool()
                     .unwrap_or_default(),

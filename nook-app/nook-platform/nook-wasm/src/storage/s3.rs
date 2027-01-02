@@ -311,8 +311,7 @@ mod browser_tests {
             answer("GET", "list-type=2", 200, &page("a")),
             answer("GET", "continuation-token=a", 200, &page("b")),
             answer("GET", "continuation-token=b", 200, &page("a")),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        ])?;
         let result = S3EventStore::from(&fixture).delete_events().await;
         assert!(matches!(
             result,
@@ -359,13 +358,11 @@ mod browser_tests {
                  <CommonPrefixes><Prefix>e2e/meta-secret-nook/idn_abcdefghijk/archive/</Prefix></CommonPrefixes>\
                  </ListBucketResult>",
             ),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        ])?;
         let vaults = S3EventStore::from(&fixture)
             .storage
             .namespaces(EventLogNamespaceKind::Vault)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+            .await?;
         assert_eq!(
             vaults,
             vec![PlacedNamespace::vault(
@@ -469,13 +466,7 @@ mod browser_tests {
         }
         async fn publish(&self) -> Result<(), NookError> {
             let location = self.vault.location();
-            let event = self
-                .event
-                .checked(location)
-                .map_err(|_| NookError::S3Request {
-                    request: S3Request::ObjectWrite,
-                    failure: S3RequestFailure::MalformedResponse,
-                })?;
+            let event = self.event.checked(location)?;
             S3EventStore::from(self)
                 .publish_events(S3Publication {
                     publisher: &AppId::parse(DEVICE)?,
@@ -506,30 +497,13 @@ mod browser_tests {
             FetchRoute::ok("GET", LIST, &first.page),
             FetchRoute::ok("GET", LIST, EMPTY),
         ]);
-        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let stub = FetchStub::install(routes)?;
         let mut discovery = S3Discovery::default();
-        let ids = store
-            .discover_event_ids(&mut discovery)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let ids = store.discover_event_ids(&mut discovery).await?;
         assert_eq!(ids, BTreeSet::from([fixture.event.event_id.clone()]));
-        discovery
-            .admit(&store)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert!(
-            discovery
-                .unchanged(&store)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?
-        );
-        assert_eq!(
-            store
-                .discover_event_ids(&mut discovery)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?,
-            ids
-        );
+        discovery.admit(&store).await?;
+        assert!(discovery.unchanged(&store).await?);
+        assert_eq!(store.discover_event_ids(&mut discovery).await?, ids);
         assert!(matches!(
             store.event_ids().await,
             Err(NookError::S3Request {
@@ -566,12 +540,9 @@ mod browser_tests {
             FetchRoute::failing("PUT", "/events/", 412),
             FetchRoute::ok("GET", "/events/", str::from_utf8(&fixture.event.bytes)?),
         ]);
-        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let stub = FetchStub::install(routes)?;
         assert!(fixture.publish().await.is_err());
-        fixture
-            .publish()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        fixture.publish().await?;
         let calls = stub.calls();
         assert_eq!(
             calls
@@ -633,7 +604,7 @@ mod browser_tests {
             FetchRoute::ok("GET", LIST, &rebased.page),
             FetchRoute::ok("GET", &rebased.marker_path, &rebased.pointer),
         ]);
-        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let stub = FetchStub::install(routes)?;
         let location = fixture.vault.location();
         let mut discovery = S3Discovery::default();
         store
@@ -643,12 +614,8 @@ mod browser_tests {
                 approved: &BTreeSet::new(),
                 discovery: &mut discovery,
             })
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let ids = store
-            .discover_event_ids(&mut discovery)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+            .await?;
+        let ids = store.discover_event_ids(&mut discovery).await?;
         assert_eq!(
             ids,
             BTreeSet::from([fixture.event.event_id.clone(), rival.event_id])
@@ -696,7 +663,7 @@ mod browser_tests {
             fixture.placement()?,
         ];
         routes.extend(<[FetchRoute; 3]>::from(&first));
-        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let stub = FetchStub::install(routes)?;
         assert!(matches!(
             fixture.publish().await,
             Err(NookError::S3Request {
@@ -725,8 +692,7 @@ mod browser_tests {
             FetchRoute::failing("PUT", "/events/", 412),
             FetchRoute::ok("GET", "/events/", "different content"),
             FetchRoute::failing("GET", "/events/", 404),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        ])?;
         assert!(matches!(
             fixture.publish().await,
             Err(NookError::S3Request { request: S3Request::PlacementWrite, failure: S3RequestFailure::Answered(answer) }) if answer == nook_core::ProviderAnswer::from(reqwest::StatusCode::FORBIDDEN)
@@ -769,8 +735,7 @@ mod browser_tests {
             FetchRoute::failing("GET", "/placements/", 412),
             FetchRoute::ok("GET", "events%2F", EMPTY),
             FetchRoute::ok("GET", "placements%2F", EMPTY),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        ])?;
         assert!(store.delete_events().await.is_err());
         assert!(matches!(
             store.delete_events().await,
@@ -801,8 +766,7 @@ mod browser_tests {
             FetchRoute::ok("PUT", "/events/", ""),
             FetchRoute::failing("PUT", "/segments/", 412),
             FetchRoute::ok("GET", "/segments/", "different content"),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        ])?;
         assert!(fixture.publish().await.is_err());
         let calls = stub.calls();
         assert_eq!(calls.len(), 7);
@@ -828,20 +792,12 @@ mod browser_tests {
             FetchRoute::failing("PUT", "/events/", 403),
             FetchRoute::failing("GET", "/placements/", 403),
         ]);
-        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let stub = FetchStub::install(routes)?;
         let mut discovery = S3Discovery::default();
         let id = StoreId::parse("store_testtoken11")?;
-        S3Discovery::vault_placement(&mut discovery, &store.storage, &id)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let approved = store
-            .discover_event_ids(&mut discovery)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        discovery
-            .admit(&store)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        S3Discovery::vault_placement(&mut discovery, &store.storage, &id).await?;
+        let approved = store.discover_event_ids(&mut discovery).await?;
+        discovery.admit(&store).await?;
         let next = EventFixture::new()?;
         for expected in [S3Request::ObjectWrite, S3Request::PlacementRead] {
             assert!(matches!(
@@ -904,34 +860,19 @@ mod browser_tests {
             FetchRoute::ok("GET", &b2.marker_path, &b2.pointer),
             FetchRoute::ok("GET", &a2.marker_path, &a2.pointer),
         ]);
-        let stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let stub = FetchStub::install(routes)?;
         let mut discovery = S3Discovery::default();
-        let initial = store
-            .discover_event_ids(&mut discovery)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let initial = store.discover_event_ids(&mut discovery).await?;
         assert_eq!(initial.len(), 1);
         let expected =
             BTreeSet::from([fixture.event.event_id.clone(), next.event_id, peer.event_id]);
         for count in [9, 10] {
-            let ids = store
-                .discover_event_ids(&mut discovery)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?;
+            let ids = store.discover_event_ids(&mut discovery).await?;
             assert_eq!(ids, expected);
             assert_eq!(stub.calls().len(), count);
         }
-        discovery
-            .admit(&store)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        assert_eq!(
-            store
-                .event_ids()
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?,
-            expected
-        );
+        discovery.admit(&store).await?;
+        assert_eq!(store.event_ids().await?, expected);
         assert_eq!(stub.calls().len(), 13);
         Ok(())
     }
