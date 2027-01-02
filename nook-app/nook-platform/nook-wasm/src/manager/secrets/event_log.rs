@@ -4,6 +4,7 @@ use super::super::event_log::{
 };
 use super::super::search_catalog::extension_hint::NookExtensionLocalEventLogUpdate;
 use super::NookVaultManager;
+use crate::manager::ManagerError;
 use crate::{NookDatabase, NookReplacementConflict, NookSecurityConflict};
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{ExtensionEventLogProjection, ImportedExtensionEventLogReceipt};
@@ -122,7 +123,7 @@ impl NookVaultManager {
         let NookEventLogStorageRecord(record) = record;
         let write = nook_core::LocalEventWrite::try_from(record)?;
         Ok(String::from_utf8(write.bytes.into())
-            .map_err(|error| crate::manager::ManagerError::EventStorageUtf8(error.utf8_error()))?)
+            .map_err(|error| ManagerError::EventStorageUtf8(error.utf8_error()))?)
     }
 
     #[wasm_bindgen]

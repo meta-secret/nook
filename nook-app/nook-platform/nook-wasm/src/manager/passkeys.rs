@@ -3,6 +3,7 @@
 mod extension_vault;
 
 use super::NookVaultManager;
+use crate::manager::ManagerError;
 use crate::manager::session::DeviceAuthentication;
 use crate::{TypedInput, TypedOutput};
 use nook_core::CheckedPasskeyAssertion;
@@ -428,8 +429,8 @@ impl NookVaultManager {
 pub fn decode_website_passkey_registration_request(
     json: &str,
 ) -> Result<tsify::Ts<nook_core::PasskeyRegistrationRequest>, crate::NookRejection> {
-    let result: nook_core::PasskeyRegistrationRequest = serde_json::from_str(json)
-        .map_err(|source| crate::manager::ManagerError::PasskeyRequest(source.into()))?;
+    let result: nook_core::PasskeyRegistrationRequest =
+        serde_json::from_str(json).map_err(|source| ManagerError::PasskeyRequest(source.into()))?;
     Ok(result.encode()?)
 }
 /// Decode the external JSON message exactly once into the canonical assertion request.
@@ -441,8 +442,8 @@ pub fn decode_website_passkey_registration_request(
 pub fn decode_website_passkey_assertion_request(
     json: &str,
 ) -> Result<tsify::Ts<nook_core::WebsitePasskeyAssertionRequest>, crate::NookRejection> {
-    let result: nook_core::WebsitePasskeyAssertionRequest = serde_json::from_str(json)
-        .map_err(|source| crate::manager::ManagerError::PasskeyRequest(source.into()))?;
+    let result: nook_core::WebsitePasskeyAssertionRequest =
+        serde_json::from_str(json).map_err(|source| ManagerError::PasskeyRequest(source.into()))?;
     Ok(result.encode()?)
 }
 /// Whether the site's allow list admits a vault passkey; nook-core owns the rule.

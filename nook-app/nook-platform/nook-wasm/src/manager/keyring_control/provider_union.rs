@@ -1,6 +1,7 @@
 //! Pull the complete advertised membership history before any keyring write.
 
 use super::NookKeyringLogSyncOutcome;
+use crate::manager::ManagerError;
 use crate::manager::NookVaultManager;
 use crate::manager::event_log::ManifestWrite;
 use crate::storage::keyring_log::KeyringLogWrite;
@@ -30,7 +31,7 @@ impl NookVaultManager {
                         outcome.pulled_new_events |= merged.event_ids().len() > before;
                         Ok((merged, outcome))
                     }
-                    Err(retry) => Err(crate::manager::ManagerError::PublicationRetry {
+                    Err(retry) => Err(ManagerError::PublicationRetry {
                         retry: Box::new(retry),
                         conflict: Box::new(error),
                     }
@@ -91,7 +92,7 @@ impl NookVaultManager {
             .normalize_provider_copy(&location)
             .map_err(|error| match error {
                 nook_core::EventError::RemoteEventIdMismatch { .. } => {
-                    NookError::from(crate::manager::ManagerError::KeyringMismatch(error))
+                    NookError::from(ManagerError::KeyringMismatch(error))
                 }
                 other => other.into(),
             })?

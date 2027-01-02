@@ -7,6 +7,7 @@
 //! (`take_keyring_provider_shares`), locked or not: those providers replace
 //! its remote ones, so an added provider arrives and a removed one goes.
 
+use crate::manager::ManagerError;
 use crate::{TypedInput, TypedOutput};
 use std::mem;
 
@@ -122,7 +123,7 @@ impl NookVaultManager {
             .await?;
             taken += provider_count;
         }
-        Ok(u32::try_from(taken).map_err(crate::manager::ManagerError::ProviderShareCount)?)
+        Ok(u32::try_from(taken).map_err(ManagerError::ProviderShareCount)?)
     }
 
     /// Save sync providers for a keyring added beside the one in use,

@@ -2,6 +2,7 @@
 //! without keeping the vault manager borrowed or extending the sender lifetime.
 
 use super::NookVaultManager;
+use crate::manager::ManagerError;
 use crate::{NookRejection, TypedOutput};
 use flume::{Receiver, RecvError};
 #[cfg(test)]
@@ -64,7 +65,7 @@ impl NookVaultManager {
             .rx
             .recv_async()
             .await
-            .map_err(crate::manager::ManagerError::StatusChannel)?;
+            .map_err(ManagerError::StatusChannel)?;
         Ok(msg)
     }
 

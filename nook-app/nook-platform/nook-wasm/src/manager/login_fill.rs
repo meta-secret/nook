@@ -3,6 +3,7 @@
 use super::NookVaultManager;
 use crate::NookError;
 use crate::TypedInput;
+use crate::manager::ManagerError;
 use crate::types::{NookFocusedLoginFillCredential, NookFocusedLoginFillRequest};
 use crate::types::{NookLoginAccount, NookLoginFillCredential};
 use nook_core::{LoginHostMatch, LoginWebsiteHost, SecretId, SecretValue};
@@ -31,7 +32,7 @@ impl NookVaultManager {
         }
         .reveal()
         .map(NookFocusedLoginFillCredential::from)
-        .map_err(|source| crate::manager::ManagerError::FocusedLogin { source })
+        .map_err(|source| ManagerError::FocusedLogin { source })
         .map_err(NookError::from)
     }
 

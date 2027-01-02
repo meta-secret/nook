@@ -6,6 +6,7 @@
 use super::{BuiltVaultEvent, NookError, NookVaultManager, VaultOperation};
 use crate::EventDbSaveKeyEpoch;
 use crate::NookDatabase;
+use crate::manager::ManagerError;
 use crate::storage::event_db::{
     EpochPairAppend, EventAppend, StoredKeyEpoch, VaultEventPersistence,
 };
@@ -190,7 +191,7 @@ impl SecurityEpochRecoveryPlan {
         .seal_for(identity)
         .map_err(|error| match error {
             source @ nook_core::MultiDeviceError::AuthEnvelopesSerialize(_) => {
-                crate::manager::ManagerError::EpochEnvelope { source }.into()
+                ManagerError::EpochEnvelope { source }.into()
             }
             other => NookError::from(other),
         })
@@ -287,9 +288,9 @@ impl NookVaultManager {
             checkpoint: &checkpoint_event.event,
         })?;
         let trigger_event_yaml = EventStorageDocument::try_from(trigger_event.bytes)
-            .map_err(crate::manager::ManagerError::EventDocument)?;
+            .map_err(ManagerError::EventDocument)?;
         let checkpoint_event_yaml = EventStorageDocument::try_from(checkpoint_event.bytes)
-            .map_err(crate::manager::ManagerError::EventDocument)?;
+            .map_err(ManagerError::EventDocument)?;
         let plan = SecurityEpochRecoveryPlan {
             new_secrets_key: new_keys.secrets_key,
             new_members_key: new_keys.members_key,
@@ -354,13 +355,13 @@ impl PersistedSecurityEpochRecoveryPlan {
                     .abort(&self.plan_envelope)
                     .await
                 {
-                    return Err(crate::manager::ManagerError::EpochAbort {
+                    return Err(ManagerError::EpochAbort {
                         abort: Box::new(abort),
                         append: Box::new(error),
                     }
                     .into());
                 }
-                return Err(crate::manager::ManagerError::EpochAppend(Box::new(error)).into());
+                return Err(ManagerError::EpochAppend(Box::new(error)).into());
             }
         };
         Ok(CommittedSecurityEpochExecution {

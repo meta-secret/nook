@@ -1,5 +1,6 @@
 use super::{NookVaultManager, VaultNameState};
 use crate::NookError;
+use crate::manager::ManagerError;
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{
     AdmittedCompanionPairingApproval, CompanionExtensionPairingEndpoint,
@@ -99,14 +100,14 @@ impl NookCompanionPairingApprovalAuthority {
         {
             return Err(CompanionPairingError::VaultMismatch.into());
         }
-        let identity = manager.device_identity().map_err(|source| {
-            crate::manager::ManagerError::InstallationIdentity(Box::new(source))
-        })?;
+        let identity = manager
+            .device_identity()
+            .map_err(|source| ManagerError::InstallationIdentity(Box::new(source)))?;
         let signing = &manager.event_log.signing_public_key;
         identity
             .public_key()
             .require_matching_wire_key(&approval.request.installation.encryption_public_key)
-            .map_err(crate::manager::ManagerError::InstallationKey)?;
+            .map_err(ManagerError::InstallationKey)?;
         if identity.app_id().as_str() != approval.request.installation.app_id
             || matches!(signing, nook_core::DeviceSigningPublicKey::Unavailable)
             || signing.as_str() != approval.request.installation.signing_public_key
@@ -127,14 +128,14 @@ impl NookCompanionPairingApprovalAuthority {
         }
         let digest = providers
             .companion_pairing_manifest_digest()
-            .map_err(crate::manager::ManagerError::ProviderManifest)?;
+            .map_err(ManagerError::ProviderManifest)?;
         if approval.provider_manifest_digest != digest {
             return Err(CompanionPairingError::ProviderManifestMismatch.into());
         }
         let providers = RecipientEnvelopes::try_from(providers)
-            .map_err(crate::manager::ManagerError::ProviderCredential)?
+            .map_err(ManagerError::ProviderCredential)?
             .authenticate_for(&identity)
-            .map_err(crate::manager::ManagerError::ProviderRecipient)?;
+            .map_err(ManagerError::ProviderRecipient)?;
         Ok(NookPrevalidatedCompanionPairingApproval {
             binding: authorized.admit(),
             providers,

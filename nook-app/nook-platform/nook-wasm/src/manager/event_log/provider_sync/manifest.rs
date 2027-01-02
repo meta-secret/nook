@@ -5,6 +5,7 @@ use super::{
     BTreeSet, EventId, EventStorageBytes, NookDatabase, NookError, NookVaultManager,
     PreparedProvider, PullPurpose,
 };
+use crate::manager::ManagerError;
 use crate::manager::ProviderCacheRef;
 use crate::manager::prepared_provider::{CloudPublication, NativeAdmission};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
@@ -33,7 +34,7 @@ impl NookVaultManager {
                 self.publish_vault_manifest(&location)
                     .await
                     .map_err(|retry| {
-                        NookError::from(crate::manager::ManagerError::PublicationRetry {
+                        NookError::from(ManagerError::PublicationRetry {
                             retry: Box::new(retry),
                             conflict: Box::new(error),
                         })

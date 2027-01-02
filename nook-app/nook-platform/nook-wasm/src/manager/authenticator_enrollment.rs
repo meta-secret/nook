@@ -2,6 +2,7 @@
 
 use super::NookVaultManager;
 use super::secrets::SecretReplacementInput;
+use crate::manager::ManagerError;
 use crate::{NookError, TypedOutput};
 use nook_core::{
     AuthenticatorEnrollmentSave, AuthenticatorSecret, BackupCodeAttachMode,
@@ -58,8 +59,7 @@ impl NookVaultManager {
         codes: Zeroizing<Vec<String>>,
         mode: &str,
     ) -> Result<NookAuthenticatorBackupAttachResult, NookError> {
-        let mode = BackupCodeAttachMode::try_from(mode)
-            .map_err(crate::manager::ManagerError::BackupAttachment)?;
+        let mode = BackupCodeAttachMode::try_from(mode).map_err(ManagerError::BackupAttachment)?;
         let review = nook_core::ReviewedBackupAttachment::try_from(nook_core::BackupCodeReview {
             codes: nook_core::BackupCodeInput::from(codes.as_slice()),
             mode,

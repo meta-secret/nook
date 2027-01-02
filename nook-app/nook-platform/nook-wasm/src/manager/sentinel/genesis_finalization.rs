@@ -5,6 +5,7 @@ use crate::NookDatabase;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::SentinelDbLoadSentinelGenesisShareDelivery;
 use crate::SentinelDbSaveSentinelGenesisShareDelivery;
+use crate::manager::ManagerError;
 use crate::storage::indexed_db::SentinelFinalizationJournal;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::storage::indexed_db::StoredSentinelShareDelivery;
@@ -59,7 +60,7 @@ impl PendingSentinelGenesisFinalization {
 
     pub(crate) fn validate_for_storage(json: &str) -> Result<(), NookError> {
         let pending: Self = serde_json::from_str(json)
-            .map_err(|source| crate::manager::ManagerError::SentinelFinalization(source.into()))?;
+            .map_err(|source| ManagerError::SentinelFinalization(source.into()))?;
         let document = nook_core::VaultFormatDocument::from(pending.yaml.as_str());
         document.validate_for_storage()?;
         let request = &pending.request;
