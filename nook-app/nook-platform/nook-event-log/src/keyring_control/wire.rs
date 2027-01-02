@@ -850,14 +850,13 @@ mod tests {
     #[test]
     fn unverified_keyring_id_is_absent_from_rejection_and_sources() -> anyhow::Result<()> {
         let fixture = Fixture::new()?;
-        let signed = fixture.log.build_append(
+        let mut signed = fixture.log.build_append(
             vec![rename(fixture.founder.app.app_id(), "Renamed")],
             &fixture.founder.signing(&fixture.at),
         )?;
         let marker = "untrusted-keyring-marker";
-        let wire = String::from_utf8(Vec::from(signed.serialize_storage_yaml()?))?
-            .replace(fixture.keyring_id.as_str(), marker);
-        let altered = KeyringEvent::parse_storage_bytes(&wire.into_bytes().into())?;
+        signed.body.keyring_id = serde_yaml::from_str(marker)?;
+        let altered = KeyringEvent::parse_storage_bytes(&signed.serialize_storage_yaml()?)?;
         let Err(rejected) = fixture.log.insert(altered) else {
             anyhow::bail!("a foreign keyring event was admitted");
         };
