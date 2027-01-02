@@ -80,11 +80,9 @@ impl EventId {
 
     pub fn parse(raw: &str) -> EventResult<Self> {
         let trimmed = raw.trim();
-        let encoded = trimmed.strip_prefix(EVENT_ID_PREFIX).ok_or_else(|| {
-            EventError::EventIdMissingPrefix {
-                raw: trimmed.to_owned(),
-            }
-        })?;
+        let encoded = trimmed
+            .strip_prefix(EVENT_ID_PREFIX)
+            .ok_or(EventError::EventIdMissingPrefix)?;
         if encoded.len() != SHA256_BASE64URL_LEN {
             return Err(EventError::EventIdInvalidDigest {
                 reason: EventDigestError::EncodedLength,
@@ -185,12 +183,9 @@ impl TryFrom<String> for Ed25519Signature {
     type Error = EventError;
 
     fn try_from(encoded: String) -> EventResult<Self> {
-        let hex =
-            encoded
-                .strip_prefix("ed25519:")
-                .ok_or_else(|| EventError::SignatureMissingPrefix {
-                    raw: encoded.clone(),
-                })?;
+        let hex = encoded
+            .strip_prefix("ed25519:")
+            .ok_or(EventError::SignatureMissingPrefix)?;
         let bytes = hex::decode(hex)
             .map_err(EventError::from)?
             .as_slice()

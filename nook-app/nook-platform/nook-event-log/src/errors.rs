@@ -74,7 +74,7 @@ pub enum EventError {
     Validation(#[from] ValidationError),
 
     #[error("event id must start with sha256u:")]
-    EventIdMissingPrefix { raw: String },
+    EventIdMissingPrefix,
 
     #[error("event id digest must be 43 base64url chars")]
     EventIdInvalidDigest {
@@ -98,7 +98,7 @@ pub enum EventError {
     ParseRemoteEvent(#[source] EventStorageError),
 
     #[error("signature must start with ed25519:")]
-    SignatureMissingPrefix { raw: String },
+    SignatureMissingPrefix,
 
     #[error("invalid signature hex")]
     SignatureInvalidHex(#[source] HexEncodingError),
@@ -195,7 +195,6 @@ pub enum EventError {
 
 impl fmt::Debug for EventError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Raw inputs remain available to callers matching the typed error.
         // Nested diagnostics must not render untrusted field contents.
         fmt::Debug::fmt(&EventErrorKind::from(self), formatter)
     }
