@@ -937,7 +937,7 @@ mod tests {
             assert!(
                 failure
                     .source()
-                    .is_some_and(|cause| cause.is::<<Level as FromStr>::Err>())
+                    .is_some_and(<dyn Error + 'static>::is::<<Level as FromStr>::Err>)
             );
             assert_eq!(
                 NookFailure::from(&failure),

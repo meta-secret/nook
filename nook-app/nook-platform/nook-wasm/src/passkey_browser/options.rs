@@ -612,7 +612,7 @@ mod tests {
         };
         let cause = error
             .source()
-            .and_then(|cause| cause.source())
+            .and_then(Error::source)
             .context("missing normalization failure")?;
         assert!(matches!(
             cause.downcast_ref::<PasskeyBrowserError>(),

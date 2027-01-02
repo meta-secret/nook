@@ -275,8 +275,8 @@ impl From<serde_json::Error> for NookError {
     }
 }
 
-impl From<nook_core::RejectedVaultSync> for NookError {
-    fn from(rejection: nook_core::RejectedVaultSync) -> Self {
+impl From<Box<nook_core::RejectedVaultSync>> for NookError {
+    fn from(rejection: Box<nook_core::RejectedVaultSync>) -> Self {
         // The rejected pair returns ownership of both snapshots to the
         // caller. Only its typed cause belongs in a diagnostic chain.
         Self::RejectedVaultSync(rejection.cause)
@@ -411,9 +411,48 @@ mod tests {
         assert!(matches!(
             validation
                 .source()
-                .and_then(|source| source.downcast_ref::<ValidationError>()),
+                .and_then(<dyn Error + 'static>::downcast_ref::<ValidationError>),
             Some(ValidationError::StoreIdInvalid)
         ));
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn mismatched_stores_keep_the_sync_cause_without_returned_snapshots() -> anyhow::Result<()> {
+        use nook_core::{
+            CommonContentHash, MemoryVaultStore, VaultFailure, VaultRecordSet,
+            VaultStoreIdentityRef, VaultSyncBlob, VaultSyncError, VaultSyncErrorKind,
+            VaultSyncPair, VaultSyncSnapshot, VaultVersionWrite,
+        };
+
+        let store = |identity| -> anyhow::Result<MemoryVaultStore> {
+            let yaml = VaultRecordSet::serialize_yaml_with_store(
+                &[],
+                identity,
+                VaultVersionWrite::Initial,
+            )?;
+            let snapshot = VaultSyncSnapshot::from(VaultSyncBlob::try_from(yaml)?);
+            Ok(MemoryVaultStore::from(snapshot))
+        };
+        let pair = VaultSyncPair {
+            local: store(VaultStoreIdentityRef::Assigned("store_AAAAAAAAAAA"))?.into(),
+            remote: store(VaultStoreIdentityRef::Assigned("store_BBBBBBBBBBB"))?.into(),
+        };
+        let Err(rejected) = pair.prepare(CommonContentHash::Unknown) else {
+            anyhow::bail!("different store identities were accepted");
+        };
+        let error = NookError::from(rejected);
+        let cause = error.source().context("missing comparison failure")?;
+        assert!(matches!(
+            cause.downcast_ref::<VaultSyncError>(),
+            Some(VaultSyncError::StoreIdMismatch { .. })
+        ));
+        assert!(cause.source().is_none());
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::Vault(VaultFailure::VaultSync(VaultSyncErrorKind::StoreIdMismatch))
+        );
         Ok(())
     }
 
@@ -468,8 +507,8 @@ mod tests {
         let error = NookError::from(truncated);
         let parser = error
             .source()
-            .and_then(|cause| cause.source())
-            .and_then(|cause| cause.downcast_ref::<serde_json::Error>())
+            .and_then(Error::source)
+            .and_then(<dyn Error + 'static>::downcast_ref::<serde_json::Error>)
             .context("missing original parser error")?;
         assert!(parser.is_eof());
         assert_eq!(parser.line(), 1);
@@ -519,7 +558,7 @@ mod tests {
         assert_eq!(
             recovery
                 .source()
-                .and_then(|cause| cause.downcast_ref::<RandomError>()),
+                .and_then(<dyn Error + 'static>::downcast_ref::<RandomError>),
             Some(&random)
         );
         Ok(())
