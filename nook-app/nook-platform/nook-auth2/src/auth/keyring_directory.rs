@@ -539,7 +539,10 @@ mod tests {
     #[test]
     fn rejects_invalid_persisted_state() -> anyhow::Result<()> {
         let app_key = AppKey::generate();
-        let record = Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        let id = "idn_abcdefghijk";
+        let mut record =
+            Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
+        record.keyring_id = KeyringId::parse(id)?;
         let invalid = KeyringDirectoryV1 {
             keyrings: vec![record.clone(), record.clone()],
             ..KeyringDirectory::empty()
@@ -551,8 +554,7 @@ mod tests {
             Err(MultiDeviceError::DuplicateKeyring)
         ));
         let private = "untrusted-keyring-name";
-        let invalid_wire =
-            serde_json::to_string(&invalid)?.replace(record.keyring_id.as_str(), private);
+        let invalid_wire = serde_json::to_string(&invalid)?.replace(id, private);
         let Err(error) = KeyringDirectory::try_from(KeyringDirectoryV1::decode(&invalid_wire)?)
         else {
             anyhow::bail!("accepted duplicate ids");
