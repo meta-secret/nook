@@ -301,9 +301,9 @@ mod browser_tests {
         PendingKeyringReconciliationProgress,
     };
     use super::{Checkpoint, ReconciliationAdmission, ResolvedKeyringPersistence};
-    use crate::storage::keyring::KEYRING_DIRECTORY_KEY;
+    use crate::storage::keyring::{KEYRING_DIRECTORY_KEY, KeyringOperationError};
     use crate::{IdbPutStringRequest, NookDatabase, NookError, StoredStringRecord};
-    use nook_core::KeyringVaultEventId;
+    use nook_core::{KeyringVaultEventId, LocalStoreFailure, NookFailure};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     struct PersistenceFixture {
@@ -426,14 +426,22 @@ mod browser_tests {
             value: "{malformed",
         })
         .await?;
+        let Err(error) = fixture
+            .vault
+            .reconciliation(&fixture.committed)
+            .reconcile()
+            .await
+        else {
+            return Err(NookError::invariant("malformed directory was accepted"));
+        };
         assert!(matches!(
-            fixture
-                .vault
-                .reconciliation(&fixture.committed)
-                .reconcile()
-                .await,
-            Err(NookError::IndexedDb(_))
+            &error,
+            NookError::KeyringOperation(KeyringOperationError::DirectoryDecode(_))
         ));
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::LocalStore(LocalStoreFailure::Transaction)
+        );
         fixture.assert_marker().await?;
         assert_eq!(
             NookDatabase::idb_get_string(KEYRING_DIRECTORY_KEY).await?,
