@@ -11,11 +11,11 @@ use oxc_resolver::{
 };
 use std::io;
 use std::rc::Rc;
-#[derive(Clone, Debug, PartialEq, Eq, derive_more::From)]
-#[from(String,&str)]
-pub(crate) struct ModuleSpecifier(Rc<str>);
-
 use std::sync::Arc;
+
+#[derive(Clone, Debug, PartialEq, Eq, derive_more::From)]
+#[from(String, &str)]
+pub(crate) struct ModuleSpecifier(Rc<str>);
 
 pub(super) struct ModuleResolver {
     resolver: Resolver,
@@ -45,33 +45,35 @@ enum ModuleEntry {
     WasmRuntime,
 }
 
-impl GeneratedBindings {
-    fn entry(&self, module: &str) -> ModuleEntry {
-        match self {
-            Self::Standalone(config)
+impl ModuleSpecifier {
+    fn entry(&self, bindings: &GeneratedBindings) -> ModuleEntry {
+        let Self(module) = self;
+        let module: &str = module;
+        match bindings {
+            GeneratedBindings::Standalone(config)
                 if matches!(module, "nook-wasm" | "$app-wasm")
                     && !config.resolve_path_alias_or_base_url(module).is_empty() =>
             {
                 ModuleEntry::Authored
             }
-            Self::Declarations | Self::Standalone(_) => match module {
+            GeneratedBindings::Declarations | GeneratedBindings::Standalone(_) => match module {
                 "nook-wasm" | "$app-wasm" => ModuleEntry::WasmDeclarations,
                 _ => ModuleEntry::Authored,
             },
-            Self::AppTest => match module {
+            GeneratedBindings::AppTest => match module {
                 "nook-wasm" => ModuleEntry::WasmRuntime,
                 "$app-wasm" => ModuleEntry::WasmDeclarations,
                 _ => ModuleEntry::Authored,
             },
-            Self::AppAlias => match module {
+            GeneratedBindings::AppAlias => match module {
                 "$app-wasm" => ModuleEntry::WasmDeclarations,
                 _ => ModuleEntry::Authored,
             },
-            Self::MockAuth => match module {
+            GeneratedBindings::MockAuth => match module {
                 "nook-wasm" => ModuleEntry::WasmRuntime,
                 _ => ModuleEntry::Authored,
             },
-            Self::LocalOnly => ModuleEntry::Authored,
+            GeneratedBindings::LocalOnly => ModuleEntry::Authored,
         }
     }
 }
@@ -215,7 +217,7 @@ impl ModuleSpecifier {
             .ok_or(ModuleResolutionFailure::ParentlessSource)?;
         // Generated WASM glue is deliberately absent in a sealed source checkout.
         // Its known Rust-owned identity remains valid before the artifact is built.
-        match resolver.bindings.entry(module) {
+        match self.entry(&resolver.bindings) {
             ModuleEntry::WasmRuntime => {
                 return Ok(resolver
                     .workspace

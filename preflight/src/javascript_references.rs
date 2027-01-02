@@ -1,5 +1,5 @@
-use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure};
-use crate::javascript_scopes::ScopedBinding;
+use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure, ModuleArgument};
+use crate::javascript_scopes::{RequireOrigin, ScopedBinding};
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 pub(crate) use crate::wasm_module_sources::ModuleSpecifier;
 use std::collections::HashMap;
@@ -144,14 +144,29 @@ pub(crate) struct CheckedSource {
 
 struct Admission<'tree> {
     checked: CheckedSource,
-    calls: Vec<Node<'tree>>,
+    requires: Vec<PendingRequire<'tree>>,
+}
+
+struct PendingRequire<'tree> {
+    call: JavaScriptLiteral<'tree>,
+    callee: Node<'tree>,
+    name: JavaScriptName,
+}
+
+enum Loader {
+    Import,
+    Require,
 }
 
 impl TryFrom<JavaScriptLiteral<'_>> for CheckedSource {
     type Error = JavaScriptLiteralFailure;
 
     fn try_from(root: JavaScriptLiteral<'_>) -> Result<Self, Self::Error> {
-        let Admission { mut checked, calls } = Admission {
+        let program = root.node;
+        let Admission {
+            mut checked,
+            requires,
+        } = Admission {
             checked: Self {
                 names: HashMap::new(),
                 imports: HashMap::new(),
@@ -160,29 +175,25 @@ impl TryFrom<JavaScriptLiteral<'_>> for CheckedSource {
                 loads: HashMap::new(),
                 annotations: HashMap::new(),
             },
-            calls: Vec::new(),
+            requires: Vec::new(),
         }
-        .visit(JavaScriptLiteral {
-            node: root.node,
-            source: root.source,
-        })?;
-        // A require binding may be shadowed by a later declaration. Resolve just
-        // the candidate calls after indexing the complete set of binding names.
-        for node in calls {
-            let load = checked.admit_load(JavaScriptLiteral {
-                node,
-                source: root.source,
-            })?;
-            match load {
-                ModuleLoad::OtherCall => {}
-                ModuleLoad::StaticImport(_)
-                | ModuleLoad::StaticRequire(_)
-                | ModuleLoad::ShadowedRequire
-                | ModuleLoad::Dynamic
-                | ModuleLoad::Incomplete => {
-                    checked.loads.insert(node.into(), load);
+        .visit(root)?;
+        // The containing scope can shadow require with a later declaration.
+        let loader = match requires.as_slice() {
+            [] => return Ok(checked),
+            _ => checked.require_origin(program),
+        };
+        for PendingRequire { call, callee, name } in requires {
+            let id = call.node.into();
+            let load = match loader {
+                RequireOrigin::Ambient
+                    if ScopedBinding::root_binding_is_visible(callee, &name, &checked) =>
+                {
+                    Loader::Require.admit(call)?
                 }
-            }
+                RequireOrigin::Ambient | RequireOrigin::Local => ModuleLoad::ShadowedRequire,
+            };
+            checked.loads.insert(id, load);
         }
         Ok(checked)
     }
@@ -200,28 +211,17 @@ impl<'tree> Admission<'tree> {
         }
         let checked = &mut self.checked;
         match node.kind() {
-            "identifier"
-            | "property_identifier"
-            | "private_property_identifier"
-            | "shorthand_property_identifier"
-            | "shorthand_property_identifier_pattern"
-            | "type_identifier"
-            | "this" => {
-                let name = match node.is_missing() {
-                    true => ReferenceName::Incomplete,
-                    false => ReferenceName::Static(token.semantic_javascript_name()?.into()),
-                };
-                checked.names.insert(node.into(), name);
-            }
-            "string" | "template_string" if token.is_static_name_position() => {
-                checked
-                    .names
-                    .insert(node.into(), ReferenceName::try_from(token)?);
-            }
             "member_expression" | "subscript_expression" | "nested_type_identifier" => {
                 checked
                     .names
                     .insert(node.into(), checked.qualified_name(node));
+            }
+            "assignment_pattern" | "object_assignment_pattern" => {
+                let name = match node.child_by_field_name("left") {
+                    Some(target) => checked.name(target),
+                    None => ReferenceName::Incomplete,
+                };
+                checked.names.insert(node.into(), name);
             }
             "type_annotation" => {
                 checked
@@ -247,68 +247,39 @@ impl<'tree> Admission<'tree> {
                     .exports
                     .insert(node.into(), ExportOrigin::try_from(token)?);
             }
-            "call_expression" => self.calls.push(node),
-            _ => {}
+            "call_expression" => return self.admit_call(token),
+            _ => match ReferenceName::try_from(token)? {
+                ReferenceName::Unsupported => {}
+                name => {
+                    checked.names.insert(node.into(), name);
+                }
+            },
         }
         Ok(self)
     }
-}
 
-impl JavaScriptLiteral<'_> {
-    fn is_static_name_position(&self) -> bool {
-        let Some(parent) = self.node.parent() else {
-            return false;
+    fn admit_call(
+        mut self,
+        call: JavaScriptLiteral<'tree>,
+    ) -> Result<Self, JavaScriptLiteralFailure> {
+        let id = call.node.into();
+        let load = match call.node.child_by_field_name("function") {
+            Some(callee) if callee.kind() == "import" => Loader::Import.admit(call)?,
+            Some(callee) if callee.kind() == "identifier" => match self.checked.name(callee) {
+                ReferenceName::Static(name) if name == "require" => {
+                    self.requires.push(PendingRequire { call, callee, name });
+                    return Ok(self);
+                }
+                ReferenceName::Incomplete => ModuleLoad::Incomplete,
+                ReferenceName::Static(_) | ReferenceName::Dynamic | ReferenceName::Unsupported => {
+                    return Ok(self);
+                }
+            },
+            Some(_) => return Ok(self),
+            None => ModuleLoad::Incomplete,
         };
-        match parent.kind() {
-            "import_specifier" | "export_specifier" | "namespace_export" => true,
-            "pair" | "pair_pattern" => parent.child_by_field_name("key") == Some(self.node),
-            "subscript_expression" => parent.child_by_field_name("index") == Some(self.node),
-            _ => false,
-        }
-    }
-}
-
-impl TryFrom<JavaScriptLiteral<'_>> for ReferenceName {
-    type Error = JavaScriptLiteralFailure;
-    fn try_from(token: JavaScriptLiteral<'_>) -> Result<Self, Self::Error> {
-        let node = token.node;
-        match node.kind() {
-            _ if node.is_missing() => Ok(Self::Incomplete),
-            "template_string" if token.contains_template_substitution() => Ok(Self::Dynamic),
-            "string" | "template_string" => match token.decode_static_literal() {
-                Ok(text) => Ok(Self::Static(text.into())),
-                Err(JavaScriptLiteralFailure::InvalidDelimiter) if node.has_error() => {
-                    Ok(Self::Incomplete)
-                }
-                Err(error) => Err(error),
-            },
-            _ => Ok(Self::Dynamic),
-        }
-    }
-}
-
-enum ModuleArgument {
-    Static(ModuleSpecifier),
-    Dynamic,
-    Incomplete,
-}
-
-impl TryFrom<JavaScriptLiteral<'_>> for ModuleArgument {
-    type Error = JavaScriptLiteralFailure;
-    fn try_from(token: JavaScriptLiteral<'_>) -> Result<Self, Self::Error> {
-        let node = token.node;
-        match node.kind() {
-            _ if node.is_missing() || node.is_error() => Ok(Self::Incomplete),
-            "template_string" if token.contains_template_substitution() => Ok(Self::Dynamic),
-            "string" | "template_string" => match token.decode_static_literal() {
-                Ok(text) => Ok(Self::Static(text.into())),
-                Err(JavaScriptLiteralFailure::InvalidDelimiter) if node.has_error() => {
-                    Ok(Self::Incomplete)
-                }
-                Err(error) => Err(error),
-            },
-            _ => Ok(Self::Dynamic),
-        }
+        self.checked.loads.insert(id, load);
+        Ok(self)
     }
 }
 
@@ -390,7 +361,8 @@ impl CheckedSource {
             "subscript_expression" => match node.child_by_field_name("index") {
                 Some(index)
                     if matches!(index.kind(), "string" | "template_string")
-                        || index.is_missing() =>
+                        || index.is_missing()
+                        || index.is_error() =>
                 {
                     self.name(index)
                 }
@@ -422,8 +394,9 @@ impl CheckedSource {
         else {
             return ReferenceName::Incomplete;
         };
-        let ReferenceName::Static(owner) = self.name(object) else {
-            return ReferenceName::Unsupported;
+        let owner = match self.name(object) {
+            ReferenceName::Static(owner) => owner,
+            other => return other,
         };
         match self.member_name(node) {
             ReferenceName::Static(property) => ReferenceName::Static(owner.qualify(&property)),
@@ -467,47 +440,6 @@ impl CheckedSource {
         match self.loads.get(&node.into()) {
             Some(load) => load.clone(),
             None => ModuleLoad::OtherCall,
-        }
-    }
-
-    fn admit_load(
-        &self,
-        token: JavaScriptLiteral<'_>,
-    ) -> Result<ModuleLoad, JavaScriptLiteralFailure> {
-        let JavaScriptLiteral { node, source } = token;
-        let Some(function) = node.child_by_field_name("function") else {
-            return Ok(ModuleLoad::Incomplete);
-        };
-        let load = match function.kind() {
-            "import" => ModuleLoad::StaticImport,
-            "identifier" => {
-                let ReferenceName::Static(name) = self.name(function) else {
-                    return Ok(ModuleLoad::Incomplete);
-                };
-                match name {
-                    name if name != "require" => return Ok(ModuleLoad::OtherCall),
-                    name if !ScopedBinding::root_binding_is_visible(function, &name, self) => {
-                        return Ok(ModuleLoad::ShadowedRequire);
-                    }
-                    _ => ModuleLoad::StaticRequire,
-                }
-            }
-            _ => return Ok(ModuleLoad::OtherCall),
-        };
-        let Some(arguments) = node.child_by_field_name("arguments") else {
-            return Ok(ModuleLoad::Incomplete);
-        };
-        let mut cursor = arguments.walk();
-        let Some(node) = arguments
-            .named_children(&mut cursor)
-            .find(|child| child.kind() != "comment")
-        else {
-            return Ok(ModuleLoad::Incomplete);
-        };
-        match ModuleArgument::try_from(JavaScriptLiteral { node, source })? {
-            ModuleArgument::Static(module) => Ok(load(module)),
-            ModuleArgument::Dynamic => Ok(ModuleLoad::Dynamic),
-            ModuleArgument::Incomplete => Ok(ModuleLoad::Incomplete),
         }
     }
 
@@ -556,5 +488,71 @@ impl CheckedSource {
             ReferenceName::Dynamic | ReferenceName::Unsupported => TypeAnnotation::Other,
             ReferenceName::Incomplete => TypeAnnotation::Incomplete,
         }
+    }
+}
+
+impl Loader {
+    fn admit(self, call: JavaScriptLiteral<'_>) -> Result<ModuleLoad, JavaScriptLiteralFailure> {
+        let JavaScriptLiteral { node, source } = call;
+        let Some(arguments) = node.child_by_field_name("arguments") else {
+            return Ok(ModuleLoad::Incomplete);
+        };
+        let mut cursor = arguments.walk();
+        let Some(node) = arguments
+            .named_children(&mut cursor)
+            .find(|child| child.kind() != "comment")
+        else {
+            return Ok(ModuleLoad::Incomplete);
+        };
+        match ModuleArgument::try_from(JavaScriptLiteral { node, source })? {
+            ModuleArgument::Static(module) => Ok(match self {
+                Self::Import => ModuleLoad::StaticImport(module),
+                Self::Require => ModuleLoad::StaticRequire(module),
+            }),
+            ModuleArgument::Dynamic => Ok(ModuleLoad::Dynamic),
+            ModuleArgument::Incomplete => Ok(ModuleLoad::Incomplete),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CheckedSource, JavaScriptLiteral, ModuleLoad, ReferenceName};
+    use anyhow::Context;
+
+    #[test]
+    fn dynamic_and_incomplete_calls_do_not_hide_later_static_loads() -> anyhow::Result<()> {
+        let source = r#"import(target); require(); helper("not-a-module");
+            api[key]; api["key"]; await (import(/* module */ "$app\x2dwasm"));"#;
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
+        let tree = parser.parse(source, None).context("module call source")?;
+        let root = tree.root_node();
+        let checked = CheckedSource::try_from(JavaScriptLiteral { node: root, source })?;
+        let mut cursor = root.walk();
+        let mut expressions = root
+            .named_children(&mut cursor)
+            .map(|statement| statement.named_child(0).context("top-level expression"));
+        let dynamic = expressions.next().context("dynamic import")??;
+        let missing = expressions.next().context("incomplete require")??;
+        let other = expressions.next().context("ordinary call")??;
+        let key = expressions.next().context("variable property")??;
+        let literal = expressions.next().context("static property")??;
+        let module = expressions.next().context("wrapped import")??;
+        assert!(matches!(checked.module_load(dynamic), ModuleLoad::Dynamic));
+        assert!(matches!(
+            checked.module_load(missing),
+            ModuleLoad::Incomplete
+        ));
+        assert!(matches!(checked.module_load(other), ModuleLoad::OtherCall));
+        assert_eq!(checked.member_name(key), ReferenceName::Dynamic);
+        assert_eq!(
+            checked.member_name(literal),
+            ReferenceName::Static("key".into())
+        );
+        assert!(
+            matches!(checked.module_load(module), ModuleLoad::StaticImport(name) if name == "$app-wasm".into())
+        );
+        Ok(())
     }
 }
