@@ -3,7 +3,10 @@
 
 use super::{SentinelConfiguration, SentinelPolicy, VaultArchitecture, VaultType};
 use crate::errors::ValidationResult;
-use crate::{AppId, SentinelShareEnvelope, StoredSecretRecord, ValidationError, VaultMetaRecord};
+use crate::{
+    AppId, SentinelShareEnvelope, StoredSecretRecord, ValidationError, VaultMetaRecord,
+    VaultRecordValidationError,
+};
 use std::collections::BTreeSet;
 
 /// A checked policy says which type of record may hold the vault keys.
@@ -68,9 +71,9 @@ struct KeyInventory {
 }
 
 impl TryFrom<&[StoredSecretRecord]> for KeyInventory {
-    type Error = ValidationError;
+    type Error = VaultRecordValidationError;
 
-    fn try_from(records: &[StoredSecretRecord]) -> ValidationResult<Self> {
+    fn try_from(records: &[StoredSecretRecord]) -> Result<Self, Self::Error> {
         let mut inventory = Self {
             envelopes: DeviceEnvelopes::Absent,
             shares: Vec::new(),
@@ -78,8 +81,8 @@ impl TryFrom<&[StoredSecretRecord]> for KeyInventory {
         let mut devices = BTreeSet::<AppId>::new();
         let mut indexes = BTreeSet::new();
         for record in records {
-            let classified = VaultMetaRecord::try_from(record)
-                .map_err(|_| ValidationError::InvalidSentinelShareSet)?;
+            let classified =
+                VaultMetaRecord::try_from(record).map_err(VaultRecordValidationError::ShareSet)?;
             match classified {
                 VaultMetaRecord::Auth(..) => inventory.envelopes = DeviceEnvelopes::Present,
                 VaultMetaRecord::SentinelShare(device, share)
@@ -88,7 +91,7 @@ impl TryFrom<&[StoredSecretRecord]> for KeyInventory {
                     inventory.shares.push(share);
                 }
                 VaultMetaRecord::SentinelShare(..) => {
-                    return Err(ValidationError::InvalidSentinelShareSet);
+                    return Err(ValidationError::InvalidSentinelShareSet.into());
                 }
                 VaultMetaRecord::Secret(..)
                 | VaultMetaRecord::Member(..)
@@ -136,14 +139,20 @@ enum RecordProtection {
 }
 
 impl VaultKeyPolicy {
-    fn admit(self, records: &[StoredSecretRecord]) -> ValidationResult<RecordProtection> {
+    fn admit(
+        self,
+        records: &[StoredSecretRecord],
+    ) -> Result<RecordProtection, VaultRecordValidationError> {
         let inventory = KeyInventory::try_from(records)?;
         match self {
             Self::Simple => match inventory.shares.as_slice() {
                 [] => Ok(RecordProtection::Device),
-                [_, ..] => Err(ValidationError::SimpleVaultHasSentinelShares),
+                [_, ..] => Err(ValidationError::SimpleVaultHasSentinelShares.into()),
             },
-            Self::Sentinel(policy) => policy.admit(&inventory).map(RecordProtection::Sentinel),
+            Self::Sentinel(policy) => policy
+                .admit(&inventory)
+                .map(RecordProtection::Sentinel)
+                .map_err(Into::into),
         }
     }
 }
@@ -155,7 +164,10 @@ impl VaultArchitecture {
 
     /// A pending Sentinel projection contains no shares. Issued shares form one
     /// complete set under the validated policy and exclude full-key envelopes.
-    pub fn validate_records(&self, records: &[StoredSecretRecord]) -> ValidationResult<()> {
+    pub fn validate_records(
+        &self,
+        records: &[StoredSecretRecord],
+    ) -> Result<(), VaultRecordValidationError> {
         VaultKeyPolicy::try_from(self)?.admit(records).map(drop)
     }
 

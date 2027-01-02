@@ -54,9 +54,7 @@ impl VaultApplication {
     pub fn parse(value: &str) -> ValidationResult<Self> {
         value
             .parse()
-            .map_err(|_| ValidationError::UnknownVaultApplication {
-                application: value.to_owned(),
-            })
+            .map_err(ValidationError::UnknownVaultApplication)
     }
 
     #[must_use]
@@ -131,6 +129,7 @@ impl VaultApplication {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use strum::ParseError;
 
     #[test]
     fn production_applications_accept_only_their_vault_type() {
@@ -209,9 +208,9 @@ mod tests {
     fn legacy_migration_application_is_not_supported() {
         assert_eq!(
             VaultApplication::parse("legacy-migration"),
-            Err(ValidationError::UnknownVaultApplication {
-                application: "legacy-migration".to_owned(),
-            })
+            Err(ValidationError::UnknownVaultApplication(
+                ParseError::VariantNotFound
+            ))
         );
     }
 

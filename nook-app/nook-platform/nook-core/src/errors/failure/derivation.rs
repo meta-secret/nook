@@ -20,7 +20,28 @@ mod tests {
         VaultFormatErrorKind, VaultSyncError,
     };
 
+    use crate::{SecretPayloadErrorKind, SeedPhraseError};
+    use age::DecryptError;
     use nook_event_log::EventQuarantineReason;
+    use strum::ParseError;
+
+    #[test]
+    fn mnemonic_rejections_keep_the_original_failure_category() {
+        assert_eq!(
+            NookFailure::from(&SecretPayloadError::InvalidSeedPhrase(
+                SeedPhraseError::Empty
+            )),
+            NookFailure::Validation(ValidationKind::Bip39Empty)
+        );
+        assert_eq!(
+            NookFailure::from(&SecretPayloadError::InvalidSeedPhrase(
+                SeedPhraseError::Yaml
+            )),
+            NookFailure::Vault(VaultFailure::SecretPayload(
+                SecretPayloadErrorKind::InvalidSeedPhrase
+            ))
+        );
+    }
 
     #[test]
     fn a_wrapped_error_derives_its_innermost_reason() -> anyhow::Result<()> {
@@ -28,9 +49,9 @@ mod tests {
         for (error, failure) in [
             (
                 VaultError::Database(DatabaseError::SecretPayload(
-                    SecretPayloadError::Validation(ValidationError::UnknownVaultApplication {
-                        application: "private-app-name".to_owned(),
-                    }),
+                    SecretPayloadError::Validation(ValidationError::UnknownVaultApplication(
+                        ParseError::VariantNotFound,
+                    )),
                 )),
                 NookFailure::Validation(ValidationKind::UnknownVaultApplication),
             ),
@@ -44,7 +65,7 @@ mod tests {
             ),
             (
                 VaultError::VaultEpoch(VaultEpochError::VaultCrypto(VaultCryptoError::Age(
-                    AgeCryptoError::Decrypt("no matching keys".to_owned()),
+                    AgeCryptoError::Decrypt(DecryptError::NoMatchingKeys),
                 ))),
                 NookFailure::Crypto(CryptoFailure::Age(AgeCryptoErrorKind::Decrypt)),
             ),

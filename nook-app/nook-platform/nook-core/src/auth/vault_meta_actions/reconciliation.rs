@@ -193,7 +193,7 @@ mod tests {
     use super::*;
     use crate::{
         EventInsertStatus, MemberLabel, MultiDeviceError, SigningIdentity, SymmetricKey,
-        SymmetricKeyError, ValidationError, VaultOperation,
+        SymmetricKeyError, ValidationError, VaultError, VaultOperation,
     };
 
     #[test]
@@ -237,9 +237,9 @@ mod tests {
         vault.append(vec![vault.approval(&vault.app, &vault.signing)?])?;
         assert!(matches!(
             VerifiedVaultReconciliation::verify(VaultReconciliationRequest::from(&vault)),
-            Err(MultiDeviceError::Validation(
+            Err(VaultError::MultiDevice(MultiDeviceError::Validation(
                 ValidationError::SymmetricKeyInvalid(SymmetricKeyError::Reused)
-            ))
+            )))
         ));
         Ok(())
     }
@@ -273,7 +273,9 @@ mod tests {
             fork.advance_checkpoint()?;
             assert!(matches!(
                 VerifiedVaultReconciliation::verify(VaultReconciliationRequest::from(&fork)),
-                Err(MultiDeviceError::InvalidDeviceIdentity(_))
+                Err(VaultError::MultiDevice(
+                    MultiDeviceError::InvalidDeviceIdentity(_)
+                ))
             ));
         }
         Ok(())

@@ -6,7 +6,10 @@ use tsify::Tsify;
 
 use super::NookFailure;
 use super::report::{FailureMessage, MessageKey};
-use crate::{PasskeyAuthenticatorError, PasswordManagerImportError, ProtonPassImportError};
+use crate::{
+    PasskeyAuthenticatorError, PasswordManagerImportError, PasswordManagerImportFailure,
+    ProtonPassImportError,
+};
 
 /// Why an operation was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -108,6 +111,14 @@ impl From<PasswordManagerImportError> for PasswordImportKey {
     }
 }
 
+impl From<&PasswordManagerImportFailure> for NookFailure {
+    fn from(error: &PasswordManagerImportFailure) -> Self {
+        Self::Refusal(Refusal::PasswordImport(PasswordManagerImportError::from(
+            error,
+        )))
+    }
+}
+
 impl From<&PasswordManagerImportError> for NookFailure {
     fn from(error: &PasswordManagerImportError) -> Self {
         Self::Refusal(Refusal::PasswordImport(*error))
@@ -138,20 +149,6 @@ impl From<ProtonPassImportRefusal> for PasswordImportKey {
             ProtonPassImportRefusal::MissingDataFile
             | ProtonPassImportRefusal::InvalidExport
             | ProtonPassImportRefusal::InvalidData => Self::InvalidExport,
-        }
-    }
-}
-
-impl From<&ProtonPassImportError> for ProtonPassImportRefusal {
-    fn from(error: &ProtonPassImportError) -> Self {
-        match error {
-            ProtonPassImportError::ExportTooLarge => Self::ExportTooLarge,
-            ProtonPassImportError::EncryptedExport => Self::EncryptedExport,
-            ProtonPassImportError::InvalidPassword => Self::InvalidPassword,
-            ProtonPassImportError::UnsupportedEncryption => Self::UnsupportedEncryption,
-            ProtonPassImportError::MissingDataFile => Self::MissingDataFile,
-            ProtonPassImportError::InvalidExport(_) => Self::InvalidExport,
-            ProtonPassImportError::InvalidData => Self::InvalidData,
         }
     }
 }
@@ -247,6 +244,8 @@ mod tests {
 
     use super::*;
     use crate::proton_pass_import::ProtonPassExportError;
+    use crate::secrets::import_support::archive::{ArchiveError, ZipFailure};
+    use crate::{JsonFailure, JsonInputError};
 
     #[test]
     fn import_refusals_show_their_safe_message() {
@@ -310,7 +309,9 @@ mod tests {
                 keys::PasswordImportKey::InvalidExport,
             ),
             (
-                NookFailure::from(&Proton::InvalidData),
+                NookFailure::from(&Proton::InvalidData(JsonInputError::Rejected(
+                    JsonFailure::Data,
+                ))),
                 keys::PasswordImportKey::InvalidExport,
             ),
         ] {
@@ -322,7 +323,9 @@ mod tests {
     #[test]
     fn a_proton_export_refusal_omits_the_internal_reason() -> anyhow::Result<()> {
         let failure = NookFailure::from(&ProtonPassImportError::InvalidExport(
-            ProtonPassExportError::InvalidContents,
+            ProtonPassExportError::InvalidContents(ArchiveError::Invalid(
+                ZipFailure::InvalidArchive,
+            )),
         ));
         assert_eq!(
             serde_json::to_value(&failure)?,

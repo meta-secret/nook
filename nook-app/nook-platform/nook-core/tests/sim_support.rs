@@ -9,8 +9,7 @@ use anyhow::{Context, ensure};
 pub(crate) use harness::{EventLogDevice, JoinApplicant};
 use harness::{ProviderBuckets, push_device_outbox, union_device_from_providers};
 use nook_core::{
-    AppKey, EventId, LocalEventStore, VaultError, VaultMetaGraphProjection, VaultMetaState,
-    VaultResult,
+    AppKey, EventId, LocalEventStore, VaultMetaGraphProjection, VaultMetaState, VaultResult,
 };
 
 pub enum Answer {
@@ -113,9 +112,7 @@ impl RecordedAnswer {
         } = observation;
         let graph = device.session.store.load_graph(device.store_id())?;
         let mut state = VaultMetaState::default();
-        VaultMetaGraphProjection::from(&graph)
-            .materialize(&mut state)
-            .map_err(VaultError::from)?;
+        VaultMetaGraphProjection::from(&graph).materialize(&mut state)?;
         ensure!(
             !state.joins.contains_key(joiner.app_id()),
             "join is still pending"

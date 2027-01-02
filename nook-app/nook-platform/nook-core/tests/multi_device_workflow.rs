@@ -74,7 +74,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         approver: &genesis,
         join: join_two,
     })?;
-    records = state.to_stored_records();
+    records = state.to_stored_records()?;
 
     let device_three = AppKey::generate();
     records.push(
@@ -95,7 +95,7 @@ fn three_device_join_flow_unlocks_shared_vault_and_roster() -> anyhow::Result<()
         approver: &genesis,
         join: join_three,
     })?;
-    records = state.to_stored_records();
+    records = state.to_stored_records()?;
 
     let yaml = VaultRecordSet::serialize_yaml(&records)?;
     let yaml_str = yaml.as_str();
@@ -259,7 +259,7 @@ fn revoked_device_cannot_resolve_keys_after_yaml_roundtrip() -> anyhow::Result<(
         approver: &genesis,
         join,
     })?;
-    records = state.to_stored_records();
+    records = state.to_stored_records()?;
 
     let revoked = VaultMember::revoke_vault_member(RevokeVaultMemberRequest {
         records: &records,

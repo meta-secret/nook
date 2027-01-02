@@ -20,8 +20,9 @@ mod tests {
     }
 
     use crate::{
-        AppId, AppKey, EpochMetadataState, MemberLabelState, SecretId, SecretType,
-        StoredRecordPayload, StoredSecretRecord, VaultMetaRecord, VaultOperation,
+        AppId, AppKey, EpochMetadataState, MemberLabelState, MultiDeviceError, SecretId,
+        SecretType, StoredRecordPayload, StoredSecretRecord, VaultError, VaultMetaRecord,
+        VaultOperation,
     };
 
     use std::{io, mem};
@@ -187,7 +188,7 @@ mod tests {
                 .materialize_unlocked(&mut state, &replacement_keys.members_key)?;
             assert!(state.enrolled_devices.contains_key(device.app_id()));
             let restored = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-                records: &state.to_stored_records(),
+                records: &state.to_stored_records()?,
                 members_key: &replacement_keys.members_key,
             })?;
             assert!(matches!(restored.as_slice(), [member]
@@ -499,7 +500,7 @@ mod tests {
         assert_eq!(meta.enrolled_devices.len(), 1);
         assert!(meta.enrolled_devices.contains_key(extension.app_id()));
         let projection = VaultMetaGraphProjection::from(&graph);
-        let mut flat = VaultMetaState::try_from(meta.to_stored_records().as_slice())?;
+        let mut flat = VaultMetaState::try_from(meta.to_stored_records()?.as_slice())?;
         assert!(flat.enrolled_devices.is_empty());
         let crate::MemberRecordProjection::Updated(records) =
             projection.project_member_records(&flat, &keys.members_key)?
@@ -695,7 +696,9 @@ mod tests {
         assert!(matches!(
             VaultMetaGraphProjection::from(&history.graph)
                 .rotation_members(&crate::VaultKeys::generate()?.members_key),
-            Err(crate::MultiDeviceError::SentinelCeremonyRequired)
+            Err(VaultError::MultiDevice(
+                MultiDeviceError::SentinelCeremonyRequired
+            ))
         ));
         let self_approval = history.self_approval(revocation_id)?;
         let EventGraphInsertion { graph, status } =

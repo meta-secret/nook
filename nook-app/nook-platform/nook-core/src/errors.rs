@@ -7,6 +7,9 @@ mod vault_epoch;
 mod vault_format;
 mod vault_sync;
 
+pub use crate::secrets::secret_payload::{
+    SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult, SeedPhraseError,
+};
 pub use database::{DatabaseError, DatabaseErrorKind, DatabaseResult};
 pub(crate) use failure::RejectedS3Status;
 pub use failure::{
@@ -27,64 +30,91 @@ pub use nook_auth2::{
     DeviceKeyProtectionField, EncodedDeviceKeyProtectionField, EnrollmentError,
     EnrollmentErrorKind, EnrollmentField, MultiDeviceError, MultiDeviceErrorKind,
     MultiDeviceResult, PasswordError, PasswordErrorKind, PasswordResult, RecoveryPassphraseError,
-    RecoveryPassphraseErrorKind, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
-    ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,
+    RecoveryPassphraseErrorKind, ValidationError, ValidationKind, ValidationResult,
+    VaultCryptoError, VaultCryptoErrorKind,
 };
 pub use nook_auth2::{
     DeviceIdentityError, DeviceKeyDecryptionError, DeviceKeyDerivationError, DeviceKeyRandomError,
-    EnrollmentRandomError, ProtectionFieldError, SigningSeedError, SymmetricKeyError,
+    EnrollmentRandomError, JsonFailure, JsonInputError, ProtectionFieldError, SigningSeedError,
+    SymmetricKeyError,
 };
-pub use nook_event_log::{EventError, EventErrorKind, EventResult};
-pub use session::{SessionError, SessionErrorKind, SessionResult};
+pub use nook_event_log::{EventError, EventErrorKind, EventResult, KeyringControlError};
+pub use session::{
+    SearchCatalogError, SearchCatalogSerializationError, SessionError, SessionErrorKind,
+    SessionResult,
+};
 pub use vault_epoch::{VaultEpochError, VaultEpochErrorKind, VaultEpochResult};
-pub use vault_format::{VaultFormatError, VaultFormatErrorKind, VaultFormatResult};
+pub use vault_format::{
+    VaultFormatError, VaultFormatErrorKind, VaultFormatResult, VaultRecordError,
+    VaultRecordFailure, VaultRecordValidationError, VaultYamlError,
+};
 pub use vault_sync::{VaultSyncError, VaultSyncErrorKind};
 
 use thiserror::Error;
 
 pub type VaultResult<T> = Result<T, VaultError>;
 
+/// Authenticated history can fail before the device's membership is established.
+#[derive(Debug, Error)]
+pub enum VaultHistoryError {
+    #[error("Invalid device identity: {0}")]
+    Roster(#[source] EventError),
+    #[error("Invalid device identity: {0}")]
+    Order(#[source] EventError),
+    #[error("Invalid device identity: Missing event {0} in graph.")]
+    MissingEvent(crate::EventId),
+    #[error(
+        "Invalid device identity: Vault reconciliation requires a complete, consistent signed history."
+    )]
+    SignedHistory(#[source] EventError),
+    #[error("Invalid member id.")]
+    SigningActor(#[source] EventError),
+}
+
 #[derive(Debug, Error)]
 pub enum VaultError {
-    #[error(transparent)]
+    #[error("{0}")]
+    History(#[from] VaultHistoryError),
+
+    #[error("{0}")]
     Event(#[from] EventError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Enrollment(#[from] EnrollmentError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Validation(#[from] ValidationError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultCrypto(#[from] VaultCryptoError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultFormat(#[from] VaultFormatError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     SecretPayload(#[from] SecretPayloadError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Password(#[from] PasswordError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     MultiDevice(#[from] MultiDeviceError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Database(#[from] DatabaseError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Session(#[from] SessionError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultSync(#[from] VaultSyncError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultEpoch(#[from] VaultEpochError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Age(#[from] AgeCryptoError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     RecoveryPassphrase(#[from] RecoveryPassphraseError),
 }

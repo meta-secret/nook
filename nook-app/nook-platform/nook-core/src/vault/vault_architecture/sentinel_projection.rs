@@ -1,6 +1,7 @@
 //! Sentinel draft and share evidence projection, independent of the browser.
 use super::{SentinelConfiguration, SentinelPolicy};
 use crate::{MultiDeviceError, SentinelParticipantCount, SentinelThreshold, VaultMetaState};
+use nook_auth2::{SentinelShareError, SentinelThresholdError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use tsify::Tsify;
@@ -14,7 +15,9 @@ impl SentinelPolicy {
         let mut shares = meta.sentinel_shares.values();
         let first = shares
             .next()
-            .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+            .ok_or(MultiDeviceError::InvalidSentinelShareEncoding(
+                SentinelShareError::Invalid,
+            ))?;
         let version = first.version;
         let threshold = first.threshold;
         let required = first.required_participants;
@@ -31,10 +34,13 @@ impl SentinelPolicy {
                     || !indexes.insert(share.share_index)
             })
         {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                SentinelShareError::Invalid,
+            ));
         }
         let share_count = SentinelParticipantCount::try_from(meta.sentinel_shares.len())
-            .map_err(|_| MultiDeviceError::InvalidSentinelThreshold)?;
+            .map_err(SentinelThresholdError::Count)
+            .map_err(MultiDeviceError::InvalidSentinelThreshold)?;
         Ok(SentinelConfiguration::Enabled(Self {
             threshold,
             required_participants: required,
@@ -117,7 +123,9 @@ impl TryFrom<SentinelParticipantDraftValue> for SentinelParticipantCount {
     fn try_from(draft: SentinelParticipantDraftValue) -> Result<Self, Self::Error> {
         let raw = draft.0;
         if !raw.is_finite() || raw.fract() != 0.0 || raw < 0.0 || raw > f64::from(u8::MAX) {
-            return Err(MultiDeviceError::InvalidSentinelThreshold);
+            return Err(MultiDeviceError::InvalidSentinelThreshold(
+                SentinelThresholdError::Policy,
+            ));
         }
         Ok(Self::from(raw as u8))
     }
@@ -132,7 +140,9 @@ impl TryFrom<SentinelThresholdDraftValue> for SentinelThreshold {
     fn try_from(draft: SentinelThresholdDraftValue) -> Result<Self, Self::Error> {
         let raw = draft.0;
         if !raw.is_finite() || raw.fract() != 0.0 || raw < 0.0 || raw > f64::from(u8::MAX) {
-            return Err(MultiDeviceError::InvalidSentinelThreshold);
+            return Err(MultiDeviceError::InvalidSentinelThreshold(
+                SentinelThresholdError::Policy,
+            ));
         }
         Ok(Self::from(raw as u8))
     }

@@ -17,6 +17,7 @@ use nook_app_common::{
 };
 use nook_auth2::CredentialLabel;
 use serde::{Deserialize, Serialize};
+use std::num::TryFromIntError;
 use std::{error, fmt};
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -51,8 +52,12 @@ pub const DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS: usize = 80;
 pub struct DeviceAccessProfileVersion(ObjectVersion);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("unsupported device access profile version")]
-pub struct UnsupportedDeviceAccessProfileVersion;
+pub enum UnsupportedDeviceAccessProfileVersion {
+    #[error("unsupported device access profile version")]
+    Zero(#[from] TryFromIntError),
+    #[error("unsupported device access profile version")]
+    Unsupported,
+}
 
 impl TryFrom<u32> for DeviceAccessProfileVersion {
     type Error = UnsupportedDeviceAccessProfileVersion;
@@ -65,9 +70,9 @@ impl TryFrom<u32> for DeviceAccessProfileVersion {
         )
     )]
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-        match ObjectVersion::try_from(value) {
-            Ok(DeviceAccessProfileV1::VERSION) => Ok(Self(DeviceAccessProfileV1::VERSION)),
-            Ok(_) | Err(_) => Err(UnsupportedDeviceAccessProfileVersion),
+        match ObjectVersion::try_from(value)? {
+            DeviceAccessProfileV1::VERSION => Ok(Self(DeviceAccessProfileV1::VERSION)),
+            _ => Err(UnsupportedDeviceAccessProfileVersion::Unsupported),
         }
     }
 }
@@ -93,6 +98,8 @@ pub enum DeviceAccessProviderLabelError {
     TooLong,
     ContainsControlCharacter,
 }
+
+impl error::Error for DeviceAccessProviderLabelError {}
 
 impl fmt::Display for DeviceAccessProviderLabelError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -191,10 +198,10 @@ impl VersionFamily for DeviceAccessProfileVersions {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum DeviceAccessProfileDecodeResult {
     Current(Box<DeviceAccessProfile>),
-    Invalid,
+    Invalid(DeviceAccessProfileDecodeError),
     FutureVersion,
 }
 
@@ -585,7 +592,7 @@ mod tests {
         let profile = DeviceAccessProfile::default();
         assert_eq!(
             DeviceAccessProfileVersion::try_from(u32::MAX),
-            Err(UnsupportedDeviceAccessProfileVersion)
+            Err(UnsupportedDeviceAccessProfileVersion::Unsupported)
         );
         let serialized = serde_json::to_string(&profile)?;
         let decoded: DeviceAccessProfile = serde_json::from_str(&serialized)?;
@@ -597,52 +604,52 @@ mod tests {
         );
         assert!(serde_json::from_str::<DeviceAccessProfileV1>(r#"{"version":1}"#).is_err());
         assert!(decoded.version.is_current());
-        assert_eq!(
+        assert!(matches!(
             DeviceAccessProfile::decode(&serialized),
-            DeviceAccessProfileDecodeResult::Current(Box::new(profile))
-        );
-        assert_eq!(
+            DeviceAccessProfileDecodeResult::Current(current) if *current == profile
+        ));
+        assert!(matches!(
             DeviceAccessProfile::decode(r#"{"version":0,"verifiedVaults":[]}"#),
-            DeviceAccessProfileDecodeResult::Invalid
-        );
-        assert_eq!(
+            DeviceAccessProfileDecodeResult::Invalid(_)
+        ));
+        assert!(matches!(
             DeviceAccessProfile::decode(r#"{"version":999,"verifiedVaults":[]}"#),
             DeviceAccessProfileDecodeResult::FutureVersion
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             DeviceAccessProfile::decode("not-json"),
-            DeviceAccessProfileDecodeResult::Invalid
-        );
-        assert_eq!(
+            DeviceAccessProfileDecodeResult::Invalid(_)
+        ));
+        assert!(matches!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::Invalid
-        );
-        assert_eq!(
+            DeviceAccessProfileDecodeResult::Invalid(_)
+        ));
+        assert!(matches!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"deviceId":"","storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::Invalid
-        );
+            DeviceAccessProfileDecodeResult::Invalid(_)
+        ));
         assert!(matches!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"deviceId":"0123456789abcdef","storeId":"store_testtoken11","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
             DeviceAccessProfileDecodeResult::Current(_)
         ));
-        assert_eq!(
+        assert!(matches!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"verifiedVaults":[{"deviceId":"0123456789abcdef","storeId":"store-one","verifiedAt":"2026-01-01T00:00:00.000Z"}]}"#,
             ),
-            DeviceAccessProfileDecodeResult::Invalid
-        );
-        assert_eq!(
+            DeviceAccessProfileDecodeResult::Invalid(_)
+        ));
+        assert!(matches!(
             DeviceAccessProfile::decode(
                 r#"{"version":1,"passkey":{"providerLabel":"stale provider"},"verifiedVaults":[]}"#,
             ),
-            DeviceAccessProfileDecodeResult::Invalid
-        );
+            DeviceAccessProfileDecodeResult::Invalid(_)
+        ));
         Ok(())
     }
 

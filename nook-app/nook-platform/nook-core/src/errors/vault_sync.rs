@@ -25,6 +25,6 @@ pub enum VaultSyncError {
     #[error("Remote vault changed during write; sync conflict required.")]
     RemoteChangedDuringWrite,
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultFormat(#[from] VaultFormatError),
 }

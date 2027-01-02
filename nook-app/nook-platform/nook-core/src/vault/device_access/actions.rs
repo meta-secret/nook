@@ -83,18 +83,38 @@ impl KeyringVaultAppGrant<'_> {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum DeviceAccessProfileDecodeError {
+    #[error("Invalid device access profile version")]
+    Version(#[source] crate::JsonInputError),
+    #[error("Invalid device access profile")]
+    Profile(#[source] crate::JsonInputError),
+    #[error("Missing credential fingerprint")]
+    Fingerprint,
+}
+
 impl DeviceAccessProfileV1 {
     /// Decode a persisted device-access profile at its schema boundary.
     #[must_use]
     pub fn decode(raw: &str) -> DeviceAccessProfileDecodeResult {
-        let Ok(envelope) = serde_json::from_str::<DeviceAccessProfileVersionEnvelope>(raw) else {
-            return DeviceAccessProfileDecodeResult::Invalid;
+        let envelope = match serde_json::from_str::<DeviceAccessProfileVersionEnvelope>(raw) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                return DeviceAccessProfileDecodeResult::Invalid(
+                    DeviceAccessProfileDecodeError::Version(error.into()),
+                );
+            }
         };
         if envelope.version > DeviceAccessProfileVersions::CURRENT {
             return DeviceAccessProfileDecodeResult::FutureVersion;
         }
-        let Ok(stored) = serde_json::from_str(raw) else {
-            return DeviceAccessProfileDecodeResult::Invalid;
+        let stored = match serde_json::from_str(raw) {
+            Ok(stored) => stored,
+            Err(error) => {
+                return DeviceAccessProfileDecodeResult::Invalid(
+                    DeviceAccessProfileDecodeError::Profile(error.into()),
+                );
+            }
         };
         let profile = DeviceAccessProfileVersions::V1(stored).curr();
         match &profile.credential {
@@ -102,7 +122,9 @@ impl DeviceAccessProfileV1 {
                 if CredentialLabelPresence::from(&passkey.credential_fingerprint)
                     == CredentialLabelPresence::Blank =>
             {
-                DeviceAccessProfileDecodeResult::Invalid
+                DeviceAccessProfileDecodeResult::Invalid(
+                    DeviceAccessProfileDecodeError::Fingerprint,
+                )
             }
             DeviceCredentialProfile::Unrecorded | DeviceCredentialProfile::Passkey(_) => {
                 DeviceAccessProfileDecodeResult::Current(Box::new(profile))

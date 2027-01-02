@@ -1,7 +1,7 @@
 //! Public site evidence and the separately sealed creator platform. These
 //! observations do not participate in membership, key selection or recovery.
 
-use nook_event_log::{MemberSealedPlatform, ProvenanceSigning};
+use nook_event_log::{KeyringControlError, MemberSealedPlatform, ProvenanceSigning};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use zeroize::Zeroizing;
@@ -41,16 +41,13 @@ impl TryFrom<VaultRegistrationEvidence<'_>> for VerifiedRegistration {
             .operations
             .iter()
             .find(|operation| matches!(operation, KeyringControlOperation::VaultRegistered { .. }))
-            .ok_or_else(|| {
-                EventError::KeyringControlInvalid("expected a vault registration".to_owned())
-            })?;
+            .ok_or_else(|| EventError::from(KeyringControlError::ExpectedRegistration))?;
         match &event.body.parents {
             parents if parents == &log.applicable_heads() => {}
             _ => {
-                return Err(EventError::KeyringControlInvalid(
-                    "registration does not extend the current keyring".to_owned(),
-                )
-                .into());
+                return Err(
+                    EventError::from(KeyringControlError::RegistrationDoesNotExtend).into(),
+                );
             }
         }
         let inserted = log
@@ -62,21 +59,14 @@ impl TryFrom<VaultRegistrationEvidence<'_>> for VerifiedRegistration {
             KeyringEventInsertStatus::Pending { .. }
             | KeyringEventInsertStatus::Quarantined { .. }
             | KeyringEventInsertStatus::Duplicate => {
-                return Err(EventError::KeyringControlInvalid(
-                    "registration must apply to the current keyring".to_owned(),
-                )
-                .into());
+                return Err(EventError::from(KeyringControlError::RegistrationDoesNotApply).into());
             }
         }
         let audience = KeyringControlState::project(log)?;
         audience
             .app_members()
             .find(|(app, _)| app.keys.signing_public_key == event.body.actor_signing_public_key)
-            .ok_or_else(|| {
-                EventError::KeyringControlInvalid(
-                    "only an active app can register a vault".to_owned(),
-                )
-            })?;
+            .ok_or_else(|| EventError::from(KeyringControlError::RegistrationRequiresActiveApp))?;
         Ok(Self { event, audience })
     }
 }
@@ -122,19 +112,14 @@ impl KeyringCreationEvidence<'_> {
         let [KeyringControlOperation::KeyringCreated { founder }] =
             genesis.body.operations.as_slice()
         else {
-            return Err(
-                EventError::KeyringControlInvalid("expected keyring genesis".to_owned()).into(),
-            );
+            return Err(EventError::from(KeyringControlError::ExpectedGenesis).into());
         };
         match genesis.body.parents.as_slice() {
             [] if genesis.body.actor_signing_public_key == founder.signing_public_key
                 && crate::DeviceSigningPublicKey::from(self.signer)
                     == founder.signing_public_key => {}
             _ => {
-                return Err(EventError::KeyringControlInvalid(
-                    "expected the founding signer".to_owned(),
-                )
-                .into());
+                return Err(EventError::from(KeyringControlError::ExpectedFounder).into());
             }
         }
         genesis.validate_envelope(&genesis.body.keyring_id)?;
@@ -162,10 +147,9 @@ impl KeyringCreationEvidence<'_> {
                     registration
                 }
                 _ => {
-                    return Err(EventError::KeyringControlInvalid(
-                        "registration evidence must come from its author".to_owned(),
-                    )
-                    .into());
+                    return Err(
+                        EventError::from(KeyringControlError::RegistrationWrongAuthor).into(),
+                    );
                 }
             };
         let observation = PaddedPlatform::try_from(self.platform)?;

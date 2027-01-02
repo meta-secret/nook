@@ -14,7 +14,7 @@ use std::vec;
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum CatalogError {
-    #[error(transparent)]
+    #[error("{0}")]
     Tag(#[from] InvalidSimpleReleaseTag),
     #[error("invalid release destination")]
     Destination,

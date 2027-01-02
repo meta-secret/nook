@@ -9,7 +9,7 @@ use crate::AgeArmoredCiphertext;
 use crate::RecordTypeDeclarationV1;
 use crate::{SecretId, VaultMetaRecord, vault_format};
 
-use crate::errors::{DatabaseError, DatabaseResult, VaultFormatError};
+use crate::errors::{DatabaseError, DatabaseResult, VaultFormatError, VaultRecordError};
 use crate::secret_types::{
     SecretRecord, SecretType, SecretValue, StoredRecordPayload, StoredSecretRecord,
 };
@@ -67,7 +67,8 @@ impl TryFrom<&[StoredSecretRecord]> for ClassifiedSecrets {
         let mut secrets = Vec::new();
         for record in records {
             let row = VaultMetaRecord::try_from(record)
-                .map_err(|error| VaultFormatError::InvalidAuthRecord(error.to_string()))?;
+                .map_err(VaultRecordError::from)
+                .map_err(VaultFormatError::from)?;
             match row {
                 VaultMetaRecord::Secret(id, kind, payload) => {
                     secrets.push(EncryptedSecret { id, kind, payload });

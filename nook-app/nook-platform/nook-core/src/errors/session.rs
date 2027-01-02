@@ -1,7 +1,49 @@
 //! Incremental secret mutation errors.
 
-use nook_auth2::{SecretPayloadError, ValidationError, VaultCryptoError};
+use super::{EventError, JsonInputError, SecretPayloadError, SymmetricKeyError};
+use crate::SecretSearchCatalogBucket;
+use nook_auth2::{ValidationError, VaultCryptoError};
+use nook_i18n::keys;
+use std::num::TryFromIntError;
 use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum SearchCatalogSerializationError {
+    #[error("{0}")]
+    Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    BucketVersion(#[from] TryFromIntError),
+    #[error("hint body")]
+    HintBody(#[source] serde_json::Error),
+    #[error("signed hint")]
+    SignedHint(#[source] serde_json::Error),
+}
+
+#[derive(Debug, Error)]
+pub enum SearchCatalogError {
+    #[error("{}", keys::ErrorsKey::ValidationSymmetricKeyInvalid)]
+    IntegrityKey(#[source] SymmetricKeyError),
+    #[error("bucket {} is out of range", u8::from(*.0))]
+    BucketOutOfRange(SecretSearchCatalogBucket),
+    #[error("invalid bucket data")]
+    BucketData(#[source] JsonInputError),
+    #[error("unsupported search catalog bucket version")]
+    ZeroVersion(#[source] TryFromIntError),
+    #[error("unsupported search catalog bucket version")]
+    UnsupportedVersion,
+    #[error("catalog bucket header does not match its storage key")]
+    BucketHeaderMismatch,
+    #[error("catalog entry does not belong to its encrypted bucket")]
+    EntryBucketMismatch,
+    #[error("catalog contains a duplicate secret id")]
+    DuplicateId,
+    #[error("encrypted hint rejected")]
+    InvalidHint,
+    #[error("encrypted hint rejected")]
+    HintData(#[source] JsonInputError),
+    #[error("encrypted hint rejected")]
+    Publication(#[source] EventError),
+}
 
 pub type SessionResult<T> = Result<T, SessionError>;
 
@@ -27,17 +69,17 @@ pub enum SessionError {
     SecretAlreadyExists { id: crate::SecretId },
 
     #[error("Secret search catalog serialization failed: {0}")]
-    SearchCatalogSerialize(String),
+    SearchCatalogSerialize(#[from] SearchCatalogSerializationError),
 
     #[error("Secret search catalog is invalid: {0}")]
-    SearchCatalogInvalid(String),
+    SearchCatalogInvalid(#[from] SearchCatalogError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Validation(#[from] ValidationError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     SecretPayload(#[from] SecretPayloadError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultCrypto(#[from] VaultCryptoError),
 }
