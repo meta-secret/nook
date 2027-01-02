@@ -20,10 +20,12 @@ use crate::javascript_scopes::ScopedBinding;
 use crate::rust_wasm_names::IndexedExports;
 use crate::wasm_direct_aliases::{DirectAliasInventory, DirectWasmAliases, ImportOrigin};
 use crate::wasm_dynamic_callables::{DynamicWasmCallables, ScopedCallableInventory};
-use crate::wasm_factories::WasmInstanceFactories;
+use crate::wasm_factories::{FactoryBindings, WasmInstanceFactories};
 use crate::wasm_inventory::WasmTypeInventory;
 use crate::wasm_local_reexports::LocalWasmReexports;
-use crate::wasm_member_aliases::{AliasDescent, CallableAliasInventory, WasmMemberAliases};
+use crate::wasm_member_aliases::{
+    AliasDescent, CallableAliasInventory, MemberBinding, PatternAliases, WasmMemberAliases,
+};
 use crate::wasm_module_sources::WasmModuleSources;
 use tree_sitter::Tree;
 
@@ -85,44 +87,22 @@ impl<'a> ImportedScript<'a> {
             lines,
         } = self.imports;
         let node = tree.root_node();
-        let member_alias_receivers = WasmInstanceFactories::collect_member_alias_receiver_names(
+        let FactoryBindings {
+            scoped: scoped_wasm_factories,
+            imported: imported_wasm_factories,
+            typed_instances: scoped_wasm_instances,
+        } = WasmInstanceFactories {
             node,
             source,
-            &inventory.callable_names,
-            HashSet::new(),
-        );
-        let called_bindings = WasmInstanceFactories::collect_factory_calls_for_receivers(
-            node,
-            source,
-            &member_alias_receivers,
-            HashSet::new(),
-        );
-        let scoped_wasm_factories = WasmInstanceFactories {
-            node,
-            source,
+            source_path,
             wasm_class_bindings: &wasm_class_bindings,
-            factories: Vec::new(),
+            inventory,
         }
-        .collect_wasm_instance_factories();
-        let imported_wasm_factories =
-            WasmInstanceFactories::collect_imported_wasm_instance_factories(
-                node,
-                source,
-                source_path,
-                &inventory.type_names,
-                &called_bindings,
-                HashMap::new(),
-            );
+        .collect();
         let scoped_wasm_runtime_receivers = RuntimeReceivers::default().collect(Assignment {
             reference: node,
             source,
         });
-        let scoped_wasm_instances = WasmInstanceFactories::collect_typed_wasm_instances(
-            node,
-            source,
-            &wasm_class_bindings,
-            Vec::new(),
-        );
         let scoped_callables = ScopedCallableInventory {
             lines,
             ..Default::default()
@@ -174,20 +154,22 @@ impl<'a> ImportedScript<'a> {
 impl DynamicScopeInventory {
     #[must_use]
     fn resolve_object_aliases(mut self, traversal: DynamicAliasTraversal<'_>) -> Self {
-        self.callable = self.callable.collect_object_literal_aliases_in_tree(
-            traversal.node,
-            traversal.source,
-            traversal.source_path,
-            traversal.first_line,
-            traversal.callable_names,
-            traversal.wasm_type_names,
-            traversal.wasm_types,
-            traversal.wasm_namespace_bindings,
-            traversal.wasm_class_bindings,
-            traversal.wasm_instance_bindings,
-            &self.namespaces,
-            &self.instances,
-        );
+        self.callable = self
+            .callable
+            .collect_object_literal_aliases_in_tree(WasmMemberAliases {
+                value: traversal.node,
+                source: traversal.source,
+                source_path: traversal.source_path,
+                first_line: traversal.first_line,
+                callable_names: traversal.callable_names,
+                wasm_type_names: traversal.wasm_type_names,
+                wasm_types: traversal.wasm_types,
+                wasm_namespace_bindings: traversal.wasm_namespace_bindings,
+                wasm_class_bindings: traversal.wasm_class_bindings,
+                wasm_instance_bindings: traversal.wasm_instance_bindings,
+                scoped_wasm_namespaces: &self.namespaces,
+                scoped_wasm_instances: &self.instances,
+            });
         self
     }
 }
@@ -363,23 +345,27 @@ impl DynamicScopeInventory {
         }
         self = self.collect_bindings(request);
         let descent;
-        (self.callable, descent) = (WasmMemberAliases {
+        let member = MemberBinding {
             binding,
-            value,
-            source,
-            source_path,
-            first_line,
-            callable_names,
-            wasm_type_names,
-            wasm_types,
-            wasm_namespace_bindings,
-            wasm_class_bindings,
-            wasm_instance_bindings,
-            scoped_wasm_namespaces: &self.namespaces,
-            scoped_wasm_instances: &self.instances,
+            aliases: WasmMemberAliases {
+                value,
+                source,
+                source_path,
+                first_line,
+                callable_names,
+                wasm_type_names,
+                wasm_types,
+                wasm_namespace_bindings,
+                wasm_class_bindings,
+                wasm_instance_bindings,
+                scoped_wasm_namespaces: &self.namespaces,
+                scoped_wasm_instances: &self.instances,
+            },
+        };
+        PatternAliases {
             inventory: self.callable,
-        })
-        .collect_destructuring_aliases();
+            descent,
+        } = self.callable.collect_destructuring_aliases(member);
         if let AliasDescent::Complete = descent {
             return (self, descent);
         }
@@ -395,21 +381,7 @@ impl DynamicScopeInventory {
             | FactoryMember::OutsideScope
             | FactoryMember::DifferentBinding => {}
         }
-        self.callable = self.callable.collect_namespace_member_alias(
-            binding,
-            value,
-            source,
-            source_path,
-            first_line,
-            callable_names,
-            wasm_type_names,
-            wasm_types,
-            wasm_namespace_bindings,
-            wasm_class_bindings,
-            wasm_instance_bindings,
-            &self.namespaces,
-            &self.instances,
-        );
+        self.callable = self.callable.collect_namespace_member_alias(member);
         self.callable = self
             .callable
             .collect_named_callable_copy_alias(binding, value, source, first_line);

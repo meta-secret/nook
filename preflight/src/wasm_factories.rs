@@ -2,432 +2,628 @@ use crate::javascript_references::{
     CheckedSource, ImportStatement, JavaScriptName, ModuleSpecifier, NamespaceImport,
     ReferenceName, TypeAnnotation,
 };
-use crate::javascript_scopes::BindingProvenance;
-use crate::scan_error::SyntaxSearch;
+use crate::javascript_scopes::{BindingProvenance, ScopeAdmissionFailure, ScopedBinding};
 use crate::typescript_runtime::TypeScriptRuntimeNode;
-pub struct WasmInstanceFactories<'scan> {
-    pub node: tree_sitter::Node<'scan>,
-    pub source: &'scan CheckedSource,
-    pub wasm_class_bindings: &'scan HashMap<JavaScriptName, JavaScriptName>,
-    pub factories: Vec<ScopedBinding>,
-}
+use crate::wasm_inventory::WasmInventory;
 use crate::wasm_module_sources::inputs::ModuleSource;
+use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
 use std::collections::{HashMap, HashSet};
+use tree_sitter::Node;
 
-use crate::javascript_scopes::ScopedBinding;
-use crate::wasm_module_sources::WasmModuleSources;
+#[derive(Clone, Copy)]
+pub(super) struct WasmInstanceFactories<'scan> {
+    pub(super) node: Node<'scan>,
+    pub(super) source: &'scan CheckedSource,
+    pub(super) source_path: &'scan ModuleSource<'scan>,
+    pub(super) wasm_class_bindings: &'scan HashMap<JavaScriptName, JavaScriptName>,
+    pub(super) inventory: &'scan WasmInventory,
+}
+
+pub(super) struct FactoryBindings {
+    pub(super) scoped: Vec<ScopedBinding>,
+    pub(super) imported: HashMap<JavaScriptName, JavaScriptName>,
+    pub(super) typed_instances: Vec<ScopedBinding>,
+}
+
+#[derive(Default)]
+struct LocalBindings {
+    factories: Vec<ScopedBinding>,
+    instances: Vec<ScopedBinding>,
+    receivers: HashSet<JavaScriptName>,
+}
 
 impl WasmInstanceFactories<'_> {
-    pub fn collect_wasm_instance_factories(self) -> Vec<ScopedBinding> {
-        let Self {
-            node,
-            source,
-            wasm_class_bindings,
-            mut factories,
-        } = self;
-        if matches!(
-            node.kind(),
-            "function_declaration"
-                | "generator_function_declaration"
-                | "function_expression"
-                | "generator_function"
-                | "arrow_function"
-        ) && let Some(wasm_type) = node
-            .child_by_field_name("return_type")
-            .and_then(|return_type| {
-                WasmInstanceFactories::referenced_wasm_class(
-                    return_type,
-                    source,
-                    wasm_class_bindings,
-                )
-                .ok()
-            })
-            .or_else(|| {
-                WasmInstanceFactories::inferred_wasm_class(node, source, wasm_class_bindings).ok()
-            })
-            && let Ok(binding) = WasmInstanceFactories::callable_declaration_binding(node)
-            && let Ok(mut factory) = ScopedBinding::from_declaration(
-                binding,
-                source,
-                BindingProvenance::Class(wasm_type),
-            )
-        {
-            if matches!(
-                node.kind(),
-                "function_declaration" | "generator_function_declaration"
-            ) {
-                if let Some(scope) = node.parent() {
-                    factory.scope_start = scope.start_byte();
-                    factory.scope_end = scope.end_byte();
-                }
-                factory.declaration_end = factory.scope_start;
-            }
-            factories.push(factory);
+    pub(super) fn collect(self) -> FactoryBindings {
+        let locals = LocalBindings::default().visit(self);
+        // A call can precede the member alias that requires its return type.
+        // Resolve imports only for calls observed on those receivers.
+        let calls = FactoryCalls {
+            receivers: &locals.receivers,
+            names: HashSet::new(),
         }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            factories = (WasmInstanceFactories {
-                node: child,
-                source,
-                wasm_class_bindings,
-                factories,
-            })
-            .collect_wasm_instance_factories();
+        .visit(self);
+        let imports = ImportedFactories {
+            calls: &calls.names,
+            bindings: HashMap::new(),
         }
-        factories
-    }
-}
-
-#[rustfmt::skip]
-impl WasmInstanceFactories<'_> {
-fn inferred_wasm_class(function: tree_sitter::Node<'_>, source: &CheckedSource, classes: &HashMap<JavaScriptName, JavaScriptName>) -> Result<JavaScriptName, FactoryResolutionFailure> {
-    let body = function.child_by_field_name("body").ok_or(FactoryResolutionFailure::MissingBody)?;
-    if body.kind() == "statement_block" { Self::find_returned_wasm_class(body, source, classes) } else { Self::constructed_wasm_class(body, source, classes) }
-}
-}
-
-#[rustfmt::skip]
-impl WasmInstanceFactories<'_> {
-fn find_returned_wasm_class(node: tree_sitter::Node<'_>, source: &CheckedSource, classes: &HashMap<JavaScriptName, JavaScriptName>) -> Result<JavaScriptName, FactoryResolutionFailure> {
-    if node.kind() == "return_statement" { return Self::constructed_wasm_class(node, source, classes); }
-    if matches!(node.kind(), "function_declaration" | "function_expression" | "generator_function_declaration" | "generator_function" | "arrow_function") { return Err(FactoryResolutionFailure::NestedFunction); }
-    let mut cursor = node.walk();
-    FactoryResolutionFailure::NoConstructedClass.first_match(
-        node.named_children(&mut cursor).map(|child| Self::find_returned_wasm_class(child, source, classes))
-    )
-}
-}
-
-#[rustfmt::skip]
-impl WasmInstanceFactories<'_> {
-fn constructed_wasm_class(node: tree_sitter::Node<'_>, source: &CheckedSource, classes: &HashMap<JavaScriptName, JavaScriptName>) -> Result<JavaScriptName, FactoryResolutionFailure> {
-    if node.kind() == "new_expression" {
-        let constructor = node.child_by_field_name("constructor").ok_or(FactoryResolutionFailure::MissingBinding)?;
-        let ReferenceName::Static(name)=source.name(constructor) else {return Err(FactoryResolutionFailure::UnboundClass);};
-        return classes.get(&name).cloned().ok_or(FactoryResolutionFailure::UnboundClass);
-    }
-    let mut cursor = node.walk();
-    FactoryResolutionFailure::NoConstructedClass.first_match(
-        node.named_children(&mut cursor).map(|child| Self::constructed_wasm_class(child, source, classes))
-    )
-}
-}
-
-#[rustfmt::skip]
-impl WasmInstanceFactories<'_> {
-pub(super) fn collect_typed_wasm_instances(node: tree_sitter::Node<'_>, source: &CheckedSource, classes: &HashMap<JavaScriptName, JavaScriptName>, mut instances: Vec<ScopedBinding>) -> Vec<ScopedBinding> {
-    if matches!(node.kind(), "required_parameter" | "optional_parameter" | "public_field_definition")
-        && let Some(binding) = node.child_by_field_name("name").or_else(|| node.child_by_field_name("pattern"))
-        && let Some(annotation) = node.child_by_field_name("type").or_else(|| {
-            let mut cursor = node.walk();
-            node.named_children(&mut cursor)
-                .find(|child| child.kind() == "type_annotation")
-        })
-        && let TypeAnnotation::Plain(name)=source.annotation(annotation)
-        && let Some(wasm_type) = classes.get(&name)
-        && let Ok(mut scoped) = ScopedBinding::from_declaration(binding, source, BindingProvenance::Class(wasm_type.clone()))
-    {
-        if node.kind() == "public_field_definition"
-            && let ReferenceName::Static(name) = source.name(binding)
-        {
-            scoped.name = JavaScriptName::from("this").qualify(&name);
-            if let Some(body) = node.parent() {
-                scoped.scope_start = body.start_byte();
-                scoped.scope_end = body.end_byte();
-            }
-        }
-        instances.push(scoped);
-    }
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        instances = WasmInstanceFactories::collect_typed_wasm_instances(child, source, classes, instances);
-    }
-instances
-}
-}
-
-impl WasmInstanceFactories<'_> {
-    pub(super) fn collect_imported_wasm_instance_factories(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        source_path: &ModuleSource<'_>,
-        wasm_type_names: &HashSet<JavaScriptName>,
-        called_bindings: &HashSet<JavaScriptName>,
-        mut factories: HashMap<JavaScriptName, JavaScriptName>,
-    ) -> HashMap<JavaScriptName, JavaScriptName> {
-        if node.kind() == "import_statement"
-            && let ImportStatement::Static(import) = source.import_statement(node)
-        {
-            let module = ModuleSpecifier::from(import);
-            if let Ok(local) = WasmInstanceFactories::default_import_binding(node, source)
-                && called_bindings.contains(&local)
-                && let Ok(wasm_type) = WasmModuleSources::wasm_factory_return_type(
-                    &module,
-                    &"default".into(),
-                    source_path,
-                    wasm_type_names,
-                )
-            {
-                factories.insert(local, wasm_type);
-            }
-            factories = WasmInstanceFactories::collect_imported_factory_specifiers(
-                node,
-                source,
-                source_path,
-                &module,
-                wasm_type_names,
-                called_bindings,
-                factories,
-            );
-            return factories;
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            factories = WasmInstanceFactories::collect_imported_wasm_instance_factories(
-                child,
-                source,
-                source_path,
-                wasm_type_names,
-                called_bindings,
-                factories,
-            );
-        }
-        factories
-    }
-}
-
-impl WasmInstanceFactories<'_> {
-    fn default_import_binding(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-    ) -> Result<JavaScriptName, FactoryResolutionFailure> {
-        match source.default_import(node) {
-            ReferenceName::Static(binding) if !node.is_type_only_import() => Ok(binding),
-            _ => Err(FactoryResolutionFailure::NotDefaultImport),
+        .visit(self);
+        FactoryBindings {
+            scoped: locals.factories,
+            imported: imports.bindings,
+            typed_instances: locals.instances,
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-impl WasmInstanceFactories<'_> {
-    fn collect_imported_factory_specifiers(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        source_path: &ModuleSource<'_>,
-        module: &ModuleSpecifier,
-        wasm_type_names: &HashSet<JavaScriptName>,
-        called_bindings: &HashSet<JavaScriptName>,
-        mut factories: HashMap<JavaScriptName, JavaScriptName>,
-    ) -> HashMap<JavaScriptName, JavaScriptName> {
-        if node.kind() == "namespace_import"
-            && let NamespaceImport::Bound(local) = source.namespace_import(node)
-        {
-            for called in called_bindings {
-                let ReferenceName::Static(imported) = called.member_of(&local) else {
-                    continue;
-                };
-                if let Ok(wasm_type) = WasmModuleSources::wasm_factory_return_type(
-                    module,
-                    &imported,
-                    source_path,
-                    wasm_type_names,
-                ) {
-                    factories.insert(called.clone(), wasm_type);
-                }
-            }
-            return factories;
-        }
-        if node.kind() == "import_specifier"
-            && !node.is_type_only_import()
-            && let Some(imported_node) = node.child_by_field_name("name")
-            && let ReferenceName::Static(imported_name) = source.name(imported_node)
-        {
-            let local_node = node.child_by_field_name("alias").unwrap_or(imported_node);
-            if let ReferenceName::Static(local_name) = source.name(local_node)
-                && called_bindings.contains(&local_name)
-                && let Ok(wasm_type) = WasmModuleSources::wasm_factory_return_type(
-                    module,
-                    &imported_name,
-                    source_path,
-                    wasm_type_names,
-                )
-            {
-                factories.insert(local_name, wasm_type);
-            }
-            return factories;
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            factories = WasmInstanceFactories::collect_imported_factory_specifiers(
-                child,
-                source,
-                source_path,
-                module,
-                wasm_type_names,
-                called_bindings,
-                factories,
-            );
-        }
-        factories
-    }
+enum FunctionShape {
+    Declaration,
+    Expression,
+    Method,
+    Other,
 }
 
-impl WasmInstanceFactories<'_> {
-    pub(super) fn collect_member_alias_receiver_names(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        callable_names: &HashSet<JavaScriptName>,
-        mut receivers: HashSet<JavaScriptName>,
-    ) -> HashSet<JavaScriptName> {
-        if matches!(node.kind(), "variable_declarator" | "assignment_expression")
-            && let Some(value) = node
-                .child_by_field_name("value")
-                .or_else(|| node.child_by_field_name("right"))
-            && let value = value.runtime_expression()
-            && matches!(value.kind(), "member_expression" | "subscript_expression")
-            && let Some(object) = value.child_by_field_name("object")
-            && object.kind() == "identifier"
-            && let ReferenceName::Static(callable_name) = source.member_name(value)
-            && callable_names.contains(&callable_name)
-            && let ReferenceName::Static(receiver_name) = source.name(object)
-        {
-            receivers.insert(receiver_name);
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            receivers = WasmInstanceFactories::collect_member_alias_receiver_names(
-                child,
-                source,
-                callable_names,
-                receivers,
-            );
-        }
-        receivers
-    }
-}
-
-impl WasmInstanceFactories<'_> {
-    pub(super) fn collect_factory_calls_for_receivers(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        receivers: &HashSet<JavaScriptName>,
-        mut called_bindings: HashSet<JavaScriptName>,
-    ) -> HashSet<JavaScriptName> {
-        if matches!(node.kind(), "member_expression" | "subscript_expression")
-            && let Some(object) = node.child_by_field_name("object")
-            && let Ok(factory_name) = WasmInstanceFactories::called_identifier(object, source)
-        {
-            called_bindings.insert(factory_name);
-        }
-        if matches!(node.kind(), "variable_declarator" | "assignment_expression")
-            && let Some(binding) = node
-                .child_by_field_name("name")
-                .or_else(|| node.child_by_field_name("left"))
-            && let ReferenceName::Static(binding_name) = source.name(binding)
-            && receivers.contains(&binding_name)
-            && let Some(value) = node
-                .child_by_field_name("value")
-                .or_else(|| node.child_by_field_name("right"))
-            && let Ok(factory_name) = WasmInstanceFactories::called_identifier(value, source)
-        {
-            called_bindings.insert(factory_name);
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            called_bindings = WasmInstanceFactories::collect_factory_calls_for_receivers(
-                child,
-                source,
-                receivers,
-                called_bindings,
-            );
-        }
-        called_bindings
-    }
-}
-
-impl WasmInstanceFactories<'_> {
-    fn called_identifier(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-    ) -> Result<JavaScriptName, FactoryResolutionFailure> {
-        let node = node.runtime_expression();
-        if node.kind() == "await_expression" {
-            let mut cursor = node.walk();
-            return FactoryResolutionFailure::NotInvocation.first_match(
-                node.named_children(&mut cursor)
-                    .map(|child| Self::called_identifier(child, source)),
-            );
-        }
-        if node.kind() != "call_expression" {
-            return Err(FactoryResolutionFailure::NotInvocation);
-        }
-        let function = node
-            .child_by_field_name("function")
-            .ok_or(FactoryResolutionFailure::MissingBinding)?;
-        if !matches!(function.kind(), "identifier" | "member_expression") {
-            return Err(FactoryResolutionFailure::NotInvocation);
-        }
-        match source.name(function) {
-            ReferenceName::Static(name) => Ok(name),
-            _ => Err(FactoryResolutionFailure::NotInvocation),
+impl From<Node<'_>> for FunctionShape {
+    fn from(node: Node<'_>) -> Self {
+        match node.kind() {
+            "function_declaration" | "generator_function_declaration" => Self::Declaration,
+            "function_expression" | "generator_function" | "arrow_function" => Self::Expression,
+            "method_definition" => Self::Method,
+            _ => Self::Other,
         }
     }
 }
 
-impl WasmInstanceFactories<'_> {
-    fn callable_declaration_binding(
-        node: tree_sitter::Node<'_>,
-    ) -> Result<tree_sitter::Node<'_>, FactoryResolutionFailure> {
-        if let Some(name) = node.child_by_field_name("name") {
-            return Ok(name);
-        }
-        let declarator = node
-            .parent()
-            .ok_or(FactoryResolutionFailure::MissingBinding)?;
-        if declarator.kind() != "variable_declarator" {
-            return Err(FactoryResolutionFailure::MissingBinding);
-        }
-        declarator
-            .child_by_field_name("name")
-            .ok_or(FactoryResolutionFailure::MissingBinding)
-    }
+enum ReturnAnnotation {
+    WasmClass(JavaScriptName),
+    OtherType,
+    Absent,
+    Incomplete,
 }
 
-impl WasmInstanceFactories<'_> {
-    fn referenced_wasm_class(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        wasm_class_bindings: &HashMap<JavaScriptName, JavaScriptName>,
-    ) -> Result<JavaScriptName, FactoryResolutionFailure> {
-        let actual = match source.annotation(node) {
-            TypeAnnotation::Plain(name) | TypeAnnotation::Promise(name) => name,
-            TypeAnnotation::Other | TypeAnnotation::Incomplete => {
-                return Err(FactoryResolutionFailure::UnboundClass);
-            }
-        };
-        wasm_class_bindings
-            .get(&actual)
-            .cloned()
-            .ok_or(FactoryResolutionFailure::UnboundClass)
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-enum FactoryResolutionFailure {
-    #[error("missing factory body")]
-    MissingBody,
-    #[error("nested function")]
-    NestedFunction,
-    #[error("no constructed class")]
+enum FactoryEvidence {
+    Annotated(JavaScriptName),
+    Inferred(JavaScriptName),
     NoConstructedClass,
-    #[error("missing factory binding")]
-    MissingBinding,
-    #[error("unbound WASM class")]
-    UnboundClass,
-    #[error("not a default import")]
-    NotDefaultImport,
-    #[error("not a factory invocation")]
-    NotInvocation,
+    Incomplete,
 }
 
-impl SyntaxSearch for FactoryResolutionFailure {}
+#[derive(Clone, Copy)]
+enum ReturnPosition {
+    Statement,
+    Returned,
+}
+
+impl WasmInstanceFactories<'_> {
+    fn return_annotation(self) -> ReturnAnnotation {
+        let Some(node) = self.node.child_by_field_name("return_type") else {
+            return ReturnAnnotation::Absent;
+        };
+        let name = match self.source.annotation(node) {
+            TypeAnnotation::Plain(name) | TypeAnnotation::Promise(name) => name,
+            TypeAnnotation::Other => return ReturnAnnotation::OtherType,
+            TypeAnnotation::Incomplete => return ReturnAnnotation::Incomplete,
+        };
+        match self.wasm_class_bindings.get(&name) {
+            Some(class) => ReturnAnnotation::WasmClass(class.clone()),
+            None => ReturnAnnotation::OtherType,
+        }
+    }
+
+    fn factory_evidence(self) -> FactoryEvidence {
+        match self.return_annotation() {
+            ReturnAnnotation::WasmClass(class) => return FactoryEvidence::Annotated(class),
+            ReturnAnnotation::Incomplete => return FactoryEvidence::Incomplete,
+            ReturnAnnotation::Absent | ReturnAnnotation::OtherType => {}
+        }
+        let Some(body) = self.node.child_by_field_name("body") else {
+            return FactoryEvidence::Incomplete;
+        };
+        let position = match body.kind() {
+            "statement_block" => ReturnPosition::Statement,
+            _ => ReturnPosition::Returned,
+        };
+        Self { node: body, ..self }.returned_class(position)
+    }
+
+    fn returned_class(self, position: ReturnPosition) -> FactoryEvidence {
+        // A returned callback or object method has its own return context.
+        match FunctionShape::from(self.node) {
+            FunctionShape::Declaration | FunctionShape::Expression | FunctionShape::Method => {
+                return FactoryEvidence::NoConstructedClass;
+            }
+            FunctionShape::Other => {}
+        }
+        let position = match self.node.kind() {
+            "return_statement" => ReturnPosition::Returned,
+            "new_expression" if matches!(position, ReturnPosition::Returned) => {
+                return self.constructed_class();
+            }
+            _ if self.node.is_missing() => return FactoryEvidence::Incomplete,
+            _ => position,
+        };
+        let mut cursor = self.node.walk();
+        let mut evidence = FactoryEvidence::NoConstructedClass;
+        for node in self.node.named_children(&mut cursor) {
+            match (Self { node, ..self }).returned_class(position) {
+                found @ (FactoryEvidence::Inferred(_) | FactoryEvidence::Annotated(_)) => {
+                    return found;
+                }
+                FactoryEvidence::Incomplete => evidence = FactoryEvidence::Incomplete,
+                FactoryEvidence::NoConstructedClass => {}
+            }
+        }
+        evidence
+    }
+
+    fn constructed_class(self) -> FactoryEvidence {
+        let Some(constructor) = self.node.child_by_field_name("constructor") else {
+            return FactoryEvidence::Incomplete;
+        };
+        match self.source.name(constructor) {
+            ReferenceName::Static(name) => match self.wasm_class_bindings.get(&name) {
+                Some(class) => FactoryEvidence::Inferred(class.clone()),
+                None => FactoryEvidence::NoConstructedClass,
+            },
+            ReferenceName::Dynamic | ReferenceName::Unsupported => {
+                FactoryEvidence::NoConstructedClass
+            }
+            ReferenceName::Incomplete => FactoryEvidence::Incomplete,
+        }
+    }
+}
+
+impl LocalBindings {
+    #[must_use]
+    fn visit(mut self, site: WasmInstanceFactories<'_>) -> Self {
+        self = match FunctionShape::from(site.node) {
+            shape @ (FunctionShape::Declaration | FunctionShape::Expression) => {
+                self.factory(FactoryFunction { site, shape })
+            }
+            FunctionShape::Other | FunctionShape::Method => match site.node.kind() {
+                "required_parameter" | "optional_parameter" | "public_field_definition" => {
+                    self.typed_instance(site)
+                }
+                "variable_declarator" | "assignment_expression" => self.receiver(site),
+                _ => self,
+            },
+        };
+        let mut cursor = site.node.walk();
+        for node in site.node.named_children(&mut cursor) {
+            self = self.visit(WasmInstanceFactories { node, ..site });
+        }
+        self
+    }
+
+    #[must_use]
+    fn factory(mut self, function: FactoryFunction<'_>) -> Self {
+        let FactoryFunction { site, shape } = function;
+        let class = match site.factory_evidence() {
+            FactoryEvidence::Annotated(class) | FactoryEvidence::Inferred(class) => class,
+            FactoryEvidence::NoConstructedClass | FactoryEvidence::Incomplete => return self,
+        };
+        let binding = match site.node.child_by_field_name("name") {
+            Some(binding) => binding,
+            None => match site
+                .node
+                .parent()
+                .filter(|parent| parent.kind() == "variable_declarator")
+                .and_then(|parent| parent.child_by_field_name("name"))
+            {
+                Some(binding) => binding,
+                None => return self,
+            },
+        };
+        let mut factory = match ScopedBinding::from_declaration(
+            binding,
+            site.source,
+            BindingProvenance::Class(class),
+        ) {
+            Ok(factory) => factory,
+            Err(
+                ScopeAdmissionFailure::MissingDeclaration
+                | ScopeAdmissionFailure::MissingFunctionBody
+                | ScopeAdmissionFailure::NoEnclosingScope
+                | ScopeAdmissionFailure::UnsupportedBinding,
+            ) => return self,
+        };
+        if let FunctionShape::Declaration = shape {
+            let Some(scope) = site.node.parent() else {
+                return self;
+            };
+            factory.scope_start = scope.start_byte();
+            factory.scope_end = scope.end_byte();
+            factory.declaration_end = factory.scope_start;
+        }
+        self.factories.push(factory);
+        self
+    }
+
+    #[must_use]
+    fn typed_instance(mut self, site: WasmInstanceFactories<'_>) -> Self {
+        let node = site.node;
+        let Some(binding) = node
+            .child_by_field_name("name")
+            .or_else(|| node.child_by_field_name("pattern"))
+        else {
+            return self;
+        };
+        let Some(annotation) = node.child_by_field_name("type") else {
+            return self;
+        };
+        let TypeAnnotation::Plain(name) = site.source.annotation(annotation) else {
+            return self;
+        };
+        let Some(class) = site.wasm_class_bindings.get(&name) else {
+            return self;
+        };
+        let mut instance = match ScopedBinding::from_declaration(
+            binding,
+            site.source,
+            BindingProvenance::Class(class.clone()),
+        ) {
+            Ok(instance) => instance,
+            Err(
+                ScopeAdmissionFailure::MissingDeclaration
+                | ScopeAdmissionFailure::MissingFunctionBody
+                | ScopeAdmissionFailure::NoEnclosingScope
+                | ScopeAdmissionFailure::UnsupportedBinding,
+            ) => return self,
+        };
+        if let "public_field_definition" = node.kind() {
+            let Some(body) = node.parent() else {
+                return self;
+            };
+            instance.name = JavaScriptName::from("this").qualify(&instance.name);
+            instance.scope_start = body.start_byte();
+            instance.scope_end = body.end_byte();
+        }
+        self.instances.push(instance);
+        self
+    }
+
+    #[must_use]
+    fn receiver(mut self, site: WasmInstanceFactories<'_>) -> Self {
+        let Some(value) = site
+            .node
+            .child_by_field_name("value")
+            .or_else(|| site.node.child_by_field_name("right"))
+        else {
+            return self;
+        };
+        let value = value.runtime_expression();
+        let Some(receiver) = value
+            .child_by_field_name("object")
+            .filter(|node| node.kind() == "identifier")
+        else {
+            return self;
+        };
+        match site.source.member_name(value) {
+            ReferenceName::Static(method) if site.inventory.callable_names.contains(&method) => {}
+            ReferenceName::Static(_)
+            | ReferenceName::Dynamic
+            | ReferenceName::Incomplete
+            | ReferenceName::Unsupported => return self,
+        }
+        if let ReferenceName::Static(name) = site.source.name(receiver) {
+            self.receivers.insert(name);
+        }
+        self
+    }
+}
+
+struct FactoryFunction<'scan> {
+    site: WasmInstanceFactories<'scan>,
+    shape: FunctionShape,
+}
+
+struct FactoryCalls<'scan> {
+    receivers: &'scan HashSet<JavaScriptName>,
+    names: HashSet<JavaScriptName>,
+}
+
+impl FactoryCalls<'_> {
+    fn assigned_call(&self, site: WasmInstanceFactories<'_>) -> ReferenceName {
+        let node = site.node;
+        let Some(binding) = node
+            .child_by_field_name("name")
+            .or_else(|| node.child_by_field_name("left"))
+        else {
+            return ReferenceName::Incomplete;
+        };
+        match site.source.name(binding) {
+            ReferenceName::Static(name) if self.receivers.contains(&name) => {}
+            ReferenceName::Static(_) | ReferenceName::Unsupported => {
+                return ReferenceName::Unsupported;
+            }
+            ReferenceName::Dynamic => return ReferenceName::Dynamic,
+            ReferenceName::Incomplete => return ReferenceName::Incomplete,
+        }
+        match node
+            .child_by_field_name("value")
+            .or_else(|| node.child_by_field_name("right"))
+        {
+            Some(value) => site.called_identifier(value),
+            None => ReferenceName::Incomplete,
+        }
+    }
+
+    #[must_use]
+    fn visit(mut self, site: WasmInstanceFactories<'_>) -> Self {
+        let node = site.node;
+        let call = match node.kind() {
+            "member_expression" | "subscript_expression" => {
+                match node.child_by_field_name("object") {
+                    Some(value) => site.called_identifier(value),
+                    None => ReferenceName::Incomplete,
+                }
+            }
+            "variable_declarator" | "assignment_expression" => self.assigned_call(site),
+            _ => ReferenceName::Unsupported,
+        };
+        if let ReferenceName::Static(name) = call {
+            self.names.insert(name);
+        }
+        let mut cursor = node.walk();
+        for node in node.named_children(&mut cursor) {
+            self = self.visit(WasmInstanceFactories { node, ..site });
+        }
+        self
+    }
+}
+
+impl WasmInstanceFactories<'_> {
+    fn called_identifier(self, value: Node<'_>) -> ReferenceName {
+        let value = value.runtime_expression();
+        match value.kind() {
+            "await_expression" => {
+                let mut cursor = value.walk();
+                let Some(child) = value
+                    .named_children(&mut cursor)
+                    .find(|child| !child.is_extra())
+                else {
+                    return ReferenceName::Incomplete;
+                };
+                self.called_identifier(child)
+            }
+            "call_expression" => match value.child_by_field_name("function") {
+                Some(function) if matches!(function.kind(), "identifier" | "member_expression") => {
+                    self.source.name(function)
+                }
+                Some(_) => ReferenceName::Unsupported,
+                None => ReferenceName::Incomplete,
+            },
+            _ => ReferenceName::Unsupported,
+        }
+    }
+}
+
+struct ImportedFactories<'scan> {
+    calls: &'scan HashSet<JavaScriptName>,
+    bindings: HashMap<JavaScriptName, JavaScriptName>,
+}
+
+#[derive(Clone, Copy)]
+struct FactoryImport<'scan> {
+    site: WasmInstanceFactories<'scan>,
+    module: &'scan ModuleSpecifier,
+}
+
+struct CalledExport<'scan> {
+    import: FactoryImport<'scan>,
+    exported: JavaScriptName,
+    local: JavaScriptName,
+}
+
+impl ImportedFactories<'_> {
+    #[must_use]
+    fn visit(mut self, site: WasmInstanceFactories<'_>) -> Self {
+        if let "import_statement" = site.node.kind() {
+            return match site.source.import_statement(site.node) {
+                ImportStatement::Static(import) if !site.node.is_type_only_import() => self
+                    .specifiers(FactoryImport {
+                        site,
+                        module: &import.into(),
+                    }),
+                ImportStatement::Static(_)
+                | ImportStatement::RequireClause
+                | ImportStatement::Incomplete => self,
+            };
+        }
+        let mut cursor = site.node.walk();
+        for node in site.node.named_children(&mut cursor) {
+            self = self.visit(WasmInstanceFactories { node, ..site });
+        }
+        self
+    }
+
+    #[must_use]
+    fn specifiers(mut self, import: FactoryImport<'_>) -> Self {
+        let site = import.site;
+        match site.node.kind() {
+            "import_statement" => {
+                if let ReferenceName::Static(local) = site.source.default_import(site.node) {
+                    self = self.resolve(CalledExport {
+                        import,
+                        exported: "default".into(),
+                        local,
+                    });
+                }
+            }
+            "namespace_import" => return self.namespace(import),
+            "import_specifier" if !site.node.is_type_only_import() => return self.named(import),
+            "import_specifier" => return self,
+            _ => {}
+        }
+        let mut cursor = site.node.walk();
+        for node in site.node.named_children(&mut cursor) {
+            self = self.specifiers(FactoryImport {
+                site: WasmInstanceFactories { node, ..site },
+                ..import
+            });
+        }
+        self
+    }
+
+    #[must_use]
+    fn namespace(mut self, import: FactoryImport<'_>) -> Self {
+        let namespace = match import.site.source.namespace_import(import.site.node) {
+            NamespaceImport::Bound(namespace) => namespace,
+            NamespaceImport::Incomplete => return self,
+        };
+        for local in self.calls {
+            if let ReferenceName::Static(exported) = local.member_of(&namespace) {
+                self = self.resolve(CalledExport {
+                    import,
+                    exported,
+                    local: local.clone(),
+                });
+            }
+        }
+        self
+    }
+
+    #[must_use]
+    fn named(self, import: FactoryImport<'_>) -> Self {
+        let WasmInstanceFactories { node, source, .. } = import.site;
+        let Some(name) = node.child_by_field_name("name") else {
+            return self;
+        };
+        let ReferenceName::Static(exported) = source.name(name) else {
+            return self;
+        };
+        let local = match node.child_by_field_name("alias") {
+            None => exported.clone(),
+            Some(alias) => match source.name(alias) {
+                ReferenceName::Static(local) => local,
+                ReferenceName::Incomplete | ReferenceName::Dynamic | ReferenceName::Unsupported => {
+                    return self;
+                }
+            },
+        };
+        self.resolve(CalledExport {
+            import,
+            exported,
+            local,
+        })
+    }
+
+    #[must_use]
+    fn resolve(mut self, candidate: CalledExport<'_>) -> Self {
+        let CalledExport {
+            import,
+            exported,
+            local,
+        } = candidate;
+        let Some(_) = self.calls.get(&local) else {
+            return self;
+        };
+        match WasmModuleSources::wasm_factory_return_type(
+            import.module,
+            &exported,
+            import.site.source_path,
+            &import.site.inventory.type_names,
+        ) {
+            Ok(class) => {
+                self.bindings.insert(local, class);
+            }
+            // ModuleInputs retains authored read and resolution errors. Its
+            // finish step rejects the entire scan before publishing findings.
+            Err(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)) => {
+                return self;
+            }
+            // A completed symbol search can also contain no matching factory.
+            Err(
+                ExportResolutionFailure::NoMatchingFactory
+                | ExportResolutionFailure::NoMatchingExport
+                | ExportResolutionFailure::RepeatedExport,
+            ) => {}
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::rust_wasm_names::RustWasmNames;
+    use std::fs;
+
+    #[test]
+    fn explicit_factory_types_win_and_only_own_returns_infer_classes() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&rust)?;
+        fs::create_dir_all(&web)?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub struct Vault;
+             #[wasm_bindgen] impl Vault { pub fn open(&self) {} }
+             #[wasm_bindgen] pub struct Socket;
+             #[wasm_bindgen] impl Socket { pub fn connect(&self) {} }",
+        )?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"import { Vault, Socket } from "$app-wasm";
+async function annotated(): Promise<V\u0061ult> { return new Socket(); }
+const manager = await annotated();
+const useAnnotation = manager.open;
+const wrongClass = manager.connect;
+const arrow = (): Other => new Vault();
+const inferred = arrow().open;
+function nested() { return () => new Vault(); }
+const callback = nested().open;
+const generator = () => function* () { return new Vault(); };
+const inner = generator().open;
+function object() { return { create() { return new Vault(); } }; }
+const method = object().open;
+function make() { function other() { return new Socket(); } if (skip) return unrelated; return new Vault(); }
+const laterReturn = make().open;
+function noReturn() { new Vault(); return socket; }
+const unrelated = noReturn().open;"#,
+        )?;
+        let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            findings.iter().map(|v| v.line).collect::<Vec<_>>(),
+            [4, 7, 15]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_runtime_imports_of_called_factories_supply_instances() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&rust)?;
+        fs::create_dir_all(&web)?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub struct Vault;
+             #[wasm_bindgen] impl Vault { pub fn open(&self) {} }",
+        )?;
+        fs::write(
+            web.join("bridge.ts"),
+            r#"import { Vault } from "$app-wasm";
+export function create(): Vault { throw new Error(); }"#,
+        )?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"import * as /* local */ b\u0072idge from "./br\x69dge";
+import type * as types from "./bridge";
+import { create as build, type create as typeOnly } from "./bridge";
+const direct = bridge.create().open;
+const manager = build();
+const named = manager.open;
+const wrongNamespace = other.create().open;
+const missing = bridge.missing().open;
+const noRuntime = types.create().open;
+const noValue = typeOnly().open;
+function shadow(bridge: Other) { const hidden = bridge.create().open; }"#,
+        )?;
+        let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(findings.iter().map(|v| v.line).collect::<Vec<_>>(), [4, 6]);
+        Ok(())
+    }
+}

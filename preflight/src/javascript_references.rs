@@ -46,6 +46,14 @@ impl JavaScriptName {
         }))
     }
 
+    pub(crate) fn lexical_owner(&self) -> &Self {
+        let Self(spelling) = self;
+        match spelling.as_ref() {
+            Spelling::Identifier(_) => self,
+            Spelling::Member { owner, .. } => owner.lexical_owner(),
+        }
+    }
+
     pub(crate) fn member_of(&self, namespace: &Self) -> ReferenceName {
         let Self(spelling) = self;
         match spelling.as_ref() {
