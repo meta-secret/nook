@@ -7,7 +7,6 @@ use crate::storage::BrowserStoreFailure;
 use crate::storage::drive_events::DriveFileIdError;
 use gloo_file::FileReadError;
 use nook_auth2::Base64Failure;
-use nook_core::JsonInputError;
 use nook_core::{
     AnswerDefect, BrowserFailure, CloudCheckpointError, DrivePermissionUrlError, EngineFailure,
     EnginePrecondition, EventError, FormatFailure, ICloudViolation, InvalidGitObjectId,
@@ -15,6 +14,7 @@ use nook_core::{
     ProviderFailure, ProviderFailureCause, ProviderRequest, S3Request, S3RequestFailure,
     TransportFailure, ValidationError, VaultFailure,
 };
+use nook_core::{JsonInputError, NamespaceError};
 use reqwest::Url;
 use std::str::{FromStr, Utf8Error};
 
@@ -150,6 +150,8 @@ pub enum ResponseError {
     Attestation(#[source] EventError),
     #[error("Invalid CloudKit event identity")]
     Identity(#[source] EventError),
+    #[error("Invalid CloudKit event namespace")]
+    Namespace(#[from] NamespaceError),
     #[error("Event content diverged")]
     Diverged(#[source] EventError),
 }
@@ -186,6 +188,9 @@ impl From<&ResponseError> for ProviderFailureCause {
             ResponseError::Identity(_) => {
                 Self::Protocol(ProtocolViolation::ICloud(ICloudViolation::EventIdMismatch))
             }
+            ResponseError::Namespace(_) => Self::Protocol(ProtocolViolation::ICloud(
+                ICloudViolation::EventLocationMismatch,
+            )),
             ResponseError::Diverged(_) => Self::Protocol(ProtocolViolation::EventContentDiverged),
         }
     }

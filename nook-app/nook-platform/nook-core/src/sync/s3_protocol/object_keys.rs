@@ -21,7 +21,11 @@
 //! `..` segments, so a listed key is only read back, never sent: requests
 //! address an [`S3EventAddress`], whose key the layout builds.
 
-use crate::{EventId, KeyringId, PROVIDER_ROOT_DIR, PlacedNamespace, S3Connection, S3KeyPrefix};
+use crate::{
+    EventFile, EventId, EventLogFolder, EventPath, ExactKeyringSegment, KeyringId,
+    KeyringSegmentError, NamespaceError, PROVIDER_ROOT_DIR, PlacedNamespace, S3Connection,
+    S3KeyPrefix, StoreSegmentError,
+};
 
 /// One event's object in one namespace.
 #[derive(Clone, Copy)]
@@ -103,9 +107,16 @@ impl S3Connection {
         let KeyBelowPrefix::Below(path) = self.path_of(listed.key) else {
             return S3ListedEvent::Unrelated;
         };
-        match listed.placed.event_id_from_path(path) {
-            Some(event_id) => S3ListedEvent::Event(event_id),
-            None => S3ListedEvent::Unrelated,
+        let file = match EventPath::try_from(path) {
+            Ok(EventPath::File(file)) if &file.namespace == listed.placed => file,
+            Ok(EventPath::OutsideNamespace | EventPath::File(_))
+            | Err(NamespaceError::Keyring(_) | NamespaceError::Store(_)) => {
+                return S3ListedEvent::Unrelated;
+            }
+        };
+        match EventFile::from(&file) {
+            EventFile::Event(id) => S3ListedEvent::Event(id),
+            EventFile::Other | EventFile::InvalidDigest(_) => S3ListedEvent::Unrelated,
         }
     }
 
@@ -125,9 +136,11 @@ impl S3Connection {
         else {
             return S3KeyringFolder::Unrelated;
         };
-        match KeyringId::parse(keyring) {
-            Ok(id) if id.as_str() == keyring => S3KeyringFolder::Keyring(id),
-            Ok(_) | Err(_) => S3KeyringFolder::Unrelated,
+        match ExactKeyringSegment::try_from(keyring) {
+            Ok(id) => S3KeyringFolder::Keyring(id.into()),
+            Err(KeyringSegmentError::Invalid(_) | KeyringSegmentError::Noncanonical) => {
+                S3KeyringFolder::Unrelated
+            }
         }
     }
 
@@ -155,9 +168,17 @@ impl S3Connection {
         let Some((keyring, namespace)) = rest.split_once('/') else {
             return S3ListedNamespace::Unrelated;
         };
-        match PlacedNamespace::from_folders(keyring, namespace) {
-            Some(placed) => S3ListedNamespace::Namespace(placed),
-            None => S3ListedNamespace::Unrelated,
+        let keyring = match ExactKeyringSegment::try_from(keyring) {
+            Ok(keyring) => keyring,
+            Err(KeyringSegmentError::Invalid(_) | KeyringSegmentError::Noncanonical) => {
+                return S3ListedNamespace::Unrelated;
+            }
+        };
+        match EventLogFolder::try_from(namespace) {
+            Ok(folder) => S3ListedNamespace::Namespace(keyring.place(folder)),
+            Err(StoreSegmentError::Invalid(_) | StoreSegmentError::Noncanonical) => {
+                S3ListedNamespace::Unrelated
+            }
         }
     }
 }
@@ -247,6 +268,7 @@ mod tests {
         for unrelated in [
             format!("{events}/{DIGEST}.yml"),
             format!("{events}/notes.txt"),
+            format!("{events}/notes.yaml"),
             format!("{events}/nested/{DIGEST}.yaml"),
             format!("{events}/{}.yaml", "!".repeat(43)),
             format!("meta-secret-nook/idn_abcdefghijk/store_abcdefghijk/events/{DIGEST}.yaml"),
@@ -285,6 +307,7 @@ mod tests {
         for unrelated in [
             "team/meta-secret-nook/backups/",
             "team/meta-secret-nook/IDN_abcdefghijk/",
+            "team/meta-secret-nook/idn_abcdefghijk /",
             "other/meta-secret-nook/idn_abcdefghijk/",
             "team/meta-secret-nook/idn_abcdefghijk/log/",
         ] {
@@ -305,6 +328,8 @@ mod tests {
         );
         for unrelated in [
             "team/meta-secret-nook/idn_abcdefghijk/archive/",
+            "team/meta-secret-nook/idn_abcdefghijk/ store_abcdefghijk/",
+            "team/meta-secret-nook/idn_abcdefghijk /log/",
             "team/meta-secret-nook/idn_abcdefghijk/",
             "team/meta-secret-nook/idn_abcdefghijk/log/events/",
             "meta-secret-nook/idn_abcdefghijk/log/",

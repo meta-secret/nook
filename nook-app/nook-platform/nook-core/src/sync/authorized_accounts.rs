@@ -11,12 +11,15 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
+mod eligibility;
+
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{GoogleDriveFolderId, ProtocolViolation};
 use nook_auth2::{DriveEnrollmentHint, EnrollmentEmail};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use strum::ParseError::VariantNotFound;
 use tsify::Tsify;
 use url::{ParseError, Url};
 
@@ -301,7 +304,10 @@ pub enum DrivePermissionType {
 
 impl From<String> for DrivePermissionType {
     fn from(value: String) -> Self {
-        value.parse().unwrap_or(Self::Unknown)
+        match value.parse() {
+            Ok(known) => known,
+            Err(VariantNotFound) => Self::Unknown,
+        }
     }
 }
 
@@ -323,7 +329,10 @@ pub enum DrivePermissionRole {
 
 impl From<String> for DrivePermissionRole {
     fn from(value: String) -> Self {
-        value.parse().unwrap_or(Self::Unknown)
+        match value.parse() {
+            Ok(known) => known,
+            Err(VariantNotFound) => Self::Unknown,
+        }
     }
 }
 
@@ -337,50 +346,6 @@ pub struct DrivePermissionObservation {
     pub role: DrivePermissionRole,
     pub email_address: String,
     pub deleted: bool,
-}
-
-impl TryFrom<DrivePermissionObservation> for AuthorizedAccount {
-    type Error = ValidationError;
-
-    fn try_from(observation: DrivePermissionObservation) -> Result<Self, Self::Error> {
-        if observation.deleted
-            || observation.permission_type != DrivePermissionType::User
-            || observation.id.trim().is_empty()
-        {
-            return Err(ValidationError::AuthorizedAccountMissing);
-        }
-        let role = match observation.role {
-            DrivePermissionRole::Owner | DrivePermissionRole::Organizer => {
-                AuthorizedAccountRole::Owner
-            }
-            DrivePermissionRole::Writer | DrivePermissionRole::FileOrganizer => {
-                AuthorizedAccountRole::Writer
-            }
-            DrivePermissionRole::Commenter | DrivePermissionRole::Reader => {
-                AuthorizedAccountRole::Reader
-            }
-            DrivePermissionRole::Unknown => return Err(ValidationError::AuthorizedAccountMissing),
-        };
-        Ok(Self {
-            email: AuthorizedAccountEmail::try_from(observation.email_address)?,
-            role,
-            status: AuthorizedAccountStatus::Active,
-            access_id: observation.id.trim().to_owned(),
-        })
-    }
-}
-
-impl From<Vec<DrivePermissionObservation>> for AuthorizedAccountList {
-    /// Individual Google accounts with access to the vault folder. Domain,
-    /// group, and link permissions do not name an account a device can use.
-    fn from(permissions: Vec<DrivePermissionObservation>) -> Self {
-        Self::ordered(
-            permissions
-                .into_iter()
-                .filter_map(|item| AuthorizedAccount::try_from(item).ok())
-                .collect(),
-        )
-    }
 }
 
 #[derive(
@@ -399,7 +364,10 @@ pub enum ICloudParticipantType {
 
 impl From<String> for ICloudParticipantType {
     fn from(value: String) -> Self {
-        value.parse().unwrap_or(Self::Unknown)
+        match value.parse() {
+            Ok(known) => known,
+            Err(VariantNotFound) => Self::Unknown,
+        }
     }
 }
 
@@ -417,7 +385,10 @@ pub enum ICloudParticipantPermission {
 
 impl From<String> for ICloudParticipantPermission {
     fn from(value: String) -> Self {
-        value.parse().unwrap_or(Self::Unknown)
+        match value.parse() {
+            Ok(known) => known,
+            Err(VariantNotFound) => Self::Unknown,
+        }
     }
 }
 
@@ -437,7 +408,10 @@ pub enum ICloudAcceptanceStatus {
 
 impl From<String> for ICloudAcceptanceStatus {
     fn from(value: String) -> Self {
-        value.parse().unwrap_or(Self::Unknown)
+        match value.parse() {
+            Ok(known) => known,
+            Err(VariantNotFound) => Self::Unknown,
+        }
     }
 }
 
@@ -459,61 +433,11 @@ pub struct ICloudParticipantObservation {
     pub email_address: String,
 }
 
-impl TryFrom<ICloudParticipantObservation> for AuthorizedAccount {
-    type Error = ValidationError;
-
-    fn try_from(observation: ICloudParticipantObservation) -> Result<Self, Self::Error> {
-        let status = match observation.acceptance_status {
-            ICloudAcceptanceStatus::Accepted => AuthorizedAccountStatus::Active,
-            ICloudAcceptanceStatus::Invited | ICloudAcceptanceStatus::Pending => {
-                AuthorizedAccountStatus::Invited
-            }
-            ICloudAcceptanceStatus::Removed | ICloudAcceptanceStatus::Unknown => {
-                return Err(ValidationError::AuthorizedAccountMissing);
-            }
-        };
-        let role = match observation.participant_type {
-            ICloudParticipantType::Owner => AuthorizedAccountRole::Owner,
-            ICloudParticipantType::Unknown => {
-                return Err(ValidationError::AuthorizedAccountMissing);
-            }
-            ICloudParticipantType::Administrator
-            | ICloudParticipantType::PrivateUser
-            | ICloudParticipantType::PublicUser => match observation.permission {
-                ICloudParticipantPermission::ReadWrite => AuthorizedAccountRole::Writer,
-                ICloudParticipantPermission::ReadOnly => AuthorizedAccountRole::Reader,
-                ICloudParticipantPermission::Unknown => {
-                    return Err(ValidationError::AuthorizedAccountMissing);
-                }
-            },
-        };
-        Ok(Self {
-            email: AuthorizedAccountEmail::try_from(observation.email_address)?,
-            role,
-            status,
-            access_id: observation.participant_id.trim().to_owned(),
-        })
-    }
-}
-
 /// The participants a fetched `CloudKit` share reports.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 pub struct ICloudShareObservation {
     pub participants: Vec<ICloudParticipantObservation>,
-}
-
-impl From<Vec<ICloudParticipantObservation>> for AuthorizedAccountList {
-    /// iCloud accounts the share names by email. A participant `CloudKit`
-    /// reports without an email cannot be picked for a device invite.
-    fn from(participants: Vec<ICloudParticipantObservation>) -> Self {
-        Self::ordered(
-            participants
-                .into_iter()
-                .filter_map(|item| AuthorizedAccount::try_from(item).ok())
-                .collect(),
-        )
-    }
 }
 
 /// The joining device must sign in with the account its invite names, or it
@@ -591,7 +515,15 @@ mod tests {
         let unknown: DrivePermissionObservation = serde_json::from_value(serde_json::json!({
             "type": "user", "role": "future", "id": "p", "emailAddress": "a@example.com"
         }))?;
-        assert!(AuthorizedAccount::try_from(unknown).is_err());
+        assert_eq!(unknown.role, DrivePermissionRole::Unknown);
+        assert_eq!(
+            AuthorizedAccount::try_from(unknown),
+            Err(ValidationError::AuthorizedAccountMissing)
+        );
+        assert_eq!(
+            serde_json::from_value::<DrivePermissionType>(serde_json::json!("future"))?,
+            DrivePermissionType::Unknown
+        );
         for invalid in [serde_json::json!({"owner": null}), serde_json::json!(0)] {
             assert!(serde_json::from_value::<DrivePermissionRole>(invalid).is_err());
         }
@@ -618,7 +550,10 @@ mod tests {
                 .ok_or_else(|| anyhow::anyhow!("missing participant field"))? =
                 serde_json::json!("FUTURE");
             let observed: ICloudParticipantObservation = serde_json::from_value(unsupported)?;
-            assert!(AuthorizedAccount::try_from(observed).is_err());
+            assert_eq!(
+                AuthorizedAccount::try_from(observed),
+                Err(ValidationError::AuthorizedAccountMissing)
+            );
         }
         let pending = participant(
             PrivateUser,
@@ -641,6 +576,25 @@ mod tests {
             drive("w2", User, Writer, "zoe@example.com"),
             drive("anyone", Anyone, Reader, ""),
             drive("domain", Domain, Writer, "example.com"),
+            drive(
+                "group",
+                DrivePermissionType::Group,
+                Writer,
+                "group@example.com",
+            ),
+            drive(
+                "type",
+                DrivePermissionType::Unknown,
+                Writer,
+                "type@example.com",
+            ),
+            drive(
+                "role",
+                User,
+                DrivePermissionRole::Unknown,
+                "role@example.com",
+            ),
+            drive("  ", User, Writer, "missing-id@example.com"),
             drive("o", User, Owner, "owner@example.com"),
             drive("r", User, Reader, "Reader@Example.com"),
             drive("w1", User, Writer, "amy@example.com"),

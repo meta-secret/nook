@@ -7,9 +7,10 @@
 )]
 
 use super::proton_pass_import::{CountedPasskeyReport, PasskeyReportTemplate};
-use crate::{CreditCardFields, CreditCardSecret, SecretValue};
+use crate::{CreditCardFields, CreditCardSecret, LoginSecret, SecretValue};
 use csv::StringRecord;
-use std::str::FromStr;
+use std::{mem, str::FromStr};
+use zeroize::{Zeroize, Zeroizing};
 
 pub(crate) mod archive;
 pub(crate) mod csv_reader;
@@ -221,31 +222,169 @@ impl CsvRecordFields<'_> {
     }
 }
 
-#[derive(derive_more::From, zeroize::ZeroizeOnDrop)]
+#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
 pub(super) struct ImportMetadataKey(String);
 
-#[derive(derive_more::From, zeroize::ZeroizeOnDrop)]
-pub(super) struct ImportMetadataValue(String);
+/// Zero-based export position, including fields omitted from the final notes.
+#[derive(Clone, Copy, derive_more::From)]
+pub(super) struct ImportFieldPosition(usize);
 
-/// An ordered note entry. Both the key and value can come from secret fields.
-pub(super) struct ImportMetadataEntry {
-    pub(super) key: ImportMetadataKey,
-    pub(super) value: ImportMetadataValue,
+impl ImportFieldPosition {
+    /// Provider notes use one-based positions, even after earlier fields were excluded.
+    pub(super) fn numbered_key(self) -> ImportMetadataKey {
+        let Self(index) = self;
+        format!("field[{}]", index + 1).into()
+    }
 }
 
-impl ImportMetadataEntry {
-    fn has_content(&self) -> bool {
-        let ImportMetadataValue(value) = &self.value;
-        !value.trim().is_empty()
+impl ImportMetadataKey {
+    #[must_use]
+    pub(super) fn in_section(self, section: &str) -> Self {
+        let Self(key) = &self;
+        match section {
+            "" => self,
+            _ => Self([section, ".", key].concat()),
+        }
+    }
+
+    fn measure(&self, size: NoteSize) -> NoteSize {
+        let Self(key) = self;
+        size.including("\n- ").including(key).including(": ")
     }
 
     fn append_to(&self, notes: &mut String) {
-        let ImportMetadataKey(key) = &self.key;
-        let ImportMetadataValue(value) = &self.value;
+        let Self(key) = self;
         notes.push_str("\n- ");
         notes.push_str(key);
         notes.push_str(": ");
-        notes.push_str(value);
+    }
+}
+
+/// Excluded fields never contribute to the count of skipped source records.
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq, derive_more::From)]
+pub(super) struct ExcludedFieldCount(usize);
+
+impl ExcludedFieldCount {
+    #[must_use]
+    pub(super) fn including_one(self) -> Self {
+        let Self(count) = self;
+        Self(count + 1)
+    }
+}
+
+/// Keep whitespace in a selected value. Only blank classification inspects its trim.
+#[derive(Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(from = "String")]
+pub(super) enum ImportText {
+    #[default]
+    Blank,
+    Present(NonBlankImportText),
+}
+
+#[derive(PartialEq, Eq, zeroize::ZeroizeOnDrop)]
+pub(super) struct NonBlankImportText {
+    text: String,
+}
+
+impl From<String> for ImportText {
+    fn from(mut text: String) -> Self {
+        let selected = Self::take_nonblank(&mut text);
+        text.zeroize();
+        selected
+    }
+}
+
+impl ImportText {
+    /// A rejected wrapper can still be part of its object's opaque JSON rendering.
+    pub(super) fn take_nonblank(text: &mut String) -> Self {
+        match text.trim() {
+            "" => Self::Blank,
+            _ => Self::Present(NonBlankImportText {
+                text: mem::take(text),
+            }),
+        }
+    }
+}
+
+impl NonBlankImportText {
+    /// The first fragment is already guarded. Never grow it in place.
+    #[must_use]
+    pub(super) fn join(self, remaining: &[Self]) -> Self {
+        const SEPARATOR: &str = ", ";
+        if let [] = remaining {
+            return self;
+        }
+        let capacity = remaining.iter().fold(self.text.len(), |size, next| {
+            size + SEPARATOR.len() + next.text.len()
+        });
+        let mut joined = Zeroizing::new(String::with_capacity(capacity));
+        joined.push_str(&self.text);
+        for next in remaining {
+            joined.push_str(SEPARATOR);
+            joined.push_str(&next.text);
+        }
+        Self {
+            text: mem::take(&mut *joined),
+        }
+    }
+
+    fn measure(&self, size: NoteSize) -> NoteSize {
+        size.including(&self.text)
+    }
+
+    fn append_to(&self, notes: &mut String) {
+        notes.push_str(&self.text);
+    }
+
+    pub(super) fn apply_username(mut self, login: LoginSecret) -> LoginSecret {
+        login.with_imported_username(Zeroizing::new(mem::take(&mut self.text)))
+    }
+
+    pub(super) fn apply_password(mut self, login: LoginSecret) -> LoginSecret {
+        login.with_imported_password(Zeroizing::new(mem::take(&mut self.text)))
+    }
+}
+
+impl LoginSecret {
+    #[must_use]
+    fn with_imported_username(mut self, mut username: Zeroizing<String>) -> Self {
+        mem::swap(&mut self.username, &mut *username);
+        self
+    }
+
+    #[must_use]
+    fn with_imported_password(mut self, mut password: Zeroizing<String>) -> Self {
+        mem::swap(&mut self.password, &mut *password);
+        self
+    }
+}
+
+/// An ordered note entry. Both the key and value can come from secret fields.
+#[derive(PartialEq, Eq)]
+pub(super) struct ImportMetadataEntry {
+    pub(super) key: ImportMetadataKey,
+    pub(super) value: ImportText,
+}
+
+struct MetadataLine {
+    key: ImportMetadataKey,
+    value: NonBlankImportText,
+}
+
+/// Measure UTF-8 bytes while the source buffers still own all plaintext.
+#[derive(Default)]
+struct NoteSize(usize);
+
+impl NoteSize {
+    #[must_use]
+    fn including(self, fragment: &str) -> Self {
+        let Self(bytes) = self;
+        Self(bytes + fragment.len())
+    }
+
+    fn allocate(self) -> Zeroizing<String> {
+        let Self(bytes) = self;
+        Zeroizing::new(String::with_capacity(bytes))
     }
 }
 
@@ -258,22 +397,42 @@ where
     I: IntoIterator<Item = ImportMetadataEntry>,
 {
     pub(super) fn append_to(self, notes: &mut String) {
-        let mut entries = self
-            .entries
-            .into_iter()
-            .filter(ImportMetadataEntry::has_content)
-            .peekable();
-        if entries.peek().is_none() {
+        let separator = match notes.len() {
+            0 => "",
+            _ => "\n\n",
+        };
+        let mut size = NoteSize::default()
+            .including(notes)
+            .including(separator)
+            .including("## ")
+            .including(self.heading);
+        let mut lines = Vec::new();
+        for entry in self.entries {
+            let ImportText::Present(value) = entry.value else {
+                continue;
+            };
+            size = value.measure(entry.key.measure(size));
+            lines.push(MetadataLine {
+                key: entry.key,
+                value,
+            });
+        }
+        if let [] = lines.as_slice() {
             return;
         }
-        if !notes.is_empty() {
-            notes.push_str("\n\n");
+
+        // A growing String could free the old allocation before zeroization.
+        let mut rendered = size.allocate();
+        rendered.push_str(notes);
+        rendered.push_str(separator);
+        rendered.push_str("## ");
+        rendered.push_str(self.heading);
+        for line in lines {
+            line.key.append_to(&mut rendered);
+            line.value.append_to(&mut rendered);
         }
-        notes.push_str("## ");
-        notes.push_str(self.heading);
-        for entry in entries {
-            entry.append_to(notes);
-        }
+        // The guard wipes the original allocation after the swap.
+        mem::swap(notes, &mut *rendered);
     }
 }
 
@@ -288,6 +447,20 @@ pub(crate) struct SourceLabelMetadata<'a> {
     pub(crate) label: &'a str,
     pub(crate) website_url: &'a str,
 }
+impl SourceLabelMetadata<'_> {
+    #[must_use]
+    pub(super) fn prepend_to(
+        self,
+        mut entries: Vec<ImportMetadataEntry>,
+    ) -> Vec<ImportMetadataEntry> {
+        match ImportMetadataEntry::try_from(self) {
+            Ok(title) => entries.insert(0, title),
+            Err(SourceLabelExclusion::EmptyLabel | SourceLabelExclusion::DuplicatesUrl) => {}
+        }
+        entries
+    }
+}
+
 impl TryFrom<SourceLabelMetadata<'_>> for ImportMetadataEntry {
     type Error = SourceLabelExclusion;
 
@@ -354,6 +527,28 @@ mod tests {
     }
 
     #[test]
+    fn metadata_preserves_multibyte_note_heading_keys_and_values() {
+        let mut notes = "初".to_owned();
+        let long = " 🗝️ ".repeat(128);
+        let expected = format!("初\n\n## coffre-fort 🔒\n- clé: {long}\n- 漢字: été");
+        ImportMetadata {
+            heading: "coffre-fort 🔒",
+            entries: [
+                ImportMetadataEntry {
+                    key: "clé".to_owned().into(),
+                    value: long.into(),
+                },
+                ImportMetadataEntry {
+                    key: "漢字".to_owned().into(),
+                    value: "été".to_owned().into(),
+                },
+            ],
+        }
+        .append_to(&mut notes);
+        assert!(notes == expected);
+    }
+
+    #[test]
     fn empty_metadata_keeps_existing_notes_exactly() {
         for original in ["", " ", "note\n"] {
             let mut notes = original.to_owned();
@@ -403,9 +598,13 @@ mod tests {
         }) else {
             anyhow::bail!("distinct label should be preserved");
         };
-        let mut notes = String::new();
-        entry.append_to(&mut notes);
-        assert_eq!(notes, "\n-  title : EXAMPLE");
+        assert!(
+            entry
+                == ImportMetadataEntry {
+                    key: " title ".to_owned().into(),
+                    value: "EXAMPLE".to_owned().into(),
+                }
+        );
         assert!(matches!(
             ImportMetadataEntry::try_from(SourceLabelMetadata {
                 key: "title",
@@ -426,14 +625,14 @@ mod tests {
     }
 }
 
-#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
+#[derive(Default, PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
 pub(super) struct ImportedCardMonth(String);
 
-#[derive(PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
+#[derive(Default, PartialEq, Eq, derive_more::From, zeroize::ZeroizeOnDrop)]
 pub(super) struct ImportedCardYear(String);
 
 /// The two expiry components stay together until card validation consumes them.
-#[derive(PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 pub(super) struct ImportedCardExpiry {
     pub(super) month: ImportedCardMonth,
     pub(super) year: ImportedCardYear,
@@ -445,6 +644,73 @@ pub(super) struct ImportedCardDetails<'a> {
     pub(super) number: &'a str,
     pub(super) cvv: &'a str,
     pub(super) notes: &'a str,
+}
+
+/// A card number is required. Optional imported values remain guarded through validation.
+pub(super) struct ImportCardSelection<'a> {
+    pub(super) title: &'a str,
+    pub(super) cardholder: ImportText,
+    pub(super) cvv: ImportText,
+    pub(super) expiration: ImportedCardExpiry,
+    pub(super) notes: &'a str,
+}
+
+impl NonBlankImportText {
+    pub(super) fn import_card(self, selected: ImportCardSelection<'_>) -> ImportItemDisposition {
+        let cardholder_name = match &selected.cardholder {
+            ImportText::Present(name) => name.text.trim(),
+            ImportText::Blank => "",
+        };
+        let cvv = match &selected.cvv {
+            ImportText::Present(code) => code.text.trim(),
+            ImportText::Blank => "",
+        };
+        selected.expiration.import_card(&ImportedCardDetails {
+            title: selected.title,
+            cardholder_name,
+            number: self.text.trim(),
+            cvv,
+            notes: selected.notes,
+        })
+    }
+}
+
+/// Six digits mean `YYYYMM`. Otherwise a separated month comes first.
+#[derive(derive_more::From)]
+pub(super) struct YearMonthExpiry(ImportText);
+
+impl From<YearMonthExpiry> for ImportedCardExpiry {
+    fn from(YearMonthExpiry(expiry): YearMonthExpiry) -> Self {
+        match expiry {
+            ImportText::Present(value) => value.year_month_expiry(),
+            ImportText::Blank => Self::default(),
+        }
+    }
+}
+
+impl NonBlankImportText {
+    fn year_month_expiry(&self) -> ImportedCardExpiry {
+        let raw = self.text.trim();
+        let mut digits = raw.chars().filter(char::is_ascii_digit);
+        // Count before writing. The two destinations are the final component buffers.
+        if let 6 = digits.clone().take(7).count() {
+            let mut year = Zeroizing::new(String::with_capacity(4));
+            let mut month = Zeroizing::new(String::with_capacity(2));
+            year.extend(digits.by_ref().take(4));
+            month.extend(digits);
+            return ImportedCardExpiry {
+                month: mem::take(&mut *month).into(),
+                year: mem::take(&mut *year).into(),
+            };
+        }
+        match raw.split_once(['/', '-']) {
+            Some((month, year)) => ImportedCardExpiry {
+                month: month.trim().to_owned().into(),
+                year: year.trim().to_owned().into(),
+            },
+            None => ImportedCardExpiry::default(),
+        }
+    }
 }
 
 impl ImportedCardExpiry {

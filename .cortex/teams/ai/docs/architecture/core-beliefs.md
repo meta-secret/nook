@@ -54,6 +54,8 @@ their obligations from the signature.
   with enums, including inside private code. Compare variants directly.
   For discriminated payloads, derive Serde on the enum and let its tag
   select the payload. Keep wire spellings at the boundary.
+- Follow [typed Rust outcomes](../../../dev-core/docs/architecture/typed-newtypes.md#typed-outcomes-in-rust)
+  when validating inputs or deciding which outcomes may share a response.
 - Apply [typed Rust errors](../../../dev-core/docs/architecture/typed-newtypes.md#typed-errors-in-rust)
   to production code, including build scripts and tools. Keep `anyhow`
   in tests only.

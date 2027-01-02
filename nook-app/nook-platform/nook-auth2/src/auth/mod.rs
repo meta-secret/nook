@@ -19,7 +19,8 @@ mod slip39;
 pub use domain_numbers::{
     EnrollmentKeyDerivationIterations, KeyringControlEpoch, MockPasskeyCredentialCount,
     PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
-    SentinelShareCount, SentinelShareIndex, SentinelThreshold,
+    SentinelShareCount, SentinelShareIndex, SentinelThreshold, SupportedSentinelQuorum,
+    UnsupportedSentinelQuorum,
 };
 
 #[cfg(any(test, feature = "mock-passkey"))]

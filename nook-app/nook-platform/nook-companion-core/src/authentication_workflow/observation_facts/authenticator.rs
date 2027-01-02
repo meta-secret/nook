@@ -41,7 +41,7 @@ pub struct AuthenticationBackupCodesEvidence<'a> {
 
 impl From<AuthenticationBackupCodesEvidence<'_>> for AuthenticationBackupCodesObservation {
     fn from(request: AuthenticationBackupCodesEvidence<'_>) -> Self {
-        RecoveryCopyRecognition::from_text(request.text).classify(request.candidate_presence)
+        RecoveryCopyRecognition::from(request.text).classify(request.candidate_presence)
     }
 }
 

@@ -11,8 +11,8 @@ use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 
 use crate::storage::github::GitHubRequest;
-use nook_core::EventId;
 use nook_core::ProviderSecretText;
+use nook_core::{EventId, EventLogNamespaceKind, EventPath, NamespaceError, PlacedNamespace};
 use reqwest::{Method, StatusCode};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -264,26 +264,40 @@ impl EventDirectory {
     }
 }
 
-impl GitHubEventStore<'_> {
+struct NamespaceTree<'a> {
+    entries: &'a [GitTreeEntry],
+    kind: EventLogNamespaceKind,
+}
+
+impl NamespaceTree<'_> {
     /// Every namespace of one kind among the repository's blobs, each in
     /// the keyring folder that files it.
-    fn namespaces_from_tree(
-        entries: &[GitTreeEntry],
-        kind: nook_core::EventLogNamespaceKind,
-    ) -> Vec<nook_core::PlacedNamespace> {
-        let mut placed = entries
-            .iter()
-            .filter(|entry| entry.entry_type == EntryKind::Blob)
-            .filter_map(|entry| nook_core::PlacedNamespace::from_event_path(&entry.path))
-            .filter(|namespace| {
-                nook_core::EventLogNamespaceKind::from(namespace.location()) == kind
-            })
-            .collect::<Vec<_>>();
+    fn namespaces(self) -> Vec<PlacedNamespace> {
+        let Self { entries, kind } = self;
+        let mut placed = Vec::new();
+        for entry in entries {
+            let EntryKind::Blob = entry.entry_type else {
+                continue;
+            };
+            // Placement discovery considers every direct blob, including
+            // files whose names would not enter an event inventory.
+            match EventPath::try_from(entry.path.as_str()) {
+                Ok(EventPath::File(file))
+                    if EventLogNamespaceKind::from(file.namespace.location()) == kind =>
+                {
+                    placed.push(file.namespace);
+                }
+                Ok(EventPath::OutsideNamespace | EventPath::File(_))
+                | Err(NamespaceError::Keyring(_) | NamespaceError::Store(_)) => {}
+            }
+        }
         placed.sort();
         placed.dedup();
         placed
     }
+}
 
+impl GitHubEventStore<'_> {
     /// Every namespace of one kind in a repository.
     async fn tree_entries(&self) -> Result<Vec<GitTreeEntry>, NookError> {
         GitHubRepository::prepared(self.token, self.repo)
@@ -350,10 +364,11 @@ impl GitHubRepository<'_> {
         &self,
         kind: nook_core::EventLogNamespaceKind,
     ) -> Result<Vec<nook_core::PlacedNamespace>, NookError> {
-        Ok(GitHubEventStore::namespaces_from_tree(
-            &self.tree_entries().await?,
+        Ok(NamespaceTree {
+            entries: &self.tree_entries().await?,
             kind,
-        ))
+        }
+        .namespaces())
     }
 
     async fn tree_entries(&self) -> Result<Vec<GitTreeEntry>, NookError> {
@@ -691,10 +706,11 @@ mod namespace_tests {
         let first = nook_core::KeyringId::parse("idn_aaaaaaaaaaa")?;
         let second = nook_core::KeyringId::parse("idn_bbbbbbbbbbb")?;
         assert_eq!(
-            GitHubEventStore::namespaces_from_tree(
-                &entries,
-                nook_core::EventLogNamespaceKind::Keyring
-            ),
+            NamespaceTree {
+                entries: &entries,
+                kind: EventLogNamespaceKind::Keyring,
+            }
+            .namespaces(),
             vec![
                 nook_core::PlacedNamespace::from(first.clone()),
                 nook_core::PlacedNamespace::from(second),
@@ -703,10 +719,11 @@ mod namespace_tests {
         // A vault is listed in the keyring folder that files it; the old
         // flat layout is no namespace at all.
         assert_eq!(
-            GitHubEventStore::namespaces_from_tree(
-                &entries,
-                nook_core::EventLogNamespaceKind::Vault
-            ),
+            NamespaceTree {
+                entries: &entries,
+                kind: EventLogNamespaceKind::Vault,
+            }
+            .namespaces(),
             vec![nook_core::PlacedNamespace::vault(
                 first,
                 nook_core::StoreId::parse("store_aaaaaaaaaaa")?
