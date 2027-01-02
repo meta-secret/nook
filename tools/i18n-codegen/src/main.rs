@@ -31,21 +31,21 @@ enum CodegenError {
     ResolveCheckout { path: PathBuf, source: io::Error },
     #[error("run inside the Nook checkout or specify its path")]
     MissingCheckout,
-    #[error(transparent)]
+    #[error("{0}")]
     Output(#[from] OutputError),
-    #[error(transparent)]
+    #[error("{0}")]
     Catalog(#[from] catalogs::CatalogError),
-    #[error(transparent)]
+    #[error("{0}")]
     Render(#[from] render::RenderError),
-    #[error(transparent)]
+    #[error("{0}")]
     Landing(#[from] landing::LandingError),
-    #[error(transparent)]
+    #[error("{0}")]
     Selector(#[from] landing::SelectorError),
-    #[error(transparent)]
+    #[error("{0}")]
     Web(#[from] web_surfaces::WebSurfaceError),
-    #[error(transparent)]
+    #[error("{0}")]
     Extension(#[from] extension::ExtensionError),
-    #[error(transparent)]
+    #[error("{0}")]
     Check(#[from] publication::CheckError),
 }
 
@@ -114,6 +114,27 @@ impl Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::error::Error;
+
+    #[test]
+    fn missing_catalog_reports_both_catalog_and_io_causes() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let Err(error) = Action::Check.catalog(checkout.path()) else {
+            anyhow::bail!("expected a missing catalog");
+        };
+        let Some(catalog) = error
+            .source()
+            .and_then(|cause| cause.downcast_ref::<catalogs::CatalogError>())
+        else {
+            return Err(error.into());
+        };
+        assert_eq!(error.to_string(), catalog.to_string());
+        assert!(matches!(
+            catalog.source().and_then(|cause| cause.downcast_ref::<io::Error>()),
+            Some(source) if source.kind() == io::ErrorKind::NotFound
+        ));
+        Ok(())
+    }
 
     #[test]
     fn commands_decode_exactly_at_the_cli_boundary() -> Result<(), CodegenError> {

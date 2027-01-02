@@ -16,6 +16,22 @@ use thiserror::Error;
 type Result<T> = std::result::Result<T, CodecError>;
 
 #[derive(Debug, Error)]
+pub enum StaticNameError {
+    #[error("missing enum declaration")]
+    MissingEnum,
+    #[error("expected EnumString with a single serialize_all rule")]
+    InvalidRule,
+    #[error("unsupported serialize_all casing")]
+    Casing(#[from] strum::ParseError),
+    #[error("expected unit variants without custom names")]
+    InvalidVariant,
+    #[error("expected a single array of literal store names")]
+    StoreList,
+    #[error("opened stores differ from declared names")]
+    StoreMismatch,
+}
+
+#[derive(Debug, Error)]
 pub enum CodecError {
     #[cfg(test)]
     #[error("missing fixture directory")]
@@ -48,7 +64,10 @@ pub enum CodecError {
     #[error("missing physical database name")]
     MissingDatabaseName,
     #[error("unsupported static string codec for {owner}")]
-    UnsupportedStaticNames { owner: &'static str },
+    UnsupportedStaticNames {
+        owner: &'static str,
+        source: StaticNameError,
+    },
     #[error("missing state variant")]
     MissingStateVariant,
     #[error("expected YAML section insertion")]

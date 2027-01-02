@@ -74,7 +74,11 @@ impl DerivedCodec<'static> {
         let field = fields
             .iter_mut()
             .find(|field| {
-                field["name"].as_str().and_then(|name| name.parse().ok()) == Some(parameter)
+                // Most fields in a record are not protection parameters.
+                field["name"]
+                    .as_str()
+                    .map(str::parse::<ProtectionParameter>)
+                    == Some(Ok(parameter))
             })
             .ok_or(DiscoveryError::MissingProtectionField { parameter })?;
         if field["ty"] != json!({"path":codec.path,"args":null})
@@ -205,9 +209,15 @@ impl Graph {
     fn released_signature(&mut self) -> Result<()> {
         let path = Self::EVENT_SIGNATURE;
         let invalid = || DiscoveryError::ReleasedCodec { path: path.into() };
-        let Some(Ok(signature)) = self.shapes.get_mut(path) else {
-            return Err(invalid());
-        };
+        let signature = self
+            .shapes
+            .get_mut(path)
+            .ok_or_else(invalid)?
+            .as_mut()
+            .map_err(|source| DiscoveryError::ReleasedShape {
+                path: path.into(),
+                source: source.clone(),
+            })?;
         let attrs = &signature.definition["attrs"];
         let links = BTreeSet::from([STRING.to_owned()]);
         let body = json!({"style":"struct","fields":[
@@ -249,9 +259,15 @@ impl Graph {
         let invalid = || DiscoveryError::ReleasedCodec {
             path: format!("{SEARCH_ENTRY}::normalized_search_text"),
         };
-        let Some(Ok(entry)) = self.shapes.get_mut(SEARCH_ENTRY) else {
-            return Err(invalid());
-        };
+        let entry = self
+            .shapes
+            .get_mut(SEARCH_ENTRY)
+            .ok_or_else(invalid)?
+            .as_mut()
+            .map_err(|source| DiscoveryError::ReleasedShape {
+                path: format!("{SEARCH_ENTRY}::normalized_search_text"),
+                source: source.clone(),
+            })?;
         if entry.kind != ShapeKind::Struct
             || !self.serializers.contains(SEARCH_ENTRY)
             || !self.deserializers.contains(SEARCH_ENTRY)
@@ -658,6 +674,27 @@ impl FixtureRoot<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn released_descriptors_keep_deferred_compiler_failures() {
+        use std::{error::Error, sync::Arc};
+
+        let mut graph = Graph::default();
+        for path in [Graph::EVENT_SIGNATURE, SEARCH_ENTRY] {
+            graph
+                .shapes
+                .insert(path.into(), Err(Arc::new(DiscoveryError::IncompleteFields)));
+        }
+        for result in [graph.released_signature(), graph.released_search_cache()] {
+            assert!(matches!(
+                result,
+                Err(error) if matches!(
+                    error.source().and_then(|cause| cause.downcast_ref::<Arc<DiscoveryError>>()).map(Arc::as_ref),
+                    Some(DiscoveryError::IncompleteFields)
+                )
+            ));
+        }
+    }
 
     #[test]
     fn only_the_verified_profile_label_keeps_its_published_string_descriptor() -> Result<()> {

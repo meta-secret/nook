@@ -7,9 +7,12 @@ mod model;
 
 pub use history::{ArchiveRequest, HistoryError, HistoryPlan, SourceBase};
 
-pub use custom::CodecError;
+pub use custom::{CodecError, StaticNameError};
 pub use custom_events::CheckpointField;
-pub use discovery::{DiscoveryError, KeyringRename, ProtectionParameter, VersionMember};
+pub use discovery::{
+    DiscoveryError, KeyringNameError, KeyringRename, ObjectIdError, ProtectionParameter,
+    VersionMember,
+};
 pub use model::{
     ChangeOperation, DiscoveredType, HistoricalPayload, TypeChange, TypeKind, TypeRecord,
     VariantChange,
@@ -241,6 +244,34 @@ mod tests {
     use nook_app_common::{Current, ObjectVersion, VersionFamily, Versioned};
     use serde_json::json;
 
+    #[derive(Debug, thiserror::Error)]
+    pub(super) enum RegistryTestError {
+        #[error("{0}")]
+        Registry(#[from] RegistryError),
+        #[error("{0}")]
+        History(#[from] HistoryError),
+        #[error("{0}")]
+        Io(#[from] std::io::Error),
+        #[error("{0}")]
+        Json(#[from] serde_json::Error),
+        #[error("missing reconciliation payload")]
+        ReconciliationPayload,
+        #[error("missing V1")]
+        FirstRevision,
+        #[error("missing member fields")]
+        MemberFields,
+        #[error("missing member key")]
+        MemberKey,
+        #[error("missing active revision")]
+        ActiveRevision,
+        #[error("missing released revision")]
+        ReleasedRevision,
+        #[error("missing previous history")]
+        PreviousHistory,
+        #[error("missing previous declaration")]
+        PreviousDeclaration,
+    }
+
     struct UnusedV1;
     enum UnusedVersions {
         V1(UnusedV1),
@@ -284,12 +315,13 @@ mod tests {
     }
 
     #[test]
-    fn linked_unused_type_is_included_and_registry_drift_fails_both_directions() {
+    fn linked_unused_type_is_included_and_registry_drift_fails_both_directions()
+    -> Result<(), RegistryError> {
         let descriptor = Unused::descriptor();
         let compiled = || CompiledTypes(vec![Unused::discovered()]);
         assert_eq!(UnusedVersions::V1(UnusedV1).version(), descriptor.version());
         let UnusedV1 = UnusedVersions::V1(UnusedV1).curr();
-        assert!(compiled().check_membership(vec![descriptor]).is_ok());
+        compiled().check_membership(vec![descriptor])?;
         assert!(compiled().check_membership(vec![]).is_err());
         assert!(
             CompiledTypes(vec![])
@@ -308,6 +340,7 @@ mod tests {
                 .check_membership(vec![descriptor])
                 .is_err()
         );
+        Ok(())
     }
 
     #[test]
@@ -361,7 +394,7 @@ mod tests {
 
     #[test]
     fn history_files_must_belong_to_a_live_type_or_record_its_retirement()
-    -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), RegistryTestError> {
         let active_types = || {
             CompiledTypes(vec![Unused::discovered()]).check_membership(vec![Unused::descriptor()])
         };

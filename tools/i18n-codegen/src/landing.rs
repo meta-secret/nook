@@ -535,12 +535,14 @@ mod tests {
     #[test]
     fn version_mismatch_reports_tool_output_and_status() -> anyhow::Result<()> {
         let cargo = OsStr::new(env!("CARGO"));
-        let Err(error @ SelectorError::VersionMismatch { .. }) = (ToolVersion {
+        let version = ToolVersion {
             tool: cargo,
             expected: "cargo 0.0.0",
-        })
-        .require() else {
-            anyhow::bail!("expected a mismatched cargo version");
+        };
+        let error = match version.require() {
+            Err(error @ SelectorError::VersionMismatch { .. }) => error,
+            Err(other) => return Err(other.into()),
+            Ok(()) => anyhow::bail!("expected a mismatched cargo version"),
         };
         let diagnostic = error.to_string();
         assert!(diagnostic.contains("requires cargo 0.0.0"));
