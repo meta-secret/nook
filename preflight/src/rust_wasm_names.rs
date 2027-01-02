@@ -383,12 +383,14 @@ const unrelated = "private-value\uD800";"#,
         for (file, binding) in [
             ("ambient.ts", ""),
             ("bare.cjs", "var require;"),
+            ("typed-wrapper.cts", "var require;"),
             ("bare.ts", "var require;"),
             (
                 "block.cjs",
                 r#"{ var r\u0065quire; } function inner() { var require; require("private-module\uD800"); }"#,
             ),
             ("initialized.cjs", "var require = local;"),
+            ("typed-initialized.cts", "var require: Loader = local;"),
             (
                 "class-static.ts",
                 r#"class C { static { for (var require of loaders) { require("private-module\uD800"); } } }"#,
@@ -438,7 +440,8 @@ const unrelated = "private-value\uD800";"#,
                 "namespace-body.ts",
                 "renamed.ts",
                 "type-specifier.ts",
-                "type.ts"
+                "type.ts",
+                "typed-wrapper.cts"
             ]
             .map(|file| {
                 crate::Violation {
@@ -702,7 +705,7 @@ import("private-module\uD800").then(({ second: alias }) => alias());"#,
         ]
         .into_iter()
         .map(|source| ("consumer.ts", source))
-        .chain([("consumer.cjs", r#"var require; require("private-module\uD800");"#)])
+        .chain(["consumer.cjs", "typed.cts"].map(|file| (file, r#"var require; require("private-module\uD800");"#)))
         {
             let consumer = web.join(file);
             fs::write(&consumer, source)?;

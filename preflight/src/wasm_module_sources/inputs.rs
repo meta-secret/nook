@@ -151,7 +151,7 @@ impl TryFrom<ScriptInput<'_>> for CheckedScript {
         let ScriptInput { path, source } = input;
         let (language, environment) = match path.extension().and_then(OsStr::to_str) {
             Some("tsx" | "jsx") => (LANGUAGE_TSX, ScriptEnvironment::Script),
-            Some("cjs") => (LANGUAGE_TYPESCRIPT, ScriptEnvironment::CommonJs),
+            Some("cjs" | "cts") => (LANGUAGE_TYPESCRIPT, ScriptEnvironment::CommonJs),
             Some(_) | None => (LANGUAGE_TYPESCRIPT, ScriptEnvironment::Script),
         };
         let mut parser = tree_sitter::Parser::new();

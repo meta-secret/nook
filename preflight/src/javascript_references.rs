@@ -253,7 +253,7 @@ impl CheckedSource {
         let Some(binding) = node.child_by_field_name("name") else {
             return VariableTarget::Incomplete;
         };
-        // A bare program var in a .cjs wrapper redeclares the parameter
+        // A bare program var in a CommonJS wrapper redeclares the parameter
         // without replacing its value. Function-local vars still shadow it.
         match self.environment {
             ScriptEnvironment::CommonJs
