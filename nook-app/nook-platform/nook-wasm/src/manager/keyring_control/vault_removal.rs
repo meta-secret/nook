@@ -25,11 +25,15 @@ impl NookVaultManager {
     ) -> Result<(), crate::NookRejection> {
         let store_id = StoreId::parse(&store_id)?;
         let state = self.current_keyring_state().await?;
-        let open_store_id = (self.vault.store_id.trim() == store_id.as_str()).then_some(&store_id);
+        let open_store_id = if self.vault.store_id.is_empty() {
+            None
+        } else {
+            Some(StoreId::parse(&self.vault.store_id)?)
+        };
         match (VaultDeletionRequest {
             state: &state,
             store_id: &store_id,
-            open_store_id,
+            open_store_id: open_store_id.as_ref(),
         })
         .plan()
         {

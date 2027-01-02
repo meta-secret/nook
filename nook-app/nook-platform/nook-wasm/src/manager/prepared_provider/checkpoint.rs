@@ -3,13 +3,14 @@
 use crate::manager::ManagerError;
 use crate::storage::cloud_floor::{CloudCheckpoint, CloudFloor, Cursor, Restart};
 use crate::storage::drive_events::DriveDiscovery;
+use crate::storage::event_db::VaultEventPersistence;
 use crate::storage::github_events::GitHubDiscovery;
 use crate::storage::icloud::ICloudDiscovery;
-use crate::storage::{DriveResume, GitHubResume, ICloudResume, ResumeRevision};
+use crate::storage::{DriveResume, GitHubResume, ICloudResume, ResumeRevision, StorageError};
 use crate::{NookDatabase, NookError};
 use nook_core::{
     AppKey, CloudInventory, CloudInventorySave, EventId, EventLogLocation, KeyringControlState,
-    Sha256Hex, VaultMetaGraphProjection, VaultMetaState,
+    LocalEventStore, Sha256Hex, StoreId, VaultMetaGraphProjection, VaultMetaState,
 };
 use std::collections::BTreeSet;
 
@@ -159,66 +160,64 @@ impl LocalCoverage<'_> {
                         .is_some_and(|m| m.keys.encryption_public_key == self.device.public_key()))
             }
             EventLogLocation::Vault(id) => {
-                let local = match NookDatabase::load_local_event_store_strict(id.as_str()).await {
-                    Ok(local) => local,
-                    Err(error)
-                        if matches!(
-                            nook_core::NookFailure::from(&error),
-                            nook_core::NookFailure::LocalStore(
-                                nook_core::LocalStoreFailure::Transaction
-                            )
-                        ) =>
-                    {
-                        // A missing indexed body requires ordinary authenticated
-                        // repair. Never restore a cursor over a partial log.
-                        let inventory =
-                            match crate::storage::event_db::VaultEventPersistence::from(id)
-                                .inventory()
-                                .await
-                            {
-                                Ok(inventory) => inventory,
-                                Err(inventory) => {
-                                    return Err(ManagerError::ResumeInventory {
-                                        inventory: Box::new(inventory),
-                                        read: Box::new(error),
-                                    }
-                                    .into());
-                                }
-                            };
-                        if !self.ids.iter().all(|id| inventory.bodies.contains_key(id)) {
-                            return Ok(false);
-                        }
-                        return Err(error);
-                    }
-                    Err(error) => return Err(error),
-                };
-                let ids = local.event_ids().into_iter().collect();
-                if !self.ids.is_subset(&ids) {
-                    return Ok(false);
-                }
-                let graph = local.load_graph(id.as_str())?;
-                graph.validate_manifest(&ids)?;
-                if graph.validate_manifest(self.ids).is_err() {
-                    return Ok(false);
-                }
-                let roster = graph.authorized_roster()?;
-                if roster.revoked.contains(self.device.app_id()) {
-                    return Ok(false);
-                }
-                if roster.members.iter().any(|m| {
-                    &m.device_id == self.device.app_id()
-                        && m.encryption_public_key == self.device.public_key()
-                }) {
-                    return Ok(true);
-                }
-                let mut state = VaultMetaState::default();
-                VaultMetaGraphProjection::from(&graph).materialize(&mut state)?;
-                Ok(state
-                    .sentinel_participants
-                    .get(self.device.app_id())
-                    .is_some_and(|m| m.encryption_public_key == self.device.public_key()))
+                let read = NookDatabase::load_local_event_store_strict(id.as_str()).await;
+                self.covers_vault(id, read).await
             }
         }
+    }
+
+    async fn covers_vault(
+        &self,
+        id: &StoreId,
+        read: Result<LocalEventStore, NookError>,
+    ) -> Result<bool, NookError> {
+        let local = match read {
+            Ok(local) => local,
+            Err(error @ NookError::Storage(StorageError::MissingIndexedEvent(_))) => {
+                // A missing indexed body requires ordinary authenticated
+                // repair. Never restore a cursor over a partial log.
+                let inventory = match VaultEventPersistence::from(id).inventory().await {
+                    Ok(inventory) => inventory,
+                    Err(inventory) => {
+                        return Err(ManagerError::ResumeInventory {
+                            inventory: Box::new(inventory),
+                            read: Box::new(error),
+                        }
+                        .into());
+                    }
+                };
+                if !self.ids.iter().all(|id| inventory.bodies.contains_key(id)) {
+                    return Ok(false);
+                }
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        let ids = local.event_ids().into_iter().collect();
+        if !self.ids.is_subset(&ids) {
+            return Ok(false);
+        }
+        let graph = local.load_graph(id.as_str())?;
+        graph.validate_manifest(&ids)?;
+        if graph.validate_manifest(self.ids).is_err() {
+            return Ok(false);
+        }
+        let roster = graph.authorized_roster()?;
+        if roster.revoked.contains(self.device.app_id()) {
+            return Ok(false);
+        }
+        if roster.members.iter().any(|m| {
+            &m.device_id == self.device.app_id()
+                && m.encryption_public_key == self.device.public_key()
+        }) {
+            return Ok(true);
+        }
+        let mut state = VaultMetaState::default();
+        VaultMetaGraphProjection::from(&graph).materialize(&mut state)?;
+        Ok(state
+            .sentinel_participants
+            .get(self.device.app_id())
+            .is_some_and(|m| m.encryption_public_key == self.device.public_key()))
     }
 }
 
@@ -228,7 +227,6 @@ mod tests {
     use crate::test_fixtures::FixtureFailure;
     use crate::{EventDbRemoveEventFixture, NookVaultManager};
     use anyhow::Context as _;
-    use nook_core::StoreId;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -283,6 +281,12 @@ mod tests {
         })
         .await?;
         assert!(!coverage.covers(&location).await?);
+        assert!(matches!(
+            coverage
+                .covers_vault(&id, NookDatabase::aborted_strict_read())
+                .await,
+            Err(NookError::Storage(StorageError::Browser { .. }))
+        ));
         manager
             .delete_local_browser_data()
             .await
