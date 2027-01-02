@@ -4,8 +4,7 @@ use super::super::event_log::{
 };
 use super::super::search_catalog::extension_hint::NookExtensionLocalEventLogUpdate;
 use super::NookVaultManager;
-use crate::{NookDatabase, NookReplacementConflict};
-use crate::{NookError, NookSecurityConflict};
+use crate::{NookDatabase, NookReplacementConflict, NookSecurityConflict};
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{ExtensionEventLogProjection, ImportedExtensionEventLogReceipt};
 use nook_core::StoreId;
