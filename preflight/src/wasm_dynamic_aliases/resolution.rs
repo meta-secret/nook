@@ -1,4 +1,4 @@
-use super::classes::RootClass;
+use super::classes::{ClassScope, RootClass};
 use super::factory_members::{FactoryOwner, RuntimeReceiver};
 use super::imports::ExportedSymbol;
 use super::{
@@ -62,93 +62,93 @@ impl BindingAliasObservation<'_> {
     }
 }
 
-struct DeclaredBinding<'tree> {
-    node: Node<'tree>,
-    source: &'tree CheckedSource,
-    invocation: Invocation,
+pub(super) struct ValueAssignment<'tree> {
+    pub(super) target: Assignment<'tree>,
+    pub(super) provenance: BindingProvenance,
 }
 
 struct DeclarationSearch<'tree> {
-    assignment: Assignment<'tree>,
+    assignment: ValueAssignment<'tree>,
     name: JavaScriptName,
+    assignment_end: usize,
 }
 
-enum DeclarationMatch<'tree> {
-    Visible(DeclaredBinding<'tree>),
+enum DeclarationMatch {
+    Visible(ScopedBinding),
     OutsideScope,
     Uninvoked,
     Unrelated,
 }
 
-impl<'tree> TryFrom<Assignment<'tree>> for DeclaredBinding<'tree> {
+impl TryFrom<ValueAssignment<'_>> for ScopedBinding {
     type Error = ScopeAdmissionFailure;
 
-    fn try_from(assignment: Assignment<'tree>) -> Result<Self, Self::Error> {
-        let Assignment { reference, source } = assignment;
-        let local = Self {
-            node: reference,
-            source,
-            invocation: Invocation::Immediate,
-        };
-        match reference.kind() {
-            "member_expression" | "subscript_expression" => return Ok(local),
-            "identifier" => {}
-            _ => return Err(ScopeAdmissionFailure::UnsupportedBinding),
-        }
-        match reference.parent() {
-            Some(parent)
-                if parent.kind() == "variable_declarator"
-                    && parent.child_by_field_name("name") == Some(reference) =>
-            {
-                return Ok(local);
+    fn try_from(assignment: ValueAssignment<'_>) -> Result<Self, Self::Error> {
+        let Assignment { reference, source } = assignment.target;
+        let parent = reference
+            .parent()
+            .ok_or(ScopeAdmissionFailure::MissingDeclaration)?;
+        match (reference.kind(), parent.kind()) {
+            ("identifier", "assignment_expression" | "augmented_assignment_expression")
+                if parent.child_by_field_name("left") == Some(reference) => {}
+            ("identifier" | "member_expression" | "subscript_expression", _) => {
+                return Self::from_declaration(reference, source, assignment.provenance);
             }
-            Some(_) => {}
-            None => return Err(ScopeAdmissionFailure::MissingDeclaration),
+            _ => return Err(ScopeAdmissionFailure::UnsupportedBinding),
         }
         let ReferenceName::Static(name) = source.name(reference) else {
             return Err(ScopeAdmissionFailure::UnsupportedBinding);
         };
-        let mut root = reference;
+        let mut root = parent;
         while let Some(parent) = root.parent() {
             root = parent;
         }
-        match (DeclarationSearch { assignment, name }).find(root)? {
-            DeclarationMatch::Visible(declared) => Ok(declared),
-            // Without a visible outer declaration the assignment's effects
-            // remain in its own scope, including an uninvoked function body.
+        let search = DeclarationSearch {
+            assignment,
+            name,
+            assignment_end: parent.end_byte(),
+        };
+        match search.find(root)? {
+            DeclarationMatch::Visible(scoped) => Ok(scoped),
+            // No visible outer effect. A local use after the assignment can
+            // still refer to the value, even inside an uncalled function.
             DeclarationMatch::OutsideScope
             | DeclarationMatch::Uninvoked
-            | DeclarationMatch::Unrelated => Ok(local),
+            | DeclarationMatch::Unrelated => {
+                Self::from_declaration(reference, source, search.assignment.provenance)
+            }
         }
     }
 }
 
-impl<'tree> DeclarationSearch<'tree> {
-    fn find(&self, node: Node<'tree>) -> Result<DeclarationMatch<'tree>, ScopeAdmissionFailure> {
-        let candidate = self.candidate(node)?;
-        if let DeclarationMatch::Visible(_) = candidate {
-            return Ok(candidate);
+impl DeclarationSearch<'_> {
+    fn find(&self, node: Node<'_>) -> Result<DeclarationMatch, ScopeAdmissionFailure> {
+        let mut best = self.candidate(node)?;
+        if let DeclarationMatch::Visible(_) = best {
+            return Ok(best);
         }
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
-            if let found @ DeclarationMatch::Visible(_) = self.find(child)? {
-                return Ok(found);
+            match self.find(child)? {
+                found @ DeclarationMatch::Visible(_) => return Ok(found),
+                DeclarationMatch::Uninvoked => best = DeclarationMatch::Uninvoked,
+                DeclarationMatch::OutsideScope if matches!(best, DeclarationMatch::Unrelated) => {
+                    best = DeclarationMatch::OutsideScope;
+                }
+                DeclarationMatch::OutsideScope | DeclarationMatch::Unrelated => {}
             }
         }
-        Ok(candidate)
+        Ok(best)
     }
 
-    fn candidate(
-        &self,
-        node: Node<'tree>,
-    ) -> Result<DeclarationMatch<'tree>, ScopeAdmissionFailure> {
+    fn candidate(&self, node: Node<'_>) -> Result<DeclarationMatch, ScopeAdmissionFailure> {
         let "variable_declarator" = node.kind() else {
             return Ok(DeclarationMatch::Unrelated);
         };
         let Some(binding) = node.child_by_field_name("name") else {
             return Ok(DeclarationMatch::Unrelated);
         };
-        let Assignment { reference, source } = self.assignment;
+        let Assignment { reference, source } = self.assignment.target;
         match source.name(binding) {
             ReferenceName::Static(found) if found == self.name => {}
             ReferenceName::Static(_)
@@ -156,70 +156,59 @@ impl<'tree> DeclarationSearch<'tree> {
             | ReferenceName::Incomplete
             | ReferenceName::Unsupported => return Ok(DeclarationMatch::Unrelated),
         }
-        let scoped = ScopedBinding::from_declaration(binding, source, BindingProvenance::Callable)?;
-        let invocation = scoped.deferred_invocation(self.assignment);
-        if let Invocation::NotObserved = invocation {
-            return Ok(DeclarationMatch::Uninvoked);
+        let mut scoped =
+            ScopedBinding::from_declaration(binding, source, self.assignment.provenance.clone())?;
+        if let VisibleBinding::OutsideScope = ScopedBinding::visible_scoped_binding(
+            reference,
+            &self.name,
+            source,
+            std::slice::from_ref(&scoped),
+        ) {
+            return Ok(DeclarationMatch::OutsideScope);
         }
-        match ScopedBinding::visible_scoped_binding(reference, &self.name, source, &[scoped]) {
-            VisibleBinding::Visible(_) => Ok(DeclarationMatch::Visible(DeclaredBinding {
-                node: binding,
-                source,
-                invocation,
-            })),
-            VisibleBinding::OutsideScope => Ok(DeclarationMatch::OutsideScope),
-        }
-    }
-}
-
-impl DeclaredBinding<'_> {
-    fn register(
-        &self,
-        provenance: BindingProvenance,
-    ) -> Result<ScopedBinding, AliasResolutionFailure> {
-        let mut scoped = ScopedBinding::from_declaration(self.node, self.source, provenance)?;
-        if let Invocation::CompletesAt(end) = self.invocation {
-            scoped.declaration_end = end;
-        }
-        Ok(scoped)
+        scoped.declaration_end = match scoped.deferred_invocation(self.assignment.target) {
+            Invocation::NotObserved => return Ok(DeclarationMatch::Uninvoked),
+            Invocation::CompletesAt(end) => end,
+            Invocation::Immediate => self.assignment_end,
+        };
+        Ok(DeclarationMatch::Visible(scoped))
     }
 }
 
 impl DynamicScopeInventory {
     #[must_use]
     pub(super) fn collect_bindings(mut self, request: BindingAliasObservation<'_>) -> Self {
-        let source = request.source;
-        let declaration = match DeclaredBinding::try_from(Assignment {
+        let target = Assignment {
             reference: request.binding,
-            source,
-        }) {
-            Ok(declaration) => declaration,
-            Err(
-                ScopeAdmissionFailure::UnsupportedBinding
-                | ScopeAdmissionFailure::MissingFunctionBody
-                | ScopeAdmissionFailure::NoEnclosingScope
-                | ScopeAdmissionFailure::MissingDeclaration,
-            ) => return self,
+            source: request.source,
         };
-        if let "identifier" = declaration.node.kind() {
+        if let "identifier" = request.binding.kind() {
             let namespace = DynamicWasmAliases::wasm_module_specifier(
                 request.value,
-                source,
+                request.source,
                 request.source_path,
                 request.wasm_namespace_bindings,
                 &self.namespaces,
             )
             .map(BindingProvenance::Module);
-            self = self.record_binding(namespace.and_then(|role| declaration.register(role)));
+            self = self.record_binding(target, namespace);
         }
         let instance = request
             .instance(InstanceScope::from(&self))
             .map(BindingProvenance::Class);
-        self.record_binding(instance.and_then(|role| declaration.register(role)))
+        self.record_binding(target, instance)
     }
 
     #[must_use]
-    fn record_binding(mut self, binding: Result<ScopedBinding, AliasResolutionFailure>) -> Self {
+    fn record_binding(
+        mut self,
+        target: Assignment<'_>,
+        role: Result<BindingProvenance, AliasResolutionFailure>,
+    ) -> Self {
+        let binding = role.and_then(|provenance| {
+            ScopedBinding::try_from(ValueAssignment { target, provenance })
+                .map_err(AliasResolutionFailure::from)
+        });
         match binding {
             Ok(scoped) => match scoped.provenance {
                 BindingProvenance::Module(_) => self.namespaces.push(scoped),
@@ -268,14 +257,15 @@ impl BindingAliasObservation<'_> {
                 let constructor = value
                     .child_by_field_name("constructor")
                     .ok_or(AliasResolutionFailure::UnsupportedConstructor)?;
-                DynamicWasmAliases::constructor_wasm_class(
-                    constructor,
-                    self.source,
-                    self.wasm_class_bindings,
-                    self.wasm_namespace_bindings,
-                    scope.namespaces,
-                    self.wasm_type_names,
-                )
+                ClassScope {
+                    source: self.source,
+                    source_path: self.source_path,
+                    classes: self.wasm_class_bindings,
+                    namespaces: self.wasm_namespace_bindings,
+                    scoped_namespaces: scope.namespaces,
+                    types: self.wasm_type_names,
+                }
+                .constructor_wasm_class(constructor)
             }
             "call_expression" => self.factory_instance(scope),
             "await_expression" => {
@@ -381,22 +371,10 @@ impl BindingAliasObservation<'_> {
             }
             _ => {}
         }
-        match FactoryOwner::from(ScopedBinding::visible_scoped_binding(
-            function,
-            &name,
-            self.source,
-            self.scoped_wasm_factories,
-        )) {
+        match self.scoped_factory(function, &name) {
             FactoryOwner::Class(class) => Ok(class),
             FactoryOwner::DifferentBinding => Err(AliasResolutionFailure::WrongBindingProvenance),
-            FactoryOwner::OutsideScope => match self.wasm_instance_factories.get(&name) {
-                Some(class)
-                    if ScopedBinding::root_binding_is_visible(function, &name, self.source) =>
-                {
-                    Ok(class.clone())
-                }
-                Some(_) | None => Err(AliasResolutionFailure::UnknownInstance),
-            },
+            FactoryOwner::OutsideScope => Err(AliasResolutionFailure::UnknownInstance),
         }
     }
 }
@@ -475,7 +453,7 @@ impl DynamicWasmAliases<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Assignment, DeclaredBinding};
+    use super::{Assignment, BindingProvenance, ScopedBinding, ValueAssignment};
     use crate::javascript_literals::JavaScriptLiteral;
     use crate::javascript_references::CheckedSource;
     use anyhow::Context;
@@ -501,15 +479,26 @@ mod tests {
             .context("declared binding")?;
 
         let checked = CheckedSource::try_from(JavaScriptLiteral { node: root, source })?;
-        let resolved = DeclaredBinding::try_from(Assignment {
-            reference: binding,
-            source: &checked,
+        let resolved = ScopedBinding::try_from(ValueAssignment {
+            target: Assignment {
+                reference: binding,
+                source: &checked,
+            },
+            provenance: BindingProvenance::Class("Manager".into()),
         })
         .context("the declaration must resolve")?;
+        let block = root.named_child(1).context("inner block")?;
+        assert_eq!(resolved.scope_start, block.start_byte());
+        assert_eq!(resolved.scope_end, block.end_byte());
         assert_eq!(
-            resolved.node.id(),
-            binding.id(),
-            "a declaration-site identifier must resolve directly instead of scanning the file"
+            resolved.declaration_end,
+            block
+                .named_child(0)
+                .context("local declaration")?
+                .end_byte()
+        );
+        assert!(
+            matches!(resolved.provenance, BindingProvenance::Class(class) if class == "Manager")
         );
         Ok(())
     }

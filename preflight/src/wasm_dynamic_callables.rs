@@ -126,7 +126,7 @@ impl ScopedCallableInventory {
     }
 
     #[must_use]
-    fn collect_import_callback(mut self, scan: DynamicWasmCallables<'_>) -> Self {
+    fn collect_import_callback(self, scan: DynamicWasmCallables<'_>) -> Self {
         let module = match CallbackReceiver::from(scan) {
             CallbackReceiver::Module(module) => module,
             CallbackReceiver::Unrelated
@@ -138,42 +138,52 @@ impl ScopedCallableInventory {
         let Some(arguments) = scan.node.child_by_field_name("arguments") else {
             return self;
         };
+        // Only the first parameter of the fulfillment handler receives the
+        // module. The rejection handler receives a reason.
         let mut cursor = arguments.walk();
-        for callback in arguments.named_children(&mut cursor) {
-            let ("arrow_function" | "function_expression" | "generator_function") = callback.kind()
-            else {
-                continue;
-            };
-            if let Some(parameters) = callback.child_by_field_name("parameters") {
-                self = self.collect_parameters(ModulePattern {
-                    scan,
-                    pattern: parameters,
-                    module: &module,
-                });
+        let Some(callback) = arguments
+            .named_children(&mut cursor)
+            .find(|child| child.kind() != "comment")
+        else {
+            return self;
+        };
+        let ("arrow_function" | "function_expression" | "generator_function") = callback.kind()
+        else {
+            return self;
+        };
+        let parameter = match callback.child_by_field_name("parameter") {
+            Some(parameter) => parameter,
+            None => {
+                let Some(parameters) = callback.child_by_field_name("parameters") else {
+                    return self;
+                };
+                let mut cursor = parameters.walk();
+                let Some(parameter) = parameters
+                    .named_children(&mut cursor)
+                    .find(|child| child.kind() != "comment")
+                else {
+                    return self;
+                };
+                parameter
             }
+        };
+        let pattern = match parameter.child_by_field_name("pattern") {
+            Some(pattern) => pattern,
+            None => parameter,
+        };
+        match pattern.kind() {
+            "object_pattern" => self.collect_pattern(ModulePattern {
+                scan,
+                pattern,
+                module: &module,
+            }),
+            "identifier" => self.register(ScopedBinding::from_declaration(
+                pattern,
+                scan.source,
+                BindingProvenance::Module(module),
+            )),
+            _ => self,
         }
-        self
-    }
-
-    #[must_use]
-    fn collect_parameters(mut self, context: ModulePattern<'_>) -> Self {
-        let mut cursor = context.pattern.walk();
-        for parameter in context.pattern.named_children(&mut cursor) {
-            let pattern = match parameter.child_by_field_name("pattern") {
-                Some(pattern) => pattern,
-                None => parameter,
-            };
-            self = match pattern.kind() {
-                "object_pattern" => self.collect_pattern(ModulePattern { pattern, ..context }),
-                "identifier" => self.register(ScopedBinding::from_declaration(
-                    pattern,
-                    context.scan.source,
-                    BindingProvenance::Module(context.module.clone()),
-                )),
-                _ => self,
-            };
-        }
-        self
     }
 
     #[must_use]
@@ -219,11 +229,12 @@ impl ScopedCallableInventory {
             | ReferenceName::Incomplete => return self,
         };
         let scoped =
-            ScopedBinding::from_declaration(binding, scan.source, BindingProvenance::Callable);
-        match &scoped {
-            Ok(scoped) if scoped.name != name => self.lines.push(1 + authored.start_position().row),
-            Ok(_) | Err(_) => {}
-        }
+            ScopedBinding::from_declaration(binding, scan.source, BindingProvenance::Callable)
+                .inspect(|scoped| {
+                    if scoped.name != name {
+                        self.lines.push(1 + authored.start_position().row);
+                    }
+                });
         self.register(scoped)
     }
 

@@ -1,6 +1,10 @@
+use super::resolution::ValueAssignment;
 use super::{AliasResolutionFailure, DynamicWasmAliases};
 use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier, ReferenceName};
 use crate::javascript_scopes::{Assignment, BindingProvenance, ScopedBinding};
+use crate::wasm_member_aliases::WasmMemberAliases;
+use crate::wasm_module_sources::WasmModuleSources;
+use crate::wasm_module_sources::inputs::ModuleSource;
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
@@ -44,39 +48,40 @@ impl RootClass {
     }
 }
 
-struct ClassScope<'a> {
-    source: &'a CheckedSource,
-    classes: &'a HashMap<JavaScriptName, JavaScriptName>,
-    namespaces: &'a HashMap<JavaScriptName, ModuleSpecifier>,
-    scoped_namespaces: &'a [ScopedBinding],
-    types: &'a HashSet<JavaScriptName>,
+pub(crate) struct ClassScope<'a> {
+    pub(super) source: &'a CheckedSource,
+    pub(super) source_path: &'a ModuleSource<'a>,
+    pub(super) classes: &'a HashMap<JavaScriptName, JavaScriptName>,
+    pub(super) namespaces: &'a HashMap<JavaScriptName, ModuleSpecifier>,
+    pub(super) scoped_namespaces: &'a [ScopedBinding],
+    pub(super) types: &'a HashSet<JavaScriptName>,
 }
 
-impl DynamicWasmAliases<'_> {
-    pub(crate) fn constructor_wasm_class(
-        constructor: Node<'_>,
-        source: &CheckedSource,
-        wasm_class_bindings: &HashMap<JavaScriptName, JavaScriptName>,
-        wasm_namespace_bindings: &HashMap<JavaScriptName, ModuleSpecifier>,
-        scoped_wasm_namespaces: &[ScopedBinding],
-        wasm_type_names: &HashSet<JavaScriptName>,
-    ) -> Result<JavaScriptName, AliasResolutionFailure> {
-        let scope = ClassScope {
-            source,
-            classes: wasm_class_bindings,
-            namespaces: wasm_namespace_bindings,
-            scoped_namespaces: scoped_wasm_namespaces,
-            types: wasm_type_names,
-        };
-        match constructor.kind() {
-            "identifier" => scope.named_class(constructor),
-            "member_expression" => scope.qualified_class(constructor),
-            _ => Err(AliasResolutionFailure::UnsupportedConstructor),
+impl<'a> From<WasmMemberAliases<'a>> for ClassScope<'a> {
+    fn from(aliases: WasmMemberAliases<'a>) -> Self {
+        Self {
+            source: aliases.source,
+            source_path: aliases.source_path,
+            classes: aliases.wasm_class_bindings,
+            namespaces: aliases.wasm_namespace_bindings,
+            scoped_namespaces: aliases.scoped_wasm_namespaces,
+            types: aliases.wasm_type_names,
         }
     }
 }
 
 impl ClassScope<'_> {
+    pub(crate) fn constructor_wasm_class(
+        &self,
+        constructor: Node<'_>,
+    ) -> Result<JavaScriptName, AliasResolutionFailure> {
+        match constructor.kind() {
+            "identifier" => self.named_class(constructor),
+            "member_expression" => self.qualified_class(constructor),
+            _ => Err(AliasResolutionFailure::UnsupportedConstructor),
+        }
+    }
+
     fn named_class(&self, reference: Node<'_>) -> Result<JavaScriptName, AliasResolutionFailure> {
         let ReferenceName::Static(name) = self.source.name(reference) else {
             return Err(AliasResolutionFailure::UnsupportedBinding);
@@ -111,11 +116,21 @@ impl ClassScope<'_> {
         let ReferenceName::Static(class) = self.source.member_name(constructor) else {
             return Err(AliasResolutionFailure::MissingMember);
         };
-        self.namespace(namespace)?;
-        self.types
-            .get(&class)
-            .cloned()
-            .ok_or(AliasResolutionFailure::UnknownClass)
+        let module = self.namespace(namespace)?;
+        self.exported_class(&module, class)
+    }
+
+    fn exported_class(
+        &self,
+        module: &ModuleSpecifier,
+        class: JavaScriptName,
+    ) -> Result<JavaScriptName, AliasResolutionFailure> {
+        match self.types.get(&class) {
+            Some(name) if WasmModuleSources::is_wasm_export(module, name, self.source_path) => {
+                Ok(class)
+            }
+            Some(_) | None => Err(AliasResolutionFailure::UnknownClass),
+        }
     }
 
     fn namespace(&self, node: Node<'_>) -> Result<ModuleSpecifier, AliasResolutionFailure> {
@@ -275,22 +290,30 @@ impl ClassSearch<'_> {
             source: self.scope.source,
         });
         let candidate = match target {
-            CopyTarget::Declaration(copy) | CopyTarget::Assignment(copy)
-                if copy.bound == self.name =>
-            {
-                self.copied(copy)
+            CopyTarget::Declaration(copy) if copy.bound == self.name => self
+                .copied_class(copy.value)
+                .and_then(|class| self.declared_class(copy.binding, class, node.end_byte())),
+            CopyTarget::Assignment(copy) if copy.bound == self.name => {
+                self.copied_class(copy.value).and_then(|class| {
+                    Ok(ScopedBinding::try_from(ValueAssignment {
+                        target: Assignment {
+                            reference: copy.binding,
+                            source: self.scope.source,
+                        },
+                        provenance: BindingProvenance::Class(class),
+                    })?)
+                })
             }
             CopyTarget::Destructuring { pattern, namespace } => self
                 .scope
                 .namespace(namespace)
-                .and_then(|_| self.destructured(pattern)),
+                .and_then(|module| self.destructured(pattern, &module, node.end_byte())),
             CopyTarget::Declaration(_)
             | CopyTarget::Assignment(_)
             | CopyTarget::Incomplete
             | CopyTarget::OtherPattern => Err(AliasResolutionFailure::UnknownClass),
         };
-        let visible = candidate.and_then(|mut scoped| {
-            scoped.declaration_end = node.end_byte();
+        let visible = candidate.and_then(|scoped| {
             DynamicWasmAliases::scoped_wasm_type_visible(
                 self.reference,
                 &self.name,
@@ -317,29 +340,41 @@ impl ClassSearch<'_> {
         Err(AliasResolutionFailure::UnknownClass)
     }
 
-    fn copied(&self, copy: ClassCopy<'_>) -> Result<ScopedBinding, AliasResolutionFailure> {
+    fn copied_class(&self, value: Node<'_>) -> Result<JavaScriptName, AliasResolutionFailure> {
         let source = self.scope.source;
-        let ClassCopy { binding, value, .. } = copy;
-        let class = match RootClass::lookup(
+        match RootClass::lookup(
             Assignment {
                 reference: value,
                 source,
             },
             self.scope.classes,
         ) {
-            RootClass::Visible(class) => class,
-            RootClass::Unbound | RootClass::Shadowed => {
-                return Err(AliasResolutionFailure::UnknownClass);
-            }
-        };
-        Ok(ScopedBinding::from_declaration(
-            binding,
-            source,
-            BindingProvenance::Class(class),
-        )?)
+            RootClass::Visible(class) => Ok(class),
+            RootClass::Unbound | RootClass::Shadowed => Err(AliasResolutionFailure::UnknownClass),
+        }
     }
 
-    fn destructured(&self, pattern: Node<'_>) -> Result<ScopedBinding, AliasResolutionFailure> {
+    fn declared_class(
+        &self,
+        binding: Node<'_>,
+        class: JavaScriptName,
+        declaration_end: usize,
+    ) -> Result<ScopedBinding, AliasResolutionFailure> {
+        let mut scoped = ScopedBinding::from_declaration(
+            binding,
+            self.scope.source,
+            BindingProvenance::Class(class),
+        )?;
+        scoped.declaration_end = declaration_end;
+        Ok(scoped)
+    }
+
+    fn destructured(
+        &self,
+        pattern: Node<'_>,
+        module: &ModuleSpecifier,
+        declaration_end: usize,
+    ) -> Result<ScopedBinding, AliasResolutionFailure> {
         let mut cursor = pattern.walk();
         for reference in pattern.named_children(&mut cursor) {
             let site = Assignment {
@@ -347,11 +382,7 @@ impl ClassSearch<'_> {
                 source: self.scope.source,
             };
             let pair = match ClassPattern::from(site) {
-                ClassPattern::Pair(pair)
-                    if pair.local == self.name && self.scope.types.contains(&pair.exported) =>
-                {
-                    pair
-                }
+                ClassPattern::Pair(pair) if pair.local == self.name => pair,
                 ClassPattern::Pair(_)
                 | ClassPattern::Shorthand
                 | ClassPattern::Computed
@@ -359,11 +390,8 @@ impl ClassSearch<'_> {
                 | ClassPattern::Incomplete
                 | ClassPattern::Other => continue,
             };
-            return Ok(ScopedBinding::from_declaration(
-                pair.binding,
-                self.scope.source,
-                BindingProvenance::Class(pair.exported),
-            )?);
+            let class = self.scope.exported_class(module, pair.exported)?;
+            return self.declared_class(pair.binding, class, declaration_end);
         }
         Err(AliasResolutionFailure::UnknownClass)
     }

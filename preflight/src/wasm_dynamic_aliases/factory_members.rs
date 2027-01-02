@@ -128,14 +128,26 @@ pub(super) enum FactoryMember {
     DifferentBinding,
 }
 
-pub(super) struct FactoryAlias {
-    scoped: ScopedBinding,
-    rename: Rename,
+pub(super) enum FactoryAlias {
+    Local {
+        scoped: ScopedBinding,
+        rename: Rename,
+    },
+    Property(Rename),
 }
 
-enum Rename {
+pub(super) enum Rename {
     Original,
     At(usize),
+}
+
+impl Rename {
+    fn at(local: &JavaScriptName, method: &JavaScriptName, line: usize) -> Self {
+        match local == method {
+            true => Self::Original,
+            false => Self::At(line),
+        }
+    }
 }
 
 impl BindingAliasObservation<'_> {
@@ -147,6 +159,19 @@ impl BindingAliasObservation<'_> {
             },
             self.wasm_instance_factories,
         )
+    }
+
+    pub(super) fn scoped_factory(&self, function: Node<'_>, name: &JavaScriptName) -> FactoryOwner {
+        // A member such as sdk.make has no lexical binding named make.
+        let "identifier" = function.kind() else {
+            return FactoryOwner::DifferentBinding;
+        };
+        FactoryOwner::from(ScopedBinding::visible_scoped_binding(
+            function,
+            name,
+            self.source,
+            self.scoped_wasm_factories,
+        ))
     }
 
     pub(super) fn factory_member(&self) -> FactoryMember {
@@ -175,12 +200,7 @@ impl BindingAliasObservation<'_> {
         let class = match self.root_factory(function) {
             RootClass::Visible(class) => class,
             RootClass::Shadowed | RootClass::Unbound => {
-                match FactoryOwner::from(ScopedBinding::visible_scoped_binding(
-                    function,
-                    &name,
-                    self.source,
-                    self.scoped_wasm_factories,
-                )) {
+                match self.scoped_factory(function, &name) {
                     FactoryOwner::Class(class) => class,
                     FactoryOwner::OutsideScope => return FactoryMember::OutsideScope,
                     FactoryOwner::DifferentBinding => return FactoryMember::DifferentBinding,
@@ -194,51 +214,62 @@ impl BindingAliasObservation<'_> {
     }
 
     fn bind_method(&self, method: &JavaScriptName) -> FactoryMember {
-        let target = match self.binding.kind() {
-            "member_expression" | "subscript_expression" => {
-                match self.source.member_name(self.binding) {
-                    ReferenceName::Static(_) => {}
-                    ReferenceName::Dynamic => return FactoryMember::Dynamic,
-                    ReferenceName::Incomplete => return FactoryMember::Incomplete,
-                    ReferenceName::Unsupported => return FactoryMember::Unrelated,
-                }
-                let Some(target) = self
-                    .binding
-                    .child_by_field_name("property")
-                    .or_else(|| self.binding.child_by_field_name("index"))
-                else {
-                    return FactoryMember::Incomplete;
-                };
-                target
-            }
-            _ => self.binding,
-        };
-        let scoped =
-            match ScopedBinding::from_declaration(target, self.source, BindingProvenance::Callable)
-            {
-                Ok(scoped) => scoped,
-                Err(ScopeAdmissionFailure::UnsupportedBinding) => return FactoryMember::Unrelated,
-                Err(
-                    ScopeAdmissionFailure::MissingDeclaration
-                    | ScopeAdmissionFailure::MissingFunctionBody
-                    | ScopeAdmissionFailure::NoEnclosingScope,
-                ) => return FactoryMember::Incomplete,
+        if let "member_expression" | "subscript_expression" = self.binding.kind() {
+            let local = match self.source.member_name(self.binding) {
+                ReferenceName::Static(name) => name,
+                ReferenceName::Dynamic => return FactoryMember::Dynamic,
+                ReferenceName::Incomplete => return FactoryMember::Incomplete,
+                ReferenceName::Unsupported => return FactoryMember::Unrelated,
             };
-        let rename = match &scoped.name == method {
-            true => Rename::Original,
-            false => Rename::At(self.first_line + target.start_position().row),
+            let Some(target) = self
+                .binding
+                .child_by_field_name("property")
+                .or_else(|| self.binding.child_by_field_name("index"))
+            else {
+                return FactoryMember::Incomplete;
+            };
+            let rename = Rename::at(
+                &local,
+                method,
+                self.first_line + target.start_position().row,
+            );
+            return FactoryMember::Known(FactoryAlias::Property(rename));
+        }
+        let scoped = match ScopedBinding::from_declaration(
+            self.binding,
+            self.source,
+            BindingProvenance::Callable,
+        ) {
+            Ok(scoped) => scoped,
+            Err(ScopeAdmissionFailure::UnsupportedBinding) => return FactoryMember::Unrelated,
+            Err(
+                ScopeAdmissionFailure::MissingDeclaration
+                | ScopeAdmissionFailure::MissingFunctionBody
+                | ScopeAdmissionFailure::NoEnclosingScope,
+            ) => return FactoryMember::Incomplete,
         };
-        FactoryMember::Known(FactoryAlias { scoped, rename })
+        let rename = Rename::at(
+            &scoped.name,
+            method,
+            self.first_line + self.binding.start_position().row,
+        );
+        FactoryMember::Known(FactoryAlias::Local { scoped, rename })
     }
 }
 
 impl CallableAliasInventory {
     #[must_use]
     pub(super) fn register_factory_method(mut self, alias: FactoryAlias) -> Self {
-        if let Rename::At(line) = alias.rename {
+        let rename = match alias {
+            FactoryAlias::Local { scoped, rename } => {
+                self.callables.push(scoped);
+                rename
+            }
+            FactoryAlias::Property(rename) => rename,
+        };
+        if let Rename::At(line) = rename {
             self.lines.push(line);
         }
-        self.callables.push(alias.scoped);
         self
     }
 }
