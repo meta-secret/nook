@@ -26,6 +26,7 @@ impl From<&VaultError> for NookFailure {
             VaultError::Event(inner) => Self::from(inner),
             VaultError::Enrollment(inner) => Self::from(inner),
             VaultError::Validation(inner) => Self::from(inner),
+            VaultError::ProviderValidation(error) => Self::Validation(ValidationKind::from(error)),
             VaultError::VaultCrypto(inner) => Self::from(inner),
             VaultError::VaultFormat(inner) => Self::from(inner),
             VaultError::SecretPayload(inner) => Self::from(inner),
@@ -98,24 +99,24 @@ impl From<&SecretPayloadError> for NookFailure {
                 Self::Validation(ValidationKind::Bip39Invalid)
             }
             SecretPayloadError::UnknownSecretType(_)
-            | SecretPayloadError::InvalidLogin
-            | SecretPayloadError::InvalidApiKey
-            | SecretPayloadError::InvalidSeedPhrase(SeedPhraseError::Yaml)
-            | SecretPayloadError::InvalidSecureNote
+            | SecretPayloadError::InvalidLogin(_)
+            | SecretPayloadError::InvalidApiKey(_)
+            | SecretPayloadError::InvalidSeedPhrase(SeedPhraseError::Yaml(_))
+            | SecretPayloadError::InvalidSecureNote(_)
             | SecretPayloadError::InvalidPasskey { .. }
-            | SecretPayloadError::InvalidPasskeyYaml
+            | SecretPayloadError::InvalidPasskeyYaml(_)
             | SecretPayloadError::PasskeyCreationRequiresAuthenticator
-            | SecretPayloadError::InvalidAuthenticator
-            | SecretPayloadError::InvalidCreditCard
-            | SecretPayloadError::InvalidPerson
-            | SecretPayloadError::InvalidAddress
-            | SecretPayloadError::InvalidIdentityDocument
-            | SecretPayloadError::InvalidInternationalAccount
-            | SecretPayloadError::InvalidDomesticAccount
+            | SecretPayloadError::InvalidAuthenticator(_)
+            | SecretPayloadError::InvalidCreditCard(_)
+            | SecretPayloadError::InvalidPerson(_)
+            | SecretPayloadError::InvalidAddress(_)
+            | SecretPayloadError::InvalidIdentityDocument(_)
+            | SecretPayloadError::InvalidInternationalAccount(_)
+            | SecretPayloadError::InvalidDomesticAccount(_)
             | SecretPayloadError::PersonalDataViewUnavailable { .. }
             | SecretPayloadError::InvalidFileAttachment { .. }
-            | SecretPayloadError::InvalidFileAttachmentYaml
-            | SecretPayloadError::Serialize => Self::Vault(VaultFailure::SecretPayload(
+            | SecretPayloadError::InvalidFileAttachmentYaml(_)
+            | SecretPayloadError::Serialize(_) => Self::Vault(VaultFailure::SecretPayload(
                 SecretPayloadErrorKind::from(error),
             )),
         }

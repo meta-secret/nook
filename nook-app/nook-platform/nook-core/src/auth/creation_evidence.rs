@@ -56,9 +56,12 @@ impl TryFrom<VaultRegistrationEvidence<'_>> for VerifiedRegistration {
             .map_err(|rejected| rejected.cause)?;
         match inserted.status {
             KeyringEventInsertStatus::Applied => {}
-            KeyringEventInsertStatus::Pending { .. }
-            | KeyringEventInsertStatus::Quarantined { .. }
-            | KeyringEventInsertStatus::Duplicate => {
+            KeyringEventInsertStatus::Quarantined { reason } => {
+                return Err(
+                    EventError::from(KeyringControlError::RegistrationQuarantined(reason)).into(),
+                );
+            }
+            KeyringEventInsertStatus::Pending { .. } | KeyringEventInsertStatus::Duplicate => {
                 return Err(EventError::from(KeyringControlError::RegistrationDoesNotApply).into());
             }
         }
@@ -358,6 +361,55 @@ mod tests {
             event.validate_envelope(&event.body.keyring_id)?;
             assert_eq!(founder.open(&event), CreatorDevice::Unreadable);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn quarantined_registration_keeps_the_nonmember_rejection() -> anyhow::Result<()> {
+        use crate::{EventErrorKind, NookFailure, VaultError, VaultFailure};
+        use nook_event_log::KeyringEventRejection;
+        use std::error::Error;
+
+        let founder = App::new()?;
+        let outsider = App::new()?;
+        let genesis = founder.genesis()?;
+        let epoch = genesis.id()?;
+        let log = KeyringControlLog::from(genesis.body.keyring_id.clone())
+            .insert(genesis)?
+            .log;
+        let register = KeyringControlState::project(&log)?.vault_registration_operation(
+            KeyringVaultRegistration {
+                dek: OpenedVaultDek {
+                    store_id: &StoreId::generate()?,
+                    key_epoch: &epoch,
+                    keys: &VaultKeys::generate()?,
+                },
+            },
+        )?;
+        let event = log.build_append(vec![register], &KeyringEventSigning::from(&outsider))?;
+        let Err(error) = KeyringCreationEvidence::try_from(&outsider)?
+            .register(VaultRegistrationEvidence { event, log: &log })
+        else {
+            anyhow::bail!("a nonmember registration was accepted");
+        };
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::Vault(VaultFailure::Event(EventErrorKind::KeyringControlInvalid))
+        );
+        let VaultError::Event(EventError::KeyringControlInvalid(cause)) = error else {
+            anyhow::bail!("expected a keyring event refusal");
+        };
+        assert!(matches!(
+            cause,
+            KeyringControlError::RegistrationQuarantined(_)
+        ));
+        assert!(matches!(
+            cause
+                .source()
+                .and_then(Error::source)
+                .and_then(|reason| reason.downcast_ref::<KeyringEventRejection>()),
+            Some(KeyringEventRejection::NonMember(_))
+        ));
         Ok(())
     }
 

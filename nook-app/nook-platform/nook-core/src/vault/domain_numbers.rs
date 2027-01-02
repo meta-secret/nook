@@ -175,6 +175,12 @@ impl From<SecretPageLimit> for usize {
 #[serde(transparent)]
 pub struct SecretSearchCatalogBucket(u8);
 
+impl fmt::Display for SecretSearchCatalogBucket {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 impl From<u8> for SecretSearchCatalogBucket {
     fn from(value: u8) -> Self {
         Self(value)

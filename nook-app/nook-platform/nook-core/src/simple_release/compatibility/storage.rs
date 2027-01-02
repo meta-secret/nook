@@ -60,6 +60,7 @@ impl From<&VaultGenerationValue> for SimpleLocalMigration {
             Err(Error::PendingOutbox) => Self::Blocked,
             Err(
                 Error::InvalidRecord
+                | Error::Record(_)
                 | Error::DuplicateKey
                 | Error::InvalidPath
                 | Error::MissingStore

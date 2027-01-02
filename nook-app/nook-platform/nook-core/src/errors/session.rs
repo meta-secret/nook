@@ -23,7 +23,7 @@ pub enum SearchCatalogSerializationError {
 pub enum SearchCatalogError {
     #[error("{}", keys::ErrorsKey::ValidationSymmetricKeyInvalid)]
     IntegrityKey(#[source] SymmetricKeyError),
-    #[error("bucket {} is out of range", u8::from(*.0))]
+    #[error("bucket {0} is out of range")]
     BucketOutOfRange(SecretSearchCatalogBucket),
     #[error("invalid bucket data")]
     BucketData(#[source] JsonInputError),
